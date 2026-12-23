@@ -198,6 +198,7 @@ class SessionsViewModelTest {
         val vm = SessionsViewModel(conn, store)
         advanceUntilIdle()
         assertTrue(vm.state.value.sessions.isNotEmpty())
+        assertTrue(vm.state.value.homeChats.isNotEmpty())
 
         conn.sessionsError = DashboardHttpException(503, "")
         vm.switchProfile("conduit-chan")
@@ -205,6 +206,7 @@ class SessionsViewModelTest {
 
         assertEquals("conduit-chan", vm.state.value.currentProfile)
         assertEquals(emptyList<SessionSummary>(), vm.state.value.sessions)
+        assertEquals(emptyList<SessionSummary>(), vm.state.value.homeChats)
         assertNotNull(vm.state.value.error)
     }
 
@@ -321,10 +323,21 @@ class SessionsViewModelTest {
         vm.togglePin(runs[0])
         vm.setFilter(SessionsFilter.Done)
         assertEquals(listOf(runs[0], chats[4], chats[1]), vm.state.value.homeChats)
+    }
 
-        // The next profile never shows this one's chats.
-        vm.switchProfile("mira")
-        assertEquals(emptyList<SessionSummary>(), vm.state.value.homeChats)
+    @Test
+    fun `a failed switch with no saved copy keeps Bots Home's chats`() = runTest {
+        val conn = SwitchTrackingConnection(connection()).apply { switchError = AuthError.RateLimited }
+        val vm = SessionsViewModel(conn, store)
+        advanceUntilIdle()
+        val homeChats = vm.state.value.homeChats
+        assertEquals(3, homeChats.size)
+
+        vm.deleteSavedChats()
+        vm.switchProfile("alpha")
+        advanceUntilIdle()
+        assertEquals("default", vm.state.value.currentProfile)
+        assertEquals(homeChats, vm.state.value.homeChats)
     }
 
     // --- filters ---
