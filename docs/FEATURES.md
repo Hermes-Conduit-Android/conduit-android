@@ -209,12 +209,13 @@ screen also offers Sign Out, which ends the saved sign-in it was guarding.
 
 The bottom bar starts as Bots, Chats, Tasks and Settings. **Settings >
 Appearance > Edit Tabs** reorders them, hides the ones you don't use, and adds
-Pulse, Artifacts or Inbox as tabs. Conduit opens on the first tab, and Back from
-another tab returns to it. Chats and Settings can't be hidden, and the bar holds
-up to five tabs. Where a dashboard has no Inbox, its tab stays out. The choice is
-kept on this device; unlike iOS it isn't synced, and there is no Places tab. The
-Inbox tab's dot is amber (your accent colour) for unread reports and red while a
-critical one is unread; screen readers say which.
+Pulse, Artifacts or Inbox as tabs. Conduit opens on the first tab, and Back
+from another tab returns to it. Chats and Settings can't be hidden, and the bar
+holds up to five tabs. Where a dashboard has no Inbox, its tab stays out. The
+choice is kept on this device. Unlike iOS it isn't synced, there is no Places
+tab, and Live Pages, Studio and Code can't be tabs. The Inbox tab's dot is
+amber (your accent colour) for unread reports and red while a critical one is
+unread; screen readers say which.
 
 ## Entry surfaces: deep links, share sheet, shortcuts, widget, QR
 
