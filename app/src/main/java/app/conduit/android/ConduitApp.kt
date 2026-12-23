@@ -6,6 +6,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.os.PowerManager
 import android.os.SystemClock
+import androidx.core.content.pm.ShortcutInfoCompat
 import java.util.concurrent.atomic.AtomicBoolean
 import app.conduit.android.data.AndroidOutboxStorage
 import app.conduit.android.data.AttachmentStaging
@@ -571,7 +572,9 @@ class ConduitApp : Application() {
         chatShortcuts = ChatShortcutIndexer(
             scope = appScope,
             contextProvider = ::chatIndexContext,
-            publish = { AppShortcuts.publishChatShortcuts(this, it) },
+            publish = { entries ->
+                AppShortcuts.publishChatShortcuts(this, entries) { notificationAvatarCache.get(it, currentDashboardScope()) }
+            },
             maxEntriesProvider = { AppShortcuts.maxChatShortcuts(this) },
         )
         if (chatIndexContext() == null) chatShortcuts.clear()
@@ -590,6 +593,7 @@ class ConduitApp : Application() {
         dashboardRegistry.onDashboardRemoved = { id ->
             shortcutInbox.forgetDashboard(id)
             phoneSyncController.forgetDashboard(id)
+            forgetSignedOutBots()
         }
 
         // The offline copy lives in the app's files directory, where the
@@ -700,6 +704,7 @@ class ConduitApp : Application() {
                 app.conduit.android.ui.ChatWorkstreamsLogic.resolveActiveWorkstream(botWorkStore.state.value, ids, profile) != null
             },
             profileNameProvider = readProfileName,
+            publishBotConversation = ::publishBotConversation,
         )
         outboxDrainController = OutboxDrainController(
             activeDashboardScope = currentDashboardScope,
@@ -789,6 +794,7 @@ class ConduitApp : Application() {
                 pushStore.directKnownProfiles = names
                 lastKnownBotProfiles = names
                 readUnreadBotsWork(names)
+                dashboardRegistry.find(dashboardUrl)?.let { forgetMissingBots(it.id, names) }
             }
             val displayNames = buildMap {
                 putAll(pushStore.directProfileNames)
@@ -970,6 +976,7 @@ class ConduitApp : Application() {
             assistantPrefs.conversationProfile = null
             DiagLog.beginChat()
             chatShortcuts.clear()
+            forgetSignedOutBots()
             screenQuestions.discardAll()
             ThingLookupBus.consume()
             phoneSyncController.onSignedOut()
@@ -1278,6 +1285,30 @@ class ConduitApp : Application() {
                 directWebSocketBridge.stop()
             }
         }
+    }
+
+    /** The shortcut that makes [profile]'s Bot Chat an Android conversation; null with App Lock, like the chat shortcuts. */
+    private fun publishBotConversation(dashboardId: String?, profile: String, name: String): ShortcutInfoCompat? {
+        // Notifications know a dashboard by another id than the saved list does.
+        val entry = dashboardRegistry.dashboards()
+            .firstOrNull { pushService.dashboardIdOf(it.baseUrl).equals(dashboardId, ignoreCase = true) } ?: return null
+        val scope = normalizeDashboardScope(entry.baseUrl)
+        val sessionId = pushStore.directCanonicalBotChats["$scope|${profile.lowercase()}"]?.substringBefore(',')
+        val shortcut = ChatIndex.botEntry(ChatIndex.contextFor(entry.credentials(), entry), profile, name, sessionId) ?: return null
+        return AppShortcuts.publishBotConversation(this, shortcut, notificationAvatarCache.get(profile, scope))
+    }
+
+    /** Ends the conversations of bots that are gone from [dashboardId]. */
+    private fun forgetMissingBots(dashboardId: String, bots: List<String>) {
+        val prefix = ChatIndex.botShortcutPrefix(dashboardId)
+        val kept = bots.mapTo(HashSet()) { ChatIndex.botShortcutId(dashboardId, it) }
+        AppShortcuts.removeBotConversations(this) { it.startsWith(prefix) && it !in kept }
+    }
+
+    /** Ends the conversations of dashboards that were removed or signed out; a switch keeps them. */
+    private fun forgetSignedOutBots() {
+        val kept = dashboardRegistry.dashboards().filter { it.signedIn }.map { ChatIndex.botShortcutPrefix(it.id) }
+        AppShortcuts.removeBotConversations(this) { id -> kept.none(id::startsWith) }
     }
 
     /** Signed-in dashboard and profile labels for the chat index, or null when signed out or biometric-locked. */

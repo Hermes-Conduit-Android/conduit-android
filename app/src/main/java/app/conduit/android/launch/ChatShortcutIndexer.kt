@@ -3,8 +3,10 @@ package app.conduit.android.launch
 import app.conduit.android.data.Credentials
 import app.conduit.android.data.SavedDashboardEntry
 import app.conduit.android.data.SessionManagement
+import app.conduit.android.proto.BotCanonicalSession
 import app.conduit.android.proto.BotProfile
 import app.conduit.android.proto.SessionSummary
+import app.conduit.android.push.NotificationCopy
 import java.net.URLEncoder
 import java.security.MessageDigest
 import kotlinx.coroutines.CoroutineScope
@@ -49,9 +51,20 @@ object ChatIndex {
 
     /** Deterministic `chat_<hash>` id over dashboard, kind, profile and session identity. */
     fun shortcutId(dashboardId: String, kind: WidgetConversationKind, profile: String, sessionId: String): String =
-        AppShortcuts.CHAT_ID_PREFIX + MessageDigest.getInstance("SHA-256")
-            .digest("${dashboardId.trim().lowercase()}|${kind.raw}|$profile|$sessionId".toByteArray())
-            .take(8).joinToString("") { (it.toInt() and 0xff).toString(16).padStart(2, '0') }
+        AppShortcuts.CHAT_ID_PREFIX + hash("${dashboardId.trim().lowercase()}|${kind.raw}|$profile|$sessionId")
+
+    /**
+     * `bot_<dashboard hash>_<bot hash>`. Android keeps a person's priority, silence and sound for a bot
+     * under this id, so it leaves out the session, which changes under a Bot Chat.
+     */
+    fun botShortcutId(dashboardId: String, profile: String): String =
+        botShortcutPrefix(dashboardId) + hash(profile.trim().lowercase())
+
+    /** What the ids of all of one dashboard's bots start with. */
+    fun botShortcutPrefix(dashboardId: String): String = "${AppShortcuts.BOT_ID_PREFIX}${hash(dashboardId.trim().lowercase())}_"
+
+    private fun hash(text: String): String = MessageDigest.getInstance("SHA-256").digest(text.toByteArray())
+        .take(8).joinToString("") { (it.toInt() and 0xff).toString(16).padStart(2, '0') }
 
     fun build(
         context: ChatIndexContext?,
@@ -78,11 +91,15 @@ object ChatIndex {
         fun entry(kind: WidgetConversationKind, profile: String, sessionId: String, rawTitle: String, uri: String?): ChatShortcutEntry? {
             if (uri == null) return null
             val title = clean(rawTitle).ifEmpty { return null }
-            val id = shortcutId(dashboardId, kind, profile, sessionId.ifEmpty { "bot" })
+            val id = when (kind) {
+                WidgetConversationKind.Bot -> botShortcutId(dashboardId, profile)
+                WidgetConversationKind.Dashboard -> shortcutId(dashboardId, kind, profile, sessionId)
+            }
             if (!seen.add(id)) return null
             val dashPart = if (dashboardLabel.isNotEmpty()) " · $dashboardLabel" else ""
             val profPart = clean(profile).let { if (it.isNotEmpty()) " — $it" else "" }
-            val longLabel = clip("$title$dashPart$profPart", LONG_MAX)
+            // Android titles a bot's conversation with its long label, so that is only the bot's name.
+            val longLabel = clip(if (kind == WidgetConversationKind.Bot) title else "$title$dashPart$profPart", LONG_MAX)
             return ChatShortcutEntry(
                 id, kind, profile, sessionId, clip(title, SHORT_MAX), longLabel, clip(title, LONG_MAX), uri,
             )
@@ -109,7 +126,9 @@ object ChatIndex {
                 val sessionId = bot.canonicalSessionId.orEmpty()
                 val uri = sessionId.takeIf { it.isNotBlank() }?.let { widgetUri(WidgetConversationKind.Bot, profile, it) }
                     ?: "conduit://bot/${enc(profile)}".takeIf { ConduitBotLink.parse(it)?.profile == profile }
-                entry(WidgetConversationKind.Bot, profile, sessionId, bot.displayLabel.ifBlank { profile }, uri)
+                // An unnamed main bot is called what its notifications call it.
+                val name = bot.displayLabel.takeUnless { it.equals("default", ignoreCase = true) } ?: NotificationCopy.mainBotName
+                entry(WidgetConversationKind.Bot, profile, sessionId, name, uri)
             }
             .take(limit)
             .toList()
@@ -118,6 +137,12 @@ object ChatIndex {
         val keptSessions = sessionEntries.take(limit - reservedBots)
         val keptBots = botEntries.take(limit - keptSessions.size)
         return keptSessions + keptBots
+    }
+
+    /** The entry [build] makes for a bot, from the little a notification knows of it. */
+    fun botEntry(context: ChatIndexContext?, profile: String, name: String, sessionId: String?): ChatShortcutEntry? {
+        val session = sessionId?.let { BotCanonicalSession(it, resolvedId = null, lastActive = null, preview = null) }
+        return build(context, bots = listOf(BotProfile(name = profile, displayName = name, canonicalSession = session)), limit = 1).singleOrNull()
     }
 
     /** Prefers a unique exact match over [exactLabels], then a unique substring match over [partialLabels]; fails closed on ambiguity. */
