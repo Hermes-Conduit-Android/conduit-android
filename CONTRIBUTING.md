@@ -145,8 +145,7 @@ Run the checks before you open a pull request:
 other flags run only their group, and you can combine them (for example
 `--repo --android`). `./tools/check.sh` runs the same check groups as
 CI (repo/l10n, relay, and Android), though CI splits the Android Gradle
-steps and uses higher heap flags (`-Xmx3g --max-workers=2`) instead of
-a single `./gradlew` call with `gradle.properties` defaults, so a
+steps into parallel jobs instead of a single `./gradlew` call, so a
 resource failure can differ by machine. See
 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md#local-checks--ci-pipeline)
 for the exact differences.

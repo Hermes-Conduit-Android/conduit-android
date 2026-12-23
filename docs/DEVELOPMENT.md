@@ -30,15 +30,15 @@ see [RELEASE-GITHUB.md](RELEASE-GITHUB.md).
 Local Gradle resources come from `gradle.properties`:
 
 ```properties
-org.gradle.jvmargs=-Xmx2g
-kotlin.daemon.jvmargs=-Xmx1g
+org.gradle.jvmargs=-Xmx4g
+kotlin.daemon.jvmargs=-Xmx3g
 android.useAndroidX=true
 org.gradle.caching=true
 org.gradle.parallel=true
 org.gradle.configuration-cache=true
 ```
 
-CI overrides the daemon heap settings for its Gradle steps; see
+CI passes these same daemon heap settings explicitly for its Gradle steps; see
 [Local Checks & CI Pipeline](#local-checks--ci-pipeline).
 
 Release shrinking is off on purpose. `app/build.gradle.kts` sets `isMinifyEnabled = false` and
@@ -164,7 +164,7 @@ Exact Gradle differences vs local `./tools/check.sh --android`:
 | Aspect | Local `check.sh --android` | CI `android-tests` / `android-lint` / `android-build` jobs |
 | --- | --- | --- |
 | Invocation | One `./gradlew` call with all three tasks | Three parallel jobs (`:app:testDebugUnitTest`, `:app:lintDebug`, `:app:assembleDebug`) so lint and APK assembly run concurrently with unit tests without contending for CPU |
-| Heap | `gradle.properties` defaults (`-Xmx2g` daemon, `-Xmx1g` Kotlin daemon, `2g` test fork heap) | `-Dorg.gradle.jvmargs=-Xmx4g`, `-Pkotlin.daemon.jvmargs=-Xmx3g`, `2g` test fork heap |
+| Heap | `gradle.properties` defaults (`-Xmx4g` daemon, `-Xmx3g` Kotlin daemon, `2g` test fork heap) | `-Dorg.gradle.jvmargs=-Xmx4g`, `-Pkotlin.daemon.jvmargs=-Xmx3g`, `2g` test fork heap |
 | Workers | Gradle default (available cores); unit tests use `maxParallelForks = cores / 2` | Gradle default (4 vCPUs on `ubuntu-latest`); unit tests use 2 parallel forks |
 | Console | `--console=plain` | `--console=plain` |
 
