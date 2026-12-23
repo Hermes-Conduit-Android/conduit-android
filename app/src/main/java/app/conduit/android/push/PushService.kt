@@ -239,8 +239,7 @@ class PushService(
         val synced = preferences.withDetail(store.notificationDetail)
         store.notificationPreferences = synced
         _notificationPreferences.value = synced
-        val registration = store.registration ?: return
-        syncPreferencesToRelay(registration, synced)
+        syncPreferencesToRelay { synced }
     }
 
     override fun availableUnifiedPushDistributors(): List<UnifiedPushDistributor> =
@@ -282,23 +281,24 @@ class PushService(
         val updatedLocalPrefs = store.notificationPreferences.withDetail(detail)
         store.notificationPreferences = updatedLocalPrefs
         _notificationPreferences.value = updatedLocalPrefs
-        val registration = store.registration ?: return
-        syncPreferencesToRelay(registration, registration.preferences.withDetail(detail))
+        syncPreferencesToRelay { it.withDetail(detail) }
     }
 
-    private suspend fun syncPreferencesToRelay(
-        registration: RelayRegistration,
-        preferences: NotificationPreferences,
-    ) {
+    private suspend fun syncPreferencesToRelay(change: (NotificationPreferences) -> NotificationPreferences) {
+        fun changed() = store.registration?.let { it.copy(preferences = change(it.preferences)) }
         // This phone draws the push, so the choice holds even if the relay can't be told now:
         // the next enable() sends it again.
-        val updated = registration.copy(preferences = preferences)
-        store.registration = updated
-        updated.deviceToken?.let { tokenOrEndpoint ->
-            if (isUnifiedPushToken(tokenOrEndpoint)) {
-                updateUnifiedPushRelay(updated, tokenOrEndpoint)
-            } else {
-                update(updated, tokenOrEndpoint)
+        store.registration = changed() ?: return
+        fcmTokenLock.withLock {
+            // Again, because a token sent meanwhile stored the preferences it started with.
+            val updated = changed() ?: return
+            store.registration = updated
+            updated.deviceToken?.let { tokenOrEndpoint ->
+                if (isUnifiedPushToken(tokenOrEndpoint)) {
+                    updateUnifiedPushRelay(updated, tokenOrEndpoint)
+                } else {
+                    update(updated, tokenOrEndpoint)
+                }
             }
         }
     }
@@ -998,7 +998,13 @@ class PushService(
      * A push token that changed ([ConduitMessagingService.onNewToken]): the
      * relay is told, since its old one no longer reaches this phone.
      */
-    suspend fun tokenRefreshed(token: String): Unit = fcmTokenLock.withLock {
+    suspend fun tokenRefreshed(token: String) {
+        // Before the wait: afterwards this can be the token Settings has just replaced.
+        if (store.registration?.deviceToken == token) return
+        fcmTokenLock.withLock { sendRefreshedToken(token) }
+    }
+
+    private suspend fun sendRefreshedToken(token: String) {
         // Whatever the preferred transport, a retained relay registration stays
         // worth keeping current: Direct arms app-local polling without
         // disarming the FCM listener (ConduitMessagingService has no transport
