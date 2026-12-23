@@ -14,12 +14,13 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
 | app entry (`app.conduit.android`) | Process wiring; single-activity Compose host | `ConduitApp.kt`, `MainActivity.kt` |
 | `data/` | Dashboard client, chat state, stores, feature APIs | `Connection.kt`, `ChatReducer.kt`, `ChatCache.kt`, `LocalChatNoteStore.kt`, `DiagLog.kt`, `DashboardRegistry.kt`, `CredentialStore.kt`, `AppLock.kt` |
 | `proto/` | Hermes wire JSON → models (parsers; `Parse.kt` imports `data.*`) | `Parse.kt`, `StreamEvent.kt`, `Cards.kt`, `Cards*` (`BoardCards.kt`, `ComposedCards.kt`, `DiffCards.kt`, `InfoCards.kt`, `MediaCards.kt`, `ReviewCards.kt`) |
-| `net/` | HTTP, WebSocket RPC, sign-in, Cloudflare Access | `DashboardHttp.kt`, `RpcSocket.kt`, `DashboardAuth.kt`, `DashboardSignIn.kt`, `NativeOAuth.kt`, `CloudflareAccess.kt`, `CloudflareEdge.kt` |
+| `net/` | HTTP, WebSocket RPC, sign-in, Cloudflare Access, extra proxy headers | `DashboardHttp.kt`, `RpcSocket.kt`, `DashboardAuth.kt`, `DashboardSignIn.kt`, `NativeOAuth.kt`, `CloudflareAccess.kt`, `CloudflareEdge.kt`, `CustomHeaders.kt` |
 | `push/` | Pairing, 3 push transports, notifications, E2E | `PushTransport.kt`, `PushNotifier.kt`, `NotificationE2E.kt`, `RelayClient.kt`, `TokenProof.kt` |
 | `voice/` | Classic voice loop, dictation, read-aloud, wake phrase, live transcription | `VoiceMode.kt`, `VoiceConversation.kt`, `HermesLiveTranscription.kt` |
 | `voice/live/` | Streaming live-voice provider wires | `GeminiLiveProtocol.kt`, `QwenLiveProtocol.kt`, `GrokLiveProtocol.kt`, `LocalLiveProtocol.kt` |
 | `assistant/` | Android default digital assistant (`VoiceInteractionService`), unbounded dictation overlay, screen context handoff, recognition proxy | `ConduitVoiceInteractionSession.kt` (also hosts `ConduitVoiceInteractionService` & `ConduitVoiceInteractionSessionService`), `ConduitRecognitionService.kt`, `AssistantActivity.kt`, `AssistantDictationController.kt`, `AssistantSheet.kt`, `LiveTranscriptText.kt`, `AssistantTriggerAnimation.kt`, `AssistantContextStore.kt`, `AssistantPrefs.kt`, `AssistantRole.kt` |
 | `calls/` | Hermes calls as Android Telecom calls | `ConduitCallManager.kt`, `ConduitConnectionService.kt`, `IncomingCalls.kt`, `CallPlan.kt` |
+| `computer/` | Conduit for desktop: its codes, the sealed sign-in exchange, the one-time offer | `ComputerPairing.kt`, `ComputerMailbox.kt`, `DesktopOffer.kt`, `Bip39Words.kt` |
 | `location/` | Sealed location sharing, spots/geofences | `LocationController.kt`, `LocationCrypto.kt`, `SealedHostClient.kt` |
 | `health/` | Sealed Health Connect sharing | `HealthController.kt`, `HealthConnectSource.kt`, `HealthSyncEngine.kt`, `HealthSyncJobService.kt` |
 | `phone/` | Sealed Calendar & Reminders sync, alarms, status/Focus, contacts, shortcuts, and photos | `PhoneSyncCrypto.kt`, `PhoneSyncModels.kt`, `PhoneSyncEngine.kt`, `PhoneSyncController.kt`, `CalendarContractPhoneSource.kt`, `LocalRemindersPhoneSource.kt`, `AndroidPhoneAlarmSource.kt`, `AndroidPhoneStatusSource.kt`, `PhonePeople.kt`, `AndroidShortcutRunner.kt`, `PhonePhotoLibrary.kt`, `MediaStorePhotos.kt` |
@@ -41,10 +42,10 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
   (`AppShortcuts.publish`), refreshes the launcher widget, and wires the debounced `ChatShortcutIndexer` (fed by
   `SessionsViewModel`, `BotsViewModel`, `connection.onBotRosterLoaded`, cleared on `onSignedOut`, `onDashboardChanged`, and biometric-locked sign-ins). It builds **one shared OkHttp client** for both REST and WebSockets
   (`pingInterval(25, TimeUnit.SECONDS)` for WebSocket pings, `readTimeout(0)` so a slow pong never drops the socket, and
-  `CloudflareAccessInterceptor` attached; see "Dashboard transport" below). On that client it owns **one `Connection`**
+  `CloudflareAccessInterceptor` and then `CustomHeadersInterceptor` attached; see "Dashboard transport" below). On that client it owns **one `Connection`**
   (`data/Connection.kt`, running on an application `CoroutineScope(SupervisorJob() + Dispatchers.Default)` and exposed to UI through
   `ui/ConduitConnection.kt`'s `ConnectionAdapter`), the encrypted stores (`EncryptedCredentialStore` behind `CredentialStore`,
-  `DashboardRegistry` over `EncryptedRegistryStorage`, and `EncryptedPushStore` for push state), and the `AppLock` biometric gate
+  `DashboardRegistry` over `EncryptedRegistryStorage`, `CustomHeaderStore` over a second file of it, and `EncryptedPushStore` for push state), and the `AppLock` biometric gate
   state. It also wires the feature subsystems screens call: `ChatCache` (offline chat copy in `filesDir`, with `LocalChatNoteStore` scoped alongside it), `BotPictureStore`,
   `WorkspaceTextCache`, `BotWorkDiskCache`/`BotWorkStore`, `NeedsYouStore`, push (`PushService`, `PushNotifier`,
   `DirectHostPushWatcher`, `DirectWebSocketBridge`, `ChatOnScreenSync`), voice (`VoicePrefs`, `VoiceBackend` over
@@ -132,6 +133,12 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
   "Hermes", `ConduitConnectionService` is the Telecom `ConnectionService` (its `onCreateOutgoingConnection` returns `null`),
   `IncomingCalls` draws the full-screen ringing notification (and rings as a notification when Telecom refuses), `CallPlan` is the
   pure ring/missed/busy/notify rule. See "Voice providers and calls" below.
+- **`computer/`**. Sign-ins handed to and from Conduit for desktop. `ComputerPairing` holds what both apps must agree on (the desktop's
+  `src/main/pairCrypto.ts`): X25519, HKDF-SHA256 and AES-256-GCM with the inbox in the associated data, and the four BIP39 words.
+  `ComputerMailbox` speaks to the rooms mailbox the code names, not to the dashboard: Pair a Computer leaves one sealed envelope in the
+  computer's inbox; Sign In from Your Computer makes an inbox of its own, signs each request to it (Ed25519), long-polls for the answer
+  and deletes it. `ComputerLinkBus` carries a code from `MainActivity` or a scanner to its screen; the received dashboards sign in on the
+  `signin` route, each with a `SignInViewModel` of its own.
 - **`location/`**. Phone-to-Hermes location sharing: `LocationController`/`LocationSyncEngine` own settings and sync,
   `LocationFixProvider` reads fixes, `GeofenceSpotMonitor` watches saved spots (`PulseSpotWatcher` drives Pulse "Walking past"), and
   `LocationCrypto` (`SealingScheme`: X25519 + HKDF-SHA256 + ChaCha20-Poly1305) with `SealedHostClient` seals every batch to the bound
@@ -238,6 +245,10 @@ One active dashboard + profile at a time (`Connection` in `data/Connection.kt`; 
   capabilities: `?profile=` vs `?conduit_profile=`, omitted for `default`), and signed audio sockets via `Connection.openAudioSocket`
   for Hermes speech and live-voice relays (`/api/audio/transcribe-stream`, `/api/audio/speak-stream`, the speech server's speak
   socket, and Grok/Local Live plugin sockets).
+- **Where a message was sent from.** `Connection.send` and `sendQueued` first `POST /api/plugins/conduit_push/turn-surface` (chat id,
+  SHA-256 of the exact text, `android`, `typed` or `spoken`, and `heard` when Read replies aloud will read the reply) when the plugin
+  reports `turn-surface-android` (0.338.0). The send waits at most 600 ms for it, and a send that was refused or never left posts `turn-surface/discard`
+  (`data/TurnSurface.kt`). Shortcuts, the widget's refresh and mini apps (`sendPromptResult`) report nothing.
 - **Attachments use both.** OkHttp closes a socket asked to send a message over 16 MB, so `ChatViewModel.stageUploads` inlines files up
   to `AttachmentSizeLimit.INLINE_MAXIMUM_MEGABYTES` in `file.attach` and hands larger ones to `Connection.uploadFile`: a multipart
   `POST /api/files/upload-stream` into the profile's `attachments/` folder, then `file.attach` with that `path`. Hermes answers
@@ -262,6 +273,16 @@ One active dashboard + profile at a time (`Connection` in `data/Connection.kt`; 
   `CloudflareAccessInterceptor` (wired in `ConduitApp`, credentials in `CloudflareAccessHolder`) adds the per-origin service token
   and/or harvested `CF_Authorization` cookie (`net/CloudflareEdge.kt`) to both REST and the socket upgrade. Credentials stay
   encrypted on-device; a saved sign-in may require the biometric lock (`data/AppLock.kt`).
+- **Extra headers** for any other reverse proxy live in `CustomHeaderStore` (`net/CustomHeaders.kt`): by exact HTTPS origin, in the
+  encrypted file `conduit_headers`, kept on Sign Out and dropped by `DashboardRegistry.onDashboardRemoved` unless another saved dashboard
+  has the same origin. `CustomHeadersInterceptor` puts them on every request of the shared client to that origin, the socket upgrades
+  included, and never replaces a header the request already has. It runs after `CloudflareAccessInterceptor`, so the Access token wins.
+  `RelayClient` takes the interceptor off its copy of the client. OkHttp and WebView both keep such headers on a redirect to another
+  origin, so `DashboardAuth`, `DashboardHttp` and `RpcSocket` follow redirects only within the origin (`SameOriginRedirectInterceptor`),
+  and the sign-in WebViews (`ui/SignInPageHeaders.kt`) send them on the first request only and load a redirect off the origin again
+  without them. A native browser sign-in needs `Authorization` for its own bearer: when an extra header takes that name and Hermes offers
+  its session token, `SignInViewModel` asks for the token instead. A socket upgrade answered 401 or 403 fails with
+  `SocketSignInRefusedException`, which the token form shows as a refused token, naming the proxy too when it takes `Authorization`.
 - **TLS trust** is Android's alone, for OkHttp, the socket and the WebViews: `res/xml/network_security_config.xml` lists the system's
   certificates and the ones the user installed, and permits cleartext. No code accepts a certificate Android refuses.
   `readServerCertificate` (`data/ServerCertificate.kt`, behind `ui/ServerCertificateScreen.kt`) reads the chain a server presents through a

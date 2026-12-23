@@ -16,6 +16,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -1493,6 +1494,158 @@ class DirectHostPushWatcherTest {
         assertTrue(announced.isEmpty())
         assertEquals("pulse-custom-id", store.directPulseHomeChats["dash"])
         assertTrue(callOrder.indexOf(DirectHostPushWatcher.PULSE_FEED_PATH) < callOrder.indexOf(DirectHostPushWatcher.PROFILE_SESSIONS_PATH))
+    }
+
+    /** A Pulse turn as the host lists it: a reply in Pulse's hidden chat, and then its card. */
+    private class PulseTurns(running: Boolean = true) {
+        var replies = """{"id":"seed","session_id":"pulse-home","at":1000.0}"""
+        var cards = ""
+        var now = 1001.0
+        var hostDown = false
+        private var elapsedMs = 0L
+        val announced = mutableListOf<DirectAlert>()
+        private val store = InMemoryPushStore()
+        val watcher = DirectHostPushWatcher(
+            dashboard = DashboardRequest { _, path, _, _, _ ->
+                if (hostDown) throw IOException("host unreachable")
+                Json.parseToJsonElement(
+                    when (path) {
+                        DirectHostPushWatcher.WAITING_PATH -> """{"waiting":[],"replies":[$replies],"now":$now}"""
+                        DirectHostPushWatcher.PULSE_FEED_PATH -> """{"profile":"scout","home_chat_id":"pulse-home","cards":[$cards]}"""
+                        else -> """{"rings":[],"sessions":[]}"""
+                    },
+                ).jsonObject
+            },
+            activeProfile = { "default" },
+            isSignedIn = { true },
+            memory = DirectPollMemory(store),
+            onAlert = { announced += it },
+            readReplyCursor = { store.directReplyCursors[it] },
+            writeReplyCursor = { k, v -> store.directReplyCursors = store.directReplyCursors + (k to v) },
+            pollIntervalMs = { 300_000L },
+            elapsedClock = { elapsedMs },
+        ).also { watcher ->
+            // A loop that never gets to run: only the test's own sweeps do.
+            if (running) watcher.start(CoroutineScope(StandardTestDispatcher()))
+        }
+
+        fun sweep(at: Double): List<String> = runBlocking {
+            elapsedMs += ((at - now) * 1000).toLong()
+            now = at
+            announced.clear()
+            watcher.pollOnce()
+            announced.map { it.id }
+        }
+
+        fun reply(id: String, at: Double) = """{"id":"$id","session_id":"pulse-home","body":"Words","at":$at}"""
+
+        fun card(id: Int, at: Double, kind: String = "brief", updated: Double? = null) =
+            """{"id":$id,"kind":"$kind","level":"push","news":"Words","chat_id":"pulse-home","created_at":$at,"updated_at":$updated}"""
+    }
+
+    @Test
+    fun `a Pulse turn alerts once, by its card, with Pulse's bot picture`() {
+        val pulse = PulseTurns()
+        pulse.sweep(1001.0)
+
+        // The reply is listed before Pulse has made the card: nothing yet.
+        pulse.replies = pulse.reply("brief", 1010.0)
+        assertEquals(emptyList<String>(), pulse.sweep(1012.0))
+        pulse.cards = pulse.card(1, 1030.0)
+        assertEquals(listOf("pulse:1"), pulse.sweep(1032.0))
+        assertEquals("scout", pulse.announced.single().avatarProfile)
+        assertEquals(emptyList<String>(), pulse.sweep(1200.0))
+
+        // Card already there when the reply is first read, for a follow-up and a noticed item,
+        // the second stamped a moment before its reply.
+        listOf("followup", "noticed").forEachIndexed { index, kind ->
+            val at = 2000.0 + index * 1000
+            pulse.replies = pulse.reply(kind, at)
+            pulse.cards = pulse.card(index + 2, if (index == 0) at + 20 else at - 1, kind)
+            assertEquals(listOf("pulse:${index + 2}"), pulse.sweep(at + 25))
+            assertEquals(emptyList<String>(), pulse.sweep(at + 200))
+        }
+    }
+
+    @Test
+    fun `a Pulse chat reply with no new card is still alerted`() {
+        val pulse = PulseTurns()
+        pulse.sweep(1001.0)
+
+        pulse.replies = pulse.reply("chat", 1010.0)
+        assertEquals(emptyList<String>(), pulse.sweep(1012.0))
+        // The loop comes back for it within Pulse's tick, not at its own five minutes.
+        assertEquals(30_000L, pulse.watcher.nextDelayMs())
+        assertEquals(listOf("reply:default:chat"), pulse.sweep(1110.0))
+
+        // A follow-up retold on a card the phone already had is not notified by the card again.
+        pulse.replies = pulse.reply("first", 2000.0)
+        pulse.cards = pulse.card(1, 2020.0, "followup")
+        assertEquals(listOf("pulse:1"), pulse.sweep(2025.0))
+        pulse.replies = pulse.reply("retold", 3000.0)
+        pulse.cards = pulse.card(1, 3020.0, "followup")
+        assertEquals(emptyList<String>(), pulse.sweep(3025.0))
+        assertEquals(listOf("reply:default:retold"), pulse.sweep(3100.0))
+
+        // A report that rewrites an older card and adds one: the reply speaks for the rewrite.
+        pulse.replies = pulse.reply("report", 3500.0)
+        pulse.cards = pulse.card(1, 3020.0, "noticed", updated = 3520.0) + "," + pulse.card(7, 3520.0, "noticed")
+        assertEquals(listOf("pulse:7", "reply:default:report"), pulse.sweep(3525.0))
+
+        // A card answers only for the reply just before it, not for an earlier chat reply.
+        pulse.replies = pulse.reply("asked", 4000.0) + "," + pulse.reply("turn", 4030.0)
+        pulse.cards = pulse.card(2, 4029.0)
+        assertEquals(listOf("pulse:2"), pulse.sweep(4060.0))
+        assertEquals(listOf("reply:default:asked"), pulse.sweep(4100.0))
+    }
+
+    @Test
+    fun `a held Pulse chat reply is announced when the host cannot be read again`() {
+        val pulse = PulseTurns()
+        pulse.sweep(1001.0)
+        pulse.replies = pulse.reply("chat", 1010.0)
+        assertEquals(emptyList<String>(), pulse.sweep(1012.0))
+
+        pulse.hostDown = true
+        assertEquals(emptyList<String>(), pulse.sweep(1060.0))
+        assertEquals(listOf("reply:default:chat"), pulse.sweep(1110.0))
+        assertEquals("Words", pulse.announced.single().body)
+
+        // Once only, also when the host answers again and still lists it.
+        pulse.hostDown = false
+        assertEquals(emptyList<String>(), pulse.sweep(1140.0))
+
+        // Or when the host is back too late to list it at all.
+        pulse.replies = pulse.reply("late", 2000.0)
+        assertEquals(emptyList<String>(), pulse.sweep(2002.0))
+        pulse.replies = ""
+        assertEquals(listOf("reply:default:late"), pulse.sweep(2700.0))
+        assertEquals(emptyList<String>(), pulse.sweep(2730.0))
+    }
+
+    @Test
+    fun `a held Pulse chat reply is announced when the loop stops, unless disarmed`() {
+        fun held() = PulseTurns().apply {
+            sweep(1001.0)
+            replies = reply("chat", 1010.0)
+            assertEquals(emptyList<String>(), sweep(1012.0))
+        }
+
+        val left = held()
+        left.watcher.stop()
+        assertEquals(listOf("reply:default:chat"), left.announced.map { it.id })
+
+        val disarmed = held()
+        disarmed.watcher.stop(announceHeld = false)
+        assertEquals(emptyList<String>(), disarmed.announced.map { it.id })
+    }
+
+    @Test
+    fun `a Pulse chat reply is not held when the loop is not running`() {
+        val pulse = PulseTurns(running = false)
+        pulse.sweep(1001.0)
+        pulse.replies = pulse.reply("chat", 1010.0)
+        assertEquals(listOf("reply:default:chat"), pulse.sweep(1012.0))
     }
 
     @Test

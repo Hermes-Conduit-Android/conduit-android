@@ -49,6 +49,12 @@ enum class SocketState { Closed, Connecting, Open }
 class RpcSocketClosedException(message: String) : IOException(message)
 
 /**
+ * The upgrade was answered 401 or 403: Hermes, or a proxy in front of it,
+ * refused the sign-in. Hermes answers a wrong token or ticket with 403.
+ */
+class SocketSignInRefusedException(cause: Throwable) : IOException(cause.message, cause)
+
+/**
  * JSON-RPC 2.0 over an OkHttp WebSocket. Pure Kotlin/JVM; no Android classes.
  *
  * Wire facts (verified live on the dashboard):
@@ -67,7 +73,9 @@ class RpcSocketClosedException(message: String) : IOException(message)
  * `params` get `"profile": <name>` added when [profile] is not `default` and
  * the caller didn't set one.
  *
- * Every upgrade sends header `X-Conduit-Client: conduit`.
+ * Every upgrade sends header `X-Conduit-Client: conduit`, and follows a
+ * redirect only within the dashboard's origin: OkHttp would take the proxy
+ * headers along to any other (iOS `DashboardWebSocketSession`).
  * [open] suspends until [SocketState.Open] or throws on failure. On
  * close/failure: state → [SocketState.Closed], every pending call fails with
  * an [IOException]-derived exception, keepalive stops. [close] is idempotent.
@@ -84,12 +92,18 @@ class RpcSocketClosedException(message: String) : IOException(message)
  * policy is the caller's; this class only exposes [state].
  */
 class RpcSocket(
-    private val client: OkHttpClient,
+    client: OkHttpClient,
     private val scope: CoroutineScope,
     private val keepaliveIntervalMs: Long = DEFAULT_KEEPALIVE_INTERVAL_MS,
     private val pingTimeoutMs: Long = PING_CALL_TIMEOUT_MS,
     private val log: (String) -> Unit = {},
 ) {
+
+    private val client: OkHttpClient = client.newBuilder()
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .addInterceptor(SameOriginRedirectInterceptor)
+        .build()
 
     private val _events = MutableSharedFlow<JsonObject>(
         replay = EVENT_REPLAY,
@@ -623,7 +637,8 @@ class RpcSocket(
         }
 
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-            socketDown(t, expectedGen = gen)
+            val refused = response?.code == 401 || response?.code == 403
+            socketDown(if (refused) SocketSignInRefusedException(t) else t, expectedGen = gen)
         }
     }
 

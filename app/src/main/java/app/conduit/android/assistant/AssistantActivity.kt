@@ -277,7 +277,7 @@ class AssistantActivity : FragmentActivity() {
         prepareSession()
     }
 
-    internal fun sendPrompt(question: String, attachScreenText: Boolean, attachScreenshot: Boolean, onSent: () -> Unit, onError: () -> Unit = {}) {
+    internal fun sendPrompt(question: String, attachScreenText: Boolean, attachScreenshot: Boolean, onSent: () -> Unit, spoken: Boolean = false, onError: () -> Unit = {}) {
         val current = session ?: return
         if (loadingConversation || sendingPrompt) return
         val snapshot = contextStore?.forToken(token); val screen = snapshot?.screen; val text = question.trim()
@@ -286,7 +286,7 @@ class AssistantActivity : FragmentActivity() {
         val outbound = if (useText) ScreenContextPromptBuilder.build(screen, text) else text
         if (outbound.isBlank() && !useShot) return
         errorMessage = null
-        if (!useShot) { current.chat.send(outbound); onSent(); return }
+        if (!useShot) { current.chat.send(outbound, spoken = spoken); onSent(); return }
 
         sendingPrompt = true
         lifecycleScope.launch {
@@ -318,7 +318,7 @@ class AssistantActivity : FragmentActivity() {
                 }
                 val attachment = owned.getAndSet(null) ?: return@launch
                 val delivered = CompletableDeferred<Boolean>()
-                current.chat.sendWithOneShotAttachment(outbound, attachment) { delivered.complete(it) }
+                current.chat.sendWithOneShotAttachment(outbound, attachment, spoken) { delivered.complete(it) }
                 if (delivered.await()) {
                     onSent()
                 } else {
