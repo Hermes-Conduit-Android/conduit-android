@@ -26,6 +26,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
@@ -87,6 +88,25 @@ class MediaStorePhotosTest {
         assertEquals(listOf(false, true), found.map { it.favorite })
         assertEquals(1_760_000_000_000L, found.first().atMillis)
         assertEquals("as shown, not as stored", listOf(400 to 300, 300 to 400), found.map { it.width to it.height })
+    }
+
+    /** Android shows an app the pictures it saved itself, whatever the user picked under "select photos". */
+    @Test
+    fun `with chosen photos only, pictures Conduit saved itself are left out`() = runBlocking {
+        val mine = MediaStore.MediaColumns.OWNER_PACKAGE_NAME to context.packageName
+        media.rows[1] = (row(null, 1_760_000_000L) + mine).toMutableMap()
+        media.rows[2] = (row(null, 1_750_000_000L) + (mine.first to "com.example.camera")).toMutableMap()
+        media.rows[3] = row(null, 1_740_000_000L)
+        val catalog = MediaStorePhotoCatalog(context)
+        shadowOf(context as Application).grantPermissions(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
+        assertEquals(PhonePhotoAccess.LIMITED, catalog.access)
+        assertEquals(listOf("2:1750000000", "3:1740000000"), catalog.newest(5)!!.map { it.localId })
+        assertNull("not to be shown or sent either", catalog.version("1:1760000000"))
+        assertNotNull(catalog.version("2:1750000000"))
+
+        shadowOf(context as Application).grantPermissions(Manifest.permission.READ_MEDIA_IMAGES)
+        assertEquals("with full access they count like any other", 3, catalog.newest(5)!!.size)
+        assertNotNull(catalog.version("1:1760000000"))
     }
 
     @Test

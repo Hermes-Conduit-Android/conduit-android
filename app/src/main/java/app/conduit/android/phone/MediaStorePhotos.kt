@@ -44,6 +44,7 @@ import java.time.LocalDateTime
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import java.util.PriorityQueue
 import java.util.UUID
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -58,8 +59,16 @@ class MediaStorePhotoCatalog(private val context: Context) : PhonePhotoCatalog {
         ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
     }
 
+    /**
+     * With "select photos", Android also shows an app every picture it saved itself (the Hermes album), chosen
+     * or not. The user was told Conduit sees only the ones they chose, so its own don't count.
+     */
+    private val leavesOutOwn: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && access == PhonePhotoAccess.LIMITED
+
     override fun newest(limit: Int): List<PhonePhotoAsset>? {
+        val leavesOutOwn = leavesOutOwn
         val columns = buildList {
+            if (leavesOutOwn) add(MediaStore.MediaColumns.OWNER_PACKAGE_NAME)
             add(MediaStore.Images.Media._ID)
             add(MediaStore.Images.Media.DATE_TAKEN)
             add(MediaStore.Images.Media.DATE_ADDED)
@@ -79,23 +88,27 @@ class MediaStorePhotoCatalog(private val context: Context) : PhonePhotoCatalog {
                 val turn = row.getColumnIndexOrThrow(MediaStore.Images.Media.ORIENTATION)
                 val folder = row.getColumnIndexOrThrow(MediaStore.Images.Media.BUCKET_DISPLAY_NAME)
                 val favorite = row.getColumnIndex(MediaStore.MediaColumns.IS_FAVORITE)
-                buildList {
-                    while (row.moveToNext()) {
-                        val addedSeconds = row.getLong(added)
-                        // As it's shown, not as it's stored.
-                        val sideways = row.getInt(turn) % 180 != 0
-                        add(
-                            PhonePhotoAsset(
-                                localId = localId(row.getLong(id), addedSeconds),
-                                // A saved or received picture often has no capture time.
-                                atMillis = row.getLong(taken).takeIf { it > 0 } ?: (addedSeconds * 1_000L),
-                                screenshot = isScreenshotFolder(row.getString(folder)),
-                                favorite = favorite >= 0 && row.getInt(favorite) == 1,
-                                width = row.getInt(if (sideways) height else width), height = row.getInt(if (sideways) width else height),
-                            ),
-                        )
-                    }
-                }.sortedByDescending { it.atMillis }.take(limit)
+                val owner = row.getColumnIndex(MediaStore.MediaColumns.OWNER_PACKAGE_NAME)
+                // The oldest one kept comes first, so a big library never sits in memory whole.
+                val newest = PriorityQueue<PhonePhotoAsset>(compareBy { it.atMillis })
+                while (row.moveToNext()) {
+                    if (leavesOutOwn && row.getString(owner) == context.packageName) continue
+                    val addedSeconds = row.getLong(added)
+                    // A saved or received picture often has no capture time.
+                    val atMillis = row.getLong(taken).takeIf { it > 0 } ?: (addedSeconds * 1_000L)
+                    if (newest.size >= limit && atMillis <= (newest.peek()?.atMillis ?: Long.MAX_VALUE)) continue
+                    // As it's shown, not as it's stored.
+                    val sideways = row.getInt(turn) % 180 != 0
+                    newest += PhonePhotoAsset(
+                        localId = localId(row.getLong(id), addedSeconds),
+                        atMillis = atMillis,
+                        screenshot = isScreenshotFolder(row.getString(folder)),
+                        favorite = favorite >= 0 && row.getInt(favorite) == 1,
+                        width = row.getInt(if (sideways) height else width), height = row.getInt(if (sideways) width else height),
+                    )
+                    if (newest.size > limit) newest.poll()
+                }
+                newest.sortedByDescending { it.atMillis }
             }
         } catch (_: Exception) {
             null
@@ -160,9 +173,15 @@ class MediaStorePhotoCatalog(private val context: Context) : PhonePhotoCatalog {
     private fun find(localId: String): Pair<Uri, String>? {
         val id = localId.substringBefore(':').toLongOrNull() ?: return null
         val uri = ContentUris.withAppendedId(COLLECTION, id)
-        val columns = arrayOf(MediaStore.Images.Media.DATE_ADDED, MediaStore.Images.Media.DATE_MODIFIED, MediaStore.Images.Media.SIZE)
-        return resolver.query(uri, columns, null, null, null)?.use { row ->
-            if (row.moveToFirst() && localId(id, row.getLong(0)) == localId) uri to "${row.getLong(1)}:${row.getLong(2)}" else null
+        val leavesOutOwn = leavesOutOwn
+        val columns = listOfNotNull(
+            MediaStore.Images.Media.DATE_ADDED, MediaStore.Images.Media.DATE_MODIFIED, MediaStore.Images.Media.SIZE,
+            MediaStore.MediaColumns.OWNER_PACKAGE_NAME.takeIf { leavesOutOwn },
+        )
+        return resolver.query(uri, columns.toTypedArray(), null, null, null)?.use { row ->
+            if (!row.moveToFirst() || localId(id, row.getLong(0)) != localId) return null
+            if (leavesOutOwn && row.getString(3) == context.packageName) return null
+            uri to "${row.getLong(1)}:${row.getLong(2)}"
         }
     }
 

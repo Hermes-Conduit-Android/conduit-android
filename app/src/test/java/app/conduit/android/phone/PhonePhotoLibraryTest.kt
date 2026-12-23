@@ -249,6 +249,22 @@ class PhonePhotoLibraryTest {
     }
 
     @Test
+    fun `a photo newer ones pushed out of the described ones can still be shown and sent`() = runBlocking {
+        val catalog = Catalog(assets(1))
+        val library = library(catalog)
+        library.pass()
+        assertNotNull(library.thumbnail(id(1), 256))
+        catalog.assets = assets(*IntArray(PhoneSyncLimits.MAX_PHOTOS + 1) { it + 1 })
+        library.pass(budget = 1)
+        assertFalse(id(1) in library.wire().ids())
+        assertTrue(library.isReadable(id(1)))
+        assertNotNull(library.jpeg(id(1), 1_400_000))
+        assertNotNull(library.thumbnail(id(1), 256))
+        catalog.assets = assets(2)
+        assertFalse(library.isReadable(id(1)))
+    }
+
+    @Test
     fun `the wire form keeps the camera's offset and the host's limits`() {
         val entry = PhonePhotoEntry(
             id = "ph_1", localId = "1:1", atMillis = 1_785_834_000_000L, offset = "+09:00", screenshot = true, favorite = true,

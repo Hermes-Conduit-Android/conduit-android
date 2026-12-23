@@ -58,12 +58,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.conduit.android.data.tr
@@ -359,13 +363,13 @@ fun PhoneChangeCard(
             }
         } else {
             key(prompt.id) {
-                Column(Modifier.fillMaxWidth().heightIn(max = bodyMaxHeight).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (change.kind == PhoneChange.Kind.SEND_PHOTO) {
+                    PhotoRequestBody(PhoneChangeWording.detail(change), change.reason, bodyMaxHeight, limitsPhoto = picture != null) {
+                        AskedPhoto(change.photoId, picture, photo) { picture = it }
+                    }
+                } else Column(Modifier.fillMaxWidth().heightIn(max = bodyMaxHeight).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     val detail = prompt.alarmTitle ?: PhoneChangeWording.detail(change, prompt.personName)
                     if (detail.isNotEmpty()) Text(detail, style = MaterialTheme.typography.bodyMedium, color = ConduitColors.TextPrimary)
-                    if (change.kind == PhoneChange.Kind.SEND_PHOTO) {
-                        // Leaves room for the date and place above it, and the reason below.
-                        AskedPhoto(change.photoId, picture, maxHeight = maxOf(bodyMaxHeight - 60.dp, 72.dp), photo) { picture = it }
-                    }
                     if (change.kind == PhoneChange.Kind.RUN_SHORTCUT) {
                         change.fields.input?.takeIf { it.isNotBlank() }?.let { rawInput ->
                             var expanded by remember(prompt.id) { mutableStateOf(false) }
@@ -417,10 +421,41 @@ fun PhoneChangeCard(
     }
 }
 
+/**
+ * When and where the photo was taken and why Hermes asks, always whole, since that's what the user decides
+ * on. The photo gets what they leave of [maxHeight] (less on a low screen), and never less than 96dp.
+ */
+@Composable
+private fun PhotoRequestBody(detail: String, reason: String?, maxHeight: Dp, limitsPhoto: Boolean, photo: @Composable () -> Unit) {
+    val screen = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
+    Layout(
+        // Scrolls only where even the smallest photo doesn't fit, so the buttons stay on the screen.
+        modifier = Modifier.fillMaxWidth().heightIn(max = screen * 0.6f).verticalScroll(rememberScrollState()),
+        contents = listOf(
+            {
+                Column(Modifier.padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (detail.isNotEmpty()) Text(detail, style = MaterialTheme.typography.bodyMedium, color = ConduitColors.TextPrimary)
+                    if (!reason.isNullOrBlank()) Text(reason, style = MaterialTheme.typography.bodySmall, color = ConduitColors.TextSecondary)
+                }
+            },
+            { Box { photo() } },
+        ),
+    ) { (words, picture), constraints ->
+        val top = words.single().measure(constraints.copy(minHeight = 0))
+        val room = minOf(maxHeight, screen * 0.45f).roundToPx() - top.height
+        // Only the photo itself is made smaller: "Try again" keeps its size.
+        val below = picture.single().measure(constraints.copy(minHeight = 0, maxHeight = if (limitsPhoto) maxOf(room, 96.dp.roundToPx()) else Constraints.Infinity))
+        layout(constraints.maxWidth, top.height + below.height) {
+            top.placeRelative(0, 0)
+            below.placeRelative(0, top.height)
+        }
+    }
+}
+
 /** The photo Hermes asks for, read from this phone, or a way to try again when it can't be shown. */
 @Composable
 private fun AskedPhoto(
-    photoId: String?, picture: ImageBitmap?, maxHeight: Dp, photo: suspend (String) -> ImageBitmap?, onPicture: (ImageBitmap?) -> Unit,
+    photoId: String?, picture: ImageBitmap?, photo: suspend (String) -> ImageBitmap?, onPicture: (ImageBitmap?) -> Unit,
 ) {
     var missing by remember { mutableStateOf(false) }
     var attempt by remember { mutableIntStateOf(0) }
@@ -434,7 +469,7 @@ private fun AskedPhoto(
         when {
             picture != null -> Image(
                 bitmap = picture, contentDescription = tr("The photo Hermes asks for"), contentScale = ContentScale.Fit,
-                modifier = Modifier.heightIn(max = maxHeight).clip(RoundedCornerShape(12.dp)),
+                modifier = Modifier.clip(RoundedCornerShape(12.dp)),
             )
             missing -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(tr("This photo isn't on your phone any more."), style = MaterialTheme.typography.bodySmall, color = ConduitColors.TextSecondary)

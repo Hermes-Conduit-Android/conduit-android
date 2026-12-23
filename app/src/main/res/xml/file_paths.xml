@@ -1,11 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Files the app hands to other apps: a composer attachment's preview, a
-     camera shot the system camera writes, a picture the viewer shares,
-     and a file a reply's card downloaded. -->
+     camera shot the system camera writes, and a file a reply's card
+     downloaded or a picture the viewer shares. -->
 <paths>
     <cache-path name="attachments" path="attachments/" />
     <cache-path name="camera" path="camera/" />
-    <cache-path name="shares" path="shares/" />
     <cache-path name="reply-files" path="reply-files/" />
     <cache-path name="updates" path="updates/" />
     <cache-path name="diagnostics" path="diagnostics/" />

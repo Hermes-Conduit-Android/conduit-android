@@ -394,7 +394,9 @@ class PhonePhotoLibrary(
 
     private fun isCurrent(started: Int): Boolean = synchronized(lock) { generation == started }
 
+    /** A photo Hermes asked for may have left the newest ones described since, so the whole library is asked then. */
     private fun localId(photoId: String): String? = loaded().first.entries.firstOrNull { it.id == photoId }?.localId
+        ?: catalog.newest(Int.MAX_VALUE)?.firstOrNull { PhonePhotoEntry.idFor(it.localId) == photoId }?.localId
 
     private fun loaded(): Pair<PhonePhotoIndex, Int> = synchronized(lock) {
         val current = index ?: runCatching { phoneStoreJson.decodeFromString<PhonePhotoIndex>(file.readText()) }

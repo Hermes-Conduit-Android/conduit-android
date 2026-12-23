@@ -36,9 +36,9 @@ or crash-reporting service.
 
 Your sign-in credentials (in Android Keystore-protected storage), saved chat
 lists and copies of recent conversations, your settings (including the
-device-local default-assistant choices), pictures you chose
-for bots. If you turned Photos on, also the descriptions of your photos (with where each was taken), until you stop all sharing under Calendar & phone, and any photo you agreed to send that hasn't reached your server yet, until it does or you turn Photos off. This is kept so the app opens quickly and is excluded from cloud
-backup. Unsent assistant screen context and screenshots stay in memory only (apart from a temporary staged attachment when you opt in and submit a screenshot, deleted if upload fails). Submitted screen text becomes part of the saved conversation and transcript cache and follows normal conversation retention. You can erase saved chats under **Settings > Help & privacy > Delete
+device-local default-assistant choices), and pictures you chose
+for bots. This is kept so the app opens quickly and is excluded from cloud
+backup. If you turned Photos on, the app also keeps, outside any backup, the descriptions of your photos (with where each was taken), until you stop all sharing under Calendar & phone, and any photo you agreed to send that hasn't reached your server yet, until it does or you turn Photos off. Unsent assistant screen context and screenshots stay in memory only (apart from a temporary staged attachment when you opt in and submit a screenshot, deleted if upload fails). Submitted screen text becomes part of the saved conversation and transcript cache and follows normal conversation retention. You can erase saved chats under **Settings > Help & privacy > Delete
 Saved Chats**, sign out of a dashboard to remove its credentials, or uninstall
 the app to remove everything. **Extra headers** you set for a reverse proxy
 are stored encrypted too, but signing out keeps them: they are deleted when
@@ -66,7 +66,7 @@ The default, **Automatic**, uses FCM only when Firebase is present on the phone 
 - **Location (approximate and precise):** only after you turn on Settings > Location. The background-location permission is asked for only when background sharing at Precise (or Pulse Walking past) is on, so geofences can report shops you walk past; nothing is tracked while those are off.
 - **Health Connect (read only, per group, plus optional history and background read):** only after you turn on Settings > Health and allow each in Health Connect. `READ_HEALTH_DATA_HISTORY` backs history windows older than 30 days, and `READ_HEALTH_DATA_IN_BACKGROUND` backs optional periodic background sync while Conduit is closed.
 - **Camera:** the app opens your phone's camera app to take a picture; it does not access the camera itself. The QR scanner of the sign-in screen and Pair a Computer uses the camera on-device to read a code you point it at; images never leave the phone.
-- **Photos (`READ_MEDIA_IMAGES`, `READ_MEDIA_VISUAL_USER_SELECTED`, `ACCESS_MEDIA_LOCATION`, and `READ_EXTERNAL_STORAGE` up to Android 12):** only after you turn on **Let Hermes search your photos**, to describe your photos and the place they were taken. You can allow only some photos on Android 14 and later. `WRITE_EXTERNAL_STORAGE` is used on Android 8 and 9 only, when you tap **Save to Hermes Album**.
+- **Photos (`READ_MEDIA_IMAGES`, `READ_MEDIA_VISUAL_USER_SELECTED`, `ACCESS_MEDIA_LOCATION`, and `READ_EXTERNAL_STORAGE` up to Android 12):** only after you turn on **Let Hermes search your photos**, to describe your photos and the place they were taken. You can allow only some photos on Android 14 and later; pictures Conduit saved itself are then left out. `WRITE_EXTERNAL_STORAGE` is used on Android 8 and 9 only, when you tap **Save to Hermes Album**.
 - **Install unknown apps (`REQUEST_INSTALL_PACKAGES`):** used only when you install a verified GitHub Release update downloaded by Conduit (Settings > Updates).
 
 ## Children

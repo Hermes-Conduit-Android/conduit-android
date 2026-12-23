@@ -771,10 +771,11 @@ file. Files in group rooms have their own limit, see below.
 
 ### Picture viewer: Save to Hermes Album
 
-Beside **Share** and **Save** (which asks where to put the file), a chat
-picture opened full screen has **Save to Hermes Album**. It adds the picture to
-`Pictures/Hermes`, which gallery apps show as an album called Hermes. Only
-Android 8 and 9 ask for the storage permission first.
+**Save** on a chat picture opened full screen has two choices. **Save to
+Hermes Album** adds the picture to `Pictures/Hermes`, which gallery apps show
+as an album called Hermes; only Android 8 and 9 ask for the storage permission
+first. **Save to Files** asks where to put it. If a picture can't be loaded,
+shared or saved, the viewer says so.
 
 ### Composer: pasted pictures
 
@@ -1640,9 +1641,10 @@ before turning sharing on or requesting Android Contacts permissions):
   Hermes asks for a photo, a card shows it, and only **Send** (which waits until
   the photo is on screen) sends a JPEG of at most 1.4 MB. A yes that can't be
   delivered is kept until the host is reachable, and dropped if you turn Photos
-  off. A photo edited after the card showed it isn't sent. Android 14's
-  "select photos" works too: Hermes then finds only those, and
-  **Allow** in Settings picks more. Labels and words come from ML Kit models that
+  off. A photo edited after the card showed it isn't sent. Each photo is
+  described once: editing it later doesn't change its description. Android 14's
+  "select photos" works too: Hermes then finds only those, without the pictures
+  Conduit saved itself, and **Allow** in Settings picks more. Labels and words come from ML Kit models that
   Google Play services fetches to the phone; until they are there, and without
   Play services, photos are described by date and place only. **Stop sharing and delete** removes the
   descriptions from the host and the phone; **Turn off, keep it** only from
