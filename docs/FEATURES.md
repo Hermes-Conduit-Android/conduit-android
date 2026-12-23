@@ -766,8 +766,7 @@ scheduled jobs' list.
   Critical) is in the menu, and a chip shows it and takes it off while it's on.
   Search looks through the title and text of every report the host keeps, in one
   feed or in all unmuted ones. Opening a feed marks nothing; opening a report
-  marks it read once it shows. A report read or unread on another device
-  shows so on an open list. Long-press turns one read or unread. **Mark All
+  marks it read once it shows. Long-press turns one read or unread. **Mark All
   as Read** covers up to the newest report shown, so one that lands meanwhile
   stays unread, and it isn't offered while a severity or search hides reports it
   would mark.
@@ -777,7 +776,8 @@ scheduled jobs' list.
   **Ask Hermes** starts a new chat on the report's own profile (while its
   dashboard is still the signed-in one) with the report
   in the composer (up to 4,000 characters); nothing is sent until you send it.
-- **Notifications:** Each feed's own setting decides, as the notifier's pushes
+- **Notifications:** These need Direct Connection for now: the relay doesn't
+  carry feed reports yet. Each feed's own setting decides, as the notifier's pushes
   do: **Off** and muted feeds never notify, **Badge only** (the default) only
   for a critical report, **Notify** for every report, **Time-sensitive** on the
   Approvals channel. A tap opens the report itself on the dashboard and profile

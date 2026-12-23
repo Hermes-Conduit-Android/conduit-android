@@ -64,7 +64,6 @@ import app.conduit.android.data.FeedReportRow
 import app.conduit.android.data.FeedReportsFilter
 import app.conduit.android.data.FeedSeverity
 import app.conduit.android.data.FeedsApi
-import app.conduit.android.data.FeedsState
 import app.conduit.android.data.FeedsStore
 import app.conduit.android.data.feedErrorText
 import app.conduit.android.data.formattingLocale
@@ -126,7 +125,6 @@ internal class FeedReportsViewModel(
 
     private var reading: Job? = null
     private var paging: Job? = null
-    private var syncing: Job? = null
     private var loadedAt = 0L
 
     /** Marks made while a list is being read, which may answer without them. */
@@ -148,57 +146,10 @@ internal class FeedReportsViewModel(
         // A report that arrives while the list is open joins it, unless the user has paged down.
         viewModelScope.launch {
             store.state.map { feeds ->
-                listed(feeds).mapNotNull { row -> row.feed.latestAt?.let { row.feed.id to it } }.toSet()
+                feeds.rows.filter { if (feed == null) !it.feed.muted else it.feed.id == feed && it.source.profile == profile }
+                    .mapNotNull { row -> row.feed.latestAt?.let { row.feed.id to it } }.toSet()
             }.distinctUntilChanged().drop(1).collect { if (loadedAt > 0 && !paged) reload() }
         }
-        // Read or unread on another device changes only the count.
-        viewModelScope.launch {
-            store.state.map { feeds -> listed(feeds).map { it.key to it.feed.unread }.toSet() }
-                .distinctUntilChanged().drop(1).collect { syncReads() }
-        }
-    }
-
-    private fun listed(feeds: FeedsState) =
-        feeds.rows.filter { if (feed == null) !it.feed.muted else it.feed.id == feed && it.source.profile == profile }
-
-    /** Takes the host's read states for the rows shown, without adding, dropping or moving any. */
-    private fun syncReads() {
-        if (loadedAt == 0L || reading?.isActive == true) return
-        syncing?.cancel()
-        syncing = viewModelScope.launch {
-            val since = marksMeanwhile.size
-            _state.value.loaded.groupBy { it.profile }.forEach { (profile, rows) ->
-                val oldest = rows.minOf { it.report.at }
-                val read = try {
-                    readStates(profile, oldest)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    return@forEach
-                }
-                val marks = store.marksInFlight() + marksMeanwhile.drop(since)
-                _state.update { state ->
-                    state.copy(
-                        loaded = state.loaded.map { row ->
-                            if (row.profile != profile || row.report.at < oldest) return@map row
-                            // A list of unread ones leaves out what was read.
-                            val now = read[row.report.id] ?: (state.filter.unread || row.report.read)
-                            marks.fold(row.copy(report = row.report.copy(read = now))) { it, mark -> mark.applyTo(it) }
-                        },
-                    )
-                }
-            }
-        }
-    }
-
-    /** Whether each report the filter finds, back to [oldest], is read. */
-    private suspend fun readStates(profile: String, oldest: Double): Map<String, Boolean> = buildMap {
-        var before: String? = null
-        do {
-            val page = store.api(dashboard).reports(profile, _state.value.filter, before)
-            page.reports.forEach { put(it.id, it.read) }
-            before = page.next
-        } while (before != null && page.reports.isNotEmpty() && page.reports.last().at >= oldest)
     }
 
     private val paged: Boolean get() = _state.value.loaded.groupBy { it.profile }.any { it.value.size > FeedsApi.PAGE }
@@ -218,7 +169,6 @@ internal class FeedReportsViewModel(
     fun reload(waitMs: Long = 0): Job {
         reading?.cancel()
         paging?.cancel()
-        syncing?.cancel()
         return viewModelScope.launch {
             delay(waitMs)
             _state.update { it.copy(loading = true, moreFailed = false) }

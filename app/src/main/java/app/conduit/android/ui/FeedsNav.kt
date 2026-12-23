@@ -99,7 +99,9 @@ internal fun NavGraphBuilder.feedDestinations(app: ConduitApp, nav: NavHostContr
             ),
             connected = socket == SocketState.Open,
             // The new chat takes the words as an unsent draft, on the profile that keeps the report.
-            onAsk = { profile, words -> ShareDraftBus.set(ShareDraft(words, emptyList(), profile = profile)) },
+            onAsk = { profile, words ->
+                ShareDraftBus.set(ShareDraft(words, emptyList(), profile = profile, dashboard = entry.text(FeedRoutes.DASHBOARD)))
+            },
             onBack = back,
         )
     }

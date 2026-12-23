@@ -2,7 +2,9 @@ package app.conduit.android.launch
 
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LaunchRequestsTest {
@@ -28,6 +30,18 @@ class LaunchRequestsTest {
         assertEquals(draft, ShareDraftBus.take())
         assertNull(ShareDraftBus.pending.value)
         assertNull(ShareDraftBus.take())
+    }
+
+    @Test
+    fun aDraftForOneProfileAndDashboardGoesToNoOther() {
+        val any = ShareDraft("Shared note", emptyList())
+        assertTrue(any.isFor("default", "home"))
+        assertTrue(any.isFor("work", null))
+        val report = any.copy(profile = "work", dashboard = "home")
+        assertTrue(report.isFor("work", "home"))
+        assertFalse(report.isFor("default", "home"))
+        assertFalse(report.isFor("work", "other"))
+        assertFalse(report.isFor("work", null))
     }
 
     @Test

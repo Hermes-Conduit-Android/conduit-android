@@ -532,9 +532,19 @@ fun AppNav(
     LaunchedEffect(shareWaiting, currentRoute?.destination?.route) {
         val share = shareWaiting ?: return@LaunchedEffect
         val route = currentRoute?.destination?.route
-        val target = if (share.profile == null) ROUTE_CHAT_NEW else ROUTE_CHAT_NEW_PROFILED
-        if (route == null || route == ROUTE_SIGNIN || route == target) return@LaunchedEffect
-        nav.navigate(share.profile?.let(::chatNewRoute) ?: ROUTE_CHAT_NEW) { launchSingleTop = true }
+        if (route == null || route == ROUTE_SIGNIN) return@LaunchedEffect
+        // Words for a dashboard left since reach no other one.
+        if (share.dashboard != null && share.dashboard != app.pushService.signedInDashboardId()) {
+            ShareDraftBus.take()
+            return@LaunchedEffect
+        }
+        if (share.profile == null) {
+            if (route != ROUTE_CHAT_NEW) nav.navigate(ROUTE_CHAT_NEW) { launchSingleTop = true }
+        } else if (route != ROUTE_CHAT_NEW_PROFILED || ChatStoredRoute.profile(currentRoute?.arguments?.getString(ARG_PROFILE)) != share.profile) {
+            nav.navigate(chatNewRoute(share.profile)) {
+                if (route == ROUTE_CHAT_NEW_PROFILED) popUpTo(ROUTE_CHAT_NEW_PROFILED) { inclusive = true }
+            }
+        }
     }
 
     // Assistant GET_THING fallback when launched with thingName extra and no shortcut URI.
@@ -1542,7 +1552,8 @@ private fun ChatRoute(
     // A share's words and files go into this new chat's composer, once.
     val shared by ShareDraftBus.pending.collectAsStateWithLifecycle()
     LaunchedEffect(shared, loading, takesShare) {
-        if (!takesShare || loading || shared == null) return@LaunchedEffect
+        if (!takesShare || loading) return@LaunchedEffect
+        if (shared?.isFor(viewModel.activeProfile, app.pushService.signedInDashboardId()) != true) return@LaunchedEffect
         val draft = ShareDraftBus.take() ?: return@LaunchedEffect
         if (draft.text.isNotEmpty()) viewModel.onComposerChange(mergeComposerDraft(viewModel.composer.value, draft.text))
         draft.attachments.forEach { viewModel.addAttachment(it) }

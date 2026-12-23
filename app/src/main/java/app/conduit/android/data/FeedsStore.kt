@@ -98,6 +98,8 @@ class FeedsStore(
     private val markTokens = AtomicInteger()
     private val markLock = Mutex()
 
+    fun isSignedInTo(dashboard: String?): Boolean = dashboard != null && dashboard == dashboardId()
+
     /** The feeds' routes on [dashboard]; throws once that isn't the signed-in one. */
     suspend fun api(dashboard: String?): FeedsApi =
         FeedsApi(dashboard?.let { bind(it) } ?: throw BoundDestinationChangedException())
@@ -242,6 +244,8 @@ class FeedsStore(
                 try {
                     api(dashboard).readAll(profile, feed, upTo)
                     _marks.emit(FeedMark.UpTo(profile, feed, upTo))
+                    // One made meanwhile is sent next, so it still stands.
+                    marksInFlight().forEach { _marks.emit(it) }
                     true
                 } catch (e: CancellationException) {
                     throw e

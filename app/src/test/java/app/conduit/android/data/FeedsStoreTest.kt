@@ -113,6 +113,30 @@ class FeedsStoreTest {
         assertTrue(host.reports.getValue("default").single().read)
     }
 
+    @Test fun aReportTurnedUnreadWhileAllAreMarkedReadStaysUnread() = runStoreTest {
+        val feed = host.feed(1, "Backups")
+        val report = host.report(feed, 1, "Failed")
+        val store = store()
+        store.refresh()
+        var row = FeedReportRow("default", report)
+        backgroundScope.launch { store.marks.collect { row = it.applyTo(row) } }
+        val held = CompletableDeferred<Unit>()
+        val sending = CompletableDeferred<Unit>()
+        host.before = {
+            if (it.path.endsWith("/reports/read-all")) held.await()
+            if (it.path.endsWith("/reports/mark")) sending.await()
+        }
+        val all = launch { store.readAll("home", feed.id, mapOf("default" to 1.0)) }
+        val unread = launch { store.mark("home", row, false) }
+        held.complete(Unit)
+        assertFalse(row.report.read)
+        sending.complete(Unit)
+        all.join()
+        unread.join()
+        assertFalse(row.report.read)
+        assertFalse(host.reports.getValue("default").single().read)
+    }
+
     @Test fun anAnswerFromTheDashboardLeftBehindIsDropped() = runStoreTest {
         host.feed(1, "Old dashboard's")
         hosts.getValue("other").feed(2, "New dashboard's")

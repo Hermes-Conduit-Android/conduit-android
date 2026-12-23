@@ -36,6 +36,7 @@ import app.conduit.android.data.FeedsState
 import app.conduit.android.data.FeedsStore
 import app.conduit.android.launch.SessionLinkBus
 import app.conduit.android.net.DashboardHttpException
+import java.io.IOException
 import java.time.Duration
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
@@ -61,10 +62,11 @@ class FeedsUiTest {
     private val scope = MainScope()
     private var dashboard: String? = "home"
     private var supported = true
+    private var reconnecting = false
     private val store = FeedsStore(
         scope = scope,
         dashboardId = { dashboard },
-        bind = { host.takeIf { _ -> it == dashboard } },
+        bind = { if (reconnecting) throw IOException("plugin capabilities unknown") else host.takeIf { _ -> it == dashboard } },
         isSupported = { supported },
         sources = { listOf(FeedSource("default"), FeedSource("work", "Work")) },
         isForeground = { true },
@@ -155,47 +157,21 @@ class FeedsUiTest {
         compose.onNodeWithText("First night").assertIsDisplayed()
     }
 
-    @Test fun aReportReadElsewhereShowsSoOnTheOpenList() {
-        val feed = host.feed(1, "Backups")
-        host.report(feed, 1, "First night")
-        scope.launch { store.refresh() }
-        shadowOf(Looper.getMainLooper()).idle()
-        val model = history(feed.id)
-        waitFor("First night")
-        host.reports.getValue("default").replaceAll { it.copy(read = true) }
-        scope.launch { store.refresh() }
-        compose.waitUntil(5_000) { shadowOf(Looper.getMainLooper()).idle(); model.state.value.rows.single().report.read }
-    }
-
-    @Test fun anOlderPageShowsWhatWasReadElsewhereToo() {
-        val feed = host.feed(1, "Backups")
-        repeat(60) { host.report(feed, it + 1, "Night $it") }
-        val looper = shadowOf(Looper.getMainLooper())
-        scope.launch { store.refresh() }
-        looper.idle()
-        val lists = listOf(FeedReportsViewModel(store, "home", "default", feed.id), FeedReportsViewModel(store, "home", null, null))
-        looper.idle()
-        lists.forEach { it.loadMore() }
-        looper.idle()
-        val shown = lists.map { list -> list.state.value.rows.map { it.key } }
-        assertEquals(listOf(60, 60), shown.map { it.size })
-        host.reports.getValue("default").replaceAll { if (it.id == FakeFeedsHost.reportId(1)) it.copy(read = true) else it }
-        scope.launch { store.refresh() }
-        looper.idle()
-        lists.forEach { list -> assertEquals(listOf(FakeFeedsHost.reportId(1)), list.state.value.rows.filter { it.report.read }.map { it.report.id }) }
-        assertEquals(shown, lists.map { list -> list.state.value.rows.map { it.key } })
-    }
-
     @Test fun askHermesStaysOnTheReportsOwnDashboard() {
         val feed = host.feed(1, "Backups")
         val filed = host.report(feed, 1, "Nightly backup failed")
         var asked = 0
         report(FeedReportViewModel(store, "home", "default", feed.id, filed.id)) { _, _ -> asked += 1 }
         waitFor("Ask Hermes")
+        // While Hermes reconnects no request can be made, and none is needed.
+        reconnecting = true
+        compose.onNodeWithText("Ask Hermes").performClick()
+        compose.waitForIdle()
+        assertEquals(1, asked)
         dashboard = "other"
         compose.onNodeWithText("Ask Hermes").performClick()
         waitFor("This report is on another dashboard.")
-        assertEquals(0, asked)
+        assertEquals(1, asked)
     }
 
     @Test fun openingAFeedMarksNothingAndSearchReadsReportText() {

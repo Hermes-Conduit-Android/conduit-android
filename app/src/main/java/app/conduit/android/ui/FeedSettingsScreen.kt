@@ -151,8 +151,8 @@ internal class FeedChangesViewModel(private val store: FeedsStore, private val d
         onDone = {},
     ) { store.change(dashboard) { saveListener(profile, changes) } }
 
-    /** Reads the sender token for one copy; it goes to [onToken] and nowhere else. */
-    fun token(row: FeedRow, onToken: (String) -> Unit) = run(onDone = onToken) {
+    /** Reads the sender token for one copy, with the listener as it is now; the token goes to [onToken] and nowhere else. */
+    fun token(row: FeedRow, onToken: (Pair<String, FeedListener?>) -> Unit) = run(onDone = onToken) {
         runCatching { store.api(dashboard).token(row.source.profile, row.feed.id) }
     }
 }
@@ -307,18 +307,22 @@ private fun SendingSection(
             }
             ConduitHairlineDivider()
             copyRow(tokenTitle, Icons.Rounded.Key, "••••••••••••") {
-                changes.token(row) {
-                    context.copyText(tokenTitle, it, secret = true)
+                changes.token(row) { (token, _) ->
+                    context.copyText(tokenTitle, token, secret = true)
                     copied = tokenTitle
                 }
             }
             // It sends the token: only to a port the notifier says is its own.
-            if (listener.enabled && listener.state == "listening") {
+            if (listener.listening) {
                 ConduitHairlineDivider()
                 copyRow(commandTitle, Icons.Rounded.Terminal) {
-                    changes.token(row) {
-                        context.copyText(commandTitle, feedTestCommand(address, it), secret = true)
-                        copied = commandTitle
+                    changes.token(row) { (token, now) ->
+                        if (now?.listening == true) {
+                            context.copyText(commandTitle, feedTestCommand(now.address(path, dashboardUrl), token), secret = true)
+                            copied = commandTitle
+                        } else {
+                            changes.refresh()
+                        }
                     }
                 }
             }

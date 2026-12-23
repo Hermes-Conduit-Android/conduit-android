@@ -13,7 +13,13 @@ data class ShareDraft(
     val problems: List<String> = emptyList(),
     /** The profile its new chat must be on; null for the one in use. */
     val profile: String? = null,
-)
+    /** The dashboard its new chat must be on (`PushService.signedInDashboardId`); null for the one in use. */
+    val dashboard: String? = null,
+) {
+    /** Whether a new chat on [profile] of [dashboard] may take it. */
+    fun isFor(profile: String, dashboard: String?): Boolean =
+        this.profile in setOf(null, profile) && this.dashboard in setOf(null, dashboard)
+}
 
 /** The share the app was opened with, until a new chat takes it (iOS `ShareDraftInbox`, one at a time). */
 object ShareDraftBus {

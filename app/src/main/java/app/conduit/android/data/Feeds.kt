@@ -120,6 +120,8 @@ data class FeedListener(
     /** listening, taken (another program has the port) or off. */
     val state: String = "off",
 ) {
+    val listening: Boolean get() = enabled && state == "listening"
+
     /** Only programs on the Hermes host itself can reach it. */
     val hostOnly: Boolean get() = host in setOf("127.0.0.1", "localhost", "::1")
 
@@ -232,9 +234,12 @@ class FeedsApi(private val request: DashboardRequest) {
         return FeedsListing(rows(answer).mapNotNull(Feed::parse), FeedListener.parse(answer["listener"] as? JsonObject))
     }
 
-    /** The feed's sender token, read when the user copies it and kept nowhere else. */
-    suspend fun token(profile: String, id: String): String =
-        rows(send("GET", profile)).firstOrNull { it.string("id") == id }?.string("token") ?: throw FeedGoneException()
+    /** The feed's sender token, read when the user copies it and kept nowhere else, and the listener as it is now. */
+    suspend fun token(profile: String, id: String): Pair<String, FeedListener?> {
+        val answer = send("GET", profile)
+        val token = rows(answer).firstOrNull { it.string("id") == id }?.string("token") ?: throw FeedGoneException()
+        return token to FeedListener.parse(answer["listener"] as? JsonObject)
+    }
 
     suspend fun create(profile: String, name: String, push: FeedPush): Feed =
         feed(send("POST", profile, body = buildJsonObject { put("name", name); put("push", push.wire) }))
