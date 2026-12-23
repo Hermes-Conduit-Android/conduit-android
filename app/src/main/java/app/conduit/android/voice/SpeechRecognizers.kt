@@ -251,6 +251,7 @@ object SpeechRecognizers {
         words: List<String>,
         languageTag: String = Locale.getDefault().toLanguageTag(),
         sdkInt: Int = Build.VERSION.SDK_INT,
+        silenceMillis: Long? = null,
     ): Intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
         putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
         putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, profile.partialResults)
@@ -259,10 +260,13 @@ object SpeechRecognizers {
         putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, languageTag)
         putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.applicationContext.packageName)
         // Google's RecognitionService reads these silence/length extras via getIntExtra (passing Long drops them).
-        putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, profile.completeSilenceMillis.toInt())
+        putExtra(
+            RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,
+            (silenceMillis ?: profile.completeSilenceMillis).toInt(),
+        )
         putExtra(
             RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,
-            profile.possiblyCompleteSilenceMillis.toInt(),
+            (silenceMillis ?: profile.possiblyCompleteSilenceMillis).toInt(),
         )
         putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, profile.minimumLengthMillis.toInt())
         // API 33+: custom words, low-latency formatting/punctuation, and optional segmented sessions.

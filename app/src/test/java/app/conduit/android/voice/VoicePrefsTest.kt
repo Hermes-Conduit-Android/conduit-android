@@ -33,4 +33,13 @@ class VoicePrefsTest {
         raw.edit().clear().apply()
         assertEquals(VoiceSpeechOutput.OnDevice, VoicePrefs(context).speechOutput)
     }
+
+    @Test fun `the pause that ends a turn is standard until another is chosen`() {
+        val context: Application = RuntimeEnvironment.getApplication()
+        assertEquals(TurnPause.Standard, VoicePrefs(context).turnPause)
+        VoicePrefs(context).turnPause = TurnPause.Longest
+        assertEquals(TurnPause.Longest, VoicePrefs(context).turnPause)
+        context.getSharedPreferences("conduit_voice", Context.MODE_PRIVATE).edit().putString("turnPause", "gone").apply()
+        assertEquals(TurnPause.Standard, VoicePrefs(context).turnPause)
+    }
 }

@@ -864,10 +864,11 @@ fun <T> SettingsSegmentedBar(
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier,
     descriptionOf: ((T) -> String)? = null,
+    enabled: Boolean = true,
 ) {
     val view = LocalView.current
     ConduitGlassControl(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().alpha(if (enabled) 1f else 0.48f),
         cornerRadius = ConduitRadius.ControlCapsule,
     ) {
         Row(
@@ -894,7 +895,7 @@ fun <T> SettingsSegmentedBar(
                                 Modifier
                             },
                         )
-                        .clickable(role = Role.Tab) {
+                        .clickable(enabled = enabled, role = Role.Tab) {
                             if (!isSelected) {
                                 Haptics.selection(view)
                                 onSelect(option)
