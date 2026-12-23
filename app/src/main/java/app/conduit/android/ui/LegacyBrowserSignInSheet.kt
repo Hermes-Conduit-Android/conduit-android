@@ -270,7 +270,8 @@ fun LegacyBrowserSignInSheet(
                                     isMainFrame = request.isForMainFrame,
                                     hasPinnedDashboardOrigin = hasPinnedOrigin,
                                     expectedDashboardUrl = baseUrl,
-                                ) == AuthWebViewNavigationPolicy.NavigationDecision.Cancel
+                                ) == AuthWebViewNavigationPolicy.NavigationDecision.Cancel ||
+                                    view.reloadedWithoutHeaders(request, baseUrl)
 
                                 override fun onPageStarted(
                                     view: WebView?,
@@ -330,7 +331,7 @@ fun LegacyBrowserSignInSheet(
                                     runCatching {
                                         if (heldCf.isNotEmpty()) seedCloudflareCookies(baseUrl, heldCf)
                                     }
-                                    webView.loadUrl(loginUrl)
+                                    webView.loadSignInPage(loginUrl, baseUrl)
                                 }
                             }
                             webView

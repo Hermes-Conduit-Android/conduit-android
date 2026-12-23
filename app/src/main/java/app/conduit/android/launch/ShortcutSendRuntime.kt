@@ -1,14 +1,17 @@
 package app.conduit.android.launch
 
 import app.conduit.android.ConduitApp
+import app.conduit.android.data.BotLastReply
 import app.conduit.android.data.BotLiveStatus
 import app.conduit.android.data.Connection
 import app.conduit.android.net.RpcError
 import app.conduit.android.net.RpcSocketClosedException
 import app.conduit.android.net.SocketState
 import app.conduit.android.proto.*
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.*
 
@@ -132,18 +135,25 @@ object ShortcutSendRuntime {
         throw ShortcutTimeoutException()
     }
 
-    private suspend fun latestSavedReply(connection: Connection, sessionId: String, profile: String): ShortcutReply? {
-        suspend fun fetch(query: List<Pair<String, String>>) = catchNonCancel({ null }) { rpc { connection.sessionMessages(sessionId, profile, query) } }
-        fun rowsOf(obj: JsonObject) = (obj["messages"] ?: obj["data"] ?: obj["_array"]) as? JsonArray
-        fun replyFrom(rows: JsonArray): ShortcutReply? {
+    /** A bot's last reply for Bots Home, or null when the read failed or found none. */
+    suspend fun lastReply(connection: Connection, sessionId: String, profile: String): BotLastReply? =
+        withContext(Dispatchers.Default) { newestSaved(connection, sessionId, profile) { BotLastReply.newestIn(it) } }
+
+    private suspend fun latestSavedReply(connection: Connection, sessionId: String, profile: String): ShortcutReply? =
+        newestSaved(connection, sessionId, profile) replyFrom@{ rows ->
             val messages = Parse.transcript(rows)
             val index = messages.indexOfLast { it.role == Role.Assistant && it.text.trim().isNotEmpty() }
-            if (index < 0) return null
+            if (index < 0) return@replyFrom null
             val prompt = messages.subList(0, index).lastOrNull {
                 it.role == Role.User && it.displayKind != "steer" && it.displayKind != "content_refused"
             }?.text?.trim()
-            return ShortcutReply(text = messages[index].text, rowId = messages[index].rowId, prompt = prompt)
+            ShortcutReply(text = messages[index].text, rowId = messages[index].rowId, prompt = prompt)
         }
+
+    /** Reads a chat's saved history from its newest page back, until [find] finds what it wants in one. */
+    private suspend fun <T : Any> newestSaved(connection: Connection, sessionId: String, profile: String, find: (JsonArray) -> T?): T? {
+        suspend fun fetch(query: List<Pair<String, String>>) = catchNonCancel({ null }) { rpc { connection.sessionMessages(sessionId, profile, query) } }
+        fun rowsOf(obj: JsonObject) = (obj["messages"] ?: obj["data"] ?: obj["_array"]) as? JsonArray
         var offset = 0
         repeat(MAX_REPLY_PAGES) { page ->
             val response = fetch(
@@ -151,8 +161,8 @@ object ShortcutSendRuntime {
             ) ?: return null
             val rows = rowsOf(response) ?: return null
             val honorsTail = ((response["pagination"] as? JsonObject)?.get("order") as? JsonPrimitive)?.contentOrNull == "latest"
-            if (!honorsTail) return if (page == 0) fetch(emptyList())?.let(::rowsOf)?.let(::replyFrom) else null
-            replyFrom(rows)?.let { return it }
+            if (!honorsTail) return if (page == 0) fetch(emptyList())?.let(::rowsOf)?.let(find) else null
+            find(rows)?.let { return it }
             if (rows.isEmpty()) return null
             offset += rows.size
         }

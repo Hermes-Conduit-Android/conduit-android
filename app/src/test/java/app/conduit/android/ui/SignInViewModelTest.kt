@@ -3,12 +3,16 @@ package app.conduit.android.ui
 import app.conduit.android.data.ChatIds
 import app.conduit.android.data.Credentials
 import app.conduit.android.data.InMemoryCredentialStore
+import app.conduit.android.data.InMemoryRegistryStorage
 import app.conduit.android.data.Resumed
 import app.conduit.android.net.AuthMode
 import app.conduit.android.net.AuthError
 import app.conduit.android.net.DashboardSignInDecision
 import app.conduit.android.net.CloudflareAccessHolder
 import app.conduit.android.net.CloudflareAccessToken
+import app.conduit.android.net.CustomHeader
+import app.conduit.android.net.CustomHeaderStore
+import app.conduit.android.net.SocketSignInRefusedException
 import app.conduit.android.net.SocketState
 import app.conduit.android.proto.Approval
 import app.conduit.android.proto.SessionSummary
@@ -24,7 +28,9 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.After
@@ -34,6 +40,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.io.IOException
 import java.net.Socket
 import java.net.URI
 import java.net.URLDecoder
@@ -343,6 +350,68 @@ class SignInViewModelTest {
         assertNull(vm.state.value.legacyBrowserUrl)
         assertTrue(vm.state.value.browserAuthorizeUrl!!.contains("/auth/native/authorize"))
         vm.cancelBrowserSignIn(); runCurrent()
+    }
+
+    @Test
+    fun `browser sign-in asks for the session token when a proxy takes Authorization`() = runTest {
+        // What Hermes lists as sign-ins, whether its proxy takes Authorization, and where the button leads.
+        val cases = listOf(
+            Triple(listOf("self-hosted", "session-token"), true, SignInStep.Token),
+            Triple(listOf("self-hosted"), true, SignInStep.Browser),
+            Triple(listOf("self-hosted", "session-token"), false, SignInStep.Browser),
+        )
+        try {
+            for ((providers, proxied, expected) in cases) {
+                CustomHeaderStore.shared = CustomHeaderStore { InMemoryRegistryStorage() }
+                val name = if (proxied) "Authorization" else "X-Proxy-Key"
+                CustomHeaderStore.shared.setHeaders("https://dash.example", listOf(CustomHeader(name, "Basic cHJveHk=")))
+                val auth = FakeAuthSource(
+                    authRequired = true,
+                    decision = DashboardSignInDecision.Browser("self-hosted"),
+                    authProviders = providers,
+                )
+                val vm = SignInViewModel(FakeConnection(), auth)
+                vm.onUrlChange("https://dash.example"); vm.checkUrl(); advanceUntilIdle()
+
+                vm.signInWithBrowser(); runCurrent()
+
+                assertEquals("$providers $proxied", expected, vm.state.value.step)
+                assertEquals("$providers $proxied", expected == SignInStep.Browser, vm.state.value.browserAuthorizeUrl != null)
+                assertEquals("$providers $proxied", expected == SignInStep.Browser, vm.state.value.busy)
+                vm.cancelBrowserSignIn(); runCurrent()
+            }
+        } finally {
+            CustomHeaderStore.shared = CustomHeaderStore { InMemoryRegistryStorage() }
+        }
+    }
+
+    @Test
+    fun `a refused session token says so and names the proxy when that takes Authorization`() = runTest {
+        val refused = SocketSignInRefusedException(IOException("Expected HTTP 101 response but was '403 Forbidden'"))
+        val behindProxy =
+            "Hermes, or the proxy in front of it, refused this. Check the token, and the Authorization header in Extra headers."
+        // The extra header set for this server, how the sign-in fails, and what the form says.
+        val cases = listOf(
+            Triple("Authorization", refused, behindProxy),
+            Triple("X-Proxy-Key", refused, "Hermes didn’t accept this token. Check it and try again."),
+            Triple("Authorization", IOException("timeout"), "That address isn't a Hermes dashboard."),
+        )
+        try {
+            for ((header, failure, expected) in cases) {
+                CustomHeaderStore.shared = CustomHeaderStore { InMemoryRegistryStorage() }
+                CustomHeaderStore.shared.setHeaders("https://dash.example", listOf(CustomHeader(header, "Basic cHJveHk=")))
+                val vm = SignInViewModel(FakeConnection(signInError = failure), FakeAuthSource(authRequired = true))
+                vm.onUrlChange("https://dash.example"); vm.checkUrl(); advanceUntilIdle()
+                vm.onTokenChange("wrong"); vm.signInWithToken(); advanceUntilIdle()
+
+                assertEquals("$header $failure", expected, vm.state.value.error)
+                assertEquals(SignInStep.Token, vm.state.value.step)
+                assertFalse(vm.state.value.busy)
+                assertFalse(vm.state.value.signedIn)
+            }
+        } finally {
+            CustomHeaderStore.shared = CustomHeaderStore { InMemoryRegistryStorage() }
+        }
     }
 
     @Test
@@ -1180,6 +1249,38 @@ class SignInViewModelTest {
     }
 
     @Test
+    fun `a connect link takes nothing the form holds to another address`() {
+        val vm = newVm()
+        val home = ConnectLink("https://home.example", "eric", "pw", "token", "id.access", "shh")
+        vm.applyConnectLink(home)
+        // The same address again keeps what the link leaves out.
+        vm.applyConnectLink(ConnectLink("https://home.example", null, null, null))
+        val kept = vm.state.value
+        assertEquals(home, ConnectLink(kept.url, kept.username, kept.password, kept.token, kept.cfClientId, kept.cfClientSecret))
+
+        vm.applyConnectLink(ConnectLink("https://other.example", "eric", null, null))
+        val moved = vm.state.value
+        assertEquals("https://other.example" to "eric", moved.url to moved.username)
+        assertEquals(listOf("", "", "", ""), listOf(moved.password, moved.token, moved.cfClientId, moved.cfClientSecret))
+    }
+
+    @Test
+    fun `an abandoned sign-in stops and signs in to nothing`() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val conn = FakeConnection().apply { signInGate = gate }
+        val vm = SignInViewModel(conn, FakeAuthSource(authRequired = true, decision = DashboardSignInDecision.Password))
+        vm.applyConnectLink(ConnectLink("https://dash.example", "eric", "pw", null, "id.access", "shh"))
+        vm.connectConfirmed(); advanceUntilIdle()
+        assertEquals(1, conn.signInCalls)
+
+        vm.abandon()
+        gate.complete(Unit); advanceUntilIdle()
+        assertFalse(vm.state.value.signedIn)
+        assertNull(conn.lastCredentials)
+        assertNull(CloudflareAccessHolder.current)
+    }
+
+    @Test
     fun `public http connect link sends nothing until confirmed`() = runTest {
         val conn = FakeConnection()
         val auth = FakeAuthSource(authRequired = true, password = true)
@@ -1476,6 +1577,7 @@ class SignInViewModelTest {
         val decision: DashboardSignInDecision? = null,
         val exchangeThrows: Throwable? = null,
         val nativeOAuth: Boolean = true,
+        val authProviders: List<String> = emptyList(),
     ) : DashboardAuthSource {
         var statusCalls = 0
         var discoveryCalls = 0
@@ -1491,7 +1593,10 @@ class SignInViewModelTest {
         override suspend fun status(baseUrl: String): JsonObject {
             statusCalls++
             statusThrows?.let { throw it }
-            return buildJsonObject { put("auth_required", authRequired) }
+            return buildJsonObject {
+                put("auth_required", authRequired)
+                put("auth_providers", JsonArray(authProviders.map(::JsonPrimitive)))
+            }
         }
         override suspend fun needsPassword(baseUrl: String): Boolean {
             needsPasswordCalls++

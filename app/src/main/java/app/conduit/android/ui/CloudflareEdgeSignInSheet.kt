@@ -145,7 +145,8 @@ fun CloudflareEdgeSignInSheet(
                                     // (IdP redirects must work); non-web schemes
                                     // still go nowhere.
                                     val scheme = request.url?.scheme?.lowercase()
-                                    return scheme != "http" && scheme != "https"
+                                    return (scheme != "http" && scheme != "https") ||
+                                        view.reloadedWithoutHeaders(request, baseUrl)
                                 }
 
                                 override fun onPageFinished(view: WebView?, url: String?) {
@@ -165,7 +166,7 @@ fun CloudflareEdgeSignInSheet(
                                     if (request?.isForMainFrame == true) loadFailed = true
                                 }
                             }
-                            loadUrl(baseUrl)
+                            loadSignInPage(baseUrl, baseUrl)
                         }
                     },
                     onRelease = { webView ->

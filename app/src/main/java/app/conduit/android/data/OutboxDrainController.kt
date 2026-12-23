@@ -24,7 +24,7 @@ class OutboxDrainController(
     private val ensureConnecting: () -> Unit,
     private val awaitSocketOpen: suspend (timeoutMs: Long) -> Boolean,
     private val resumeSession: suspend (stored: String, profile: String?, expectedGeneration: Int?) -> Resumed,
-    private val sendMessage: suspend (live: String, text: String, submissionId: String, expectedGeneration: Int?, profile: String?, voiceTurn: Boolean) -> Unit,
+    private val sendMessage: suspend (live: String, text: String, submissionId: String, expectedGeneration: Int?, profile: String?, voiceTurn: Boolean, spoken: Boolean) -> Unit,
     private val onEntryFailed: (sessionKey: String, entry: HeldSends.Held, errorMessage: String) -> Unit = { _, _, _ -> },
     private val isChatVisible: (sessionKey: String, profile: String?, dashboardId: String?) -> Boolean = { _, _, _ -> false },
     private val onScheduleChanged: (hasPending: Boolean) -> Unit = {},
@@ -147,6 +147,7 @@ class OutboxDrainController(
                     expectedGen,
                     explicitProfile,
                     next.voiceTurn,
+                    next.spoken,
                 )
                 if (!HeldSends.settleDelivered(key, next.id)) return DrainResult.Retry
                 deliveredAny = true
