@@ -1216,6 +1216,9 @@ in a different workspace is discarded instead of opening Voice later.
 ### Dictation and live transcription
 
 The composer's dictate button fills the draft without sending anything.
+A round Voice button sits beside the resting composer and starts a voice
+call with one tap; while typing or editing, it steps out of the way so
+the composer takes the full width.
 Two engines: the phone's speech recognizer (live partials merge
 `RESULTS_RECOGNITION` with `UNSTABLE_TEXT`, Android 13+ requests
 low-latency formatting/punctuation and keeps segmented sessions on for

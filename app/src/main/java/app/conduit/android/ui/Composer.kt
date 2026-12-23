@@ -81,6 +81,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -134,6 +135,7 @@ import app.conduit.android.data.trf
 import app.conduit.android.proto.BotMode
 import app.conduit.android.proto.BotProfile
 import app.conduit.android.ui.theme.AccentButtonStyle
+import app.conduit.android.ui.theme.AppearanceSettings
 import app.conduit.android.ui.theme.ClampedFontScale
 import app.conduit.android.ui.theme.ConduitAccentButton
 import app.conduit.android.ui.theme.ConduitBackdrop
@@ -142,6 +144,7 @@ import app.conduit.android.ui.theme.ConduitDropdownMenu
 import app.conduit.android.ui.theme.ConduitMotion
 import app.conduit.android.ui.theme.ConduitRadius
 import app.conduit.android.ui.theme.ConduitSheetHeader
+import app.conduit.android.ui.theme.V2VoiceBars
 import app.conduit.android.ui.theme.conduitPressable
 import app.conduit.android.ui.theme.rememberReduceMotion
 import app.conduit.android.voice.ComposerDictation
@@ -315,11 +318,10 @@ class AttachMenuState {
 
 /**
  * Full-width frosted/opaque floating composer capsule:
- * integrates `+` attach menu, `ModelChip`, `ContextRing`, `Mic` (tap = dictation, long-press = live voice),
+ * integrates `+` attach menu, `ModelChip`, `ContextRing`, `Mic` (dictation),
  * `OpenInFull` full-screen editor dialog, frosted quote/attachment chips, and rounded Send/Stop/Busy-mode
- * controls without any separate external floating Voice FAB.
+ * controls, with the round one-tap [VoiceButton] beside the resting capsule.
  */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun Composer(
     text: String,
@@ -342,7 +344,7 @@ fun Composer(
     contextPercent: Double = 0.0,
     /** Tapping the ring opens the Context sheet; null hides it. */
     onOpenContext: (() -> Unit)? = null,
-    /** Long-pressing Mic opens the live voice conversation in this chat. */
+    /** Tapping the resting [VoiceButton] opens the live voice conversation in this chat. */
     onVoice: () -> Unit = { comingSoon() },
     modifier: Modifier = Modifier,
     /** Active model name shown in the expanded composer's ModelChip when available. */
@@ -503,225 +505,231 @@ fun Composer(
             .padding(horizontal = horizontalPad)
             .padding(top = 6.dp, bottom = 10.dp),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(composerShape)
-                .background(ConduitColors.ComposerSurface, composerShape)
-                .border(1.dp, ConduitColors.ComposerStroke, composerShape)
-                .animateContentSize(animationSpec = ConduitMotion.responseSpec(reduceMotion)),
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            // Stable chip container slot above the field so focus is preserved when chips change.
-            Column {
-                if (replyReference != null) {
-                    ReplyReferenceChip(
-                        reference = replyReference,
-                        onRemove = onRemoveReply,
-                        modifier = Modifier.padding(start = 10.dp, end = 10.dp, top = 10.dp),
-                    )
-                }
-                if (hasAnyAttachments) {
-                    AttachmentStrip(
-                        attachments = attachments,
-                        onRemove = onAttachmentRemoved,
-                        onOpen = onOpenAttachment,
-                        pendingScreenshot = pendingScreenshot,
-                        onRemovePendingScreenshot = onRemovePendingScreenshot,
-                        onMoveScreenshotToNewChat = onMoveScreenshotToNewChat,
-                    )
-                }
-            }
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .then(if (rests) Modifier.padding(horizontal = 6.dp, vertical = 4.dp) else Modifier),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = if (rests) Arrangement.spacedBy(2.dp) else Arrangement.Start,
-            ) {
-                Box {
-                    if (rests) {
-                        AttachButton(attachMenu)
-                    }
-                }
-                Box(modifier = Modifier.weight(1f)) {
-                    field(
-                        Modifier
-                            .fillMaxWidth()
-                            .then(
-                                if (rests) {
-                                    Modifier.padding(vertical = 8.dp, horizontal = 4.dp)
-                                } else {
-                                    Modifier.padding(
-                                        start = 18.dp,
-                                        end = if (showExpandEditorIcon) 48.dp else 18.dp,
-                                        top = 14.dp,
-                                        bottom = 6.dp,
-                                    )
-                                },
-                            ),
-                    )
-                    if (!rests && showExpandEditorIcon) {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(top = 4.dp, end = 4.dp)
-                                .size(44.dp)
-                                .clip(CircleShape)
-                                .clickable(role = Role.Button) {
-                                    Haptics.tap(view)
-                                    attachMenu.close()
-                                    fullEditorOpen = true
-                                }
-                                .semantics { contentDescription = tr("Expand full-screen editor") },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.OpenInFull,
-                                contentDescription = null,
-                                tint = ConduitColors.TextSecondary,
-                                modifier = Modifier.size(18.dp),
+            Box(modifier = Modifier.weight(1f)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(composerShape)
+                        .background(ConduitColors.ComposerSurface, composerShape)
+                        .border(1.dp, ConduitColors.ComposerStroke, composerShape)
+                        .animateContentSize(animationSpec = ConduitMotion.responseSpec(reduceMotion)),
+                ) {
+                    // Stable chip container slot above the field so focus is preserved when chips change.
+                    Column {
+                        if (replyReference != null) {
+                            ReplyReferenceChip(
+                                reference = replyReference,
+                                onRemove = onRemoveReply,
+                                modifier = Modifier.padding(start = 10.dp, end = 10.dp, top = 10.dp),
+                            )
+                        }
+                        if (hasAnyAttachments) {
+                            AttachmentStrip(
+                                attachments = attachments,
+                                onRemove = onAttachmentRemoved,
+                                onOpen = onOpenAttachment,
+                                pendingScreenshot = pendingScreenshot,
+                                onRemovePendingScreenshot = onRemovePendingScreenshot,
+                                onMoveScreenshotToNewChat = onMoveScreenshotToNewChat,
                             )
                         }
                     }
-                }
-                Box {
-                    if (rests) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            ComposerMicButton(
-                                onTap = {
-                                    Haptics.tap(view)
-                                    attachMenu.close()
-                                    dictation.onMicTap()
-                                },
-                                onLongPress = {
-                                    Haptics.longPress(view)
-                                    attachMenu.close()
-                                    onVoice()
-                                },
-                            )
-                            if (onOpenContext != null) {
-                                ComposerContextRing(
-                                    percent = contextPercent,
-                                    onClick = closeAnd(onOpenContext),
-                                )
-                            }
-                            if (action == ComposerAction.Stop) {
-                                ComposerActionButton(
-                                    action = action,
-                                    isSlashCommand = isSlashCommand,
-                                    onTap = closeAnd(onStop),
-                                    onPickChoice = { attachMenu.close(); onPickChoice(it) },
-                                )
-                            }
-                        }
-                    }
-                }
-            }
 
-            if (!rests) {
-                ClampedFontScale(maxFontScale = 1.25f) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(start = 6.dp, end = 6.dp, top = 2.dp, bottom = 6.dp),
+                            .then(if (rests) Modifier.padding(horizontal = 6.dp, vertical = 6.dp) else Modifier),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        AttachButton(attachMenu)
-
-                        // Single weighted slot absorbs all free width between "+" and the trailing
-                        // actions so ContextRing, Mic, and Send stay flush-right on wide screens
-                        // while long model names ellipsize cleanly without pushing actions off.
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(horizontal = 4.dp),
-                            contentAlignment = Alignment.CenterStart,
-                        ) {
-                            if (!modelName.isNullOrBlank()) {
-                                ModelChip(
-                                    modelName = modelName,
-                                    onClick = { attachMenu.close(); onOpenModelPicker?.invoke() },
-                                    enabled = onOpenModelPicker != null,
-                                )
+                        Box {
+                            if (rests) {
+                                AttachButton(attachMenu)
                             }
                         }
-
-                        if (onOpenContext != null) {
-                            ComposerContextRing(
-                                percent = contextPercent,
-                                onClick = closeAnd(onOpenContext),
+                        Box(modifier = Modifier.weight(1f)) {
+                            field(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .then(
+                                        if (rests) {
+                                            Modifier.padding(vertical = 8.dp, horizontal = 2.dp)
+                                        } else {
+                                            Modifier.padding(
+                                                start = 18.dp,
+                                                end = if (showExpandEditorIcon) 48.dp else 18.dp,
+                                                top = 14.dp,
+                                                bottom = 6.dp,
+                                            )
+                                        },
+                                    ),
                             )
-                        }
-
-                        if (!dictationHoldsSlot) {
-                            ComposerMicButton(
-                                onTap = {
-                                    Haptics.tap(view)
-                                    attachMenu.close()
-                                    dictation.onMicTap()
-                                },
-                                onLongPress = {
-                                    Haptics.longPress(view)
-                                    attachMenu.close()
-                                    onVoice()
-                                },
-                            )
-                        }
-
-                        if (dictationHoldsSlot) {
-                            Spacer(Modifier.width(4.dp))
-                            DictationStopButton(service = dictation.service)
-                        } else {
-                            ComposerActionButton(
-                                action = action,
-                                isSlashCommand = isSlashCommand,
-                                onTap = {
-                                    attachMenu.close()
-                                    when (action) {
-                                        ComposerAction.Send -> {
+                            if (!rests && showExpandEditorIcon) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(top = 4.dp, end = 4.dp)
+                                        .size(44.dp)
+                                        .clip(CircleShape)
+                                        .clickable(role = Role.Button) {
                                             Haptics.tap(view)
-                                            onSend()
+                                            attachMenu.close()
+                                            fullEditorOpen = true
                                         }
-                                        ComposerAction.Stop -> onStop()
-                                        ComposerAction.Steer -> onSubmitMode(BusyInputMode.Steer)
-                                        ComposerAction.Interrupt -> onSubmitMode(BusyInputMode.Interrupt)
-                                        ComposerAction.Queue -> onSubmitMode(BusyInputMode.Queue)
-                                        ComposerAction.Unavailable -> Unit
+                                        .semantics { contentDescription = tr("Expand full-screen editor") },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.OpenInFull,
+                                        contentDescription = null,
+                                        tint = ConduitColors.TextSecondary,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
+                        }
+                        Box {
+                            if (rests) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    ComposerMicButton(
+                                        onClick = {
+                                            Haptics.tap(view)
+                                            attachMenu.close()
+                                            dictation.onMicTap()
+                                        },
+                                    )
+                                    if (onOpenContext != null) {
+                                        ComposerContextRing(
+                                            percent = contextPercent,
+                                            onClick = closeAnd(onOpenContext),
+                                        )
                                     }
-                                },
-                                onPickChoice = { attachMenu.close(); onPickChoice(it) },
-                            )
+                                    if (action == ComposerAction.Stop) {
+                                        ComposerActionButton(
+                                            action = action,
+                                            isSlashCommand = isSlashCommand,
+                                            onTap = closeAnd(onStop),
+                                            onPickChoice = { attachMenu.close(); onPickChoice(it) },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (!rests) {
+                        ClampedFontScale(maxFontScale = 1.25f) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 6.dp, end = 6.dp, top = 2.dp, bottom = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                AttachButton(attachMenu)
+
+                                // Single weighted slot absorbs all free width between "+" and the trailing
+                                // actions so ContextRing, Mic, and Send stay flush-right on wide screens
+                                // while long model names ellipsize cleanly without pushing actions off.
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(horizontal = 4.dp),
+                                    contentAlignment = Alignment.CenterStart,
+                                ) {
+                                    if (!modelName.isNullOrBlank()) {
+                                        ModelChip(
+                                            modelName = modelName,
+                                            onClick = { attachMenu.close(); onOpenModelPicker?.invoke() },
+                                            enabled = onOpenModelPicker != null,
+                                        )
+                                    }
+                                }
+
+                                if (onOpenContext != null) {
+                                    ComposerContextRing(
+                                        percent = contextPercent,
+                                        onClick = closeAnd(onOpenContext),
+                                    )
+                                }
+
+                                if (!dictationHoldsSlot) {
+                                    ComposerMicButton(
+                                        onClick = {
+                                            Haptics.tap(view)
+                                            attachMenu.close()
+                                            dictation.onMicTap()
+                                        },
+                                    )
+                                }
+
+                                if (dictationHoldsSlot) {
+                                    Spacer(Modifier.width(4.dp))
+                                    DictationStopButton(service = dictation.service)
+                                } else {
+                                    ComposerActionButton(
+                                        action = action,
+                                        isSlashCommand = isSlashCommand,
+                                        onTap = {
+                                            attachMenu.close()
+                                            when (action) {
+                                                ComposerAction.Send -> {
+                                                    Haptics.tap(view)
+                                                    onSend()
+                                                }
+                                                ComposerAction.Stop -> onStop()
+                                                ComposerAction.Steer -> onSubmitMode(BusyInputMode.Steer)
+                                                ComposerAction.Interrupt -> onSubmitMode(BusyInputMode.Interrupt)
+                                                ComposerAction.Queue -> onSubmitMode(BusyInputMode.Queue)
+                                                ComposerAction.Unavailable -> Unit
+                                            }
+                                        },
+                                        onPickChoice = { attachMenu.close(); onPickChoice(it) },
+                                    )
+                                }
+                            }
                         }
                     }
                 }
+                // Anchor once to the composer capsule so the menu floats above typed text and stays
+                // mounted across resting <-> expanded morphs.
+                ConduitDropdownMenu(
+                    expanded = attachMenu.open,
+                    onDismissRequest = attachMenu::close,
+                    offset = DpOffset(0.dp, (-8).dp),
+                    properties = AttachMenuPopupProperties,
+                ) {
+                    DropdownMenuItem(
+                        text = { Text(tr("Photo library")) },
+                        leadingIcon = { Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        onClick = { attachMenu.close(); pickers.pickPhotos() },
+                    )
+                    if (hasCamera) {
+                        DropdownMenuItem(
+                            text = { Text(tr("Camera")) },
+                            leadingIcon = { Icon(Icons.Rounded.PhotoCamera, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                            onClick = { attachMenu.close(); pickers.takePhoto() },
+                        )
+                    }
+                    DropdownMenuItem(
+                        text = { Text(tr("Document or file")) },
+                        leadingIcon = { Icon(Icons.Rounded.AttachFile, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        onClick = { attachMenu.close(); pickers.pickDocument() },
+                    )
+                }
             }
-        }
-        // Anchor once to the composer capsule so the menu floats above typed text and stays
-        // mounted across resting <-> expanded morphs.
-        ConduitDropdownMenu(
-            expanded = attachMenu.open,
-            onDismissRequest = attachMenu::close,
-            offset = DpOffset(0.dp, (-8).dp),
-            properties = AttachMenuPopupProperties,
-        ) {
-            DropdownMenuItem(
-                text = { Text(tr("Photo library")) },
-                leadingIcon = { Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                onClick = { attachMenu.close(); pickers.pickPhotos() },
-            )
-            if (hasCamera) {
-                DropdownMenuItem(
-                    text = { Text(tr("Camera")) },
-                    leadingIcon = { Icon(Icons.Rounded.PhotoCamera, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                    onClick = { attachMenu.close(); pickers.takePhoto() },
+            if (rests) {
+                VoiceButton(
+                    onClick = {
+                        Haptics.tap(view)
+                        attachMenu.close()
+                        onVoice()
+                    },
                 )
             }
-            DropdownMenuItem(
-                text = { Text(tr("Document or file")) },
-                leadingIcon = { Icon(Icons.Rounded.AttachFile, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                onClick = { attachMenu.close(); pickers.pickDocument() },
-            )
         }
     }
 
@@ -1078,11 +1086,9 @@ private fun ModelChip(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ComposerMicButton(
-    onTap: () -> Unit,
-    onLongPress: (() -> Unit)?,
+    onClick: () -> Unit,
 ) {
     val reduceMotion = rememberReduceMotion()
     val interaction = remember { MutableInteractionSource() }
@@ -1092,14 +1098,13 @@ private fun ComposerMicButton(
             .size(44.dp)
             .conduitPressable(interactionSource = interaction, reduceMotion = reduceMotion)
             .clip(CircleShape)
-            .combinedClickable(
+            .clickable(
                 interactionSource = interaction,
                 indication = ripple(bounded = true, color = ConduitColors.TextPrimary.copy(alpha = 0.12f)),
                 role = Role.Button,
-                onClick = onTap,
-                onLongClick = onLongPress,
+                onClick = onClick,
             )
-            .semantics { contentDescription = tr("Voice and dictation") },
+            .semantics { contentDescription = tr("Dictate") },
         contentAlignment = Alignment.Center,
     ) {
         Box(
@@ -1412,6 +1417,44 @@ fun ReplyReferenceChip(
                 modifier = Modifier.size(16.dp),
             )
         }
+    }
+}
+
+/**
+ * The round 56 dp accent voice button beside the resting composer (iOS `V2VoiceButton`),
+ * matching the tab bar's main action circle with five static waveform bars.
+ */
+@Composable
+fun VoiceButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val isDark = AppearanceSettings.isDark
+    val reduceMotion = rememberReduceMotion()
+    val interactionSource = remember { MutableInteractionSource() }
+    val iconColor = ConduitColors.OnAccent
+    val shadowColor = Color.Black.copy(alpha = if (isDark) 0.38f else 0.14f)
+
+    Box(
+        modifier = modifier
+            .size(56.dp)
+            .conduitPressable(interactionSource = interactionSource, reduceMotion = reduceMotion)
+            .shadow(
+                elevation = if (isDark) 8.dp else 6.dp,
+                shape = CircleShape,
+                ambientColor = shadowColor,
+                spotColor = shadowColor,
+            )
+            .clip(CircleShape)
+            .background(ConduitColors.Accent, CircleShape)
+            .border(width = 1.dp, brush = ConduitColors.prominentBorderBrush(), shape = CircleShape)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = ripple(bounded = true, color = iconColor.copy(alpha = 0.18f)),
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .semantics { contentDescription = tr("Voice") },
+        contentAlignment = Alignment.Center,
+    ) {
+        V2VoiceBars(color = iconColor, animating = false)
     }
 }
 
