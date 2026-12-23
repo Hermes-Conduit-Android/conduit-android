@@ -50,6 +50,7 @@ This revision updates the 2026-12-09 audit (master `466893f`); it does not super
 **Chat composer**
 
 - **Pasting a link to a picture.** iOS downloads a copied picture link and attaches the picture. Android attaches copied pictures (`ui/ImagePasteField.kt`, after v0.3.0), but a link goes into the field as text.
+- **Attachments over 100 MB.** iOS offers up to 256 MB, sent as base64 in one socket message. OkHttp allows 16 MB per message, so Android uploads larger files to `/api/files/upload-stream`, which takes 100 MB (`Connection.uploadFile`).
 
 **Connectors (Skills & tools)**
 

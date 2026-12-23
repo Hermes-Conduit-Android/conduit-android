@@ -39,32 +39,25 @@ class AttachmentsTest {
     }
 
     @Test
-    fun theLimitClampsToTheInlineMaximum() {
+    fun theLimitClampsToWhatHermesTakes() {
         assertEquals(16, AttachmentSizeLimit.clampedMegabytes(0))
         assertEquals(16, AttachmentSizeLimit.clampedMegabytes(-4))
-        assertEquals(16, AttachmentSizeLimit.clampedMegabytes(500))
-        assertEquals(16, AttachmentSizeLimit.clampedMegabytes(1_000))
-        assertEquals(listOf(8, 16), AttachmentSizeLimit.CHOICES)
-        assertFalse(AttachmentSizeLimit.isRisky(32))
-        assertFalse(AttachmentSizeLimit.isRisky(16))
+        assertEquals(32, AttachmentSizeLimit.clampedMegabytes(32))
+        assertEquals(100, AttachmentSizeLimit.clampedMegabytes(500))
+        assertEquals(100, AttachmentSizeLimit.clampedMegabytes(1_000))
+        assertEquals(listOf(8, 16, 32, 64, 100), AttachmentSizeLimit.CHOICES)
     }
 
     @Test
-    fun anOversizeInlineMessageNamesTheFilesAndTheCeiling() {
-        val one = AttachmentSizeLimit.inlineTooLargeMessage(listOf("clip.mp4"))
+    fun atTheHighestLimitTheMessageOffersNothingToRaise() {
         assertEquals(
-            "clip.mp4 is larger than the 16 MB Conduit can send. " +
-                "Conduit sends attachments inside one message, so larger files can't be attached yet.",
-            one,
+            "clip.mp4 is larger than the 100 MB Hermes takes.",
+            AttachmentSizeLimit.tooLargeMessage(listOf("clip.mp4"), 100),
         )
-        assertFalse(one.contains("read", ignoreCase = true))
-        val many = AttachmentSizeLimit.inlineTooLargeMessage(listOf("a.mov", "b.pdf"))
         assertEquals(
-            "These files are larger than the 16 MB Conduit can send: a.mov, b.pdf. " +
-                "Conduit sends attachments inside one message, so larger files can't be attached yet.",
-            many,
+            "These files are larger than the 100 MB Hermes takes: a.mov, b.pdf.",
+            AttachmentSizeLimit.tooLargeMessage(listOf("a.mov", "b.pdf"), 100),
         )
-        assertFalse(many.contains("read", ignoreCase = true))
     }
 
     @Test

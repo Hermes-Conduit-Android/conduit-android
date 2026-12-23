@@ -653,6 +653,19 @@ chat or, with `scope: "account"`, from every chat. Notices are kept on the
 device per dashboard and profile (Hermes never stores them), so they survive
 chat reloads and offline restores.
 
+### Composer: attachment size
+
+**Settings > Chat > Attachments** sets the largest file the composer takes: 8,
+16 (the default), 32, 64 or 100 MB. A file up to 11 MB goes to Hermes inside
+one chat message; a larger one is uploaded to the dashboard first
+(`/api/files/upload-stream`), read from storage as it goes out. 100 MB is what
+that route takes. If Hermes is behind a proxy, the proxy's own upload limit
+applies as well (nginx allows 1 MB unless `client_max_body_size` says
+otherwise), and Conduit says so when an upload is refused for its size.
+Leaving the chat stops an upload that is still running. A picture is scaled
+down to 2048 px before it is sent; a GIF too large for one message goes as a
+file. Files in group rooms have their own limit, see below.
+
 ### Composer: pasted pictures
 
 A picture on the clipboard (a copied screenshot, an image copied from another

@@ -578,6 +578,7 @@
     <string name="l_3de95d8028a4" formatted="false">"ConduitがHermesホストの受信箱に接続できませんでした。しばらくしてからもう一度お試しください。"</string>
     <string name="l_3e0113493e87" formatted="false">"周期記録"</string>
     <string name="l_3e22e58258a5" formatted="false">"クラウドブラウザを設定していても、プライベートネットワークのアドレスはローカルブラウザで開きます。"</string>
+    <string name="l_3e3591121035" formatted="false">"このサイズを超える写真、ビデオ、ファイルは添付されません。"</string>
     <string name="l_3e44c920427e" formatted="false">"切り替え"</string>
     <string name="l_3e4cfd1dde55" formatted="false">"アクセス元"</string>
     <string name="l_3e76229588ac" formatted="false">"他の人が操作中"</string>

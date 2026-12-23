@@ -3191,6 +3191,94 @@ class ConnectionTest {
         assertEquals(SocketState.Open, conn.state.value)
     }
 
+    /** A signed-in host with the file routes: [attached] answers `file.attach`, [calls] keeps what the file routes hear. */
+    private inner class UploadHost(
+        attached: String,
+        uploadCode: Int = 200,
+        profiles: String = """{"name":"work","path":"/h/profiles/work"},{"name":"default","path":"/h"}""",
+        duringUpload: (UploadHost) -> Unit = {},
+    ) {
+        val calls = CopyOnWriteArrayList<String>()
+        val listener = FakeServer(respond = autoRespond(attached))
+        val conn = connection(delays = { 300 })
+
+        init {
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    val path = request.path.orEmpty()
+                    if (path.startsWith("/api/ws")) return MockResponse().withWebSocketUpgrade(listener)
+                    if (path.startsWith("/api/files")) calls += request.method + " " + path + "\n" + request.body.readUtf8()
+                    if (path == "/api/profiles") return MockResponse().setBody("""{"profiles":[$profiles]}""")
+                    if (path != "/api/files/upload-stream") return MockResponse().setBody("""{"ok":true}""")
+                    duringUpload(this@UploadHost)
+                    return MockResponse().setResponseCode(uploadCode).setBody("""{"ok":true}""")
+                }
+            }
+        }
+
+        suspend fun upload(name: String): String? {
+            conn.signIn(tokenCreds())
+            val file = java.io.File.createTempFile("clip", ".mp4").apply { writeText("the bytes"); deleteOnExit() }
+            return conn.uploadFile("e7d5f071", file, name)
+        }
+
+        /** The folder the upload named, under [home]. */
+        fun folder(home: String): String = Regex("$home/attachments/conduit-[0-9a-f-]{36}(?=/)").find(calls.first())!!.value
+        fun routes(): List<String> = calls.map { it.lineSequence().first() }
+    }
+
+    @Test
+    fun `a large file is uploaded over http, attached by its path and its spare copy deleted`() = runBlocking {
+        val host = UploadHost("""{"ref_text":"@file:`/h/attachments/my clip.mp4`","uploaded":true}""")
+
+        assertEquals("@file:`/h/attachments/my clip.mp4`", host.upload("my clip.mp4"))
+
+        val folder = host.folder("/h")
+        assertEquals(listOf("POST /api/files/upload-stream", "DELETE /api/files"), host.routes())
+        assertTrue(host.calls[0], host.calls[0].contains("$folder/my clip.mp4") && host.calls[0].contains("the bytes"))
+        assertEquals("""{"path":"$folder","recursive":true}""", host.calls[1].substringAfter("\n"))
+        val params = host.listener.jsonFrames.single { it["method"]?.jsonPrimitive?.contentOrNull == "file.attach" }["params"]!!.jsonObject
+        assertEquals("e7d5f071", params["session_id"]?.jsonPrimitive?.contentOrNull)
+        assertEquals("$folder/my clip.mp4", params["path"]?.jsonPrimitive?.contentOrNull)
+        assertNull(params["data_url"])
+    }
+
+    @Test
+    fun `an upload the chat refers to in place is kept`() = runBlocking {
+        val host = UploadHost("""{"ref_text":"@file:.hermes/attachments/up/a.zip","uploaded":false}""")
+
+        assertEquals("@file:.hermes/attachments/up/a.zip", host.upload("a.zip"))
+        assertEquals(listOf("POST /api/files/upload-stream"), host.routes())
+    }
+
+    @Test
+    fun `a refused upload leaves nothing on the host and is not attached`() = runBlocking {
+        val host = UploadHost("{}", uploadCode = 413)
+
+        val refusal = runCatching { host.upload("a.zip") }.exceptionOrNull()
+
+        assertEquals(413, (refusal as DashboardHttpException).status)
+        assertEquals(listOf("POST /api/files/upload-stream", "DELETE /api/files"), host.routes())
+        assertFalse("file.attach" in methods())
+    }
+
+    @Test
+    fun `an upload that outlasts its socket is attached on the next one`() = runBlocking {
+        val host = UploadHost("""{"ref_text":"@file:/h/attachments/a.zip","uploaded":true}""", duringUpload = {
+            it.conn.networkChanged()
+        })
+
+        assertEquals("@file:/h/attachments/a.zip", host.upload("a.zip"))
+    }
+
+    @Test
+    fun `a server that lists only its own profile takes the upload there`() = runBlocking {
+        val host = UploadHost("""{"ref_text":"@file:a.zip","uploaded":true}""", profiles = """{"name":"work","path":"/h/profiles/work"}""")
+
+        assertEquals("@file:a.zip", host.upload("a.zip"))
+        assertTrue(host.folder("/h/profiles/work").isNotEmpty())
+    }
+
     @Test
     fun `live vault save_login request emits event and answers with value result frame`() = runBlocking {
         val listener = FakeServer(respond = autoRespond())
