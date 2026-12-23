@@ -83,6 +83,7 @@ class GeminiLiveConversationController(
     private var modelDone = true
     private var heardOpen = false
     private var repliedOpen = false
+    private var startJob: Job? = null
     private var askJob: Job? = null
     private var ending = false
     private var endJob: Job? = null
@@ -98,7 +99,7 @@ class GeminiLiveConversationController(
         isConnecting = true
         ending = false
         state = VoiceState.Thinking
-        scope.launch {
+        startJob = scope.launch {
             try {
                 val availability = tokens.availability()
                 if (!availability.isAvailable) {
@@ -152,6 +153,10 @@ class GeminiLiveConversationController(
     override fun onReady() {
         if (!isActive) return
         isConnecting = false
+        // A new connection was never sent the photo a waiting note says it saw.
+        notices.replaceAll {
+            if (it.text == GeminiLiveInstructions.PHOTO_SEEN_NOTICE) it.copy(text = GeminiLiveInstructions.pendingPictureNotice(SharedPictureKind.PHOTO)) else it
+        }
         if (microphone == null) {
             val mic = LiveMicrophone(
                 onChunk = { chunk -> session?.sendAudio(chunk) },
@@ -171,10 +176,6 @@ class GeminiLiveConversationController(
     override fun onReconnecting() {
         if (!isActive) return
         isConnecting = true
-        // The new connection was never sent the photo.
-        notices.replaceAll {
-            if (it.text == GeminiLiveInstructions.PHOTO_SEEN_NOTICE) it.copy(text = GeminiLiveInstructions.pendingPictureNotice(SharedPictureKind.PHOTO)) else it
-        }
     }
 
     override fun onFailed(message: String) = fail(message)
@@ -363,6 +364,7 @@ class GeminiLiveConversationController(
         if (!isActive && session == null) return
         isActive = false
         isConnecting = false
+        startJob?.cancel()
         endJob?.cancel()
         askJob?.cancel()
         session?.stop(); session = null

@@ -99,7 +99,7 @@ class GeminiLiveSession(
         @Volatile var ready = false
         @Volatile var close: LiveServerClose? = null
         /** The photo still going out: audio waiting behind it isn't backed up. */
-        @Volatile var photoBytes = 0L
+        var photoBytes = 0L
     }
 
     private val lock = Any()
@@ -136,20 +136,25 @@ class GeminiLiveSession(
     fun sendAudio(pcm16: ByteArray) {
         val connection = active ?: return
         if (!connection.ready) return
-        val queued = connection.socket.queueSize()
-        if (queued <= MAX_QUEUED_AUDIO_BYTES) connection.photoBytes = 0
-        if (queued > MAX_QUEUED_AUDIO_BYTES + connection.photoBytes) return
-        val frame = connection.wire?.audio(pcm16) ?: GeminiLiveProtocol.audioMessage(pcm16)
-        connection.socket.send(frame.toString())
+        synchronized(connection) {
+            val queued = connection.socket.queueSize()
+            if (queued <= MAX_QUEUED_AUDIO_BYTES) connection.photoBytes = 0
+            if (queued > MAX_QUEUED_AUDIO_BYTES + connection.photoBytes) return
+            val frame = connection.wire?.audio(pcm16) ?: GeminiLiveProtocol.audioMessage(pcm16)
+            connection.socket.send(frame.toString())
+        }
     }
 
     /** Shows the model a photo at once; false when it can't see one or the connection isn't up. */
     fun sendPhoto(jpeg: ByteArray): Boolean {
         val connection = active?.takeIf { it.ready && it.takesPhotos } ?: return false
         val message = GeminiLiveProtocol.imageMessage(jpeg)
-        val frames = (connection.wire?.outbound(message) ?: listOf(message)).map { it.toString() }
-        connection.photoBytes = frames.sumOf { it.length.toLong() }
-        return frames.all { connection.socket.send(it) }
+        // Not between a microphone chunk and its place in the queue: Qwen wants audio first.
+        synchronized(connection) {
+            val frames = (connection.wire?.outbound(message) ?: listOf(message)).map { it.toString() }
+            connection.photoBytes += frames.sumOf { it.length }
+            return frames.all { connection.socket.send(it) }
+        }
     }
 
     fun stop() {

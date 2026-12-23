@@ -8,6 +8,9 @@ import app.conduit.android.data.ChatIds
 import app.conduit.android.launch.ScreenQuestionStore
 import app.conduit.android.launch.SharedPictureKind
 import app.conduit.android.voice.live.LiveVoicePhotoFrame
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -59,6 +62,17 @@ class CallPhotoTest {
         val before = stagedFiles()
         val failure = runBlocking { addCallPhoto(context, photo(64, 48), chat(ChatIds(live = null, stored = "")), live = null) }
         assertEquals("The photo goes to the call's chat. Ask for something first, so the call has a chat, then add it.", failure)
+        assertTrue(store.pendingScreenshots.value.isEmpty())
+        assertEquals(before, stagedFiles())
+    }
+
+    @Test fun `a call closed while the photo saves leaves no file`() {
+        val before = stagedFiles()
+        runBlocking {
+            launch(start = CoroutineStart.UNDISPATCHED) {
+                addCallPhoto(context, photo(800, 600), chat(ChatIds(live = "live", stored = "stored")), live = null)
+            }.cancelAndJoin()
+        }
         assertTrue(store.pendingScreenshots.value.isEmpty())
         assertEquals(before, stagedFiles())
     }

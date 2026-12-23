@@ -416,7 +416,9 @@ fun VoiceConversationSheet(
     }
 
     val scope = rememberCoroutineScope()
-    val hasCamera = remember { context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) }
+    val hasCamera = remember {
+        listOf(PackageManager.FEATURE_CAMERA, PackageManager.FEATURE_CAMERA_FRONT).any(context.packageManager::hasSystemFeature)
+    }
     var cameraOpen by remember(controller) { mutableStateOf(false) }
     var addingPhoto by remember(controller) { mutableStateOf(false) }
     var photoFailure by remember(controller) { mutableStateOf<String?>(null) }

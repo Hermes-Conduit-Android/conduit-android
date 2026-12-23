@@ -1,6 +1,7 @@
 package app.conduit.android.ui
 
 import android.content.Context
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Matrix
@@ -51,6 +52,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.conduit.android.data.Attachment
 import app.conduit.android.data.AttachmentStaging
@@ -96,9 +98,18 @@ internal fun CallCamera(onUse: (Bitmap) -> Unit, onFailed: () -> Unit, onClose: 
             ).build()
         }
     }
+    var ready by remember { mutableStateOf(false) }
     DisposableEffect(lifecycleOwner) {
         camera.bindToLifecycle(lifecycleOwner)
+        camera.initializationFuture.addListener({ ready = true }, ContextCompat.getMainExecutor(context))
         onDispose { camera.unbind() }
+    }
+    // Turning the phone would recreate the activity and end the call; the photo is upright either way.
+    DisposableEffect(Unit) {
+        val activity = context.findActivity()
+        val previous = activity?.requestedOrientation
+        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LOCKED
+        onDispose { previous?.let { activity.requestedOrientation = it } }
     }
     var capturing by remember { mutableStateOf(false) }
     var photo by remember { mutableStateOf<Bitmap?>(null) }
@@ -110,20 +121,23 @@ internal fun CallCamera(onUse: (Bitmap) -> Unit, onFailed: () -> Unit, onClose: 
     ) {
         IconButton(onClick = onClose) { Icon(ConduitIcons.Xmark, contentDescription = tr("Close"), tint = Color.White) }
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            val taken = photo
-            if (taken == null) {
-                AndroidView(
-                    factory = {
-                        PreviewView(it).apply {
-                            // The whole frame, so what is shown is what is sent.
-                            scaleType = PreviewView.ScaleType.FIT_CENTER
-                            controller = camera
-                        }
-                    },
-                    modifier = Modifier.fillMaxSize(),
+            // Stays under a taken photo: a new preview would forget which way the phone is held.
+            AndroidView(
+                factory = {
+                    PreviewView(it).apply {
+                        // The whole frame, so what is shown is what is sent.
+                        scaleType = PreviewView.ScaleType.FIT_CENTER
+                        controller = camera
+                    }
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
+            photo?.let { taken ->
+                Image(
+                    bitmap = remember(taken) { taken.asImageBitmap() },
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize().background(Color.Black),
                 )
-            } else {
-                Image(remember(taken) { taken.asImageBitmap() }, contentDescription = null, modifier = Modifier.fillMaxSize())
             }
         }
         Row(
@@ -137,12 +151,12 @@ internal fun CallCamera(onUse: (Bitmap) -> Unit, onFailed: () -> Unit, onClose: 
                 Box(
                     modifier = Modifier
                         .size(72.dp)
-                        .alpha(if (capturing) 0.4f else 1f)
+                        .alpha(if (ready && !capturing) 1f else 0.4f)
                         .border(4.dp, Color.White, CircleShape)
                         .padding(8.dp)
                         .clip(CircleShape)
                         .background(Color.White)
-                        .clickable(enabled = !capturing, role = Role.Button) {
+                        .clickable(enabled = ready && !capturing, role = Role.Button) {
                             capturing = true
                             scope.launch {
                                 try {

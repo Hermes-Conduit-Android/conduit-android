@@ -65,7 +65,7 @@ interface LiveWire {
 class QwenLiveAdapter(voice: String? = null) : LiveWire {
     private val voice: String = voice?.trim()?.takeIf { it.isNotEmpty() } ?: DEFAULT_VOICE
     /** Qwen takes a picture only after some audio: its image buffer is committed with the audio buffer. */
-    @Volatile private var hasSentAudio = false
+    private var hasSentAudio = false
     private var activeResponse = false
     private var wantsResponse = false
     private val pendingTools = mutableSetOf<String>()

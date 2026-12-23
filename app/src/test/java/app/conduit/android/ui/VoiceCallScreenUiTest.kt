@@ -31,6 +31,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class, qualifiers = "w320dp-h640dp")
@@ -112,7 +113,9 @@ class VoiceCallScreenUiTest {
         composeRule.onNodeWithContentDescription("Camera").assertIsNotEnabled()
     }
 
-    @Test fun `a long caption shrinks rather than breaks`() {
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `a long caption shrinks rather than breaks`() {
         AppStrings.resolver = { if (it == "Interrupt") "Unterbrechen" else null }
         show()
         val layouts = mutableListOf<TextLayoutResult>()
