@@ -204,6 +204,8 @@ change, and removes stale entries when chats are deleted or archived or the
 dashboard/sign-in changes. When the active saved sign-in requires
 biometrics (App Lock), chat indexing is skipped and any previously indexed
 chat shortcuts are cleared so chat titles do not appear on the launcher.
+A bot's shortcut shows its picture and is also what its Android conversation
+is built on (see [Bot conversations](#bot-conversations-android-11)).
 Indexed chats publish as long-lived dynamic shortcuts bound to the
 `actions.intent.GET_THING` capability (declared in `res/xml/shortcuts.xml`)
 and are capped so **New Chat** and **Talk** always remain. They carry only
@@ -528,7 +530,9 @@ Android `MessagingStyle` notification that stacks recent messages instead of
 posting separate notifications (with each bot's workstreams grouped into its
 main Bot Chat and counted as one conversation, and each message naming its
 scheduled job, workstream, or project, while actionable approvals and
-questions remain separate so inline actions stay intact). Opening Conduit does
+questions remain separate so inline actions stay intact). On Android 11+ a
+bot's own replies are a second notification, the
+[bot's conversation](#bot-conversations-android-11). Opening Conduit does
 not sweep earlier notifications already in the shade; those are dismissed only
 when you view or act on the specific thread they belong to:
 
@@ -559,6 +563,30 @@ when you view or act on the specific thread they belong to:
   disband); answering or removing a room invite clears its invite notification;
   opening **Pulse** clears delivered Pulse notifications while leaving chat
   and workstream notifications untouched.
+
+### Bot conversations (Android 11+)
+
+A bot's replies in its Bot Chat arrive as an Android conversation with the
+bot's name and picture. Hold one of them to make that bot a priority, silence
+it or give it its own sound; the other bots keep the settings of the Replies
+category. Where the conversation sits and what Do Not Disturb lets through is
+up to Android and the phone.
+
+- **One conversation per bot and dashboard.** It stays the same when the Bot
+  Chat moves to another session and when you switch dashboards. Android forgets
+  its settings when the bot is deleted or its profile is renamed, or when you
+  sign out of its dashboard or remove it.
+- **Only replies, and turns that failed.** Finished background tasks,
+  workstream updates, scheduled reports, Pulse, approvals and questions stay
+  ordinary notifications, apart from the conversation. So do replies sent as
+  quiet or time-sensitive. Conduit tells a report by the job name the notifier
+  sends with it. It sends the name of a project the same way, so a bot whose
+  Bot Chat works in a project folder keeps ordinary notifications.
+- **Named chats and group rooms** are ordinary notifications too.
+- **Off with Generic and App Lock.** With the Generic lock-screen setting or App
+  Lock on, replies are ordinary notifications. App Lock keeps the settings you
+  made for when you turn it off. Notifications from a relay pairing without
+  encryption are ordinary as well, as on iOS.
 
 ### Ongoing turn-progress notification
 

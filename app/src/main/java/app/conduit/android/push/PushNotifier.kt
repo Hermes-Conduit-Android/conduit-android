@@ -12,6 +12,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.Person
 import androidx.core.app.RemoteInput
+import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.graphics.drawable.IconCompat
 import app.conduit.android.data.Feed
 import app.conduit.android.data.FeedReport
@@ -359,6 +360,8 @@ class PushNotifier(
     private val isWorkstreamSessionProvider: (profile: String, sessionIds: Set<String>) -> Boolean = { _, _ -> false },
     /** Supplies the display name for [profile] when a notification payload omits `profile_name`. */
     private val profileNameProvider: (profile: String) -> String? = { null },
+    /** Publishes a bot's shortcut, which makes its chat an Android conversation; null when it can't be one. */
+    private val publishBotConversation: (dashboardId: String?, profile: String, name: String) -> ShortcutInfoCompat? = { _, _, _ -> null },
 ) {
     private val pollMemory: DirectPollMemory = sharedPollMemory ?: DirectPollMemory(store)
     private val deliverLock = Any()
@@ -604,6 +607,7 @@ class PushNotifier(
                     trackedType = if (NotificationActions.isPulseType(innerLabel)) innerLabel else evaluation.type,
                     senderName = NotificationCopy.botName(content),
                     isBotChat = content.string("session_title").equals(BotMode.CANONICAL_CHAT_TITLE, ignoreCase = true),
+                    isVerified = true,
                     place = content.string("place"),
                     detail = detailFor(preferences),
                 )
@@ -854,6 +858,7 @@ class PushNotifier(
         isBotChat: Boolean = false,
         place: String? = null,
         detail: NotificationDetail = NotificationDetail.ChatNames,
+        isVerified: Boolean = directAlert != null,
     ) {
         val decisionObj = routing?.get("decision") as? JsonObject
         val profile = routing?.string("profile").clean()
@@ -915,11 +920,9 @@ class PushNotifier(
                     (place != null && WORK_REF_PATTERN.matches(place.trim())) ||
                     isWorkstreamSessionProvider(effectiveProfile, trackedSessions)
                 )
-            val isBotConv = routing != null && roomId == null && (
-                isBotChat || isWorkstream ||
-                    trackedSessions.any { it in canonicalBotChatIdsProvider(effectiveProfile) } ||
-                    (isConversation && trackedSessions.isEmpty())
-                )
+            val isMainBotChat = isBotChat || trackedSessions.any { it in canonicalBotChatIdsProvider(effectiveProfile) }
+            val isBotConv = routing != null && roomId == null &&
+                (isMainBotChat || isWorkstream || (isConversation && trackedSessions.isEmpty()))
             val conversationKey = when {
                 routing == null -> null
                 roomId != null || isBotConv -> NotificationTracker.conversationKeyFor(effectiveProfile, roomId, trackedSessions, isBotConv)
@@ -928,7 +931,20 @@ class PushNotifier(
                 else -> null
             }
             val groupedKey = conversationKey?.takeIf { isConversation }
-            val notificationId = NotificationTracker.notificationIdFor(type, collapseId, threadId, roomId, groupedKey, trackedDashboardId)
+            // Only what the bot answers in its Bot Chat: a place names the scheduled job, work or project a message is from.
+            val isBotReply = isVerified && isConversation && roomId == null && isMainBotChat && !isWorkstream &&
+                place.clean() == null && channel == CHANNEL_REPLIES
+            val conversation = if (isBotReply && detail != NotificationDetail.Generic) {
+                publishBotConversation(trackedDashboardId, effectiveProfile, senderName.clean() ?: resolveSenderName(profile, null))
+            } else null
+            fun idFor(key: String?) = NotificationTracker.notificationIdFor(type, collapseId, threadId, roomId, key, trackedDashboardId)
+            // A notification of its own, so what someone sets for the bot in Android leaves its other alerts alone.
+            val conversationId = idFor("$groupedKey:conversation")
+            val notificationId = if (conversation != null) conversationId else idFor(groupedKey)
+            // Generic or App Lock was turned on: the fuller notification from before must not stay.
+            if (conversation == null && (isBotReply || isBotConv && isConversation && detail == NotificationDetail.Generic)) {
+                NotificationManagerCompat.from(context).cancel(conversationId)
+            }
             val entry = tracker.record(
                 NotificationTracker.ActiveEntry(
                     notificationId, trackedType, profile, trackedSessions, roomId, workRef,
@@ -962,6 +978,7 @@ class PushNotifier(
                 builder.setStyle(NotificationCompat.BigTextStyle().bigText(body))
                 threadId?.let { builder.setGroup(it) }
             }
+            conversation?.let(builder::setShortcutInfo)
             if (badgeCount > 0) builder.setNumber(badgeCount)
             subtitle?.takeIf { it.isNotBlank() && groupedKey == null }?.let { builder.setSubText(it) }
 

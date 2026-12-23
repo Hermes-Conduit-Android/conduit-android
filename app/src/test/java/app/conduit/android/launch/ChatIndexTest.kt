@@ -62,6 +62,22 @@ class ChatIndexTest {
     }
 
     @Test
+    fun aBotKeepsItsIdWhenItsBotChatMovesToAnotherSession() {
+        fun id(session: String?, on: ChatIndexContext = context) =
+            ChatIndex.build(on, bots = listOf(bot("hermes", canonicalId = session))).single().id
+        assertEquals(id("first"), id("after-compression"))
+        assertEquals(id("first"), id(null))
+        // A notification and the launcher list describe the bot the same way, an unnamed main bot too.
+        assertEquals(
+            ChatIndex.build(context, bots = listOf(bot("default", canonicalId = "first"))).single(),
+            ChatIndex.botEntry(context, "default", "Hermes", "first"),
+        )
+        assertTrue(id("first").matches(Regex("^bot_[0-9a-f]{16}_[0-9a-f]{16}$")))
+        assertNotEquals(id("first"), id("first", context.copy(dashboardId = "other")))
+        assertEquals(id("first"), ChatIndex.botShortcutId(dashboardId.uppercase(), "Hermes"))
+    }
+
+    @Test
     fun pinnedRecentAndBotsAreDedupedAndBlankArchivedCronRowsExcluded() {
         val rows = listOf(
             session("p1", "Pinned one", preview = "SECRET_PREVIEW", lastMessagePreview = "SECRET_LAST"),

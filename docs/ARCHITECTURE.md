@@ -158,7 +158,7 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
   and `ui/PhoneChangeOverlay.kt` render Settings > Calendar & phone and the app-wide confirmation/Undo/error overlay.
 - **`launch/`**. Entry points outside the app chrome: `AppShortcuts` (New Chat, Talk, and the long-lived indexed chat shortcuts
   published through `ShortcutManagerCompat` with the `actions.intent.GET_THING` capability from `res/xml/shortcuts.xml`),
-  `ChatShortcutIndexer.kt` (`ChatIndex` for deterministic `chat_<sha256>` ids, labels/routes, reserved bot slots, biometric-lock gating, preview-free, and `ChatShortcutIndexer`
+  `ChatShortcutIndexer.kt` (`ChatIndex` for deterministic `chat_<sha256>` ids, session-independent `bot_<dashboard>_<bot>` ids, labels/routes, reserved bot slots, biometric-lock gating, preview-free, and `ChatShortcutIndexer`
   for the 2-second debounce and stale/sign-out/lock clearing), `ConduitActionActivity` +
   `SendToHermesAction` + `ShortcutSender`/`ShortcutSendRuntime` (the Send to Hermes App Action and external
   `SEND_TO_HERMES` action, confirmation-gated and App-Lock-aware; `ShortcutChatStore` persists up to 40 named-chat
@@ -342,7 +342,13 @@ conversation (`NotificationTracker.conversationKeyFor`) using Android's `Notific
 recent messages (recovered from `NotificationManager.activeNotifications` across process restarts and respecting lock-screen
 privacy): each bot's canonical Bot Chat and all of its workstreams share one `bot:<profile>` conversation key and badge key,
 standalone chats share one `chat:<profile>:<session>` key (matching session aliases across active entries), and group rooms
-share one `room:<roomId>` group conversation key, while actionable waiting alerts stay separate. It stamps every delivered alert (plus `approval-not-sent`,
+share one `room:<roomId>` group conversation key, while actionable waiting alerts stay separate. On Android 11+ a verified reply or
+failure in a bot's own Bot Chat (no `place`, on the Replies channel, not under Generic or App Lock) is instead posted under a notification ID of its own with
+the bot's long-lived `bot_<dashboard>_<bot>` shortcut (`AppShortcuts.publishBotConversation`), which makes it an Android conversation; it keeps
+the bot's conversation key, so clearing and the badge treat both as one chat. That shortcut's `Person` isn't marked `setBot`: Android 12+
+excludes shortcuts with only bots from conversations. Removing a long-lived shortcut deletes the person's settings for it, so
+`publishChatShortcuts` only takes bots off the launcher, and `removeBotConversations` runs when a live roster lacks the bot, or its
+dashboard is signed out or removed. `PushNotifier` stamps every delivered alert (plus `approval-not-sent`,
 Pulse quiet-retry, and `IncomingCalls` missed-call notifications) with structured tracking extras (`type`, `dashboardId`,
 `profile`, all known session ID aliases, `roomId`, `workRef`/`workRefs`, `conversationKey`, `waitId`, `waitKind`) alongside in-memory `NotificationTracker`
 records. Every targeted clear (`clearForChat`, `clearApproval`, `clearClarify`, `clearQuestion`, `clearForWorkstream`,

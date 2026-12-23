@@ -1,9 +1,14 @@
 package app.conduit.android.launch
 
 import android.app.Application
+import android.app.Person
 import android.content.ComponentName
 import android.content.Context
+import android.content.LocusId
 import android.content.pm.PackageManager
+import android.content.pm.ShortcutManager
+import android.graphics.Bitmap
+import android.graphics.drawable.Icon
 import androidx.core.content.pm.ShortcutManagerCompat
 import app.conduit.android.MainActivity
 import app.conduit.android.R
@@ -21,18 +26,24 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import org.robolectric.shadows.ShadowShortcutManager
 import org.xmlpull.v1.XmlPullParser
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
 class ChatShortcutIndexerAndroidTest {
     private val context: Context get() = RuntimeEnvironment.getApplication()
-    private val manager get() = context.getSystemService(android.content.pm.ShortcutManager::class.java)
+    private val manager get() = context.getSystemService(ShortcutManager::class.java)
     private val dashboardId = "3f2b8c1e-4d5a-4b6c-8d7e-9f0a1b2c3d4e"
     private val androidNs = "http://schemas.android.com/apk/res/android"
 
-    private fun isLongLived(info: android.content.pm.ShortcutInfo): Boolean =
-        android.content.pm.ShortcutInfo::class.java.getMethod("isLongLived").invoke(info) as Boolean
+    /** Reads what a launcher sees but the SDK hides from apps. */
+    private fun hidden(info: android.content.pm.ShortcutInfo, getter: String): Any? =
+        android.content.pm.ShortcutInfo::class.java.getMethod(getter).invoke(info)
+
+    private fun isLongLived(info: android.content.pm.ShortcutInfo): Boolean = hidden(info, "isLongLived") as Boolean
 
     @Before
     fun resetShortcuts() {
@@ -124,7 +135,7 @@ class ChatShortcutIndexerAndroidTest {
 
         for (entry in entries) {
             val pushed = dynamic.first { it.id == entry.id }
-            assertTrue(pushed.id.startsWith("chat_"))
+            assertTrue(pushed.id.startsWith(if (entry.kind == WidgetConversationKind.Bot) "bot_" else "chat_"))
             assertTrue(isLongLived(pushed))
             assertTrue(pushed.categories.orEmpty().contains(AppShortcuts.ACTION_GET_THING))
             val extras = pushed.extras
@@ -239,9 +250,75 @@ class ChatShortcutIndexerAndroidTest {
 
         val dynamic = ShortcutManagerCompat.getDynamicShortcuts(context)
         assertEquals(5, dynamic.size)
-        assertEquals(listOf("new_chat", "talk"), dynamic.filter { !it.id.startsWith("chat_") }.sortedBy { it.rank }.map { it.id })
-        val chatLabels = dynamic.filter { it.id.startsWith("chat_") }.sortedBy { it.rank }.map { it.shortLabel.toString() }
+        assertEquals(listOf("new_chat", "talk"), dynamic.sortedBy { it.rank }.take(2).map { it.id })
+        val chatLabels = dynamic.filter { it.id !in setOf("new_chat", "talk") }.sortedBy { it.rank }.map { it.shortLabel.toString() }
         assertEquals(listOf("Chat 1", "Chat 2", "Hermes"), chatLabels)
+    }
+
+    @Test
+    fun aBotsShortcutCanBeAnAndroidConversation() {
+        val entry = ChatIndex.build(
+            ChatIndexContext(dashboardId, "Home", "default"),
+            bots = listOf(BotProfile(name = "atlas", botTitle = "Atlas")),
+        ).single()
+        val photo = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
+
+        val conversation = AppShortcuts.publishBotConversation(context, entry, photo)!!
+        AppShortcuts.publishChatShortcuts(context, listOf(entry)) { photo }
+
+        // The launcher list and a notification publish the same shortcut, so neither replaces the other's name or photo.
+        assertEquals(entry.id, conversation.id)
+        val pushed = manager.dynamicShortcuts.single { it.id == entry.id }
+        for (info in listOf(pushed, conversation.toShortcutInfo())) {
+            assertTrue(isLongLived(info))
+            assertEquals("Atlas", info.longLabel)
+            assertEquals(entry.id, (hidden(info, "getLocusId") as LocusId).id)
+            assertEquals(Icon.TYPE_BITMAP, (hidden(info, "getIcon") as Icon).type)
+            val person = (hidden(info, "getPersons") as Array<*>).single() as Person
+            assertEquals("Atlas", person.name)
+            // Android 12+ takes a shortcut whose people are all bots out of the conversations.
+            assertFalse(person.isBot)
+        }
+    }
+
+    /** Robolectric's own `removeLongLivedShortcuts` does nothing; on a phone it deletes the conversation's settings. */
+    @Implements(ShortcutManager::class)
+    class RecordingShortcutManager : ShadowShortcutManager() {
+        @Implementation
+        public override fun removeLongLivedShortcuts(shortcutIds: List<String>) {
+            removed += shortcutIds
+        }
+
+        companion object {
+            val removed = mutableListOf<String>()
+        }
+    }
+
+    @Test
+    @Config(shadows = [RecordingShortcutManager::class])
+    fun onlyGoneBotsLoseTheirConversation() {
+        RecordingShortcutManager.removed.clear()
+        val atHome = ChatIndexContext(dashboardId, "Home", "default")
+        val atWork = ChatIndexContext("work-dashboard", "Work", "default")
+        fun publish(on: ChatIndexContext, name: String): String {
+            val entry = ChatIndex.build(on, bots = listOf(BotProfile(name = name)), limit = 1).single()
+            return AppShortcuts.publishBotConversation(context, entry, photo = null)!!.id
+        }
+        val atlas = publish(atHome, "atlas")
+        val mira = publish(atHome, "mira")
+        val workAtlas = publish(atWork, "atlas")
+        AppShortcuts.publish(context)
+
+        AppShortcuts.removeBotConversations(context) { it == mira }
+        assertEquals(setOf("new_chat", "talk", atlas, workAtlas), manager.dynamicShortcuts.map { it.id }.toSet())
+        AppShortcuts.removeBotConversations(context) { !it.startsWith(ChatIndex.botShortcutPrefix("work-dashboard")) }
+        assertEquals(setOf("new_chat", "talk", workAtlas), manager.dynamicShortcuts.map { it.id }.toSet())
+        assertEquals(listOf(mira, atlas), RecordingShortcutManager.removed)
+
+        // App Lock, a dashboard switch and a full list only take a bot off the launcher.
+        AppShortcuts.clearChatShortcuts(context)
+        assertEquals(setOf("new_chat", "talk"), manager.dynamicShortcuts.map { it.id }.toSet())
+        assertEquals(listOf(mira, atlas), RecordingShortcutManager.removed)
     }
 
     @Test
