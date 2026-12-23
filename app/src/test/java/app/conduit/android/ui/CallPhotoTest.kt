@@ -16,6 +16,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -24,6 +25,8 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
+import java.io.IOException
+import java.io.OutputStream
 import java.net.URI
 import kotlin.random.Random
 
@@ -79,14 +82,15 @@ class CallPhotoTest {
         assertEquals(before, stagedFiles())
     }
 
-    @Test fun `a photo that can't be written isn't added`() {
-        val before = stagedFiles()
-        // A JPEG's sides end at 65,535 pixels, so compress() answers false.
-        val tooWide = Bitmap.createBitmap(70_000, 1, Bitmap.Config.ARGB_8888)
-        val failure = runBlocking { addCallPhoto(context, tooWide, chat(ChatIds(live = "live", stored = "stored")), live = null) }
-        assertEquals("Conduit couldn't save the photo. Try again.", failure)
-        assertTrue(store.pendingScreenshots.value.isEmpty())
-        assertEquals(before, stagedFiles())
+    @Test fun `a photo cut short by a full disk counts as failed`() {
+        val disk = object : OutputStream() {
+            var room = 20_000
+            override fun write(byte: Int) {
+                if (--room < 0) throw IOException("No space left on device")
+            }
+        }
+        assertThrows(IllegalStateException::class.java) { writePhoto(photo(800, 600), disk) }
+        assertTrue("the write stopped halfway", disk.room < 0)
     }
 
     @Test fun `an unexpected error keeps the call and says the photo wasn't saved`() {

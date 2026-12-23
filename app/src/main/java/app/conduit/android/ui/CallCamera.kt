@@ -71,6 +71,7 @@ import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import java.io.OutputStream
 import java.util.concurrent.Executor
 import kotlin.coroutines.resumeWithException
 
@@ -263,11 +264,14 @@ internal suspend fun addCallPhoto(
 
 internal fun photoNotSavedMessage(): String = tr("Conduit couldn't save the photo. Try again.")
 
+/** compress() answers false when writing stops halfway, as on a full disk: the cut file isn't a photo. */
+internal fun writePhoto(photo: Bitmap, to: OutputStream) =
+    check(photo.compress(Bitmap.CompressFormat.JPEG, PictureUpload.JPEG_QUALITY, to))
+
 private fun stagePhoto(context: Context, photo: Bitmap): StageResult {
     val file = AttachmentStaging.cameraFile(context)
     return try {
-        val saved = file.outputStream().use { photo.compress(Bitmap.CompressFormat.JPEG, PictureUpload.JPEG_QUALITY, it) }
-        check(saved)
+        file.outputStream().use { writePhoto(photo, it) }
         AttachmentStaging.stageCameraShot(context, file, ChatDeviceSettings.attachmentLimitMegabytes())
     } catch (e: Throwable) {
         file.delete()
