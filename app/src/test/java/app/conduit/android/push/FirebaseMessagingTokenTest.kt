@@ -3,7 +3,10 @@ package app.conduit.android.push
 import android.app.Application
 import android.content.Context
 import com.google.firebase.FirebaseApp
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -65,5 +68,16 @@ class FirebaseMessagingTokenTest {
         val token = FirebaseMessagingToken(context) { throw RuntimeException("store unavailable") }
 
         assertFalse(token.isAvailable())
+    }
+
+    @Test
+    fun `unreadable stored settings fail the token instead of using the baked-in config`() {
+        val unreadable = RuntimeException("store unavailable")
+        val token = FirebaseMessagingToken(contextWithBakedFirebase(fakeConfig)) { throw unreadable }
+
+        val error = assertThrows(PushException::class.java) { runBlocking { token.token() } }
+
+        assertSame(unreadable, error.cause)
+        assertTrue(FirebaseApp.getApps(context).isEmpty())
     }
 }

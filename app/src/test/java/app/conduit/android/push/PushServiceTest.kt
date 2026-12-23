@@ -1329,6 +1329,24 @@ class PushServiceTest {
     }
 
     @Test
+    fun `a registration the relay forgot and won't remake stops showing as on`() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(401).setBody("""{"error":"unauthorized"}"""))
+        server.enqueue(MockResponse().setResponseCode(500))
+        val store = store()
+        val push = service(store, FakeDashboard())
+        assertTrue(push.isRegistered.value)
+
+        try {
+            push.reconcileActiveTransport()
+            fail("a relay that refuses the registration should be reported")
+        } catch (_: PushException) {
+        }
+
+        assertNull(store.registration)
+        assertFalse(push.isRegistered.value)
+    }
+
+    @Test
     fun `disable removes the registration and forgets the token`() = runBlocking {
         server.enqueue(MockResponse().setResponseCode(204))
         val store = store()

@@ -1050,7 +1050,11 @@ class PushService(
             return
         }
         store.registration = null
-        register(registration.relayUrl, token, registration.preferences)
+        try {
+            register(registration.relayUrl, token, registration.preferences)
+        } finally {
+            refreshResolvedState()
+        }
     }
 
     private suspend fun readStatus(profile: String, registration: RelayRegistration?): JsonObject {
