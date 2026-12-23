@@ -1,7 +1,10 @@
 package app.conduit.android.ui
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -422,8 +425,9 @@ fun VoiceConversationSheet(
     var cameraOpen by remember(controller) { mutableStateOf(false) }
     var addingPhoto by remember(controller) { mutableStateOf(false) }
     var photoFailure by remember(controller) { mutableStateOf<String?>(null) }
+    var cameraDenied by remember(controller) { mutableStateOf(false) }
     val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) cameraOpen = true else photoFailure = tr("Taking a photo or video needs camera access. You can allow it in Settings.")
+        if (granted) cameraOpen = true else cameraDenied = true
     }
 
     // The sheet shares the chat's window: a live handler here keeps the node in the hit test
@@ -472,9 +476,12 @@ fun VoiceConversationSheet(
                     cameraOpen = false
                     addingPhoto = true
                     scope.launch {
-                        photoFailure = addCallPhoto(context, photo, viewModel, liveController)
-                        if (photoFailure == null) Haptics.selection(view)
-                        addingPhoto = false
+                        try {
+                            photoFailure = addCallPhoto(context, photo, viewModel, liveController)
+                            if (photoFailure == null) Haptics.selection(view)
+                        } finally {
+                            addingPhoto = false
+                        }
                     }
                 },
                 onFailed = {
@@ -493,6 +500,28 @@ fun VoiceConversationSheet(
             confirmButton = { TextButton(onClick = { photoFailure = null }) { Text(tr("OK")) } },
         )
     }
+    if (cameraDenied) CameraDeniedDialog(onDismiss = { cameraDenied = false })
+}
+
+/** Android stops asking after the second no, so the way on is this app's page in Android's Settings. */
+@Composable
+internal fun CameraDeniedDialog(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(tr("The photo wasn't added")) },
+        text = { Text(tr("Taking a photo or video needs camera access. You can allow it in Settings.")) },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    onDismiss()
+                    val settings = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
+                    runCatching { context.startActivity(settings) }
+                },
+            ) { Text(tr("Open Settings")) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Not Now")) } },
+    )
 }
 
 @Composable

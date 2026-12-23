@@ -1,18 +1,21 @@
 package app.conduit.android.ui
 
 import android.app.Application
+import android.provider.Settings
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
@@ -30,6 +33,8 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -97,6 +102,40 @@ class VoiceCallScreenUiTest {
         composeRule.onNodeWithText("Allow").performClick()
         composeRule.onNodeWithText("Send your voice to Alibaba Cloud?").assertDoesNotExist()
         composeRule.onNodeWithContentDescription("End").assertExists()
+    }
+
+    @Test fun `the question names the photos where the provider is sent them`() {
+        show()
+        for (provider in DirectLiveProvider.entries) {
+            composeRule.runOnIdle { consentNeeded = provider }
+            composeRule.onNodeWithText("Send your voice to ${provider.company}?").assertExists()
+            val photos = composeRule.onNodeWithText("Photos you take during a call go to ${provider.company} too.")
+            if (provider == DirectLiveProvider.Grok) photos.assertDoesNotExist() else photos.performScrollTo().assertIsDisplayed()
+        }
+    }
+
+    @Test fun `settings name the photos where the provider is sent them`() {
+        var provider by mutableStateOf(DirectLiveProvider.Gemini)
+        composeRule.setContent { ConduitTheme { LiveVoiceConsentRow(provider, granted = true, onTakeBack = {}) } }
+        for (each in DirectLiveProvider.entries) {
+            composeRule.runOnIdle { provider = each }
+            composeRule.onNodeWithText("Your voice goes to ${each.company}", substring = true).assertExists()
+            val photos = composeRule.onNodeWithText("Photos you take during a call go to ${each.company} too.", substring = true)
+            if (each == DirectLiveProvider.Grok) photos.assertDoesNotExist() else photos.assertExists()
+        }
+    }
+
+    @Test fun `without camera access the call offers this app's settings`() {
+        var dismissed = 0
+        composeRule.setContent { ConduitTheme { CameraDeniedDialog(onDismiss = { dismissed++ }) } }
+        composeRule.onNodeWithText("Open Settings").performClick()
+        composeRule.runOnIdle {
+            val app = RuntimeEnvironment.getApplication()
+            val opened = shadowOf(app).nextStartedActivity
+            assertEquals(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, opened.action)
+            assertEquals("package:${app.packageName}", opened.dataString)
+            assertEquals(1, dismissed)
+        }
     }
 
     @Test fun `the camera and the other controls fit a narrow phone`() {

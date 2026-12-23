@@ -8,6 +8,8 @@ import app.conduit.android.data.ChatIds
 import app.conduit.android.launch.ScreenQuestionStore
 import app.conduit.android.launch.SharedPictureKind
 import app.conduit.android.voice.live.LiveVoicePhotoFrame
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.SettableFuture
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
@@ -75,6 +77,37 @@ class CallPhotoTest {
         }
         assertTrue(store.pendingScreenshots.value.isEmpty())
         assertEquals(before, stagedFiles())
+    }
+
+    @Test fun `a photo that can't be written isn't added`() {
+        val before = stagedFiles()
+        // A JPEG's sides end at 65,535 pixels, so compress() answers false.
+        val tooWide = Bitmap.createBitmap(70_000, 1, Bitmap.Config.ARGB_8888)
+        val failure = runBlocking { addCallPhoto(context, tooWide, chat(ChatIds(live = "live", stored = "stored")), live = null) }
+        assertEquals("Conduit couldn't save the photo. Try again.", failure)
+        assertTrue(store.pendingScreenshots.value.isEmpty())
+        assertEquals(before, stagedFiles())
+    }
+
+    @Test fun `an unexpected error keeps the call and says the photo wasn't saved`() {
+        val before = stagedFiles()
+        // compress() throws IllegalStateException for it.
+        val gone = photo(64, 48).apply { recycle() }
+        val failure = runBlocking { addCallPhoto(context, gone, chat(ChatIds(live = "live", stored = "stored")), live = null) }
+        assertEquals("Conduit couldn't save the photo. Try again.", failure)
+        assertTrue(store.pendingScreenshots.value.isEmpty())
+        assertEquals(before, stagedFiles())
+    }
+
+    @Test fun `a camera that couldn't start isn't ready`() {
+        val answers = mutableListOf<Boolean>()
+        val start = SettableFuture.create<Void?>()
+        onCameraStarted(start, Runnable::run) { answers += it }
+        assertTrue(answers.isEmpty())
+        start.setException(IllegalStateException("no camera"))
+        assertEquals(listOf(false), answers)
+        onCameraStarted(Futures.immediateFuture(null), Runnable::run) { answers += it }
+        assertEquals(listOf(false, true), answers)
     }
 
     @Test fun `the model's copy fits the providers' limits and is never enlarged`() {

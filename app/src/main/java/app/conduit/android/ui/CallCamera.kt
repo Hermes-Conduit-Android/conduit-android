@@ -64,13 +64,14 @@ import app.conduit.android.ui.theme.AccentButtonStyle
 import app.conduit.android.ui.theme.ConduitAccentButton
 import app.conduit.android.voice.live.GeminiLiveConversationController
 import app.conduit.android.voice.live.LiveVoicePhotoFrame
+import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
-import java.io.IOException
+import java.util.concurrent.Executor
 import kotlin.coroutines.resumeWithException
 
 /**
@@ -100,9 +101,15 @@ internal fun CallCamera(onUse: (Bitmap) -> Unit, onFailed: () -> Unit, onClose: 
     }
     var ready by remember { mutableStateOf(false) }
     DisposableEffect(lifecycleOwner) {
+        var open = true
         camera.bindToLifecycle(lifecycleOwner)
-        camera.initializationFuture.addListener({ ready = true }, ContextCompat.getMainExecutor(context))
-        onDispose { camera.unbind() }
+        onCameraStarted(camera.initializationFuture, ContextCompat.getMainExecutor(context)) { started ->
+            if (open) { if (started) ready = true else onFailed() }
+        }
+        onDispose {
+            open = false
+            camera.unbind()
+        }
     }
     // Turning the phone would recreate the activity and end the call; the photo is upright either way.
     DisposableEffect(Unit) {
@@ -194,6 +201,10 @@ internal fun CallCamera(onUse: (Bitmap) -> Unit, onFailed: () -> Unit, onClose: 
     }
 }
 
+/** Tells [onResult] whether the camera started: the future also completes when it couldn't. */
+internal fun onCameraStarted(start: ListenableFuture<*>, executor: Executor, onResult: (Boolean) -> Unit) =
+    start.addListener({ onResult(runCatching { start.get() }.isSuccess) }, executor)
+
 /** One still as an upright bitmap. */
 private suspend fun CameraController.takePhoto(): Bitmap = suspendCancellableCoroutine { continuation ->
     takePicture(
@@ -240,6 +251,11 @@ internal suspend fun addCallPhoto(
             is StageResult.TooLarge -> result.message
             is StageResult.Failed -> photoNotSavedMessage()
         }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Throwable) {
+        // Out of memory for a large photo, too: the call goes on without it.
+        return photoNotSavedMessage()
     } finally {
         staged?.let(AttachmentStaging::delete)
     }
@@ -250,10 +266,11 @@ internal fun photoNotSavedMessage(): String = tr("Conduit couldn't save the phot
 private fun stagePhoto(context: Context, photo: Bitmap): StageResult {
     val file = AttachmentStaging.cameraFile(context)
     return try {
-        file.outputStream().use { photo.compress(Bitmap.CompressFormat.JPEG, PictureUpload.JPEG_QUALITY, it) }
+        val saved = file.outputStream().use { photo.compress(Bitmap.CompressFormat.JPEG, PictureUpload.JPEG_QUALITY, it) }
+        check(saved)
         AttachmentStaging.stageCameraShot(context, file, ChatDeviceSettings.attachmentLimitMegabytes())
-    } catch (e: IOException) {
+    } catch (e: Throwable) {
         file.delete()
-        StageResult.Failed(e.message.orEmpty())
+        throw e
     }
 }

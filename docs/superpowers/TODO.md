@@ -17,6 +17,7 @@ Restored 2026-12-13 from the pre-rewrite TODO (`git show 024dcb49d099065e47f542d
 ### Voice (Plan 4)
 
 - **Live-call tools beyond `ask_thread` and `end_conversation`.** Jobs (`start_job`, `list_jobs`, `interrupt_job`, ask first), `show_on_screen`, approvals and questions by voice, `find_chat` / `open_chat` / `read_chat`, `recall_memory`, and the Hermes web search tool.
+- **Call photo texts without a translation.** "Photos you take during a call go to %s too." (the consent question and Settings > Voice, for Gemini and Qwen) and "Switch camera" show in English in every language, as iOS has neither. The generated [report](L10N-untranslated.md) doesn't list missing `tr()` texts.
 - **Live style settings.** Voice picker, tone, greeting, and extra instructions for live calls.
 - **Call saves and the call bar.** Saving calls as chats and the in-call bar are not ported.
 - **Keep listening when locked.** Wake-phrase listening while the phone is locked / Conduit is off screen is not ported; listening is in-app while Conduit is on screen.

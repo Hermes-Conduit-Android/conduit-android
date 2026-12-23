@@ -1245,7 +1245,8 @@ chat uses the same choice):
   Live's agent mode (Live > Local on iOS) is **not ported**.
 
 Before the first call with Gemini Live, Qwen Live or Grok Live, the call
-screen asks whether your voice may go to Google, Alibaba Cloud or xAI.
+screen asks whether your voice may go to Google, Alibaba Cloud or xAI. For
+Gemini and Qwen it also says that photos taken on the call go there.
 Nothing is sent, and the microphone stays off, until you tap **Allow**; **Not
 Now** ends the call. Each provider asks once per phone, calls from Hermes
 included. **Take back** under the provider in **Settings > Voice** makes the
@@ -1257,9 +1258,11 @@ without leaving the call, so the microphone keeps listening. After **Use**
 the photo waits on the call's chat, shown as *Asking about this photo*, and
 goes to Hermes with your next request. Gemini Live and Qwen Live are also
 sent a small copy at once and can answer about it themselves; the other modes
-leave questions about it to Hermes. Remove it from the banner to keep it out
+leave questions about it to Hermes. So does Qwen Live on a Token Plan, which
+takes no photos: the photo goes only to Hermes. Remove it from the banner to keep it out
 of the next request (Gemini or Qwen has already seen it). Phones without a
-camera don't show the button.
+camera don't show the button. If camera access is off, the call says so and
+offers **Open Settings**.
 
 The voice sheet's orb (`LiquidOrb`) shows the conversation state: calm at
 rest, cool blue while listening, connecting, or thinking, and fast bright

@@ -28,7 +28,7 @@ import app.conduit.android.voice.live.DirectLiveProvider
 
 /**
  * The one-time question before a live provider first hears the user, shown in place of the call
- * (iOS `LiveVoiceConsentPanel`): names the company and what goes to it.
+ * (iOS `LiveVoiceConsentPanel`): names the company and what goes to it. iOS leaves out the photos of a call.
  */
 @Composable
 internal fun LiveVoiceConsentPanel(
@@ -61,6 +61,14 @@ internal fun LiveVoiceConsentPanel(
             color = ConduitColors.TextSecondary,
             textAlign = TextAlign.Center,
         )
+        if (provider.takesPhotos) {
+            Text(
+                text = callPhotosGoTo(provider),
+                style = MaterialTheme.typography.bodyMedium,
+                color = ConduitColors.TextPrimary,
+                textAlign = TextAlign.Center,
+            )
+        }
         Text(
             text = tr("Conduit asks once for each provider. You can take it back in Settings > Voice."),
             style = MaterialTheme.typography.bodySmall,
@@ -71,6 +79,8 @@ internal fun LiveVoiceConsentPanel(
         ConduitAccentButton(label = tr("Not Now"), onClick = onNotNow, modifier = Modifier.fillMaxWidth(), style = AccentButtonStyle.TONAL)
     }
 }
+
+private fun callPhotosGoTo(provider: DirectLiveProvider): String = trf("Photos you take during a call go to %s too.", provider.company)
 
 /** In a live provider's Voice settings: who hears the call, and the way to take the OK back (iOS `LiveVoiceConsentRow`). */
 @Composable
@@ -86,6 +96,13 @@ internal fun LiveVoiceConsentRow(provider: DirectLiveProvider, granted: Boolean,
                 style = MaterialTheme.typography.titleSmall,
                 color = ConduitColors.TextPrimary,
             )
+            if (provider.takesPhotos) {
+                Text(
+                    text = callPhotosGoTo(provider),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ConduitColors.TextSecondary,
+                )
+            }
             Text(
                 text = if (granted) tr("Allowed") else tr("Asks before the first call"),
                 style = MaterialTheme.typography.bodySmall,
