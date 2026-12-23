@@ -1,11 +1,13 @@
 package app.conduit.android.ui.render
 
 import app.conduit.android.data.GatewayMediaTags
+import app.conduit.android.data.PagesApi
 import java.util.Locale
 
 /**
  * Splits a Markdown document into renderable segments: plain Markdown text,
- * math, Mermaid diagrams, standalone HTML pages and `::preview` cards.
+ * math, Mermaid diagrams, standalone HTML pages, `::preview` cards and
+ * published `::page`s.
  *
  * Line-oriented and O(n) so a 2 000-line code block or a 200-row table
  * splits in well under 200 ms. Malformed/unterminated constructs are left
@@ -135,6 +137,21 @@ private fun splitMarkdownImpl(input: String, files: Boolean = true, complete: Bo
             continue
         }
 
+        // ::page directive
+        val page = parsePage(line.trim())
+        if (page != null) {
+            flushText()
+            out.add(page)
+            i++
+            continue
+        }
+
+        // Where a board goes in the reply: its cards already draw from the tool call.
+        if (BOARD_LINE_REGEX.matches(line.trim())) {
+            i++
+            continue
+        }
+
         // Block math $$ ... $$
         if (line.trim().startsWith("$$")) {
             val trimmed = line.trim()
@@ -254,7 +271,8 @@ private fun splitMarkdownImpl(input: String, files: Boolean = true, complete: Bo
             else -> true
         }
     }
-    return if (result.isEmpty()) listOf(TextSegment(text)) else result
+    // Words that left nothing were only a board's line.
+    return result.ifEmpty { listOf(TextSegment(if (text.isBlank()) text else "")) }
 }
 
 private data class FenceOpen(val char: Char, val length: Int, val language: String)
@@ -290,6 +308,19 @@ private val PREVIEW_LINE_REGEX = Regex("""^::preview\{(.*)\}\s*$""")
 private val PREVIEW_FILE_REGEX = Regex("""file\s*=\s*(?:"([^"]*)"|'([^']*)')""")
 private val PREVIEW_HTML_REGEX = Regex("""html\s*=\s*(?:"([^"]*)"|'([^']*)')""")
 private val PREVIEW_PATH_REGEX = Regex("""path\s*=\s*(?:"([^"]*)"|'([^']*)')""")
+
+private val BOARD_LINE_REGEX = Regex("""^::conduit-board\{\s*id\s*=\s*["'][^"']*["']\s*\}$""")
+
+private val PAGE_LINE_REGEX = Regex("""^::page\{(.*)\}$""")
+private val PAGE_ID_REGEX = Regex("""\bid\s*=\s*["']([^"']*)["']""")
+private val PAGE_VERSION_REGEX = Regex("""\bv\s*=\s*["'](\d+)["']""")
+
+/** `::page{id="…"}`, or with a version `::page{id="…" v="2"}` (the plugin's `page_store.directive`). */
+private fun parsePage(line: String): PageSegment? {
+    val attrs = PAGE_LINE_REGEX.find(line)?.groupValues?.get(1) ?: return null
+    val id = PAGE_ID_REGEX.find(attrs)?.groupValues?.get(1)?.takeIf(PagesApi::isPageId) ?: return null
+    return PageSegment(id, PAGE_VERSION_REGEX.find(attrs)?.groupValues?.get(1)?.toIntOrNull())
+}
 
 private fun parsePreview(line: String): PreviewSegment? {
     // ::preview{file="..."} or ::preview{html="..."}; attributes are

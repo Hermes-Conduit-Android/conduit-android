@@ -157,6 +157,7 @@ import app.conduit.android.proto.ChatMessage
 import app.conduit.android.proto.GroupRoom
 import app.conduit.android.proto.Role
 import app.conduit.android.ui.cards.CardActions
+import app.conduit.android.ui.cards.CardStateAccess
 import app.conduit.android.ui.cards.ProvideCardActions
 import app.conduit.android.ui.work.BotOverviewSheet
 import app.conduit.android.ui.work.BotWorkBesideLogic
@@ -996,8 +997,15 @@ fun ChatScreen(
     val readPreview: suspend (String) -> String? = remember(viewModel) {
         { path: String -> viewModel.readPreview(path) }
     }
+    val pagesApi = remember(connection, viewModel.activeProfile) { connection.pagesApi(viewModel.activeProfile) }
+    val plugin by connection.pluginCapabilities.collectAsStateWithLifecycle()
+    val keepsCardState = plugin.reports(CardStateAccess.CAPABILITY)
+    val cardState = remember(viewModel, viewModel.cardChat, keepsCardState) {
+        if (keepsCardState) viewModel.cardState() else null
+    }
     val cardActions = remember(
         viewModel,
+        cardState,
         composerText,
         attachments,
         pendingScreenshot,
@@ -1010,6 +1018,8 @@ fun ChatScreen(
             tap = { body, message -> viewModel.sendReviewTap(body, message) },
             send = { text -> viewModel.send(text) },
             chat = viewModel.cardChat,
+            checklists = viewModel.checklists,
+            cardState = cardState,
         )
     }
 
@@ -1542,7 +1552,7 @@ fun ChatScreen(
                                             ConnectionCard(card, onAnswer = { viewModel.answerConnection(card.opId, it) })
                                         }
                                     } else {
-                                        ProvideCardActions(cardActions) {
+                                        ProvideCardActions(cardActions, pagesApi) {
                                             MessageItem(
                                                 message = msg,
                                                 canReact = ChatReducer.canReact(state, msg),

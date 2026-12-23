@@ -53,6 +53,7 @@ import androidx.compose.material.icons.rounded.ViewAgenda
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Web
+import androidx.compose.material.icons.rounded.Web
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -160,6 +161,7 @@ fun ArtifactsScreen(
             .build()
     }
 
+    var showsPages by rememberSaveable { mutableStateOf(false) }
     var preferGrid by rememberSaveable { mutableStateOf(true) }
     var viewing by remember { mutableStateOf<WorkspaceEntry?>(null) }
     var gallery by remember { mutableStateOf<ArtifactGalleryRequest?>(null) }
@@ -320,6 +322,11 @@ fun ArtifactsScreen(
         controller.reload()
     }
 
+    if (showsPages) {
+        PagesScreen(connection, profile, onBack = { showsPages = false })
+        return
+    }
+
     ConduitBackdrop {
         Column(modifier = Modifier.fillMaxSize().navigationBarsPadding()) {
             ConduitTopBar(
@@ -327,6 +334,14 @@ fun ArtifactsScreen(
                 onBack = onBack,
                 actions = {
                     ConduitControlCapsule {
+                        ConduitCapsuleIconButton(
+                            icon = Icons.Rounded.Web,
+                            contentDescription = tr("Live Pages"),
+                            onClick = {
+                                Haptics.tap(view)
+                                showsPages = true
+                            },
+                        )
                         ConduitCapsuleIconButton(
                             icon = Icons.Rounded.FolderOpen,
                             contentDescription = tr("Folder"),

@@ -65,6 +65,13 @@ class MarkdownPlainTextTest {
     }
 
     @Test
+    fun `forSpeech skips the line that draws a page, but not one in code`() {
+        val md = "Here it is:\n\n::page{id=\"habit-1a2b3c\" v=\"2\"}\n::preview{file=\"/a/b.html\"}\n::conduit-board{id=\"cb-1\"}\n\nEnjoy"
+        assertEquals("Here it is:\n\nEnjoy", MarkdownPlainText.forSpeech(md))
+        assertEquals("::page{id=\"x\"}", MarkdownPlainText.forSpeech("```\n::page{id=\"x\"}\n```"))
+    }
+
+    @Test
     fun `forSpeech and SpokenText plainMarkdown still drop link URLs`() {
         val md = "See [the docs](https://example.com/a_b) and **bold** text"
         assertEquals("See the docs and bold text", MarkdownPlainText.forSpeech(md))

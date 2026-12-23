@@ -1,5 +1,7 @@
 package app.conduit.android.proto
 
+import java.math.BigDecimal
+import java.math.RoundingMode
 import java.text.Normalizer
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -15,7 +17,7 @@ import kotlinx.serialization.json.put
  * `Cards/RichComposedCard.swift:1-190`, drawn in
  * `RichComposedCardViews.swift`). The rules are `RichCardSchema.swift`'s:
  * the card is first cleaned against card-schema.json (text cut to its
- * length, an invalid optional value dropped, at most 8 sections of 6
+ * length, an invalid optional value dropped, at most 16 sections of 6
  * elements, 3 foot buttons), then the composed rules drop what can't be
  * trusted (`RichCardSchema.swift:500-690`, the plugin's `_element_rules`,
  * `_field_rules` and `_button_rules`).
@@ -45,6 +47,13 @@ data class ComposedCard(
 
     /** Every field in the card, in reading order. */
     val fields: List<CardField> get() = sections.flatMap { it.elements }.mapNotNull { it.field }
+
+    /** Whether the card has state or code to run (`cards/runtime.js`). */
+    val runsCode: Boolean get() = "state" in json || "code" in json
+
+    /** The same card with the values its code gave it: [json] is this card's own, so every place stays the same. */
+    fun redrawn(json: JsonObject): ComposedCard =
+        copy(sections = ComposedCards.sections(json), actions = ComposedCards.actions(json), json = json)
 }
 
 /** A tone Hermes picks for an element; Conduit picks its color (`RichComposedCard.swift:19-25`). */
@@ -61,7 +70,7 @@ enum class CardTone(val wire: String) {
     }
 }
 
-enum class CardButtonAction(val wire: String) { Open("open"), Copy("copy"), Send("send"), Tap("tap") }
+enum class CardButtonAction(val wire: String) { Open("open"), Copy("copy"), Send("send"), Tap("tap"), Run("run") }
 
 enum class CardButtonStyle(val wire: String) { Primary("primary"), Plain("plain"), Destructive("destructive") }
 
@@ -77,6 +86,8 @@ data class CardButton(
     val style: CardButtonStyle,
     /** Asked before it goes. */
     val confirm: String?,
+    /** Its place among its section's items or the card's actions, as the card's code names it. */
+    val place: Int = 0,
 ) {
     /** An open button's link, when it's one the card may open (`RichComposedCard.swift:64-68`). */
     val openUrl: String? get() = target?.takeIf { action == CardButtonAction.Open && ComposedCards.isOpenable(it) }
@@ -94,7 +105,9 @@ data class CardButton(
         }
 }
 
-enum class CardFieldInput(val wire: String) { Text("text"), Choice("choice"), Toggle("toggle"), Date("date"), Number("number") }
+enum class CardFieldInput(val wire: String) { Text("text"), Choice("choice"), Toggle("toggle"), Date("date"), Number("number"),
+    Slider("slider"), Stepper("stepper"), Segmented("segmented"),
+}
 
 /** Something the user fills in, sent with a tap button (`RichComposedCard.swift:70-146`). */
 data class CardField(
@@ -107,14 +120,45 @@ data class CardField(
     val min: Double?,
     val max: Double?,
     val placeholder: String?,
+    /** Slider and stepper: how far one move goes. */
+    val step: Double = 1.0,
 ) {
     /**
      * What it starts filled in with: a toggle starts off; a date with no day
-     * holds none, so a tap never sends a day the user didn't choose
-     * (`RichComposedCard.swift:130-139`).
+     * holds none, so a tap never sends a day the user didn't choose; a slider
+     * or stepper starts within its ends, so what it shows is what a tap sends
+     * (`RichComposedCard.swift:194-215`).
      */
     val startingValue: String
-        get() = value ?: if (input == CardFieldInput.Toggle) "off" else ""
+        get() = when (input) {
+            CardFieldInput.Slider, CardFieldInput.Stepper -> {
+                val low = min ?: if (input == CardFieldInput.Slider) 0.0 else Double.NEGATIVE_INFINITY
+                written(number(value.orEmpty()).coerceIn(low, maxOf(low, max ?: Double.POSITIVE_INFINITY)))
+            }
+            else -> value ?: if (input == CardFieldInput.Toggle) "off" else ""
+        }
+
+    /** A slider's or stepper's value, or where it starts when [text] isn't a number, so it never sticks. */
+    fun number(text: String): Double =
+        text.trim().toDoubleOrNull()?.takeIf { it.isFinite() } ?: minOf(min ?: 0.0, max ?: Double.POSITIVE_INFINITY)
+
+    /** [value] with no more decimals than the step and min have, so 0.1 + 0.2 reads 0.3. */
+    fun rounded(value: Double): Double =
+        BigDecimal.valueOf(value).setScale(maxOf(decimals(step), decimals(min ?: 0.0)), RoundingMode.HALF_UP).toDouble()
+
+    /** One step up or down, or null when that would pass an end (checked after rounding). */
+    fun stepped(value: Double, up: Boolean): Double? =
+        rounded(value + if (up) step else -step).takeIf { (max == null || !up || it <= max) && (min == null || up || it >= min) }
+
+    /** A slider's ends: 0 and 100 (or the value past it) where Hermes gave none. */
+    fun sliderRange(value: Double): ClosedFloatingPointRange<Double> {
+        val low = min ?: 0.0
+        return low..maxOf(low, max ?: maxOf(100.0, value))
+    }
+
+    /** Where a slider dragged to [value] rests: the nearest step from its low end. */
+    fun snapped(value: Double, range: ClosedFloatingPointRange<Double>): Double =
+        rounded(range.start + Math.rint((value - range.start) / step) * step).coerceIn(range.start, range.endInclusive)
 
     /**
      * A number field's text as the schema writes it (a comma read as the
@@ -148,6 +192,12 @@ data class CardField(
     companion object {
         /** What the host keeps of a text field's value (the plugin's MAX_VALUE_CHARS). */
         const val MaxTextCharacters = 2000
+
+        /** A number in plain digits, never an exponent, as the host's number shape takes it. */
+        fun written(value: Double): String =
+            BigDecimal.valueOf(value).stripTrailingZeros().let { if (it.signum() == 0) "0" else it.toPlainString() }
+
+        private fun decimals(value: Double): Int = BigDecimal.valueOf(value).stripTrailingZeros().scale().coerceIn(0, 20)
     }
 }
 
@@ -172,10 +222,35 @@ data class CardElement(
     val progress: Double?,
     val field: CardField?,
     val button: CardButton?,
+    /** Its place in its section's items, as the card's code names it. */
+    val place: Int = 0,
 )
 
-/** A row or column of elements; one marked [more] is folded until the card is opened (`:192-205`). */
-data class CardSection(val row: Boolean, val more: Boolean, val elements: List<CardElement>)
+enum class CardLayout(val wire: String) { Column("column"), Row("row"), Grid("grid"), Tabs("tabs") }
+
+/** A group of elements, and what sits inside it; one marked [more] is folded until the card is opened (`:320-375`). */
+data class CardSection(
+    val layout: CardLayout,
+    val more: Boolean,
+    val elements: List<CardElement>,
+    /** Its name, for a later section to sit inside it ([parent]). */
+    val id: String? = null,
+    val parent: String? = null,
+    /** Grid: 2 to 4. */
+    val columns: Int = 2,
+    /** Inside a tabs section: its tab's label. */
+    val label: String? = null,
+    /** Its place in the card's sections, as the card's code names it. */
+    val place: Int = 0,
+) {
+    val row: Boolean get() = layout == CardLayout.Row
+
+    /** Where one of its elements is in the card, as the card's code names it. */
+    fun path(item: Int): String = "sections.$place.items.$item"
+}
+
+/** A section with the sections inside it (`RichSectionNode`). */
+class CardSectionNode(val section: CardSection, val inside: List<CardSectionNode>)
 
 // MARK: - Parsing
 
@@ -186,20 +261,25 @@ internal fun composedCard(
     live: String?,
     source: CardSource?,
 ): ComposedCard? {
-    val controls = ComposedCards.Controls()
+    // State first, so a field's bind can name only a value the card has.
+    val state = ComposedCards.state(obj["state"])
+    val code = ComposedCards.code(obj["code"])
+    val controls = ComposedCards.Controls(state.mapNotNull { it.string("name") }.toSet(), code != null)
     val sections = ComposedCards.schemaList(obj["sections"], ComposedCards.MaxSections, minimum = 1) {
         ComposedCards.sectionSchema(it)
     } ?: return null
     // Buttons and fields are checked over the whole card (ids, the one
     // primary), sections first, then the foot's actions.
-    val ruled = sections.mapNotNull { ComposedCards.sectionRules(it, controls) }
-    if (ruled.isEmpty()) return null
+    var ruled = ComposedCards.sectionRules(sections, controls)
     val given = ComposedCards.schemaList(obj["actions"], ComposedCards.MaxActions) { ComposedCards.buttonSchema(it, 40) }
-    val actions = given.orEmpty().mapNotNull { ComposedCards.buttonRules(it, controls) }
-
-    val modelSections = ruled.mapNotNull { ComposedCards.section(it) }
-    if (modelSections.isEmpty()) return null
-    val modelActions = actions.mapNotNull { ComposedCards.button(it) }
+    var actions = given.orEmpty().mapNotNull { ComposedCards.buttonRules(it, controls) }
+    if (code == null) {
+        // With no code no function runs, and a bind stays only when there is state for it to read.
+        val drop = if (state.isEmpty()) setOf("on", "bind") else setOf("on")
+        ruled = ComposedCards.pruned(ruled.map { ComposedCards.without(it, drop) })
+        actions = actions.map { JsonObject(it - drop) }
+    }
+    if (ruled.isEmpty()) return null
     val json = buildJsonObject {
         put("type", CardKind.Composed.wire)
         title?.let { put("title", it) }
@@ -214,16 +294,23 @@ internal fun composedCard(
             )
         }
         put("sections", JsonArray(ruled))
+        if (state.isNotEmpty()) put("state", JsonArray(state))
+        code?.let { put("code", it) }
         if (actions.isNotEmpty()) put("actions", JsonArray(actions))
     }
-    return ComposedCard(id, title, live, source, modelSections, modelActions, json)
+    val card = ComposedCard(id, title, live, source, emptyList(), emptyList(), json).redrawn(json)
+    return card.takeIf { it.sections.isNotEmpty() }
 }
 
 object ComposedCards {
-    const val MaxSections = 8
+    const val MaxSections = 16
     const val MaxItems = 6
     const val MaxActions = 3
     const val MaxFields = 6
+    private const val MaxDepth = 3
+    private const val MaxState = 24
+    private const val MaxCode = 8000
+    val stateTypes = listOf("number", "text", "on", "numbers", "texts")
 
     /** The schema's openable schemes (`RichCardSchema.swift:547`). */
     val openSchemes = listOf("https://", "maps:", "tel:", "sms:", "mailto:", "calshow:", "x-apple-reminderkit:")
@@ -244,16 +331,43 @@ object ComposedCards {
 
     /** Each element kind's own fields, and those it needs (the plugin's `_ELEMENT_FIELDS`, `_ELEMENT_NEEDS`). */
     private val elementFields = mapOf(
-        "text" to setOf("text", "role", "tone"),
+        "text" to setOf("text", "role", "tone", "bind"),
+        "metric" to setOf("value", "label", "change", "tone", "bind"),
+        "badge" to setOf("text", "tone", "bind"),
+        "icon" to setOf("symbol", "tone", "bind"),
+        "image" to setOf("url", "label", "bind"),
+        "progress" to setOf("progress", "label", "tone", "bind"),
+        "divider" to emptySet(),
+        "field" to setOf("id", "input", "label", "value", "lines", "options", "min", "max", "step", "placeholder", "on", "bind"),
+        "button" to setOf("label", "action", "id", "target", "symbol", "style", "confirm", "on", "bind"),
+    )
+
+    /**
+     * What each kind's bind may set. An image's url and an open button's
+     * target never follow state, so nothing typed can leave in a link.
+     */
+    private val bindTargets = mapOf(
+        "text" to setOf("text", "tone"),
         "metric" to setOf("value", "label", "change", "tone"),
         "badge" to setOf("text", "tone"),
-        "icon" to setOf("symbol", "tone"),
-        "image" to setOf("url", "label"),
+        "icon" to setOf("tone"),
+        "image" to setOf("label"),
         "progress" to setOf("progress", "label", "tone"),
-        "divider" to emptySet(),
-        "field" to setOf("id", "input", "label", "value", "lines", "options", "min", "max", "placeholder"),
-        "button" to setOf("label", "action", "id", "target", "symbol", "style", "confirm"),
+        "field" to setOf("value"),
     )
+    private val bindNames = listOf("text", "value", "change", "progress", "tone", "label", "target")
+
+    private val jsName = Regex("^[A-Za-z_$][A-Za-z0-9_$]*$")
+
+    /** JavaScript's reserved words, and the names the card runtime gives the code (the plugin's `_JS_RESERVED`). */
+    private val jsReserved = (
+        "break case catch class const continue debugger default delete do else enum export extends false finally for " +
+            "function if import in instanceof new null return super switch this throw true try typeof var void while " +
+            "with yield let static implements interface package private protected public await async arguments eval " +
+            "undefined NaN Infinity globalThis self state derive value __proto__"
+        ).split(' ').toSet()
+
+    private fun isJsName(name: String?): Boolean = name != null && jsName.matches(name) && name !in jsReserved
     private val elementNeeds = mapOf(
         "text" to listOf("text"),
         "metric" to listOf("value"),
@@ -266,13 +380,20 @@ object ComposedCards {
         "button" to listOf("label", "action"),
     )
 
-    /** Which input each field-only key fits. */
+    /** Which inputs each field-only key fits. */
     private val fieldExtras = mapOf(
-        "lines" to "text", "placeholder" to "text", "options" to "choice", "min" to "number", "max" to "number",
+        "lines" to setOf("text"), "placeholder" to setOf("text"), "options" to setOf("choice", "segmented"),
+        "min" to setOf("number", "slider", "stepper"), "max" to setOf("number", "slider", "stepper"),
+        "step" to setOf("slider", "stepper"),
     )
 
     /** What a card's buttons and fields have used so far. */
-    internal class Controls {
+    internal class Controls(
+        /** The card's state values, which a field's value can bind to. */
+        val states: Set<String> = emptySet(),
+        /** Whether there is code for a run button to call. */
+        val hasCode: Boolean = false,
+    ) {
         val fields = mutableSetOf<String>()
         val taps = mutableSetOf<String>()
         var primary = false
@@ -304,9 +425,13 @@ object ComposedCards {
 
     internal fun sectionSchema(raw: JsonElement): JsonObject? {
         val obj = raw as? JsonObject ?: return null
-        val items = schemaList(obj["items"], MaxItems, minimum = 1) { elementSchema(it) } ?: return null
+        val items = schemaList(obj["items"], MaxItems) { elementSchema(it) } ?: return null
         return buildJsonObject {
-            obj.choice("layout", listOf("column", "row"))?.let { put("layout", it) }
+            obj.choice("layout", CardLayout.entries.map { it.wire })?.let { put("layout", it) }
+            obj.text("id", 32)?.let { put("id", it) }
+            obj.text("in", 32)?.let { put("in", it) }
+            obj.integer("columns")?.takeIf { it in 2..4 }?.let { put("columns", it) }
+            obj.text("label", 40)?.let { put("label", it) }
             obj.boolean("more")?.let { put("more", it) }
             put("items", JsonArray(items))
         }
@@ -329,6 +454,7 @@ object ComposedCards {
             options(obj["options"])?.let { put("options", it) }
             obj.number("min")?.let { put("min", it) }
             obj.number("max")?.let { put("max", it) }
+            obj.number("step")?.takeIf { it >= 0 }?.let { put("step", it) }
             obj.text("placeholder", 80)?.let { put("placeholder", it) }
             obj.text("label", 80)?.let { put("label", it) }
             obj.choice("action", actionNames)?.let { put("action", it) }
@@ -337,7 +463,58 @@ object ComposedCards {
             obj.text("symbol", 60)?.let { put("symbol", it) }
             obj.choice("style", styles)?.let { put("style", it) }
             obj.text("confirm", 120)?.let { put("confirm", it) }
+            obj.text("on", 40)?.let { put("on", it) }
+            binds(obj["bind"], 6, bindNames)?.let { put("bind", it) }
         }
+    }
+
+    private fun binds(value: JsonElement?, max: Int, names: List<String>): JsonArray? =
+        schemaList(value, max) { raw ->
+            val obj = raw as? JsonObject ?: return@schemaList null
+            val to = obj.choice("to", names) ?: return@schemaList null
+            val expr = obj.text("expr", 500) ?: return@schemaList null
+            buildJsonObject {
+                put("to", to)
+                put("expr", expr)
+            }
+        }?.takeIf { it.isNotEmpty() }?.let(::JsonArray)
+
+    /** The card's state: each value keeps its name and exactly one value (the plugin's `_state_rules`). */
+    internal fun state(value: JsonElement?): List<JsonObject> {
+        val names = mutableSetOf<String>()
+        return schemaList(value, MaxState) { raw -> (raw as? JsonObject)?.let(::stateSchema) }.orEmpty().filter { entry ->
+            val name = entry.string("name")
+            isJsName(name) && name !in names && entry.size == 2 && names.add(name!!)
+        }
+    }
+
+    private fun stateSchema(obj: JsonObject): JsonObject? {
+        val name = obj.text("name", 32) ?: return null
+        return buildJsonObject {
+            put("name", name)
+            if (obj.number("number") != null) put("number", obj.getValue("number"))
+            obj.text("text", 500)?.let { put("text", it) }
+            obj.boolean("on")?.let { put("on", it) }
+            (obj["numbers"] as? JsonArray)?.let { list ->
+                put("numbers", JsonArray(list.filter { it is JsonPrimitive && !it.isString && it.content.toDoubleOrNull()?.isFinite() == true }.take(200)))
+            }
+            (obj["texts"] as? JsonArray)?.let { list ->
+                put(
+                    "texts",
+                    JsonArray(
+                        list.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content?.let(::cleanText)?.ifEmpty { null } }
+                            .take(100).map { JsonPrimitive(cut(it, 200)) },
+                    ),
+                )
+            }
+        }
+    }
+
+    /** The card's code, its line breaks and tabs kept; past its limit it's dropped, never cut (`_clean_code`). */
+    internal fun code(value: JsonElement?): String? {
+        val given = (value as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return null
+        val text = cleaned(given.replace("\r\n", "\n"), keeping = setOf('\n', '\t'))
+        return text.takeIf { it.isNotBlank() && it.codePointCount(0, it.length) <= MaxCode }
     }
 
     /** A foot button as the schema cleans it: `label` and `action` required (`card-schema.json` `actions`). */
@@ -353,6 +530,8 @@ object ComposedCards {
             obj.text("symbol", 60)?.let { put("symbol", it) }
             obj.choice("style", styles)?.let { put("style", it) }
             obj.text("confirm", 120)?.let { put("confirm", it) }
+            obj.text("on", 40)?.let { put("on", it) }
+            binds(obj["bind"], 2, listOf("label", "target"))?.let { put("bind", it) }
         }
     }
 
@@ -372,11 +551,57 @@ object ComposedCards {
 
     // MARK: Rules (`RichCardSchema.swift:609-690`)
 
-    internal fun sectionRules(section: JsonObject, controls: Controls): JsonObject? {
-        val items = (section["items"] as? JsonArray).orEmpty()
-            .mapNotNull { (it as? JsonObject)?.let { element -> elementRules(element, controls) } }
-        if (items.isEmpty()) return null
-        return JsonObject(section + ("items" to JsonArray(items)))
+    /** The sections as they nest: an `in` naming no earlier section, or too deep, puts one at the top (`_composed_rules`). */
+    internal fun sectionRules(sections: List<JsonObject>, controls: Controls): List<JsonObject> {
+        val depths = mutableMapOf<String, Int>()
+        val layouts = mutableMapOf<String, String>()
+        return pruned(
+            sections.map { raw ->
+                val section = raw.toMutableMap()
+                val layout = raw.string("layout") ?: "column"
+                if (layout != "grid") section.remove("columns")
+                val parent = raw.string("in")?.takeIf { (depths[it] ?: MaxDepth) < MaxDepth }
+                if (parent == null) section.remove("in")
+                if (layouts[parent] != "tabs") section.remove("label")
+                raw.string("id")?.let { id ->
+                    if (id in depths) {
+                        section.remove("id")
+                    } else {
+                        depths[id] = (parent?.let(depths::getValue) ?: 0) + 1
+                        layouts[id] = layout
+                    }
+                }
+                section["items"] = JsonArray(items(raw).mapNotNull { elementRules(it, controls) })
+                JsonObject(section)
+            },
+        )
+    }
+
+    private fun items(section: JsonObject): List<JsonObject> =
+        (section["items"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+
+    /** The sections that hold something, from the last up, so an emptied one empties its parent too (`pruned_sections`). */
+    internal fun pruned(sections: List<JsonObject>): List<JsonObject> {
+        val holding = mutableSetOf<String>()
+        return sections.asReversed().filter { section ->
+            val kept = items(section).isNotEmpty() || section.string("id") in holding
+            if (kept) section.string("in")?.let(holding::add)
+            kept
+        }.asReversed()
+    }
+
+    /** A section whose elements lack [keys]. */
+    internal fun without(section: JsonObject, keys: Set<String>): JsonObject =
+        JsonObject(section + ("items" to JsonArray(items(section).map { JsonObject(it - keys) })))
+
+    /** Keeps the binds that set a value [element] has, once each (`_bind_rules`). */
+    private fun bindRules(element: JsonObject, targets: Set<String>, controls: Controls): JsonObject {
+        val given = element["bind"] as? JsonArray ?: return element
+        val field = element.string("kind") == "field"
+        val kept = given.mapNotNull { it as? JsonObject }
+            .filter { it.string("to") in targets && (!field || it.string("expr") in controls.states) }
+            .distinctBy { it.string("to") }
+        return JsonObject(if (kept.isEmpty()) element - "bind" else element + ("bind" to JsonArray(kept)))
     }
 
     private fun elementRules(raw: JsonObject, controls: Controls): JsonObject? {
@@ -387,9 +612,10 @@ object ComposedCards {
         return when (kind) {
             "image" -> element.takeIf { isHttps(it["url"]) }
             "field" -> fieldRules(element, controls)
+                ?.let { if (isJsName(it.string("on"))) it else JsonObject(it - "on") }
             "button" -> buttonRules(element, controls)
             else -> element
-        }
+        }?.let { if (kind in bindTargets) bindRules(it, bindTargets.getValue(kind), controls) else it }
     }
 
     private fun isHttps(value: JsonElement?): Boolean =
@@ -402,8 +628,9 @@ object ComposedCards {
         if (named.any(::namesSecret)) return null
         if (id in controls.fields || controls.fields.size == MaxFields) return null
         val field = raw.toMutableMap()
-        for ((key, fits) in fieldExtras) if (fits != input) field.remove(key)
-        if (input == "choice") {
+        for ((key, fits) in fieldExtras) if (input !in fits) field.remove(key)
+        if (field["step"]?.let { (it as? JsonPrimitive)?.content?.toDoubleOrNull() } == 0.0) field.remove("step")
+        if (input == "choice" || input == "segmented") {
             // One of each, compared without regard to case: the picker names its rows by their text.
             val options = mutableListOf<String>()
             for (option in (field["options"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.content }) {
@@ -425,12 +652,12 @@ object ComposedCards {
     }
 
     private fun fieldValue(value: String, field: JsonObject): String? = when (field.string("input")) {
-        "choice" -> (field["options"] as? JsonArray).orEmpty()
+        "choice", "segmented" -> (field["options"] as? JsonArray).orEmpty()
             .mapNotNull { (it as? JsonPrimitive)?.content }
             .firstOrNull { it.lowercase() == value.lowercase() }
         "toggle" -> value.lowercase().takeIf { it == "on" || it == "off" }
         "date" -> value.takeIf(::isRealDate)
-        "number" -> {
+        "number", "slider", "stepper" -> {
             val number = value.takeIf { numberPattern.matches(it) }?.toDoubleOrNull()
             val low = field.number("min")
             val high = field.number("max")
@@ -447,7 +674,12 @@ object ComposedCards {
     internal fun buttonRules(raw: JsonObject, controls: Controls): JsonObject? {
         val action = raw.string("action") ?: return null
         val button = raw.toMutableMap()
-        if (action == "tap") {
+        if (action != "run") button.remove("on")
+        if (action == "run") {
+            // Before the primary is counted, so a run button that goes never makes a later one plain.
+            if (!controls.hasCode || !isJsName(raw.string("on"))) return null
+            button.keys.removeAll(setOf("target", "id", "confirm"))
+        } else if (action == "tap") {
             val id = raw.string("id") ?: return null
             if (!isPlainMessage(raw.string("label").orEmpty())) return null
             button.remove("target")
@@ -463,7 +695,8 @@ object ComposedCards {
             if (controls.primary) button["style"] = JsonPrimitive("plain")
             controls.primary = true
         }
-        return JsonObject(button)
+        val targets = if (action == "send" || action == "copy") setOf("label", "target") else setOf("label")
+        return bindRules(JsonObject(button), targets, controls)
     }
 
     /** Whether an open button's target is a link it may open (`RichCardSchema.swift:603-607`). */
@@ -543,17 +776,44 @@ object ComposedCards {
 
     // MARK: Models (`RichComposedCard.swift` `init?(json:)`)
 
-    internal fun section(json: JsonObject): CardSection? {
-        val elements = (json["items"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.let(::element) }
-        if (elements.isEmpty()) return null
+    /** The sections of a card already normalized, each at its place. */
+    internal fun sections(card: JsonObject): List<CardSection> =
+        (card["sections"] as? JsonArray).orEmpty().mapIndexedNotNull { place, json -> (json as? JsonObject)?.let { section(it, place) } }
+
+    internal fun actions(card: JsonObject): List<CardButton> =
+        (card["actions"] as? JsonArray).orEmpty().mapIndexedNotNull { place, json -> (json as? JsonObject)?.let { button(it, place) } }
+
+    private fun section(json: JsonObject, place: Int): CardSection? {
+        val elements = items(json).mapIndexedNotNull { item, element -> element(element, item) }
+        val id = json.string("id")
+        // One with nothing of its own may still hold others.
+        if (elements.isEmpty() && id == null) return null
         return CardSection(
-            row = json.string("layout") == "row",
+            layout = CardLayout.entries.firstOrNull { it.wire == json.string("layout") } ?: CardLayout.Column,
             more = json.boolean("more") ?: false,
             elements = elements,
+            id = id,
+            parent = json.string("in"),
+            columns = json.integer("columns") ?: 2,
+            label = json.string("label"),
+            place = place,
         )
     }
 
-    private fun element(json: JsonObject): CardElement? {
+    /** The sections as they nest, in order (`RichSection.tree`). */
+    fun tree(sections: List<CardSection>): List<CardSectionNode> {
+        val named = mutableMapOf<String, Int>()
+        val owners = sections.mapIndexed { index, section ->
+            val owner = section.parent?.let(named::get)
+            section.id?.let { named.putIfAbsent(it, index) }
+            owner
+        }
+        fun inside(owner: Int?): List<CardSectionNode> =
+            sections.indices.filter { owners[it] == owner }.map { CardSectionNode(sections[it], inside(it)) }
+        return inside(null)
+    }
+
+    private fun element(json: JsonObject, place: Int): CardElement? {
         val kind = CardElementKind.entries.firstOrNull { it.wire == json.string("kind") } ?: return null
         val text = json.string("text")
         val value = json.string("value")
@@ -561,7 +821,7 @@ object ComposedCards {
         val url = json.string("url")?.takeIf { it.lowercase().startsWith("https://") }
         val progress = json.number("progress")
         val field = if (kind == CardElementKind.Field) field(json) else null
-        val button = if (kind == CardElementKind.Button) button(json) else null
+        val button = if (kind == CardElementKind.Button) button(json, place) else null
         val needed = when (kind) {
             CardElementKind.Text, CardElementKind.Badge -> text != null
             CardElementKind.Metric -> value != null
@@ -586,6 +846,7 @@ object ComposedCards {
             progress = progress,
             field = field,
             button = button,
+            place = place,
         )
     }
 
@@ -602,16 +863,18 @@ object ComposedCards {
             min = json.number("min"),
             max = json.number("max"),
             placeholder = json.string("placeholder"),
+            step = json.number("step") ?: 1.0,
         )
     }
 
-    internal fun button(json: JsonObject): CardButton? {
+    private fun button(json: JsonObject, place: Int): CardButton? {
         val label = json.string("label") ?: return null
         val action = CardButtonAction.entries.firstOrNull { it.wire == json.string("action") } ?: return null
         val id = json.string("id")
         val target = json.string("target")
         when (action) {
             CardButtonAction.Tap -> if (id == null) return null
+            CardButtonAction.Run -> if (json.string("on") == null) return null
             else -> if (target == null) return null
         }
         return CardButton(
@@ -622,6 +885,7 @@ object ComposedCards {
             symbol = json.string("symbol"),
             style = CardButtonStyle.entries.firstOrNull { it.wire == json.string("style") } ?: CardButtonStyle.Plain,
             confirm = json.string("confirm"),
+            place = place,
         )
     }
 

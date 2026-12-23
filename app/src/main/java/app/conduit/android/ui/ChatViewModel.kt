@@ -74,6 +74,8 @@ import app.conduit.android.push.NotificationActions
 import app.conduit.android.push.TapChat
 import app.conduit.android.push.WaitingApprovalHandoff
 import app.conduit.android.push.WaitingChatOpen
+import app.conduit.android.ui.cards.CardStateAccess
+import app.conduit.android.ui.cards.ChecklistSync
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
@@ -2646,12 +2648,45 @@ class ChatViewModel(
      * (`RichReviewCardViews.swift:292-321`). True when the host took them.
      */
     suspend fun sendReviewTap(body: JsonObject, message: String): Boolean {
-        // The host files a tap under the chat's ids (`AppState+Boards.swift:84-86`).
-        val sessions = listOfNotNull(ids.stored, ids.live).filter { it.isNotBlank() }.distinct().take(4)
-        val named = JsonObject(body + ("sessions" to JsonArray(sessions.map(::JsonPrimitive))))
+        val named = JsonObject(body + ("sessions" to JsonArray(cardSessions().map(::JsonPrimitive))))
         if (!connection.tapCard(named)) return false
         send(message)
         return true
+    }
+
+    /** The chat's ids, which the host files a tap or a tick under (`AppState+Boards.swift:84-86`). */
+    private fun cardSessions(): List<String> =
+        listOfNotNull(ids.stored, ids.live).filter { it.isNotBlank() }.distinct().take(4)
+
+    /** This chat's checklist ticks, kept on the host. */
+    val checklists by lazy {
+        ChecklistSync(
+            chat = ::cardChat,
+            scope = viewModelScope,
+            host = { chatStore(ChecklistSync.PATH) },
+            onFailed = { t -> applyImmediate { it.copy(error = dashboardErrorMessage(t)) } },
+        )
+    }
+
+    /** Where this chat's interactive cards keep their state; null while the chat has no id to file it under. */
+    fun cardState(): CardStateAccess? = chatStore(CardStateAccess.PATH)?.let(::CardStateAccess)
+
+    /** Reads (null body) or saves what the host keeps for this chat's cards at [path], fixed to the dashboard and chat on screen now. */
+    private fun chatStore(path: String): (suspend (JsonObject?) -> JsonObject?)? {
+        val sessions = cardSessions()
+        val profile = activeProfile
+        return connection.currentDashboardRequest()?.takeIf { sessions.isNotEmpty() }?.let { dashboard ->
+            { body ->
+                if (body == null) {
+                    dashboard.request("GET", path, profile, sessions.map { "session" to it }, null)
+                } else {
+                    dashboard.request(
+                        "POST", path, profile, emptyList(),
+                        JsonObject(body + ("sessions" to JsonArray(sessions.map(::JsonPrimitive)))),
+                    )
+                }
+            }
+        }
     }
 
     /** Clear the current error. */
@@ -3478,6 +3513,7 @@ class ChatViewModel(
     }
 
     private fun onReconnected() {
+        checklists.readAgain()
         viewModelScope.launch {
             try {
                 var settlementsPersisted = true

@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import app.conduit.android.data.HtmlPreviewDocument
+import app.conduit.android.data.PagesApi
 import app.conduit.android.proto.CardReview
 import app.conduit.android.ui.noAutofill
 import app.conduit.android.proto.CardReviewDecision
@@ -75,6 +76,7 @@ import app.conduit.android.proto.ReviewCard
 import app.conduit.android.proto.ReviewRounds
 import app.conduit.android.proto.ReviewCards
 import app.conduit.android.ui.ConduitIcons
+import app.conduit.android.ui.LocalPages
 import app.conduit.android.ui.WebRender
 import app.conduit.android.ui.css
 import app.conduit.android.ui.theme.ConduitColors
@@ -115,6 +117,10 @@ data class CardActions(
      * (`RichCardActionContext.chat`).
      */
     val chat: String = "",
+    /** Keeps the chat's checklist ticks on the host; null keeps them on this phone. */
+    val checklists: ChecklistSync? = null,
+    /** Where an interactive card keeps its state; null starts it from the card's own values each time. */
+    val cardState: CardStateAccess? = null,
 )
 
 /** The open chat's way to work a card, as iOS' `richCardActions` environment value. */
@@ -1517,8 +1523,8 @@ internal fun reviewMarkColor(kind: CardReviewMarkKind): Color = when (kind) {
     CardReviewMarkKind.Skip -> ConduitColors.TextSecondary
 }
 
-/** Keeps [LocalCardActions] set around the cards of one chat. */
+/** Keeps [LocalCardActions] and [LocalPages] set around the cards of one chat. */
 @Composable
-internal fun ProvideCardActions(actions: CardActions?, content: @Composable () -> Unit) {
-    CompositionLocalProvider(LocalCardActions provides actions) { content() }
+internal fun ProvideCardActions(actions: CardActions?, pages: PagesApi? = null, content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalCardActions provides actions, LocalPages provides pages) { content() }
 }

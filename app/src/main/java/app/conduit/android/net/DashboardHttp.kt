@@ -465,6 +465,13 @@ class DashboardHttp(
             .newWebSocket(request, listener)
     }
 
+    /** A dashboard route's body as it came, for an answer that isn't JSON; null as the absolute-URL [bytes]. */
+    suspend fun bytes(path: String, query: List<Pair<String, String>>, maxBytes: Long): ByteArray? {
+        val url = DashboardUrl.endpoint(base, path).newBuilder()
+        query.forEach { (name, value) -> url.addQueryParameter(name, value) }
+        return bytes(url.build().toString(), maxBytes)
+    }
+
     /**
      * A picture's bytes from an absolute dashboard URL, bounded like iOS'
      * `BoundedRemoteImage` so a reply can't hand the viewer a 300 MB file.
@@ -477,27 +484,32 @@ class DashboardHttp(
             return@withContext null
         }
         authHeader()?.let { (name, value) -> builder.header(name, value) }
-        val response = try {
-            client.newCall(builder.get().build()).execute()
-        } catch (_: IOException) {
-            return@withContext null
-        }
-        response.use {
-            if (!it.isSuccessful) return@use null
-            val body = it.body ?: return@use null
-            if (body.contentLength() > maxBytes) return@use null
-            val input = body.byteStream()
-            val buffer = java.io.ByteArrayOutputStream()
-            val chunk = ByteArray(64 * 1024)
-            var total = 0L
-            while (true) {
-                val read = input.read(chunk)
-                if (read < 0) break
-                total += read
-                if (total > maxBytes) return@use null
-                buffer.write(chunk, 0, read)
+        val call = client.newCall(builder.get().build())
+        // The app's client has no read timeout: only cancelling the call ends a stalled read.
+        withCancellableCall(call) {
+            val response = try {
+                call.execute()
+            } catch (_: IOException) {
+                currentCoroutineContext().ensureActive()
+                return@withCancellableCall null
             }
-            buffer.toByteArray()
+            response.use {
+                if (!it.isSuccessful) return@use null
+                val body = it.body ?: return@use null
+                if (body.contentLength() > maxBytes) return@use null
+                val input = body.byteStream()
+                val buffer = java.io.ByteArrayOutputStream()
+                val chunk = ByteArray(64 * 1024)
+                var total = 0L
+                while (true) {
+                    val read = input.read(chunk)
+                    if (read < 0) break
+                    total += read
+                    if (total > maxBytes) return@use null
+                    buffer.write(chunk, 0, read)
+                }
+                buffer.toByteArray()
+            }
         }
     }
 

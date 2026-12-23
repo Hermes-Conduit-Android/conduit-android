@@ -29,14 +29,19 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -53,6 +58,12 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -67,7 +78,9 @@ import app.conduit.android.proto.CardElement
 import app.conduit.android.proto.CardElementKind
 import app.conduit.android.proto.CardField
 import app.conduit.android.proto.CardFieldInput
+import app.conduit.android.proto.CardLayout
 import app.conduit.android.proto.CardSection
+import app.conduit.android.proto.CardSectionNode
 import app.conduit.android.proto.CardTextRole
 import app.conduit.android.proto.CardTone
 import app.conduit.android.proto.ComposedCard
@@ -75,6 +88,7 @@ import app.conduit.android.proto.ComposedCards
 import app.conduit.android.ui.ConduitIcons
 import app.conduit.android.ui.theme.ConduitColors
 import app.conduit.android.ui.theme.ConduitDropdownMenu
+import app.conduit.android.ui.theme.SettingsSegmentedBar
 import coil3.compose.AsyncImage
 import java.util.Calendar
 import kotlinx.coroutines.delay
@@ -88,7 +102,10 @@ import kotlinx.coroutines.launch
  */
 @Composable
 @OptIn(ExperimentalLayoutApi::class)
-fun ComposedCardView(card: ComposedCard) {
+fun ComposedCardView(
+    card: ComposedCard,
+    runtime: CardRuntimeHost = CardRuntime.get(LocalContext.current),
+) {
     val actions = LocalCardActions.current
     val chat = actions?.chat.orEmpty()
     val values = remember(card, chat) {
@@ -104,16 +121,47 @@ fun ComposedCardView(card: ComposedCard) {
     // view: what was typed and folded is kept for when it's back.
     fun keepValues() = ComposedFieldMemory.shared.keep(card, chat, values.toMap(), open)
 
-    val shown = if (open) card.sections else card.sections.filter { !it.more }
-    CardFrame(title = card.title, source = card.source) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            shown.forEach { section ->
-                ComposedSection(card, section, values, onChange = { id, value ->
-                    values[id] = value
-                    keepValues()
-                })
+    // A card with state or code runs it: what it draws shows, each field
+    // move reaches it, and its run buttons work.
+    val cardState = actions?.cardState
+    val program = remember(card, chat, cardState) {
+        if (card.runsCode) CardProgram(card, cardState, runtime) else null
+    }
+    DisposableEffect(program) {
+        program?.start()
+        onDispose { program?.end() }
+    }
+    val drawn = program?.drawn ?: card
+    // What the code drew shows in each field the user isn't moving now.
+    LaunchedEffect(program, program?.answers) {
+        if (program == null || !program.running) return@LaunchedEffect
+        val changed = drawn.fields.filter { !program.isPending(it.id) && values[it.id] != it.startingValue }
+        changed.forEach { values[it.id] = it.startingValue }
+        if (changed.isNotEmpty()) keepValues()
+    }
+
+    val parts = ComposedParts(
+        card = drawn,
+        values = values,
+        open = open,
+        onChange = { path, field, value ->
+            values[field.id] = value
+            keepValues()
+            if (program != null && !program.stopped) {
+                // A number still being typed stays here until it is one.
+                val written = if (field.input == CardFieldInput.Number) field.numberText(value) else value
+                if (written == null) program.hold(field.id) else program.change(path, field.id, written)
             }
-            if (card.sections.any { it.more }) {
+        },
+        onRun = program?.takeIf { it.running }?.let { it::run },
+    )
+    CardFrame(title = drawn.title, source = drawn.source) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            ComposedCards.tree(drawn.sections).filter { open || !it.section.more }.forEach { node ->
+                // By its place, so a picked tab stays with its section as others fold or open.
+                key(node.section.place) { ComposedNode(parts, node, inRow = false) }
+            }
+            if (drawn.sections.any { it.more }) {
                 Text(
                     text = if (open) tr("Show less") else tr("Show more"),
                     color = ConduitColors.Accent,
@@ -128,8 +176,78 @@ fun ComposedCardView(card: ComposedCard) {
                         .padding(vertical = 14.dp),
                 )
             }
-            if (card.actions.isNotEmpty()) {
-                ComposedButtonRow(card, card.actions, values)
+            if (drawn.actions.isNotEmpty()) {
+                ComposedButtonRow(drawn, drawn.actions, values, parts.onRun?.let { run -> { run("actions.${it.place}") } })
+            }
+            if (program?.stopped == true) {
+                Text(
+                    tr("This card's code stopped, so it shows as it came."),
+                    color = ConduitColors.TextSecondary,
+                    fontSize = 12.sp,
+                )
+            }
+        }
+    }
+}
+
+/** What every part of one card draws from. */
+private class ComposedParts(
+    val card: ComposedCard,
+    val values: Map<String, String>,
+    /** The sections marked "more" show too. */
+    val open: Boolean,
+    /** A field moved, at its place in the card. */
+    val onChange: (path: String, field: CardField, value: String) -> Unit,
+    /** Hands a run button's place to the card's code; null while none runs. */
+    val onRun: ((path: String) -> Unit)?,
+)
+
+/** A section with the sections inside it, laid out as it asks (`RichComposedNode`, `RichComposedCardViews.swift:207-280`). */
+@Composable
+@OptIn(ExperimentalLayoutApi::class)
+private fun ComposedNode(parts: ComposedParts, node: CardSectionNode, inRow: Boolean) {
+    val section = node.section
+    val inside = node.inside.filter { parts.open || !it.section.more }
+    var tab by remember { mutableIntStateOf(0) }
+
+    @Composable
+    fun child(child: CardSectionNode, inRow: Boolean = false) =
+        key(child.section.place) { ComposedNode(parts, child, inRow) }
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (section.elements.isNotEmpty()) ComposedSection(parts, section, inRow)
+        if (inside.isEmpty()) return@Column
+        when (section.layout) {
+            CardLayout.Tabs -> {
+                val at = tab.coerceAtMost(inside.lastIndex)
+                SettingsSegmentedBar(
+                    options = inside.indices.toList(),
+                    selectedOption = at,
+                    labelOf = { inside[it].section.label ?: "${it + 1}" },
+                    onSelect = { tab = it },
+                )
+                child(inside[at])
+            }
+            CardLayout.Grid -> ComposedGrid(inside, section.columns) { child(it) }
+            CardLayout.Row -> FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                inside.forEach { child(it, inRow = true) }
+            }
+            CardLayout.Column -> inside.forEach { child(it) }
+        }
+    }
+}
+
+/** Rows of [columns] equal cells. */
+@Composable
+private fun <T> ComposedGrid(cells: List<T>, columns: Int, cell: @Composable (T) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        cells.chunked(columns).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                row.forEach { Box(Modifier.weight(1f)) { cell(it) } }
+                repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
     }
@@ -137,31 +255,35 @@ fun ComposedCardView(card: ComposedCard) {
 
 @Composable
 @OptIn(ExperimentalLayoutApi::class)
-private fun ComposedSection(
-    card: ComposedCard,
-    section: CardSection,
-    values: Map<String, String>,
-    onChange: (String, String) -> Unit,
-) {
+private fun ComposedSection(parts: ComposedParts, section: CardSection, inRow: Boolean) {
+    @Composable
+    fun element(element: CardElement, inRow: Boolean) =
+        ComposedElementView(element, inRow, parts.values) { field, value ->
+            parts.onChange(section.path(element.place), field, value)
+        }
     val shown = section.elements.filter { it.kind != CardElementKind.Button }
     val buttons = section.elements.mapNotNull { it.button }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (shown.isNotEmpty()) {
-            if (section.row) {
+            if (section.layout == CardLayout.Grid) {
+                ComposedGrid(shown, section.columns) { element(it, inRow = false) }
+            } else if (section.row) {
                 // Side by side while they fit, stacked once the card is too narrow.
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    shown.forEach { ComposedElementView(it, inRow = true, values, onChange) }
+                    shown.forEach { element(it, inRow = true) }
                 }
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    shown.forEach { ComposedElementView(it, inRow = false, values, onChange) }
+                    shown.forEach { element(it, inRow) }
                 }
             }
         }
-        if (buttons.isNotEmpty()) ComposedButtonRow(card, buttons, values)
+        if (buttons.isNotEmpty()) {
+            ComposedButtonRow(parts.card, buttons, parts.values, parts.onRun?.let { run -> { run(section.path(it.place)) } })
+        }
     }
 }
 
@@ -172,7 +294,7 @@ private fun ComposedElementView(
     element: CardElement,
     inRow: Boolean,
     values: Map<String, String>,
-    onChange: (String, String) -> Unit,
+    onChange: (CardField, String) -> Unit,
 ) {
     val tint = toneColor(element.tone)
     val width = if (inRow) Modifier else Modifier.fillMaxWidth()
@@ -252,7 +374,7 @@ private fun ComposedElementView(
                 field = field,
                 inRow = inRow,
                 value = values[field.id] ?: field.startingValue,
-                onChange = { onChange(field.id, it) },
+                onChange = { onChange(field, it) },
             )
         }
         CardElementKind.Button -> Unit
@@ -352,7 +474,73 @@ private fun ComposedFieldView(field: CardField, inRow: Boolean, value: String, o
                 )
             }
             CardFieldInput.Date -> DateField(field, value, onChange)
+            CardFieldInput.Slider -> SliderField(field, value, onChange)
+            CardFieldInput.Stepper -> StepperField(field, value, onChange)
+            CardFieldInput.Segmented -> SettingsSegmentedBar(
+                options = field.options,
+                selectedOption = value,
+                labelOf = { it },
+                onSelect = onChange,
+            )
         }
+    }
+}
+
+@Composable
+private fun SliderField(field: CardField, value: String, onChange: (String) -> Unit) {
+    val number = field.number(value)
+    val range = field.sliderRange(number)
+    val shown = number.coerceIn(range.start, range.endInclusive)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Slider(
+            value = shown.toFloat(),
+            onValueChange = { moved ->
+                val next = CardField.written(field.snapped(moved.toDouble(), range))
+                if (next != value) onChange(next)
+            },
+            valueRange = range.start.toFloat()..range.endInclusive.toFloat(),
+            colors = SliderDefaults.colors(thumbColor = ConduitColors.Accent, activeTrackColor = ConduitColors.Accent),
+            modifier = Modifier.weight(1f).semantics {
+                contentDescription = field.label ?: field.id
+                stateDescription = CardField.written(shown)
+            },
+        )
+        Text(
+            CardField.written(shown),
+            color = ConduitColors.TextSecondary,
+            fontSize = 15.sp,
+            style = TextStyle(fontFeatureSettings = "tnum"),
+            modifier = Modifier.clearAndSetSemantics {},
+        )
+    }
+}
+
+@Composable
+private fun StepperField(field: CardField, value: String, onChange: (String) -> Unit) {
+    val number = field.number(value)
+    val name = field.label ?: field.id
+
+    @Composable
+    fun step(up: Boolean) {
+        val next = field.stepped(number, up)
+        IconButton(onClick = { next?.let { onChange(CardField.written(it)) } }, enabled = next != null) {
+            Icon(
+                if (up) ConduitIcons.PlusCircle else ConduitIcons.MinusCircle,
+                contentDescription = if (up) "$name +" else "$name \u2212",
+                tint = if (next != null) ConduitColors.Accent else ConduitColors.TextSecondary.copy(alpha = 0.4f),
+            )
+        }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        step(up = false)
+        Text(
+            CardField.written(number),
+            color = ConduitColors.TextPrimary,
+            fontSize = 15.sp,
+            style = TextStyle(fontFeatureSettings = "tnum"),
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        )
+        step(up = true)
     }
 }
 
@@ -533,7 +721,13 @@ internal fun dateText(date: Calendar, timed: Boolean): String {
  */
 @Composable
 @OptIn(ExperimentalLayoutApi::class)
-internal fun ComposedButtonRow(card: ComposedCard, buttons: List<CardButton>, values: Map<String, String>) {
+internal fun ComposedButtonRow(
+    card: ComposedCard,
+    buttons: List<CardButton>,
+    values: Map<String, String>,
+    /** Hands a run button to the card's code; null where none runs, so run buttons are off. */
+    onRun: ((CardButton) -> Unit)? = null,
+) {
     val actions = LocalCardActions.current
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
@@ -551,6 +745,7 @@ internal fun ComposedButtonRow(card: ComposedCard, buttons: List<CardButton>, va
             CardButtonAction.Copy -> true
             CardButtonAction.Send -> actions != null
             CardButtonAction.Tap -> actions != null
+            CardButtonAction.Run -> true
         }
     }
     if (shown.isEmpty()) return
@@ -569,6 +764,7 @@ internal fun ComposedButtonRow(card: ComposedCard, buttons: List<CardButton>, va
             CardButtonAction.Open -> button.openUrl?.let { openUrl(context, it) }
             CardButtonAction.Copy -> button.target?.let { clipboard.setText(AnnotatedString(it)) }
             CardButtonAction.Send -> button.target?.let { actions?.send?.invoke(it) }
+            CardButtonAction.Run -> onRun?.invoke(button)
             CardButtonAction.Tap -> {
                 val id = button.id ?: return
                 val send = actions ?: return
@@ -607,6 +803,7 @@ internal fun ComposedButtonRow(card: ComposedCard, buttons: List<CardButton>, va
             }
             val enabled = when (button.action) {
                 CardButtonAction.Open, CardButtonAction.Copy -> true
+                CardButtonAction.Run -> onRun != null
                 CardButtonAction.Send -> actions != null && actions.canSend && actions.composerEmpty
                 CardButtonAction.Tap ->
                     state == null && actions != null && actions.canSend && actions.composerEmpty && numbersFit

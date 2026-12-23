@@ -383,6 +383,9 @@ interface ConduitConnection {
     /** The Artifacts screen's reads (the notifier plugin's list, `/api/fs/read-data-url`); null when there is no dashboard. */
     fun artifactsApi(): app.conduit.android.data.ArtifactsApi? = null
 
+    /** The pages Hermes published for [profile]; null when there is no dashboard. */
+    fun pagesApi(profile: String): app.conduit.android.data.PagesApi? = null
+
     /** Hosted Group Chat calls; null when there is no connection. */
     fun groupsApi(): app.conduit.android.data.GroupsApi? = null
 
@@ -397,6 +400,9 @@ interface ConduitConnection {
 
     /** The dashboard's plugin routes for any profile (bot directory); null when there is no dashboard. */
     fun dashboardRequest(): app.conduit.android.push.DashboardRequest? = null
+
+    /** [dashboardRequest] that stays with the dashboard signed in to now; null when there is none. */
+    fun currentDashboardRequest(): app.conduit.android.push.DashboardRequest? = null
 
     /** Workstreams & Work Settings API honoring `dashboard-profiles`; null when there is no dashboard. */
     fun botWorkApi(): BotWorkApi? = null
@@ -686,6 +692,9 @@ class ConnectionAdapter(val inner: Connection) : ConduitConnection {
     override fun artifactsApi(): app.conduit.android.data.ArtifactsApi? =
         try { inner.artifactsApi() } catch (e: IllegalStateException) { null }
 
+    override fun pagesApi(profile: String): app.conduit.android.data.PagesApi? =
+        try { inner.pagesApi(profile) } catch (e: IllegalStateException) { null }
+
     override fun groupsApi(): app.conduit.android.data.GroupsApi? = inner.groupsApi()
 
     override fun botScreenApi(): app.conduit.android.data.BotScreenApi = inner.botScreenApi()
@@ -698,6 +707,9 @@ class ConnectionAdapter(val inner: Connection) : ConduitConnection {
         app.conduit.android.push.DashboardRequest { method, path, profile, query, body ->
             inner.dashboardPluginRequest(method, path, profile, query, body)
         }
+
+    override fun currentDashboardRequest(): app.conduit.android.push.DashboardRequest? =
+        try { inner.currentDashboardRequest() } catch (e: IllegalStateException) { null }
 
     override fun botWorkApi(): BotWorkApi = inner.botWorkApi()
 

@@ -842,7 +842,24 @@ route `/api/plugins/conduit_push/artifacts`, 60 rows per page, with kind
 filter and text search). Opening an artifact reads its bytes from the host
 through Hermes' file route (`/api/fs/read-data-url`, bounded by the
 gateway's 16 MB read). **Saved artifacts** (on-device pins that keep a copy
-of each file) and **Live Pages** are **not ported**.
+of each file) are **not ported**.
+
+### Live Pages
+
+Ask Hermes for a page you'll come back to (a tracker, a checklist, a
+calculator) and it publishes one with `conduit_page_publish`. The page draws
+in the reply that shows it (`::page{id="…"}`), and **Open** draws it full
+screen. The Live Pages button on the Artifacts screen lists every page of the
+profile; tap one to open its newest version, pick an older one from its
+**Version** menu, or delete it from the host. Reading a reply aloud skips
+the line that draws a page.
+
+What you enter is saved on the host through `window.hermes.storage`, so it is
+there next time and on your other Conduits, and Hermes can read it. A page
+runs in the same sandbox as a `::preview` page: no network, no navigation and
+no messages to Hermes; storage is its only extra. An older version, or
+one a reply names, is read-only: it shows the page's saved data but can't
+change it. Needs a Conduit plugin with the `pages` capability.
 
 ### Bots before the connection is up
 
@@ -989,6 +1006,21 @@ WebView instead, using only bundled assets:
   still show the tag as text, as do tags in code, quotes, and tables. In a
   scheduled report, a tag alone on its line shows only the file's name.
   Downloaded copies older than three days are deleted when the app starts.
+- **Checklist cards.** Ticks on a checklist Hermes shows in a chat are saved
+  on the host for that chat (`/boards/checklists`), so they outlive the app,
+  match your other Conduits, and Hermes hears what changed with your next
+  message. If a tick can't be saved it is undone and the chat says why. A
+  plugin without the route keeps ticks only while the app runs.
+- **Interactive cards.** A card Hermes builds can carry its own state and
+  code (a recipe scaler, a counter): sliders, steppers, segmented choices and
+  its own buttons change what it shows at once, without a message to Hermes.
+  Sections can also nest as grids and tabs. What you leave a card on is saved
+  on the host for that chat (`/boards/card-state`). The code runs in a hidden
+  sandbox with no network, no storage and no way to the app, and may change
+  only the values the card marked: never a picture's address or an open
+  button's link. Code that takes too long is stopped; the card then shows as
+  it came and says so. If the saved state can't be read, nothing is saved
+  over it.
 
 One deliberate limit applies to every rendered page: **`window.hermes.send`
 is not delivered.** Pages written for the Hermes desktop app find a stub

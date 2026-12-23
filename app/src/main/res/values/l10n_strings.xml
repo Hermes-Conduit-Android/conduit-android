@@ -203,6 +203,7 @@
     <string name="l_0f0973483d91" formatted="false">"Mute"</string>
     <string name="l_0f12d53a010b" formatted="false">"Could not load skills, tools or MCP servers."</string>
     <string name="l_0f14985f9579" formatted="false">"%s may affect %s"</string>
+    <string name="l_0f2716302863" formatted="false">"Live Pages need a newer Conduit plugin on your Hermes host."</string>
     <string name="l_0f2bd6372af1" formatted="false">"Since %s · %s"</string>
     <string name="l_0f3799e4f23d" formatted="false">"Paused: sign in to this dashboard again. Sharing catches up when you open Conduit."</string>
     <string name="l_0f509c8bc4f6" formatted="false">"Hermes needs your OK to go on: %s. Say yes to allow it once, or no."</string>
@@ -344,6 +345,7 @@
     <string name="l_199ab32ec2b9" formatted="false">"About this report from my %s feed:"</string>
     <string name="l_19adc47be34b" formatted="false">"Folders"</string>
     <string name="l_19b941598861" formatted="false">"Every hour at :%s"</string>
+    <string name="l_19bd8b599a9d" formatted="false">"This card's code stopped, so it shows as it came."</string>
     <string name="l_19c9afeb4907" formatted="false">"Using Conduit at home, on the same network as the Hermes machine? Choose “I’m on the same network as Hermes”."</string>
     <string name="l_19d568426860" formatted="false">"%s: No notifications in the evening"</string>
     <string name="l_19da0059b988" formatted="false">"Delete location data on %s"</string>
@@ -606,6 +608,7 @@
     <string name="l_2eba6a03b89a" formatted="false">"Unpin"</string>
     <string name="l_2ecb584e4dda" formatted="false">"Browser sign-in was cancelled."</string>
     <string name="l_2ee5e844882e" formatted="false">"This Hermes has no helper model slots."</string>
+    <string name="l_2f077421dd1f" formatted="false">"Live Page"</string>
     <string name="l_2f282dabaa38" formatted="false">"Facts every member should keep in mind"</string>
     <string name="l_2f2e89d6027c" formatted="false">"Update Hermes to browse and install skills from the hub."</string>
     <string name="l_2f3b5c55bc27" formatted="false">"Browse"</string>
@@ -874,6 +877,7 @@
     <string name="l_45047f7f45b3_one" formatted="false">"Confirm %s selected"</string>
     <string name="l_45047f7f45b3_other" formatted="false">"Confirm %s selected"</string>
     <string name="l_451345ca3f3d" formatted="false">"In the morning brief"</string>
+    <string name="l_451c056fc564" formatted="false">"No Live Pages Yet"</string>
     <string name="l_45303cb23430" formatted="false">"You said before that it wasn't useful"</string>
     <string name="l_4591f52ed735" formatted="false">"The dashboard is running an older copy of Pulse. Restart it to use the update."</string>
     <string name="l_4599dfc81b78" formatted="false">"malformed host key"</string>
@@ -1021,6 +1025,7 @@
     <string name="l_4fa8cc860c52" formatted="false">"Tools"</string>
     <string name="l_4fb49ebf7155" formatted="false">"Compression threshold"</string>
     <string name="l_4fba03bced84" formatted="false">"This dashboard sits behind Cloudflare Access. Sign in through its sign-in page here, and Conduit will keep the session on this device."</string>
+    <string name="l_4fc0e2bc8073" formatted="false">"Current"</string>
     <string name="l_4ffc67b62aae" formatted="false">"Weekdays"</string>
     <string name="l_50050d5b621c" formatted="false">"Ultra"</string>
     <string name="l_5005f7557ce2" formatted="false">"Every minute"</string>
@@ -1056,6 +1061,7 @@
     <string name="l_5172fccb87d6" formatted="false">"Call audio &amp; screen"</string>
     <string name="l_517b1bf98e0f" formatted="false">"A lead picks who answers"</string>
     <string name="l_519c230e01f9" formatted="false">"Most characters Hermes reads from a file in one request."</string>
+    <string name="l_519cef6ab773" formatted="false">"Version %s"</string>
     <string name="l_51dd91dc98a9" formatted="false">"Start over"</string>
     <string name="l_51e9111b8711" formatted="false">"Stopped"</string>
     <string name="l_51ed65113221" formatted="false">"Unchanged"</string>
@@ -1128,6 +1134,7 @@
     <string name="l_579d7e74c922" formatted="false">"Removing…"</string>
     <string name="l_57e71f5c897d" formatted="false">"Needs you on its screen"</string>
     <string name="l_57ecf109854c" formatted="false">"Step %s of %s · %s"</string>
+    <string name="l_57fcd558d90f" formatted="false">"Live Pages"</string>
     <string name="l_58043510b213" formatted="false">"Steered"</string>
     <string name="l_58089a8f7e50" formatted="false">"Couldn't open this file"</string>
     <string name="l_580f6ab716ab" formatted="false">"Test Connection"</string>
@@ -1339,6 +1346,7 @@
     <string name="l_6ba232214285" formatted="false">"Could not load scheduled jobs: %s"</string>
     <string name="l_6ba6fd6b938b" formatted="false">"Could not load connectors: %s"</string>
     <string name="l_6bcc9abd8d54" formatted="false">"Scheduled job"</string>
+    <string name="l_6bce7f9f43b3" formatted="false">"Hermes did not accept the model switch."</string>
     <string name="l_6bf03a6f432c" formatted="false">"To let Hermes call on its own when news can't wait, turn on Hermes decides when to call."</string>
     <string name="l_6c03cbdc1101" formatted="false">"Next run"</string>
     <string name="l_6c03ee54ad3a" formatted="false">"Notify"</string>
@@ -1536,6 +1544,7 @@
     <string name="l_7b2c7f146aba" formatted="false">"Approve"</string>
     <string name="l_7b36e6ce7aab" formatted="false">"%s does up to %s steps of a task in its Bot Chat. A task that needs more carries on in the background."</string>
     <string name="l_7b38cd40bd0e" formatted="false">"“%s” finished."</string>
+    <string name="l_7b6aa4f83c07" formatted="false">"Hermes removes the page, every version of it and what it saved."</string>
     <string name="l_7b6d8276984e" formatted="false">"Hermes didn't start removing it."</string>
     <string name="l_7b70d6b295c4" formatted="false">"Audios"</string>
     <string name="l_7b8d9acb8d90" formatted="false">"Turn off deadlines from Shortcuts?"</string>
@@ -1718,6 +1727,7 @@
     <string name="l_8a92d8aab6e6" formatted="false">"No projects on this server yet — the board stays unscoped (scratch workspaces)."</string>
     <string name="l_8aa57de6dce6" formatted="false">"Changes"</string>
     <string name="l_8ac4c5762384" formatted="false">"Install permission required"</string>
+    <string name="l_8ad26ecef693" formatted="false">"Page no longer on the host"</string>
     <string name="l_8ad2b7db7a08" formatted="false">"Nobody is using it now. Last used by %s, %s."</string>
     <string name="l_8b02f3de3906" formatted="false">"Not connected"</string>
     <string name="l_8b2fcbe2fd94" formatted="false">"%s answers and does quick things in its Bot Chat. Anything that takes longer runs in the background, and you’re told there when it’s done."</string>
@@ -2201,12 +2211,14 @@
     <string name="l_ae2264f82aa8" formatted="false">"The bot was created, but its picture or look was not saved. Edit the bot to try again."</string>
     <string name="l_ae2f2e9d222d" formatted="false">"Clear Cloudflare Access Token"</string>
     <string name="l_ae2f98a099fe" formatted="false">"Plan"</string>
+    <string name="l_ae300a672aa3" formatted="false">"Version %s, read-only"</string>
     <string name="l_ae31ad5d6f76" formatted="false">"Featured"</string>
     <string name="l_ae3b1e33ef2a" formatted="false">"Used for dates, reminders, and scheduled work."</string>
     <string name="l_ae440774e98b" formatted="false">"Hold to talk"</string>
     <string name="l_ae556d83cfdd" formatted="false">"Summarizes older messages so the chat has room again. The chat and its memory stay."</string>
     <string name="l_ae85e4ee1e6c" formatted="false">"Attach a file"</string>
     <string name="l_ae8c3939382f" formatted="false">"Reminders"</string>
+    <string name="l_ae9460a3beba" formatted="false">"Switches to %s when this reply finishes."</string>
     <string name="l_ae9dbd293d60" formatted="false">"No models available."</string>
     <string name="l_aeb28cecad29" formatted="false">"Dashboard address"</string>
     <string name="l_aeb2b4e1a55f" formatted="false">"Search bots"</string>
@@ -2286,6 +2298,7 @@
     <string name="l_b52b36b7269f" formatted="false">"Back"</string>
     <string name="l_b568d47f2e24" formatted="false">"Input"</string>
     <string name="l_b57d40f347db" formatted="false">"Thunderstorms"</string>
+    <string name="l_b587990cb46b" formatted="false">"Live Pages couldn't load"</string>
     <string name="l_b59cf9ed55bb" formatted="false">"Decline"</string>
     <string name="l_b5b1742452ec" formatted="false">"Going ahead with “%s” unless you pick another"</string>
     <string name="l_b5e77c5c02a9" formatted="false">"Removed"</string>
@@ -2980,6 +2993,7 @@
     <string name="l_ecb26f46e394" formatted="false">"Urgent"</string>
     <string name="l_ecc98f669297" formatted="false">"Couldn’t load the work settings."</string>
     <string name="l_ed06b9794711" formatted="false">"Dismiss question"</string>
+    <string name="l_ed1897b414d0" formatted="false">"Delete this page?"</string>
     <string name="l_ed28e0686e12" formatted="false">"Disconnect"</string>
     <string name="l_ed2a02e0c5a8" formatted="false">"Hermes is starting a timer"</string>
     <string name="l_ed2e0608debc" formatted="false">"No reports yet"</string>
@@ -3157,6 +3171,7 @@
     <string name="l_fb9bb960fff9" formatted="false">"Server-side path for new workspaces."</string>
     <string name="l_fbc0a850a536" formatted="false">"Pulse reminded me: %s\n\nIt came up in the work on Kanban task %s. Check the task on the board, and if it's stuck, get it going again."</string>
     <string name="l_fbce89d2cd26" formatted="false">"Could not delete scheduled job: %s"</string>
+    <string name="l_fbe30497e29c" formatted="false">"Ask Hermes for a tracker, a checklist or a calculator and it can publish one here."</string>
     <string name="l_fbe3c91cce47_few" formatted="false">"After %s notifications you left alone"</string>
     <string name="l_fbe3c91cce47_many" formatted="false">"After %s notifications you left alone"</string>
     <string name="l_fbe3c91cce47_one" formatted="false">"After %s notification you left alone"</string>

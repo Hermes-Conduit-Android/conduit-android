@@ -4157,6 +4157,27 @@ class ConnectionTest {
     }
 
     @Test
+    fun `a page's saves keep their own dashboard's profile parameter after a switch`() = runBlocking {
+        store.save(tokenCreds())
+        val conn = connection()
+        val pages = conn.pagesApi("work")
+        server.enqueue(MockResponse().setBody("""{"ok":true,"version":"0.297.0","capabilities":["dashboard-profiles"]}"""))
+        server.enqueue(MockResponse().setBody("{}"))
+        server.enqueue(MockResponse().setBody("{}"))
+        conn.refreshPluginCapabilities()
+        pages.remove("habit-1a2b3c", "n")
+        conn.resumeSaved(tokenCreds().copy(baseUrl = "http://127.0.0.1:1"))
+        assertFalse(conn.usesConduitProfileParam)
+        pages.remove("habit-1a2b3c", "n")
+
+        server.takeRequest()
+        repeat(2) {
+            assertEquals("/api/plugins/conduit_push/pages/habit-1a2b3c/data/n?conduit_profile=work", server.takeRequest().path)
+        }
+        conn.signOut()
+    }
+
+    @Test
     fun `refreshPluginCapabilities updates on locked cold wake and dashboardPluginRequest honors dashboard-profiles`() = runBlocking {
         // Saved credentials on disk without resumeSaved (e.g. cold background wake while biometric-locked).
         store.save(tokenCreds())

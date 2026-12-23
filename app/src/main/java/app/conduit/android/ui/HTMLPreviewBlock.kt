@@ -8,6 +8,7 @@ import android.os.Looper
 import android.os.Message
 import android.view.ViewGroup
 import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -15,6 +16,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,6 +36,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -46,7 +49,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -54,12 +57,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import app.conduit.android.data.HtmlPreviewDocument
+import app.conduit.android.data.PageStorage
 import app.conduit.android.ui.theme.ConduitColors
 import java.util.Locale
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
+import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * Hermes' `::preview{file="…"}` page: the agent writes an HTML file on its
@@ -124,11 +129,15 @@ private sealed interface PreviewState {
 
 /** The page's room, with the header above it: the card iOS shows (HTMLPreviewBlock.swift:154-189). */
 @Composable
-private fun PreviewPageCard(
+internal fun PreviewPageCard(
     name: String,
     html: String,
     modifier: Modifier,
     onUnavailable: () -> Unit,
+    /** What a published page saves through; null for a page that keeps nothing. */
+    storage: PageStorage? = null,
+    /** Opens the page full screen; null draws no button. */
+    onOpen: (() -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val theme = remember(scheme.background, scheme.onBackground, scheme.onSurfaceVariant, scheme.primary, scheme.outline, scheme.surface) {
@@ -159,7 +168,21 @@ private fun PreviewPageCard(
             .border(1.dp, app.conduit.android.ui.theme.ConduitColors.overlay(0.16f), RoundedCornerShape(13.dp))
             .padding(12.dp),
     ) {
-        PreviewHeader(name)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) { PreviewHeader(name) }
+            onOpen?.let {
+                Text(
+                    text = tr("Open"),
+                    color = ConduitColors.Accent,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .clickable(role = Role.Button, onClick = it)
+                        .minimumInteractiveComponentSize()
+                        .padding(horizontal = 8.dp),
+                )
+            }
+        }
         Spacer(Modifier.height(8.dp))
         Box(
             // The card shows its top `room` points of a page laid out at a
@@ -172,7 +195,8 @@ private fun PreviewPageCard(
         ) {
             key(html) {
                 PreviewWebView(
-                    html = HtmlPreviewDocument.framed(html, theme),
+                    html = HtmlPreviewDocument.framed(html, theme, storage = storage != null),
+                    storage = storage,
                     onHeight = { cssPixels ->
                         heightDp = HtmlPreviewDocument.clampedInlineHeight(cssPixels.toFloat()).dp
                         measured = true
@@ -195,7 +219,7 @@ private fun PreviewPageCard(
 }
 
 @Composable
-private fun PreviewLoadingCard(name: String, modifier: Modifier) {
+internal fun PreviewLoadingCard(name: String, modifier: Modifier) {
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -315,16 +339,17 @@ internal fun PreviewFileCard(
 /**
  * The page an agent's HTML draws in. Nothing it stores outlives it, no window
  * opens on its own, navigation leaves for the browser, and its only message to
- * the app is its height (iOS `HTMLPreviewWebView`, HTMLPreviewBlock.swift:783-925).
+ * the app is its height (iOS `HTMLPreviewWebView`, HTMLPreviewBlock.swift:783-925),
+ * and for a published page the calls that save its own data ([storage]).
  */
 @Composable
-private fun PreviewWebView(
+internal fun PreviewWebView(
     html: String,
     onHeight: (Int) -> Unit,
     onFailed: () -> Unit,
     modifier: Modifier = Modifier,
+    storage: PageStorage? = null,
 ) {
-    val context = LocalContext.current
     AndroidView(
         factory = { ctx ->
             WebView(ctx).apply {
@@ -358,6 +383,12 @@ private fun PreviewWebView(
                     HeightBridge { height -> main.post { onHeight(height) } },
                     HtmlPreviewDocument.heightBridgeName,
                 )
+                storage?.let {
+                    addJavascriptInterface(
+                        PageStorageBridge(it) { script -> main.post { evaluateJavascript(script, null) } },
+                        HtmlPreviewDocument.storageBridgeName,
+                    )
+                }
                 webChromeClient = object : WebChromeClient() {
                     // `target="_blank"` opens no new page (iOS
                     // createWebViewWith returns nil, HTMLPreviewBlock.swift:914-923).
@@ -405,11 +436,21 @@ private fun PreviewWebView(
         },
         onRelease = { view ->
             view.removeJavascriptInterface(HtmlPreviewDocument.heightBridgeName)
+            view.removeJavascriptInterface(HtmlPreviewDocument.storageBridgeName)
             view.stopLoading()
             view.destroy()
         },
         modifier = modifier,
     )
+}
+
+/** `window.hermes.storage`'s calls from a page's script; [run] evaluates each answer in the page. */
+internal class PageStorageBridge(private val storage: PageStorage, private val run: (script: String) -> Unit) {
+    @JavascriptInterface
+    fun call(id: String, op: String, key: String, value: String?) {
+        // Both go in as string literals, so nothing a page saved can run as script.
+        storage.launch(op, key, value) { ok, json -> run("window.__conduitPage(${JsonPrimitive(id)},$ok,${JsonPrimitive(json)})") }
+    }
 }
 
 /** A Compose color as the `rgba(…)` the page's CSS variables take (iOS `HTMLPreviewTheme.css`, HTMLPreviewBlock.swift:502-508). */

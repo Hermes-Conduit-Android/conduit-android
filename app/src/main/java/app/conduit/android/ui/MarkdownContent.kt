@@ -92,6 +92,7 @@ import app.conduit.android.ui.render.MarkdownDocumentParser
 import app.conduit.android.ui.render.MarkdownSegment
 import app.conduit.android.ui.render.MathSegment
 import app.conduit.android.ui.render.MermaidSegment
+import app.conduit.android.ui.render.PageSegment
 import app.conduit.android.ui.render.PreviewSegment
 import app.conduit.android.ui.render.WidgetSegment
 import app.conduit.android.ui.render.MiniAppSegment
@@ -487,6 +488,7 @@ private fun RenderSegment(
                 ConduitCodeBlock(seg.spec.html, MiniAppSpec.FENCE_LANGUAGE, usesAccentSurface)
             }
         }
+        is PageSegment -> ConduitPageBlock(seg.id, seg.version, Modifier.fillMaxWidth())
         is PreviewSegment -> {
             val written = seg.html
             if (written != null) {

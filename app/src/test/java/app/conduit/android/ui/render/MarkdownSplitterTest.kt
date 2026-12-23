@@ -89,6 +89,21 @@ class MarkdownSplitterTest {
     }
 
     @Test
+    fun aPublishedPageIsItsOwnSegment() {
+        val segs = splitMarkdown("Here:\n\n::page{id=\"habit-tracker-1a2b3c\"}\n\nDone.")
+        assertEquals(PageSegment("habit-tracker-1a2b3c"), segs[1])
+        assertEquals(listOf(PageSegment("habit-1a2b3c", 2)), splitMarkdown("::page{id=\"habit-1a2b3c\" v=\"2\"}"))
+    }
+
+    @Test
+    fun aPageLineWithoutAValidIdStaysText() {
+        for (line in listOf("::page{}", "::page{id=\"../x\"}", "::page{id=\"habit", "see ::page{id=\"habit-1a2b3c\"}")) {
+            assertTrue(line, splitMarkdown(line).none { it is PageSegment })
+        }
+        assertTrue(splitMarkdown("```\n::page{id=\"habit-1a2b3c\"}\n```").none { it is PageSegment })
+    }
+
+    @Test
     fun mediaVideoTagBecomesVideoSegment() {
         val segs = splitMarkdown("Watch this:\n\nMEDIA:/home/redna/clips/demo.mp4\n\nDone.")
         val videos = segs.filterIsInstance<VideoSegment>()
@@ -252,5 +267,15 @@ class MarkdownSplitterTest {
         val table = (1..200).joinToString("\n") { "| a | b |\n|---|---|\n| 1 | 2 |" }
         val ms = measureTimeMillis { splitMarkdown(table) }
         assertTrue("took ${ms}ms", ms < 200)
+    }
+
+    @Test
+    fun `the line that places a board never shows, but one in code or without an id does`() {
+        val text = splitMarkdown("Here:\n::conduit-board{id=\"cb-433058cf4204\"}\nDone.").joinToString { (it as TextSegment).text }
+        assertTrue(text, "Here:" in text && "Done." in text && "conduit-board" !in text)
+        assertEquals(listOf(TextSegment("")), splitMarkdown("::conduit-board{id='cb-1'}"))
+        for (kept in listOf("```\n::conduit-board{id=\"cb-1\"}\n```", "::conduit-board{color:red}")) {
+            assertTrue(kept, splitMarkdown(kept).toString().contains("conduit-board"))
+        }
     }
 }
