@@ -1552,7 +1552,8 @@ before turning sharing on or requesting Android Contacts permissions):
   Hermes asks for a photo, a card shows it, and only **Send** (which waits until
   the photo is on screen) sends a JPEG of at most 1.4 MB. A yes that can't be
   delivered is kept until the host is reachable, and dropped if you turn Photos
-  off. Android 14's "select photos" works too: Hermes then finds only those, and
+  off. A photo edited after the card showed it isn't sent. Android 14's
+  "select photos" works too: Hermes then finds only those, and
   **Allow** in Settings picks more. Labels and words come from ML Kit models that
   Google Play services fetches to the phone; until they are there, and without
   Play services, photos are described by date and place only. **Stop sharing and delete** removes the

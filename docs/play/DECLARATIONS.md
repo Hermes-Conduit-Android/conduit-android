@@ -92,6 +92,7 @@ optionally their own notification relay).
 | Data type | Collected by developer | Shared with user's own server/relay | Encrypted in transit | Optional / user-initiated |
 | --- | --- | --- | --- | --- |
 | Precise location | No | Yes — the Hermes profile and host the user picked (sealed end to end before upload) | Yes (TLS; sealed payload) | Yes — Settings > Location off by default |
+| Precise location in photos | No | No — with Photos on, the phone's own map service (usually Google's) gets a photo's coordinates to name the town; Hermes gets the town only | Up to the map service | Yes — Settings > Calendar & phone > Photos, off by default |
 | Approximate location | No | Yes, same destination, at the precision the user chose | Yes | Yes |
 | Health data (per groups above) | No | Yes — user's Hermes server only, sealed end to end | Yes | Yes — per-group opt-in, off by default |
 | Messages / user-generated content | No | Yes — the user's Hermes server; model providers it is configured with (its own policies apply) | Yes for HTTPS dashboards; `http://` only for private/LAN/Tailscale addresses with an in-app warning | Yes — only when the user sends |

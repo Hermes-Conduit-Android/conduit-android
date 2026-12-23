@@ -7,14 +7,18 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.Cursor
 import android.database.MatrixCursor
+import android.graphics.Bitmap
+import android.graphics.Color
 import android.location.Address
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
+import androidx.exifinterface.media.ExifInterface
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -23,6 +27,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import java.io.File
 import java.io.FileNotFoundException
 import java.util.Locale
@@ -92,6 +97,45 @@ class MediaStorePhotosTest {
         assertNull(catalog.bitmap("1:1", 100))
         assertEquals(PhonePhotoOrigin(), catalog.origin("1:1"))
         assertNull(catalog.bitmap("nonsense", 100))
+    }
+
+    @Test
+    fun `editing a picture makes it another version`() {
+        media.rows[1] = row(null, 1_760_000_000L).apply { put(MediaStore.MediaColumns.DATE_MODIFIED, 5L); put(MediaStore.MediaColumns.SIZE, 100L) }
+        val catalog = MediaStorePhotoCatalog(context)
+        val before = catalog.version("1:1760000000")
+        assertNotNull(before)
+        assertEquals(before, catalog.version("1:1760000000"))
+        media.rows.getValue(1)[MediaStore.MediaColumns.DATE_MODIFIED] = 6L
+        assertNotEquals(before, catalog.version("1:1760000000"))
+        media.rows.clear()
+        assertNull(catalog.version("1:1760000000"))
+    }
+
+    /** Four coloured quarters, stored as each EXIF orientation says and read upright, in the decoder of old and new Android alike. */
+    @Test
+    @Config(sdk = [28, 35])
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `turned and mirrored pictures come out upright`() {
+        val red = Color.RED; val green = Color.GREEN; val blue = Color.BLUE; val white = Color.WHITE
+        val stored = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
+        for (x in 0 until 64) for (y in 0 until 64) {
+            stored.setPixel(x, y, if (y < 32) (if (x < 32) red else green) else (if (x < 32) blue else white))
+        }
+        media.rows[1] = row(null, 1_760_000_000L)
+        val upright = mapOf(
+            1 to listOf(red, green, blue, white), 2 to listOf(green, red, white, blue), 3 to listOf(white, blue, green, red),
+            4 to listOf(blue, white, red, green), 5 to listOf(red, blue, green, white), 6 to listOf(blue, red, white, green),
+            7 to listOf(white, green, blue, red), 8 to listOf(green, white, red, blue),
+        )
+        fun near(color: Int) = Color.rgb(if (Color.red(color) > 127) 255 else 0, if (Color.green(color) > 127) 255 else 0, if (Color.blue(color) > 127) 255 else 0)
+        for ((orientation, corners) in upright) {
+            media.file(1).outputStream().use { stored.compress(Bitmap.CompressFormat.JPEG, 100, it) }
+            ExifInterface(media.file(1)).apply { setAttribute(ExifInterface.TAG_ORIENTATION, "$orientation"); saveAttributes() }
+            val shown = MediaStorePhotoCatalog(context).bitmap("1:1760000000", 32)!!
+            assertEquals(32, shown.width)
+            assertEquals("orientation $orientation", corners, listOf(8 to 8, 24 to 8, 8 to 24, 24 to 24).map { (x, y) -> near(shown.getPixel(x, y)) })
+        }
     }
 
     @Test

@@ -65,8 +65,8 @@ data class PhoneSyncState(
     val shortcutsHash: String? = null,
     /** What the host has of each photo's description, by photo id; null when it has (or may have) none. */
     val photoHashes: Map<String, String>? = null,
-    /** Photos the user said yes to, by change id, waiting to go up: each one's JPEG is in the engine's photo folder. */
-    val photoUploads: List<String> = emptyList(),
+    /** Photos the user said yes to, change id to photo id, waiting to go up: each one's JPEG is in the engine's photo folder. */
+    val photoUploads: Map<String, String> = emptyMap(),
     val lastFullSyncMillis: Long? = null,
     val frameHash: String? = null,
     val lastIngestMillis: Long? = null,
@@ -172,6 +172,10 @@ class PhoneSyncEngine(
     @Volatile
     private var turnOffs = 0
     val sharingSession: Int get() = turnOffs
+
+    /** Counts Photos being off: a yes from before one doesn't count after it, even with Photos on again. */
+    @Volatile
+    private var photoOffs = 0
     @Volatile
     private var statusAsked = false
 
@@ -179,7 +183,10 @@ class PhoneSyncEngine(
         _preferences.value = prefs
         onPreferences(prefs)
         // Photos off: pictures the user said yes to but not yet sent never go.
-        if (!prefs.photos) _state.value.photoUploads.forEach { settlePhoto(photoRefusal(it)) }
+        if (!prefs.photos) {
+            synchronized(stateLock) { photoOffs += 1 }
+            _state.value.photoUploads.keys.forEach { settlePhoto(photoRefusal(it)) }
+        }
     }
     fun dismissAutoAdded(added: PhoneAutoAdded? = null) { if (added == null || _autoAdded.value == added) _autoAdded.value = null }
     fun dismissChangeError(error: PhoneChangeFailure? = null) { if (error == null || _changeError.value == error) _changeError.value = null }
@@ -541,13 +548,19 @@ class PhoneSyncEngine(
         if ((batchMap["sharing"] as JsonObject).bool("photos") == true) {
             // Nothing recorded as sent (first time, or after the host was told Photos is off): replace whatever the host has.
             val photosFull = full || cur.photoHashes == null
-            val s = diff(photoSource.descriptions(z), cur.photoHashes.orEmpty(), photosFull) { PhoneHash.sha256Hex(it).take(PHOTO_HASH_CHARS) }
-            if (photosFull || s.upsert.isNotEmpty() || s.delete.isNotEmpty()) {
-                batchMap["photos"] = buildJsonObject {
-                    put("full", photosFull); put("upsert", JsonArray(s.upsert)); put("delete", JsonArray(s.delete.map(::JsonPrimitive)))
+            val descriptions = photoSource.descriptions(z)
+            if (descriptions == null) {
+                // The library can't be read right now: nothing about photos goes, and a full update waits for the next pass.
+                newPhotoHashes = cur.photoHashes.takeUnless { full }
+            } else {
+                val s = diff(descriptions, cur.photoHashes.orEmpty(), photosFull) { PhoneHash.sha256Hex(it).take(PHOTO_HASH_CHARS) }
+                if (photosFull || s.upsert.isNotEmpty() || s.delete.isNotEmpty()) {
+                    batchMap["photos"] = buildJsonObject {
+                        put("full", photosFull); put("upsert", JsonArray(s.upsert)); put("delete", JsonArray(s.delete.map(::JsonPrimitive)))
+                    }
                 }
+                newPhotoHashes = s.hashes
             }
-            newPhotoHashes = s.hashes
         }
 
         if (turnOffs != session) return null
@@ -844,18 +857,22 @@ class PhoneSyncEngine(
      * a lost connection doesn't lose the yes. Sent only by [uploadPhotos], never by the result alone.
      */
     private suspend fun stagePhoto(change: PhoneChange, expectedSession: Int) {
+        val consent = photoOffs
         try {
             val file = photoFile(change.id)
-            val jpeg = change.photoId?.let { photoSource.jpeg(it, PhoneSyncLimits.PHOTO_FILE_BYTES) }
-            if (file == null || jpeg == null) throw IOException("That photo isn't on this phone any more, or couldn't be read")
-            // Turned off while it was read: nothing goes.
-            if (!sharesPhotosNow()) { recordResult(photoRefusal(change.id), expectedSession); return }
-            withContext(Dispatchers.IO) { file.writeWhole(jpeg) }
-            updateState(expectedSession) { it.copy(photoUploads = it.photoUploads.filterNot(change.id::equals) + change.id) }
-            when {
-                turnOffs != expectedSession -> file.delete()
-                !_preferences.value.photos -> settlePhoto(photoRefusal(change.id), expectedSession)
+            val photoId = change.photoId
+            val jpeg = photoId?.let { photoSource.jpeg(it, PhoneSyncLimits.PHOTO_FILE_BYTES) }
+            if (file == null || photoId == null || jpeg == null) throw IOException("That photo changed, isn't on this phone any more, or couldn't be read")
+            var kept = false
+            if (photoOffs == consent && sharesPhotosNow()) {
+                withContext(Dispatchers.IO) { file.writeWhole(jpeg) }
+                updateState(expectedSession) {
+                    kept = photoOffs == consent
+                    if (kept) it.copy(photoUploads = it.photoUploads + (change.id to photoId)) else it
+                }
             }
+            // Turned off while it was read or saved: nothing goes.
+            if (!kept) { file.delete(); recordResult(photoRefusal(change.id), expectedSession) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -869,13 +886,14 @@ class PhoneSyncEngine(
      * keeps it for the next pass.
      */
     private suspend fun uploadPhotos(key: SealingScheme.SessionKey, session: Int) {
-        for (changeId in _state.value.photoUploads) {
+        for ((changeId, photoId) in _state.value.photoUploads) {
             if (turnOffs != session) return
             // Turned off since the pass began: savePreferences has answered it.
             val choices = _preferences.value
             if (!choices.photos) { settlePhoto(photoRefusal(changeId), session); continue }
             val jpeg = withContext(Dispatchers.IO) { runCatching { photoFile(changeId)?.readBytes() }.getOrNull() }
-            if (jpeg == null || !photoSource.access.canRead) {
+            // Access may have been narrowed to other photos since the yes.
+            if (jpeg == null || !photoSource.isReadable(photoId)) {
                 failPhoto(changeId, "The photo couldn't be read for sending", session)
                 continue
             }
@@ -900,7 +918,8 @@ class PhoneSyncEngine(
                 val sealed = PhoneCrypto.scheme.envelope(PhoneHash.canonicalJson(batch).toByteArray(), key, batchId, _state.value.deviceId)
                 // Reading and sealing a picture takes a moment: the last look at the choice comes right before it goes.
                 if (turnOffs != session) return
-                if (!_preferences.value.photos) { settlePhoto(photoRefusal(changeId), session); continue }
+                // Photos turned off meanwhile took the yes back, even if it's on again by now.
+                if (!_preferences.value.photos || changeId !in _state.value.photoUploads) continue
                 val answer = host.call("POST", "$BASE/ingest", emptyList(), sealed)
                 val sent = (answer["photos_sent"] as? JsonArray).orEmpty().any { (it as? JsonPrimitive)?.contentOrNull == changeId }
                 if (sent) settlePhoto(PhoneChangeResult(changeId, PhoneChangeResult.Outcome.APPLIED), session)
@@ -914,6 +933,7 @@ class PhoneSyncEngine(
 
     /** The user tapped Send, so a photo that doesn't go says so. */
     private fun failPhoto(changeId: String, note: String, session: Int) {
+        if (changeId !in _state.value.photoUploads) return
         settlePhoto(PhoneChangeResult(changeId, PhoneChangeResult.Outcome.FAILED, note = note), session)
         if (turnOffs == session) _changeError.value = PhoneChangeFailure(changeId, note)
     }
@@ -930,7 +950,8 @@ class PhoneSyncEngine(
     private fun recordFailure(changeId: String, error: Throwable, expectedSession: Int, showUser: Boolean = true) {
         val msg = describe(error)
         recordResult(PhoneChangeResult(changeId, PhoneChangeResult.Outcome.FAILED, note = msg), expectedSession)
-        if (showUser) {
+        // A failure from before sharing was turned off is nobody's news any more.
+        if (showUser && turnOffs == expectedSession) {
             _lastError.value = msg
             _changeError.value = PhoneChangeFailure(changeId, msg)
         }

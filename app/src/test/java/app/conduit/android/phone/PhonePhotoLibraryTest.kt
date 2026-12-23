@@ -42,6 +42,8 @@ class PhonePhotoLibraryTest {
         var pixels: (Int) -> Bitmap = { Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888) }
         override fun newest(limit: Int): List<PhonePhotoAsset>? = assets.sortedByDescending { it.atMillis }.take(limit).also { onNewest() }
         override fun origin(localId: String) = origins[localId] ?: PhonePhotoOrigin()
+        var edits = mapOf<String, Int>()
+        override fun version(localId: String): String? = if (assets.any { it.localId == localId }) "v${edits[localId] ?: 1}" else null
         override fun bitmap(localId: String, side: Int): Bitmap? = if (localId in broken) null else pixels(side).also { seen += localId }
     }
 
@@ -62,7 +64,7 @@ class PhonePhotoLibraryTest {
     )
 
     private fun PhonePhotoLibrary.pass(budget: Int = 60) = runBlocking { describeMore(budget, 20_000) { wanted } }
-    private fun PhonePhotoLibrary.wire(): List<JsonObject> = runBlocking { descriptions(ZoneId.of("UTC")) }
+    private fun PhonePhotoLibrary.wire(): List<JsonObject> = runBlocking { descriptions(ZoneId.of("UTC"))!! }
     private fun List<JsonObject>.ids() = map { it.getValue("id").jsonPrimitive.content }
     private fun id(n: Int) = PhonePhotoEntry.idFor("$n:1")
 
@@ -207,7 +209,43 @@ class PhonePhotoLibraryTest {
         catalog.assets = emptyList()
         catalog.onNewest = { catalog.access = PhonePhotoAccess.DENIED }
         library.pass()
+        assertNull("nothing to say while it can't look", runBlocking { library.descriptions(ZoneId.of("UTC")) })
+        catalog.assets = assets(1, 2)
+        catalog.onNewest = {}
+        catalog.access = PhonePhotoAccess.FULL
         assertEquals(2, library.wire().size)
+    }
+
+    @Test
+    fun `access narrowed to some photos counts at once, before the next pass`() {
+        val catalog = Catalog(assets(1, 2))
+        val library = library(catalog)
+        library.pass()
+        catalog.access = PhonePhotoAccess.LIMITED
+        catalog.assets = assets(1)
+        assertEquals(listOf(id(1)), library.wire().ids())
+        runBlocking {
+            assertTrue(library.isReadable(id(1)))
+            assertFalse(library.isReadable(id(2)))
+        }
+    }
+
+    @Test
+    fun `only the version the card showed can be sent`() = runBlocking {
+        val catalog = Catalog(assets(1))
+        val library = library(catalog)
+        library.pass()
+        assertNull("never shown", library.jpeg(id(1), 1_400_000))
+        assertNotNull(library.thumbnail(id(1), 256))
+        assertNotNull(library.jpeg(id(1), 1_400_000))
+
+        catalog.edits = mapOf("1:1" to 2)
+        assertNull("edited since", library.jpeg(id(1), 1_400_000))
+        assertNotNull(library.thumbnail(id(1), 256))
+        assertNotNull(library.jpeg(id(1), 1_400_000))
+
+        catalog.pixels = { catalog.edits = mapOf("1:1" to 3); Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888) }
+        assertNull("edited while it was read", library.jpeg(id(1), 1_400_000))
     }
 
     @Test
@@ -266,13 +304,13 @@ class PhonePhotoLibraryTest {
         val library = library(catalog)
         library.pass()
         runBlocking {
+            assertNotNull(library.thumbnail(id(1), 256))
             val whole = library.jpeg(id(1), 1_400_000)!!
             assertEquals(PictureType.JPEG, PictureType.of(whole))
             val small = library.jpeg(id(1), whole.size - 1)!!
             assertTrue(small.size < whole.size)
             assertNull(library.jpeg(id(1), 100))
             assertNull(library.jpeg("ph_unknown", 1_400_000))
-            assertNotNull(library.thumbnail(id(1), 256))
             catalog.broken = setOf("1:1")
             assertNull(library.thumbnail(id(1), 256))
         }

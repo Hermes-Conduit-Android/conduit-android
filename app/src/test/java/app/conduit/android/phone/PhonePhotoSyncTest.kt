@@ -42,9 +42,14 @@ private class FakePhotoSource : PhonePhotoSource {
     var wanted: () -> Boolean = { true }
 
     override suspend fun describeMore(budget: Int, forMillis: Long, wanted: () -> Boolean): PhonePhotoPass { this.wanted = wanted; return describing() }
-    override suspend fun descriptions(zone: ZoneId): List<JsonObject> = photos.map { it.toWireJson(zone) }.also { onDescriptions() }
+    var libraryReadable = true
+    var onJpeg: suspend () -> Unit = {}
+    var onReadable: () -> Unit = {}
+    var excluded = setOf<String>()
+    override suspend fun descriptions(zone: ZoneId): List<JsonObject>? = photos.map { it.toWireJson(zone) }.also { onDescriptions() }.takeIf { libraryReadable }
+    override suspend fun isReadable(photoId: String): Boolean { onReadable(); return access.canRead && photoId !in excluded }
     override suspend fun thumbnail(photoId: String, side: Int): Bitmap? = null
-    override suspend fun jpeg(photoId: String, maxBytes: Int): ByteArray? { jpegReads += 1; return picture }
+    override suspend fun jpeg(photoId: String, maxBytes: Int): ByteArray? { jpegReads += 1; onJpeg(); return picture }
     override fun forget() { forgotten += 1; photos = emptyList() }
 }
 
@@ -140,7 +145,7 @@ class PhonePhotoSyncTest {
         assertTrue(host.photoFiles.isEmpty())
 
         engine.answer(prompt, approve = true)
-        assertEquals(listOf("ch_1"), engine.state.value.photoUploads)
+        assertEquals(mapOf("ch_1" to "ph_1"), engine.state.value.photoUploads)
         assertTrue(uploads.listFiles()!!.single().name == "ch_1.jpg")
 
         assertEquals(PhoneSyncOutcome.Synced, engine.sync())
@@ -189,7 +194,7 @@ class PhonePhotoSyncTest {
         host.pendingChanges = listOf(ask(), ask("ch_2", "ph_2"))
         assertTrue(engine.sync() is PhoneSyncOutcome.Failed)
         assertEquals(listOf("ch_2"), engine.prompts.value.map { it.id })
-        assertEquals(listOf("ch_1"), engine.state.value.photoUploads)
+        assertEquals(mapOf("ch_1" to "ph_1"), engine.state.value.photoUploads)
 
         // The app was closed meanwhile.
         val restarted = engine(PhoneSyncState.fromJson(engine.state.value.toJson()), keys)
@@ -251,6 +256,77 @@ class PhonePhotoSyncTest {
         assertEquals(listOf<Pair<String?, String?>>("ch_1" to "failed"), outcomes())
     }
 
+    private fun PhoneSyncEngine.photosOffAndOn() {
+        savePreferences(prefs.copy(photos = false, status = true))
+        savePreferences(prefs.copy(status = true))
+    }
+
+    @Test
+    fun `photos off and on again while the picture is read takes the yes back`() = runBlocking {
+        val engine = engine()
+        host.pendingChanges = listOf(ask())
+        engine.sync()
+        source.onJpeg = { engine.photosOffAndOn() }
+        engine.answer(engine.prompts.value.single(), approve = true)
+        assertTrue(engine.state.value.photoUploads.isEmpty())
+        engine.sync()
+        assertTrue(host.batches.none { "photo_files" in it })
+        assertEquals(listOf<Pair<String?, String?>>("ch_1" to "failed"), outcomes())
+        assertTrue(uploads.listFiles().orEmpty().isEmpty())
+    }
+
+    @Test
+    fun `photos off and on again right before the picture goes takes the yes back`() = runBlocking {
+        val engine = engine()
+        host.pendingChanges = listOf(ask())
+        engine.sync()
+        engine.answer(engine.prompts.value.single(), approve = true)
+        source.onReadable = { engine.photosOffAndOn() }
+        engine.sync()
+        assertTrue(host.batches.none { "photo_files" in it })
+        assertEquals(listOf<Pair<String?, String?>>("ch_1" to "failed"), outcomes())
+        assertNull(engine.changeError.value)
+    }
+
+    @Test
+    fun `a photo Conduit may no longer see doesn't go, whatever was said before`() = runBlocking {
+        val engine = engine()
+        host.pendingChanges = listOf(ask())
+        engine.sync()
+        engine.answer(engine.prompts.value.single(), approve = true)
+        source.access = PhonePhotoAccess.LIMITED
+        source.excluded = setOf("ph_1")
+        engine.sync()
+        assertTrue(host.batches.none { "photo_files" in it })
+        assertEquals(listOf<Pair<String?, String?>>("ch_1" to "failed"), outcomes())
+        assertTrue(uploads.listFiles()!!.isEmpty())
+    }
+
+    @Test
+    fun `a library that can't be read deletes nothing on the host`() = runBlocking {
+        source.photos = listOf(photo(1))
+        val engine = engine()
+        engine.sync()
+        source.libraryReadable = false
+        engine.sync()
+        assertEquals(1, host.batches.size)
+        source.libraryReadable = true
+        source.photos = listOf(photo(2), photo(1))
+        engine.sync()
+        assertEquals(listOf("ph_2"), ids(photosIn(host.batches.last())))
+    }
+
+    @Test
+    fun `a photo that fails after sharing was forgotten shows no error`() = runBlocking {
+        val engine = engine()
+        host.pendingChanges = listOf(ask())
+        engine.sync()
+        source.onJpeg = { engine.forgetLocal(); source.picture = null }
+        engine.answer(engine.prompts.value.single(), approve = true)
+        assertNull(engine.changeError.value)
+        assertNull(engine.lastError.value)
+    }
+
     @Test
     fun `turning sharing off deletes the descriptions and waiting pictures`() = runBlocking {
         val engine = engine()
@@ -286,7 +362,7 @@ class PhonePhotoSyncTest {
         host.photoFileError = BoundDestinationChangedException()
         assertEquals(PhoneSyncOutcome.Unfinished, engine.sync())
         assertNull(engine.lastError.value)
-        assertEquals(listOf("ch_1"), engine.state.value.photoUploads)
+        assertEquals(mapOf("ch_1" to "ph_1"), engine.state.value.photoUploads)
         assertTrue(host.reportedResults.isEmpty())
 
         host.photoFileError = null

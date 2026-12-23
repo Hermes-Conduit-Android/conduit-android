@@ -320,7 +320,7 @@ fun PhoneChangeCard(
     val prompt = batch.firstOrNull() ?: return
     val change = prompt.change
     // Kept per request: a card that moves on to the next one never shows the last one's photo.
-    var picture by remember(prompt.id) { mutableStateOf<ImageBitmap?>(null) }
+    var picture by remember(prompt.id, change.photoId) { mutableStateOf<ImageBitmap?>(null) }
     val waitsForPicture = change.kind == PhoneChange.Kind.SEND_PHOTO && picture == null
     val isBatch = batch.size > 1
     val isRemoval = !isBatch && PhoneChangeWording.isRemoval(change.kind)

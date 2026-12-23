@@ -36,7 +36,7 @@ or crash-reporting service.
 Your sign-in credentials (in Android Keystore-protected storage), saved chat
 lists and copies of recent conversations, your settings (including the
 device-local default-assistant choices), pictures you chose
-for bots, and, while Photos is on, the descriptions of your photos (with where each was taken) and any photo you agreed to send that hasn't reached your server yet. This is kept so the app opens quickly and is excluded from cloud
+for bots. If you turned Photos on, also the descriptions of your photos (with where each was taken), until you stop all sharing under Calendar & phone, and any photo you agreed to send that hasn't reached your server yet, until it does or you turn Photos off. This is kept so the app opens quickly and is excluded from cloud
 backup. Unsent assistant screen context and screenshots stay in memory only (apart from a temporary staged attachment when you opt in and submit a screenshot, deleted if upload fails). Submitted screen text becomes part of the saved conversation and transcript cache and follows normal conversation retention. You can erase saved chats under **Settings > Help & privacy > Delete
 Saved Chats**, sign out of a dashboard to remove its credentials, or uninstall
 the app to remove everything.

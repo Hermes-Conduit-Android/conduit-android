@@ -34,6 +34,7 @@ import com.google.mlkit.vision.text.TextRecognizer
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -102,8 +103,8 @@ class MediaStorePhotoCatalog(private val context: Context) : PhonePhotoCatalog {
     }
 
     override fun origin(localId: String): PhonePhotoOrigin {
-        val uri = uri(localId) ?: return PhonePhotoOrigin()
         return try {
+            val uri = uri(localId) ?: return PhonePhotoOrigin()
             // Android strips the position from a picture unless the original is asked for, with its own permission.
             val source = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && granted(Manifest.permission.ACCESS_MEDIA_LOCATION)) {
                 MediaStore.setRequireOriginal(uri)
@@ -144,18 +145,24 @@ class MediaStorePhotoCatalog(private val context: Context) : PhonePhotoCatalog {
             inSampleSize = Integer.highestOneBit(max(1, max(bounds.outWidth, bounds.outHeight) / side))
         }
         val raw = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) } ?: return null
-        val turn = resolver.openInputStream(uri)?.use { ExifInterface(it).rotationDegrees } ?: 0
+        val (turn, mirrored) = resolver.openInputStream(uri)?.use { stream -> ExifInterface(stream).let { it.rotationDegrees to it.isFlipped } } ?: (0 to false)
         val scale = minOf(1f, side.toFloat() / max(raw.width, raw.height))
-        if (turn == 0 && scale == 1f) return raw
-        return Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, Matrix().apply { postScale(scale, scale); postRotate(turn.toFloat()) }, true)
+        if (turn == 0 && !mirrored && scale == 1f) return raw
+        val upright = Matrix().apply { postScale(if (mirrored) -scale else scale, scale); postRotate(turn.toFloat()) }
+        return Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, upright, true)
     }
 
-    /** The picture behind [localId], as long as it's still the same one: MediaStore can hand an id to another file. */
-    private fun uri(localId: String): Uri? {
+    override fun version(localId: String): String? = try { find(localId)?.second } catch (_: Exception) { null }
+
+    private fun uri(localId: String): Uri? = find(localId)?.first
+
+    /** The picture behind [localId] and its version, as long as it's still the same one: MediaStore can hand an id to another file. */
+    private fun find(localId: String): Pair<Uri, String>? {
         val id = localId.substringBefore(':').toLongOrNull() ?: return null
         val uri = ContentUris.withAppendedId(COLLECTION, id)
-        return resolver.query(uri, arrayOf(MediaStore.Images.Media.DATE_ADDED), null, null, null)?.use { row ->
-            uri.takeIf { row.moveToFirst() && localId(id, row.getLong(0)) == localId }
+        val columns = arrayOf(MediaStore.Images.Media.DATE_ADDED, MediaStore.Images.Media.DATE_MODIFIED, MediaStore.Images.Media.SIZE)
+        return resolver.query(uri, columns, null, null, null)?.use { row ->
+            if (row.moveToFirst() && localId(id, row.getLong(0)) == localId) uri to "${row.getLong(1)}:${row.getLong(2)}" else null
         }
     }
 
@@ -280,7 +287,8 @@ class GeocoderPhotoPlaces(private val context: Context) : PhonePhotoPlaces {
                         override fun onError(errorMessage: String?) { if (waiting.isActive) waiting.resume(null) }
                     })
                 }
-            } else withContext(Dispatchers.IO) {
+            } else runInterruptible(Dispatchers.IO) {
+                // Interruptible, or a lookup that hangs would hold the pass for as long as Android lets it (a minute on Android 12).
                 try {
                     @Suppress("DEPRECATION")
                     place(geocoder.getFromLocation(latitude, longitude, 1)?.firstOrNull())
@@ -341,6 +349,8 @@ object PhonePhotoAlbum {
         }
     }
 
+    /** One at a time, so two pictures of the same name never pick the same file. */
+    @Synchronized
     @Suppress("DEPRECATION")
     private fun writeFile(context: Context, bytes: ByteArray, fileName: String, type: PictureType): Uri {
         val folder = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), TITLE)

@@ -6,6 +6,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.test.assertCountEquals
@@ -24,14 +25,19 @@ import app.conduit.android.phone.PhoneChangeFields
 import app.conduit.android.phone.PhoneChangePrompt
 import app.conduit.android.phone.PhonePhotoAccess
 import app.conduit.android.phone.PhonePhotoProgress
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.io.IOException
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class, qualifiers = "w360dp-h640dp")
@@ -73,6 +79,30 @@ class PhonePhotoCardTest {
         composeRule.mainClock.advanceTimeBy(100)
         composeRule.onAllNodesWithContentDescription(shown).assertCountEquals(0)
         composeRule.onNodeWithText("Send").assertIsNotEnabled()
+    }
+
+    @Test fun `another photo under the same request has to show before it can be sent`() {
+        val second = CompletableDeferred<ImageBitmap?>()
+        var current by mutableStateOf(prompt(1))
+        val answers = mutableListOf<Boolean>()
+        composeRule.setContent {
+            MaterialTheme { PhoneChangeCard(listOf(current), 1, onAnswer = { answers += it }, photo = { if (it == "ph_1") picture() else second.await() }) }
+        }
+        composeRule.onNodeWithText("Send").assertIsEnabled()
+        composeRule.mainClock.autoAdvance = false
+        composeRule.runOnUiThread {
+            current = prompt(1).let { it.copy(change = it.change.copy(photoId = "ph_2")) }
+            Snapshot.sendApplyNotifications()
+        }
+        composeRule.mainClock.advanceTimeBy(100)
+        composeRule.onAllNodesWithContentDescription(shown).assertCountEquals(0)
+        composeRule.onNodeWithText("Send").assertIsNotEnabled()
+    }
+
+    @Test fun `a picture whose download fails is no picture, and closing the viewer still cancels`() = runBlocking {
+        assertNull(PictureSharing.bytesOrNull { throw IOException("offline") })
+        val cancelled = runCatching { PictureSharing.bytesOrNull { throw CancellationException("closed") } }
+        assertTrue(cancelled.exceptionOrNull() is CancellationException)
     }
 
     @Test fun `a photo that can't be read can be tried again, or refused`() {

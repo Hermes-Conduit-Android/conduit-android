@@ -67,6 +67,7 @@ import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
 import java.io.File
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -118,7 +119,7 @@ fun PictureViewer(
     val view = LocalView.current
     fun saveToAlbum(picture: Picture) {
         scope.launch {
-            val saved = onBytes(picture.url)?.let { PhonePhotoAlbum.save(context, it, PictureSharing.fileName(picture.title, picture.url)) } != null
+            val saved = PictureSharing.bytesOrNull { onBytes(picture.url) }?.let { PhonePhotoAlbum.save(context, it, PictureSharing.fileName(picture.title, picture.url)) } != null
             if (saved) Haptics.success(view) else Haptics.error(view)
             val note = if (saved) tr("Saved") else tr("Couldn't save the file. Try again.")
             Toast.makeText(context, note, Toast.LENGTH_SHORT).show()
@@ -176,7 +177,7 @@ fun PictureViewer(
                 }
                 ViewerIconButton(Icons.Filled.Share, tr("Share")) {
                     scope.launch {
-                        val bytes = onBytes(current.url) ?: return@launch
+                        val bytes = PictureSharing.bytesOrNull { onBytes(current.url) } ?: return@launch
                         val uri = PictureSharing.stage(
                             context,
                             bytes,
@@ -199,7 +200,7 @@ fun PictureViewer(
                 ViewerIconButton(Icons.Filled.Download, tr("Save")) {
                     pendingSave = null
                     scope.launch {
-                        val bytes = onBytes(current.url) ?: return@launch
+                        val bytes = PictureSharing.bytesOrNull { onBytes(current.url) } ?: return@launch
                         pendingSave = bytes
                         savePicker.launch(PictureSharing.fileName(current.title, current.url))
                     }
@@ -339,6 +340,15 @@ private fun ViewerIconButton(icon: ImageVector, contentDescription: String, onCl
  */
 object PictureSharing {
     private const val DIR = "shares"
+
+    /** A picture's bytes, or null when they can't be fetched: a workspace or artifact picture throws when the connection fails. */
+    suspend fun bytesOrNull(load: suspend () -> ByteArray?): ByteArray? = try {
+        load()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
+    }
 
     fun fileName(title: String, url: String): String {
         val clean = title.trim().takeIf { it.isNotEmpty() && it.length <= 80 && !it.contains('/') }

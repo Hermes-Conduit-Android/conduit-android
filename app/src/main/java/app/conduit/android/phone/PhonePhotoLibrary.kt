@@ -122,13 +122,16 @@ interface PhonePhotoSource {
      */
     suspend fun describeMore(budget: Int, forMillis: Long, wanted: () -> Boolean): PhonePhotoPass
 
-    /** The photos described so far, as the host takes them. */
-    suspend fun descriptions(zone: ZoneId): List<JsonObject>
+    /** The photos described so far that Conduit may still see, as the host takes them; null when the library can't be read now. */
+    suspend fun descriptions(zone: ZoneId): List<JsonObject>?
+
+    /** Whether Conduit may still see this photo. */
+    suspend fun isReadable(photoId: String): Boolean
 
     /** A small copy for the card. */
     suspend fun thumbnail(photoId: String, side: Int): Bitmap?
 
-    /** The picture to send, as a JPEG of at most [maxBytes], or null when it's no longer in the library. */
+    /** The picture [thumbnail] last showed, as a JPEG of at most [maxBytes]; null when it's gone, or was changed since. */
     suspend fun jpeg(photoId: String, maxBytes: Int): ByteArray?
 
     /** Sharing turned off: the descriptions go. */
@@ -139,7 +142,8 @@ interface PhonePhotoSource {
             override val access = PhonePhotoAccess.DENIED
             override val progress = PhonePhotoProgress()
             override suspend fun describeMore(budget: Int, forMillis: Long, wanted: () -> Boolean) = PhonePhotoPass()
-            override suspend fun descriptions(zone: ZoneId): List<JsonObject> = emptyList()
+            override suspend fun descriptions(zone: ZoneId): List<JsonObject>? = null
+            override suspend fun isReadable(photoId: String) = false
             override suspend fun thumbnail(photoId: String, side: Int): Bitmap? = null
             override suspend fun jpeg(photoId: String, maxBytes: Int): ByteArray? = null
             override fun forget() {}
@@ -169,6 +173,9 @@ interface PhonePhotoCatalog {
     /** The newest [limit] pictures, newest first; null when the library couldn't be read. */
     fun newest(limit: Int): List<PhonePhotoAsset>?
     fun origin(localId: String): PhonePhotoOrigin
+
+    /** Changes when the picture is edited; null when it's gone, or Conduit may not see it. */
+    fun version(localId: String): String?
 
     /** An upright copy at most [side] pixels on its longer edge, or null when the picture is gone or unreadable. */
     fun bitmap(localId: String, side: Int): Bitmap?
@@ -219,20 +226,29 @@ class PhonePhotoLibrary(
     /** Photos that couldn't be read lately, and when: skipped for a while so they never hold up older photos behind them. */
     private val unreadable = mutableMapOf<String, Long>()
 
+    /** The version of each photo a card showed, by photo id: the yes is to that one. */
+    private val shown = mutableMapOf<String, String>()
+
     @Volatile
     override var progress = PhonePhotoProgress()
         private set
 
     override val access: PhonePhotoAccess get() = catalog.access
 
-    override suspend fun descriptions(zone: ZoneId): List<JsonObject> = withContext(io) {
-        loaded().first.entries.filter { it.atMillis >= PhonePhotoEntry.EARLIEST_MILLIS }.map { it.toWireJson(zone) }
+    override suspend fun descriptions(zone: ZoneId): List<JsonObject>? = withContext(io) {
+        // The user may have narrowed what Conduit sees since these were described: the rest never goes.
+        val visible = catalog.newest(PhoneSyncLimits.MAX_PHOTOS)?.mapTo(HashSet()) { it.localId }
+        if (visible == null || !access.canRead) return@withContext null
+        loaded().first.entries.filter { it.localId in visible && it.atMillis >= PhonePhotoEntry.EARLIEST_MILLIS }.map { it.toWireJson(zone) }
     }
+
+    override suspend fun isReadable(photoId: String): Boolean = withContext(io) { localId(photoId)?.let(catalog::version) != null }
 
     override fun forget() = synchronized(lock) {
         generation += 1
         index = PhonePhotoIndex()
         unreadable.clear()
+        shown.clear()
         progress = PhonePhotoProgress()
         file.delete()
         Unit
@@ -343,16 +359,25 @@ class PhonePhotoLibrary(
     }
 
     override suspend fun thumbnail(photoId: String, side: Int): Bitmap? = withContext(io) {
-        localId(photoId)?.let { catalog.bitmap(it, side) }
+        val localId = localId(photoId) ?: return@withContext null
+        val version = catalog.version(localId) ?: return@withContext null
+        val bitmap = catalog.bitmap(localId, side) ?: return@withContext null
+        if (catalog.version(localId) != version) return@withContext null
+        synchronized(lock) { shown[photoId] = version }
+        bitmap
     }
 
     override suspend fun jpeg(photoId: String, maxBytes: Int): ByteArray? = withContext(io) {
         val localId = localId(photoId) ?: return@withContext null
+        val version = synchronized(lock) { shown[photoId] } ?: return@withContext null
+        if (catalog.version(localId) != version) return@withContext null
         for (side in JPEG_SIDES) {
             val bitmap = catalog.bitmap(localId, side) ?: return@withContext null
             for (quality in JPEG_QUALITIES) {
                 val out = ByteArrayOutputStream()
-                if (bitmap.compress(Bitmap.CompressFormat.JPEG, quality, out) && out.size() <= maxBytes) return@withContext out.toByteArray()
+                if (bitmap.compress(Bitmap.CompressFormat.JPEG, quality, out) && out.size() <= maxBytes) {
+                    return@withContext out.toByteArray().takeIf { catalog.version(localId) == version }
+                }
             }
         }
         null
