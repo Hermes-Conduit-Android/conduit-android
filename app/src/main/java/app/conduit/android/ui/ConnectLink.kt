@@ -1,5 +1,7 @@
 package app.conduit.android.ui
 
+import app.conduit.android.computer.ComputerHost
+import app.conduit.android.computer.ComputerPairing
 import app.conduit.android.net.DashboardUrl
 import kotlinx.coroutines.flow.asStateFlow
 import java.net.URI
@@ -17,8 +19,26 @@ data class ConnectLink(
     val username: String?,
     val password: String?,
     val token: String?,
+    /** A Cloudflare Access service token, only from a computer that signs this phone in. */
+    val cfClientId: String? = null,
+    val cfClientSecret: String? = null,
 ) {
+    override fun toString() = "ConnectLink($url)"
+
     companion object {
+        /** The sign-in a computer sent for one dashboard. */
+        fun of(host: ComputerHost): ConnectLink {
+            val access = ComputerPairing.cloudflareAccess(host)
+            return ConnectLink(
+                url = DashboardUrl.normalize(host.url),
+                username = host.username,
+                password = host.password,
+                token = host.token,
+                cfClientId = access?.first,
+                cfClientSecret = access?.second,
+            )
+        }
+
         /**
          * Parse a `conduit://connect?...` URI. Returns `null` unless the scheme
          * is `conduit`, the host is `connect` and a non-blank `url` param is

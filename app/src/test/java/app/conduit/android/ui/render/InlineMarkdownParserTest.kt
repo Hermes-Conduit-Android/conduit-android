@@ -201,6 +201,8 @@ class InlineMarkdownParserTest {
         assertEquals(listOf(session), urls(InlineMarkdownParser.parse("[Open W3]($session)", darkPalette)))
         listOf(
             "conduit://connect?url=https%3A%2F%2Fexample.invalid",
+            "conduit://pair?v=1&m=https%3A%2F%2Fexample.invalid",
+            "conduit://signin?v=1&m=https%3A%2F%2Fexample.invalid",
             "conduit://widget/v1/open",
             "javascript:alert(1)",
         ).forEach { url ->

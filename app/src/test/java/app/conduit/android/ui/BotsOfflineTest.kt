@@ -2,6 +2,7 @@ package app.conduit.android.ui
 
 import app.conduit.android.data.ChatCache
 import app.conduit.android.net.SocketState
+import app.conduit.android.proto.BotChatLookupRow
 import app.conduit.android.proto.BotRosterParse
 import java.io.File
 import java.nio.file.Files
@@ -54,6 +55,23 @@ class BotsOfflineTest {
         vm.openChat(vm.state.value.roster.single()) { id, profile -> opened = id to profile }
         assertEquals("s2" to "atlas", opened)
         assertTrue(conn.botChatFindCalls.isEmpty())
+    }
+
+    @Test
+    fun `an ask found while no screen shows waits for the next one and is sent once`() = runTest(dispatcher) {
+        val conn = FakeConnection().apply { botChatRows = listOf(BotChatLookupRow("s1", title = "Bot Chat")) }
+        val sent = mutableListOf<String>()
+        val vm = BotsViewModel(conn, sendToChat = { stored, text -> sent += "$stored: $text" })
+        vm.askDrafts["atlas"] = "Move dinner"
+        vm.ask(roster.bots.single())
+        advanceUntilIdle()
+        assertTrue(sent.isEmpty())
+        assertEquals("Move dinner", vm.askDrafts["atlas"])
+
+        assertEquals(AskedChat("atlas", "s1"), vm.takeAsked())
+        assertEquals(null, vm.takeAsked())
+        assertEquals(listOf("s1: Move dinner"), sent)
+        assertEquals(null, vm.askDrafts["atlas"])
     }
 
     @Test
