@@ -254,6 +254,11 @@ One active dashboard + profile at a time (`Connection` in `data/Connection.kt`; 
   `CloudflareAccessInterceptor` (wired in `ConduitApp`, credentials in `CloudflareAccessHolder`) adds the per-origin service token
   and/or harvested `CF_Authorization` cookie (`net/CloudflareEdge.kt`) to both REST and the socket upgrade. Credentials stay
   encrypted on-device; a saved sign-in may require the biometric lock (`data/AppLock.kt`).
+- **TLS trust** is Android's alone, for OkHttp, the socket and the WebViews: `res/xml/network_security_config.xml` lists the system's
+  certificates and the ones the user installed, and permits cleartext. No code accepts a certificate Android refuses.
+  `readServerCertificate` (`data/ServerCertificate.kt`, behind `ui/ServerCertificateScreen.kt`) reads the chain a server presents through a
+  trust manager that refuses every one, so its connection ends in the handshake, then runs Android's check on that chain again with the
+  server's root as the only trusted certificate to see whether installing it would help.
 - **Wire parsing** lives in `proto/` as above: `Parse.kt` (sessions, messages, approvals, clarify, usage), `StreamEvent.kt` (the
   gateway event stream fed to `ChatReducer`), and `Cards*` (rich-card normalization). Because `Parse.kt` imports `data.*`, these
   parsers are coupled to `data` localization/helpers, not standalone.

@@ -97,6 +97,29 @@ stored for loopback sign-ins. Over a public `http://` address, Conduit warns
 before anything connects (including the initial probe) until you confirm the
 unencrypted connection.
 
+### HTTPS and certificates
+
+Conduit connects to an `https://` dashboard only when Android trusts its
+certificate. That includes certificates you installed yourself in Android's
+Settings, so a dashboard with its own certificate authority or a self-signed
+certificate works once its root is on the phone. There is no switch to skip the
+check.
+
+A refused certificate is named on the sign-in screen and in the guided setup's
+connection test: not trusted, out of date, issued for another address, or a
+secure connection that failed altogether. **Troubleshoot Connection** (on the
+sign-in screen) or **HTTPS & certificates** (in the guided setup, and in
+**Settings > Connection Setup** after a failed test of an `https://` dashboard)
+opens a page of things to check, with **Check this server's certificate**:
+
+- If only the root is missing and the server sent it, the page shows its name and
+  SHA-256 fingerprint, a prompt that asks Hermes for the server's own
+  fingerprint to compare, **Save Certificate** (a `.crt` file), and how to
+  install it in Settings. Conduit trusts it from then on, without a restart.
+- Otherwise it says what is wrong: the server sends only part of its chain, the
+  certificate isn't marked as a certificate authority (Android refuses to
+  install those), or a new root wouldn't fix it.
+
 ### Saved Dashboards
 
 Every dashboard you sign in to is kept in **Settings > Saved Dashboards**
