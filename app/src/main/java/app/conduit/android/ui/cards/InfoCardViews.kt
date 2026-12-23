@@ -3,10 +3,12 @@ package app.conduit.android.ui.cards
 import app.conduit.android.data.tr
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -41,13 +43,16 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -834,24 +839,37 @@ private val WeatherYellow = Color(0xFFFFD60A)
 @Composable
 fun ComparisonCardView(card: ComparisonCard) {
     CardFrame(title = card.title, source = card.source) {
-        Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            val width = if (card.options.size == 2) 200.dp else 220.dp
-            card.options.forEach { option ->
-                OptionColumn(option = option, modifier = Modifier.width(width))
+        BoxWithConstraints {
+            val width = comparisonColumnWidth(maxWidth, card.options.size, LocalDensity.current.fontScale)
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                card.options.forEach { option -> OptionColumn(option = option, width = width) }
             }
         }
     }
 }
 
+/**
+ * iOS' 200 pt column (220 with more than two options), grown with the text
+ * size as its `@ScaledMetric` is. On a phone a column also takes most of the
+ * card, so facts have room and the next option still shows at the edge.
+ */
+internal fun comparisonColumnWidth(available: Dp, options: Int, fontScale: Float): Dp {
+    val scaled = (if (options == 2) 200.dp else 220.dp) * fontScale
+    return maxOf(scaled, minOf(available * 0.78f, 320.dp)).coerceAtMost(available)
+}
+
 @Composable
-private fun OptionColumn(option: CardOption, modifier: Modifier = Modifier) {
+private fun OptionColumn(option: CardOption, width: Dp) {
+    val shape = RoundedCornerShape(14.dp)
     Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
+        modifier = Modifier
+            .width(width)
+            .clip(shape)
             .background(ConduitColors.TextSecondary.copy(alpha = 0.08f))
+            .then(if (option.recommended) Modifier.border(1.5.dp, ConduitColors.Accent, shape) else Modifier)
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -882,22 +900,32 @@ private fun OptionColumn(option: CardOption, modifier: Modifier = Modifier) {
             text = option.name,
             color = ConduitColors.TextPrimary,
             fontSize = 14.sp,
+            lineHeight = 19.sp,
             fontWeight = FontWeight.SemiBold,
         )
         option.summary?.let {
-            Text(it, color = ConduitColors.TextSecondary, fontSize = 12.sp)
+            Text(it, color = ConduitColors.TextSecondary, fontSize = 12.sp, lineHeight = ComparisonLineHeight)
         }
         if (option.facts.isNotEmpty()) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 option.facts.forEach { fact ->
-                    Row {
-                        Text(tr(fact.label), color = ConduitColors.TextSecondary, fontSize = 12.sp)
-                        Spacer(Modifier.weight(1f))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = tr(fact.label),
+                            color = ConduitColors.TextSecondary,
+                            fontSize = 12.sp,
+                            lineHeight = ComparisonLineHeight,
+                            // A long label wraps rather than leaving the value no room.
+                            modifier = Modifier.alignByBaseline().widthIn(max = (width - 24.dp) * 0.45f),
+                        )
                         Text(
                             text = fact.value,
                             color = ConduitColors.TextPrimary,
                             fontSize = 12.sp,
+                            lineHeight = ComparisonLineHeight,
                             fontWeight = FontWeight.SemiBold,
+                            textAlign = TextAlign.End,
+                            modifier = Modifier.weight(1f).alignByBaseline(),
                         )
                     }
                 }
@@ -910,16 +938,21 @@ private fun OptionColumn(option: CardOption, modifier: Modifier = Modifier) {
 
 @Composable
 private fun ProConLine(text: String, isPro: Boolean) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+    // The icon is as tall as one line, so it sits on the first when the text wraps.
+    val line = with(LocalDensity.current) { ComparisonLineHeight.toDp() }
+    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
         Icon(
             imageVector = if (isPro) ConduitIcons.PlusCircle else ConduitIcons.MinusCircle,
             contentDescription = if (isPro) "Pro" else "Con",
-            modifier = Modifier.size(12.dp),
+            modifier = Modifier.size(width = 12.dp, height = line),
             tint = if (isPro) ConduitColors.Success else ConduitColors.Attention,
         )
-        Text(text, color = ConduitColors.TextPrimary, fontSize = 12.sp)
+        Text(text, color = ConduitColors.TextPrimary, fontSize = 12.sp, lineHeight = ComparisonLineHeight)
     }
 }
+
+/** The theme's body line height is twice this card's 12 sp text. */
+private val ComparisonLineHeight = 16.sp
 
 // MARK: - Steps (`RichStepsCard`, RichInfoCardViews.swift:692-859)
 
