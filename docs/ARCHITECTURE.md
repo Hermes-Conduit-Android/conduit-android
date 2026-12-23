@@ -109,7 +109,8 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
 - **`proto/`**. Wire-to-model parsers: `Parse` (`proto/Parse.kt`) turns dashboard JSON into session/message/bot/project models,
   `StreamEvent` (`proto/StreamEvent.kt`) is the parsed gateway event stream, and `Cards` (`proto/Cards.kt`, with `BoardCards.kt`,
   `ComposedCards.kt`, `DiffCards.kt`, `InfoCards.kt`, `MediaCards.kt`, `ReviewCards.kt`) normalizes `conduit_show` rich cards
-  (`RichCard`) before drawing. Parsers are **not standalone**: `Parse.kt` imports `data.*` helpers (`tr`/`trf` localization,
+  (`RichCard`) before drawing. `ToolSearchBridge` gives a resumed `tool_call` row the name and arguments of the tool it ran.
+  Parsers are **not standalone**: `Parse.kt` imports `data.*` helpers (`tr`/`trf` localization,
   `AttachmentText`, `SessionAuthority`, `SplitPrompt`), so parsing depends on `data` localization/helpers.
 - **`net/`**. Transport and sign-in: `DashboardHttp` (`net/DashboardHttp.kt`, dashboard REST + signed sockets), `RpcSocket`
   (`net/RpcSocket.kt`, JSON-RPC 2.0 over WebSocket), `DashboardAuth` (`net/DashboardAuth.kt`: `AuthMode`, provider discovery,
