@@ -15,7 +15,7 @@ object ChatListSections {
     /** The saved key iOS uses, kept as is so the two names line up. */
     const val KEY = "conduit.v2.collapsedChatSections"
 
-    /** Every section, in the order a saved value names them (iOS `allCases`). */
+    /** Every section, in the order a saved value names them: iOS `allCases`, then Android's Projects shelf. */
     val KEYS = listOf("pinned", "today", "yesterday", "lastSevenDays", "older", "projects_shelf")
 
     /** A first launch shows today's and yesterday's chats and closes the rest. */
