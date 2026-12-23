@@ -833,36 +833,7 @@ fun BotsHomeWorkSection(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = tr("Work (workstreams)", fallback = "Work"),
-                style = MaterialTheme.typography.labelLarge,
-                color = ConduitColors.TextSecondary,
-                modifier = Modifier.semantics { heading() },
-            )
-            Spacer(Modifier.weight(1f))
-            Box(
-                modifier = Modifier
-                    .defaultMinSize(minHeight = 44.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .clickable(role = Role.Button) {
-                        Haptics.tap(view)
-                        onOpenOverview()
-                    }
-                    .padding(horizontal = 4.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = tr("Show All"),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = ConduitColors.Accent,
-                )
-            }
-        }
+        BotsHomeSectionHeader(tr("Work (workstreams)", fallback = "Work"), onShowAll = onOpenOverview)
 
         ConduitSettingsCard(
             cornerRadius = 18.dp,
@@ -922,6 +893,42 @@ fun BotsHomeWorkSection(
                     }
                 }
             }
+        }
+    }
+}
+
+/** A section's title on a lone bot's page, with "Show All" beside it. */
+@Composable
+internal fun BotsHomeSectionHeader(title: String, onShowAll: () -> Unit) {
+    val view = LocalView.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelLarge,
+            color = ConduitColors.TextSecondary,
+            modifier = Modifier.semantics { heading() },
+        )
+        Spacer(Modifier.weight(1f))
+        Box(
+            modifier = Modifier
+                .defaultMinSize(minHeight = 44.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .clickable(role = Role.Button) {
+                    Haptics.tap(view)
+                    onShowAll()
+                }
+                .padding(horizontal = 4.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = tr("Show All"),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = ConduitColors.Accent,
+            )
         }
     }
 }
