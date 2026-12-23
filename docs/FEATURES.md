@@ -1055,12 +1055,14 @@ chat uses the same choice):
 - **Classic.** Hold-to-talk through Hermes: hold the microphone button
   while you speak and let go to send (pauses never end your turn), slide
   away before letting go to cancel, and press while Hermes is speaking to
-  stop the reply. Classic voice turns mark their prompt as a voice turn
-  (`voice_turn: true`), so a Hermes host can apply its voice reply guidance
-  and routing. Works with any Hermes server; speech-to-text and voice
-  come from your Hermes setup. Settings > Voice > **Speaks with** offers
-  **This phone**, **Hermes**, and **Speech server** (for a speech
-  server set up under Local Live). Classic voice and Read Aloud stream
+  stop the reply. Hands-free, a pause sends your turn: **Pause before
+  sending** (Standard, Longer or Longest) sets how long you can stop to
+  think first, in calls from Hermes too. Classic voice turns mark their
+  prompt as a voice turn (`voice_turn: true`), so a Hermes host can apply
+  its voice reply guidance and routing. Works with any Hermes server;
+  speech-to-text and voice come from your Hermes setup. Settings > Voice >
+  **Speaks with** offers **This phone**, **Hermes**, and **Speech server**
+  (for a speech server set up under Local Live). Classic voice and Read Aloud stream
   replies as they arrive: Hermes speech over `/api/audio/speak-stream`,
   your speech server over `/api/plugins/conduit_push/local-live/socket?mode=speak`,
   or Android's own text-to-speech. Hermes speech that fails before any
@@ -1244,10 +1246,15 @@ In hands-free assistant and Classic voice turns, Android (`VoiceTurn`) uses
 single-utterance low-latency endpointing (1.2 s silence, 1.5 s minimum length,
 no segmented hold, plus a client-side silence/end-of-speech settle guard so
 stalling on-device services finalize promptly), while Hermes uses a 2.2 s
-trailing-silence cutoff; push-to-talk keeps a 300 ms release tail and both
-signal mic readiness on the call orb. If the host answers that it has no live STT, that profile stops
-trying until the app restarts and uploads are used instead; a mere
-transport blip only sends that one utterance to the upload.
+trailing-silence cutoff. In Classic turns, **Settings > Voice > Classic >
+Pause before sending** replaces those timings with 3.5 s (Longer) or 5 s
+(Longest) on both engines; if Android's recognizer stops before that, the
+words so far are kept and it starts again (what is said in that gap of a
+fraction of a second can be lost). Push-to-talk keeps a 300 ms release tail
+and both signal mic readiness on the call orb. If the host answers that it
+has no live STT, that profile stops trying until the app restarts and
+uploads are used instead; a mere transport blip only sends that one
+utterance to the upload.
 
 ### Calls from Hermes (incoming only)
 
