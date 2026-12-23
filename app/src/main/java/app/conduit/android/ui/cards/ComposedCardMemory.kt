@@ -1,6 +1,7 @@
 package app.conduit.android.ui.cards
 
 import androidx.compose.runtime.mutableStateMapOf
+import app.conduit.android.proto.ButtonCard
 import app.conduit.android.proto.ComposedCard
 
 /**
@@ -52,7 +53,7 @@ class ComposedTapMemory(private val now: () -> Long = System::currentTimeMillis)
     private val taps = mutableStateMapOf<String, Tap>()
 
     /** A button on a card in a chat: the same card in another chat wasn't tapped. */
-    fun key(card: ComposedCard, button: String, chat: String): String =
+    fun key(card: ButtonCard, button: String, chat: String): String =
         "$chat\u001F${card.json}\u001F$button"
 
     fun state(key: String): State? {

@@ -111,6 +111,8 @@ data class CardActions(
     val tap: suspend (body: JsonObject, message: String) -> Boolean,
     /** Sends a message as the user's, as a board's follow-up does (`RichCardActionContext.send`). */
     val send: (text: String) -> Unit = {},
+    /** Puts a board's follow-up in the composer instead. */
+    val edit: (text: String) -> Unit = {},
     /**
      * The chat these cards are in, which keeps what was typed and tapped on
      * one chat's card from showing on the same card in another

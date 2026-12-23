@@ -490,6 +490,10 @@ fun ChatScreen(
         }
     }
 
+    val followUpRow = remember(displayMessages.map { Triple(it.id, it.role, it.tools) }) {
+        Cards.followUpRow(displayMessages)
+    }
+
     val replySpeeds by viewModel.replySpeeds.collectAsStateWithLifecycle()
     val latestAssistantId = remember(state.messages) {
         state.messages.lastOrNull { it.role == Role.Assistant && it.clarify == null }?.id
@@ -1017,6 +1021,7 @@ fun ChatScreen(
             canSend = connectionStatus.connected && !state.busy,
             tap = { body, message -> viewModel.sendReviewTap(body, message) },
             send = { text -> viewModel.send(text) },
+            edit = viewModel::onComposerChange,
             chat = viewModel.cardChat,
             checklists = viewModel.checklists,
             cardState = cardState,
@@ -1581,6 +1586,7 @@ fun ChatScreen(
                                                 readVideoBytes = { path -> viewModel.pictureBytes(path) },
                                                 downloadVideoFile = { path, dest -> viewModel.downloadGatewayFile(path, dest) },
                                                 liveRows = liveRows,
+                                                showsFollowUps = msg.id == followUpRow,
                                                 widgetScope = chatKey,
                                                 replySpeed = replySpeeds?.speedFor(
                                                     rowId = msg.rowId,

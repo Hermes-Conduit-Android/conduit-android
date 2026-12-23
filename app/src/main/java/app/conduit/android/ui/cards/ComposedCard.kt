@@ -71,6 +71,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.conduit.android.proto.ButtonCard
 import app.conduit.android.proto.CardButton
 import app.conduit.android.proto.CardButtonAction
 import app.conduit.android.proto.CardButtonStyle
@@ -722,7 +723,7 @@ internal fun dateText(date: Calendar, timed: Boolean): String {
 @Composable
 @OptIn(ExperimentalLayoutApi::class)
 internal fun ComposedButtonRow(
-    card: ComposedCard,
+    card: ButtonCard,
     buttons: List<CardButton>,
     values: Map<String, String>,
     /** Hands a run button to the card's code; null where none runs, so run buttons are off. */
@@ -857,7 +858,7 @@ internal fun ComposedButtonRow(
                     run(button)
                 }) {
                     Text(
-                        tr(button.label),
+                        button.label,
                         color = if (button.style == CardButtonStyle.Destructive) ConduitColors.Destructive else ConduitColors.Accent,
                     )
                 }

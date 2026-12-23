@@ -28,6 +28,22 @@ import kotlinx.serialization.json.put
 
 // MARK: - The card
 
+/** What a button row reads of the card it's on: a composed card, or any other card's [CardFoot]. */
+interface ButtonCard {
+    val title: String?
+    /** The card as the host hears it: its normalized JSON (`RichCard.normalizedJSON`, `RichCard.swift:132-134`). */
+    val json: JsonObject
+    /** Every field in the card, in reading order. */
+    val fields: List<CardField> get() = emptyList()
+}
+
+/** The buttons under a card that isn't composed (`RichCard.actions`). */
+data class CardFoot(
+    override val title: String?,
+    override val json: JsonObject,
+    val actions: List<CardButton>,
+) : ButtonCard
+
 /** A card made of sections, with buttons at its foot (`RichCard.swift` `.composed`). */
 data class ComposedCard(
     override val id: Int,
@@ -36,17 +52,15 @@ data class ComposedCard(
     override val source: CardSource?,
     val sections: List<CardSection>,
     val actions: List<CardButton>,
-    /** The card as the host hears it: its normalized JSON (`RichCard.normalizedJSON`, `RichCard.swift:132-134`). */
-    val json: JsonObject,
-) : RichCard {
+    override val json: JsonObject,
+) : RichCard, ButtonCard {
     override fun withLive(live: String?): ComposedCard {
         val written = json.toMutableMap()
         if (live == null) written.remove("live") else written["live"] = JsonPrimitive(live)
         return copy(live = live, json = JsonObject(written))
     }
 
-    /** Every field in the card, in reading order. */
-    val fields: List<CardField> get() = sections.flatMap { it.elements }.mapNotNull { it.field }
+    override val fields: List<CardField> get() = sections.flatMap { it.elements }.mapNotNull { it.field }
 
     /** Whether the card has state or code to run (`cards/runtime.js`). */
     val runsCode: Boolean get() = "state" in json || "code" in json
@@ -671,6 +685,22 @@ object ComposedCards {
         else -> value
     }
 
+    /**
+     * The foot of a card that isn't composed, or null when no button survives.
+     * Such a card has no state or code, so nothing on it runs or binds.
+     */
+    internal fun foot(raw: JsonObject, card: RichCard): CardFoot? {
+        val controls = Controls()
+        val actions = schemaList(raw["actions"], MaxActions) { buttonSchema(it, 40) }.orEmpty()
+            .mapNotNull { buttonRules(it, controls) }
+            .map { JsonObject(it - setOf("on", "bind")) }
+        if (actions.isEmpty()) return null
+        // As the chat holds it, less a live name another card has; the host cleans it again.
+        val dropped = setOfNotNull("frames", "live".takeIf { card.live == null })
+        val json = JsonObject(raw - dropped + ("actions" to JsonArray(actions)))
+        return CardFoot(card.title, json, actions(json))
+    }
+
     internal fun buttonRules(raw: JsonObject, controls: Controls): JsonObject? {
         val action = raw.string("action") ?: return null
         val button = raw.toMutableMap()
@@ -895,20 +925,20 @@ object ComposedCards {
      * The card's fields as the user left them, each from its starting value;
      * a number as the schema writes it (`RichComposedCardViews.swift:577-587`).
      */
-    fun fieldValues(card: ComposedCard, values: Map<String, String>): Map<String, String> =
+    fun fieldValues(card: ButtonCard, values: Map<String, String>): Map<String, String> =
         card.fields.associate { field ->
             val value = values[field.id] ?: field.startingValue
             field.id to if (field.input == CardFieldInput.Number) field.numberText(value) ?: value else value
         }
 
     /** Whether every number field holds a number the host would keep: a tap waits for it (`:513-520`). */
-    fun numbersFit(card: ComposedCard, values: Map<String, String>): Boolean =
+    fun numbersFit(card: ButtonCard, values: Map<String, String>): Boolean =
         card.fields.all { field ->
             field.input != CardFieldInput.Number || field.numberText(values[field.id] ?: field.startingValue) != null
         }
 
     /** The body of a tap: the card, what was tapped and the fields (`POST /boards/taps`). */
-    fun tapBody(card: ComposedCard, button: String, values: Map<String, String>): JsonObject =
+    fun tapBody(card: ButtonCard, button: String, values: Map<String, String>): JsonObject =
         buildJsonObject {
             put("card", card.json)
             put("action", button)
@@ -919,7 +949,7 @@ object ComposedCards {
         }
 
     /** The user's message about a tap: the label, and the card's title while that stays a plain message. */
-    fun tapMessage(button: CardButton, card: ComposedCard): String = cardActionMessage(button.label, card.title)
+    fun tapMessage(button: CardButton, card: ButtonCard): String = cardActionMessage(button.label, card.title)
 
     /** A field's text kept to what the host keeps of it, counted in code points. */
     fun clampText(text: String): String = cut(text, CardField.MaxTextCharacters).let {
