@@ -1028,13 +1028,13 @@ class Connection(
     private fun listingProfileQuery(profile: String): List<Pair<String, String>> =
         if (profile == DEFAULT_PROFILE) listOf("profile" to profile) else emptyList()
 
-    /** Optional observer notified whenever `botRoster()` loads so notification metadata stays current. */
+    /** Optional observer notified whenever `botRoster()` loads, with its captured dashboard scope. */
     @Volatile
-    var onBotRosterLoaded: ((BotRosterSnapshot) -> Unit)? = null
+    var onBotRosterLoaded: ((BotRosterSnapshot, String) -> Unit)? = null
 
-    /** Optional observer notified whenever `botAvatar()` fetches bytes so notification avatars stay warm. */
+    /** Optional observer notified whenever `botAvatar()` fetches bytes, with its captured dashboard scope. */
     @Volatile
-    var onBotAvatarLoaded: ((String, ByteArray) -> Unit)? = null
+    var onBotAvatarLoaded: ((String, ByteArray, String) -> Unit)? = null
 
     /** Optional observer notified on [signOut] so background notification services/caches clean up. */
     @Volatile
@@ -1131,14 +1131,24 @@ class Connection(
     // Bots (iOS HermesClient.swift:2970-3020)
     // ------------------------------------------------------------------
 
+    private fun captureScope(): Pair<Long, String>? = synchronized(lifecycleLock) {
+        normalizeDashboardScope((credentials ?: store.load())?.baseUrl).takeIf { it.isNotEmpty() }?.let { lifecycleGen to it }
+    }
+
+    private fun isScopeCurrent(captured: Pair<Long, String>): Boolean = synchronized(lifecycleLock) {
+        lifecycleGen == captured.first && normalizeDashboardScope((credentials ?: store.load())?.baseUrl) == captured.second
+    }
+
     /**
      * `profiles.list` read as the bot roster. Gateway-wide, so it is sent
      * unscoped. Null when the answer isn't a profiles envelope.
      */
-    suspend fun botRoster(): BotRosterSnapshot? =
-        BotRosterParse.roster(socket.call(METHOD_PROFILES_LIST, scoped = false))?.also { snapshot ->
-            onBotRosterLoaded?.invoke(snapshot)
+    suspend fun botRoster(): BotRosterSnapshot? {
+        val scope = captureScope()
+        return BotRosterParse.roster(socket.call(METHOD_PROFILES_LIST, scoped = false))?.also { snapshot ->
+            if (scope != null && isScopeCurrent(scope)) onBotRosterLoaded?.invoke(snapshot, scope.second)
         }
+    }
 
     /**
      * The bot's canonical-chat registry lookup: the profile's session titled
@@ -3246,8 +3256,11 @@ class Connection(
     )
 
     /** `profiles.get_asset` for a bot's picture; null when it has none. */
-    suspend fun botAvatar(name: String): ByteArray? = botProfilesApi().avatar(name)?.also { bytes ->
-        onBotAvatarLoaded?.invoke(name, bytes)
+    suspend fun botAvatar(name: String): ByteArray? {
+        val scope = captureScope()
+        return botProfilesApi().avatar(name)?.also { bytes ->
+            if (scope != null && isScopeCurrent(scope)) onBotAvatarLoaded?.invoke(name, bytes, scope.second)
+        }
     }
 
     /** Create, edit, duplicate, pin, hide and delete bots; reasoning is written to the bot's own config. */
