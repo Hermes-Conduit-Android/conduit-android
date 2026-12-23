@@ -141,14 +141,12 @@ class ChatDeviceSettingsTest {
     @Test
     fun `the attachment limit clamps to what the composer accepts`() {
         assertEquals(AttachmentSizeLimit.CHOICES, ChatAttachmentLimitPolicy.CHOICES)
-        assertEquals(listOf(8, 16), AttachmentSizeLimit.CHOICES)
+        assertEquals(listOf(8, 16, 32, 64, 100), AttachmentSizeLimit.CHOICES)
         assertEquals(16, ChatAttachmentLimitPolicy.fromStored(null))
         assertEquals(16, ChatAttachmentLimitPolicy.fromStored(0))
         assertEquals(8, ChatAttachmentLimitPolicy.fromStored(8))
-        assertEquals(16, ChatAttachmentLimitPolicy.fromStored(32))
-        assertEquals(16, ChatAttachmentLimitPolicy.fromStored(1_000))
-        assertFalse(ChatAttachmentLimitPolicy.isRisky(32))
-        assertFalse(ChatAttachmentLimitPolicy.isRisky(16))
+        assertEquals(32, ChatAttachmentLimitPolicy.fromStored(32))
+        assertEquals(100, ChatAttachmentLimitPolicy.fromStored(1_000))
     }
 
     // --- scheduled-job (cron) reports ---

@@ -4,6 +4,12 @@ import app.conduit.android.net.AuthError
 import app.conduit.android.net.DashboardAuth
 import app.conduit.android.net.DashboardSignInDecision
 import okhttp3.OkHttpClient
+import java.net.SocketException
+import java.security.cert.CertificateException
+import java.security.cert.CertificateExpiredException
+import java.security.cert.CertificateNotYetValidException
+import javax.net.ssl.SSLException
+import javax.net.ssl.SSLPeerUnverifiedException
 
 /** The three sequential stages of the setup connection test (iOS `ConnectionSetupTestStage`). */
 enum class ConnectionSetupTestStage {
@@ -36,6 +42,10 @@ enum class ConnectionSetupTestStage {
 /** Classified wait-for-input / failure outcomes of one stage (iOS `ConnectionFailure`). */
 enum class ConnectionSetupTestFailure {
     NETWORK,
+    CERTIFICATE_UNTRUSTED,
+    CERTIFICATE_DATE,
+    CERTIFICATE_NAME,
+    TLS,
     NOT_HERMES,
     BAD_CREDENTIALS,
     RATE_LIMITED,
@@ -48,6 +58,11 @@ enum class ConnectionSetupTestFailure {
     val message: String
         get() = when (this) {
             NETWORK -> tr("Couldn't reach that address. Check the URL and your network.")
+            CERTIFICATE_UNTRUSTED -> tr("Conduit reached the server, but Android does not trust its TLS certificate. If you use your own certificate authority, make sure its root certificate is installed on this phone.")
+            CERTIFICATE_DATE -> tr("The dashboard certificate is expired or not yet valid. Check the certificate dates and this device’s date and time.")
+            CERTIFICATE_NAME -> tr("Conduit reached the server, but its TLS certificate isn’t issued for this address. Connect with a name or IP address the certificate lists, or add this address to the certificate.")
+            TLS -> tr("Conduit could not establish a secure connection to the dashboard. The server’s TLS certificate may be misconfigured.") +
+                " " + tr("If the dashboard doesn’t use HTTPS, start its address with http://.")
             NOT_HERMES -> tr("That address isn't a Hermes dashboard.")
             BAD_CREDENTIALS -> tr("Wrong username or password.")
             RATE_LIMITED -> tr("Too many attempts. Try again shortly.")
@@ -61,16 +76,32 @@ enum class ConnectionSetupTestFailure {
     /** Rate limiting is a login throttle: never invite an immediate retry (iOS recovery plan). */
     val offersRetry: Boolean get() = this != RATE_LIMITED
 
+    /** The HTTPS & certificates page can say more (iOS `helpDestination == .tls`). */
+    val offersCertificateHelp: Boolean
+        get() = this == CERTIFICATE_UNTRUSTED || this == CERTIFICATE_DATE || this == CERTIFICATE_NAME || this == TLS
+
     companion object {
         fun of(error: AuthError): ConnectionSetupTestFailure = when (error) {
             AuthError.BadCredentials -> BAD_CREDENTIALS
             AuthError.RateLimited -> RATE_LIMITED
             AuthError.NotHermes -> NOT_HERMES
-            is AuthError.Network -> NETWORK
+            is AuthError.Network -> ofTransport(error.cause)
             is AuthError.Server -> SERVER
             AuthError.SessionExpired -> SESSION_EXPIRED
             AuthError.NoSignInMethod -> NO_SIGN_IN_METHOD
             AuthError.UnexpectedResponse -> UNEXPECTED
+        }
+
+        /** Read from the types along the cause chain, never the text. A connection that broke is [NETWORK]. */
+        private fun ofTransport(error: Throwable): ConnectionSetupTestFailure {
+            val causes = generateSequence(error) { it.cause }.take(10).toList()
+            return when {
+                causes.any { it is SSLPeerUnverifiedException } -> CERTIFICATE_NAME
+                causes.none { it is SSLException } || causes.any { it is SocketException } -> NETWORK
+                causes.any { it is CertificateExpiredException || it is CertificateNotYetValidException } -> CERTIFICATE_DATE
+                causes.any { it is CertificateException } -> CERTIFICATE_UNTRUSTED
+                else -> TLS
+            }
         }
     }
 }

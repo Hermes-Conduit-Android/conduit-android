@@ -97,6 +97,29 @@ stored for loopback sign-ins. Over a public `http://` address, Conduit warns
 before anything connects (including the initial probe) until you confirm the
 unencrypted connection.
 
+### HTTPS and certificates
+
+Conduit connects to an `https://` dashboard only when Android trusts its
+certificate. That includes certificates you installed yourself in Android's
+Settings, so a dashboard with its own certificate authority or a self-signed
+certificate works once its root is on the phone. There is no switch to skip the
+check.
+
+A refused certificate is named on the sign-in screen and in the guided setup's
+connection test: not trusted, out of date, issued for another address, or a
+secure connection that failed altogether. **Troubleshoot Connection** (on the
+sign-in screen) or **HTTPS & certificates** (in the guided setup, and in
+**Settings > Connection Setup** after a failed test of an `https://` dashboard)
+opens a page of things to check, with **Check this server's certificate**:
+
+- If only the root is missing and the server sent it, the page shows its name and
+  SHA-256 fingerprint, a prompt that asks Hermes for the server's own
+  fingerprint to compare, **Save Certificate** (a `.crt` file), and how to
+  install it in Settings. Conduit trusts it from then on, without a restart.
+- Otherwise it says what is wrong: the server sends only part of its chain, the
+  certificate isn't marked as a certificate authority (Android refuses to
+  install those), or a new root wouldn't fix it.
+
 ### Saved Dashboards
 
 Every dashboard you sign in to is kept in **Settings > Saved Dashboards**
@@ -664,6 +687,19 @@ update in place, and `notification.clear` removes a keyed notice from its
 chat or, with `scope: "account"`, from every chat. Notices are kept on the
 device per dashboard and profile (Hermes never stores them), so they survive
 chat reloads and offline restores.
+
+### Composer: attachment size
+
+**Settings > Chat > Attachments** sets the largest file the composer takes: 8,
+16 (the default), 32, 64 or 100 MB. A file up to 11 MB goes to Hermes inside
+one chat message; a larger one is uploaded to the dashboard first
+(`/api/files/upload-stream`), read from storage as it goes out. 100 MB is what
+that route takes. If Hermes is behind a proxy, the proxy's own upload limit
+applies as well (nginx allows 1 MB unless `client_max_body_size` says
+otherwise), and Conduit says so when an upload is refused for its size.
+Leaving the chat stops an upload that is still running. A picture is scaled
+down to 2048 px before it is sent; a GIF too large for one message goes as a
+file. Files in group rooms have their own limit, see below.
 
 ### Composer: pasted pictures
 

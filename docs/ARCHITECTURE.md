@@ -113,7 +113,8 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
 - **`proto/`**. Wire-to-model parsers: `Parse` (`proto/Parse.kt`) turns dashboard JSON into session/message/bot/project models,
   `StreamEvent` (`proto/StreamEvent.kt`) is the parsed gateway event stream, and `Cards` (`proto/Cards.kt`, with `BoardCards.kt`,
   `ComposedCards.kt`, `DiffCards.kt`, `InfoCards.kt`, `MediaCards.kt`, `ReviewCards.kt`) normalizes `conduit_show` rich cards
-  (`RichCard`) before drawing. Parsers are **not standalone**: `Parse.kt` imports `data.*` helpers (`tr`/`trf` localization,
+  (`RichCard`) before drawing. `ToolSearchBridge` gives a resumed `tool_call` row the name and arguments of the tool it ran.
+  Parsers are **not standalone**: `Parse.kt` imports `data.*` helpers (`tr`/`trf` localization,
   `AttachmentText`, `SessionAuthority`, `SplitPrompt`), so parsing depends on `data` localization/helpers.
 - **`net/`**. Transport and sign-in: `DashboardHttp` (`net/DashboardHttp.kt`, dashboard REST + signed sockets), `RpcSocket`
   (`net/RpcSocket.kt`, JSON-RPC 2.0 over WebSocket), `DashboardAuth` (`net/DashboardAuth.kt`: `AuthMode`, provider discovery,
@@ -238,6 +239,10 @@ One active dashboard + profile at a time (`Connection` in `data/Connection.kt`; 
   capabilities: `?profile=` vs `?conduit_profile=`, omitted for `default`), and signed audio sockets via `Connection.openAudioSocket`
   for Hermes speech and live-voice relays (`/api/audio/transcribe-stream`, `/api/audio/speak-stream`, the speech server's speak
   socket, and Grok/Local Live plugin sockets).
+- **Attachments use both.** OkHttp closes a socket asked to send a message over 16 MB, so `ChatViewModel.stageUploads` inlines files up
+  to `AttachmentSizeLimit.INLINE_MAXIMUM_MEGABYTES` in `file.attach` and hands larger ones to `Connection.uploadFile`: a multipart
+  `POST /api/files/upload-stream` into the profile's `attachments/` folder, then `file.attach` with that `path`. Hermes answers
+  `uploaded: true` when it made its own copy (the upload is then deleted) and `false` when it refers to the upload in place.
 - **Sign-in** is decided once from `GET /api/auth/providers` (`net/DashboardAuth.kt` discovery + `net/DashboardSignIn.kt` →
   `DashboardSignInDecision`, seven cases: `Password`, `PasswordOrBrowser`, `Browser`, `LegacyBrowser`, `SessionTokenOnly`,
   `InteractiveRequired`, and `NoSignInMethod` when a recognizable Hermes names no usable sign-in method, surfaced as an auth error).
@@ -258,6 +263,11 @@ One active dashboard + profile at a time (`Connection` in `data/Connection.kt`; 
   `CloudflareAccessInterceptor` (wired in `ConduitApp`, credentials in `CloudflareAccessHolder`) adds the per-origin service token
   and/or harvested `CF_Authorization` cookie (`net/CloudflareEdge.kt`) to both REST and the socket upgrade. Credentials stay
   encrypted on-device; a saved sign-in may require the biometric lock (`data/AppLock.kt`).
+- **TLS trust** is Android's alone, for OkHttp, the socket and the WebViews: `res/xml/network_security_config.xml` lists the system's
+  certificates and the ones the user installed, and permits cleartext. No code accepts a certificate Android refuses.
+  `readServerCertificate` (`data/ServerCertificate.kt`, behind `ui/ServerCertificateScreen.kt`) reads the chain a server presents through a
+  trust manager that refuses every one, so its connection ends in the handshake, then runs Android's check on that chain again with the
+  server's root as the only trusted certificate to see whether installing it would help.
 - **Wire parsing** lives in `proto/` as above: `Parse.kt` (sessions, messages, approvals, clarify, usage), `StreamEvent.kt` (the
   gateway event stream fed to `ChatReducer`), and `Cards*` (rich-card normalization). Because `Parse.kt` imports `data.*`, these
   parsers are coupled to `data` localization/helpers, not standalone.
