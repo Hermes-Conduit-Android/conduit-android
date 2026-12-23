@@ -665,6 +665,7 @@
     <string name="l_45e36dd93e0f" formatted="false">"Disponibile"</string>
     <string name="l_465f236cd387" formatted="false">"Hai detto a %s"</string>
     <string name="l_468011883f77" formatted="false">"Rimosso dal tuo calendario"</string>
+    <string name="l_468231b16e82" formatted="false">"Conduit non è riuscito a leggere quell'immagine. Prova a copiarla di nuovo."</string>
     <string name="l_4692078ca087" formatted="false">"La Home dei bot mostra il bot sotto questa intestazione."</string>
     <string name="l_469601856d28" formatted="false">"Conduit non è riuscito a raggiungere Hermes. Apri Conduit e controlla la connessione."</string>
     <string name="l_46a6668888b8" formatted="false">"Le righe più lunghe vengono tagliate a questo numero di caratteri."</string>

@@ -653,6 +653,17 @@ chat or, with `scope: "account"`, from every chat. Notices are kept on the
 device per dashboard and profile (Hermes never stores them), so they survive
 chat reloads and offline restores.
 
+### Composer: pasted pictures
+
+A picture on the clipboard (a copied screenshot, an image copied from another
+app) pastes into the chat composer as an attachment: with **Paste** in the
+field's menu, with Ctrl+V on a hardware keyboard, or from the keyboard's own
+clipboard, screenshot and GIF suggestions. It is staged like a photo from the
+library, so the attachment size limit in **Settings > Chat** applies. When
+words were copied along with the picture, only the picture goes in, as on
+iOS. A copied link to a picture stays a link, and the full-screen editor takes
+text only, as on iOS.
+
 ### Composer: mentions and slash commands
 
 Typing `@` at the start of a draft (or after whitespace) suggests bots by

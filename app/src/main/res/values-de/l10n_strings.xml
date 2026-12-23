@@ -653,6 +653,7 @@
     <string name="l_45e36dd93e0f" formatted="false">"Hilfsbereit"</string>
     <string name="l_465f236cd387" formatted="false">"Du hast %s gesagt"</string>
     <string name="l_468011883f77" formatted="false">"Aus deinem Kalender entfernt"</string>
+    <string name="l_468231b16e82" formatted="false">"Conduit konnte dieses Bild nicht lesen. Versuche, es erneut zu kopieren."</string>
     <string name="l_4692078ca087" formatted="false">"Auf „Bots“ steht der Bot unter dieser Überschrift."</string>
     <string name="l_469601856d28" formatted="false">"Conduit konnte Hermes nicht erreichen. Öffne Conduit und prüfe die Verbindung."</string>
     <string name="l_46a6668888b8" formatted="false">"Längere Zeilen werden auf so viele Zeichen gekürzt."</string>

@@ -46,6 +46,10 @@ This revision updates the 2026-12-09 audit (master `466893f`); it does not super
 
 - **Kanban board-menu extras: bulk selection / bulk task actions, board archive, Orchestration Settings, Profiles and Nudge.** The board editor sheet covers Board Settings and New Board only (`ui/KanbanBoardEditorSheet.kt` KDoc); the rest of the iOS board ellipsis menu is not ported and `data/KanbanApi.kt` has no route for it yet.
 
+**Chat composer**
+
+- **Pasting a link to a picture.** iOS downloads a copied picture link and attaches the picture. Android attaches copied pictures (`ui/ImagePasteField.kt`, after v0.3.0), but a link goes into the field as text.
+
 **Connectors (Skills & tools)**
 
 - **Connector editor and OAuth sign-in.** There is no connector editor page, no in-app OAuth sign-in, no Add Server by hand, and no saved keys. An OAuth connector tells the user to finish signing in from the Hermes dashboard. See `ui/CapabilityExtras.kt:510-511` and `:732`.

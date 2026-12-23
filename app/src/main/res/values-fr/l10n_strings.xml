@@ -665,6 +665,7 @@
     <string name="l_45e36dd93e0f" formatted="false">"Serviable"</string>
     <string name="l_465f236cd387" formatted="false">"Vous avez dit à %s"</string>
     <string name="l_468011883f77" formatted="false">"Retiré de votre calendrier"</string>
+    <string name="l_468231b16e82" formatted="false">"Conduit n'a pas pu lire cette image. Essayez de la copier à nouveau."</string>
     <string name="l_4692078ca087" formatted="false">"L’accueil des bots affiche le bot sous ce titre."</string>
     <string name="l_469601856d28" formatted="false">"Conduit n'a pas pu joindre Hermes. Ouvrez Conduit et vérifiez la connexion."</string>
     <string name="l_46a6668888b8" formatted="false">"Les lignes plus longues sont coupées à ce nombre de caractères."</string>

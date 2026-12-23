@@ -641,6 +641,7 @@
     <string name="l_45e36dd93e0f" formatted="false">"親切"</string>
     <string name="l_465f236cd387" formatted="false">"あなたが %s に伝えたこと"</string>
     <string name="l_468011883f77" formatted="false">"カレンダーから削除しました"</string>
+    <string name="l_468231b16e82" formatted="false">"Conduitはその画像を読み込めませんでした。もう一度コピーしてみてください。"</string>
     <string name="l_4692078ca087" formatted="false">"ボットホームでこの見出しの下に表示されます。"</string>
     <string name="l_469601856d28" formatted="false">"ConduitはHermesに接続できませんでした。Conduitを開いて接続を確認してください。"</string>
     <string name="l_46a6668888b8" formatted="false">"これより長い行はこの文字数で切り詰められます。"</string>
