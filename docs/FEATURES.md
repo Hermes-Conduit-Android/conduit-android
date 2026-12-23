@@ -722,14 +722,17 @@ Hermes Desktop and Web:
   runs exist (`V2Tab.INBOX` is also registered as an optional page tab). Older
   servers answering `-32601` hide these entry points and stop background
   polling until sign-out or dashboard switch.
-- **Reading & replying:** Rows list newest-first with unread dot, relative
-  delivery time, 2-line preview, and a **Running** pill while a run is still
-  executing. Tapping a row opens the run's chat session and marks it read;
-  swiping right or long-pressing toggles **Mark as Read** / **Mark as Unread**
-  optimistically with rollback on failure. Replying to a finished run converts
-  it into an interactive chat; if the run is still executing, the composer
-  re-checks `inbox.list` first and blocks submission while preserving your
-  draft until the run finishes.
+- **Reading & replying:** Reports list newest-first in one card per day, with
+  the time each arrived, a job name of up to two lines, a 2-line preview, and
+  a **Running** pill while a run is still executing. Unread reports have a dot
+  and a bold name. A preview is plain text: Markdown marks are dropped, and so
+  is the job's name where the report opens with it in bold or before a colon
+  or dash. The report is unchanged. Tapping a row opens the run's chat session
+  and marks it read; swiping right or long-pressing toggles **Mark as Read** /
+  **Mark as Unread** optimistically with rollback on failure. Replying to a
+  finished run converts it into an interactive chat; if the run is still
+  executing, the composer re-checks `inbox.list` first and blocks submission
+  while preserving your draft until the run finishes.
 - **Freshness:** Refreshes coalesce `sessions.changed` events (1.5 s debounce),
   re-read on reconnect, profile/dashboard switches, and foreground return, and
   run a backstop poll (60 s normally, 300 s when `gateway.ready` advertises
