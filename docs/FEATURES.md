@@ -120,6 +120,31 @@ opens a page of things to check, with **Check this server's certificate**:
   certificate isn't marked as a certificate authority (Android refuses to
   install those), or a new root wouldn't fix it.
 
+### Extra headers for a reverse proxy
+
+A proxy in front of Hermes (Pangolin, Traefik forward-auth, nginx) may let
+only requests with a certain header through. Add such headers under **Extra
+headers** on the sign-in screen, or later under **Settings > Connection**
+(reconnect afterwards).
+
+- They are bound to the dashboard's exact HTTPS origin and ride on every
+  request to it: discovery, sign-in, REST, pictures and the WebSocket
+  handshakes. An `http://` address never gets any, nor does another host, a
+  redirect off the origin, or the push relay.
+- An embedded sign-in page gets them on its first request only. The system
+  browser can't be given any.
+- Names must be valid HTTP names, and headers that Conduit or the connection
+  sets itself (`Host`, `Cookie`, `Origin`, `Sec-*`, ...) are refused. What
+  Conduit sends wins over an extra header of the same name.
+- `Authorization` is allowed, but a system browser sign-in needs that header
+  for itself. With one set, **browser sign-in** asks for the Hermes session
+  token instead when Hermes offers it (`HERMES_DASHBOARD_SESSION_TOKEN`).
+  If that token is refused, the message names the proxy as well, since either
+  may have refused it.
+- Values are hidden until you show them, stored encrypted on this device and
+  left out of backups. **Sign Out** keeps them; **Remove** forgets them unless
+  another saved dashboard is on the same server.
+
 ### Saved Dashboards
 
 Every dashboard you sign in to is kept in **Settings > Saved Dashboards**

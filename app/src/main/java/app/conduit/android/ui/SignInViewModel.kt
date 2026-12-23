@@ -13,11 +13,14 @@ import app.conduit.android.net.BrowserSignInRejectedException
 import app.conduit.android.net.CloudflareAccessCookies
 import app.conduit.android.net.CloudflareAccessHolder
 import app.conduit.android.net.CloudflareAccessToken
+import app.conduit.android.net.CustomHeaderStore
+import app.conduit.android.net.DashboardProviderCheck
 import app.conduit.android.net.DashboardSignInDecision
 import app.conduit.android.net.DashboardUrl
 import app.conduit.android.net.LegacySessionCookies
 import app.conduit.android.net.LoopbackCallbackServer
 import app.conduit.android.net.NativeOAuthFlow
+import app.conduit.android.net.SocketSignInRefusedException
 import app.conduit.android.net.originOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -556,6 +559,10 @@ class SignInViewModel(
                         return@launch
                     }
                 }
+                if (needsSessionToken(baseUrl)) {
+                    _state.update { it.copy(step = SignInStep.Token, busy = false, browserOffer = false) }
+                    return@launch
+                }
                 val pkce = NativeOAuthFlow.generatePkce()
                 val state = NativeOAuthFlow.randomState()
                 val server = LoopbackCallbackServer(expectedState = state)
@@ -642,6 +649,22 @@ class SignInViewModel(
                 browserServer = null
             }
         }
+    }
+
+    /**
+     * A proxy that takes the `Authorization` header leaves no room for the
+     * bearer a browser sign-in sends, so Hermes' session token is asked for
+     * instead when Hermes takes one (iOS `NativeOAuthSignInSheet.step`). A
+     * status that can't be read leaves the browser sign-in.
+     */
+    private suspend fun needsSessionToken(baseUrl: String): Boolean {
+        if (!CustomHeaderStore.shared.sendsAuthorization(baseUrl)) return false
+        val providers = try {
+            authSource.status(baseUrl)["auth_providers"]
+        } catch (e: AuthError) {
+            null
+        }
+        return DashboardProviderCheck.advertisesSessionToken(DashboardProviderCheck.stringList(providers).orEmpty())
     }
 
     /** The UI opened the browser tab (Custom Tab or a plain browser intent). */
@@ -1043,7 +1066,12 @@ class SignInViewModel(
             throw e
         } catch (t: Throwable) {
             restoreCloudflareAccess()
-            _state.update { it.copy(busy = false, error = messageFor(AuthError.NotHermes), signedIn = false, signedInWithPassword = false) }
+            val message = if (mode is AuthMode.Token && t is SocketSignInRefusedException) {
+                refusedTokenMessage(behindProxy = CustomHeaderStore.shared.sendsAuthorization(baseUrl))
+            } else {
+                messageFor(AuthError.NotHermes)
+            }
+            _state.update { it.copy(busy = false, error = message, signedIn = false, signedInWithPassword = false) }
         }
     }
 
@@ -1112,6 +1140,18 @@ class SignInViewModel(
             AuthError.NoSignInMethod -> tr("This dashboard offers no sign-in Conduit can use.")
             AuthError.UnexpectedResponse -> tr("The dashboard answered unexpectedly. Try again.")
         }
+
+        /**
+         * What a refused session token says. Behind a proxy that checks
+         * `Authorization`, the proxy may be what refused it (iOS
+         * `SessionTokenSignInForm.refusalProblem`).
+         */
+        fun refusedTokenMessage(behindProxy: Boolean): String =
+            if (behindProxy) {
+                tr("Hermes, or the proxy in front of it, refused this. Check the token, and the Authorization header in Extra headers.")
+            } else {
+                tr("Hermes didn’t accept this token. Check it and try again.")
+            }
 
         /** How long the browser sign-in waits for Hermes' loopback redirect (iOS: five minutes). */
         const val BROWSER_SIGN_IN_TIMEOUT_MS = 5 * 60 * 1000L

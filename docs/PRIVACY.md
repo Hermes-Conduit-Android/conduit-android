@@ -39,7 +39,9 @@ device-local default-assistant choices), and pictures you chose
 for bots. This is kept so the app opens quickly and is excluded from cloud
 backup. Unsent assistant screen context and screenshots stay in memory only (apart from a temporary staged attachment when you opt in and submit a screenshot, deleted if upload fails). Submitted screen text becomes part of the saved conversation and transcript cache and follows normal conversation retention. You can erase saved chats under **Settings > Help & privacy > Delete
 Saved Chats**, sign out of a dashboard to remove its credentials, or uninstall
-the app to remove everything.
+the app to remove everything. **Extra headers** you set for a reverse proxy
+are stored encrypted too, but signing out keeps them: they are deleted when
+you remove the dashboard, unless another saved dashboard is on the same server.
 
 ## Notifications
 

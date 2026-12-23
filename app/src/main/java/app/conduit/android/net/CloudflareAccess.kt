@@ -88,7 +88,7 @@ internal fun originOf(baseUrl: String): String? = runCatching {
     originOf(DashboardUrl.normalize(baseUrl).toHttpUrl())
 }.getOrNull()
 
-private fun originOf(url: HttpUrl): String = "${url.scheme}://${url.host}:${url.port}"
+internal fun originOf(url: HttpUrl): String = "${url.scheme}://${url.host}:${url.port}"
 
 /** The service token the shared client adds now: set on sign-in, cleared on sign-out. */
 object CloudflareAccessHolder {
