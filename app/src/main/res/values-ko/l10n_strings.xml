@@ -712,6 +712,7 @@
     <string name="l_4f1f3de08d10" formatted="false">"Pulse가 알려 준 소식: %s\n\n뭐가 문제인지 알아보고 고쳐 줘."</string>
     <string name="l_4fa8cc860c52" formatted="false">"도구"</string>
     <string name="l_4fb49ebf7155" formatted="false">"압축 임계값"</string>
+    <string name="l_4fc0e2bc8073" formatted="false">"현재"</string>
     <string name="l_4ffc67b62aae" formatted="false">"평일"</string>
     <string name="l_50050d5b621c" formatted="false">"울트라"</string>
     <string name="l_5005f7557ce2" formatted="false">"매분"</string>

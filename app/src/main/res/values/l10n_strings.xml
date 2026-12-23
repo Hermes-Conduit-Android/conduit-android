@@ -1010,6 +1010,7 @@
     <string name="l_4fa8cc860c52" formatted="false">"Tools"</string>
     <string name="l_4fb49ebf7155" formatted="false">"Compression threshold"</string>
     <string name="l_4fba03bced84" formatted="false">"This dashboard sits behind Cloudflare Access. Sign in through its sign-in page here, and Conduit will keep the session on this device."</string>
+    <string name="l_4fc0e2bc8073" formatted="false">"Current"</string>
     <string name="l_4ffc67b62aae" formatted="false">"Weekdays"</string>
     <string name="l_50050d5b621c" formatted="false">"Ultra"</string>
     <string name="l_5005f7557ce2" formatted="false">"Every minute"</string>

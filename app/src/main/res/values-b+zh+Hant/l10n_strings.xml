@@ -968,6 +968,7 @@
     <string name="l_4fa8cc860c52" formatted="false">"工具"</string>
     <string name="l_4fb49ebf7155" formatted="false">"壓縮門檻"</string>
     <string name="l_4fba03bced84" formatted="false">"這個主控台位於 Cloudflare Access 後方。請在這裡透過其登入頁面登入，Conduit 會把這次登入保留在這台裝置上。"</string>
+    <string name="l_4fc0e2bc8073" formatted="false">"目前"</string>
     <string name="l_4ffc67b62aae" formatted="false">"工作日"</string>
     <string name="l_50050d5b621c" formatted="false">"極致"</string>
     <string name="l_5005f7557ce2" formatted="false">"每分鐘"</string>

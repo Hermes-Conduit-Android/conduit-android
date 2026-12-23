@@ -754,6 +754,7 @@
     <string name="l_4f1f3de08d10" formatted="false">"Pulse zwrócił na to uwagę: %s\n\nSprawdź, co jest nie tak, i to napraw."</string>
     <string name="l_4fa8cc860c52" formatted="false">"Narzędzia"</string>
     <string name="l_4fb49ebf7155" formatted="false">"Próg kompresji"</string>
+    <string name="l_4fc0e2bc8073" formatted="false">"Bieżący"</string>
     <string name="l_4ffc67b62aae" formatted="false">"Dni robocze"</string>
     <string name="l_50050d5b621c" formatted="false">"Ultra"</string>
     <string name="l_5005f7557ce2" formatted="false">"Co minutę"</string>
