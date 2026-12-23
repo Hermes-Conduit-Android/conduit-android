@@ -96,13 +96,13 @@ class ChatOutboxTest {
         activeGeneration: (String) -> Int? = { if (socketOpen()) 1 else null },
         hasTerminalAuthError: () -> Boolean = { false },
         sendWithProfile: (suspend (String, String, String, String?) -> Unit)? = null,
-        sendWithVoiceTurn: (suspend (String, String, String, String?, Boolean) -> Unit)? = null,
+        sendWithVoiceTurn: (suspend (String, String, String, String?, Boolean, Boolean) -> Unit)? = null,
     ) = OutboxDrainController(
         activeScope, locked, socketOpen, ensureConnecting, awaitSocketOpen,
         { s, p, _ -> resume(s, p) },
-        { live, text, subId, _, profile, voiceTurn ->
+        { live, text, subId, _, profile, voiceTurn, spoken ->
             when {
-                sendWithVoiceTurn != null -> sendWithVoiceTurn(live, text, subId, profile, voiceTurn)
+                sendWithVoiceTurn != null -> sendWithVoiceTurn(live, text, subId, profile, voiceTurn, spoken)
                 sendWithProfile != null -> sendWithProfile(live, text, subId, profile)
                 else -> send(live, text, subId)
             }
@@ -515,17 +515,21 @@ class ChatOutboxTest {
     }
 
     @Test
-    fun `outbox replay preserves per-entry voice_turn in FIFO order`() = runTest {
+    fun `outbox replay preserves per-entry voice_turn and spoken in FIFO order`() = runTest {
         HeldSends.add("s1", entry("voice-1", voiceTurn = true))
         HeldSends.add("s1", entry("typed-2", voiceTurn = false))
-        HeldSends.add("s1", entry("voice-3", voiceTurn = true))
-        val sent = mutableListOf<Pair<String, Boolean>>()
+        HeldSends.add("s1", entry("live-3").copy(spoken = true))
+        val sent = mutableListOf<Triple<String, Boolean, Boolean>>()
         val c = controller(
-            sendWithVoiceTurn = { _, text, _, _, voiceTurn -> sent += text to voiceTurn },
+            sendWithVoiceTurn = { _, text, _, _, voiceTurn, spoken -> sent += Triple(text, voiceTurn, spoken) },
         )
         assertEquals(DrainResult.Delivered, c.drainOnce())
         assertEquals(
-            listOf("msg-voice-1" to true, "msg-typed-2" to false, "msg-voice-3" to true),
+            listOf(
+                Triple("msg-voice-1", true, true),
+                Triple("msg-typed-2", false, false),
+                Triple("msg-live-3", false, true),
+            ),
             sent,
         )
         assertTrue(HeldSends.all("s1").isEmpty())

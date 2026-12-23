@@ -111,7 +111,7 @@ class DashboardRegistry(
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     /** Called when a dashboard leaves the list, so its per-dashboard data can be forgotten. */
-    @Volatile var onDashboardRemoved: ((String) -> Unit)? = null
+    @Volatile var onDashboardRemoved: ((SavedDashboardEntry) -> Unit)? = null
 
     /** Called before a dashboard's sign-in goes to the connection on screen, so its kept connection lets go first. */
     @Volatile var onSignInTaken: ((String) -> Unit)? = null
@@ -245,17 +245,17 @@ class DashboardRegistry(
     }
 
     @Synchronized fun remove(id: String) {
-        val existed = state.dashboards.any { it.id == id }
+        val removed = entry(id)
         val left = state.dashboards.filterNot { it.id == id }
         // A group of two falls to none: the one left would otherwise join whatever is combined next (iOS #4709).
-        val groupEnds = entry(id)?.combined == true && left.count { it.combined } == 1
+        val groupEnds = removed?.combined == true && left.count { it.combined } == 1
         commit(
             SavedDashboardRegistryState(
                 activeId = if (state.activeId == id) null else state.activeId,
                 dashboards = if (groupEnds) left.map { it.copy(combined = false) } else left,
             ),
         )
-        if (existed) onDashboardRemoved?.invoke(id)
+        removed?.let { onDashboardRemoved?.invoke(it) }
     }
 
     /** Names the dashboard (Rename); a blank name goes back to the address's. */

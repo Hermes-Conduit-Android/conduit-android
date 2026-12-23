@@ -120,6 +120,31 @@ opens a page of things to check, with **Check this server's certificate**:
   certificate isn't marked as a certificate authority (Android refuses to
   install those), or a new root wouldn't fix it.
 
+### Extra headers for a reverse proxy
+
+A proxy in front of Hermes (Pangolin, Traefik forward-auth, nginx) may let
+only requests with a certain header through. Add such headers under **Extra
+headers** on the sign-in screen, or later under **Settings > Connection**
+(reconnect afterwards).
+
+- They are bound to the dashboard's exact HTTPS origin and ride on every
+  request to it: discovery, sign-in, REST, pictures and the WebSocket
+  handshakes. An `http://` address never gets any, nor does another host, a
+  redirect off the origin, or the push relay.
+- An embedded sign-in page gets them on its first request only. The system
+  browser can't be given any.
+- Names must be valid HTTP names, and headers that Conduit or the connection
+  sets itself (`Host`, `Cookie`, `Origin`, `Sec-*`, ...) are refused. What
+  Conduit sends wins over an extra header of the same name.
+- `Authorization` is allowed, but a system browser sign-in needs that header
+  for itself. With one set, **browser sign-in** asks for the Hermes session
+  token instead when Hermes offers it (`HERMES_DASHBOARD_SESSION_TOKEN`).
+  If that token is refused, the message names the proxy as well, since either
+  may have refused it.
+- Values are hidden until you show them, stored encrypted on this device and
+  left out of backups. **Sign Out** keeps them; **Remove** forgets them unless
+  another saved dashboard is on the same server.
+
 ### Saved Dashboards
 
 Every dashboard you sign in to is kept in **Settings > Saved Dashboards**
@@ -169,6 +194,37 @@ close 30 seconds after Conduit leaves the screen. Nothing connects behind the
 app lock. A dashboard's connection also closes when it signs out, is removed,
 is switched off here or comes on screen.
 
+### Conduit for desktop: Pair a Computer and Sign In from Your Computer
+
+[Conduit for desktop](https://hermesconduit.app/desktop/) (Windows, Mac and
+Linux) and the phone can hand each other their sign-ins, so neither has to
+type them. Both ways use a QR code the computer shows, which lasts 10
+minutes. The sign-ins are sealed on the device that sends them and pass
+through the mailbox the code names, which can't read them. Both screens show
+the same four words to compare. A code whose mailbox isn't `https` is
+refused, and a Cloudflare Access service token goes along only for a
+dashboard on `https`, in both directions.
+
+- **Pair a Computer** (**Settings > Connection** or **Settings > Conduit for
+  desktop**) sends the phone's sign-ins to the computer. Choose **Pair with
+  your iPhone** there (the desktop's name for it) and scan the code. The
+  dashboard in use is chosen already, other saved ones take a tap, and
+  **Send Sign-ins** asks for the phone's unlock first when it has one. A saved
+  password or session token goes. A browser sign-in stays on the phone: that
+  dashboard reads "Sign in on the computer".
+- **Sign In from Your Computer** signs this phone in with the computer's
+  dashboards. Scan the desktop's **Sign in your iPhone** code with the
+  sign-in screen's scanner, Pair a Computer's scanner or the camera app.
+  Nothing is sent before **Get Sign-ins**. After the words are confirmed on
+  the computer, its dashboards are listed here, and each opens the sign-in
+  screen filled in, which asks first and saves nothing until the sign-in
+  works. A dashboard new to this phone takes the name the computer gives it.
+- **Settings > Conduit for desktop** says what it is and whether it has used
+  this Hermes (plugin 0.207 or newer), shares its download link and opens
+  Pair a Computer. Chats offers it once, under the last chat, after Conduit
+  was used on three days, and only where it hasn't used this Hermes. Sharing
+  the link, closing the card or pairing a computer ends the offer.
+
 ### App Lock (biometric unlock)
 
 Each saved sign-in can require biometrics (**Settings**, per dashboard).
@@ -194,6 +250,10 @@ half-applied. Scheme and host matching is case-insensitive for the
   it does not sign you in by itself. Because a connect link can carry a
   password or token, treat it like a credential: only open one you asked
   for.
+- **`conduit://pair?…`** and **`conduit://signin?…`** — the codes Conduit for
+  desktop shows (above). `pair` opens Pair a Computer once you are signed in;
+  `signin` opens Sign In from Your Computer, before a sign-in too. Neither
+  sends anything by itself.
 - **`conduit://bot/<profile>`** — opens that bot's canonical Bot Chat. The
   profile is a plain token (`A–Z`, `a–z`, `0–9`, `_ . : -`, up to 128
   characters, no inner `/`).
@@ -518,8 +578,9 @@ exposure.
 
 The sign-in screen's scan button opens the camera sheet (**Scan Code**).
 It reads QR codes only (CameraX with on-device ML Kit decoding; images
-never leave the device) and accepts either a `conduit://connect` link or a
-plain dashboard address, acting the moment a usable code is seen. A code
+never leave the device) and accepts a `conduit://connect` link, a plain
+dashboard address or Conduit for desktop's `conduit://signin` code, acting
+the moment a usable code is seen. A code
 Conduit cannot sign in to keeps the camera looking and says "That code
 isn't a dashboard address." If the camera permission is denied, or the
 device cannot scan, the sheet says to type or paste the address instead.
@@ -567,6 +628,16 @@ the Bots and Chats surfaces. Opening an approval or ordinary question
 scrolls to its inline card in the chat; questions already acted on and
 self-waiting workstreams are handled by their workstream bar or Work panel
 instead.
+
+### One alert per Pulse turn
+
+Over Direct Connection a Pulse turn (morning brief, follow-up, noticed item)
+alerts by its Pulse card, with the picture of the bot Pulse runs as. The same
+reply in Pulse's hidden chat is not announced again. A reply there with no new
+card behind it (a chat in that hidden chat, or a follow-up retold on a card
+already notified) still alerts, after up to two minutes while Conduit waits for
+the card. If it cannot read the host again in that time, or stops checking
+because you left the app, the reply is announced without waiting any longer.
 
 ### Selective notification auto-dismissal
 
@@ -866,6 +937,9 @@ scheduled jobs' list.
   **Ask Hermes** starts a new chat on the report's own profile (while its
   dashboard is still the signed-in one) with the report
   in the composer (up to 4,000 characters); nothing is sent until you send it.
+  The speaker reads the title and text with Read Aloud, not the links, only on a
+  tap and while the report's dashboard is the signed-in one; reading carries on
+  after you leave the report, as it does after leaving a chat.
 - **Notifications:** These need Direct Connection for now: the relay doesn't
   carry feed reports yet. Each feed's own setting decides, as the notifier's pushes
   do: **Off** and muted feeds never notify, **Badge only** (the default) only
@@ -955,7 +1029,16 @@ change it. Needs a Conduit plugin with the `pages` capability.
 
 With one bot showing in the grid layout and no categories (other bots may be
 hidden), Bots Home is that bot's own page: its portrait, an Ask field, its last
-reply and up to three rows of its open work. Under them, **Chats** lists up to
+reply and up to three rows of its open work. What you type in **Ask** is sent in
+the bot's chat, which opens, and leaves that chat's own draft alone. While a turn
+is running it goes as the next one. If you leave Bots Home before the chat is
+found, nothing is sent and the words stay in the field; if you leave the chat
+while it is still opening, they are sent in the background. A slash command waits in the chat's composer
+instead. If the chat can't be looked up, or there is no connection, nothing is
+sent and the words stay in the field. **Last reply** is the newest thing the bot
+itself said in that chat, read from its history: scheduled reports, tool steps
+and your own messages are passed over. It shows once connected, and not at all
+when there is no reply. Under them, **Chats** lists up to
 three chats to pick up again, whatever filter the Chats tab has: pinned chats
 in their order (a pinned scheduled run too), then the newest ones not marked
 Done. A tap opens the chat, and **Show All** opens the Chats tab. The section
@@ -1157,7 +1240,9 @@ chat uses the same choice):
   sending** (Standard, Longer or Longest) sets how long you can stop to
   think first, in calls from Hermes too. Classic voice turns mark their
   prompt as a voice turn (`voice_turn: true`), so a Hermes host can apply
-  its voice reply guidance and routing. Works with any Hermes server;
+  its voice reply guidance and routing. In every mode, notifier plugin
+  0.338.0 or newer tells the bot the message was spoken on Android (and that
+  a typed one was typed). Works with any Hermes server;
   speech-to-text and voice come from your Hermes setup. Settings > Voice >
   **Speaks with** offers **This phone**, **Hermes**, and **Speech server**
   (for a speech server set up under Local Live). Classic voice and Read Aloud stream
@@ -1329,6 +1414,9 @@ in a different workspace is discarded instead of opening Voice later.
 ### Dictation and live transcription
 
 The composer's dictate button fills the draft without sending anything.
+A round Voice button sits beside the resting composer and starts a voice
+call with one tap; while typing or editing, it steps out of the way so
+the composer takes the full width.
 Two engines: the phone's speech recognizer (live partials merge
 `RESULTS_RECOGNITION` with `UNSTABLE_TEXT`, Android 13+ requests
 low-latency formatting/punctuation and keeps segmented sessions on for

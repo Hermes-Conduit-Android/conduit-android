@@ -5,8 +5,12 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.net.Uri
 import android.os.Bundle
+import app.conduit.android.computer.ComputerLink
+import app.conduit.android.computer.ComputerLinkBus
+import app.conduit.android.computer.computerCode
 import app.conduit.android.launch.*
 import app.conduit.android.push.*
+import app.conduit.android.ui.ConnectLinkBus
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -68,6 +72,25 @@ class MainActivityIntentTest {
 
         launch(viewIntent("conduit://session/s-1?profile=default", Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)).create()
         assertNull(SessionLinkBus.pending.value)
+    }
+
+    @Test
+    fun `a computer's code opens Conduit and nothing else reads it`() {
+        for (kind in listOf("pair" to ComputerLink.Kind.Pair, "signin" to ComputerLink.Kind.SignIn)) {
+            val code = computerCode(kind.first)
+            val resolved = context.packageManager.queryIntentActivities(Intent(Intent.ACTION_VIEW, Uri.parse(code)).setPackage(context.packageName), 0)
+            assertEquals(MainActivity::class.java.name, resolved.single().activityInfo.name)
+
+            launch(viewIntent(code)).create()
+            assertEquals(kind.second, ComputerLinkBus.pending.value?.kind)
+            assertNull(ConnectLinkBus.pending.value)
+            assertNull(SessionLinkBus.pending.value)
+            assertNull(WidgetLaunchBus.pending.value)
+            ComputerLinkBus.consume()
+        }
+        // A code Conduit can't read opens nothing.
+        launch(viewIntent("conduit://pair?v=1")).create()
+        assertNull(ComputerLinkBus.pending.value)
     }
 
     @Test

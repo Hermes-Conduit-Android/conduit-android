@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -41,6 +42,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,11 +56,13 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.conduit.android.computer.DesktopOffer
 import app.conduit.android.data.CombinedGroup
 import app.conduit.android.data.KeptStatus
 import app.conduit.android.data.SavedDashboardEntry
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
+import app.conduit.android.net.CustomHeaderStore
 import app.conduit.android.net.SocketState
 import app.conduit.android.ui.theme.AccentButtonStyle
 import app.conduit.android.ui.theme.CombinedDashboardBadge
@@ -173,7 +177,7 @@ internal fun MetricRow(label: String, value: String, valueColor: Color = Conduit
 }
 
 @Composable
-private fun LinkRow(title: String, url: String) {
+internal fun LinkRow(title: String, url: String) {
     val uriHandler = LocalUriHandler.current
     val interactionSource = remember { MutableInteractionSource() }
     val rowShape = RoundedCornerShape(12.dp)
@@ -359,7 +363,7 @@ private fun statusOf(state: SocketState): Pair<String, Color> = when (state) {
 
 /**
  * Settings > Connection: the server and live status, optional biometric lock toggle,
- * Reconnect, optional Cloudflare Access service token, and signing out of this dashboard.
+ * Reconnect, optional Cloudflare Access service token and extra proxy headers, and signing out of this dashboard.
  */
 @Composable
 fun ConnectionSettingsScreen(
@@ -376,15 +380,23 @@ fun ConnectionSettingsScreen(
     cfHasSecret: Boolean = false,
     onSaveCloudflareAccess: (clientId: String, clientSecret: String) -> Unit = { _, _ -> },
     onClearCloudflareAccess: () -> Unit = {},
+    onPairComputer: () -> Unit = {},
 ) {
     val (statusText, statusColor) = statusOf(socketState)
     var cfId by remember(cfClientId) { mutableStateOf(cfClientId) }
     var cfSecret by remember(cfClientId) { mutableStateOf("") }
+    var editingHeaders by rememberSaveable { mutableStateOf(false) }
+    val listState = rememberLazyListState()
+    if (editingHeaders) {
+        CustomHeadersScreen(serverUrl = server, onClose = { editingHeaders = false })
+        return
+    }
     BackHandler(onBack = onBack)
     SettingsSubpageScaffold(
         title = tr("Connection"),
         subtitle = server.ifBlank { null },
         onBack = onBack,
+        listState = listState,
         actions = {
             SettingsStatusPill(label = statusText, color = statusColor)
         },
@@ -446,6 +458,14 @@ fun ConnectionSettingsScreen(
             }
         }
 
+        item(key = "conn-pair-computer") {
+            InfoSection(tr("Pair a Computer")) {
+                Footnote(pairComputerIntro())
+                ActionButton(tr("Pair a Computer"), ConduitColors.Accent, onClick = onPairComputer)
+                LinkRow(tr("Get Conduit for desktop"), DesktopOffer.DOWNLOAD_URL)
+            }
+        }
+
         item(key = "conn-cloudflare-access") {
             ConduitSectionHeader(title = tr("Cloudflare Access"), horizontalPadding = 0.dp)
             ConduitSettingsCard(modifier = Modifier.fillMaxWidth()) {
@@ -501,6 +521,36 @@ fun ConnectionSettingsScreen(
                         )
                     }
                     Footnote(tr("Reconnect if sign-in was refused."))
+                }
+            }
+        }
+
+        item(key = "conn-extra-headers") {
+            val headers = CustomHeaderStore.shared.sendable(server)
+            ConduitSectionHeader(title = tr("Extra headers"), horizontalPadding = 0.dp)
+            ConduitSettingsCard(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(14.dp)) { Footnote(extraHeadersIntro()) }
+                    headers.forEach {
+                        ConduitHairlineDivider(insetStart = 14.dp)
+                        SettingsInfoRow(label = it.name, value = "••••••")
+                    }
+                    ConduitHairlineDivider(insetStart = 14.dp)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        ConduitAccentButton(
+                            label = if (headers.isEmpty()) tr("Add headers") else tr("Edit headers"),
+                            style = AccentButtonStyle.TONAL,
+                            enabled = server.isNotBlank(),
+                            onClick = { editingHeaders = true },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Footnote(tr("Reconnect after changing them."))
+                    }
                 }
             }
         }

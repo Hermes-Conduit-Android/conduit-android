@@ -2,6 +2,7 @@ package app.conduit.android.ui
 
 import android.Manifest
 import android.content.pm.PackageManager
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.OptIn
@@ -50,11 +51,20 @@ import java.util.concurrent.atomic.AtomicBoolean
  * The camera sheet that reads a sign-in code (iOS `DashboardCodeScannerSheet`,
  * CodeScanPurpose.signIn): a connect link or a plain dashboard address,
  * taken as soon as it is seen. [onCode] returns false for a code Conduit
- * can't sign in to, and the sheet keeps looking, saying so.
+ * can't sign in to, and the sheet keeps looking, saying so. Pair a Computer
+ * brings its own words (iOS CodeScanPurpose.pairComputer).
  */
 @OptIn(ExperimentalGetImage::class)
 @Composable
-fun CodeScannerSheet(onCode: (String) -> Boolean, onClose: () -> Unit) {
+fun CodeScannerSheet(
+    onCode: (String) -> Boolean,
+    onClose: () -> Unit,
+    title: String = tr("Scan Code"),
+    hint: String = tr("Point the camera at the code Hermes shows. For an address shown as text, tap it."),
+    unreadableText: String = tr("That code isn't a dashboard address."),
+    unsupportedText: String = tr("This device can't scan codes. Type or paste the address instead."),
+) {
+    BackHandler(onBack = onClose)
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var granted by remember {
@@ -95,7 +105,7 @@ fun CodeScannerSheet(onCode: (String) -> Boolean, onClose: () -> Unit) {
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                tr("Scan Code"),
+                title,
                 color = ConduitColors.TextPrimary,
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.SemiBold,
@@ -104,7 +114,7 @@ fun CodeScannerSheet(onCode: (String) -> Boolean, onClose: () -> Unit) {
             TextButton(onClick = onClose) { Text(tr("Cancel")) }
         }
         Text(
-            tr("Point the camera at the code Hermes shows. For an address shown as text, tap it."),
+            hint,
             color = ConduitColors.TextSecondary,
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.padding(top = 8.dp, bottom = 16.dp),
@@ -159,7 +169,7 @@ fun CodeScannerSheet(onCode: (String) -> Boolean, onClose: () -> Unit) {
                 )
             }
             asked || unsupported -> Text(
-                tr("This device can't scan codes. Type or paste the address instead."),
+                unsupportedText,
                 color = ConduitColors.TextSecondary,
                 style = MaterialTheme.typography.bodyMedium,
             )
@@ -167,7 +177,7 @@ fun CodeScannerSheet(onCode: (String) -> Boolean, onClose: () -> Unit) {
         }
         if (unreadable) {
             Text(
-                tr("That code isn't a dashboard address."),
+                unreadableText,
                 color = MaterialTheme.colorScheme.error,
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.padding(top = 12.dp),
