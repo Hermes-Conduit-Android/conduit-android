@@ -216,9 +216,12 @@ class FeedSettingsUiTest {
         compose.onNodeWithText("Copy a Test Command").assertDoesNotExist()
     }
 
-    @Test fun aTestCommandUsesTheListenerAsItIsNow() {
+    @Test fun theAddressAndTestCommandUseTheListenerAsItIsNow() {
         host.feed(1, "Backups")
         settings()
+        host.listener = host.listener.copy(port = 8652)
+        tap("Address")
+        assertTrue(":8652/" in clip()!!.getItemAt(0).text)
         host.listener = host.listener.copy(port = 8651)
         tap("Copy a Test Command")
         assertTrue(":8651/" in clip()!!.getItemAt(0).text)

@@ -302,8 +302,12 @@ private fun SendingSection(
         Column {
             val (addressTitle, tokenTitle, commandTitle) = Triple(tr("Address"), tr("Token"), tr("Copy a Test Command"))
             copyRow(addressTitle, Icons.Rounded.Link, address) {
-                context.copyText(addressTitle, address)
-                copied = addressTitle
+                // As it is now, like the token it goes with: the port may have moved since this was read.
+                changes.token(row) { (_, now) ->
+                    context.copyText(addressTitle, (now ?: listener).address(path, dashboardUrl))
+                    copied = addressTitle
+                    if (now != listener) changes.refresh()
+                }
             }
             ConduitHairlineDivider()
             copyRow(tokenTitle, Icons.Rounded.Key, "••••••••••••") {
