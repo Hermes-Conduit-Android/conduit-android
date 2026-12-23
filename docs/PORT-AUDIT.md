@@ -40,7 +40,7 @@ This revision updates the 2026-12-09 audit (master `466893f`); it does not super
 
 **Voice**
 
-- **GPT-Live.** There is no GPT-Live `VoiceMode` entry and no WebRTC code or dependency. `voice/VoiceMode.kt:8-9` says GPT-Live needs its own wire protocol. iOS speaks WebRTC to OpenAI, so this needs a WebRTC library on Android.
+- **GPT-Live extras.** `VoiceMode.GptLive` is ported over WebRTC (`voice/live/GptLive*.kt`), with work handed to the chat the call is attached to. Missing from iOS' version: background jobs with corrections and read-backs, approvals and questions by voice, finding chats, web lookups, Hermes' memory, a spoken greeting, tone and extra instructions, and holding the call while another app has the audio.
 - **Live-call tools.** A live call offers only `ask_thread` and `end_conversation`. Missing: jobs (`start_job`, `list_jobs`, `interrupt_job`), `show_on_screen`, approvals and questions by voice, find/open/read chat, recall memory, and the Hermes web search tool. See `voice/live/GeminiLiveInstructions.kt:40-43`.
 - **Photos on a call.** The still-photo input is not ported (`voice/live/QwenLiveProtocol.kt:56`; also listed in `voice/live/GeminiLiveConversationController.kt:34`).
 
@@ -89,5 +89,4 @@ The following items were gaps in the 2026-12-09 audit. The 2026-12-13 revision d
 1. The live-call tools. No new dependency is needed.
 2. Connector OAuth sign-in, the connector editor, and Add Server by hand.
 3. Linked-room creation and invite sending, per-room pictures, and animated avatars.
-4. GPT-Live, after a decision on the WebRTC library.
-5. V2-shell appearance settings.
+4. V2-shell appearance settings.

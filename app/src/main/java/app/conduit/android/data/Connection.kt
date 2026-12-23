@@ -2490,11 +2490,13 @@ class Connection(
         useConduitProfileParam: Boolean = usesConduitProfileParam &&
             path.startsWith(NotifierPluginCapabilities.CONDUIT_PUSH_PREFIX) &&
             path != "${NotifierPluginCapabilities.CONDUIT_PUSH_PREFIX}waiting",
+        callTimeoutMs: Long? = null,
     ): JsonObject = restClient().json(
         method,
         path,
         BotWorkApi.profileQuery(profile, useConduitProfileParam) + query,
         body,
+        callTimeoutMs = callTimeoutMs,
     )
 
     /** [dashboardPluginRequest] on the dashboard signed in to now, even if the call is made after switching to another. */

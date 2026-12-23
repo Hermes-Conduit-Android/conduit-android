@@ -73,7 +73,8 @@ cloud and no account.
   shared files.
 - **Voice** — dictation (phone recognizer or your Hermes server), Read
   Aloud, wake phrase, and live voice conversations: Classic, Gemini Live,
-  Qwen Live, Grok Live, and Local Live through your own speech server.
+  Qwen Live, GPT-Live, Grok Live, and Local Live through your own speech
+  server.
 - **Calls from Hermes** — Hermes can ring your phone like a real call
   (native Telecom integration), with per-bot ringtones and auto-answer.
 - **Tasks & files** — Kanban boards, scheduled jobs and cron runs, Pulse,
@@ -169,7 +170,7 @@ Signed release builds (GitHub Releases now, Play later) are documented in
 ## Project status
 
 Pre-1.0: the full roadmap (plans 1–9) is largely built. Remaining work is
-GPT-Live voice, Hermes speech streaming (`speak-stream`), a Quick
+Hermes speech streaming (`speak-stream`), a Quick
 Settings tile, Assistant app actions, outgoing calls, plus on-device
 verification. The self-hosted relay is built but optional, because Direct
 Connection needs no relay. See

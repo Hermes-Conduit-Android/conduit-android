@@ -105,6 +105,7 @@
     <string name="l_081ae3fdc403" formatted="false">"自訂"</string>
     <string name="l_0827bba1893a" formatted="false">"加入的人太少，所以沒有開始"</string>
     <string name="l_0828f2267ded" formatted="false">"帳號或密碼錯誤"</string>
+    <string name="l_08393a140d5c" formatted="false">"GPT-Live 沒有開始對話。如果你的 ChatGPT 方案不提供語音 %s，請在 GPT-Live 設定中換一個。"</string>
     <string name="l_0855e59a621a" formatted="false">"使用 Hermes 預設值"</string>
     <string name="l_08668849999c" formatted="false">"委派代理程式結果上限"</string>
     <string name="l_0867333690eb" formatted="false">"加入備用模型"</string>
@@ -214,6 +215,7 @@
     <string name="l_1025c4fa2e0e" formatted="false">"選填，用於需要登入的伺服器"</string>
     <string name="l_105272f6633d" formatted="false">"主設定檔"</string>
     <string name="l_105b4d4b0503" formatted="false">"此設定檔的工作預設值與安全防護。"</string>
+    <string name="l_10850b937159" formatted="false">"不限"</string>
     <string name="l_108a32206d82" formatted="false">"此聊天正在使用螢幕"</string>
     <string name="l_1090fce74261" formatted="false">"因你的負評暫時擱置"</string>
     <string name="l_1097b553dcf8" formatted="false">"夜間"</string>
@@ -359,6 +361,7 @@
     <string name="l_1b41ab75a328" formatted="false">"與你的語音伺服器的連線已中斷。"</string>
     <string name="l_1b48d3f01424" formatted="false">"財務"</string>
     <string name="l_1b6d8c99db2b" formatted="false">"正在載入預覽…"</string>
+    <string name="l_1b7f4dc71c2d" formatted="false">"歡快"</string>
     <string name="l_1b9ff9e171d4" formatted="false">"無法儲存備用模型：%s"</string>
     <string name="l_1bacbeaae242" formatted="false">"選擇讓你的哪些代理程式加入，或者拒絕。"</string>
     <string name="l_1bad597b295a" formatted="false">"APK 下載失敗（HTTP %s）"</string>
@@ -366,6 +369,7 @@
     <string name="l_1bdc3a27f8ae" formatted="false">"試試其他搜尋字詞。"</string>
     <string name="l_1be9c5084e53" formatted="false">"此 Hermes 主機外掛尚不支援 /e2e/rotate。你現有的金鑰仍有效。"</string>
     <string name="l_1bf459356ce0" formatted="false">"%1$s 說它已移到 %2$s"</string>
+    <string name="l_1bf626046cde" formatted="false">"可用（%s）"</string>
     <string name="l_1c1ac13ed072" formatted="false">"未發現問題"</string>
     <string name="l_1c6abea2ea54" formatted="false">"開啟記憶"</string>
     <string name="l_1ca43e582605" formatted="false">"從 %s 上升，變好"</string>
@@ -391,6 +395,7 @@
     <string name="l_1edd0e01f355_other" formatted="false">"還有 %s 項等待處理"</string>
     <string name="l_1edf4099ec98" formatted="false">"給這個聊天室的私人備註"</string>
     <string name="l_1eeff73a8afe" formatted="false">"這個主控台的登入方式來自較舊的 Hermes，Conduit 目前還無法用瀏覽器開啟。請更新 Hermes 後再試一次。"</string>
+    <string name="l_1ef8275efb61" formatted="false">"API 金鑰 · 按分鐘計費"</string>
     <string name="l_1efd10416af7_other" formatted="false">"%s 行未變更"</string>
     <string name="l_1f056c25bd17" formatted="false">"前往通知設定"</string>
     <string name="l_1f1ce8bd27ba" formatted="false">"對話已繼續。"</string>
@@ -410,9 +415,11 @@
     <string name="l_200e35e2302e" formatted="false">"打開 %s"</string>
     <string name="l_200ea2b23dd6_other" formatted="false">"%s 個 token"</string>
     <string name="l_2018785dc084" formatted="false">"排程工作"</string>
+    <string name="l_20387de42b91" formatted="false">"透過 API 金鑰使用 GPT-Live 需要 Hermes 通知外掛程式 0.22 或更新版本。"</string>
     <string name="l_203bc66d7067" formatted="false">"臉孔"</string>
     <string name="l_2043e8158da8" formatted="false">"目前沒有任何內容等你核准或回覆。"</string>
     <string name="l_20518d92a5b0" formatted="false">"無法在這裡刪除此設定檔。"</string>
+    <string name="l_20540c9a9155" formatted="false">"GPT-Live 沒有開始對話。請再試一次。"</string>
     <string name="l_20677f93a0b9" formatted="false">"Qwen Live 請求失敗。請檢查模型、業務空間和配額。"</string>
     <string name="l_2067ad74d3e0" formatted="false">"代稱必須是 1 到 64 個小寫字母或數字，第一個字元之後可使用連字號或底線。"</string>
     <string name="l_207330c5b99d" formatted="false">"已暫停：請重新登入此控制台。打開 Conduit 後會再次傳送位置。"</string>
@@ -458,6 +465,7 @@
     <string name="l_247604bba4ba" formatted="false">"外掛沒有說明建立了哪一組配對。"</string>
     <string name="l_2479bc911dc3" formatted="false">"關於「%s」的事"</string>
     <string name="l_2480707b3818" formatted="false">"那個代碼不是主控台位址。"</string>
+    <string name="l_24b05f54219c" formatted="false">"GPT-Live 會以此設定檔 SOUL.md 中的個性說話。SOUL.md 會隨對話傳送給 OpenAI。下次對話起生效。"</string>
     <string name="l_24ba548bd546" formatted="false">"Hermes 想設定一個鬧鐘"</string>
     <string name="l_24e60d9e7c31" formatted="false">"請 Hermes 設定 Tailscale Serve"</string>
     <string name="l_24f096b221f9" formatted="false">"Return"</string>
@@ -468,6 +476,7 @@
     <string name="l_25793d61860f" formatted="false">"Hermes 可以要求加入行程，但無法讀取你的行事曆。"</string>
     <string name="l_25911d48e023" formatted="false">"顯示更多"</string>
     <string name="l_25a43eee85ba" formatted="false">"建立除錯報告"</string>
+    <string name="l_25b1560098c7" formatted="false">"無法使用 GPT-Live 的通話應答。"</string>
     <string name="l_25bec0124d82" formatted="false">"搜尋技能、工具、連接器、外掛"</string>
     <string name="l_25f0116d437d" formatted="false">"請 Hermes 設定儀表板"</string>
     <string name="l_25f8c55de811" formatted="false">"鬧鐘"</string>
@@ -519,6 +528,7 @@
     <string name="l_29ab1c07139d" formatted="false">"在這支手機上。關閉時，則會改以「Hermes 想跟你談談」的通知代替：點「接聽」來接聽。"</string>
     <string name="l_29c4ebb45106" formatted="false">"解散群組聊天"</string>
     <string name="l_29c5ff60169d" formatted="false">"新增地點"</string>
+    <string name="l_29cd078c8acb" formatted="false">"Hermes 仍在處理你在此聊天中先前的請求。請在完成後再問一次。"</string>
     <string name="l_29fbf39c8c62" formatted="false">"Hermes Conduit 會連線到由你（或你的助理）自行執行的 Hermes 儀表板。儀表板必須先啟動，Conduit 才能連上。"</string>
     <string name="l_2a20c7503389" formatted="false">"對話"</string>
     <string name="l_2a343badeac3" formatted="false">"連續對話"</string>
@@ -591,6 +601,7 @@
     <string name="l_2eb67a6d3ffe" formatted="false">"早上不發通知"</string>
     <string name="l_2eba6a03b89a" formatted="false">"取消釘選"</string>
     <string name="l_2ecb584e4dda" formatted="false">"瀏覽器登入已取消。"</string>
+    <string name="l_2edf5461af4b" formatted="false">"Hermes 沒有透過 ChatGPT 訂閱啟動 GPT-Live，因此 Conduit 沒有連線。"</string>
     <string name="l_2ee5e844882e" formatted="false">"這個 Hermes 沒有輔助模型欄位。"</string>
     <string name="l_2f077421dd1f" formatted="false">"即時頁面"</string>
     <string name="l_2f282dabaa38" formatted="false">"每位成員都應記住的事項"</string>
@@ -757,6 +768,7 @@
     <string name="l_3c74d95551a5" formatted="false">"任何已儲存的地點"</string>
     <string name="l_3c8cdf37f716" formatted="false">"以下檔案超過群組可接收的 %1$s MB 上限：%2$s。"</string>
     <string name="l_3c9b3433e6f2" formatted="false">"輔助模型"</string>
+    <string name="l_3c9bf0391fcc" formatted="false">"無法在此 Hermes 伺服器上使用 GPT-Live。"</string>
     <string name="l_3cac34e67446" formatted="false">"睡眠"</string>
     <string name="l_3cb964d1e2e1" formatted="false">"回到這裡重新連線。"</string>
     <string name="l_3cc6e124a8e4" formatted="false">"文字大小"</string>
@@ -843,6 +855,7 @@
     <string name="l_43d22a68ed65" formatted="false">"session.context_breakdown 沒有回傳明細"</string>
     <string name="l_43e01f694966" formatted="false">"你所在的街區和城市、精確到約 1 公里的位置，以及到你已儲存地點的距離。"</string>
     <string name="l_43e47c819a99" formatted="false">"正在載入設定檔設定…"</string>
+    <string name="l_43fef29d83f4" formatted="false">"再見|掰掰|拜拜|結束對話|就這樣吧"</string>
     <string name="l_441bda6cd856" formatted="false">"已刪除"</string>
     <string name="l_441d28296d02" formatted="false">"詢問 %s…"</string>
     <string name="l_44236eafd6b4" formatted="false">"這個問題已在別處回答。"</string>
@@ -861,11 +874,13 @@
     <string name="l_45047f7f45b3_other" formatted="false">"確認已選取的 %s 項"</string>
     <string name="l_451345ca3f3d" formatted="false">"在晨間簡報中"</string>
     <string name="l_451c056fc564" formatted="false">"尚無即時頁面"</string>
+    <string name="l_451d11b030c6" formatted="false">"使用 API 金鑰"</string>
     <string name="l_45303cb23430" formatted="false">"你之前說過它沒用"</string>
     <string name="l_4591f52ed735" formatted="false">"儀表板正在執行舊版 Pulse。請重新啟動它以使用更新。"</string>
     <string name="l_4599dfc81b78" formatted="false">"主機金鑰格式錯誤"</string>
     <string name="l_45c956871393" formatted="false">"開啟分享"</string>
     <string name="l_45dba83ab457" formatted="false">"還沒有已解決的工作"</string>
+    <string name="l_45dbdd70502e" formatted="false">"生動"</string>
     <string name="l_45ddf4aabf44_other" formatted="false">"另有 %s 個檔案未包含。"</string>
     <string name="l_45dfa907c938" formatted="false">"Cloudflare 用戶端 ID"</string>
     <string name="l_45e118d0563e" formatted="false">"一般"</string>
@@ -1147,6 +1162,7 @@
     <string name="l_5b524389015a" formatted="false">"已呼叫 %s。此設定檔的來電會打到那台裝置。"</string>
     <string name="l_5b62edf1073d" formatted="false">"你在編輯器中寫字時鍵盤的行為。"</string>
     <string name="l_5b6d13445f4d" formatted="false">"Conduit 通知正常運作"</string>
+    <string name="l_5b75f8a6b2c5" formatted="false">"每通通話時間上限"</string>
     <string name="l_5b9999758913" formatted="false">"接管"</string>
     <string name="l_5ba7d6c1df62" formatted="false">"Pulse 可以在你到達或離開某個已儲存的地點時，提醒你說過要在那裡做的事、提出它為那個時刻保存的內容，並在查詢時使用你的位置。"</string>
     <string name="l_5bb7829901d4" formatted="false">"我的機器人"</string>
@@ -1165,6 +1181,7 @@
     <string name="l_5cf67fb6a2cc" formatted="false">"取消瀏覽器登入"</string>
     <string name="l_5d12bd53552c" formatted="false">"播放"</string>
     <string name="l_5d49d2c3f42f" formatted="false">"來自 Hermes 的變更"</string>
+    <string name="l_5d7a94699a2a" formatted="false">"你的 Hermes 伺服器使用了聲音 %s，而不是 %s。"</string>
     <string name="l_5d7ee768bed5" formatted="false">"Hermes 傳送或寫入的檔案、它繪製的頁面、你附加的檔案和連結會顯示在這裡。"</string>
     <string name="l_5db43860cf5a" formatted="false">"Cloudflare Tunnel（免費）"</string>
     <string name="l_5dc80069a64b" formatted="false">"啟用時，Conduit 會在每次回應後自動再次聆聽，並在長時間安靜時持續聆聽，直到你暫停麥克風。停用時，工作階段會保持開啟，由你手動開始下一次聆聽。這不會更改「暫停麥克風」、「中斷」、「關閉」或喚醒詞設定。"</string>
@@ -1192,6 +1209,7 @@
     <string name="l_5fcebbab81d5" formatted="false">"盡可能在工具輸出中隱藏偵測到的認證資訊。"</string>
     <string name="l_5fcebeefad3c" formatted="false">"基本資訊"</string>
     <string name="l_5fd7559407c4" formatted="false">"由誰回答"</string>
+    <string name="l_5fddfc2cbc86" formatted="false">"Hermes 沒有透過 API 金鑰啟動 GPT-Live，因此 Conduit 沒有連線。請更新 Hermes 通知外掛程式。"</string>
     <string name="l_5ff083834fb7" formatted="false">"已配對 %s 個（共 %s 個）機器人。失敗：%s"</string>
     <string name="l_600584c2d5cc" formatted="false">"頁面"</string>
     <string name="l_601dcc1c87c3" formatted="false">"唯讀"</string>
@@ -1225,7 +1243,10 @@
     <string name="l_62256a20aecf" formatted="false">"可同時運作的子代理程式數量上限。"</string>
     <string name="l_624eff69f51a" formatted="false">"安裝到主機"</string>
     <string name="l_628eea4682a0" formatted="false">"請確保我區域網路中的其他裝置可以連上 Hermes 儀表板，然後告訴我這台電腦的區域網路 IP 位址，以及在 Hermes Conduit 中應該使用的儀表板連接埠。請保持儀表板的身分驗證為啟用狀態。"</string>
+    <string name="l_6290c66216c7" formatted="false">"隨和"</string>
+    <string name="l_62cd1b05ab6c" formatted="false">"ChatGPT 方案"</string>
     <string name="l_62ddaf7e7e90" formatted="false">"語音回覆"</string>
+    <string name="l_62f521bd2a7b" formatted="false">"要向 API 金鑰計費 GPT-Live 嗎？"</string>
     <string name="l_630d0b1949d4" formatted="false">"結束安靜時段"</string>
     <string name="l_6313c5a7a5ba" formatted="false">"如果你已透過自行管理的 HTTPS 主機名稱存取 Hermes，請使用此選項。"</string>
     <string name="l_633018f5a717" formatted="false">"重新命名專案"</string>
@@ -1261,11 +1282,13 @@
     <string name="l_65bfc9cee585" formatted="false">"已提出"</string>
     <string name="l_65c1634e6d23" formatted="false">"Hermes 無法掃描此技能，因此無法從這裡安裝。"</string>
     <string name="l_65c821a596ce" formatted="false">"即時"</string>
+    <string name="l_65f87e4c3d33" formatted="false">"無法準備 GPT-Live 通話。"</string>
     <string name="l_660cb8155d48" formatted="false">"需要登入"</string>
     <string name="l_66128dbfe04b" formatted="false">"使用「%s」"</string>
     <string name="l_6639cc226080" formatted="false">"請先在「設定」&gt;「通知」中將這支手機與此設定檔配對。此設定檔完成配對前，Hermes 來電會保持關閉。"</string>
     <string name="l_6662c40bac78" formatted="false">"鍵盤"</string>
     <string name="l_66639f7d455d" formatted="false">"二進位"</string>
+    <string name="l_66a5373e286d" formatted="false">"Haetsal（햇살）和 Hanul（한울）是 ChatGPT 的韓語語音。和其他語音一樣，它們用通話的語言說話。如果你的 ChatGPT 方案不提供某個語音，通話將無法開始。"</string>
     <string name="l_66aabd91fc41" formatted="false">"新"</string>
     <string name="l_66ad6e9f82f1" formatted="false">"已暫停至 %s。"</string>
     <string name="l_66b7a7289e02" formatted="false">"我已在螢幕上完成。繼續吧。"</string>
@@ -1350,6 +1373,7 @@
     <string name="l_6da744e70b08" formatted="false">"你或 Hermes 已經在處理了"</string>
     <string name="l_6dc4490b4e07" formatted="false">"來電響鈴、鈴聲與自動接聽"</string>
     <string name="l_6dcd22d63948" formatted="false">"無法載入 Hermes 的模型目錄。"</string>
+    <string name="l_6de0fb7bf993" formatted="false">"GPT-Live"</string>
     <string name="l_6e009019bc47" formatted="false">"向 %s 提問、附加檔案或照片，或輸入 / 瀏覽指令。"</string>
     <string name="l_6e06ef36a346" formatted="false">"Hermes 呼叫你時，會像一般電話一樣響起。"</string>
     <string name="l_6e157c5da441" formatted="false">"建立"</string>
@@ -1501,8 +1525,10 @@
     <string name="l_78eb2fef8aef" formatted="false">"喚醒詞"</string>
     <string name="l_78f67cdb0192" formatted="false">"就此聊天另問一個問題"</string>
     <string name="l_7900c5e0ffde" formatted="false">"無法載入技能與工具：%s"</string>
+    <string name="l_7930bf9fc20b" formatted="false">"平靜"</string>
     <string name="l_797c62564817" formatted="false">"回合上限、終端機與工具輸出"</string>
     <string name="l_797d56a80b48" formatted="false">"立即輪換金鑰"</string>
+    <string name="l_79860ee6e611" formatted="false">"使用 Hermes 個性"</string>
     <string name="l_79a98db6dbaf" formatted="false">"即時通話畫面上的光球會隨通話移動。關閉此項可使用靜止的光球，並減少耗電。僅適用於這台裝置。"</string>
     <string name="l_79ba5e1b3f99" formatted="false">"之後"</string>
     <string name="l_79fa249860fb" formatted="false">"使用此模型？"</string>
@@ -1553,6 +1579,7 @@
     <string name="l_7e58a6e8d89e" formatted="false">"色相"</string>
     <string name="l_7e6160179e9f" formatted="false">"沒有點名任何人的訊息由負責人決定交給誰。@提及和 @everyone 仍會直接傳給這些成員。"</string>
     <string name="l_7e64515077e5" formatted="false">"半徑：%s 公尺"</string>
+    <string name="l_7e6bb550a7ca" formatted="false">"Hermes 傳回了無效的 GPT-Live 應答。"</string>
     <string name="l_7e6d839fa4bf" formatted="false">"無法開啟 Local Live 連線。"</string>
     <string name="l_7e810393319b" formatted="false">"登入 %s？"</string>
     <string name="l_7e8f49e9ce6f" formatted="false">"交還"</string>
@@ -1612,6 +1639,7 @@
     <string name="l_834e52878428" formatted="false">"它自己做的事"</string>
     <string name="l_838decec9174" formatted="false">"你的機器人會登記它們擁有、維護或可取得的內容，讓其他機器人知道該找誰。目錄只存標題、簡短說明和位置，從不存內容；找到條目不會讓機器人得到任何東西，它仍需向擁有者請求。機器人可以讓自己的條目更私密；只有你能放寬，在這裡或在機器人的持有清單中。"</string>
     <string name="l_83977959ab45" formatted="false">"金鑰 ID 不符"</string>
+    <string name="l_83a829e03200" formatted="false">"自信"</string>
     <string name="l_83b9391a2a69" formatted="false">"閘道器沒有回傳工作階段"</string>
     <string name="l_83e86e926459" formatted="false">"Hermes 不會在 Conduit 聊天中執行 /%s。"</string>
     <string name="l_84069fb314d6" formatted="false">"你未接聽的 Hermes 來電。"</string>
@@ -1674,8 +1702,10 @@
     <string name="l_88b88becfe9f" formatted="false">"⚠️ 指令別名過多。"</string>
     <string name="l_88bc3fe3dadd" formatted="false">"報告"</string>
     <string name="l_88bc529428be" formatted="false">"正在等待你的輸入或核准"</string>
+    <string name="l_88d0369ee827" formatted="false">"按通話分鐘向你的 Hermes 伺服器的 OpenAI API 金鑰計費，與任何 ChatGPT 方案分開。通話畫面會顯示通話使用的是哪一種。"</string>
     <string name="l_88d8294ba01a" formatted="false">"此 Hermes 上的所有機器人。"</string>
     <string name="l_89098eb51d7b" formatted="false">"傳送測試通知"</string>
+    <string name="l_892f4660c17d" formatted="false">"向你的 Hermes 伺服器登入的 ChatGPT 訂閱計費。通話絕不會自行改用 API 金鑰。"</string>
     <string name="l_893321ce2c6f" formatted="false">"保留目前映像"</string>
     <string name="l_895de29601b5" formatted="false">"Hermes 會記住這些名稱以及你所在的位置。地點的位置永遠不會離開這支手機。私人地點只會以「一個私人地點」被提及。"</string>
     <string name="l_897ac855f273" formatted="false">"代稱在建立後無法更改。"</string>
@@ -1692,6 +1722,7 @@
     <string name="l_8a92d8aab6e6" formatted="false">"此伺服器上尚無專案：看板維持不限範圍（暫存工作區）。"</string>
     <string name="l_8aa57de6dce6" formatted="false">"變更"</string>
     <string name="l_8ac4c5762384" formatted="false">"需要安裝權限"</string>
+    <string name="l_8ac4f97aadee" formatted="false">"GPT-Live 拒絕了對話：%s"</string>
     <string name="l_8ad26ecef693" formatted="false">"頁面已不在主機上"</string>
     <string name="l_8ad2b7db7a08" formatted="false">"現在沒人在用。上次使用：%s，%s。"</string>
     <string name="l_8b02f3de3906" formatted="false">"未連線"</string>
@@ -1726,6 +1757,7 @@
     <string name="l_8d5a5e72e8e8" formatted="false">"該 google-services.json 缺少必要的 Firebase 設定。請重新貼上完整的檔案。"</string>
     <string name="l_8d65c4e273cb_other" formatted="false">"每 %s 小時"</string>
     <string name="l_8d6b34815ba4" formatted="false">"顯示名稱"</string>
+    <string name="l_8d870702012a" formatted="false">"明亮"</string>
     <string name="l_8d87f6060d1b" formatted="false">"推播中繼器已將註冊驗證傳送給這支手機，但尚未送達。請檢查此裝置的網路連線後再試一次。"</string>
     <string name="l_8da2959d3753" formatted="false">"連線尚未開啟"</string>
     <string name="l_8dbe80503c12" formatted="false">"已安裝的上下文管理引擎。"</string>
@@ -1866,6 +1898,7 @@
     <string name="l_999768a6a8dc" formatted="false">"Modal 映像檔"</string>
     <string name="l_999a03e8d245" formatted="false">"Conduit 傳送多久之前的資料。超過 30 天需要 Health Connect 的歷史記錄權限。"</string>
     <string name="l_999deb74b816" formatted="false">"語音訊息"</string>
+    <string name="l_99b6d1ac799c" formatted="false">"這通通話已達到 API 金鑰的時間上限。"</string>
     <string name="l_99bf283734f5" formatted="false">"執行時"</string>
     <string name="l_99c141c5a048" formatted="false">"傳入工具命令的環境變數，每行一個。"</string>
     <string name="l_99c8ca3e4292" formatted="false">"至少 %s"</string>
@@ -1876,6 +1909,7 @@
     <string name="l_9a074d462044" formatted="false">"模型未儲存。"</string>
     <string name="l_9a1fc1731f62" formatted="false">"問題"</string>
     <string name="l_9a44d4e50a76" formatted="false">"技能中心"</string>
+    <string name="l_9a6a061a1f09" formatted="false">"透過 Hermes 伺服器上登入的 ChatGPT 進行即時對話，並把事情交給 Hermes 處理。需要 Hermes 通知外掛程式。"</string>
     <string name="l_9a718c1c5b44" formatted="false">"新任務會鏡像專案的主要儲存庫。"</string>
     <string name="l_9a76d88d8aef" formatted="false">"無法使用該圖片。"</string>
     <string name="l_9a77c085c9e7" formatted="false">"有可用更新！版本 %s"</string>
@@ -1926,6 +1960,7 @@
     <string name="l_9d7163be7057" formatted="false">"此聊天尚未執行任何內容。"</string>
     <string name="l_9d8376ecda47" formatted="false">"Conduit 會依你選擇的詳細程度，將你的位置以端對端加密方式傳送到 %s 設定檔（%s）。它從不經過 Conduit 的通知轉送，Conduit 的開發者也無法看到。"</string>
     <string name="l_9d8754aa0c0b" formatted="false">"請先選擇 UnifiedPush 分發器。"</string>
+    <string name="l_9d8778367013" formatted="false">"可用（%s，聲音 %s）"</string>
     <string name="l_9d9cec22f36f" formatted="false">"計時器"</string>
     <string name="l_9dd99d2cb140" formatted="false">"下週回來"</string>
     <string name="l_9dedba0eb347" formatted="false">"校正錯字，並讓每個句子以大寫字母開始。"</string>
@@ -2067,6 +2102,7 @@
     <string name="l_a752fd904e07" formatted="false">"語音伺服器與本機 Live"</string>
     <string name="l_a771fe660534" formatted="false">"正在說話"</string>
     <string name="l_a78293e94b75" formatted="false">"你選了「%s」"</string>
+    <string name="l_a7860d3ea6e6" formatted="false">"伺服器預設"</string>
     <string name="l_a797e30923ac" formatted="false">"主題"</string>
     <string name="l_a798882f1c31" formatted="false">"已鎖定"</string>
     <string name="l_a79d5c6b190f" formatted="false">"%s 說它已移走"</string>
@@ -2123,6 +2159,7 @@
     <string name="l_ab9befa1884e" formatted="false">"建議"</string>
     <string name="l_aba34ae32137" formatted="false">"或輸入自訂答案…"</string>
     <string name="l_aba96c4a0eec" formatted="false">"在此處或 Hermes Desktop 中建立的專案會顯示在這裡。"</string>
+    <string name="l_abaec4522bf6" formatted="false">"計費"</string>
     <string name="l_ac13e4f303bb" formatted="false">"正在傳送訊息"</string>
     <string name="l_ac16243638e5" formatted="false">"午間不發通知"</string>
     <string name="l_ac3cb07f3a5e" formatted="false">"需要休息時，隨時可以暫停麥克風。"</string>
@@ -2222,6 +2259,7 @@
     <string name="l_b372456bec6c" formatted="false">"一次快速的模型呼叫會判斷訊息是給誰的。@提及仍會直接傳給你點名的成員。"</string>
     <string name="l_b372f8bdbbfa" formatted="false">"要停止螢幕嗎？"</string>
     <string name="l_b37554f695b1" formatted="false">"聯絡人"</string>
+    <string name="l_b3822f952855" formatted="false">"Hermes 來電使用 API 金鑰"</string>
     <string name="l_b398f2c801d3" formatted="false">"聽寫應辨識的名稱和術語，依你想要的寫法填寫：公司、人名、產品。"</string>
     <string name="l_b3bd0b5a7049" formatted="false">"繼續"</string>
     <string name="l_b3c68d7af367" formatted="false">"營養"</string>
@@ -2302,6 +2340,7 @@
     <string name="l_b906deff5668" formatted="false">"會朗讀目前開啟聊天中到達的每一則回覆，不論訊息是你輸入還是聽寫的。可從播放器或喇叭按鈕停止。朗讀只會在 Conduit 畫面開啟時開始，然後會在手機鎖定後繼續。"</string>
     <string name="l_b90e486d6ac2" formatted="false">"顯示此聊天的代理和背景程序"</string>
     <string name="l_b90e8969f750" formatted="false">"女性 · 日本"</string>
+    <string name="l_b92d51bc9701" formatted="false">"無法在此 Hermes 伺服器上使用 GPT-Live：%s"</string>
     <string name="l_b94d7e06d98e" formatted="false">"無法繼續此對話：%s"</string>
     <string name="l_b95ef36d323e" formatted="false">"儀表板已就緒"</string>
     <string name="l_b98c7cafb8f6" formatted="false">"SHA-256 指紋"</string>
@@ -2582,6 +2621,7 @@
     <string name="l_d0367cd1abaf" formatted="false">"記憶容量"</string>
     <string name="l_d03e8a2eff0b" formatted="false">"查看了你在哪裡"</string>
     <string name="l_d0517071aa37" formatted="false">"連結"</string>
+    <string name="l_d05f98f91f37" formatted="false">"Hermes 打給你時，除非開啟此選項，否則通話會使用 ChatGPT 訂閱。"</string>
     <string name="l_d06a8528c29c" formatted="false">"今天讓 Pulse 安靜"</string>
     <string name="l_d08cfec5e8fe" formatted="false">"%s 未及時回應。"</string>
     <string name="l_d08d8da0b3e1" formatted="false">"思考中"</string>
@@ -2673,6 +2713,7 @@
     <string name="l_d7234dbb4108" formatted="false">"%s回來"</string>
     <string name="l_d725d001fa87" formatted="false">"應用程式資訊、隱私與已儲存的聊天"</string>
     <string name="l_d74340399e2a" formatted="false">"目前的設定檔"</string>
+    <string name="l_d76d93ecc5d7" formatted="false">"精明"</string>
     <string name="l_d770442bc5c3" formatted="false">"此機器人還沒有可用的模型，因此跳過了自我介紹。請編輯機器人並選擇一個模型。"</string>
     <string name="l_d7708a3161c9" formatted="false">"匯入 google-services.json 檔案"</string>
     <string name="l_d77989c1e3c0" formatted="false">"為什麼？"</string>
@@ -2774,6 +2815,7 @@
     <string name="l_deb9d03cf06d" formatted="false">"核准"</string>
     <string name="l_debe2cfa1146" formatted="false">"將截圖移到新聊天。"</string>
     <string name="l_dec1fccaba73" formatted="false">"知識"</string>
+    <string name="l_dec66c5bf0f7" formatted="false">"韓語"</string>
     <string name="l_dedf4871ad71" formatted="false">"Gemini Live 目前需要在 Hermes 伺服器上設定 GEMINI_API_KEY 或 GOOGLE_API_KEY。conduit_push 外掛尚未能從 Google AI Ultra OAuth 登入鑄造 Live 權杖。"</string>
     <string name="l_df06982d09d2" formatted="false">"Hermes 從應用程式自我更新時，保留或捨棄本機原始碼變更。從終端機更新時一律會詢問。"</string>
     <string name="l_df0ad373b7ff" formatted="false">"青色"</string>
@@ -2874,6 +2916,7 @@
     <string name="l_e71d09f6e038" formatted="false">"除非你說不，否則繼續"</string>
     <string name="l_e740ad6263f3" formatted="false">"無法使用閘道連線。"</string>
     <string name="l_e74b56a3e782" formatted="false">"仍然使用"</string>
+    <string name="l_e775f34448ff" formatted="false">"GPT-Live 通話將使用你的 Hermes 伺服器的 OpenAI API 金鑰，OpenAI 按通話分鐘計費，與任何 ChatGPT 方案分開。你的 Hermes 伺服器也必須允許（設定檔設定中的 voice.gpt_live.conduit_api_billing）。"</string>
     <string name="l_e782ebd27a42" formatted="false">"已記錄你的回答"</string>
     <string name="l_e7b0965614f7" formatted="false">"選擇照片"</string>
     <string name="l_e7ba18ed8232" formatted="false">"血糖"</string>
@@ -2884,8 +2927,10 @@
     <string name="l_e7f58c9dec52" formatted="false">"折疊 %s"</string>
     <string name="l_e810f0276586" formatted="false">"已加入你的提醒事項"</string>
     <string name="l_e81c69a19459" formatted="false">"留空即可沿用 %s"</string>
+    <string name="l_e82fd8d14987" formatted="false">"開朗"</string>
     <string name="l_e83f6d9d00f3" formatted="false">"正在與子代理協作"</string>
     <string name="l_e86a7b9cb996" formatted="false">"與 %s 一起"</string>
+    <string name="l_e878a0ce66f4" formatted="false">"GPT-Live 結束了對話。"</string>
     <string name="l_e8799ff7a023" formatted="false">"有已連結的人"</string>
     <string name="l_e879b0be0190" formatted="false">"看板"</string>
     <string name="l_e890c80134fb" formatted="false">"提醒未完成或快到期的事：每天三則提醒。"</string>
@@ -2933,6 +2978,7 @@
     <string name="l_ec9640d5a3fe" formatted="false">"暫停朗讀回覆"</string>
     <string name="l_ecb26f46e394" formatted="false">"緊急"</string>
     <string name="l_ecc98f669297" formatted="false">"無法載入工作設定。"</string>
+    <string name="l_ecd3ebe84ce9" formatted="false">"GPT-Live 連線已中斷。"</string>
     <string name="l_ed06b9794711" formatted="false">"忽略問題"</string>
     <string name="l_ed1897b414d0" formatted="false">"刪除此頁面？"</string>
     <string name="l_ed28e0686e12" formatted="false">"中斷連接"</string>
@@ -3130,6 +3176,7 @@
     <string name="l_fd346d89a760" formatted="false">"回答長度"</string>
     <string name="l_fd3613c82c78" formatted="false">"雙指張開以放大。用兩根手指拖移以四處查看。"</string>
     <string name="l_fd39ace74a72" formatted="false">"安裝完成"</string>
+    <string name="l_fd3b4d9503ed" formatted="false">"使用 API 金鑰的通話達到此上限時會道別並結束。"</string>
     <string name="l_fd3cd11bbe88" formatted="false">"自動下載新版本並提示安裝"</string>
     <string name="l_fd3e79699426" formatted="false">"正在連線…"</string>
     <string name="l_fd50f43d843f" formatted="false">"關閉分享"</string>
@@ -3163,6 +3210,7 @@
     <string name="l_ffb2e628b0e9" formatted="false">"正在加入…"</string>
     <string name="l_ffb4a1c8efa3" formatted="false">"其他設定檔"</string>
     <string name="l_ffbb6ec1b2b4" formatted="false">"壓縮"</string>
+    <string name="l_ffbf668169d3" formatted="false">"沉穩"</string>
     <string name="l_ffe6d1bb2d12" formatted="false">"無法編碼語音請求。"</string>
     <string name="l_ffe8e99492ee" formatted="false">"訂閱源"</string>
 </resources>

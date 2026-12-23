@@ -1,6 +1,7 @@
 package app.conduit.android.voice
 
 import android.content.Context
+import app.conduit.android.voice.live.GptLiveBilling
 
 /**
  * This phone's voice choices (iOS keeps them in `UserDefaults`:
@@ -81,6 +82,35 @@ class VoicePrefs(context: Context) {
     var liveAnswerLength: String
         get() = prefs.getString("liveAnswerLength", null) ?: "standard"
         set(value) = prefs.edit().putString("liveAnswerLength", value).apply()
+
+    /** Who pays for GPT-Live calls (iOS `gptLiveBilling`): the ChatGPT plan until the user confirms the API key. */
+    var gptLiveBilling: GptLiveBilling
+        get() = GptLiveBilling.of(prefs.getString("gptLiveBilling", null))
+        set(value) = prefs.edit().putString("gptLiveBilling", value.key).apply()
+
+    /** GPT-Live's voice on the ChatGPT plan, and on the API key, which has other voices; null uses the host's. */
+    var gptLiveVoice: String?
+        get() = prefs.getString("gptLiveVoice", null)
+        set(value) = prefs.edit().putString("gptLiveVoice", value).apply()
+
+    var gptLiveApiVoice: String?
+        get() = prefs.getString("gptLiveApiVoice", null)
+        set(value) = prefs.edit().putString("gptLiveApiVoice", value).apply()
+
+    /** The minutes an API-key call may run; 0 is no limit (iOS `GPTLiveAPICallLimit`). */
+    var gptLiveApiMaxMinutes: Int
+        get() = prefs.getInt("gptLiveApiMaxMinutes", 20)
+        set(value) = prefs.edit().putInt("gptLiveApiMaxMinutes", value).apply()
+
+    /** Calls Hermes places may use the API key too. Off: nobody pays per minute for a call they didn't start. */
+    var gptLiveApiHermesCalls: Boolean
+        get() = prefs.getBoolean("gptLiveApiHermesCalls", false)
+        set(value) = prefs.edit().putBoolean("gptLiveApiHermesCalls", value).apply()
+
+    /** GPT-Live speaks as the profile's SOUL.md persona. Off until turned on: it sends SOUL.md to OpenAI. */
+    var gptLivePersonality: Boolean
+        get() = prefs.getBoolean("gptLivePersonality", false)
+        set(value) = prefs.edit().putBoolean("gptLivePersonality", value).apply()
 
     var keepScreenAwake: Boolean
         get() = prefs.getBoolean("keepScreenAwake", true)

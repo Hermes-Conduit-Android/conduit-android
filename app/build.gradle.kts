@@ -143,6 +143,9 @@ dependencies {
     implementation(libs.camera.view)
     implementation(libs.mlkit.barcode.scanning)
     implementation(libs.guava)
+    // GPT-Live's audio and events travel over WebRTC, which Android doesn't have. This is Google's library as LiveKit
+    // publishes it, under a package name of its own and without the video codecs a voice call doesn't need.
+    implementation(libs.webrtc)
 
     testImplementation(libs.junit)
     testImplementation(libs.org.json)

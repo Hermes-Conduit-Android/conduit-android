@@ -21,6 +21,7 @@ class VoiceModeTest {
     fun mapsDirectLiveProvidersOnlyForDirectModes() {
         assertNull(VoiceMode.Classic.liveProvider)
         assertNull(VoiceMode.LocalLive.liveProvider)
+        assertNull(VoiceMode.GptLive.liveProvider)
         assertEquals(DirectLiveProvider.Gemini, VoiceMode.GeminiLive.liveProvider)
         assertEquals(DirectLiveProvider.Qwen, VoiceMode.QwenLive.liveProvider)
         assertEquals(DirectLiveProvider.Grok, VoiceMode.GrokLive.liveProvider)

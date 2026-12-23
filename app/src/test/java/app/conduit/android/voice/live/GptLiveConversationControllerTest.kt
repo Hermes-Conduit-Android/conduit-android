@@ -1,0 +1,403 @@
+package app.conduit.android.voice.live
+
+import android.app.Application
+import app.conduit.android.launch.SharedPictureKind
+import app.conduit.android.proto.ChatMessage
+import app.conduit.android.proto.Role
+import app.conduit.android.voice.VoiceChatPort
+import app.conduit.android.voice.VoicePrefs
+import app.conduit.android.voice.VoiceState
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.currentTime
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = Application::class)
+class GptLiveConversationControllerTest {
+    private class Chat : VoiceChatPort {
+        override val updates = MutableStateFlow<Pair<List<ChatMessage>, Boolean>>(emptyList<ChatMessage>() to false)
+        val sent = mutableListOf<String>()
+        override val waitsForUser = MutableStateFlow(false)
+        override fun send(text: String) {
+            sent += text
+            updates.value = updates.value.first + ChatMessage(id = "u${sent.size}", role = Role.User, text = text) to true
+        }
+        override fun stop() = Unit
+        fun reply(text: String) {
+            updates.value = updates.value.first + ChatMessage(id = "a${sent.size}", role = Role.Assistant, text = text) to false
+        }
+    }
+
+    private val prefs = VoicePrefs(RuntimeEnvironment.getApplication())
+    private val host = FakeGptLiveHost()
+    private val chat = Chat()
+    private val peers = mutableListOf<FakeGptLivePeer>()
+    private val peer get() = peers.last()
+    private var ended = 0
+    private var attended = true
+    private var picture: SharedPictureKind? = null
+    private lateinit var call: GptLiveConversationController
+
+    private fun call(isCallFromHermes: Boolean = false, test: suspend TestScope.() -> Unit) = runTest {
+        call = GptLiveConversationController(
+            prefs, GptLiveClient(host) { "default" }, chat,
+            makePeer = { listener -> FakeGptLivePeer(listener).also { peers += it } },
+            personality = { "A pirate." },
+            isCallFromHermes = isCallFromHermes,
+            pendingPictureKind = { picture },
+            isAttended = { attended },
+            onEnded = { ended++ },
+            scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob()),
+            now = { currentTime },
+        )
+        try {
+            call.start()
+            test()
+        } finally {
+            call.release()
+        }
+    }
+
+    private fun spoken() = peer.appended("session.commentary.append").joinToString("")
+    private fun billed() = host.sessions.last()["billing"]!!.jsonPrimitive.content
+
+    @Test fun connectsThenListens() = call {
+        assertTrue(call.isConnecting)
+        peer.started()
+        assertFalse(call.isConnecting)
+        assertEquals(VoiceState.Listening, call.state)
+        assertEquals("ChatGPT plan", call.note)
+        peer.user("hello")
+        peer.model("Hi")
+        peer.model(" there")
+        assertEquals("hello", call.lastHeard)
+        assertEquals("Hi there", call.lastReply)
+        assertEquals(VoiceState.Speaking, call.state)
+        advanceTimeBy(5_000)
+        assertEquals(VoiceState.Listening, call.state)
+    }
+
+    @Test fun aDelegationGoesToTheChatOnceAndItsReplyComesBackOnIt() = call {
+        peer.started()
+        peer.user("check my")
+        peer.user(" mail")
+        peer.delegation("d1")
+        assertEquals(listOf("check my mail"), chat.sent)
+        assertEquals(VoiceState.Thinking, call.state)
+
+        // The same words are never sent again.
+        peer.delegation("d2")
+        assertEquals(1, chat.sent.size)
+        assertTrue(GptLiveInstructions.NO_NEW_INPUT in peer.appended("session.thinking.append"))
+
+        advanceTimeBy(5_000)
+        assertEquals("", spoken())
+        chat.reply("Two new messages.")
+        advanceTimeBy(5_000)
+        assertTrue(spoken().contains("<latest_reply>\nTwo new messages.\n</latest_reply>"))
+        assertFalse(spoken().contains("kept talking"))
+        assertEquals("d1", peer.sent.last()["delegation_id"]!!.jsonPrimitive.content)
+    }
+
+    @Test fun aReplyWaitsUntilNobodySpeaks() = call {
+        peer.started()
+        peer.user("check my mail")
+        peer.delegation("d1")
+        advanceTimeBy(5_000)
+        peer.model("One moment")
+        chat.reply("Nothing new.")
+        advanceTimeBy(500)
+        assertEquals("", spoken())
+        advanceTimeBy(5_000)
+        assertTrue(spoken().contains("Nothing new."))
+    }
+
+    @Test fun aLateReplySaysThatTheUserKeptTalking() = call {
+        peer.started()
+        peer.user("check my mail")
+        peer.delegation("d1")
+        advanceTimeBy(5_000)
+        peer.user("oh and it's cold today")
+        chat.reply("Nothing new.")
+        advanceTimeBy(10_000)
+        assertTrue(spoken().startsWith("[The user kept talking"))
+        assertTrue(spoken().contains("Nothing new."))
+    }
+
+    @Test fun aSecondRequestWaitsForTheFirst() = call {
+        peer.started()
+        peer.user("check my mail")
+        peer.delegation("d1")
+        advanceTimeBy(5_000)
+        peer.user("and my calendar")
+        peer.delegation("d2")
+        assertEquals(1, chat.sent.size)
+        advanceTimeBy(5_000)
+        assertTrue(spoken().contains("still working"))
+
+        // The refused words don't ride along with the next request: it may have nothing to do with them.
+        chat.reply("Done.")
+        advanceTimeBy(20_000)
+        peer.user("what is the time")
+        peer.delegation("d3")
+        assertTrue(chat.sent.last().startsWith("what is the time" + GptLiveInstructions.CONTEXT_MARKER))
+        assertTrue(chat.sent.last().contains("User (handled separately): and my calendar"))
+    }
+
+    @Test fun saysWhenHermesNeedsTheUser() = call {
+        peer.started()
+        peer.user("delete the backups")
+        peer.delegation("d1")
+        advanceTimeBy(5_000)
+        chat.waitsForUser.value = true
+        advanceTimeBy(5_000)
+        assertTrue(spoken().contains("approval or an answer"))
+
+        // Another request is told the same, not that Hermes is working.
+        peer.user("and now")
+        peer.delegation("d2")
+        advanceTimeBy(10_000)
+        assertFalse(spoken().contains("still working"))
+        assertEquals("d2", peer.sent.last()["delegation_id"]!!.jsonPrimitive.content)
+
+        chat.waitsForUser.value = false
+        chat.reply("Deleted.")
+        advanceTimeBy(10_000)
+        assertTrue(spoken().contains("Deleted."))
+    }
+
+    @Test fun anApprovalGivenInTimeIsNotAskedFor() = call {
+        peer.started()
+        peer.user("delete the backups")
+        peer.delegation("d1")
+        chat.waitsForUser.value = true
+        advanceTimeBy(500)
+        chat.waitsForUser.value = false
+        advanceTimeBy(10_000)
+        assertEquals("", spoken())
+    }
+
+    @Test fun aForgottenCallEndsButNotWhileSomeoneTalks() = call {
+        peer.started()
+        advanceTimeBy(3_600_000)
+        assertEquals(0, ended)
+        attended = false
+        advanceTimeBy(299_000)
+        peer.user("still here")
+        advanceTimeBy(299_000)
+        assertEquals(0, ended)
+        advanceTimeBy(2_000)
+        assertEquals(1, ended)
+        assertTrue(peer.closed)
+    }
+
+    @Test fun theCaptionKeepsAllTurnsOfOneSide() = call {
+        peer.started()
+        peer.model("Let me check.")
+        advanceTimeBy(5_000)
+        peer.model("Two messages.")
+        assertEquals("Let me check. Two messages.", call.lastReply)
+        peer.user("thanks")
+        peer.model("Sure.")
+        assertEquals("Sure.", call.lastReply)
+    }
+
+    // --- Codex's earlier events, whose delegations carry text and which end their own turns ---
+
+    private fun frameless(message: String) = peer.listener.onMessage(message)
+    private fun framelessDelegation(id: String, text: String) = frameless(
+        """{"type":"delegation.created","item":{"type":"delegation","target":"client","id":"$id","content":[{"type":"input_text","text":"$text"}]}}""",
+    )
+
+    @Test fun aFramelessRequestIsTheUsersWholeTurn() {
+        host.answerFrameless()
+        call {
+            peer.started()
+            assertEquals(emptyList<Any>(), peer.sent)
+            frameless("""{"type":"turn.done","turn":{"role":"user","transcript":"Check my mail and my calendar"}}""")
+            framelessDelegation("d1", "my calendar")
+            assertEquals(listOf("Check my mail and my calendar"), chat.sent)
+            assertEquals("delegation.context.append", peer.sent.last()["type"]!!.jsonPrimitive.content)
+            assertEquals("d1", peer.sent.last()["delegation_item_id"]!!.jsonPrimitive.content)
+        }
+    }
+
+    @Test fun aFramelessRequestBeforeAnyWordsUsesItsText() {
+        host.answerFrameless()
+        call {
+            peer.started()
+            framelessDelegation("d1", "check the mail")
+            assertEquals(listOf("check the mail"), chat.sent)
+        }
+    }
+
+    @Test fun theModelsEndMarkerEndsAFramelessCall() {
+        host.answerFrameless()
+        call {
+            peer.started()
+            frameless("""{"type":"turn.done","turn":{"role":"user","transcript":"That was all I needed, talk tomorrow, bye"}}""")
+            framelessDelegation("d1", "End call:")
+            advanceTimeBy(5_000)
+            assertEquals(1, ended)
+            assertEquals(emptyList<String>(), chat.sent)
+        }
+    }
+
+    @Test fun aGoodbyeEndsTheCallAfterTheModelsOwn() = call {
+        peer.started()
+        peer.user("Goodbye.")
+        advanceTimeBy(GptLiveProtocol.USER_QUIET_MS + 1)
+        assertFalse(peer.microphone)
+        peer.model("Bye!")
+        advanceTimeBy(1_000)
+        assertEquals(0, ended)
+        advanceTimeBy(5_000)
+        assertEquals(1, ended)
+        assertFalse(call.isActive)
+        assertTrue(peer.closed)
+        assertEquals(emptyList<String>(), chat.sent)
+    }
+
+    @Test fun aLostConnectionIsReplacedWithTheConversationSoFar() = call {
+        peer.started()
+        call.pauseMicrophone()
+        peer.user("hello")
+        peer.model("Hi")
+        peer.listener.onDisconnected()
+        assertTrue(call.isConnecting)
+        assertEquals(2, peers.size)
+        assertTrue(peers.first().closed)
+        assertFalse(peer.microphone)
+        assertEquals(2, host.sessions.last()["history"]!!.jsonArray.size)
+        peer.started()
+        assertFalse(call.isConnecting)
+        assertTrue(spoken().contains("this is a new session for the same call"))
+    }
+
+    @Test fun aNewSessionKnowsWhichPictureWaitsNow() = call {
+        fun briefing() = host.sessions.last()["briefing"]!!.jsonPrimitive.content
+        assertFalse(briefing().contains("screenshot"))
+        peer.started()
+        picture = SharedPictureKind.SCREENSHOT
+        peer.listener.onDisconnected()
+        assertTrue(briefing().contains("shared a screenshot"))
+    }
+
+    @Test fun aLongCallRejoinsWithOnlyItsNewestTurns() = call {
+        peer.started()
+        repeat(10) {
+            peer.user("x".repeat(1_000))
+            advanceTimeBy(GptLiveProtocol.USER_QUIET_MS + 1)
+        }
+        peer.listener.onDisconnected()
+        assertEquals(6, host.sessions.last()["history"]!!.jsonArray.size)
+    }
+
+    @Test fun givesUpAfterAFewNewSessions() = call {
+        peer.started()
+        host.onSession = { host.obj("""{"ok":false,"detail":"Busy"}""") }
+        peer.listener.onDisconnected()
+        advanceTimeBy(60_000)
+        // The call itself, one new session at once and three more tries.
+        assertEquals(5, host.sessions.size)
+        assertEquals(VoiceState.Failed("Busy"), call.state)
+        assertTrue(peers.all { it.closed })
+    }
+
+    @Test fun aCallThatCannotHearSaysSo() = call {
+        peer.started()
+        peer.listener.onMicrophoneFailed()
+        advanceTimeBy(60_000)
+        assertEquals(VoiceState.Failed("The microphone is not available right now."), call.state)
+        assertEquals(1, peers.size)
+
+        // Trying again starts a new call.
+        call.listen()
+        peer.started()
+        assertEquals(VoiceState.Listening, call.state)
+    }
+
+    @Test fun theApiKeyIsUsedOnlyWhereItWasAllowed() {
+        call { assertEquals("subscription", billed()) }
+        prefs.gptLiveBilling = GptLiveBilling.Api
+        call { assertEquals("api", billed()) }
+        call(isCallFromHermes = true) { assertEquals("subscription", billed()) }
+        prefs.gptLiveApiHermesCalls = true
+        call(isCallFromHermes = true) { assertEquals("api", billed()) }
+    }
+
+    @Test fun anApiKeyCallEndsAtItsTimeLimit() {
+        prefs.gptLiveBilling = GptLiveBilling.Api
+        prefs.gptLiveApiMaxMinutes = 5
+        call {
+            peer.started()
+            advanceTimeBy(5 * 60_000L - 1)
+            assertEquals("", spoken())
+            advanceTimeBy(2)
+            assertTrue(spoken().contains("time limit"))
+            // The model may take a moment to begin its goodbye, which must not be cut off.
+            advanceTimeBy(4_000)
+            assertEquals(0, ended)
+            peer.model("Goodbye!")
+            advanceTimeBy(10_000)
+            assertEquals(1, ended)
+        }
+    }
+
+    @Test fun thePersonaIsSentOnlyWhenAllowed() {
+        fun briefing() = host.sessions.last()["briefing"]!!.jsonPrimitive.content
+        call { assertFalse(briefing().contains("A pirate.")) }
+        prefs.gptLivePersonality = true
+        call { assertTrue(briefing().contains("A pirate.")) }
+    }
+
+    @Test fun aBriefingTheHostDidNotTakeIsAppended() = call {
+        peer.started()
+        assertTrue(peer.appended("session.instructions.append").joinToString("").contains("Conduit voice app rules"))
+    }
+
+    @Test fun aPictureIsMentionedQuietly() = call {
+        peer.started()
+        call.notePendingPicture(GptLiveInstructions.pictureNotice(SharedPictureKind.SCREENSHOT))
+        advanceTimeBy(1_000)
+        assertTrue(peer.appended("session.thinking.append").joinToString("").contains("shared a screenshot"))
+        assertEquals("", spoken())
+    }
+
+    @Test fun closingStopsEverything() = call {
+        peer.started()
+        call.close()
+        assertTrue(peer.closed)
+        assertEquals(VoiceState.Idle, call.state)
+        assertEquals(0, ended)
+        advanceTimeBy(60_000)
+        assertEquals(1, peers.size)
+    }
+
+    @Test fun picksAHeadsetBeforeTheLoudspeaker() {
+        val speaker = android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+        val earpiece = android.media.AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
+        val bluetooth = android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+        assertEquals(speaker, GptLiveAudioRoute.preferred(listOf(earpiece, speaker)))
+        assertEquals(bluetooth, GptLiveAudioRoute.preferred(listOf(earpiece, speaker, bluetooth)))
+        assertNull(GptLiveAudioRoute.preferred(listOf(earpiece)))
+    }
+}

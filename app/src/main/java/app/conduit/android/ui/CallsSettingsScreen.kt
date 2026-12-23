@@ -442,7 +442,7 @@ fun CallsSettingsScreen(
                                     verticalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
                                     val gaps = HermesCallCopy.gapChoices(status.minGapBounds, draft.minGapSeconds)
-                                    CallGapPickerRow(
+                                    SettingsPickerRow(
                                         title = tr("Time between calls"),
                                         value = HermesCallCopy.gap(draft.minGapSeconds),
                                         choices = gaps.map(HermesCallCopy::gap),
@@ -629,8 +629,9 @@ fun CallsSettingsScreen(
     }
 }
 
+/** A setting's name and value; a tap opens its [choices], and [onPick] gets the chosen one's index. */
 @Composable
-private fun CallGapPickerRow(title: String, value: String, choices: List<String>, onPick: (Int) -> Unit) {
+internal fun SettingsPickerRow(title: String, value: String, choices: List<String>, onPick: (Int) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         Row(

@@ -1153,6 +1153,23 @@ chat uses the same choice):
   request to the chat the call is attached to; Hermes works in the
   background and its reply arrives later on the call) and
   `end_conversation` (say goodbye, then close).
+- **GPT-Live.** A real-time conversation with OpenAI's GPT-Live over WebRTC,
+  started by your Hermes host (it needs the Hermes notifier plugin), so no
+  sign-in or key reaches the phone. **Settings > Voice > GPT-Live** chooses
+  who pays: the ChatGPT plan the host is signed in to, or, after a
+  confirmation, the host's OpenAI API key, which is billed per minute (0.22
+  or newer of the plugin). A call never changes from one to the other, the
+  call screen says which one it is on, and calls Hermes places stay on the
+  plan unless you allow the key for them too. The same page has the voice,
+  a time limit for API-key calls (20 minutes at first), the answer length,
+  and **Use Hermes personality**, which is off until you turn it on because
+  it sends the profile's SOUL.md to OpenAI. What needs Hermes goes to the
+  chat the call is attached to, one request at a time, and the reply is told
+  to you when nobody is speaking. When Hermes needs your approval or an
+  answer, the call tells you to open the chat. Say goodbye to end the call; a
+  call left alone in the background ends after five minutes of silence. A lost
+  connection is replaced by a new session that knows the call so far. The
+  call plays through a headset when one is connected, else the loudspeaker.
 - **Local Live (Hermes-turns only).** Your own speech-to-speech server
   (for example a Hugging Face space), relayed by the Hermes host. Every
   utterance becomes a chat turn for Hermes, which writes every reply it
@@ -1367,9 +1384,10 @@ shortcuts to Android's own call-delivery settings.
 
 ### Not yet ported (voice and calls)
 
-- **GPT-Live.** There is no GPT-Live mode and no WebRTC code or
-  dependency; iOS speaks WebRTC to OpenAI, which needs a WebRTC library
-  decision on Android.
+- **GPT-Live extras.** Background jobs with corrections and read-backs,
+  approvals and questions by voice, finding chats, web lookups, Hermes'
+  memory, a spoken greeting, tone and extra instructions, and holding the
+  call while another app has the audio.
 - **Outgoing Telecom calls.** Conduit never places outgoing Telecom calls;
   the Settings test call is a ring the host sends you, not a call you
   place. Call a Bot starts an in-app voice conversation without one.

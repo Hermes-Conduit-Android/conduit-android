@@ -86,6 +86,7 @@ import app.conduit.android.launch.PendingScreenshot
 import app.conduit.android.launch.PendingVoiceLaunch
 import app.conduit.android.launch.SharedPictureKind
 import app.conduit.android.data.trf
+import app.conduit.android.proto.ApprovalStatus
 import app.conduit.android.ui.theme.ConduitBackdrop
 import app.conduit.android.ui.theme.ConduitColors
 import app.conduit.android.ui.theme.ConduitGlassControl
@@ -100,8 +101,12 @@ import app.conduit.android.voice.VoiceState
 import app.conduit.android.voice.VoiceStatusCopy
 import app.conduit.android.voice.live.GeminiLiveConversationController
 import app.conduit.android.voice.live.GeminiLiveInstructions
+import app.conduit.android.voice.live.GptLiveAudioRoute
+import app.conduit.android.voice.live.GptLiveConversationController
+import app.conduit.android.voice.live.GptLiveInstructions
 import app.conduit.android.voice.live.LocalLiveConversationController
 import app.conduit.android.voice.live.LocalLiveRedirectResult
+import app.conduit.android.voice.live.WebRtcGptLivePeer
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -110,6 +115,10 @@ import kotlin.math.hypot
 /** A [ChatViewModel] as the chat a voice conversation talks through. */
 class ChatVoicePort(private val vm: ChatViewModel, private val classic: Boolean = false) : VoiceChatPort {
     override val updates = vm.state.map { it.messages to it.busy }
+    override val waitsForUser = vm.state.map { state ->
+        state.approval?.status == ApprovalStatus.Pending || state.clarifies.any { it.needsAnswer } ||
+            state.inputPrompts.any { it.isAnswerable } || state.connections.any { it.needsUser }
+    }
     override fun send(text: String) = vm.send(text, voiceTurn = classic)
     override fun stop() = vm.stop()
 }
@@ -120,7 +129,7 @@ internal fun voiceStatusCopy(controller: VoiceCall, voiceMode: VoiceMode, botNam
     val paused = controller.isMicrophonePaused
     val interrupt = controller.interruptAvailable
     val connecting = controller.isConnecting
-    val live = voiceMode == VoiceMode.LocalLive || voiceMode.liveProvider != null
+    val live = voiceMode.isLive
     val connectingTitle = if (voiceMode == VoiceMode.GeminiLive) {
         tr("Connecting to Gemini Live…")
     } else {
@@ -144,7 +153,7 @@ internal fun voiceStatusCopy(controller: VoiceCall, voiceMode: VoiceMode, botNam
         state is VoiceState.Failed -> tr(state.detail)
         controller.isPushToTalk && state == VoiceState.Idle ->
             tr("Hold to talk, let go to send. Close ends the voice session.")
-        live -> ""
+        live -> controller.note
         else -> VoiceStatusCopy.detail(state, paused, interrupt, botName)
     }
     return title to detail
@@ -156,6 +165,8 @@ internal fun createVoiceCall(
     app: ConduitApp,
     viewModel: ChatViewModel,
     pendingPictureKind: () -> SharedPictureKind? = { null },
+    answeredCall: AnsweredCall? = null,
+    onEnded: () -> Unit = {},
 ): VoiceCall {
     val mode = app.voicePrefs.voiceMode
     val liveProvider = mode.liveProvider
@@ -175,6 +186,21 @@ internal fun createVoiceCall(
                     LocalLiveRedirectResult.NotRunning
                 }
             },
+        )
+    } else if (mode == VoiceMode.GptLive) {
+        GptLiveConversationController(
+            prefs = app.voicePrefs,
+            client = app.gptLiveClient { viewModel.activeProfile },
+            chat = chatPort,
+            makePeer = { listener ->
+                WebRtcGptLivePeer(context, listener, route = if (answeredCall?.connection == null) GptLiveAudioRoute(context) else null)
+            },
+            personality = { app.geminiLiveTokens.personality(viewModel.activeProfile) },
+            languageTag = { java.util.Locale.getDefault().toLanguageTag() },
+            isCallFromHermes = answeredCall != null,
+            pendingPictureKind = pendingPictureKind,
+            isAttended = { app.hasForegroundActivity() || answeredCall?.connection != null },
+            onEnded = onEnded,
         )
     } else if (liveProvider != null) {
         GeminiLiveConversationController(
@@ -288,27 +314,37 @@ fun VoiceConversationSheet(
     val context = LocalContext.current
     val app = context.applicationContext as ConduitApp
     val latestPendingScreenshot = rememberUpdatedState(pendingScreenshot)
+    val latestClose = rememberUpdatedState(onClose)
     val controller: VoiceCall = remember(viewModel) {
-        createVoiceCall(context, app, viewModel) { latestPendingScreenshot.value?.kind }
+        createVoiceCall(
+            context, app, viewModel,
+            pendingPictureKind = { latestPendingScreenshot.value?.kind },
+            answeredCall = answeredCall,
+            onEnded = { latestClose.value() },
+        )
     }
-    val liveController = controller as? GeminiLiveConversationController
     var lastNotifiedScreenshotUri by remember(controller) { mutableStateOf(pendingScreenshot?.attachment?.uri) }
     LaunchedEffect(pendingScreenshot?.attachment?.uri) {
         val current = pendingScreenshot ?: return@LaunchedEffect
         val uri = current.attachment.uri
         if (uri != lastNotifiedScreenshotUri) {
             lastNotifiedScreenshotUri = uri
-            liveController?.notePendingPicture(GeminiLiveInstructions.pendingPictureNotice(current.kind))
+            when (controller) {
+                is GeminiLiveConversationController -> controller.notePendingPicture(GeminiLiveInstructions.pendingPictureNotice(current.kind))
+                is GptLiveConversationController -> controller.notePendingPicture(GptLiveInstructions.pictureNotice(current.kind))
+            }
         }
     }
     val discardScreenshot: () -> Unit = {
         val kind = pendingScreenshot?.kind ?: SharedPictureKind.SCREENSHOT
         lastNotifiedScreenshotUri = null
-        liveController?.notePendingPicture(GeminiLiveInstructions.pictureRemovedNotice(kind))
+        when (controller) {
+            is GeminiLiveConversationController -> controller.notePendingPicture(GeminiLiveInstructions.pictureRemovedNotice(kind))
+            is GptLiveConversationController -> controller.notePendingPicture(GeminiLiveInstructions.pictureRemovedNotice(kind))
+        }
         onDiscardScreenshot?.invoke()
     }
     val moveScreenshotToNewChat: (() -> Unit)? = onMoveScreenshotToNewChat?.let { move -> { controller.close(); move() } }
-    val latestClose = rememberUpdatedState(onClose)
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted && answeredCall?.isLive != false) controller.start() else latestClose.value()
     }
@@ -348,7 +384,7 @@ fun VoiceConversationSheet(
     BackHandler(onBack = close)
 
     val voiceMode = app.voicePrefs.voiceMode
-    val live = voiceMode == VoiceMode.LocalLive || voiceMode.liveProvider != null
+    val live = voiceMode.isLive
     val animateOrb = app.voicePrefs.animateCallOrb
     var showTranscript by remember { mutableStateOf(false) }
 

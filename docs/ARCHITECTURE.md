@@ -125,9 +125,9 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
   outbox delivery (`OutboxDrainJobService`, `OutboxRetryReceiver`). See "Push transports" below
   and [`relay/README.md`](../relay/README.md) for the relay side.
 - **`voice/`** + **`voice/live/`**. Classic turn-based loop, dictation, read-aloud, wake phrase; `VoiceMode` (`voice/VoiceMode.kt`)
-  names Classic, Gemini Live, Qwen Live, Grok Live, Local Live. Gemini/Qwen/Grok share one Gemini-shaped session via per-provider
-  wire adapters in `voice/live/*Protocol.kt` (`DirectLiveProvider` covers those three); Local Live has its own session and is not a
-  `DirectLiveProvider`. See "Voice providers" below.
+  names Classic, Gemini Live, Qwen Live, GPT-Live, Grok Live, Local Live. Gemini/Qwen/Grok share one Gemini-shaped session via per-provider
+  wire adapters in `voice/live/*Protocol.kt` (`DirectLiveProvider` covers those three); GPT-Live and Local Live have sessions of their own and are
+  not `DirectLiveProvider`s. See "Voice providers" below.
 - **`calls/`**. Hermes calls as real Android calls, incoming only: `ConduitCallManager` registers a self-managed `PhoneAccount` named
   "Hermes", `ConduitConnectionService` is the Telecom `ConnectionService` (its `onCreateOutgoingConnection` returns `null`),
   `IncomingCalls` draws the full-screen ringing notification (and rings as a notification when Telecom refuses), `CallPlan` is the
@@ -378,7 +378,7 @@ expired finished (>5 min) notifications to prevent zombie chronometers.
 
 ## Voice providers and calls
 
-`voice/VoiceMode.kt` has Classic plus four live modes: Gemini Live, Qwen Live, Grok Live, and Local Live (Hermes-turns only; Local
+`voice/VoiceMode.kt` has Classic plus five live modes: Gemini Live, Qwen Live, GPT-Live, Grok Live, and Local Live (Hermes-turns only; Local
 Live's agent mode is not ported). Credentials for hosted live providers are minted by the Hermes host plugin and never held on the
 phone (`ConduitApp`).
 
@@ -393,13 +393,20 @@ phone (`ConduitApp`).
   `Speech server`). Streaming speech sockets require `wss://` (or loopback) via `DashboardHttp.openSocket(..., requireSecure = true)`
   while existing display and live-relay sockets preserve private-network HTTP; speech-server sentences are buffered within a bounded
   PCM verification budget before playback. Audio sockets use OkHttp 10 s pings (`DashboardHttp.openSocket(..., pingIntervalMs)`) and a
-  20 s idle timer (60 s after audio on Hermes). **Not ported:** **GPT-Live/WebRTC** (no `VoiceMode` entry or WebRTC wire; see `voice/VoiceMode.kt` and
-  [`docs/superpowers/TODO.md`](superpowers/TODO.md)).
+  20 s idle timer (60 s after audio on Hermes).
 - **Gemini Live** (`voice/live/GeminiLiveProtocol.kt`), **Qwen Live** (`voice/live/QwenLiveProtocol.kt`), **Grok Live**
   (`voice/live/GrokLiveProtocol.kt`, via host relay): all three are `DirectLiveProvider` values (`Gemini`/`Qwen`/`Grok`, defined in
   `QwenLiveProtocol.kt`) sharing one Gemini-shaped session (`voice/live/GeminiLiveSession.kt` +
   `GeminiLiveConversationController.kt`); each provider has a `LiveWire` adapter translating its wire to and from the shared frames
   (Gemini native; `QwenLiveAdapter` for DashScope; `GrokLiveAdapter` for the host-relayed xAI socket).
+- **GPT-Live** (`voice/live/GptLive*.kt`): WebRTC straight to OpenAI. `GptLiveClient` sends the phone's SDP offer to the host plugin
+  (`/api/plugins/conduit_push/gpt-live/session`), which holds the ChatGPT sign-in or API key and returns the answer; an answer that
+  names another payer than the one asked for is refused. Audio travels as WebRTC tracks and events on the `oai-events` data channel.
+  `GptLiveProtocol` decodes both event sets (Codex's frameless one and GA, whose missing `turn.done` its `TurnAssembler` makes),
+  `GptLiveSession` runs one session with its start and reconnect timeouts, and `GptLiveConversationController` runs the call: it sends
+  delegations to the chat, says replies when nobody speaks, and opens a new session after a drop. Only `GptLivePeer.kt` touches
+  WebRTC, behind the `GptLivePeer` interface, so the rest is tested with a fake peer. `GptLiveAudioRoute` picks a headset or the
+  loudspeaker, except in Telecom calls, which Android routes.
 - **Local Live** (`voice/live/LocalLiveProtocol.kt`, via host relay to the user's own speech server): runs its own session
   (`LocalLiveSession`/`LocalLiveTurnRunner`) and is not a `DirectLiveProvider` (no provider token or Gemini-shaped wire).
 - **Speech recognition & wake** (`voice/SpeechRecognizers.kt`, `voice/DictationFormatter.kt`, `voice/AndroidDictationDriver.kt`, `voice/VoiceListener.kt`, `voice/PcmRecorder.kt`, `voice/WakeController.kt`): `SpeechRecognizers.makerPlan` prefers the system default (when it is not Conduit's own proxy) and fast explicit installed recognizers (e.g., Google App) ahead of `createOnDeviceSpeechRecognizer` (`AiAiSpeechRecognitionService`) and fallback services (`com.google.android.as`, `com.google.android.tts`). `SpeechRecognizers.buildIntent` passes

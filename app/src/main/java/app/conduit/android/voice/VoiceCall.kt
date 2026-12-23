@@ -26,6 +26,9 @@ interface VoiceCall {
      */
     val visualText: String get() = ""
 
+    /** A line under the status of a live call: who pays for it, or why it is ending. Empty when there is nothing to say. */
+    val note: String get() = ""
+
     /** A live call is still opening (or reopening) its connection. */
     val isConnecting: Boolean get() = false
 
