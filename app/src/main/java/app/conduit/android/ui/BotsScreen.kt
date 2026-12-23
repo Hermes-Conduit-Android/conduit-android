@@ -180,6 +180,7 @@ import app.conduit.android.proto.BotProfile
 import app.conduit.android.proto.GroupMember
 import app.conduit.android.proto.GroupRoom
 import app.conduit.android.proto.StarterFace
+import app.conduit.android.proto.StreamEvent
 import app.conduit.android.ui.orbs.ConduitOrb
 import app.conduit.android.ui.theme.AccentButtonStyle
 import app.conduit.android.ui.theme.AppearanceSettings
@@ -337,7 +338,16 @@ fun BotsScreen(
     // A lone bot's last reply comes from its chat's history, read again whenever that chat may have moved on.
     val replyBot = state.visible.singleOrNull()
     LaunchedEffect(replyBot?.name, replyBot?.canonicalSession, state.statuses[replyBot?.name], socketState) {
-        if (replyBot != null && socketState == SocketState.Open) viewModel.refreshLastReply(replyBot)
+        if (replyBot == null || socketState != SocketState.Open) return@LaunchedEffect
+        viewModel.refreshLastReply(replyBot)
+        // A turn left running when its chat closed ends while this page shows.
+        effectiveConnection?.events?.collect { if (it is StreamEvent.MessageComplete) viewModel.refreshLastReply(replyBot) }
+    }
+
+    // The screen opens an Ask's chat, not the lookup: a rotation meanwhile replaces the navigation it would have used.
+    LaunchedEffect(state.asked) { viewModel.takeAsked()?.let { onOpenChat(it.stored, it.profile) } }
+    DisposableEffect(viewModel) {
+        onDispose { if (context.findActivity()?.isChangingConfigurations != true) viewModel.cancelAsk() }
     }
 
     // Hosted Group Rooms state (loaded via WS JSON-RPC without hammering HTTP endpoints).
@@ -829,7 +839,7 @@ fun BotsScreen(
                                 motionAllowed = !reduceMotion,
                                 onOpen = openBot,
                                 askDrafts = viewModel.askDrafts,
-                                onAsk = { bot -> viewModel.ask(bot, onOpenChat) },
+                                onAsk = viewModel::ask,
                                 actions = actions,
                                 menuCallbacks = botMenuCallbacks,
                                 workUi = workUi,
@@ -2847,8 +2857,7 @@ private fun BotsHomeAskField(
             modifier = Modifier
                 .weight(1f)
                 .align(Alignment.CenterVertically)
-                .noAutofill()
-                .semantics { contentDescription = trf("Message %s", botName) },
+                .noAutofill(),
             decorationBox = { inner ->
                 Box(Modifier.heightIn(min = 44.dp).padding(vertical = 7.dp), contentAlignment = Alignment.CenterStart) {
                     if (text.isEmpty()) {

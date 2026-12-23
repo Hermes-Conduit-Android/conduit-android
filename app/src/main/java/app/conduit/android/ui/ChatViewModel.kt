@@ -1449,7 +1449,7 @@ class ChatViewModel(
     fun sendComposer() = send(_composer.value)
 
     /**
-     * A reply push's Reply (iOS issue 3607): its words, sent in this chat as
+     * A reply push's Reply (iOS issue 3607) or Bots Home's Ask: its words, sent in this chat as
      * typed, once the chat has finished opening (including a transcript still
      * drawn from the offline copy). A turn already running gets them as the
      * next turn (Queue); they are never read as a slash command, carry no
@@ -1474,12 +1474,14 @@ class ChatViewModel(
                 keepNotificationReply(words)
                 return@launch
             }
+            // The notes a typed message carries for whom it tags and for mini apps.
+            val outbound = withMiniAppGuidance(BotMentions.middlewareAnnotation(words, mentionRoster, cacheProfile) ?: words)
             val mode = if (_source.value.busy) HeldSendMode.Queue else HeldSendMode.Send
             if (mustHold) {
                 // Held like any typed message while the socket is down; the
                 // composer keeps what the person typed (the words go above it
                 // if the held send fails).
-                if (!hold(words, mode, draftText = notificationReplyDraft(words), clearComposer = false)) {
+                if (!hold(outbound, mode, draftText = notificationReplyDraft(words), clearComposer = false)) {
                     keepNotificationReply(words)
                 }
                 return@launch
@@ -1489,19 +1491,18 @@ class ChatViewModel(
                 keepNotificationReply(words)
                 return@launch
             }
-            applyImmediate { ChatReducer.userSent(it, words) }
+            applyImmediate { ChatReducer.userSent(it, outbound) }
             val localId = _source.value.messages.last().id
             val submissionId = UUID.randomUUID().toString()
             try {
-                deliver(target, mode, words, submissionId = submissionId)
-            } catch (t: CancellationException) {
-                throw t
+                deliver(target, mode, outbound, submissionId = submissionId)
             } catch (t: Throwable) {
+                if (t is CancellationException && t !is TimeoutCancellationException) throw t
                 if (t is RpcSocketClosedException) {
                     // The socket went down under the send: held until a
                     // reconnect can say whether Hermes has it.
                     if (!hold(
-                            words,
+                            outbound,
                             mode,
                             possiblySent = !certainlyNotSent(t),
                             existingId = localId,

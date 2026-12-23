@@ -177,6 +177,7 @@ import app.conduit.android.launch.ShortcutInboxLocalState
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
 import app.conduit.android.launch.ShortcutSendRuntime
+import app.conduit.android.location.LocationHooks
 import app.conduit.android.net.SocketState
 import app.conduit.android.proto.BotMode
 import app.conduit.android.proto.BotProfile
@@ -462,8 +463,12 @@ fun SessionsScreen(
                     lastReply = { stored, profile -> ShortcutSendRuntime.lastReply(app.connection, stored, profile) },
                     sendToChat = { stored, text ->
                         // A command waits in the chat's composer: the handoff that sends would send it as plain words.
-                        if (Parse.parseSlashCommand(text) == null) ChatReplyHandoff.put(stored, text)
-                        else ChatComposerHandoff.put(app.dashboardRegistry.activeId(), stored, text)
+                        if (Parse.parseSlashCommand(text) != null) {
+                            ChatComposerHandoff.put(app.dashboardRegistry.activeId(), stored, text)
+                        } else {
+                            LocationHooks.messageSent?.invoke()
+                            ChatReplyHandoff.put(stored, text)
+                        }
                     },
                 )
             }

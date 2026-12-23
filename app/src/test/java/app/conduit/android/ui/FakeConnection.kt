@@ -137,6 +137,7 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
 
     // bot chat lookup for a workstream tap's Bot Chat surface (#145)
     var botChatRows: List<app.conduit.android.proto.BotChatLookupRow>? = null
+    var botChatFindGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
     var botChatCreateResult: String? = null
     val botChatFindCalls = mutableListOf<String>()
     val botChatCreateCalls = mutableListOf<String>()
@@ -378,6 +379,7 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
 
     override suspend fun findBotChatSession(profile: String): List<app.conduit.android.proto.BotChatLookupRow>? {
         botChatFindCalls += profile
+        botChatFindGate?.await()
         return botChatRows
     }
 

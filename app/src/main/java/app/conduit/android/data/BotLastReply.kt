@@ -14,7 +14,8 @@ data class BotLastReply(val text: String, val at: Double?) {
          */
         fun newestIn(rows: JsonArray): BotLastReply? = rows.asReversed().firstNotNullOfOrNull { row ->
             val message = Parse.transcript(JsonArray(listOf(row))).firstOrNull { it.role == Role.Assistant }
-            SessionSubtitle.snippet(MarkdownPlainText.forSpeech(message?.text.orEmpty()))?.let { BotLastReply(it, message?.timestamp) }
+                ?: return@firstNotNullOfOrNull null
+            SessionSubtitle.snippet(MarkdownPlainText.forSpeech(message.text))?.let { BotLastReply(it, message.timestamp) }
         }
     }
 }

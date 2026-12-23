@@ -2,6 +2,9 @@ package app.conduit.android.ui
 
 import android.app.Application
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
@@ -18,6 +21,7 @@ import app.conduit.android.proto.BotChatLookupRow
 import app.conduit.android.proto.BotMode
 import app.conduit.android.proto.BotProfile
 import app.conduit.android.proto.BotRosterSnapshot
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -42,11 +46,13 @@ class BotsHomeAskUiTest {
     private val field get() = compose.onNode(hasSetTextAction())
     private val send get() = compose.onNode(hasContentDescription("Send") and hasClickAction())
 
+    private var shown by mutableStateOf(true)
+
     @Before fun setUp() {
         AppStrings.resolver = null
         val viewModel = BotsViewModel(connection, sendToChat = { stored, text -> calls += "send $stored: $text" })
         compose.setContent {
-            MaterialTheme { BotsScreen(viewModel, onOpenChat = { id, profile -> calls += "open $id in $profile" }, connection = connection) }
+            MaterialTheme { if (shown) BotsScreen(viewModel, onOpenChat = { id, profile -> calls += "open $id in $profile" }, connection = connection) }
         }
     }
 
@@ -62,6 +68,31 @@ class BotsHomeAskUiTest {
         assertEquals(listOf("send s2: Move dinner to 8", "open s2 in atlas"), calls)
         compose.onNodeWithText("Ask Atlas…", useUnmergedTree = true).assertExists()
         send.assertIsNotEnabled()
+    }
+
+    @Test fun `a second tap while the chat is looked up sends nothing more`() {
+        val gate = CompletableDeferred<Unit>().also { connection.botChatFindGate = it }
+        field.performTextInput("Move dinner to 8")
+        send.performClick()
+        send.assertIsNotEnabled().performClick()
+        assertTrue(calls.isEmpty())
+        gate.complete(Unit)
+        compose.waitForIdle()
+        assertEquals(listOf("send s2: Move dinner to 8", "open s2 in atlas"), calls)
+    }
+
+    @Test fun `leaving before the chat is found sends nothing and keeps the words`() {
+        val gate = CompletableDeferred<Unit>().also { connection.botChatFindGate = it }
+        field.performTextInput("Move dinner to 8")
+        send.performClick()
+        shown = false
+        compose.waitForIdle()
+        gate.complete(Unit)
+        shown = true
+        compose.waitForIdle()
+        assertTrue(calls.isEmpty())
+        field.assertTextContains("Move dinner to 8")
+        send.assertIsEnabled()
     }
 
     @Test fun `a chat that can't be looked up keeps the words and says they weren't sent`() {
