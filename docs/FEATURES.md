@@ -686,7 +686,12 @@ The **Tasks** tab is split into **Kanban** and **Scheduled Jobs**.
   diff-only save.
 - **Scheduled Jobs (Cron).** Jobs can be created, edited, run on demand,
   paused, and deleted. The list and run history wait up to 35 seconds for
-  Hermes to answer, then offer **Try Again**. **From a blueprint** starts
+  Hermes to answer, then offer **Try Again**. When the notifier plugin reports
+  `cron-push-outcomes`, each run in **Run history** also shows what its
+  notification came to (notified, not notified, failed, uncertain or still
+  sending), with why when the plugin gives a reason the app knows. It is about
+  the notification only, not whether the job succeeded or anyone read it; runs
+  with no record show as before. **From a blueprint** starts
   from one of Hermes' ready-made automations (`GET /api/cron/blueprints`): each blueprint
   carries a default schedule in Hermes' own words and a short form whose
   blanks are times (`HH:MM`), choices, free text, or weekday sets; blank

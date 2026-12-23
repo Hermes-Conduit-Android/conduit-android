@@ -28,6 +28,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -40,11 +41,14 @@ import androidx.compose.material.icons.rounded.FormatQuote
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.NotificationsNone
+import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.TextFields
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -72,6 +76,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -89,11 +94,13 @@ import app.conduit.android.data.CronJobAction
 import app.conduit.android.data.CronJobDraft
 import app.conduit.android.data.CronPinLogic
 import app.conduit.android.data.CronPins
+import app.conduit.android.data.CronPushOutcome
 import app.conduit.android.data.CronRun
 import app.conduit.android.data.CronScheduleDraft
 import app.conduit.android.data.CronScheduleText
 import app.conduit.android.data.HermesInboxAvailability
 import app.conduit.android.data.HermesInboxStore
+import app.conduit.android.data.NotifierPluginCapabilities
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
 import app.conduit.android.net.dashboardErrorMessage
@@ -126,6 +133,7 @@ internal class ScheduledController(
     private val profile: String,
     private val context: android.content.Context,
     val hermesInboxStore: HermesInboxStore? = null,
+    private val servesPushOutcomes: () -> Boolean = { false },
 ) {
     var jobs by mutableStateOf<List<CronJob>>(emptyList())
     var loaded by mutableStateOf(false)
@@ -140,6 +148,7 @@ internal class ScheduledController(
     var runsJobId by mutableStateOf<String?>(null)
     var runsLoaded by mutableStateOf(false)
     var runsFailure by mutableStateOf<String?>(null)
+    private var latestRunsRead = 0
 
     var targets by mutableStateOf<List<CronDeliveryTarget>>(emptyList())
 
@@ -293,20 +302,36 @@ internal class ScheduledController(
 
     suspend fun loadRuns(job: CronJob) {
         val api = api ?: run { runsFailure = tr("Connect to Hermes to check."); return }
+        // Only the newest read may answer: a late one belongs to an earlier refresh or job.
+        val read = ++latestRunsRead
         if (runsJobId != job.id) {
             runs = emptyList()
             runsLoaded = false
             runsJobId = job.id
         }
         runsFailure = null
-        try {
-            runs = api.runs(job.id, profile)
-            runsLoaded = true
+        val answer = try {
+            api.runs(job.id, profile)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            runsFailure = trf("Could not load scheduled-job runs: %s", describe(e))
+            if (read == latestRunsRead) runsFailure = trf("Could not load scheduled-job runs: %s", describe(e))
+            return
         }
+        if (read != latestRunsRead) return
+        runs = answer
+        runsLoaded = true
+        // What each run's notification came to is laid over the runs once the
+        // notifier answers; without it, or when that read fails, they show as they are.
+        if (answer.isEmpty() || !servesPushOutcomes()) return
+        val outcomes = try {
+            api.pushOutcomes(job.id, profile)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return
+        }
+        if (read == latestRunsRead) runs = CronPushOutcome.merged(answer, outcomes)
     }
 
     private fun replace(updated: CronJob) {
@@ -337,7 +362,9 @@ fun ScheduledJobsScreen(
     val api = remember(connection) { connection.cronApi() }
     val profile = remember(connection) { connection.savedCredentials()?.profile ?: "default" }
     val controller = remember(api, profile, context, effectiveInboxStore) {
-        ScheduledController(api, profile, context, effectiveInboxStore)
+        ScheduledController(api, profile, context, effectiveInboxStore) {
+            connection.pluginCapabilities.value.reports(NotifierPluginCapabilities.CAPABILITY_CRON_PUSH_OUTCOMES)
+        }
     }
     val scope = rememberCoroutineScope()
     val pinKeys by CronPins.keys.collectAsStateWithLifecycle()
@@ -984,39 +1011,73 @@ private fun JobDetailSheet(
                         controller.runs.isEmpty() -> SectionFootnote(tr("This job has not run yet."))
                         else -> controller.runs.forEachIndexed { idx, run ->
                             if (idx > 0) ConduitHairlineDivider(insetStart = 0.dp, insetEnd = 0.dp)
-                            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                                ) {
+                            // Read as one item, so the outcome is heard with its run.
+                            Column(
+                                modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    ) {
+                                        Text(
+                                            text = run.displayName,
+                                            color = ConduitColors.TextPrimary,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = run.model ?: "Hermes",
+                                            color = ConduitColors.TextSecondary,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    Spacer(Modifier.width(10.dp))
                                     Text(
-                                        text = run.displayName,
-                                        color = ConduitColors.TextPrimary,
-                                        style = MaterialTheme.typography.bodyMedium,
+                                        text = run.timeLabel(),
+                                        color = ConduitColors.TextTertiary,
+                                        style = MaterialTheme.typography.labelSmall.tabularNumbers(),
                                         maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        text = run.model ?: "Hermes",
-                                        color = ConduitColors.TextSecondary,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
                                     )
                                 }
-                                Spacer(Modifier.width(10.dp))
-                                Text(
-                                    text = run.timeLabel(),
-                                    color = ConduitColors.TextTertiary,
-                                    style = MaterialTheme.typography.labelSmall.tabularNumbers(),
-                                    maxLines = 1,
-                                )
+                                run.pushOutcome?.let { PushOutcomeLine(it) }
                             }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+/** The notification's outcome as an icon and words; the words wrap rather than cut off. */
+@Composable
+private fun PushOutcomeLine(outcome: CronPushOutcome) {
+    // A failure is amber on the icon only: amber words are too faint on the light canvas.
+    val failed = outcome.kind == CronPushOutcome.Kind.FAILED
+    val icon = when (outcome.kind) {
+        CronPushOutcome.Kind.DELIVERED -> Icons.Rounded.NotificationsNone
+        CronPushOutcome.Kind.MUTED -> Icons.Rounded.NotificationsOff
+        CronPushOutcome.Kind.FAILED -> Icons.Rounded.WarningAmber
+        CronPushOutcome.Kind.UNCERTAIN -> Icons.AutoMirrored.Rounded.HelpOutline
+        CronPushOutcome.Kind.PENDING -> Icons.Rounded.MoreHoriz
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(
+            icon,
+            contentDescription = null,
+            tint = if (failed) ConduitColors.Attention else ConduitColors.TextSecondary,
+            modifier = Modifier.size(12.dp),
+        )
+        Text(
+            text = outcome.label,
+            color = if (failed) ConduitColors.TextPrimary else ConduitColors.TextSecondary,
+            style = MaterialTheme.typography.labelSmall,
+        )
     }
 }
 

@@ -15,7 +15,11 @@ import java.io.IOException
  * profile in a `profile` query (iOS `DashboardPath.withExplicitProfile`); the
  * run actions also send it in the body, as iOS does.
  */
-class CronApi(private val http: DashboardHttp, private val readTimeoutMs: Long = READ_TIMEOUT_MS) {
+class CronApi(
+    private val http: DashboardHttp,
+    private val readTimeoutMs: Long = READ_TIMEOUT_MS,
+    private val outcomesTimeoutMs: Long = OUTCOMES_TIMEOUT_MS,
+) {
 
     suspend fun jobs(profile: String): List<CronJob> =
         CronParse.jobs(http.json("GET", "$BASE/jobs", profileQuery(profile), readTimeoutMs = readTimeoutMs))
@@ -28,6 +32,20 @@ class CronApi(private val http: DashboardHttp, private val readTimeoutMs: Long =
         )
         return CronParse.runs(root).filter { run -> run.profile.isNullOrEmpty() || profilesMatch(run.profile, profile) }
     }
+
+    /**
+     * What a job's runs' notifications came to, newest first, from the notifier
+     * plugin. Ask only when it reports `cron-push-outcomes`.
+     */
+    suspend fun pushOutcomes(jobId: String, profile: String): List<CronPushOutcome.Row> =
+        CronPushOutcome.rows(
+            http.json(
+                "GET", CronPushOutcome.PATH,
+                listOf("job_id" to jobId, "limit" to "100") +
+                    BotWorkApi.profileQuery(profile, useConduitProfileParam = false),
+                callTimeoutMs = outcomesTimeoutMs,
+            ),
+        )
 
     /** Pause, resume or run now; the job's new state when Hermes answers with it. */
     suspend fun perform(action: CronJobAction, jobId: String, profile: String): CronJob? =
@@ -109,5 +127,8 @@ class CronApi(private val http: DashboardHttp, private val readTimeoutMs: Long =
 
         /** Hermes can wait 30 s on a cron lock and still answer, so allow a little longer. */
         const val READ_TIMEOUT_MS = 35_000L
+
+        /** The outcome line is an extra, so it gives up sooner (iOS: 12 s). */
+        const val OUTCOMES_TIMEOUT_MS = 12_000L
     }
 }

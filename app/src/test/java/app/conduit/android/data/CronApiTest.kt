@@ -119,6 +119,20 @@ class CronApiTest {
     }
 
     @Test
+    fun `push outcomes are one read for the job, naming the profile as iOS does`() = runBlocking {
+        val path = "/api/plugins/conduit_push/cron/push-outcomes"
+        server.enqueue(MockResponse().setBody("""{"ok":true,"runs":[{"session_id":"s1","outcome":"delivered"}]}"""))
+        assertEquals("s1", api().pushOutcomes("a b&c", "work").single().sessionId)
+        val req = server.takeRequest()
+        assertEquals("GET", req.method)
+        assertEquals("$path?job_id=a%20b%26c&limit=100&profile=work", req.path)
+
+        server.enqueue(MockResponse().setBody("""{"ok":true,"runs":[]}"""))
+        api().pushOutcomes("j1", "default")
+        assertEquals("$path?job_id=j1&limit=100", server.takeRequest().path)
+    }
+
+    @Test
     fun `delivery targets are read`() = runBlocking {
         server.enqueue(MockResponse().setBody("""{"targets":[{"id":"local","name":"Local"},{"id":"telegram","home_target_set":false}]}"""))
         val targets = api().deliveryTargets("default")

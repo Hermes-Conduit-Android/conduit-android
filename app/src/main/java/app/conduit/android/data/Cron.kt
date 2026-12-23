@@ -99,6 +99,10 @@ data class CronRun(
     val title: String?,
     val jobId: String?,
     val source: String?,
+    /** The scheduler's execution this run is (`cron_execution_id`), when Hermes names one. */
+    val executionId: String? = null,
+    /** What its notification came to, when the notifier has a record ([CronPushOutcome.merged]). */
+    val pushOutcome: CronPushOutcome? = null,
 ) {
     /** The run's name: its title, else its preview, else its id. A blank one is no name. */
     val displayName: String
@@ -215,6 +219,8 @@ object CronParse {
                 (o[key] as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotEmpty() }
             },
             source = text(o["source"]) ?: text(raw["source"]),
+            executionId = text(o["cron_execution_id"])?.takeIf { it.isNotEmpty() }
+                ?: text(raw["cron_execution_id"])?.takeIf { it.isNotEmpty() },
         )
     }
 
