@@ -607,6 +607,7 @@
     <string name="l_3ef142b8603a" formatted="false">"電話してほしいこと"</string>
     <string name="l_3f44ede630e9" formatted="false">"Pulseからのお知らせ：%s\n\n期限までに片付けるのを手伝ってください。"</string>
     <string name="l_3f790c8b31ec" formatted="false">"ワークストリームのモデル"</string>
+    <string name="l_3f9cdc408576" formatted="false">"タブを編集"</string>
     <string name="l_3fb7ded8925e" formatted="false">"各実行は前回の報告を参照するため、重複を避けられます。"</string>
     <string name="l_3fb82151b2ae" formatted="false">"Hermesはそのチャットで作業中のため、現在の返答が終わってから読みます。"</string>
     <string name="l_3fd293a9d615" formatted="false">"%s / %s"</string>
@@ -824,6 +825,7 @@
     <string name="l_54838c6603f5" formatted="false">"コンピュータとペアリング"</string>
     <string name="l_54908ce9e498" formatted="false">"調べもの"</string>
     <string name="l_54a2cf5e634d" formatted="false">"ブラウザ"</string>
+    <string name="l_54ac8eb3adf4" formatted="false">"タブをリセット"</string>
     <string name="l_5500eef9fdb1" formatted="false">"次のステップ"</string>
     <string name="l_550d1b5257dc" formatted="false">"自己改善の更新"</string>
     <string name="l_555a931574f3_other" formatted="false">"%s日ごと"</string>
@@ -1350,6 +1352,7 @@
     <string name="l_9001ac2d5ce1" formatted="false">"デスクトップ版 Conduit を入手"</string>
     <string name="l_90104a2d3d6c" formatted="false">"Hermesはその回答を受け取れませんでした。"</string>
     <string name="l_9062621a7a2a" formatted="false">"· 失敗"</string>
+    <string name="l_9069155fc32e" formatted="false">"最初に開く"</string>
     <string name="l_908d95f78cdc_other" formatted="false">"%s件 作業中"</string>
     <string name="l_909e70c2c479" formatted="false">"レポートの送信"</string>
     <string name="l_90ada7912610" formatted="false">"メモリを確認中"</string>
@@ -2196,6 +2199,7 @@
     <string name="l_e5f3631e9509" formatted="false">"%sから上昇、悪化"</string>
     <string name="l_e5f7b43062fb" formatted="false">"「%s」は完了前に停止しました。"</string>
     <string name="l_e60d9222de3d" formatted="false">"スクリプトやサービスがこのフィードに送ったレポートがここに表示されます。アドレスとトークンは設定にあります。"</string>
+    <string name="l_e61211f2288d" formatted="false">"このダッシュボードにはありません"</string>
     <string name="l_e61584f55604" formatted="false">"保存するボードの変更はありません。"</string>
     <string name="l_e668e01df93f" formatted="false">"このグループチャットの設定を変更するには Hermes に接続してください。"</string>
     <string name="l_e6e7c8e892cd" formatted="false">"ペアリングサービスに接続できませんでした。接続を確認してもう一度お試しください。"</string>

@@ -607,6 +607,7 @@
     <string name="l_3ef142b8603a" formatted="false">"Hal yang layak ditelepon"</string>
     <string name="l_3f44ede630e9" formatted="false">"Pulse mengangkat ini: %s\n\nBantu saya mengurusnya sebelum tenggatnya."</string>
     <string name="l_3f790c8b31ec" formatted="false">"Model Workstream"</string>
+    <string name="l_3f9cdc408576" formatted="false">"Edit Tab"</string>
     <string name="l_3fb7ded8925e" formatted="false">"Setiap proses melihat laporan sebelumnya, sehingga bisa menghindari pengulangan."</string>
     <string name="l_3fb82151b2ae" formatted="false">"Hermes sedang sibuk di obrolan itu, jadi ia akan membacanya setelah balasan saat ini selesai."</string>
     <string name="l_3fd293a9d615" formatted="false">"%s dari %s"</string>
@@ -824,6 +825,7 @@
     <string name="l_54838c6603f5" formatted="false">"Pasangkan komputer"</string>
     <string name="l_54908ce9e498" formatted="false">"Mencari informasi"</string>
     <string name="l_54a2cf5e634d" formatted="false">"Browser"</string>
+    <string name="l_54ac8eb3adf4" formatted="false">"Atur Ulang Tab"</string>
     <string name="l_5500eef9fdb1" formatted="false">"Langkah berikutnya"</string>
     <string name="l_550d1b5257dc" formatted="false">"Pembaruan perbaikan diri"</string>
     <string name="l_555a931574f3_other" formatted="false">"Setiap %s hari"</string>
@@ -1350,6 +1352,7 @@
     <string name="l_9001ac2d5ce1" formatted="false">"Dapatkan Conduit untuk desktop"</string>
     <string name="l_90104a2d3d6c" formatted="false">"Hermes tidak menerima jawaban itu."</string>
     <string name="l_9062621a7a2a" formatted="false">"· gagal"</string>
+    <string name="l_9069155fc32e" formatted="false">"Dibuka pertama"</string>
     <string name="l_908d95f78cdc_other" formatted="false">"%s berjalan"</string>
     <string name="l_909e70c2c479" formatted="false">"Mengirim laporan"</string>
     <string name="l_90ada7912610" formatted="false">"Memeriksa memori"</string>
@@ -2196,6 +2199,7 @@
     <string name="l_e5f3631e9509" formatted="false">"Naik dari %s, lebih buruk"</string>
     <string name="l_e5f7b43062fb" formatted="false">"“%s” berhenti sebelum selesai."</string>
     <string name="l_e60d9222de3d" formatted="false">"Laporan yang dikirim skrip dan layanan Anda ke feed ini muncul di sini. Alamat dan tokennya ada di Pengaturan."</string>
+    <string name="l_e61211f2288d" formatted="false">"Tidak ada di dasbor ini"</string>
     <string name="l_e61584f55604" formatted="false">"Tidak ada perubahan papan untuk disimpan."</string>
     <string name="l_e668e01df93f" formatted="false">"Hubungkan ke Hermes untuk mengubah pengaturan obrolan grup ini."</string>
     <string name="l_e6e7c8e892cd" formatted="false">"Tidak dapat menghubungi layanan pemasangan. Periksa koneksi Anda lalu coba lagi."</string>

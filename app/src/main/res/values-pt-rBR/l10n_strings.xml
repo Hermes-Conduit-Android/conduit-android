@@ -627,6 +627,7 @@
     <string name="l_3ef142b8603a" formatted="false">"O que vale uma ligação"</string>
     <string name="l_3f44ede630e9" formatted="false">"O Pulse trouxe isto: %s\n\nMe ajude a resolver isso antes do prazo."</string>
     <string name="l_3f790c8b31ec" formatted="false">"Modelo dos fluxos de trabalho"</string>
+    <string name="l_3f9cdc408576" formatted="false">"Editar abas"</string>
     <string name="l_3fb7ded8925e" formatted="false">"Cada execução vê o que a anterior relatou, então pode evitar repetições."</string>
     <string name="l_3fb82151b2ae" formatted="false">"O Hermes está ocupado nesse chat, então vai ler isto quando terminar a resposta atual."</string>
     <string name="l_3fd293a9d615" formatted="false">"%s de %s"</string>
@@ -854,6 +855,7 @@
     <string name="l_54838c6603f5" formatted="false">"Parear um computador"</string>
     <string name="l_54908ce9e498" formatted="false">"Pesquisar coisas"</string>
     <string name="l_54a2cf5e634d" formatted="false">"Navegador"</string>
+    <string name="l_54ac8eb3adf4" formatted="false">"Redefinir abas"</string>
     <string name="l_5500eef9fdb1" formatted="false">"Próximo passo"</string>
     <string name="l_550d1b5257dc" formatted="false">"Atualizações de autoaprimoramento"</string>
     <string name="l_555a931574f3_many" formatted="false">"A cada %s de dias"</string>
@@ -1392,6 +1394,7 @@
     <string name="l_9001ac2d5ce1" formatted="false">"Obter o Conduit para computador"</string>
     <string name="l_90104a2d3d6c" formatted="false">"O Hermes não recebeu essa resposta."</string>
     <string name="l_9062621a7a2a" formatted="false">"· falhou"</string>
+    <string name="l_9069155fc32e" formatted="false">"Abre primeiro"</string>
     <string name="l_908d95f78cdc_many" formatted="false">"%s em andamento"</string>
     <string name="l_908d95f78cdc_one" formatted="false">"%s em andamento"</string>
     <string name="l_908d95f78cdc_other" formatted="false">"%s em andamento"</string>
@@ -2258,6 +2261,7 @@
     <string name="l_e5f3631e9509" formatted="false">"Subiu de %s, pior"</string>
     <string name="l_e5f7b43062fb" formatted="false">"“%s” parou antes de terminar."</string>
     <string name="l_e60d9222de3d" formatted="false">"Os relatórios que seus scripts e serviços enviam a este feed aparecem aqui. O endereço e o token estão em Ajustes."</string>
+    <string name="l_e61211f2288d" formatted="false">"Não está neste painel"</string>
     <string name="l_e61584f55604" formatted="false">"Nenhuma alteração no quadro para salvar."</string>
     <string name="l_e668e01df93f" formatted="false">"Conecte-se ao Hermes para alterar os ajustes deste chat em grupo."</string>
     <string name="l_e6e7c8e892cd" formatted="false">"Não foi possível acessar o serviço de pareamento. Verifique sua conexão e tente de novo."</string>

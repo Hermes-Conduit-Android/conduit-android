@@ -71,7 +71,7 @@ This revision updates the 2026-12-09 audit (master `466893f`); it does not super
 
 **Appearance**
 
-- **V2-shell appearance items.** `ui/AppearanceSettingsScreen.kt` has only Accent color, Theme, Avatar shape, a Chats preview switch, a Moving background switch, and App language (`:99`, `:124`, `:145`, `:166`, `:181`, `:196`). There are no settings for Tabs/Edit Tabs, Main button, Sessions bar, Chat voice button, Project chats, Layout, or window background.
+- **V2-shell appearance items.** `ui/AppearanceSettingsScreen.kt` has Accent color, Theme, Avatar shape, a Chats preview switch, a Moving background switch, Tabs (Edit Tabs, iOS `V2TabLayout`, without the Places tab and kept on the device) and App language. There are no settings for Main button, Sessions bar, Chat voice button, Project chats, Layout, or window background.
 
 ## Appendix: Unverified since 2026-12-09
 

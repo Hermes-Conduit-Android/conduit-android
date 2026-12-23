@@ -637,6 +637,7 @@
     <string name="l_3ef142b8603a" formatted="false">"Что стоит звонка"</string>
     <string name="l_3f44ede630e9" formatted="false">"Pulse обратил на это внимание: %s\n\nПомоги мне разобраться с этим до срока."</string>
     <string name="l_3f790c8b31ec" formatted="false">"Модель для рабочих потоков"</string>
+    <string name="l_3f9cdc408576" formatted="false">"Изменить вкладки"</string>
     <string name="l_3fb7ded8925e" formatted="false">"Каждый запуск видит отчёт предыдущего и может избегать повторов."</string>
     <string name="l_3fb82151b2ae" formatted="false">"Hermes занят в этом чате, поэтому прочитает это, когда закончит текущий ответ."</string>
     <string name="l_3fd293a9d615" formatted="false">"%s из %s"</string>
@@ -869,6 +870,7 @@
     <string name="l_54838c6603f5" formatted="false">"Подключить компьютер"</string>
     <string name="l_54908ce9e498" formatted="false">"Искать информацию"</string>
     <string name="l_54a2cf5e634d" formatted="false">"Браузер"</string>
+    <string name="l_54ac8eb3adf4" formatted="false">"Сбросить вкладки"</string>
     <string name="l_5500eef9fdb1" formatted="false">"Следующий шаг"</string>
     <string name="l_550d1b5257dc" formatted="false">"Обновления самоулучшения"</string>
     <string name="l_555a931574f3_few" formatted="false">"Каждые %s дня"</string>
@@ -1413,6 +1415,7 @@
     <string name="l_9001ac2d5ce1" formatted="false">"Установить Conduit для компьютера"</string>
     <string name="l_90104a2d3d6c" formatted="false">"Hermes не получил этот ответ."</string>
     <string name="l_9062621a7a2a" formatted="false">"· ошибка"</string>
+    <string name="l_9069155fc32e" formatted="false">"Открывается первой"</string>
     <string name="l_908d95f78cdc_few" formatted="false">"%s в работе"</string>
     <string name="l_908d95f78cdc_many" formatted="false">"%s в работе"</string>
     <string name="l_908d95f78cdc_one" formatted="false">"%s в работе"</string>
@@ -2289,6 +2292,7 @@
     <string name="l_e5f3631e9509" formatted="false">"Выросло с %s, хуже"</string>
     <string name="l_e5f7b43062fb" formatted="false">"«%s» остановлено до завершения."</string>
     <string name="l_e60d9222de3d" formatted="false">"Здесь появляются отчёты, которые ваши скрипты и сервисы отправляют в эту ленту. Её адрес и токен — в Настройках."</string>
+    <string name="l_e61211f2288d" formatted="false">"Нет на этом дашборде"</string>
     <string name="l_e61584f55604" formatted="false">"Нет изменений доски для сохранения."</string>
     <string name="l_e668e01df93f" formatted="false">"Подключитесь к Hermes, чтобы изменить настройки этого группового чата."</string>
     <string name="l_e6e7c8e892cd" formatted="false">"Не удалось связаться со службой подключения. Проверьте соединение и повторите."</string>

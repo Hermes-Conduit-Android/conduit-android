@@ -306,8 +306,9 @@ fun SessionsScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val stateHolder = rememberSaveableStateHolder()
-    var selectedTabToken by rememberSaveable { mutableStateOf(V2Tab.BOTS.token) }
-    val selectedTab = V2Tab.fromToken(selectedTabToken) ?: V2Tab.BOTS
+    val tabLayout = AppearanceSettings.tabs
+    var selectedTabToken by rememberSaveable { mutableStateOf(tabLayout.first().token) }
+    val selectedTab = V2Tab.fromToken(selectedTabToken) ?: tabLayout.first()
 
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var searchExpanded by rememberSaveable { mutableStateOf(false) }
@@ -382,9 +383,12 @@ fun SessionsScreen(
     val inboxUnread = inboxState.unreadCount + feedsState.unread
     val inboxUnsupported = inboxState.unsupported && !pluginCaps.servesFeeds &&
         pluginCaps.state != NotifierPluginCapabilities.State.Unknown
+    val unavailableTabs = if (inboxUnsupported) setOf(V2Tab.INBOX) else emptySet()
+    // Where Conduit opens, and where Back from another tab returns.
+    val firstTab = tabLayout.first(unavailableTabs)
     LaunchedEffect(selectedTab, inboxUnsupported) {
         if (selectedTab == V2Tab.INBOX && inboxUnsupported) {
-            selectedTabToken = V2Tab.BOTS.token
+            selectedTabToken = firstTab.token
         }
     }
     val shortcutInbox = remember(appInstance) {
@@ -621,9 +625,16 @@ fun SessionsScreen(
         openInfoPage != null ||
         openPage != null
 
-    // Return to default Bots tab when pressing Back from another root tab.
-    BackHandler(enabled = !hasSubscreen && selectedTab != V2Tab.BOTS) {
-        selectedTabToken = V2Tab.BOTS.token
+    // Return to the first tab when pressing Back from another root tab.
+    BackHandler(enabled = !hasSubscreen && selectedTab != firstTab) {
+        selectedTabToken = firstTab.token
+    }
+
+    // Bots Home reads the bots' statuses when it shows; when another tab opens first, read them for the Chats strip.
+    LaunchedEffect(botsState.roster, socketState) {
+        if (firstTab != V2Tab.BOTS && socketState == SocketState.Open && botsState.roster.isNotEmpty()) {
+            botsVm.refreshStatuses()
+        }
     }
 
     // Dynamic trailing 56.dp action button following the V2 shell rule:
@@ -826,7 +837,7 @@ fun SessionsScreen(
                 }
                 openInfoPage == "appearance" -> {
                     BackHandler { openInfoPage = null }
-                    AppearanceSettingsScreen(onBack = { openInfoPage = null })
+                    AppearanceSettingsScreen(onBack = { openInfoPage = null }, unavailableTabs = unavailableTabs)
                 }
                 openInfoPage == "updates" && appUpdater != null -> {
                     BackHandler { openInfoPage = null }
@@ -902,10 +913,11 @@ fun SessionsScreen(
                         visible = true,
                         bar = {
                             V2CapsuleTabBar(
-                                tabs = V2Tab.standardOrder,
+                                tabs = tabLayout.bar(selectedTab, unavailableTabs),
                                 selected = selectedTab,
                                 actionMode = actionMode,
                                 inboxHasUnread = inboxUnread > 0,
+                                inboxHasCritical = feedsState.hasCriticalUnread,
                                 settingsHasUpdate = hasAvailableUpdate,
                                 onSelect = { tab -> selectedTabToken = tab.token },
                                 onAction = {
@@ -1061,7 +1073,7 @@ fun SessionsScreen(
                                 V2Tab.PULSE -> {
                                     PulseScreen(
                                         connection = connection,
-                                        onBack = { selectedTabToken = V2Tab.BOTS.token },
+                                        onBack = { selectedTabToken = firstTab.token },
                                         onOpenChat = onOpenChat,
                                         onNewChat = onNewChat,
                                         showBackButton = false,
@@ -1075,7 +1087,7 @@ fun SessionsScreen(
                                         profile = state.currentProfile,
                                         sessionIds = emptyList(),
                                         chatFolder = null,
-                                        onBack = { selectedTabToken = V2Tab.BOTS.token },
+                                        onBack = { selectedTabToken = firstTab.token },
                                         onOpenFolder = { path ->
                                             workspaceInitialPath = path
                                             openWorkspace = true
@@ -1092,7 +1104,7 @@ fun SessionsScreen(
                                             connected = socketState == SocketState.Open,
                                             onOpenChat = onOpenChat,
                                             onNavigate = onOpenInboxPage,
-                                            onBack = { selectedTabToken = V2Tab.BOTS.token },
+                                            onBack = { selectedTabToken = firstTab.token },
                                             showBackButton = false,
                                         )
                                     }

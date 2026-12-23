@@ -617,6 +617,7 @@
     <string name="l_3ef142b8603a" formatted="false">"Neler aramaya değer"</string>
     <string name="l_3f44ede630e9" formatted="false">"Pulse bunu gündeme getirdi: %s\n\nSon tarihten önce halletmeme yardım et."</string>
     <string name="l_3f790c8b31ec" formatted="false">"İş Akışı Modeli"</string>
+    <string name="l_3f9cdc408576" formatted="false">"Sekmeleri Düzenle"</string>
     <string name="l_3fb7ded8925e" formatted="false">"Her çalıştırma öncekinin bildirdiklerini görür, böylece tekrarlardan kaçınabilir."</string>
     <string name="l_3fb82151b2ae" formatted="false">"Hermes o sohbette meşgul, bu yüzden mevcut yanıtı bitince bunu okuyacak."</string>
     <string name="l_3fd293a9d615" formatted="false">"%s / %s"</string>
@@ -839,6 +840,7 @@
     <string name="l_54838c6603f5" formatted="false">"Bilgisayar eşle"</string>
     <string name="l_54908ce9e498" formatted="false">"Bilgi arama"</string>
     <string name="l_54a2cf5e634d" formatted="false">"Tarayıcı"</string>
+    <string name="l_54ac8eb3adf4" formatted="false">"Sekmeleri Sıfırla"</string>
     <string name="l_5500eef9fdb1" formatted="false">"Sonraki adım"</string>
     <string name="l_550d1b5257dc" formatted="false">"Kendini geliştirme güncellemeleri"</string>
     <string name="l_555a931574f3_one" formatted="false">"Her %s günde bir"</string>
@@ -1371,6 +1373,7 @@
     <string name="l_9001ac2d5ce1" formatted="false">"Masaüstü için Conduit edinin"</string>
     <string name="l_90104a2d3d6c" formatted="false">"Hermes bu yanıtı almadı."</string>
     <string name="l_9062621a7a2a" formatted="false">"· başarısız"</string>
+    <string name="l_9069155fc32e" formatted="false">"İlk açılır"</string>
     <string name="l_908d95f78cdc_one" formatted="false">"%s çalışıyor"</string>
     <string name="l_908d95f78cdc_other" formatted="false">"%s çalışıyor"</string>
     <string name="l_909e70c2c479" formatted="false">"Rapor gönderme"</string>
@@ -2227,6 +2230,7 @@
     <string name="l_e5f3631e9509" formatted="false">"%s değerinden yükseldi, daha kötü"</string>
     <string name="l_e5f7b43062fb" formatted="false">"“%s” bitmeden durduruldu."</string>
     <string name="l_e60d9222de3d" formatted="false">"Betiklerinizin ve hizmetlerinizin bu akışa gönderdiği raporlar burada görünür. Adresi ve anahtarı Ayarlar'dadır."</string>
+    <string name="l_e61211f2288d" formatted="false">"Bu panoda yok"</string>
     <string name="l_e61584f55604" formatted="false">"Kaydedilecek pano değişikliği yok."</string>
     <string name="l_e668e01df93f" formatted="false">"Bu grup sohbetinin ayarlarını değiştirmek için Hermes’e bağlan."</string>
     <string name="l_e6e7c8e892cd" formatted="false">"Eşleme hizmetine ulaşılamadı. Bağlantınızı kontrol edip tekrar deneyin."</string>

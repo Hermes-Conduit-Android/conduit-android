@@ -807,6 +807,7 @@
     <string name="l_3f31496606b7" formatted="false">"Firebase 设置已从这部手机清除。"</string>
     <string name="l_3f44ede630e9" formatted="false">"Pulse 提到了这件事：%s\n\n帮我在截止前处理好。"</string>
     <string name="l_3f790c8b31ec" formatted="false">"工作流模型"</string>
+    <string name="l_3f9cdc408576" formatted="false">"编辑标签页"</string>
     <string name="l_3fb7ded8925e" formatted="false">"每次运行都能看到上次报告的内容，从而避免重复。"</string>
     <string name="l_3fb82151b2ae" formatted="false">"Hermes 正在该聊天中忙碌，会在当前回复结束后阅读这条内容。"</string>
     <string name="l_3fd0cb8706fb" formatted="false">"在此 Hermes 服务器上已就绪。"</string>
@@ -1089,6 +1090,7 @@
     <string name="l_54838c6603f5" formatted="false">"配对电脑"</string>
     <string name="l_54908ce9e498" formatted="false">"查找信息"</string>
     <string name="l_54a2cf5e634d" formatted="false">"浏览器"</string>
+    <string name="l_54ac8eb3adf4" formatted="false">"重置标签页"</string>
     <string name="l_54d8631f5b94" formatted="false">"Android 通话传送"</string>
     <string name="l_5500eef9fdb1" formatted="false">"下一步"</string>
     <string name="l_550d1b5257dc" formatted="false">"自我改进更新"</string>
@@ -1792,6 +1794,7 @@
     <string name="l_9001ac2d5ce1" formatted="false">"获取桌面版 Conduit"</string>
     <string name="l_90104a2d3d6c" formatted="false">"Hermes 未收到该回答。"</string>
     <string name="l_9062621a7a2a" formatted="false">"· 失败"</string>
+    <string name="l_9069155fc32e" formatted="false">"启动时打开"</string>
     <string name="l_908d95f78cdc_other" formatted="false">"%s 项进行中"</string>
     <string name="l_9099fc280487" formatted="false">"无法读取 Pulse 的设置"</string>
     <string name="l_909e70c2c479" formatted="false">"发送报告"</string>
@@ -2915,6 +2918,7 @@
     <string name="l_e5f3631e9509" formatted="false">"从 %s 上升，变差"</string>
     <string name="l_e5f7b43062fb" formatted="false">"“%s”在完成前停止了。"</string>
     <string name="l_e60d9222de3d" formatted="false">"你的脚本和服务发送到此订阅源的报告会显示在这里。地址和令牌在设置中。"</string>
+    <string name="l_e61211f2288d" formatted="false">"此仪表板上没有"</string>
     <string name="l_e61584f55604" formatted="false">"没有可保存的看板更改。"</string>
     <string name="l_e668e01df93f" formatted="false">"连接 Hermes 后才能更改此群聊的设置。"</string>
     <string name="l_e6cd0bcfa258" formatted="false">"听示例"</string>

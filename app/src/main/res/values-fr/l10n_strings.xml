@@ -627,6 +627,7 @@
     <string name="l_3ef142b8603a" formatted="false">"Ce qui mérite un appel"</string>
     <string name="l_3f44ede630e9" formatted="false">"Pulse a signalé ceci : %s\n\nAide-moi à m'en occuper avant l'échéance."</string>
     <string name="l_3f790c8b31ec" formatted="false">"Modèle des tâches de fond"</string>
+    <string name="l_3f9cdc408576" formatted="false">"Modifier les onglets"</string>
     <string name="l_3fb7ded8925e" formatted="false">"Chaque exécution voit ce que la précédente a signalé et peut éviter les répétitions."</string>
     <string name="l_3fb82151b2ae" formatted="false">"Hermes est occupé dans cette discussion : il lira ceci une fois sa réponse en cours terminée."</string>
     <string name="l_3fd293a9d615" formatted="false">"%s sur %s"</string>
@@ -854,6 +855,7 @@
     <string name="l_54838c6603f5" formatted="false">"Associer un ordinateur"</string>
     <string name="l_54908ce9e498" formatted="false">"Rechercher des infos"</string>
     <string name="l_54a2cf5e634d" formatted="false">"Navigateur"</string>
+    <string name="l_54ac8eb3adf4" formatted="false">"Réinitialiser les onglets"</string>
     <string name="l_5500eef9fdb1" formatted="false">"Prochaine étape"</string>
     <string name="l_550d1b5257dc" formatted="false">"Mises à jour d'auto-amélioration"</string>
     <string name="l_555a931574f3_many" formatted="false">"Tous les %s de jours"</string>
@@ -1392,6 +1394,7 @@
     <string name="l_9001ac2d5ce1" formatted="false">"Obtenir Conduit pour ordinateur"</string>
     <string name="l_90104a2d3d6c" formatted="false">"Hermes n'a pas reçu cette réponse."</string>
     <string name="l_9062621a7a2a" formatted="false">"· en échec"</string>
+    <string name="l_9069155fc32e" formatted="false">"S’ouvre en premier"</string>
     <string name="l_908d95f78cdc_many" formatted="false">"%s en cours"</string>
     <string name="l_908d95f78cdc_one" formatted="false">"%s en cours"</string>
     <string name="l_908d95f78cdc_other" formatted="false">"%s en cours"</string>
@@ -2258,6 +2261,7 @@
     <string name="l_e5f3631e9509" formatted="false">"En hausse depuis %s, moins bien"</string>
     <string name="l_e5f7b43062fb" formatted="false">"« %s » s'est arrêté avant la fin."</string>
     <string name="l_e60d9222de3d" formatted="false">"Les rapports que vos scripts et services envoient à ce flux s’affichent ici. Son adresse et son jeton sont dans Réglages."</string>
+    <string name="l_e61211f2288d" formatted="false">"Absent de ce tableau de bord"</string>
     <string name="l_e61584f55604" formatted="false">"Aucune modification du tableau à enregistrer."</string>
     <string name="l_e668e01df93f" formatted="false">"Connectez-vous à Hermes pour modifier les réglages de cette discussion de groupe."</string>
     <string name="l_e6e7c8e892cd" formatted="false">"Impossible de joindre le service d’association. Vérifiez votre connexion et réessayez."</string>
