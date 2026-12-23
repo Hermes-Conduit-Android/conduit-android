@@ -178,18 +178,16 @@ import app.conduit.android.data.NeedsYouStore
 import app.conduit.android.data.ProfileSettingsPage
 import app.conduit.android.data.SessionSubtitle
 import app.conduit.android.data.SessionsFilter
+import app.conduit.android.data.distinctWaits
 import app.conduit.android.launch.ShortcutInboxLocalState
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
 import app.conduit.android.launch.ShortcutSendRuntime
-import app.conduit.android.location.LocationHooks
 import app.conduit.android.net.SocketState
 import app.conduit.android.proto.BotMode
 import app.conduit.android.proto.BotProfile
-import app.conduit.android.proto.Parse
 import app.conduit.android.proto.ProjectSummary
 import app.conduit.android.proto.SessionSummary
-import app.conduit.android.push.ChatReplyHandoff
 import app.conduit.android.push.PushPairingClient
 import app.conduit.android.ui.orbs.ConduitOrb
 import app.conduit.android.ui.orbs.OrbState
@@ -490,15 +488,7 @@ fun SessionsScreen(
                     groupOrderStore = DeviceBotOrderStore(botContext, DeviceBotOrderStore.COMBINED_KEY),
                     botsOf = { kept -> farBotsViewModel(app, kept) },
                     lastReply = { stored, profile -> ShortcutSendRuntime.lastReply(app.connection, stored, profile) },
-                    sendToChat = { stored, text ->
-                        // A command waits in the chat's composer: the handoff that sends would send it as plain words.
-                        if (Parse.parseSlashCommand(text) != null) {
-                            ChatComposerHandoff.put(app.dashboardRegistry.activeId(), stored, text)
-                        } else {
-                            LocationHooks.messageSent?.invoke()
-                            ChatReplyHandoff.put(stored, text)
-                        }
-                    },
+                    sendToChat = { stored, text -> sendAskToChat(app.dashboardRegistry.activeId(), stored, text) },
                 )
             }
         },
@@ -608,10 +598,7 @@ fun SessionsScreen(
         store.forgetProfilesOtherThan(stripProfiles.toSet())
     }
     // One Hermes saved at two addresses lists a wait on both: it shows once, as this dashboard's.
-    val otherWaits = remember(farWaits, needsYouItems) {
-        val here = needsYouItems.mapTo(HashSet()) { it.waitId }
-        farWaits.filterNot { it.item.waitId in here }
-    }
+    val otherWaits = remember(farWaits, needsYouItems) { distinctWaits(farWaits, here = needsYouItems) }
     val uncoveredNeedsYouBots = remember(needsYouItems, botsState.statuses) {
         BotsWorkstreamsLogic.uncoveredNeedsYouBots(needsYouItems, botsState.statuses)
     }
@@ -631,8 +618,11 @@ fun SessionsScreen(
                 initializer {
                     CombinedChatsViewModel(
                         group = combined.group,
-                        workstreamsOf = { member ->
-                            (member.kept?.botWork ?: effectiveWorkStore)?.allWorkstreamSessionIds().orEmpty()
+                        workOf = { member -> if (member.kept == null) effectiveWorkStore else member.kept.botWork },
+                        onCleared = { member, chat, gone ->
+                            if (member.kept == null) viewModel.onChatCleared(chat.profile, chat.session.id, gone)
+                            val dashboard = member.link.savedCredentials()?.baseUrl
+                            if (gone && dashboard != null) appInstance?.chatCache?.removeTranscript(dashboard, chat.profile, chat.session.id)
                         },
                     )
                 }
@@ -1119,7 +1109,12 @@ fun SessionsScreen(
                                                 )
                                             },
                                             onOpenAll = {
-                                                if (group.isNotEmpty()) allChatsPicked = true else profileSheetOpen = true
+                                                if (group.isEmpty()) {
+                                                    profileSheetOpen = true
+                                                } else {
+                                                    if (state.filter == SessionsFilter.Scheduled) viewModel.setFilter(SessionsFilter.All)
+                                                    allChatsPicked = true
+                                                }
                                             },
                                             combinesDashboards = group.isNotEmpty(),
                                             onPickProfile = { profile ->
@@ -1135,6 +1130,8 @@ fun SessionsScreen(
                                             onOpenProfiles = { profileSheetOpen = true },
                                             onOpenDashboards = { openInfoPage = "dashboards" },
                                             onSelectFilter = { filter, local ->
+                                                // Scheduled runs are listed for one profile, not for All.
+                                                if (filter == SessionsFilter.Scheduled) allChatsPicked = false
                                                 viewModel.setFilter(filter)
                                                 localFilterName = local.name
                                             },
@@ -1306,6 +1303,7 @@ fun SessionsScreen(
                                         .fillMaxWidth()
                                         .clickable {
                                             profileSheetOpen = false
+                                            allChatsPicked = false
                                             viewModel.switchProfile(profile)
                                         }
                                         .padding(horizontal = 14.dp, vertical = 12.dp),

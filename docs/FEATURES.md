@@ -168,26 +168,28 @@ hues beyond that. Tapping a dashboard switches to it; long-press renames it;
 **Settings > Saved Dashboards > Combine Dashboards** has a switch per saved
 dashboard. With two or more switched on, and one of them on screen, the others
 stay connected beside it, up to four in all. Each has a connection, sign-in,
-Cloudflare token and retry loop of its own, so one that is offline or needs a
-new sign-in holds no other up. Its row says how it is doing: *Connected in the
-background*, *Connecting…*, *Can't connect. Trying again.* or *Sign In
-required*.
+Cloudflare token, extra headers and retry loop of its own, so one that is
+offline, slow or needs a new sign-in holds no other up. Its row says how it is
+doing: *Connected in the background*, *Connecting…*, *Can't connect. Trying
+again.* or *Sign In required*.
 
 - **Bots Home** lists every combined dashboard's bots in one order, each with
   its dashboard's letter and color. That order is kept on this phone; the
   order each Hermes keeps for its own bots doesn't change.
 - **Chats > All** lists the 50 newest chats of every profile on every combined
   dashboard. Pinning, Done, renaming, archiving and deleting go to the chat's
-  own dashboard and profile. Picking a profile goes back to its own list.
+  own dashboard and profile. Picking a profile, or the Scheduled filter, goes
+  back to one profile's list.
 - **Needs you** adds the other dashboards' waits, **Artifacts** lists every
   dashboard's with a chip for each, and **Pulse** and **Tasks** have a chip per
   dashboard. Pulse's chips count its new cards.
 - A chat, group room, bot or Pulse card of another dashboard **opens in
-  place**, over that dashboard's own connection, without switching to it.
+  place**, over that dashboard's own connection, without switching to it. When
+  Hermes reads replies aloud or transcribes there, it is that dashboard's.
 - What belongs to the dashboard on screen stays with it: calls and Talk,
-  Pulse's settings, location and phone sharing, widgets, the Inbox, new chats
-  and notification taps. Folder shows its files alone too, except from a chat
-  that is open in place.
+  Pulse's settings and what it adds to the calendar or reminders, location and
+  phone sharing, widgets, the Inbox, new chats and notification taps. Folder
+  shows its files alone too, except from a chat that is open in place.
 
 The other connections open when Conduit does, after the one on screen, and
 close 30 seconds after Conduit leaves the screen. Nothing connects behind the

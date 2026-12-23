@@ -604,6 +604,11 @@ fun PulseScreen(
     val canAddReminders = phonePrefs.isOn && phonePrefs.reminders && !phonePrefs.remindersReadOnly
     fun applyProposalAction(card: PulseCard, isUndo: Boolean) {
         val proposal = card.proposal ?: return
+        // This phone's calendar and reminders are linked to the dashboard on screen: asked elsewhere, nothing would come of it.
+        if (far != null) {
+            errorMessage = tr("Open this dashboard to change your calendar or reminders from its Pulse.")
+            return
+        }
         if (!isUndo && !(if (proposal.isEvent) canAddCalendar else canAddReminders)) {
             onOpenPhoneSettings()
             return

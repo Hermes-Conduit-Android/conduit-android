@@ -232,7 +232,7 @@ fun BotWorkBesidePane(
             profile = profile,
             extraSessionIds = visibleIds,
             workRef = item.ref,
-            dashboardId = app?.pushService?.signedInDashboardId(),
+            dashboardId = (context.applicationContext as? ConduitApp)?.pushIdOf(far),
             owner = paneOwner,
         )
         app?.pushNotifier?.clearForChat(

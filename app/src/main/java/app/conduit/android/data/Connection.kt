@@ -691,6 +691,15 @@ class Connection(
         close(endsSignIn = false)
     }
 
+    /** This dashboard's sign-in [from] was renewed by a connection let go meanwhile: go on with [renewed]. */
+    fun adoptRenewal(from: AuthMode?, renewed: Credentials) = synchronized(lifecycleLock) {
+        val current = credentials ?: return@synchronized
+        if (current.mode != from || current.baseUrl != renewed.baseUrl) return@synchronized
+        credentials = current.copy(mode = renewed.mode)
+        rest = null
+        configApi = null
+    }
+
     private fun close(endsSignIn: Boolean) {
         synchronized(lifecycleLock) {
             ++lifecycleGen
@@ -961,14 +970,20 @@ class Connection(
     }
 
     /** The newest [limit] chats of [profile], whichever profile this connection runs as: Chats > All. */
-    suspend fun profileChats(profile: String, limit: Int): List<SessionSummary> {
+    suspend fun profileChats(profile: String, limit: Int): List<SessionSummary> = try {
+        val generation = synchronized(lifecycleLock) { lifecycleGen }
         val answer = dashboardPluginRequest(
             method = "GET",
             path = PROFILE_SESSIONS_PATH,
             profile = profile,
             query = SESSION_LIST_CHAT_QUERY + listingProfileQuery(profile) + ("limit" to limit.toString()),
         )
-        return Parse.dashboardSessions(answer, profile)
+        withVisibleUnread(Parse.dashboardSessions(answer, profile), profile, generation, ofActiveProfile = false)
+    } catch (e: DashboardHttpException) {
+        // A host older than the route lists one profile's chats, as for [sessions]: the one this runs as.
+        if (e.status != 404 || profile != profileName()) throw e
+        Parse.sessions(socket.call(METHOD_SESSION_LIST)).filterNot(SessionManagement::isCron)
+            .sortedByDescending { it.updatedAt ?: 0.0 }.take(limit)
     }
 
     // Like iOS ChatReadState, check whether anything visible arrived after the read.
@@ -977,6 +992,7 @@ class Connection(
         rows: List<SessionSummary>,
         profile: String,
         generation: Long,
+        ofActiveProfile: Boolean = true,
     ): List<SessionSummary> {
         val ids = rows.asSequence().filter { row ->
             val read = row.lastReadAt ?: return@filter false
@@ -984,7 +1000,7 @@ class Connection(
         }.map { it.id }.take(200).toSet()
         if (ids.isEmpty()) return rows
         val client = synchronized(lifecycleLock) {
-            if (generation != lifecycleGen || profileName() != profile) return rows
+            if (generation != lifecycleGen || (ofActiveProfile && profileName() != profile)) return rows
             restClient()
         }
         val answer = try {
@@ -3106,11 +3122,15 @@ class Connection(
         val c = credentials ?: store.load()
             ?: throw IllegalStateException(RECONNECT_NOTICE)
         lateinit var client: DashboardHttp
+        var grant = c.mode
         client = DashboardHttp(
             c.baseUrl,
             c.mode,
             http,
             onTokensRotated = { rotated ->
+                val from = grant.also { grant = rotated }
+                // Outside the lock: a kept dashboard's store tells the connection that has taken over.
+                if (synchronized(lifecycleLock) { manualClose || rest !== client }) store.saveLate(from, c.copy(mode = rotated))
                 synchronized(lifecycleLock) {
                     // A late refresh must not restore a previous sign-in or profile.
                     if (manualClose || rest !== client) return@synchronized
@@ -3417,8 +3437,12 @@ class Connection(
     ): DashboardAuth {
         val auth = DashboardAuth(c.baseUrl, http)
         // ...and becomes the credentials the next reconnect starts from.
+        var grant = c.mode
         auth.onTokensRotated = { rotated ->
+            val from = grant.also { grant = rotated }
+            if (manualClose) store.saveLate(from, c.copy(mode = rotated))
             synchronized(lifecycleLock) {
+                if (manualClose) return@synchronized
                 val current = credentials
                 val base = current?.takeIf { it.baseUrl == c.baseUrl && it.mode is AuthMode.Bearer } ?: c
                 val updated = base.copy(mode = rotated)

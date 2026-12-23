@@ -146,16 +146,20 @@ class ConduitApp : Application() {
     lateinit var combinedDashboards: CombinedDashboards
         private set
 
+    /** What this phone's notifications know a chat's dashboard by: [far], or the one on screen for null. */
+    fun pushIdOf(far: KeptDashboard?): String? =
+        if (far != null) pushService.dashboardIdOf(far.baseUrl) else pushService.signedInDashboardId()
+
     private fun openKeptDashboard(
         entry: SavedDashboardEntry,
-        clientFor: (CloudflareAccessCell) -> OkHttpClient,
+        client: (CloudflareAccessCell) -> OkHttpClient,
     ): KeptDashboard {
         val access = CloudflareAccessCell()
         val store = KeptCredentialStore(dashboardRegistry, entry.id)
         val scope = CoroutineScope(SupervisorJob(appScope.coroutineContext[Job]) + Dispatchers.Default)
         val connection = Connection(
             store = store,
-            http = clientFor(access),
+            http = client(access),
             scope = scope,
             log = { android.util.Log.i("Conduit", "kept: $it") },
             installationId = InstallationId.of(this),
@@ -163,6 +167,7 @@ class ConduitApp : Application() {
             appVersion = appVersionName(),
             autoRefreshPluginCapabilities = true,
             access = access,
+            readsReplyAloud = ::readsReplyAloud,
         )
         return KeptDashboard(
             id = entry.id,
@@ -346,18 +351,9 @@ class ConduitApp : Application() {
         private set
 
     /** Hermes' speech to text and text to speech, over the signed-in dashboard. */
-    val voiceBackend: app.conduit.android.data.VoiceBackend by lazy {
-        app.conduit.android.data.HermesVoiceApi(
-            request = DashboardRequest { method, path, profile, query, body ->
-                connection.dashboardPluginRequest(method, path, profile, query, body)
-            },
-            profile = { connection.savedCredentials()?.profile ?: "default" },
-            openSocket = { path, profile, extraQuery, pingIntervalMs, requireSecure, listener ->
-                connection.openAudioSocket(path, profile, extraQuery, pingIntervalMs, requireSecure, listener)
-            },
-            dashboardScope = { connection.savedCredentials()?.baseUrl?.trim()?.trimEnd('/')?.lowercase().orEmpty() },
-        )
-    }
+    val voiceBackend: app.conduit.android.data.VoiceBackend by lazy { app.conduit.android.data.hermesVoice(connection) }
+
+    private fun readsReplyAloud(sessionId: String): Boolean = voicePrefs.readRepliesAloud && VisibleChat.isMainChat(sessionId)
 
     /** Gemini Live's credentials, minted by the Hermes host (never held on this phone). */
     val geminiLiveTokens: app.conduit.android.voice.live.GeminiLiveTokenClient by lazy {
@@ -563,15 +559,7 @@ class ConduitApp : Application() {
             .pingInterval(25, TimeUnit.SECONDS)   // websocket protocol pings: one slow pong must not drop the socket
             .readTimeout(0, TimeUnit.MILLISECONDS)    // no read timeout for the socket
             .build()
-        // A dashboard behind Cloudflare Access hears its service token on
-        // every request: probe, login, ticket, REST and the socket handshake.
-        fun clientFor(access: CloudflareAccessCell) =
-            baseClient.newBuilder()
-                .addInterceptor(CloudflareAccessInterceptor { access.current })
-                // Then the extra headers its reverse proxy checks, if any.
-                .addInterceptor(CustomHeadersInterceptor())
-                .build()
-        httpClient = clientFor(CloudflareAccessHolder)
+        httpClient = clientFor(baseClient, CloudflareAccessHolder)
 
         dashboardRegistry = DashboardRegistry(EncryptedRegistryStorage(this))
         credentialStore = RegistryCredentialStore(EncryptedCredentialStore(this), dashboardRegistry)
@@ -609,7 +597,7 @@ class ConduitApp : Application() {
             deviceName = android.os.Build.MODEL.orEmpty(),
             appVersion = appVersionName(),
             autoRefreshPluginCapabilities = true,
-            readsReplyAloud = { id -> voicePrefs.readRepliesAloud && VisibleChat.isMainChat(id) },
+            readsReplyAloud = ::readsReplyAloud,
         )
 
         conduitConnection = ConnectionAdapter(connection)
@@ -619,7 +607,10 @@ class ConduitApp : Application() {
             scope = appScope,
             locked = appLock.locked,
             needsUnlock = appLock::needsUnlock,
-        ) { entry -> openKeptDashboard(entry, ::clientFor) }
+        ) { entry -> openKeptDashboard(entry) { access -> clientFor(baseClient, access) } }
+        dashboardRegistry.onRenewedLate = { id, from, renewed ->
+            (combinedDashboards.kept(id)?.connection ?: connection).adoptRenewal(from, renewed)
+        }
         screenQuestions = ScreenQuestionStore.create(this)
         hermesInboxStore = HermesInboxStore(
             connection = conduitConnection,
@@ -1447,3 +1438,12 @@ class ConduitApp : Application() {
         const val FEEDS_REQUEST_TIMEOUT_MS = 20_000L
     }
 }
+
+/**
+ * [base] for one dashboard's connection. Every request of it (probe, login, ticket, REST and the socket
+ * handshake) carries that dashboard's Cloudflare Access token, then the extra headers its reverse proxy checks.
+ */
+internal fun clientFor(base: OkHttpClient, access: CloudflareAccessCell): OkHttpClient = base.newBuilder()
+    .addInterceptor(CloudflareAccessInterceptor { access.current })
+    .addInterceptor(CustomHeadersInterceptor())
+    .build()

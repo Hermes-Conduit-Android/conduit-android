@@ -225,7 +225,7 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
 
 One active dashboard + profile at a time (`Connection` in `data/Connection.kt`; saved sign-ins in `data/DashboardRegistry.kt`).
 Combine Dashboards (`data/CombinedDashboards.kt`) keeps up to three more beside it: a `KeptDashboard` each, with its own
-`Connection`, `KeptCredentialStore`, `CloudflareAccessCell`, `NeedsYouStore` and `BotWorkStore`. Screens read the whole group from
+`Connection`, `KeptCredentialStore`, `CloudflareAccessCell`, voice backend, `NeedsYouStore` and `BotWorkStore`. Screens read the whole group from
 `CombinedDashboards.group`; one opened in place for another dashboard has a `far/{dashboard}/` route (`dashboardComposable` in
 `ui/AppNav.kt`) and `LocalFarDashboard` set, which keeps the app-wide stores of the dashboard on screen out of it.
 

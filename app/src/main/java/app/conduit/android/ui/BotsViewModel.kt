@@ -69,6 +69,8 @@ data class CombinedBots(
     val statuses: Map<String, BotPortraitStatus> = emptyMap(),
     val pictures: Map<String, ImageBitmap> = emptyMap(),
     val opening: String? = null,
+    val asked: AskedChat? = null,
+    val lastReplies: Map<String, BotLastReply> = emptyMap(),
     val error: String? = null,
     val notice: String? = null,
     /** Kept on this phone by dashboard and bot; each Hermes keeps its own order for its own bots. */
@@ -87,8 +89,8 @@ data class CombinedBots(
         return order.arrange(bySaved, ::orderKey)
     }
 }
-/** Where an Ask goes: a bot's profile and its Bot Chat's stored id. */
-data class AskedChat(val profile: String, val stored: String)
+/** Where an Ask goes: a bot's profile and its Bot Chat's stored id, on another combined dashboard when one is named. */
+data class AskedChat(val profile: String, val stored: String, val dashboardId: String? = null)
 
 /** What Bots Home shows (iOS `V2BotsView` + `BotRosterView`). */
 data class BotsUiState(
@@ -129,6 +131,14 @@ data class BotsUiState(
 
     fun isOpening(bot: BotProfile): Boolean =
         bot.key == if (bot.dashboardId == null) opening else combined?.opening
+
+    /** What [bot] last said in its Bot Chat, once read. */
+    fun lastReplyOf(bot: BotProfile): BotLastReply? = bot.canonicalSession?.id?.let { chat ->
+        if (bot.dashboardId == null) lastReplies[chat] else combined?.lastReplies?.get("${bot.dashboardId}\u001F$chat")
+    }
+
+    /** Whether some bot's chat is being opened, on any dashboard. */
+    val opensChat: Boolean get() = opening != null || combined?.opening != null
 
     /** What the shown order names [bot] by. */
     fun orderKey(bot: BotProfile): String = combined?.orderKey(bot) ?: bot.name
@@ -204,7 +214,7 @@ class BotsViewModel(
     /** Reads the newest reply in a chat's saved history; null when there is none to show. */
     private val lastReply: suspend (sessionId: String, profile: String) -> BotLastReply? = { _, _ -> null },
     /** Hands words typed on Bots Home to the chat that is about to open. */
-    private val sendToChat: (stored: String, text: String) -> Unit = ChatReplyHandoff::put,
+    private val sendToChat: (stored: String, text: String) -> Unit = { stored, text -> ChatReplyHandoff.put(null, stored, text) },
 ) : ViewModel() {
 
     /** What is typed in a bot's Ask field, by profile name: kept here so a rotation or another tab keeps it. */
@@ -252,6 +262,8 @@ class BotsViewModel(
                         },
                         statuses = keyed(BotsUiState::statuses),
                         pictures = keyed(BotsUiState::pictures),
+                        asked = byId.firstNotNullOfOrNull { (id, bots) -> bots.asked?.copy(dashboardId = id) },
+                        lastReplies = keyed(BotsUiState::lastReplies),
                         opening = byId.firstNotNullOfOrNull { (id, bots) -> bots.opening?.let { name -> "$id\u001F$name" } },
                         error = states.firstNotNullOfOrNull(BotsUiState::error),
                         notice = states.firstNotNullOfOrNull(BotsUiState::notice),
@@ -286,7 +298,8 @@ class BotsViewModel(
             pendingStatusRefresh = true
             return
         }
-        val bots = _state.value.visible.map { it.name }
+        // This dashboard's bots alone: the group's others are asked over their own connections.
+        val bots = _state.value.roster.filterNot { it.isHiddenByMeta }.map { it.name }
         if (bots.isEmpty()) return
         pendingStatusRefresh = false
         statusJob = viewModelScope.launch {
@@ -598,6 +611,7 @@ class BotsViewModel(
      * [BotsUiState.asked] has the screen open it. The words stay in the field until [takeAsked].
      */
     fun ask(bot: BotProfile) {
+        if (actedElsewhere(bot) { ask(it) }) return
         if (askDrafts[bot.name].isNullOrBlank() || _state.value.opening != null) return
         val notSent = tr("Conduit couldn't confirm that chat on Hermes, so nothing was sent. Try again.")
         if (connection.state.value != SocketState.Open) return _state.update { it.copy(error = notSent) }
@@ -613,7 +627,8 @@ class BotsViewModel(
 
     /** The chat an Ask found, once: its words leave the field for that chat as the screen opens it. */
     fun takeAsked(): AskedChat? {
-        val asked = _state.value.asked ?: return null
+        val asked = _state.value.asked
+            ?: return others.firstNotNullOfOrNull { (id, other) -> other.second.takeAsked()?.copy(dashboardId = id) }
         _state.update { it.copy(asked = null, opening = null) }
         askDrafts.remove(asked.profile)?.let { sendToChat(asked.stored, it.trim()) }
         return asked
@@ -621,6 +636,7 @@ class BotsViewModel(
 
     /** The person left before the chat was found: nothing is sent and the words stay in the field. */
     fun cancelAsk() {
+        others.values.forEach { (_, bots) -> bots.cancelAsk() }
         if (askJob?.isActive != true && _state.value.asked == null) return
         askJob?.cancel()
         _state.update { it.copy(asked = null, opening = null) }
@@ -628,6 +644,10 @@ class BotsViewModel(
 
     /** Reads [bot]'s last reply again. One already shown stays when the read fails or finds none. */
     suspend fun refreshLastReply(bot: BotProfile) {
+        if (bot.dashboardId != null) {
+            others[bot.dashboardId]?.second?.refreshLastReply(bot.copy(dashboardId = null))
+            return
+        }
         val chat = bot.canonicalSession ?: return
         val reply = lastReply(chat.resolvedId?.ifEmpty { null } ?: chat.id, bot.name) ?: return
         _state.update { it.copy(lastReplies = it.lastReplies + (chat.id to reply)) }

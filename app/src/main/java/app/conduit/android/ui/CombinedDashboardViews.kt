@@ -46,16 +46,19 @@ import app.conduit.android.ui.theme.ConduitCountBadge
 import app.conduit.android.ui.theme.ConduitSpacing
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * The combined dashboard whose chat, Pulse or tasks are open in place, or null on the dashboard on
  * screen. What belongs to the one on screen (its saved pictures, voice, location) leaves these alone.
  */
 val LocalFarDashboard = staticCompositionLocalOf<KeptDashboard?> { null }
+
+/** The profile a card in a chat on [far] acts for: its author's, else the one [far] runs as. */
+internal fun farAuthorProfile(far: KeptDashboard, author: String?): String =
+    author?.trim()?.ifEmpty { null } ?: far.link.savedCredentials()?.profile?.ifEmpty { null } ?: "default"
 
 @Composable
 fun DashboardBadge(mark: DashboardMark, modifier: Modifier = Modifier, size: Dp = 16.dp) {
@@ -176,13 +179,13 @@ fun CombinedPulseScreen(
         value = value.filterKeys { id -> group.any { it.id == id } }
         if (group.isEmpty()) return@produceState
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            while (true) {
-                // One that misses an answer keeps its chip and last count.
-                val read = coroutineScope {
-                    group.map { member -> async { newPulseCards(member)?.let { member.id to it } } }.awaitAll().filterNotNull()
+            // Each on its own, so one that never answers holds no other's chip back.
+            for (member in group) launch {
+                while (true) {
+                    // One that misses an answer keeps its chip and last count.
+                    newPulseCards(member)?.let { value = value + (member.id to it) }
+                    delay(PULSE_COUNT_POLL_MS)
                 }
-                value = value + read
-                delay(PULSE_COUNT_POLL_MS)
             }
         }
     }
@@ -204,10 +207,11 @@ fun CombinedPulseScreen(
 }
 
 private suspend fun newPulseCards(member: CombinedDashboard): Int? = try {
-    member.link.pulseApi()?.feed(proposals = false, looks = false)?.unseen
+    withTimeoutOrNull(PULSE_ANSWER_LIMIT_MS) { member.link.pulseApi()?.feed(proposals = false, looks = false)?.unseen }
 } catch (e: Exception) {
     if (e is CancellationException && e !is TimeoutCancellationException) throw e
     null
 }
 
 private const val PULSE_COUNT_POLL_MS = 60_000L
+private const val PULSE_ANSWER_LIMIT_MS = 20_000L

@@ -40,6 +40,7 @@ import app.conduit.android.data.AgentWidgetStore
 import app.conduit.android.data.tr
 import app.conduit.android.launch.AgentWidgetJobService
 import app.conduit.android.launch.AgentWidgetProvider
+import app.conduit.android.ui.farAuthorProfile
 import app.conduit.android.ui.permissions
 import app.conduit.android.ui.theme.ConduitColors
 
@@ -51,11 +52,13 @@ import app.conduit.android.ui.theme.ConduitColors
  * uses, so what you see here is what gets pinned.
  */
 @Composable
-fun AgentWidgetCard(spec: AgentWidgetSpec, cardKey: String? = null, dashboardId: String? = null) {
+fun AgentWidgetCard(spec: AgentWidgetSpec, cardKey: String? = null, dashboardId: String? = null, authorProfile: String? = null) {
     val context = LocalContext.current
     val app = context.applicationContext as? ConduitApp
-    val activeDashboard = dashboardId ?: LocalFarDashboard.current?.id ?: app?.dashboardRegistry?.activeId().orEmpty()
-    val profile = app?.connection?.savedCredentials()?.profile
+    val far = LocalFarDashboard.current
+    val activeDashboard = dashboardId ?: far?.id ?: app?.dashboardRegistry?.activeId().orEmpty()
+    // Another combined dashboard's widget asks the profile whose chat wrote it: the active one belongs to the dashboard on screen.
+    val profile = if (far != null) farAuthorProfile(far, authorProfile) else app?.connection?.savedCredentials()?.profile
         ?: app?.credentialStore?.load()?.profile
         ?: "default"
     // The record this card saved (or the same-dashboard widget the spec edits); re-read on every store change.

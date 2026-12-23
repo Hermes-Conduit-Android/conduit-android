@@ -5,6 +5,10 @@ import app.conduit.android.data.ArtifactKind
 import app.conduit.android.data.ArtifactPage
 import app.conduit.android.data.ArtifactParse
 import app.conduit.android.data.ArtifactSource
+import app.conduit.android.data.ArtifactsApi
+import app.conduit.android.data.BotLastReply
+import app.conduit.android.data.BotWorkItem
+import app.conduit.android.data.BotWorkSnapshot
 import app.conduit.android.data.BotWorkStore
 import app.conduit.android.data.CombinedDashboard
 import app.conduit.android.data.Connection
@@ -13,26 +17,47 @@ import app.conduit.android.data.DashboardRegistry
 import app.conduit.android.data.InMemoryRegistryStorage
 import app.conduit.android.data.KeptCredentialStore
 import app.conduit.android.data.KeptDashboard
+import app.conduit.android.data.PulseApi
 import app.conduit.android.data.SessionsFilter
+import app.conduit.android.net.AuthMode
+import app.conduit.android.net.DashboardHttp
 import app.conduit.android.net.DashboardHttpException
 import app.conduit.android.net.SocketState
 import app.conduit.android.proto.BotCanonicalSession
+import app.conduit.android.proto.BotChatLookupRow
 import app.conduit.android.proto.BotProfile
 import app.conduit.android.proto.BotRosterSnapshot
 import app.conduit.android.proto.SessionSummary
+import app.conduit.android.push.ChatReplyHandoff
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.SocketPolicy
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -144,6 +169,139 @@ class CombinedScreensTest {
         assertEquals(listOf("h1", "h2"), vm.ids())
     }
 
+    private fun CombinedChatsViewModel.row(id: String) = state.value.chats.first { it.session.id == id }
+
+    /** [workLink] with some answers of its own. */
+    private fun workAnswers(link: ConduitConnection) { group.value = listOf(home, work.copy(link = link)) }
+
+    @Test fun `chats show while their Done marks never come`() = runTest(dispatcher) {
+        workAnswers(object : ConduitConnection by workLink {
+            override suspend fun doneIds(profile: String): Set<String> = awaitCancellation()
+        })
+        val vm = chats()
+        runCurrent()
+        assertEquals(listOf("h1", "w1", "h2"), vm.ids())
+        vm.refresh()
+        runCurrent()
+        assertFalse("the marks don't hold the refresh up", vm.state.value.refreshing)
+    }
+
+    @Test fun `a profile that never answers holds no other up`() = runTest(dispatcher) {
+        val vm = chats()
+        workLink.profilesResult = listOf("silent", "default")
+        workAnswers(object : ConduitConnection by workLink {
+            override suspend fun profileChats(profile: String, limit: Int) =
+                if (profile == "silent") awaitCancellation() else workLink.profileChats(profile, limit)
+        })
+        runCurrent()
+        assertEquals(listOf("h1", "w1", "h2"), vm.ids())
+    }
+
+    @Test fun `Done marks stay when they can't be read again`() = runTest(dispatcher) {
+        workLink.doneIdsResult = setOf("w1")
+        val vm = chats()
+        advanceUntilIdle()
+        assertTrue(vm.row("w1").done)
+        workLink.doneIdsError = DashboardHttpException(503, "")
+        vm.refresh()
+        advanceUntilIdle()
+        assertTrue(vm.row("w1").done)
+        workLink.doneIdsError = null
+        workLink.doneIdsResult = emptySet()
+        vm.refresh()
+        advanceUntilIdle()
+        assertFalse("an empty answer clears them", vm.row("w1").done)
+    }
+
+    @Test fun `a refused delete returns even when the list can't be read again`() = runTest(dispatcher) {
+        val vm = chats()
+        advanceUntilIdle()
+        workLink.deleteError = DashboardHttpException(500, "")
+        workLink.sessionsError = DashboardHttpException(503, "")
+        vm.delete(vm.row("w1"))
+        runCurrent()
+        advanceUntilIdle()
+        assertEquals(listOf("h1", "w1", "h2"), vm.ids())
+    }
+
+    @Test fun `a read begun before a change doesn't undo it`() = runTest(dispatcher) {
+        val vm = chats()
+        advanceUntilIdle()
+        val answer = CompletableDeferred<Unit>()
+        var slow = true
+        workAnswers(object : ConduitConnection by workLink {
+            override suspend fun profileChats(profile: String, limit: Int): List<SessionSummary> {
+                val before = workLink.profileChats(profile, limit)
+                if (slow) { slow = false; answer.await() }
+                return before
+            }
+        })
+        runCurrent()
+        vm.setPinned(vm.row("w1"), false)
+        runCurrent()
+        workLink.sessionsError = DashboardHttpException(503, "")   // the read after the change can't tell
+        answer.complete(Unit)
+        advanceUntilIdle()
+        assertFalse(vm.row("w1").session.pinned)
+    }
+
+    @Test fun `a chat a bot turns out to be working in leaves the list`() = runTest(dispatcher) {
+        val works = BotWorkStore()
+        homeLink.profilesResult = listOf("default")
+        homeLink.profileChatsResult = mapOf("default" to listOf(chat("h1", 40.0), chat("job", 50.0)))
+        group.value = listOf(home)
+        val vm = CombinedChatsViewModel(group, workOf = { works })
+        advanceUntilIdle()
+        assertEquals(listOf("job", "h1"), vm.ids())
+        works.setSnapshot(BotWorkSnapshot(profile = "default", items = listOf(BotWorkItem(ref = "W1", status = "running", sessionId = "job"))))
+        advanceUntilIdle()
+        assertEquals(listOf("h1"), vm.ids())
+    }
+
+    @Test fun `Pulse's own chat isn't listed`() = runBlocking {
+        Dispatchers.setMain(Dispatchers.Default.limitedParallelism(1))   // a real answer, on real time
+        val server = MockWebServer()
+        server.enqueue(MockResponse().setBody("""{"cards":[],"home_chat_id":"w1","profile":"default"}"""))
+        server.start()
+        try {
+            val pulse = PulseApi(DashboardHttp(server.url("/").toString().trimEnd('/'), AuthMode.Token("t"), OkHttpClient()))
+            workAnswers(object : ConduitConnection by workLink { override fun pulseApi() = pulse })
+            val vm = chats()
+            withTimeout(5_000) { vm.state.first { state -> state.chats.map { it.session.id } == listOf("h1", "h2") } }
+            Unit
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test fun `a chat on two dashboards shows under each one's chip`() = runTest(dispatcher) {
+        val vm = chats()
+        workLink.profileChatsResult = homeLink.profileChatsResult
+        advanceUntilIdle()
+        fun shown(dashboard: String?) =
+            vm.state.value.shown(SessionsFilter.All, LocalChatFilter.None, "", dashboard).map { "${it.mark.dashboardId} ${it.session.id}" }
+        assertEquals(listOf("home h1", "home h2"), shown(null))
+        assertEquals(listOf("work h1"), shown("work"))
+    }
+
+    @Test fun `Done, archive and delete clear what the phone shows of the chat, a refused one doesn't`() = runTest(dispatcher) {
+        chats()
+        val cleared = mutableListOf<String>()
+        val vm = CombinedChatsViewModel(group, onCleared = { member, chat, gone -> cleared += "${member.id} ${chat.session.id} $gone" })
+        advanceUntilIdle()
+        vm.setDone(vm.row("h1"), true)
+        vm.setDone(vm.row("h2"), false)
+        vm.archive(vm.row("w1"))
+        advanceUntilIdle()
+        assertEquals(listOf("home h1 false", "work w1 true"), cleared)
+        assertEquals("an archived chat's pin goes too", listOf(FakeConnection.PinCall("w1", false, "default")), workLink.pinCalls)
+
+        homeLink.deleteError = DashboardHttpException(500, "")
+        vm.delete(vm.row("h2"))
+        advanceUntilIdle()
+        assertEquals(2, cleared.size)
+    }
+
     // --- Bots Home ---
 
     private class Order(var names: List<String> = emptyList()) : BotOrderStore {
@@ -217,6 +375,49 @@ class CombinedScreensTest {
         assertEquals(listOf("atlas", "nova"), vm.shown())
     }
 
+    @Test fun `each dashboard is asked for its own bots' work alone`() = runTest(dispatcher) {
+        homeLink.botRosterResult = BotRosterSnapshot(listOf(bot("atlas"), bot("shy").copy(isHiddenByMeta = true)))
+        workLink.botRosterResult = BotRosterSnapshot(listOf(bot("atlas"), bot("workonly")))
+        val asked = mutableListOf<String>()
+        val vm = BotsViewModel(
+            homeLink, group = group, botsOf = { BotsViewModel(workLink) },
+            workFeed = { asked += it; null }, servesBotWorkstreamsProvider = { true },
+        )
+        advanceUntilIdle()
+        vm.refreshStatuses()
+        advanceUntilIdle()
+        assertEquals(listOf("atlas"), asked)
+    }
+
+    @Test fun `an Ask goes to the bot's own dashboard`() = runTest(dispatcher) {
+        homeLink.botRosterResult = BotRosterSnapshot(emptyList())
+        workLink.botRosterResult = BotRosterSnapshot(listOf(bot("atlas")))
+        listOf(homeLink, workLink).forEach { it.botChatRows = listOf(BotChatLookupRow("atlas-chat", title = "Bot Chat")) }
+        val sent = mutableListOf<String>()
+        fun sender(name: String): (String, String) -> Unit = { stored, text -> sent += "$name $stored: $text" }
+        val vm = BotsViewModel(
+            homeLink, group = group, sendToChat = sender("home"),
+            botsOf = {
+                BotsViewModel(workLink, sendToChat = sender("work"), lastReply = { _, _ -> BotLastReply("Done.", 1.0) })
+            },
+        )
+        advanceUntilIdle()
+        val far = vm.state.value.shown.single()
+        vm.on(far.dashboardId)!!.askDrafts["atlas"] = "Move dinner"
+        vm.ask(far)
+        assertTrue(vm.state.value.combined?.opening == null || vm.state.value.opensChat)
+        advanceUntilIdle()
+        assertEquals(AskedChat("atlas", "atlas-chat", "work"), vm.state.value.combined!!.asked)
+        assertEquals(AskedChat("atlas", "atlas-chat", "work"), vm.takeAsked())
+        assertEquals(listOf("work atlas-chat: Move dinner"), sent)
+        assertTrue(homeLink.botChatFindCalls.isEmpty())
+
+        vm.refreshLastReply(far)
+        advanceUntilIdle()
+        assertEquals("Done.", vm.state.value.lastReplyOf(far)?.text)
+        assertNull("this dashboard's atlas said nothing", vm.state.value.lastReplyOf(bot("atlas")))
+    }
+
     @Test fun `without a group the list is this dashboard's alone`() = runTest(dispatcher) {
         group.value = emptyList()
         val vm = bots()
@@ -225,7 +426,100 @@ class CombinedScreensTest {
         assertEquals(listOf("atlas", "nova"), vm.shown())
     }
 
+    // --- cards in another dashboard's chat ---
+
+    @Test fun `a card acts for the profile of its own chat, never the one on screen's`() {
+        val far = kept("work")
+        assertEquals("research", farAuthorProfile(far, "research"))
+        assertEquals("default", farAuthorProfile(far, " "))
+    }
+
+    @Test fun `a reply waits for its chat on its own dashboard`() {
+        ChatReplyHandoff.put("home", "s1", "Yes")
+        assertNull(ChatReplyHandoff.take("work", "s1"))
+        assertEquals("Yes", ChatReplyHandoff.take("home", "s1"))
+        assertNull("once", ChatReplyHandoff.take("home", "s1"))
+    }
+
     // --- Artifacts ---
+
+    private val hosts = mutableListOf<MockWebServer>()
+
+    /** A dashboard's artifacts, dated by [before] and [answer]ed as JSON; null never answers. */
+    private fun feed(id: String, link: FakeConnection = FakeConnection(), answer: (before: Int?) -> String?): ArtifactFeed {
+        val host = MockWebServer().also { hosts += it }
+        host.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse =
+                answer(request.requestUrl!!.queryParameter("before")?.toInt())?.let { MockResponse().setBody(it) }
+                    ?: MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE)
+        }
+        host.start()
+        link.state.value = SocketState.Open
+        val client = OkHttpClient.Builder().readTimeout(0, TimeUnit.MILLISECONDS).build()
+        val api = ArtifactsApi(DashboardHttp(host.url("/").toString().trimEnd('/'), AuthMode.Token("t"), client))
+        return ArtifactFeed(object : ConduitConnection by link { override fun artifactsApi() = api }, "default", DashboardMark(id, id, "X", 0))
+    }
+
+    private fun answer(id: Int, next: Int?) =
+        """{"ok":true,"items":[{"kind":"file","source":"written","name":"f$id","path":"/f$id","exists":true,"session_id":"s","session_title":"t","message_id":$id,"timestamp":$id}],"next_before":$next}"""
+
+    private fun ArtifactsController.names() = items.map { it.name }
+
+    private fun onHosts(test: suspend CoroutineScope.() -> Unit) = runBlocking {
+        try { withTimeout(20_000) { test() } } finally { hosts.forEach { runCatching { it.shutdown() } } }
+    }
+
+    private suspend fun until(what: () -> Boolean) = withTimeout(5_000) { while (!what()) delay(10) }
+
+    @Test fun `a dashboard that never answers holds back no other's pages`() = onHosts {
+        val controller = ArtifactsController(
+            listOf(feed("a") { before -> if (before == null) answer(9, 5) else answer(4, null) }, feed("b") { null }),
+            sessionIds = emptyList(), chatScoped = false,
+        )
+        val reading = launch { controller.reload() }
+        until { controller.names() == listOf("f9") }
+        assertFalse(controller.loadingMore)
+        controller.loadMore()
+        assertEquals(listOf("f9", "f4"), controller.names())
+        reading.cancel()
+    }
+
+    @Test fun `a list read again during a page goes on paging`() = onHosts {
+        val page = CountDownLatch(1)
+        val controller = ArtifactsController(
+            listOf(feed("a") { before -> if (before == null) answer(9, 5) else { page.await(5, TimeUnit.SECONDS); answer(4, null) } }),
+            sessionIds = emptyList(), chatScoped = false,
+        )
+        controller.reload()
+        val more = launch { controller.loadMore() }
+        until { controller.loadingMore }
+        controller.reload()
+        page.countDown()
+        more.join()
+        assertFalse(controller.loadingMore)
+        assertEquals("the page of the older list is dropped", listOf("f9"), controller.names())
+        controller.loadMore()
+        assertEquals(listOf("f9", "f4"), controller.names())
+    }
+
+    @Test fun `a dashboard that goes away stops hiding the others' older files`() = onHosts {
+        val gone = FakeConnection()
+        val controller = ArtifactsController(
+            listOf(feed("a", gone) { answer(70, 5) }, feed("b") { answer(60, null) }),
+            sessionIds = emptyList(), chatScoped = false,
+        )
+        controller.reload()
+        assertEquals("older than what a has read", listOf("f70"), controller.names())
+        gone.state.value = SocketState.Closed
+        controller.loadMore()
+        assertEquals(listOf("f70", "f60"), controller.names())
+        assertEquals(listOf("a"), controller.unread)
+        assertTrue("it can be asked again", controller.loadMoreError != null)
+        gone.state.value = SocketState.Open
+        controller.retry()
+        assertNull(controller.loadMoreError)
+        assertTrue(controller.unread.isEmpty())
+    }
 
     private fun page(dashboard: String, nextBefore: Int?, vararg dates: Double) = ArtifactPage(
         dates.map { date ->

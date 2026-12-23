@@ -896,6 +896,7 @@ private fun AssistantMessage(
 ) {
     val context = LocalContext.current
     val readAloud = (context.applicationContext as app.conduit.android.ConduitApp).readAloud
+    val farVoice = LocalFarDashboard.current?.voice
     val device by ChatDeviceSettings.values.collectAsStateWithLifecycle()
     val workState = botWorkStore?.state?.collectAsStateWithLifecycle()?.value
     val view = LocalView.current
@@ -1203,7 +1204,7 @@ private fun AssistantMessage(
                 readAloud = readAloud.faceOf(message.id),
                 onReadAloud = {
                     if (readAloud.isPaused && readAloud.isActive(message.id)) readAloud.togglePause()
-                    else readAloud.toggle(message.id, message.text)
+                    else readAloud.toggle(message.id, message.text, farVoice)
                 },
                 replySpeed = replySpeed,
                 tapbackOpen = pickerOpen,

@@ -116,6 +116,12 @@ class DashboardRegistry(
     /** Called before a dashboard's sign-in goes to the connection on screen, so its kept connection lets go first. */
     @Volatile var onSignInTaken: ((String) -> Unit)? = null
 
+    /**
+     * Called when a dashboard's sign-in was renewed by a connection already let go: the dashboard's id, the mode it
+     * renewed and the new sign-in. Whoever connects there now must not spend the retired one.
+     */
+    @Volatile var onRenewedLate: ((id: String, from: AuthMode?, renewed: Credentials) -> Unit)? = null
+
     @Volatile private var state: SavedDashboardRegistryState = load()
 
     private val _revision = MutableStateFlow(0)
@@ -169,13 +175,17 @@ class DashboardRegistry(
     }
 
     /**
-     * A kept connection's sign-in changed (a renewed token): saved for that dashboard, and the
-     * active one stays. Nothing is saved once it signed out or moved to another address.
+     * A kept connection's sign-in changed (a renewed token): saved for that dashboard, and the active one stays.
+     * Nothing is saved, and null returned, unless the dashboard still holds [from], the sign-in that was renewed:
+     * it may have signed out, moved to another address or got a newer one. Returns the sign-in as saved.
      */
-    @Synchronized fun updateSignIn(id: String, c: Credentials) {
-        val existing = entry(id)?.takeIf { it.signedIn && key(it.baseUrl) == key(c.baseUrl) } ?: return
+    @Synchronized fun renewSignIn(id: String, from: AuthMode?, c: Credentials): Credentials? {
+        val existing = entry(id) ?: return null
+        val held = existing.credentials() ?: return null
+        if (held.mode != from || key(held.baseUrl) != key(c.baseUrl)) return null
         val entry = entryFor(c, existing)
         if (entry != existing) commit(state.copy(dashboards = state.dashboards.map { if (it.id == id) entry else it }))
+        return entry.credentials()
     }
 
     private fun entryFor(c: Credentials, existing: SavedDashboardEntry?): SavedDashboardEntry {

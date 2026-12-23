@@ -476,7 +476,7 @@ private fun RenderSegment(
             }
         }
         is WidgetSegment -> {
-            AgentWidgetCard(seg.spec, cardKey = widgetKey)
+            AgentWidgetCard(seg.spec, cardKey = widgetKey, authorProfile = miniAppProfile)
         }
         is MiniAppSegment -> {
             // Only an agent's chat reply may offer to save a mini app; anywhere

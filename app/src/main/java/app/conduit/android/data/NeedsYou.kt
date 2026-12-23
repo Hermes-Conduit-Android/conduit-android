@@ -227,6 +227,13 @@ data class NeedsYouItem(
         fun sameWait(a: NeedsYouItem, b: NeedsYouItem): Boolean =
             a.waitId == b.waitId && a.profile.equals(b.profile, ignoreCase = true)
 
+        /**
+         * Whether two dashboards list one wait of one Hermes. Its id and profile aren't enough: every Hermes numbers
+         * its questions from P1. The chat it is in tells them apart, as iOS' `combinedHermesGroups` does.
+         */
+        fun sameWaitAndChat(a: NeedsYouItem, b: NeedsYouItem): Boolean =
+            sameWait(a, b) && a.sessionIds.any { it in b.sessionIds }
+
         private fun parseSessionIds(element: JsonElement?): List<String> =
             (element as? JsonArray).orEmpty().mapNotNull { el ->
                 (el as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim()?.takeIf { it.isNotEmpty() }

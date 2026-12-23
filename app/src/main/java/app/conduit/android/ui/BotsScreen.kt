@@ -172,6 +172,7 @@ import app.conduit.android.data.KeptDashboard
 import app.conduit.android.data.BotWorkStoreState
 import app.conduit.android.data.ChatDeviceSettings
 import app.conduit.android.data.NeedsYouStore
+import app.conduit.android.data.NotifierPluginCapabilities
 import app.conduit.android.data.SessionSubtitle
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
@@ -348,7 +349,12 @@ fun BotsScreen(
     LaunchedEffect(group) { viewModel.refreshOtherStatuses() }
 
     // The screen opens an Ask's chat, not the lookup: a rotation meanwhile replaces the navigation it would have used.
-    LaunchedEffect(state.asked) { viewModel.takeAsked()?.let { onOpenChat(it.stored, it.profile) } }
+    LaunchedEffect(state.asked, state.combined?.asked) {
+        viewModel.takeAsked()?.let { asked ->
+            if (asked.dashboardId == null) onOpenChat(asked.stored, asked.profile)
+            else onOpenFarChat(asked.dashboardId, asked.stored, asked.profile)
+        }
+    }
     DisposableEffect(viewModel) {
         onDispose { if (context.findActivity()?.isChangingConfigurations != true) viewModel.cancelAsk() }
     }
@@ -482,9 +488,13 @@ fun BotsScreen(
     // A lone bot's last reply comes from its chat's history: read now, when that chat may have moved on, and as
     // turns end. Conflated, so a slow read never holds up the app's other listeners.
     val replyBot = state.visible.singleOrNull().takeIf { layout != BotsLayout.List }
-    LaunchedEffect(replyBot?.name, replyBot?.canonicalSession, state.statuses[replyBot?.name], socketState) {
-        if (replyBot == null || socketState != SocketState.Open) return@LaunchedEffect
-        (effectiveConnection?.events ?: emptyFlow())
+    fun keptOf(bot: BotProfile): KeptDashboard? = bot.dashboardId?.let { id -> group.firstOrNull { it.id == id }?.kept }
+    fun linkOf(bot: BotProfile): ConduitConnection? = if (bot.dashboardId == null) effectiveConnection else keptOf(bot)?.link
+    val replyLink = replyBot?.let(::linkOf)
+    val replySocket by (replyLink?.state ?: fallbackSocketFlow).collectAsStateWithLifecycle()
+    LaunchedEffect(replyBot?.key, replyBot?.canonicalSession, replyBot?.let(state::statusOf), replyLink, replySocket) {
+        if (replyBot == null || replySocket != SocketState.Open) return@LaunchedEffect
+        (replyLink?.events ?: emptyFlow())
             .filter { it is StreamEvent.MessageComplete }
             .map { }
             .onStart { emit(Unit) }
@@ -499,7 +509,6 @@ fun BotsScreen(
     var categoryFor by remember { mutableStateOf<BotProfile?>(null) }
     var overviewBot by remember { mutableStateOf<BotProfile?>(null) }
     val drag = remember { BotDragState() }
-    fun keptOf(bot: BotProfile): KeptDashboard? = bot.dashboardId?.let { id -> group.firstOrNull { it.id == id }?.kept }
 
     val lifecycleOwner = LocalLifecycleOwner.current
     var isLifecycleResumed by remember(lifecycleOwner) {
@@ -514,20 +523,23 @@ fun BotsScreen(
     }
 
     // Poll workstreams only while BotOverviewSheet is open, foregrounded, and work policy is on
-    // (iOS `BotWorkPanel` busy/idle cadence).
+    // (iOS `BotWorkPanel` busy/idle cadence), on the bot's own dashboard: once that one is back, it goes on.
+    val overviewFar = overviewBot?.let(::keptOf)
+    val overviewStore = if (overviewBot?.dashboardId == null) effectiveWorkStore else overviewFar?.botWork
+    val overviewSocket by (overviewBot?.let(::linkOf)?.state ?: fallbackSocketFlow).collectAsStateWithLifecycle()
+    val fallbackCapabilities = remember { MutableStateFlow(NotifierPluginCapabilities()) }
+    val overviewCapabilities by (overviewFar?.link?.pluginCapabilities ?: fallbackCapabilities).collectAsStateWithLifecycle()
+    val overviewServesWork = if (overviewFar == null) servesBotWorkstreams else overviewCapabilities.servesBotWorkstreams
     LaunchedEffect(
         overviewBot?.key,
-        socketState,
-        servesBotWorkstreams,
-        effectiveWorkStore,
+        overviewSocket,
+        overviewServesWork,
+        overviewStore,
         isLifecycleResumed,
     ) {
         val target = overviewBot ?: return@LaunchedEffect
-        val far = keptOf(target)
-        val store = (if (far != null) far.botWork else effectiveWorkStore) ?: return@LaunchedEffect
-        val servesWork = far?.link?.servesBotWorkstreams ?: servesBotWorkstreams
-        val connected = (far?.link?.state?.value ?: socketState) == SocketState.Open
-        if (!servesWork || !connected || !isLifecycleResumed) {
+        val store = overviewStore ?: return@LaunchedEffect
+        if (!overviewServesWork || overviewSocket != SocketState.Open || !isLifecycleResumed) {
             return@LaunchedEffect
         }
         while (true) {
@@ -749,7 +761,8 @@ fun BotsScreen(
                     }
                 }
 
-                state.unsupported && roomsState.rooms.isEmpty() -> {
+                // Said of the dashboard on screen: another one's bots still show.
+                state.unsupported && roomsState.rooms.isEmpty() && state.combined?.bots.isNullOrEmpty() -> {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         ConduitEmptyState(
                             icon = Icons.Rounded.SmartToy,
@@ -860,7 +873,7 @@ fun BotsScreen(
                                 largeFontScale = largeFontScale,
                                 motionAllowed = !reduceMotion,
                                 onOpen = openBot,
-                                askDrafts = viewModel.askDrafts,
+                                askDrafts = viewModel.on(state.shown.firstOrNull()?.dashboardId)?.askDrafts ?: viewModel.askDrafts,
                                 onAsk = viewModel::ask,
                                 actions = actions,
                                 menuCallbacks = botMenuCallbacks,
@@ -2741,7 +2754,7 @@ private fun SoloBotSection(
 ) {
     val botName = botDisplayName(bot)
     val bio = bot.profileDescription.trim()
-    val reply = state.lastReplies[bot.canonicalSession?.id]
+    val reply = state.lastReplyOf(bot)
     val workStore = workUi.storeOf(bot)
     val workSnapshot = workStore?.state?.collectAsStateWithLifecycle()?.value?.snapshot(bot.name)
     val hasWork = BotWorkChatChromeLogic.botsHomeWorkPreview(workSnapshot).isNotEmpty()
@@ -2795,7 +2808,7 @@ private fun SoloBotSection(
                     botName = botName,
                     text = askDraft,
                     onTextChange = onAskDraftChange,
-                    sending = state.opening != null,
+                    sending = state.opensChat,
                     onSend = onAsk,
                 )
 

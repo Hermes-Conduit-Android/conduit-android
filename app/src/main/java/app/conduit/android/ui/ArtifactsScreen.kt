@@ -653,10 +653,7 @@ fun ArtifactsScreen(
                                     loading = controller.loadingMore,
                                     error = controller.loadMoreError,
                                     onLoad = { scope.launch { controller.loadMore() } },
-                                    onRetry = {
-                                        controller.loadMoreError = null
-                                        scope.launch { controller.loadMore() }
-                                    },
+                                    onRetry = { scope.launch { controller.retry() } },
                                 )
                             }
                         }
@@ -729,7 +726,7 @@ private data class ArtifactPageView(val name: String, val html: String)
 private data class ArtifactSaveRequest(val bytes: ByteArray, val name: String)
 
 /** One dashboard's artifacts for one profile; [mark] is set where the page lists several dashboards. */
-private data class ArtifactFeed(val link: ConduitConnection, val profile: String, val mark: DashboardMark? = null) {
+internal data class ArtifactFeed(val link: ConduitConnection, val profile: String, val mark: DashboardMark? = null) {
     val api: ArtifactsApi? = link.artifactsApi()
 
     /** A combined dashboard known to be offline isn't waited for. */
@@ -740,33 +737,61 @@ private data class ArtifactFeed(val link: ConduitConnection, val profile: String
     suspend fun bytes(path: String): ByteArray? = dataUrl(path)?.let { DataURLLimits.decodeBase64DataUrl(it) }
 }
 
-private class ArtifactsController(
+/** The page's lists: every dashboard is read, paged and given up on by itself, so none waits for another. */
+internal class ArtifactsController(
     private val feeds: List<ArtifactFeed>,
     private val sessionIds: List<String>,
     private val chatScoped: Boolean,
 ) {
-    /** What each dashboard has answered, so one that is down holds no other up. */
+    /** What each dashboard has answered. */
     private var pages by mutableStateOf<Map<ArtifactFeed, ArtifactPage>>(emptyMap())
 
-    val items: List<ArtifactItem> by derivedStateOf { ArtifactParse.combine(feeds.mapNotNull(pages::get)) }
+    /** Why a dashboard's last read failed. It is left out of paging until the list is read again, or [retry]. */
+    private var failures by mutableStateOf<Map<ArtifactFeed, String>>(emptyMap())
+
+    /** The dashboards asked and not heard from yet. */
+    private var asked by mutableStateOf<Set<ArtifactFeed>>(emptySet())
+
+    val items: List<ArtifactItem> by derivedStateOf {
+        ArtifactParse.combine(
+            feeds.mapNotNull { feed ->
+                // One that can't be read has no older page to wait for.
+                pages[feed]?.let { if (feed in failures && pages.size > 1) it.copy(nextBefore = null) else it }
+            },
+        )
+    }
 
     /** Where the next page starts, over every dashboard with more; null once all are read to their start. */
     val nextBefore: Int? by derivedStateOf {
         pages.values.mapNotNull { it.nextBefore }.takeIf { it.isNotEmpty() }?.sum()
     }
+
+    /** The dashboards whose next page can be asked for now. */
+    private val open: List<ArtifactFeed> by derivedStateOf {
+        pages.filter { (feed, page) -> page.nextBefore != null && feed !in asked && feed !in failures }.keys.toList()
+    }
     var loaded by mutableStateOf(false)
         private set
     var loading by mutableStateOf(false)
         private set
-    var loadingMore by mutableStateOf(false)
-        private set
+
+    /** Waiting for the next page, with no other dashboard to go on with. */
+    val loadingMore: Boolean by derivedStateOf { asked.isNotEmpty() && open.isEmpty() }
+
     /** Why nothing is listed: no dashboard answered. */
     var error by mutableStateOf<String?>(null)
         private set
+
     /** The combined dashboards that didn't answer while another did. */
-    var unread by mutableStateOf<List<String>>(emptyList())
-        private set
-    var loadMoreError by mutableStateOf<String?>(null)
+    val unread: List<String> by derivedStateOf {
+        if (error != null) emptyList() else feeds.filter { it in failures }.mapNotNull { it.mark?.name }
+    }
+
+    /** Why the list goes no further, once no dashboard can. */
+    val loadMoreError: String? by derivedStateOf {
+        if (open.isNotEmpty() || asked.isNotEmpty()) null
+        else failures.entries.firstOrNull { (feed, _) -> pages[feed]?.nextBefore != null }?.value
+    }
 
     var filter by mutableStateOf(ArtifactFilter.All)
     var query by mutableStateOf("")
@@ -783,7 +808,6 @@ private class ArtifactsController(
         error = null
         if (chatScoped && sessionIds.isEmpty()) {
             pages = emptyMap()
-            loadMoreError = null
             loaded = true
             loading = false
             return
@@ -793,20 +817,18 @@ private class ArtifactsController(
         val key = ListKey(filter, query.trim(), showMissing)
         // A list read for other filters goes with the first answer, or when none comes.
         var stale = loadedKey != key
-        val failures = LinkedHashMap<ArtifactFeed, String>()
         loading = true
-        loadMoreError = null
+        failures = emptyMap()
+        asked = feeds.toSet()
         try {
             coroutineScope {
                 for (feed in feeds) launch {
-                    val answer = read(feed, key, before = null)
-                    if (ticket != generation) return@launch
-                    answer.onSuccess { page ->
+                    read(feed, key, before = null, ticket)?.let { page ->
                         pages = (if (stale) emptyMap() else pages) + (feed to page)
                         stale = false
                         loadedKey = key
                         loaded = true
-                    }.onFailure { failures[feed] = message(it) }
+                    }
                 }
             }
             if (ticket != generation) return
@@ -814,50 +836,56 @@ private class ArtifactsController(
                 pages = emptyMap()
                 error = failures.values.firstOrNull()
             }
-            unread = if (stale) emptyList() else failures.keys.mapNotNull { it.mark?.name }
             loaded = true
         } finally {
             if (ticket == generation) loading = false
         }
     }
 
+    /** Asks every dashboard that can go on for its next page. */
     suspend fun loadMore() {
         val key = loadedKey ?: return
-        if (loading || loadingMore) return
         val ticket = generation
-        loadingMore = true
-        loadMoreError = null
-        try {
-            coroutineScope {
-                for ((feed, shown) in pages) {
-                    val before = shown.nextBefore ?: continue
-                    launch {
-                        val answer = read(feed, key, before)
-                        if (ticket != generation) return@launch
-                        answer.onSuccess { page ->
-                            pages = pages + (feed to ArtifactPage(ArtifactParse.merge(shown.items, page.items), page.nextBefore))
-                        }.onFailure { loadMoreError = message(it) }
-                    }
+        val next = open
+        asked = asked + next
+        coroutineScope {
+            for (feed in next) launch {
+                val shown = pages[feed] ?: return@launch
+                read(feed, key, shown.nextBefore, ticket)?.let { page ->
+                    pages = pages + (feed to ArtifactPage(ArtifactParse.merge(shown.items, page.items), page.nextBefore))
                 }
             }
-        } finally {
-            if (ticket == generation) loadingMore = false
         }
     }
 
-    private suspend fun read(feed: ArtifactFeed, key: ListKey, before: Int?): Result<ArtifactPage> = try {
+    suspend fun retry() {
+        failures = emptyMap()
+        loadMore()
+    }
+
+    /** One page of [feed]; null when it can't be read, or when the list has been read again since [ticket]. */
+    private suspend fun read(feed: ArtifactFeed, key: ListKey, before: Int?, ticket: Int): ArtifactPage? = try {
         val api = feed.api?.takeIf { feed.answers } ?: throw IllegalStateException(
             tr("Conduit isn't connected to Hermes right now. It reconnects on its own, so try again in a moment."),
         )
-        val page = api.page(feed.profile, sessionIds, key.filter, key.query, key.showMissing, before)
-        Result.success(page.copy(items = page.items.map { it.copy(dashboardId = feed.mark?.dashboardId) }))
+        val page = api.page(
+            feed.profile, sessionIds, key.filter, key.query, key.showMissing, before,
+            callTimeoutMs = ANSWER_LIMIT_MS.takeIf { feeds.size > 1 },
+        )
+        page.copy(items = page.items.map { it.copy(dashboardId = feed.mark?.dashboardId) }).takeIf { ticket == generation }
     } catch (t: CancellationException) {
         throw t
     } catch (t: Throwable) {
-        Result.failure(t)
+        if (ticket == generation) failures = failures + (feed to dashboardErrorMessage(t))
+        null
+    } finally {
+        if (ticket == generation) asked = asked - feed
     }
 
-    private fun message(t: Throwable): String = dashboardErrorMessage(t)
+    private companion object {
+        /** A combined dashboard that takes the request and never answers is given up on, and named as unread. */
+        const val ANSWER_LIMIT_MS = 30_000L
+    }
 }
 
 private fun filterIcon(filter: ArtifactFilter): ImageVector = when (filter) {

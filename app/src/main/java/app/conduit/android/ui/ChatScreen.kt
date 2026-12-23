@@ -604,25 +604,25 @@ fun ChatScreen(
             observedTurn = true
             if (reply == null) return@LaunchedEffect
             if (autoReadId == null) autoReadId = reply.first
-            controller.readReplyUpdate(autoReadId!!, reply.second, complete = false)
+            controller.readReplyUpdate(autoReadId!!, reply.second, complete = false, from = far?.voice)
         } else {
             val id = autoReadId
             if (id != null) {
                 val resolvedId = reply?.first ?: id
                 if (resolvedId != id) controller.rebindMessageId(id, resolvedId)
-                controller.readReplyUpdate(resolvedId, reply?.second.orEmpty(), complete = true)
+                controller.readReplyUpdate(resolvedId, reply?.second.orEmpty(), complete = true, from = far?.voice)
                 autoReadId = null
                 observedTurn = false
             } else if (observedTurn) {
                 observedTurn = false
-                if (reply != null) controller.readReplyUpdate(reply.first, reply.second, complete = true)
+                if (reply != null) controller.readReplyUpdate(reply.first, reply.second, complete = true, from = far?.voice)
             }
         }
     }
     var focusComposerNonce by remember { mutableIntStateOf(0) }
     val screenQuestionHandoff = screenQuestions?.handoff?.collectAsStateWithLifecycle()?.value
     LaunchedEffect(screenQuestionHandoff, resolvedIds) {
-        val taken = screenQuestions?.takeHandoff(viewModel.trackedSessionIds()) ?: return@LaunchedEffect
+        val taken = screenQuestions?.takeIf { far == null }?.takeHandoff(viewModel.trackedSessionIds()) ?: return@LaunchedEffect
         taken.prefillText?.let { viewModel.onComposerChange(it) }
         if (!taken.autoSendQuestion.isNullOrBlank()) {
             viewModel.send(taken.autoSendQuestion)
@@ -856,7 +856,7 @@ fun ChatScreen(
                 needsYouStore?.dropAnsweredQuestion(
                     questionId = question.id,
                     profile = profileName,
-                    dashboardId = conduitApp?.activeWorkDashboardScope(),
+                    dashboardId = far?.id ?: conduitApp?.activeWorkDashboardScope(),
                 )
             }
         }

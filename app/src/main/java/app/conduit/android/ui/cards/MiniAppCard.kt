@@ -40,6 +40,7 @@ import app.conduit.android.data.trf
 import app.conduit.android.launch.MiniAppActivity
 import app.conduit.android.launch.MiniAppAsk
 import app.conduit.android.launch.MiniAppServer
+import app.conduit.android.ui.farAuthorProfile
 import app.conduit.android.ui.theme.ConduitColors
 
 /**
@@ -55,9 +56,10 @@ import app.conduit.android.ui.theme.ConduitColors
 fun MiniAppCard(spec: MiniAppSpec, authorProfile: String? = null) {
     val context = LocalContext.current
     val app = context.applicationContext as? ConduitApp
-    val dashboard = LocalFarDashboard.current?.id ?: app?.dashboardRegistry?.activeId().orEmpty()
+    val far = LocalFarDashboard.current
+    val dashboard = far?.id ?: app?.dashboardRegistry?.activeId().orEmpty()
     // The app asks the bot whose chat wrote it; the active profile only when that's unknown.
-    val profile = authorProfile?.trim()?.takeIf { it.isNotEmpty() }
+    val profile = if (far != null) farAuthorProfile(far, authorProfile) else authorProfile?.trim()?.takeIf { it.isNotEmpty() }
         ?: app?.connection?.savedCredentials()?.profile
         ?: app?.credentialStore?.load()?.profile
         ?: "default"

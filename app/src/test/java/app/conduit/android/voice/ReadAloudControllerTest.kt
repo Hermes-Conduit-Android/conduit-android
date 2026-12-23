@@ -43,22 +43,54 @@ class ReadAloudControllerTest {
         val prefs = VoicePrefs(app)
         prefs.readRepliesAloud = true
         prefs.speechOutput = VoiceSpeechOutput.Hermes
-        return ReadAloudController(app, prefs) {
-            object : VoiceBackend {
-                override suspend fun transcribe(dataUrl: String) = ""
-                override suspend fun speak(text: String) = byteArrayOf()
-                override fun resetSpeechFallback() = onResetFallback()
-                override suspend fun openSpeechStream(
-                    output: VoiceSpeechOutput,
-                    fallsBackToOnDevice: Boolean,
-                    onStart: (Int) -> Unit,
-                    onPcm16: (ByteArray, Int) -> Unit,
-                    onEncodedAudio: suspend (ByteArray) -> Unit,
-                    openOnDevice: () -> VoiceSpeechStream,
-                    hasStartedPlayback: (() -> Boolean)?,
-                    onDiscardPendingAudio: () -> Boolean,
-                ) = RecordingStream(appended, finishes, onFinish)
-            }
+        val hermes = hermes(appended, finishes, onFinish, onResetFallback)
+        return ReadAloudController(app, prefs) { hermes }
+    }
+
+    private fun hermes(
+        appended: MutableList<String>,
+        finishes: MutableList<Boolean> = mutableListOf(),
+        onFinish: suspend () -> Boolean = { true },
+        onResetFallback: () -> Unit = {},
+    ) = object : VoiceBackend {
+        override suspend fun transcribe(dataUrl: String) = ""
+        override suspend fun speak(text: String) = byteArrayOf()
+        override fun resetSpeechFallback() = onResetFallback()
+        override suspend fun openSpeechStream(
+            output: VoiceSpeechOutput,
+            fallsBackToOnDevice: Boolean,
+            onStart: (Int) -> Unit,
+            onPcm16: (ByteArray, Int) -> Unit,
+            onEncodedAudio: suspend (ByteArray) -> Unit,
+            openOnDevice: () -> VoiceSpeechStream,
+            hasStartedPlayback: (() -> Boolean)?,
+            onDiscardPendingAudio: () -> Boolean,
+        ) = RecordingStream(appended, finishes, onFinish)
+    }
+
+    @Test fun `another combined dashboard's reply is spoken by its own Hermes alone`() {
+        val app = RuntimeEnvironment.getApplication()
+        val here = mutableListOf<String>()
+        val there = mutableListOf<String>()
+        val controller = controller(app, here, mutableListOf())
+        val far = hermes(there)
+        try {
+            controller.toggle("m1", "Tapped", from = far)
+            ShadowLooper.idleMainLooper()
+            controller.stop()
+            controller.readReplyUpdate("m2", "Streamed", complete = false, from = far)
+            ShadowLooper.idleMainLooper()
+            controller.readReplyUpdate("m2", "Streamed on", complete = true, from = far)
+            ShadowLooper.idleMainLooper()
+            assertEquals(listOf("Tapped", "Streamed", " on"), there)
+            assertEquals(emptyList<String>(), here)
+
+            controller.stop()
+            controller.toggle("m3", "Back here")
+            ShadowLooper.idleMainLooper()
+            assertEquals(listOf("Back here"), here)
+        } finally {
+            controller.release()
         }
     }
 

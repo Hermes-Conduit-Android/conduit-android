@@ -1,19 +1,24 @@
 package app.conduit.android.data
 
+import app.conduit.android.clientFor
 import app.conduit.android.net.AuthError
 import app.conduit.android.net.AuthMode
 import app.conduit.android.net.CloudflareAccessCell
 import app.conduit.android.net.CloudflareAccessHolder
 import app.conduit.android.net.CloudflareAccessInterceptor
 import app.conduit.android.net.CloudflareAccessToken
+import app.conduit.android.net.CustomHeader
+import app.conduit.android.net.CustomHeaderStore
 import app.conduit.android.net.SocketState
 import app.conduit.android.ui.FakeConnection
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -22,8 +27,10 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import okhttp3.mockwebserver.Dispatcher
@@ -135,6 +142,69 @@ class CombinedDashboardsTest {
         assertNull(r.entry("id1")!!.credentials())
     }
 
+    @Test fun `a late renewal never replaces a newer sign-in`() {
+        val r = registry()
+        r.upsert(credentials("https://a.example"))
+        val kept = KeptCredentialStore(r, "id1")
+        r.upsert(credentials("https://a.example", token = "signed in again"))
+        kept.save(credentials("https://a.example", token = "late"))
+        kept.saveLate(AuthMode.Token("t"), credentials("https://a.example", token = "later"))
+        assertEquals("signed in again", r.entry("id1")!!.token)
+    }
+
+    /** A dashboard whose sign-in has run out, and whose answer to its renewal waits for [release]. */
+    private class Renewal {
+        val asked = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val server = MockWebServer().apply {
+            dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    if (request.path != "/auth/native/refresh") return MockResponse().setBody("""{"profiles":[]}""")
+                    asked.countDown()
+                    release.await(5, TimeUnit.SECONDS)
+                    return MockResponse().setBody(
+                        """{"access_token":"new","refresh_token":"next","expires_at":4100000000,"provider":"p","user_id":"u"}""",
+                    )
+                }
+            }
+            start()
+        }
+        val old = Credentials(server.url("/").toString().trimEnd('/'), AuthMode.Bearer("old", "refresh", 1L, "p", "u"))
+    }
+
+    private fun renewedAfter(letGo: (DashboardRegistry, Connection, KeptCredentialStore) -> Unit): DashboardRegistry = runBlocking {
+        val renewal = Renewal().also { servers += it.server }
+        val r = registry().apply { upsert(renewal.old) }
+        val store = KeptCredentialStore(r, "id1")
+        val connection = Connection(store, OkHttpClient(), scope, access = CloudflareAccessCell())
+        val request = scope.async { runCatching { connection.dashboardPluginRequest("GET", "/api/x", "default") } }
+        assertTrue(renewal.asked.await(5, TimeUnit.SECONDS))
+        letGo(r, connection, store)
+        renewal.release.countDown()
+        withTimeout(5_000) { request.await() }
+        r
+    }
+
+    private fun DashboardRegistry.grant() = (entry("id1")!!.credentials()!!.mode as AuthMode.Bearer).refreshToken
+
+    @Test fun `a token renewed while the connection pauses is kept for its return`() {
+        val r = renewedAfter { _, connection, _ -> connection.release() }
+        assertEquals("next", r.grant())
+    }
+
+    @Test fun `a token renewed while the dashboard comes on screen reaches the connection that took over`() {
+        lateinit var onScreen: Connection
+        val r = renewedAfter { r, connection, store ->
+            store.released = true
+            connection.release()
+            onScreen = Connection(KeptCredentialStore(r, "id1"), OkHttpClient(), scope, access = CloudflareAccessCell())
+            r.onRenewedLate = { _, from, renewed -> onScreen.adoptRenewal(from, renewed) }
+            onScreen.resumeSaved(r.entry("id1")!!.credentials()!!)
+        }
+        assertEquals("next", r.grant())
+        assertEquals("next", (onScreen.savedCredentials()!!.mode as AuthMode.Bearer).refreshToken)
+    }
+
     // --- kept connections ---
 
     private fun server(up: Boolean = true): String {
@@ -170,7 +240,8 @@ class CombinedDashboardsTest {
         r: DashboardRegistry,
         locked: MutableStateFlow<Boolean> = MutableStateFlow(false),
         needsUnlock: (Credentials) -> Boolean = { false },
-    ) = CombinedDashboards(r, FakeConnection(), scope, locked, needsUnlock, backgroundGraceMs = 50) { entry ->
+        onScreen: FakeConnection = FakeConnection(),
+    ) = CombinedDashboards(r, onScreen, scope, locked, needsUnlock, backgroundGraceMs = 50) { entry ->
         val store = KeptCredentialStore(r, entry.id)
         val own = CoroutineScope(SupervisorJob(scope.coroutineContext[Job]) + Dispatchers.Default)
         val connection = Connection(store, OkHttpClient(), own, { 10 }, access = CloudflareAccessCell())
@@ -238,7 +309,8 @@ class CombinedDashboardsTest {
     }
 
     @Test fun `connections close some time after Conduit leaves the screen and return with it`() = runBlocking {
-        val dashboards = combined(combinedRegistry(server(), "https://on.screen"))
+        val onScreen = FakeConnection()
+        val dashboards = combined(combinedRegistry(server(), "https://on.screen"), onScreen = onScreen)
         delay(100)
         assertTrue("a process started by a notification connects no group", opened.isEmpty())
         dashboards.onForegroundChanged(true)
@@ -250,7 +322,12 @@ class CombinedDashboardsTest {
         delay(200)
         assertEquals("it doesn't reconnect behind the home screen", SocketState.Closed, kept.connection.state.value)
 
+        onScreen.state.value = SocketState.Connecting
         dashboards.onForegroundChanged(true)
+        delay(300)
+        assertEquals("the dashboard on screen goes first", KeptStatus.Connecting, kept.status.value)
+        assertEquals(SocketState.Closed, kept.connection.state.value)
+        onScreen.state.value = SocketState.Open
         kept.awaitStatus(KeptStatus.Live)
         assertTrue("open screens keep their dashboard", dashboards.kept("id1") === kept)
     }
@@ -282,6 +359,58 @@ class CombinedDashboardsTest {
         assertEquals(KeptStatus.SignInNeeded, KeptStatus.of(true, ConnectionStatus(), AuthError.SessionExpired))
         assertEquals(KeptStatus.Connecting, KeptStatus.of(false, ConnectionStatus(), null))
         assertEquals(KeptStatus.Down, KeptStatus.of(true, ConnectionStatus(), AuthError.Server(503)))
+    }
+
+    @Test fun `every kept client sends its dashboard's proxy headers beside its Cloudflare token`() {
+        val url = "https://kept.example"
+        val store = CustomHeaderStore.shared
+        CustomHeaderStore.shared = CustomHeaderStore { InMemoryRegistryStorage() }
+        try {
+            CustomHeaderStore.shared.setHeaders(url, listOf(CustomHeader("X-Proxy-Key", "open"), CustomHeader("CF-Access-Client-Id", "typed")))
+            val access = CloudflareAccessCell().apply { current = CloudflareAccessToken.ofAny(url, "id", "secret", "") }
+            lateinit var sent: Request
+            clientFor(OkHttpClient(), access).newBuilder()
+                .addInterceptor { chain ->
+                    sent = chain.request()
+                    Response.Builder().request(sent).protocol(Protocol.HTTP_1_1).code(200).message("OK").body("".toResponseBody()).build()
+                }
+                .build().newCall(Request.Builder().url("$url/api/x").build()).execute().close()
+            assertEquals("open", sent.header("X-Proxy-Key"))
+            assertEquals("Cloudflare's own pair wins", listOf("id"), sent.headers("CF-Access-Client-Id"))
+        } finally {
+            CustomHeaderStore.shared = store
+        }
+    }
+
+    // --- Needs you ---
+
+    private fun question(profile: String, chat: String, id: String = "asked-P1") = NeedsYouItem(
+        waitId = id, profile = profile, kind = NeedsYouKind.QUESTION, sessionIds = listOf(chat), title = "$profile in $chat", since = 5.0,
+    )
+
+    @Test fun `questions numbered alike in two profiles are both listed`() = runBlocking {
+        val dashboards = combined(combinedRegistry("https://a.example", "https://on.screen"))
+        dashboards.onForegroundChanged(true)
+        val kept = dashboards.awaitIds("id1", "id2")[0].kept!!
+        kept.needsYou.apply(listOf(question("default", "s1")), "default", kept.id)
+        kept.needsYou.apply(listOf(question("research", "s2")), "research", kept.id)
+        val shown = dashboards.waits.await { it.size == 2 }
+        assertEquals(setOf("default in s1", "research in s2"), shown.mapTo(HashSet()) { it.item.title })
+    }
+
+    @Test fun `only a wait of the same Hermes is listed once`() {
+        val (work, copy) = listOf("work", "copy").map { DashboardMark(it, it, "X", 0) }
+        val waits = listOf(
+            CombinedWait(work, question("default", "s1")),
+            CombinedWait(copy, question("default", "s1")),
+            CombinedWait(copy, question("default", "another Hermes' chat")),
+        )
+        assertEquals(listOf("work", "copy"), distinctWaits(waits).map { it.mark.dashboardId })
+        assertEquals(
+            "the dashboard on screen lists it already",
+            listOf("default in another Hermes' chat"),
+            distinctWaits(waits, here = listOf(question("default", "s1"))).map { it.item.title },
+        )
     }
 
     @Test fun `each connection sends its own dashboard's Cloudflare token`() {

@@ -65,9 +65,11 @@ import app.conduit.android.data.ConnectionSetupHandoff
 import app.conduit.android.launch.SessionLinkBus
 import app.conduit.android.launch.ShareDraftBus
 import app.conduit.android.launch.SharedPictureKind
+import app.conduit.android.launch.ShortcutSendRuntime
 import app.conduit.android.launch.ThingLookupBus
 import app.conduit.android.launch.WidgetLaunchBus
 import app.conduit.android.launch.WidgetLaunchLink
+import app.conduit.android.location.LocationHooks
 import app.conduit.android.proto.Parse
 import app.conduit.android.data.AttachmentStaging
 import app.conduit.android.data.BotCategoryOps
@@ -236,7 +238,7 @@ fun AppNav(
         DiagLog.record("push", "tap surface=${pushTapSurface(tap)}")
         // A Reply's words outlive the tap: the chat's screen takes them once,
         // after it opens (iOS hands them to the chat its route opened).
-        tap.reply?.let { ChatReplyHandoff.put(tap.sessionId, it) }
+        tap.reply?.let { ChatReplyHandoff.put(app.dashboardRegistry.activeId(), tap.sessionId, it) }
         // Phone change notification tap: run a sync pass immediately so the confirmation card appears.
         if (tap.type == "phone.changes") {
             app.phoneSyncController.onPhoneChangesPush()
@@ -1286,10 +1288,11 @@ fun AppNav(
                         stored,
                         app.chatCache,
                         profile = chatProfile,
-                        alternateSessionIds = ChatAlternateIds.take(stored),
+                        // A notification's ids, and those open on the dashboard on screen.
+                        alternateSessionIds = if (at.far == null) ChatAlternateIds.take(stored) else emptyList(),
                         onNotificationEvent = { handleChatNotification(app, it, at.far) },
                         screenQuestions = app.screenQuestions.takeIf { at.far == null },
-                        dashboardIdProvider = { at.far?.id ?: app.dashboardRegistry.activeId() },
+                        dashboardIdProvider = { at.id },
                         hermesInboxStore = app.hermesInboxStore.takeIf { at.far == null },
                     )
                 },
@@ -1585,9 +1588,8 @@ private class OpenDashboard(private val app: ConduitApp, val far: KeptDashboard?
     /** The profile it runs as, for a screen that names none. */
     val profile: String get() = (link.savedCredentials() ?: app.credentialStore.load().takeIf { far == null })?.profile.orEmpty()
 
-    /** What this phone's notifications know it by. */
-    val pushId: String?
-        get() = if (far != null) app.pushService.dashboardIdOf(far.baseUrl) else app.pushService.signedInDashboardId()
+    /** Its id among the saved dashboards. */
+    val id: String? get() = far?.id ?: app.dashboardRegistry.activeId()
 
     @Composable
     fun capabilities() = link.pluginCapabilities.collectAsStateWithLifecycle().value
@@ -1632,6 +1634,17 @@ private fun NavGraphBuilder.dashboardComposable(
     }
 }
 
+/** Hands what was typed in a bot's Ask field to its chat on [dashboardId], which is about to open. */
+internal fun sendAskToChat(dashboardId: String?, stored: String, text: String) {
+    // A command waits in the chat's composer: the handoff that sends would send it as plain words.
+    if (Parse.parseSlashCommand(text) != null) {
+        ChatComposerHandoff.put(dashboardId, stored, text)
+    } else {
+        LocationHooks.messageSent?.invoke()
+        ChatReplyHandoff.put(dashboardId, stored, text)
+    }
+}
+
 /** A kept dashboard's bots, read and managed over its own connection. */
 internal fun farBotsViewModel(app: ConduitApp, kept: KeptDashboard) = BotsViewModel(
     connection = kept.link,
@@ -1641,6 +1654,8 @@ internal fun farBotsViewModel(app: ConduitApp, kept: KeptDashboard) = BotsViewMo
     rosterCache = app.chatCache,
     rosterDashboard = { kept.baseUrl },
     readsStatusesWithRoster = true,
+    lastReply = { stored, profile -> ShortcutSendRuntime.lastReply(kept.connection, stored, profile) },
+    sendToChat = { stored, text -> sendAskToChat(kept.id, stored, text) },
 )
 
 @Composable
@@ -1700,7 +1715,7 @@ private fun ChatRoute(
     DisposableEffect(viewModel) {
         onDispose {
             val latestSid = viewModel.resolvedIds.value.let { it.stored.ifBlank { it.live ?: stored.orEmpty() } }
-            if (latestSid.isNotBlank()) app.screenQuestions.clearActiveChat(latestSid)
+            if (latestSid.isNotBlank() && at.far == null) app.screenQuestions.clearActiveChat(latestSid)
             if (viewModel.loading.value) VoiceLaunch.take(sessionId = latestSid.ifBlank { null })
             app.wake.refresh()
         }
@@ -1713,22 +1728,24 @@ private fun ChatRoute(
             profile = viewModel.activeProfile,
             extraSessionIds = visibleIds,
             workRef = activeWorkRef,
-            dashboardId = at.pushId,
+            dashboardId = app.pushIdOf(at.far),
             owner = viewModel,
         )
-        // Talk continues a chat of the dashboard on screen.
-        if (!loading && at.far == null) app.voicePrefs.setLastChat(at.link.savedCredentials()?.baseUrl, resolvedIds.stored, viewModel.activeProfile)
+        // What follows is the dashboard on screen's: Talk continues a chat of it, and its notifications go by
+        // session ids and work refs that another dashboard can have too.
+        if (at.far != null) return@LaunchedEffect
+        if (!loading) app.voicePrefs.setLastChat(at.link.savedCredentials()?.baseUrl, resolvedIds.stored, viewModel.activeProfile)
         // Clear delivered non-waiting notifications for this chat/workstream and tell the host it is on screen.
         app.pushNotifier.clearForChat(viewModel.activeProfile, visibleIds, workRef = activeWorkRef)
         app.liveTurnController.clearFinishedForChat(visibleIds)
-        if (at.far == null) app.chatOnScreenSync.show(viewModel.activeProfile, visibleIds)
+        app.chatOnScreenSync.show(viewModel.activeProfile, visibleIds)
     }
     // A Reply's words for THIS chat, taken once (iOS issue 3607): the effect
     // survives recomposition, and a chat another push named never sees them.
     val waitingReplies by ChatReplyHandoff.pending.collectAsStateWithLifecycle()
     LaunchedEffect(waitingReplies, viewModel, stored) {
         if (stored == null) return@LaunchedEffect
-        val reply = ChatReplyHandoff.take(stored) ?: return@LaunchedEffect
+        val reply = ChatReplyHandoff.take(at.id, stored) ?: return@LaunchedEffect
         viewModel.sendNotificationReply(reply)
     }
     // Pulse Do it / Ask words for THIS chat's composer, taken once, never sent.
@@ -1737,7 +1754,7 @@ private fun ChatRoute(
     val waitingComposer by ChatComposerHandoff.pending.collectAsStateWithLifecycle()
     LaunchedEffect(waitingComposer, loading, viewModel, stored) {
         if (stored == null || loading || waitingComposer == null) return@LaunchedEffect
-        val text = ChatComposerHandoff.take(at.far?.id ?: app.dashboardRegistry.activeId(), stored) ?: return@LaunchedEffect
+        val text = ChatComposerHandoff.take(at.id, stored) ?: return@LaunchedEffect
         viewModel.onComposerChange(mergeComposerDraft(viewModel.composer.value, text))
     }
     // A share's words and files go into this new chat's composer, once.
@@ -2211,9 +2228,13 @@ internal fun recordModelSwitch(context: Context, event: ChatNotificationEvent.Mo
     ModelPickerPrefs.saveQuickPicks(context, event.dashboardId, picks.recordSwitch(event.to, event.from))
 }
 
-/** [far]: the combined dashboard the chat is open on in place, whose turns get no live notification here. */
+/**
+ * [far]: the combined dashboard the chat is open on in place. The notifications and live turns here are the dashboard
+ * on screen's, which can have the same session ids and work refs, so a chat elsewhere leaves them alone.
+ */
 internal fun handleChatNotification(app: ConduitApp, event: ChatNotificationEvent, far: KeptDashboard? = null) {
-    val work = far?.botWork ?: app.botWorkStore
+    if (far != null && event !is ChatNotificationEvent.ModelSwitched) return
+    val work = app.botWorkStore
     when (event) {
         is ChatNotificationEvent.ApprovalSettled -> app.pushNotifier.clearApproval(
             profile = event.profile,
@@ -2235,8 +2256,8 @@ internal fun handleChatNotification(app: ConduitApp, event: ChatNotificationEven
             app.liveTurnController.clearForChat(event.sessionIds)
         }
         is ChatNotificationEvent.ModelSwitched -> recordModelSwitch(app, event)
-        is ChatNotificationEvent.TurnSubmitting -> if (far == null) app.liveTurnController.turnSubmitting(event.sessionIds)
-        is ChatNotificationEvent.TurnStarted -> if (far == null) app.liveTurnController.turnStarted(
+        is ChatNotificationEvent.TurnSubmitting -> app.liveTurnController.turnSubmitting(event.sessionIds)
+        is ChatNotificationEvent.TurnStarted -> app.liveTurnController.turnStarted(
             sessionIds = event.sessionIds,
             primaryId = event.primaryId,
             linkId = event.linkId,

@@ -1,6 +1,7 @@
 package app.conduit.android.data
 
 import app.conduit.android.net.AuthError
+import app.conduit.android.net.AuthMode
 import app.conduit.android.net.SocketState
 import app.conduit.android.proto.StreamEvent
 import app.conduit.android.ui.ConduitConnection
@@ -100,11 +101,20 @@ class KeptCredentialStore(private val registry: DashboardRegistry, private val i
     /** Set when the connection is let go: a late request then finds no sign-in to use. */
     @Volatile var released = false
 
+    /** The sign-in this connection runs on: only that one is replaced by its renewal. */
+    @Volatile private var held: AuthMode? = registry.entry(id)?.credentials()?.mode
+
     override fun save(c: Credentials) {
-        if (!released) registry.updateSignIn(id, c)
+        if (!released) registry.renewSignIn(id, held, c)?.let { held = it.mode }
     }
 
-    override fun load(): Credentials? = if (released) null else registry.entry(id)?.credentials()
+    override fun load(): Credentials? = if (released) null else registry.entry(id)?.credentials()?.also { held = it.mode }
+
+    override fun saveLate(from: AuthMode?, c: Credentials) {
+        val renewed = registry.renewSignIn(id, from, c) ?: return
+        held = renewed.mode
+        registry.onRenewedLate?.invoke(id, from, renewed)
+    }
 
     override fun clear() = Unit
     override fun rememberedDashboard(): RememberedDashboard? = null
@@ -127,6 +137,9 @@ class KeptDashboard(
 ) {
     val link: ConduitConnection = ConnectionAdapter(connection)
     val needsYou = NeedsYouStore().apply { reset(id) }
+
+    /** Hermes' speech there: its chats are read aloud and dictated through it, never through another dashboard. */
+    val voice: VoiceBackend by lazy { hermesVoice(connection) }
 
     private val started = MutableStateFlow(false)
 
@@ -192,6 +205,12 @@ class KeptDashboard(
 /** A wait on another combined dashboard, for the Needs you list. */
 data class CombinedWait(val mark: DashboardMark, val item: NeedsYouItem)
 
+/** [waits] without those listed already in [here] or earlier: one Hermes saved at two addresses lists a wait on both. */
+fun distinctWaits(waits: List<CombinedWait>, here: List<NeedsYouItem> = emptyList()): List<CombinedWait> =
+    waits.fold(emptyList()) { kept, wait ->
+        if ((here + kept.map { it.item }).any { NeedsYouItem.sameWaitAndChat(it, wait.item) }) kept else kept + wait
+    }
+
 /** One dashboard of the group as the screens read it: the one on screen ([kept] null), or a kept one. */
 data class CombinedDashboard(
     val mark: DashboardMark,
@@ -236,8 +255,7 @@ class CombinedDashboards(
         val others = members.mapNotNull { member -> member.kept?.let { member.mark to it.needsYou.items } }
         if (others.isEmpty()) flowOf(emptyList())
         else combine(others.map { it.second }) { lists ->
-            lists.flatMapIndexed { index, items -> items.map { CombinedWait(others[index].first, it) } }
-                .distinctBy { it.item.waitId }
+            distinctWaits(lists.flatMapIndexed { index, items -> items.map { CombinedWait(others[index].first, it) } })
                 .sortedByDescending { it.item.since }
         }
     }.stateIn(scope, SharingStarted.Eagerly, emptyList())
@@ -250,10 +268,7 @@ class CombinedDashboards(
                 // A switch leaves nothing active for a moment: the rest of the group stays connected over it.
                 if (registry.activeId() == null) delay(SWITCH_SETTLE_MS)
                 val members = sync(isLocked)
-                if (members.isEmpty()) return@collectLatest
-                // The dashboard on screen connects first; one that is down holds the others up only this long.
-                withTimeoutOrNull(ON_SCREEN_FIRST_MS) { onScreen.state.first { it == SocketState.Open } }
-                connectKept()
+                if (members.isNotEmpty()) connectAfterOnScreen()
             }
         }
     }
@@ -280,8 +295,10 @@ class CombinedDashboards(
         kept.values.toList()
     }
 
-    private fun connectKept() = synchronized(lock) {
-        if (!paused) kept.values.forEach { it.connect() }
+    /** The dashboard on screen connects first; one that is down holds the others up only this long. */
+    private suspend fun connectAfterOnScreen() {
+        withTimeoutOrNull(ON_SCREEN_FIRST_MS) { onScreen.state.first { it == SocketState.Open } }
+        synchronized(lock) { if (!paused) kept.values.forEach { it.connect() } }
     }
 
     fun networkChanged(available: Boolean) = synchronized(lock) {
@@ -311,7 +328,7 @@ class CombinedDashboards(
             paused = false
             kept.values.forEach { it.connection.foregrounded() }
         }
-        connectKept()
+        scope.launch { connectAfterOnScreen() }
     }
 
     private fun letGo(id: String) = synchronized(lock) {
