@@ -3179,6 +3179,19 @@ class ConnectionTest {
     }
 
     @Test
+    fun `the largest inline file fits in one socket message`() = runBlocking {
+        val listener = FakeServer(respond = autoRespond("""{"ref_text":"@file:/ws/a.bin"}"""))
+        enqueueWs(listener)
+        val conn = connection()
+        conn.signIn(tokenCreds())
+        val bytes = ByteArray(AttachmentSizeLimit.INLINE_MAXIMUM_MEGABYTES * 1024 * 1024)
+        val dataUrl = "data:application/octet-stream;base64," + java.util.Base64.getEncoder().encodeToString(bytes)
+
+        assertEquals("@file:/ws/a.bin", conn.attachFile("e7d5f071", dataUrl, "a.bin"))
+        assertEquals(SocketState.Open, conn.state.value)
+    }
+
+    @Test
     fun `live vault save_login request emits event and answers with value result frame`() = runBlocking {
         val listener = FakeServer(respond = autoRespond())
         enqueueWs(listener)
