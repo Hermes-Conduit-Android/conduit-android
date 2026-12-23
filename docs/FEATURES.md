@@ -139,6 +139,8 @@ headers** on the sign-in screen, or later under **Settings > Connection**
 - `Authorization` is allowed, but a system browser sign-in needs that header
   for itself. With one set, **browser sign-in** asks for the Hermes session
   token instead when Hermes offers it (`HERMES_DASHBOARD_SESSION_TOKEN`).
+  If that token is refused, the message names the proxy as well, since either
+  may have refused it.
 - Values are hidden until you show them, stored encrypted on this device and
   left out of backups. **Sign Out** keeps them; **Remove** forgets them unless
   another saved dashboard is on the same server.

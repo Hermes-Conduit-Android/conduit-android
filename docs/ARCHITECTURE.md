@@ -14,7 +14,7 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
 | app entry (`app.conduit.android`) | Process wiring; single-activity Compose host | `ConduitApp.kt`, `MainActivity.kt` |
 | `data/` | Dashboard client, chat state, stores, feature APIs | `Connection.kt`, `ChatReducer.kt`, `ChatCache.kt`, `LocalChatNoteStore.kt`, `DiagLog.kt`, `DashboardRegistry.kt`, `CredentialStore.kt`, `AppLock.kt` |
 | `proto/` | Hermes wire JSON → models (parsers; `Parse.kt` imports `data.*`) | `Parse.kt`, `StreamEvent.kt`, `Cards.kt`, `Cards*` (`BoardCards.kt`, `ComposedCards.kt`, `DiffCards.kt`, `InfoCards.kt`, `MediaCards.kt`, `ReviewCards.kt`) |
-| `net/` | HTTP, WebSocket RPC, sign-in, Cloudflare Access | `DashboardHttp.kt`, `RpcSocket.kt`, `DashboardAuth.kt`, `DashboardSignIn.kt`, `NativeOAuth.kt`, `CloudflareAccess.kt`, `CloudflareEdge.kt` |
+| `net/` | HTTP, WebSocket RPC, sign-in, Cloudflare Access, extra proxy headers | `DashboardHttp.kt`, `RpcSocket.kt`, `DashboardAuth.kt`, `DashboardSignIn.kt`, `NativeOAuth.kt`, `CloudflareAccess.kt`, `CloudflareEdge.kt`, `CustomHeaders.kt` |
 | `push/` | Pairing, 3 push transports, notifications, E2E | `PushTransport.kt`, `PushNotifier.kt`, `NotificationE2E.kt`, `RelayClient.kt`, `TokenProof.kt` |
 | `voice/` | Classic voice loop, dictation, read-aloud, wake phrase, live transcription | `VoiceMode.kt`, `VoiceConversation.kt`, `HermesLiveTranscription.kt` |
 | `voice/live/` | Streaming live-voice provider wires | `GeminiLiveProtocol.kt`, `QwenLiveProtocol.kt`, `GrokLiveProtocol.kt`, `LocalLiveProtocol.kt` |
@@ -41,10 +41,10 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
   (`AppShortcuts.publish`), refreshes the launcher widget, and wires the debounced `ChatShortcutIndexer` (fed by
   `SessionsViewModel`, `BotsViewModel`, `connection.onBotRosterLoaded`, cleared on `onSignedOut`, `onDashboardChanged`, and biometric-locked sign-ins). It builds **one shared OkHttp client** for both REST and WebSockets
   (`pingInterval(25, TimeUnit.SECONDS)` for WebSocket pings, `readTimeout(0)` so a slow pong never drops the socket, and
-  `CloudflareAccessInterceptor` attached; see "Dashboard transport" below). On that client it owns **one `Connection`**
+  `CloudflareAccessInterceptor` and then `CustomHeadersInterceptor` attached; see "Dashboard transport" below). On that client it owns **one `Connection`**
   (`data/Connection.kt`, running on an application `CoroutineScope(SupervisorJob() + Dispatchers.Default)` and exposed to UI through
   `ui/ConduitConnection.kt`'s `ConnectionAdapter`), the encrypted stores (`EncryptedCredentialStore` behind `CredentialStore`,
-  `DashboardRegistry` over `EncryptedRegistryStorage`, and `EncryptedPushStore` for push state), and the `AppLock` biometric gate
+  `DashboardRegistry` over `EncryptedRegistryStorage`, `CustomHeaderStore` over a second file of it, and `EncryptedPushStore` for push state), and the `AppLock` biometric gate
   state. It also wires the feature subsystems screens call: `ChatCache` (offline chat copy in `filesDir`, with `LocalChatNoteStore` scoped alongside it), `BotPictureStore`,
   `WorkspaceTextCache`, `BotWorkDiskCache`/`BotWorkStore`, `NeedsYouStore`, push (`PushService`, `PushNotifier`,
   `DirectHostPushWatcher`, `DirectWebSocketBridge`, `ChatOnScreenSync`), voice (`VoicePrefs`, `VoiceBackend` over
@@ -259,6 +259,16 @@ One active dashboard + profile at a time (`Connection` in `data/Connection.kt`; 
   `CloudflareAccessInterceptor` (wired in `ConduitApp`, credentials in `CloudflareAccessHolder`) adds the per-origin service token
   and/or harvested `CF_Authorization` cookie (`net/CloudflareEdge.kt`) to both REST and the socket upgrade. Credentials stay
   encrypted on-device; a saved sign-in may require the biometric lock (`data/AppLock.kt`).
+- **Extra headers** for any other reverse proxy live in `CustomHeaderStore` (`net/CustomHeaders.kt`): by exact HTTPS origin, in the
+  encrypted file `conduit_headers`, kept on Sign Out and dropped by `DashboardRegistry.onDashboardRemoved` unless another saved dashboard
+  has the same origin. `CustomHeadersInterceptor` puts them on every request of the shared client to that origin, the socket upgrades
+  included, and never replaces a header the request already has. It runs after `CloudflareAccessInterceptor`, so the Access token wins.
+  `RelayClient` takes the interceptor off its copy of the client. OkHttp and WebView both keep such headers on a redirect to another
+  origin, so `DashboardAuth`, `DashboardHttp` and `RpcSocket` follow redirects only within the origin (`SameOriginRedirectInterceptor`),
+  and the sign-in WebViews (`ui/SignInPageHeaders.kt`) send them on the first request only and load a redirect off the origin again
+  without them. A native browser sign-in needs `Authorization` for its own bearer: when an extra header takes that name and Hermes offers
+  its session token, `SignInViewModel` asks for the token instead. A socket upgrade answered 401 or 403 fails with
+  `SocketSignInRefusedException`, which the token form shows as a refused token, naming the proxy too when it takes `Authorization`.
 - **TLS trust** is Android's alone, for OkHttp, the socket and the WebViews: `res/xml/network_security_config.xml` lists the system's
   certificates and the ones the user installed, and permits cleartext. No code accepts a certificate Android refuses.
   `readServerCertificate` (`data/ServerCertificate.kt`, behind `ui/ServerCertificateScreen.kt`) reads the chain a server presents through a
