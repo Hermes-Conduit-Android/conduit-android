@@ -115,6 +115,7 @@ object ConduitReadableWidth {
     val LIST_MAX: Dp = 720.dp
     val CALL_MAX: Dp = 640.dp
     val SOLO_BOT_MAX: Dp = 560.dp
+    val SOLO_BOT_SPLIT: Dp = 600.dp
     val BANNER_MAX: Dp = 560.dp
 
     val SPLIT_BREAKPOINT: Dp = 806.dp

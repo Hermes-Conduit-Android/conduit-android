@@ -908,6 +908,15 @@ fun SessionsScreen(
                                     BotsScreen(
                                         viewModel = botsVm,
                                         onOpenChat = onOpenChat,
+                                        chats = state,
+                                        onShowAllChats = {
+                                            viewModel.setFilter(SessionsFilter.All)
+                                            localFilterName = LocalChatFilter.None.name
+                                            searchQuery = ""
+                                            searchExpanded = false
+                                            selectedTabToken = V2Tab.CHATS.token
+                                        },
+                                        onRefreshChats = viewModel::reload,
                                         onOpenGroups = { openGroups = true },
                                         onNewBot = { setBotEditor(BotEditorTarget.New) },
                                         onEditBot = { setBotEditor(BotEditorTarget.Edit(it.name)) },
@@ -2660,7 +2669,8 @@ internal fun SessionRow(
     session: SessionSummary,
     done: Boolean,
     onClick: () -> Unit,
-    onLongClick: () -> Unit,
+    /** Opens the row's menu; null where it has none (Bots Home). */
+    onLongClick: (() -> Unit)?,
     pinned: Boolean = session.pinned,
     muted: Boolean = false,
     isRunning: Boolean = false,
@@ -2673,6 +2683,7 @@ internal fun SessionRow(
     subtitle: String? = null,
     /** Settings > Appearance > Show chat preview in session list. */
     showSubtitle: Boolean = true,
+    showDivider: Boolean = true,
 ) {
     val context = LocalContext.current
     // Callers without the setting (Projects) still honour it: the pick is
@@ -2845,7 +2856,7 @@ internal fun SessionRow(
             }
         }
 
-        ConduitHairlineDivider(insetStart = 66.dp, insetEnd = 16.dp)
+        if (showDivider) ConduitHairlineDivider(insetStart = 66.dp, insetEnd = 16.dp)
     }
 }
 

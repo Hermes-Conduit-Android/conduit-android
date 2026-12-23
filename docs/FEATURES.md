@@ -877,6 +877,25 @@ no messages to Hermes; storage is its only extra. An older version, or
 one a reply names, is read-only: it shows the page's saved data but can't
 change it. Needs a Conduit plugin with the `pages` capability.
 
+### Bots Home with one bot
+
+With one bot showing in the grid layout and no categories (other bots may be
+hidden), Bots Home is that bot's own page: its portrait, an Ask field, its last
+reply and up to three rows of its open work. Under them, **Chats** lists up to
+three chats to pick up again, whatever filter the Chats tab has: pinned chats
+in their order (a pinned scheduled run too), then the newest ones not marked
+Done. A tap opens the chat, and **Show All** opens the Chats tab. The section
+shows only while Chats is on that bot's profile and has a chat to list. Done
+marks come from Hermes, so a chat marked Done can show there until the
+connection is up.
+
+While Chats shows and the page is at least 600dp wide inside its margins, as on
+an unfolded foldable, the bot's work and chats sit beside its portrait instead
+of under it. Large text keeps one column.
+
+The Chats section and the two columns are Android only: iOS shows the bot's
+work there and not its chats.
+
 ### Bots before the connection is up
 
 The bot roster is saved on the phone (`bots.json` in the offline chat copy,

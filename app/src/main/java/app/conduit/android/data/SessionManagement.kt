@@ -244,6 +244,19 @@ object SessionManagement {
     }
 
     /**
+     * The chats Bots Home offers to pick up again under a lone bot, whatever filter Chats has:
+     * [pinned] in the person's order, then the newest of [rows] not marked Done. iOS lists none there.
+     */
+    fun homeChats(
+        pinned: List<SessionSummary>,
+        rows: List<SessionSummary>,
+        doneIds: Set<String>,
+    ): List<SessionSummary> =
+        (pinned + rows.filter { it.id !in doneIds }).distinctBy { it.id }.take(HOME_CHATS)
+
+    private const val HOME_CHATS = 3
+
+    /**
      * Pins after a listing: a row the host reports pinned that this phone
      * doesn't list yet joins the top (it was just pinned), and the order the
      * person set is kept for every chat still pinned. [saved] pins came from

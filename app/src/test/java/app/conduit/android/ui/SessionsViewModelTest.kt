@@ -308,6 +308,25 @@ class SessionsViewModelTest {
         assertEquals(listOf(a, b), vm.state.value.pinnedAll)
     }
 
+    @Test
+    fun `Bots Home gets the pins, then the newest chats not done, under any filter`() = runTest {
+        val (runs, chats) = fixtureSessions().partition { SessionManagement.isCron(it) }
+        val conn = connection(chats + runs).apply { doneIdsResult = setOf(chats[0].id, chats[4].id) }
+        val vm = SessionsViewModel(conn, store)
+        advanceUntilIdle()
+        assertEquals(listOf(chats[1], chats[2], chats[3]), vm.state.value.homeChats)
+
+        // Pins stay in the person's order, a done chat and a scheduled run included.
+        vm.togglePin(chats[4])
+        vm.togglePin(runs[0])
+        vm.setFilter(SessionsFilter.Done)
+        assertEquals(listOf(runs[0], chats[4], chats[1]), vm.state.value.homeChats)
+
+        // The next profile never shows this one's chats.
+        vm.switchProfile("mira")
+        assertEquals(emptyList<SessionSummary>(), vm.state.value.homeChats)
+    }
+
     // --- filters ---
 
     @Test
