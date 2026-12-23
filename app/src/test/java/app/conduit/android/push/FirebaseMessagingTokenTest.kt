@@ -8,18 +8,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 /**
  * [FirebaseMessagingToken.isAvailable] is a pure predicate over the
- * baked-in default app and the stored runtime config: resolving the
+ * baked-in config and the stored runtime config: resolving the
  * transport asks it on construction paths (even with notifications off
  * or the transport set to DIRECT), so it must not initialize Firebase
- * the way asking for a token does. This build has no baked-in default
- * app (no `google-services.json`), so availability follows the stored
- * config alone. Values are synthetic fakes, as in
- * [FirebaseRuntimeConfigTest].
+ * the way asking for a token does. Without a baked-in config (no
+ * `google-services.json`), availability follows the stored config
+ * alone. Values are synthetic fakes, as in [FirebaseRuntimeConfigTest].
  *
  * `@Config(sdk = [35], application = Application::class)` as in
  * [FirebaseRuntimeOptionsTest].
@@ -29,7 +27,7 @@ import org.robolectric.annotation.Config
 class FirebaseMessagingTokenTest {
 
     private val context: Context
-        get() = RuntimeEnvironment.getApplication()
+        get() = contextWithBakedFirebase(null)
 
     private val fakeConfig = FirebaseRuntimeConfig(
         apiKey = "fake-api-key-for-tests",
@@ -52,6 +50,14 @@ class FirebaseMessagingTokenTest {
         val token = FirebaseMessagingToken(context) { null }
 
         assertFalse(token.isAvailable())
+    }
+
+    @Test
+    fun `isAvailable follows a baked-in config without initializing Firebase`() {
+        val token = FirebaseMessagingToken(contextWithBakedFirebase(fakeConfig)) { null }
+
+        assertTrue(token.isAvailable())
+        assertTrue(FirebaseApp.getApps(context).isEmpty())
     }
 
     @Test

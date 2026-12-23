@@ -1021,6 +1021,22 @@ class PushServiceTest {
     }
 
     @Test
+    fun `reconcile after saving other Firebase settings sends their token to the same relay`() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(200).setBody("{}"))
+        val store = store()
+        val push = service(store, FakeDashboard(), tokens = FakeToken("fcm:token-2"))
+
+        assertTrue(push.setFirebaseRuntimeConfig(fakeFirebaseConfig()))
+        push.reconcileActiveTransport()
+
+        assertEquals("fcm:token-2", store.registration?.deviceToken)
+        val req = server.takeRequest()
+        assertEquals("PUT", req.method)
+        assertEquals("/v1/installations/inst-1", req.path)
+        assertEquals("fcm:token-2", Json.parseToJsonElement(req.body.readUtf8()).jsonObject["device_token"]!!.jsonPrimitive.content)
+    }
+
+    @Test
     fun `tokenRefreshed updates a retained relay registration while DIRECT is preferred`() = runBlocking {
         server.enqueue(MockResponse().setResponseCode(200).setBody("{}"))
         val store = store().apply {

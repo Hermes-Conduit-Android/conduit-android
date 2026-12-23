@@ -224,13 +224,16 @@ docker run -d --name conduit-push-relay --restart unless-stopped \
 The app and Hermes both use the relay's `PUBLIC_URL`. On the phone:
 
 1. Open **Settings > Notifications** and choose **Firebase (FCM)** as the
-   push transport (Automatic also resolves to FCM in a Firebase-configured
-   build once a relay URL is set). In a build without Firebase configured,
-   that row shows **Unavailable** instead. Use Automatic, Direct
-   Connection, or UnifiedPush there.
+   push transport (Automatic also resolves to FCM once Firebase is
+   configured and a relay URL is set). The row shows **Unavailable** while
+   neither the build nor the phone has a Firebase config; step 2 adds one.
 2. In **Advanced · Push relay** (it opens automatically once you
    choose **Firebase (FCM)**), enter the relay's `PUBLIC_URL` as the
    **Push relay URL** (a full `https://…` URL), and tap **Save Relay URL**.
+   For FCM, also import your project's `google-services.json` under **Your
+   own Firebase settings** and tap **Save Firebase settings**. It has to be
+   the project of the relay's service account, because FCM tokens only work
+   with the project that issued them. It wins over a config in the build.
 3. Turn on the **Notifications** toggle (and allow the notification
    permission). The phone registers itself with the relay as
    `app.conduit.android`; if the relay requires token proof, the app answers

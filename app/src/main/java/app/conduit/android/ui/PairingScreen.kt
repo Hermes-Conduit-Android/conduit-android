@@ -1547,7 +1547,7 @@ private fun FirebaseRuntimeConfigContent(
                 isError = feedback.isError,
             )
         }
-        Footnote(tr("These Firebase values stay only on this phone, in the same encrypted store as your pairing settings. They are only needed when this build has no Firebase configuration of its own."))
+        Footnote(tr("These Firebase values stay only on this phone, in the same encrypted store as your pairing settings. While saved, they are used instead of any Firebase configuration in this build."))
     }
 }
 

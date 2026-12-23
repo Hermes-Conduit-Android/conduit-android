@@ -31,9 +31,13 @@ Actions):
 | `GOOGLE_SERVICES_JSON_B64` | optional: `base64 -w0 app/google-services.json` |
 
 Without the last one the release build simply has no Firebase config:
-chat works, push registration does not (the app says so when notifications
-are turned on). Add it when the Firebase project for the release signing
-identity exists.
+chat and Direct Connection work, and FCM needs a config entered on the
+phone (Settings > Notifications), which wins over a baked one either way.
+Add the secret only together with a relay that sends through the same
+Firebase project, because no other relay can push to its tokens. Check
+first that the project's API key can call the Firebase Installations API:
+with a blocked key, a phone that has a relay URL but no config of its own
+can't get a notification token (#439).
 
 `conduit-upload.jks` and `keystore.properties` are git-excluded. Never
 commit them, never paste the passwords anywhere but the secret store.
