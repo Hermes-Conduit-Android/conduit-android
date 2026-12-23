@@ -25,6 +25,9 @@ import app.conduit.android.proto.ToolStep
 import app.conduit.android.ui.MessageItem
 import app.conduit.android.voice.ReadAloudController
 import app.conduit.android.voice.VoicePrefs
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -96,6 +99,60 @@ class CardFootUiTest {
         composeRule.waitForIdle()
         assertEquals("timeline", taps.single().getValue("card").jsonObject.getValue("type").jsonPrimitive.content)
         assertEquals("Book tickets · Day out", sent.last())
+        composeRule.onNodeWithText("Sent").assertExists()
+    }
+
+    /** Actions whose tap is still on its way until [answer] completes, running outside the row. */
+    private fun slowActions(answer: CompletableDeferred<Unit>) = actions().copy(
+        tap = { body, message ->
+            taps.add(body)
+            answer.await()
+            sent.add(message)
+        },
+        scope = CoroutineScope(Dispatchers.Main.immediate),
+    )
+
+    @Test fun `a tap on its way still sends after its tab is left`() {
+        val answer = CompletableDeferred<Unit>()
+        fun card(name: String) = """{"type":"callout","title":"$name","callout":{"text":"Hi"},
+            "actions":[{"label":"Book $name","action":"tap","id":"book"}]}"""
+        val board = board("${card("Early")},${card("Late")}", tabs = true)
+        composeRule.setContent {
+            CompositionLocalProvider(LocalCardActions provides slowActions(answer)) {
+                CardBoardView(cards = board.cards, tabs = board.tabs, feet = board.feet)
+            }
+        }
+        composeRule.onNodeWithText("Book Early").performClick()
+        composeRule.onNodeWithText("Late").performClick()
+        composeRule.onNodeWithText("Book Early").assertDoesNotExist()
+        answer.complete(Unit)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Early").performClick()
+        assertEquals(1, taps.size)
+        assertEquals(listOf("Book Early · Early"), sent)
+        composeRule.onNodeWithText("Sent").assertExists()
+    }
+
+    @Test fun `a tap on a composed card still sends after the card leaves the screen`() {
+        val answer = CompletableDeferred<Unit>()
+        val board = board(
+            """{"type":"composed","title":"Bagels","sections":[{"items":[
+                {"kind":"button","label":"Order","action":"tap","id":"order"}]}]}""",
+        )
+        val onScreen = mutableStateOf(true)
+        composeRule.setContent {
+            CompositionLocalProvider(LocalCardActions provides slowActions(answer)) {
+                if (onScreen.value) CardBoardView(cards = board.cards, tabs = board.tabs, feet = board.feet)
+            }
+        }
+        composeRule.onNodeWithText("Order").performClick()
+        onScreen.value = false
+        composeRule.onNodeWithText("Order").assertDoesNotExist()
+        answer.complete(Unit)
+        composeRule.waitForIdle()
+        onScreen.value = true
+        assertEquals(1, taps.size)
+        assertEquals(listOf("Order · Bagels"), sent)
         composeRule.onNodeWithText("Sent").assertExists()
     }
 

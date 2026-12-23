@@ -773,7 +773,7 @@ internal fun ComposedButtonRow(
                 taps.set(key, ComposedTapMemory.State.Sending)
                 val body = ComposedCards.tapBody(card, id, values)
                 val message = ComposedCards.tapMessage(button, card)
-                scope.launch {
+                (send.scope ?: scope).launch {
                     val took = try {
                         send.tap(body, message)
                     } catch (e: kotlinx.coroutines.CancellationException) {

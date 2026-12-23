@@ -119,6 +119,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
 import app.conduit.android.calls.AnsweredCall
 import app.conduit.android.calls.ConduitCallManager
 import app.conduit.android.data.AttachmentKind
@@ -1025,6 +1026,7 @@ fun ChatScreen(
             chat = viewModel.cardChat,
             checklists = viewModel.checklists,
             cardState = cardState,
+            scope = viewModel.viewModelScope,
         )
     }
 

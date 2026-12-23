@@ -84,6 +84,7 @@ import app.conduit.android.ui.theme.ConduitDropdownMenu
 import coil3.compose.AsyncImage
 import kotlin.math.max
 import kotlin.math.min
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 
@@ -123,6 +124,12 @@ data class CardActions(
     val checklists: ChecklistSync? = null,
     /** Where an interactive card keeps its state; null starts it from the card's own values each time. */
     val cardState: CardStateAccess? = null,
+    /**
+     * Where a button's tap runs, so it finishes after its row scrolls away or
+     * its tab is switched (iOS runs it in a task of its own). Null runs it in
+     * the row's scope.
+     */
+    val scope: CoroutineScope? = null,
 )
 
 /** The open chat's way to work a card, as iOS' `richCardActions` environment value. */
