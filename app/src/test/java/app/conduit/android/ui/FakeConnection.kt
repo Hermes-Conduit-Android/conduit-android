@@ -47,6 +47,10 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
         return pluginCapabilities.value
     }
 
+    var workspaceApiResult: app.conduit.android.data.WorkspaceApi? = null
+
+    override fun workspaceApi(): app.conduit.android.data.WorkspaceApi? = workspaceApiResult
+
     override fun botWorkApi(): BotWorkApi? = botWorkApiResult
 
     override fun needsYouApi(): NeedsYouApi? = needsYouApiResult
