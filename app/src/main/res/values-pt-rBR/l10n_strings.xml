@@ -354,6 +354,7 @@
     <string name="l_219f3bcc3900" formatted="false">"Mover para %s"</string>
     <string name="l_2210cbe5913b" formatted="false">"Todos os dias às %s"</string>
     <string name="l_221ca63005ea" formatted="false">"Sincronizando…"</string>
+    <string name="l_227cbb3138d9" formatted="false">"Não foi possível fazer isso"</string>
     <string name="l_227e5ccc0528" formatted="false">"Delegados aprovam comandos"</string>
     <string name="l_2298471c0ebd" formatted="false">"Tirar foto"</string>
     <string name="l_229b31053a90" formatted="false">"Cabeçalhos extras"</string>
@@ -382,6 +383,7 @@
     <string name="l_25a43eee85ba" formatted="false">"Criar um relatório de depuração"</string>
     <string name="l_25f0116d437d" formatted="false">"Pedir ao Hermes para configurar o painel"</string>
     <string name="l_25f8c55de811" formatted="false">"Alarme"</string>
+    <string name="l_2606f7a66b31" formatted="false">"Ele mudou depois que você o abriu. Substitua pela sua versão ou continue editando e copie o que precisar."</string>
     <string name="l_260ff8ae7182" formatted="false">"Mover para baixo"</string>
     <string name="l_2621c6fd51a5" formatted="false">"Arquivar"</string>
     <string name="l_2634ab26a16c" formatted="false">"Toque na tela para clicar. O que você digita nesta barra chega exatamente como foi digitado, seja qual for o layout do seu teclado."</string>
@@ -598,6 +600,7 @@
     <string name="l_3acfb188fd91" formatted="false">"Não foi possível salvar o modelo auxiliar: %s"</string>
     <string name="l_3ad0e3698278" formatted="false">"Permitir"</string>
     <string name="l_3ae5e94459fb" formatted="false">"Chat na tela"</string>
+    <string name="l_3b10ee4850c0" formatted="false">"O arquivo é apagado do seu host do Hermes. Isso não pode ser desfeito."</string>
     <string name="l_3b2eb5131055" formatted="false">"Todos os dias"</string>
     <string name="l_3b3b27278273" formatted="false">"Habilidades populares do Hermes Index. O Hermes verifica cada habilidade antes de instalar."</string>
     <string name="l_3b4b291f0122" formatted="false">"Coordenar trabalho"</string>
@@ -694,6 +697,7 @@
     <string name="l_45303cb23430" formatted="false">"Você já disse que não era útil"</string>
     <string name="l_4591f52ed735" formatted="false">"O painel está executando uma cópia mais antiga do Pulse. Reinicie-o para usar a atualização."</string>
     <string name="l_45c956871393" formatted="false">"Ativar compartilhamento"</string>
+    <string name="l_45d2b734167f" formatted="false">"Este arquivo mudou no seu host do Hermes"</string>
     <string name="l_45dba83ab457" formatted="false">"Nada resolvido ainda"</string>
     <string name="l_45ddf4aabf44_many" formatted="false">"Mais %s de arquivos ficaram de fora."</string>
     <string name="l_45ddf4aabf44_one" formatted="false">"Mais %s arquivo ficou de fora."</string>
@@ -704,6 +708,7 @@
     <string name="l_465f236cd387" formatted="false">"Você disse a %s"</string>
     <string name="l_468011883f77" formatted="false">"Removido do seu calendário"</string>
     <string name="l_468231b16e82" formatted="false">"O Conduit não conseguiu ler essa imagem. Tente copiá-la de novo."</string>
+    <string name="l_4683c21fd204" formatted="false">"Substituir"</string>
     <string name="l_4692078ca087" formatted="false">"O início dos bots mostra o bot sob este título."</string>
     <string name="l_469601856d28" formatted="false">"O Conduit não conseguiu falar com o Hermes. Abra o Conduit e verifique a conexão."</string>
     <string name="l_46a6668888b8" formatted="false">"Linhas mais longas são cortadas para esse número de caracteres."</string>
@@ -881,6 +886,7 @@
     <string name="l_55eb1e4e32bb" formatted="false">"Usar meus dados"</string>
     <string name="l_55f8ebc805e6" formatted="false">"Descrição"</string>
     <string name="l_56260887be90" formatted="false">"Nota sobre esta rodada (opcional)"</string>
+    <string name="l_564a4b879558" formatted="false">"A pasta e tudo o que há nela são apagados do seu host do Hermes. Isso não pode ser desfeito."</string>
     <string name="l_56516c111c5c" formatted="false">"%s repassa"</string>
     <string name="l_56650c1c4055" formatted="false">"%s convidou você"</string>
     <string name="l_567a04e87e02" formatted="false">"Registrados"</string>
@@ -1485,6 +1491,7 @@
     <string name="l_9622c995367a" formatted="false">"As notificações mostram o chat, projeto, tarefa agendada ou fluxo de trabalho de onde vêm, o bot e o que o Hermes disse. Uma aprovação mostra o comando, para você aprovar direto da notificação."</string>
     <string name="l_9631af52c66f" formatted="false">"Entrega"</string>
     <string name="l_965069197d66" formatted="false">"Não foi possível atualizar %s."</string>
+    <string name="l_965902973205" formatted="false">"Descartar Rascunho"</string>
     <string name="l_966144309e30" formatted="false">"Ajustes do grupo"</string>
     <string name="l_96675163bff7" formatted="false">"Meta de compressão"</string>
     <string name="l_96aa3c949efc" formatted="false">"Escolha o formato das imagens de bots e perfis e dos ícones de chats em grupo. As fotos das pessoas continuam redondas."</string>
@@ -1592,6 +1599,7 @@
     <string name="l_9fd4c6e4bc77" formatted="false">"Falha ao enviar: %s"</string>
     <string name="l_a05f5364e1a7" formatted="false">"Não foi possível abrir o fluxo de fala."</string>
     <string name="l_a08c4b7e7f9b" formatted="false">"Não foi possível carregar os feeds"</string>
+    <string name="l_a0932267e405" formatted="false">"Grande demais para abrir neste telefone"</string>
     <string name="l_a0c5b70dbd01" formatted="false">"Aguardando o computador…"</string>
     <string name="l_a0cd77418402" formatted="false">"Limite de saída do terminal"</string>
     <string name="l_a0fb821bdaf9" formatted="false">"Propósito"</string>
@@ -1746,6 +1754,7 @@
     <string name="l_ae2f98a099fe" formatted="false">"Plano"</string>
     <string name="l_ae300a672aa3" formatted="false">"Versão %s, somente leitura"</string>
     <string name="l_ae31ad5d6f76" formatted="false">"Destaques"</string>
+    <string name="l_ae39dd9ffde2" formatted="false">"Não foi possível abrir este arquivo para edição."</string>
     <string name="l_ae3b1e33ef2a" formatted="false">"Usado para datas, lembretes e trabalhos agendados."</string>
     <string name="l_ae440774e98b" formatted="false">"Segure para falar"</string>
     <string name="l_ae556d83cfdd" formatted="false">"Resume as mensagens mais antigas para o chat ter espaço de novo. O chat e a memória dele continuam."</string>
@@ -2038,6 +2047,7 @@
     <string name="l_cc4a2be2ff96" formatted="false">"Cada membro lê o propósito e as notas com cada mensagem. Uma alteração vale a partir da próxima mensagem."</string>
     <string name="l_cc5344b0829d" formatted="false">"Céu limpo"</string>
     <string name="l_cc8833eba401" formatted="false">"Escolher automaticamente quem responde"</string>
+    <string name="l_ccaf85ee7532" formatted="false">"Novo arquivo"</string>
     <string name="l_ccb58b229959" formatted="false">"Exercícios"</string>
     <string name="l_ccd4e9566265" formatted="false">"Sair Deste Painel"</string>
     <string name="l_cce7155371fc" formatted="false">"Recarregar"</string>
@@ -2055,6 +2065,7 @@
     <string name="l_ce96f49e6ed9" formatted="false">"O Hermes está adicionando um lembrete"</string>
     <string name="l_ceacaaf529a3" formatted="false">"Do Hermes"</string>
     <string name="l_cec9e3725077" formatted="false">"Esse código não é um código de pareamento do Conduit."</string>
+    <string name="l_ced7d4a794fd" formatted="false">"Continuar editando"</string>
     <string name="l_cedb394bea65" formatted="false">"Sua cor é ajustada quando necessário para que o texto continue legível nos modos claro e escuro."</string>
     <string name="l_cef2fe093b68" formatted="false">"Tentar Novamente"</string>
     <string name="l_cf160a3516be" formatted="false">"De uma chamada de voz"</string>
@@ -2134,6 +2145,7 @@
     <string name="l_d650a47be3b4" formatted="false">"Mais usados primeiro"</string>
     <string name="l_d668f223a9c7" formatted="false">" · padrão do quadro"</string>
     <string name="l_d66b444f9bad" formatted="false">"O slug é gerado a partir do nome (como no Desktop) e não pode ser alterado depois da criação."</string>
+    <string name="l_d6a63936235d" formatted="false">"Adicionar à pasta"</string>
     <string name="l_d6aaae678386" formatted="false">"Depois de instalar, escolha “Parear com seu iPhone” no computador e escaneie o código daqui. Ele entra com os acessos deste iPhone."</string>
     <string name="l_d6afa8f12c23" formatted="false">"Pesquise no skills.sh, GitHub, ClawHub e nas outras fontes do Hermes."</string>
     <string name="l_d6b15c609236" formatted="false">"Mecanismo de contexto"</string>
@@ -2327,6 +2339,7 @@
     <string name="l_e9a1d30b9406" formatted="false">"Adiado até a semana que vem. Ele volta como novo nessa hora."</string>
     <string name="l_e9b450d14bc2" formatted="false">"Concluído"</string>
     <string name="l_e9c45563358e" formatted="false">"Aviso"</string>
+    <string name="l_e9f81751f28b" formatted="false">"Descartar alterações não salvas?"</string>
     <string name="l_e9fad003b2ad" formatted="false">"Remover Painel?"</string>
     <string name="l_ea3d46e45f32" formatted="false">"Pronto para ouvir"</string>
     <string name="l_ea757c97489c" formatted="false">"Ajustes do dispositivo"</string>
