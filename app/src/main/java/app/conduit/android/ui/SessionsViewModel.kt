@@ -12,8 +12,12 @@ import app.conduit.android.data.ChatMutes
 import app.conduit.android.data.ChatMutesStore
 import app.conduit.android.data.CredentialStore
 import app.conduit.android.data.Credentials
+import app.conduit.android.data.HiddenChatSources
+import app.conduit.android.data.NotifierPluginCapabilities
 import app.conduit.android.data.SessionManagement
+import app.conduit.android.data.SessionSource
 import app.conduit.android.data.SessionsFilter
+import app.conduit.android.data.chatSource
 import app.conduit.android.net.dashboardErrorMessage
 import app.conduit.android.net.SocketState
 import app.conduit.android.proto.SessionSummary
@@ -36,7 +40,7 @@ import java.io.IOException
 
 /** UI state for [SessionsViewModel]. */
 data class SessionsUiState(
-    /** Rows the filter lists (archived and deleted ones left out), in the list's order. */
+    /** Rows the filter lists (archived, deleted and hidden sources' ones left out), in the list's order. */
     val sessions: List<SessionSummary> = emptyList(),
     /** The Pinned section, top first, in the order the person set. */
     val pinned: List<SessionSummary> = emptyList(),
@@ -44,6 +48,8 @@ data class SessionsUiState(
     val pinnedAll: List<SessionSummary> = emptyList(),
     /** Rows under Pinned, newest first. */
     val recent: List<SessionSummary> = emptyList(),
+    /** [recent] with the hidden sources' chats, which a search still finds. */
+    val searched: List<SessionSummary> = emptyList(),
     /** A few chats to pick up again from Bots Home, whatever the filter ([SessionManagement.homeChats]). */
     val homeChats: List<SessionSummary> = emptyList(),
     /** Pinned chats' ids, top first: the Pinned order. */
@@ -51,6 +57,12 @@ data class SessionsUiState(
     /** Chats marked Done through the plugin. */
     val doneIds: Set<String> = emptySet(),
     val filter: SessionsFilter = SessionsFilter.All,
+    /** The sources whose chats alone are listed; none chosen lists every source's. */
+    val sources: Set<SessionSource> = emptySet(),
+    /** The sources Show in Chats leaves out, for this dashboard and profile. */
+    val hiddenSources: Set<SessionSource> = emptySet(),
+    /** The sources this profile has chats from. */
+    val listedSources: Set<SessionSource> = emptySet(),
     val profiles: List<String> = emptyList(),
     val currentProfile: String = "default",
     val refreshing: Boolean = false,
@@ -76,6 +88,10 @@ data class SessionsUiState(
     fun categoryOf(session: SessionSummary): String? =
         if (categories.chats.isEmpty() || !SessionManagement.canFile(session)) null
         else categories.name(session.pinIds, session.profile ?: currentProfile)
+
+    /** What Show in Chats offers: the other apps with chats here, and the hidden ones so they can be shown again. */
+    val hideableSources: List<SessionSource>
+        get() = SessionSource.entries.filter { it.canBeHidden && (it in listedSources || it in hiddenSources) }
 }
 
 /**
@@ -112,6 +128,8 @@ class SessionsViewModel(
     private val mutesStore: ChatMutesStore? = null,
     /** App-scoped chat categories; null = feature off, as tests keep it. */
     private val categoryStore: ChatCategoriesStore? = null,
+    /** What Show in Chats leaves out; null = feature off, as tests keep it. */
+    private val hiddenSources: HiddenChatSources? = null,
 ) : ViewModel() {
 
     private data class ProfileSnapshot(
@@ -155,6 +173,7 @@ class SessionsViewModel(
     private var extrasJob: Job? = null
     /** Its Done read: a mark set here is newer than its answer, so it cancels it. */
     private var doneRead: Job? = null
+    private var hiddenSourcesSync: Job? = null
     // Mutation reloads run outside reloadJob. Only the latest listing may publish or save.
     private var listingGeneration = 0L
 
@@ -262,6 +281,8 @@ class SessionsViewModel(
         val generation = ++listingGeneration
         _state.update { it.copy(loading = true, reading = true, error = if (clearError) null else it.error) }
         val current = connection.savedCredentials()?.profile ?: _state.value.currentProfile
+        // A widget or a call can open another profile without this list's own switch.
+        if (includeProfiles || current != _state.value.currentProfile) syncHiddenSources(current)
         extrasJob?.cancel()
         val extras = viewModelScope.launch { readExtras(current, includeProfiles, includePulse) }
         extrasJob = extras
@@ -410,21 +431,29 @@ class SessionsViewModel(
         val visible = SessionManagement.visible(rows, archivedIds, deletedIds, workstreamIds)
             .filterNot { SessionManagement.isPulseHome(it, pulseHomeChatId, pulseHomeProfile) }
         val visibleCron = SessionManagement.visible(cronRows, archivedIds, deletedIds, workstreamIds)
-        val filtered = SessionManagement.filter(visible, visibleCron, done, _state.value.filter)
+        val sources = _state.value.sources
+        val filtered = SessionManagement.filter(visible, visibleCron, done, _state.value.filter, sources)
+        val hidden = hiddenSources?.get(activeDashboardId(), _state.value.currentProfile).orEmpty()
+        // A source the filter chose lists its chats, hidden or not.
+        val listed = SessionManagement.withoutSources(filtered, hidden - sources, order)
         val pinnedAll = SessionManagement.pinned(visible + visibleCron, order)
+        val shown = SessionManagement.withoutSources(visible, hidden, order)
         _state.update {
             it.copy(
-                sessions = filtered,
+                sessions = listed,
                 pinnedIds = order,
-                pinned = SessionManagement.pinned(filtered, order),
+                pinned = SessionManagement.pinned(listed, order),
                 pinnedAll = pinnedAll,
-                recent = SessionManagement.recent(filtered, order),
-                homeChats = SessionManagement.homeChats(pinnedAll, visible, done),
+                recent = SessionManagement.recent(listed, order),
+                searched = SessionManagement.recent(filtered, order),
+                hiddenSources = hidden,
+                listedSources = visible.map { row -> row.chatSource }.toSet(),
+                homeChats = SessionManagement.homeChats(pinnedAll, shown, done),
                 doneIds = done,
                 chatPreviews = chatPreviewsFor(visible + visibleCron),
             )
         }
-        onChatListChanged?.invoke(visible, order)
+        onChatListChanged?.invoke(shown, order)
     }
 
     /**
@@ -619,6 +648,42 @@ class SessionsViewModel(
         publish()
     }
 
+    /** Filter > Sources: any number at once, beside [setFilter]'s choice. */
+    fun setSources(sources: Set<SessionSource>) {
+        if (sources == _state.value.sources) return
+        _state.update { it.copy(sources = sources) }
+        publish()
+    }
+
+    /** Filter > Show in Chats: the list leaves out the chats of [hidden] sources, for this dashboard and profile. */
+    fun setHiddenSources(hidden: Set<SessionSource>) {
+        val store = hiddenSources ?: return
+        store.set(activeDashboardId(), _state.value.currentProfile, hidden)
+        publish()
+        // A moment later, so that a few ticks in a row go together.
+        syncHiddenSources(delayMs = HIDDEN_SOURCES_SYNC_DELAY_MS)
+    }
+
+    /**
+     * Shares what Show in Chats leaves out with the person's other devices: with a full reload, on
+     * another profile and after a change here, which is newer than an answer still on its way.
+     */
+    private fun syncHiddenSources(profile: String = _state.value.currentProfile, delayMs: Long = 0) {
+        val store = hiddenSources ?: return
+        hiddenSourcesSync?.cancel()
+        hiddenSourcesSync = viewModelScope.launch {
+            delay(delayMs)
+            answerOrNull {
+                // Until the plugin says how it takes a profile, a request could reach another one's copy.
+                val plugin = connection.pluginCapabilities.value
+                    .takeIf { it.state != NotifierPluginCapabilities.State.Unknown }
+                    ?: connection.refreshPluginCapabilities()
+                if (plugin.servesSyncedPreferences) store.sync(activeDashboardId(), profile)
+            }
+            publish()
+        }
+    }
+
     /** Clear the error shown over the list. */
     fun clearError() = _state.update { it.copy(error = null) }
 
@@ -680,7 +745,8 @@ class SessionsViewModel(
         if (!hadInMemory) {
             val hadDisk = seedFromCache(target)
             if (!hadDisk) {
-                _state.update { it.copy(currentProfile = target, error = null) }
+                val hidden = hiddenSources?.get(activeDashboardId(), target).orEmpty()
+                _state.update { it.copy(currentProfile = target, hiddenSources = hidden, error = null) }
             } else {
                 _state.update { it.copy(error = null) }
             }
@@ -709,6 +775,7 @@ class SessionsViewModel(
             _state.update { it.copy(currentProfile = target, pinnedIds = profileSnapshots[target]?.pinnedIds ?: emptyList()) }
             archivedIds.clear()
             deletedIds.clear()
+            syncHiddenSources()
 
             val snap = profileSnapshots[target]
             val isFresh = snap != null && (nowMs() - snap.fetchedAtMs) in 0 until PROFILE_CACHE_FRESH_MS
@@ -750,6 +817,7 @@ class SessionsViewModel(
         profileSwitchJob?.cancel()
         reloadJob?.cancel()
         extrasJob?.cancel()
+        hiddenSourcesSync?.cancel()
         profileSnapshots.clear()
         pulseHomeLoaded = false
         pulseHomeChatId = null
@@ -897,6 +965,7 @@ class SessionsViewModel(
         const val RELOAD_DEBOUNCE_MS = 500L
         const val PROFILE_SWITCH_DEBOUNCE_MS = 150L
         const val PROFILE_CACHE_FRESH_MS = 5_000L
+        const val HIDDEN_SOURCES_SYNC_DELAY_MS = 1_000L
 
         /**
          * Stable canonical profile order matching iOS `AppState.orderedProfiles`:

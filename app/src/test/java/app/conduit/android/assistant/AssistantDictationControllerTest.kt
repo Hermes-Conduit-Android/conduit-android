@@ -29,6 +29,7 @@ class AssistantDictationControllerTest {
     private class FakeSpeaker : AssistantReplySpeaker {
         data class Call(val text: String, val useHermes: Boolean, val rate: Float)
         val calls = mutableListOf<Call>(); var stopCount = 0; var shutdownCount = 0
+        var handoffCount = 0; var handoffAccepted = false
         var onEnd: ((ReplySpeaker.Outcome) -> Unit)? = null
 
         override fun speak(text: String, useHermes: Boolean, rate: Float, onEnd: (ReplySpeaker.Outcome) -> Unit) {
@@ -36,6 +37,7 @@ class AssistantDictationControllerTest {
         }
         override fun stop() { stopCount++; val cb = onEnd; onEnd = null; cb?.invoke(ReplySpeaker.Outcome.Stopped) }
         override fun shutdown() { shutdownCount++; stop() }
+        override fun handoff(adopt: (ReplySpeaker) -> Boolean): Boolean { handoffCount++; return handoffAccepted }
         fun finish(outcome: ReplySpeaker.Outcome = ReplySpeaker.Outcome.Finished) { val cb = onEnd; onEnd = null; cb?.invoke(outcome) }
     }
 
@@ -442,6 +444,26 @@ class AssistantDictationControllerTest {
 
         controller.setConfirmationKey(null)
         assertEquals(AssistantDictationPhase.Thinking, controller.phase)
+        controller.release()
+    }
+
+    @Test fun `handoffSpeaking transfers active speech without stopping the speaker`() {
+        val chat = FakeChatPort(); val listener = FakeListener(); val speaker = FakeSpeaker()
+        val controller = buildController(chat, listener, speaker)
+        controller.start()
+        assertFalse(controller.handoffSpeaking { _, _ -> true }); assertEquals(0, speaker.handoffCount)
+
+        driveToSpeaking(chat, listener, controller, reply = "Here is your note.")
+        speaker.handoffAccepted = false
+        assertFalse(controller.handoffSpeaking { _, _ -> true })
+        assertEquals(AssistantDictationPhase.Speaking, controller.phase); assertTrue(controller.isActive)
+
+        speaker.handoffAccepted = true
+        val stops = speaker.stopCount; val cancels = listener.cancelCount
+        assertTrue(controller.handoffSpeaking { _, _ -> true })
+        assertFalse(controller.isActive); assertEquals(AssistantDictationPhase.Idle, controller.phase)
+        assertEquals(cancels + 1, listener.cancelCount); assertEquals(stops, speaker.stopCount)
+        controller.close(); assertEquals(stops, speaker.stopCount)
         controller.release()
     }
 }

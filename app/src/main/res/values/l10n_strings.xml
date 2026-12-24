@@ -216,6 +216,7 @@
     <string name="l_0f53911eaa4e" formatted="false">"I already knew"</string>
     <string name="l_0f6afd173e88" formatted="false">"Fills in a new Kanban task's details."</string>
     <string name="l_0f729c8a388f" formatted="false">"Focus and phone status"</string>
+    <string name="l_0f90fc62a582" formatted="false">"Show in Chats"</string>
     <string name="l_10038ecb1efc" formatted="false">"Everything but cards, maps, notifications, memories and its questions to you runs in the background, so its Bot Chat is always free to talk."</string>
     <string name="l_101f5a419317" formatted="false">"The monitor runs first, and the bot runs only when its output changes."</string>
     <string name="l_1020f7cd1339" formatted="false">"New photo chosen"</string>
@@ -234,6 +235,7 @@
     <string name="l_10f19ca8e968" formatted="false">"Conduit couldn't confirm that chat on Hermes, so nothing was sent. Try again."</string>
     <string name="l_1120986f4553" formatted="false">"Could not create updates cache directory"</string>
     <string name="l_114f63780c16" formatted="false">"Parked (won't run)"</string>
+    <string name="l_1153a58d5762" formatted="false">"The chats here are hidden in Filter &gt; Sources &gt; Show in Chats. Tick them again to show them."</string>
     <string name="l_117a6845cda3" formatted="false">"Use biometrics"</string>
     <string name="l_117d69e9358a" formatted="false">"Hermes wants to add an event"</string>
     <string name="l_117df3eb57c3" formatted="false">"Message %s…"</string>
@@ -465,6 +467,7 @@
     <string name="l_219f3bcc3900" formatted="false">"Move to %s"</string>
     <string name="l_2210cbe5913b" formatted="false">"Daily at %s"</string>
     <string name="l_221ca63005ea" formatted="false">"Syncing…"</string>
+    <string name="l_227cbb3138d9" formatted="false">"Couldn't do that"</string>
     <string name="l_227e5ccc0528" formatted="false">"Delegates approve commands"</string>
     <string name="l_2298471c0ebd" formatted="false">"Take a photo"</string>
     <string name="l_229b31053a90" formatted="false">"Extra headers"</string>
@@ -504,6 +507,7 @@
     <string name="l_25bec0124d82" formatted="false">"Search skills, tools, connectors, plugins"</string>
     <string name="l_25f0116d437d" formatted="false">"Ask Hermes to set up the dashboard"</string>
     <string name="l_25f8c55de811" formatted="false">"Alarm"</string>
+    <string name="l_2606f7a66b31" formatted="false">"It changed after you opened it. Replace it with your version, or keep editing and copy what you need."</string>
     <string name="l_260ff8ae7182" formatted="false">"Move down"</string>
     <string name="l_261e49e1e04e" formatted="false">"Firebase project ID"</string>
     <string name="l_2621c6fd51a5" formatted="false">"Archive"</string>
@@ -626,6 +630,7 @@
     <string name="l_2e6e1054179a" formatted="false">"This Hermes has no helper models to set."</string>
     <string name="l_2e80cb89b697" formatted="false">"The reasoning was not saved."</string>
     <string name="l_2e8a57cc5c47" formatted="false">"Website"</string>
+    <string name="l_2eb56be3c2d9" formatted="false">"Sources"</string>
     <string name="l_2eb67a6d3ffe" formatted="false">"No notifications in the morning"</string>
     <string name="l_2eba6a03b89a" formatted="false">"Unpin"</string>
     <string name="l_2ecb584e4dda" formatted="false">"Browser sign-in was cancelled."</string>
@@ -789,11 +794,13 @@
     <string name="l_3ab0d73100de" formatted="false">"Updating…"</string>
     <string name="l_3ab0feb707a1" formatted="false">"The same chats and bots on Windows, Mac or Linux. Once it's installed, pair it from Settings in a few seconds."</string>
     <string name="l_3ab70534d0b7" formatted="false">"Hermes is speaking"</string>
+    <string name="l_3ac2826f1733" formatted="false">"Webhook"</string>
     <string name="l_3ac4be0003a4" formatted="false">"Continue Safe Work"</string>
     <string name="l_3acfb188fd91" formatted="false">"Could not save the helper model: %s"</string>
     <string name="l_3ad0e3698278" formatted="false">"Allow"</string>
     <string name="l_3ae5e94459fb" formatted="false">"Chat on screen"</string>
     <string name="l_3b0df5b70b44" formatted="false">"No paired gateways yet. Pair your active profile to receive encrypted push alerts and incoming calls."</string>
+    <string name="l_3b10ee4850c0" formatted="false">"The file is deleted from your Hermes host. This can't be undone."</string>
     <string name="l_3b2eb5131055" formatted="false">"Every day"</string>
     <string name="l_3b3b27278273" formatted="false">"Popular skills from the Hermes Index. Hermes scans each skill before it installs."</string>
     <string name="l_3b4b291f0122" formatted="false">"Coordinate Work"</string>
@@ -927,6 +934,7 @@
     <string name="l_4591f52ed735" formatted="false">"The dashboard is running an older copy of Pulse. Restart it to use the update."</string>
     <string name="l_4599dfc81b78" formatted="false">"malformed host key"</string>
     <string name="l_45c956871393" formatted="false">"Turn on sharing"</string>
+    <string name="l_45d2b734167f" formatted="false">"This file changed on your Hermes host"</string>
     <string name="l_45dba83ab457" formatted="false">"Nothing resolved yet"</string>
     <string name="l_45ddf4aabf44_few" formatted="false">"%s more files were left out."</string>
     <string name="l_45ddf4aabf44_many" formatted="false">"%s more files were left out."</string>
@@ -940,6 +948,7 @@
     <string name="l_465f236cd387" formatted="false">"You told %s"</string>
     <string name="l_468011883f77" formatted="false">"Removed from your calendar"</string>
     <string name="l_468231b16e82" formatted="false">"Conduit couldn't read that image. Try copying it again."</string>
+    <string name="l_4683c21fd204" formatted="false">"Replace It"</string>
     <string name="l_4685d9bf93e1" formatted="false">"On Android this sends a position when you open Conduit. It doesn't follow you in the background or notice saved places yet; with location allowed all the time, Walking past can notice shops near you."</string>
     <string name="l_4692078ca087" formatted="false">"Bots Home shows the bot under this heading."</string>
     <string name="l_469601856d28" formatted="false">"Conduit couldn't reach Hermes. Open Conduit and check the connection."</string>
@@ -1169,6 +1178,7 @@
     <string name="l_5614fd83d7c1" formatted="false">"Typing"</string>
     <string name="l_56260887be90" formatted="false">"Note on this round (optional)"</string>
     <string name="l_563862b7d73e" formatted="false">"Check your connection and try again."</string>
+    <string name="l_564a4b879558" formatted="false">"The folder and everything in it are deleted from your Hermes host. This can't be undone."</string>
     <string name="l_56516c111c5c" formatted="false">"%s passes on"</string>
     <string name="l_56650c1c4055" formatted="false">"%s invited you"</string>
     <string name="l_567a04e87e02" formatted="false">"Logged"</string>
@@ -1500,6 +1510,7 @@
     <string name="l_70f8bb9a8a53" formatted="false">"Home"</string>
     <string name="l_710ea31c1844" formatted="false">"Delegation"</string>
     <string name="l_7121a7a21079" formatted="false">"Delete conversation?"</string>
+    <string name="l_7124cac63f51" formatted="false">"Cron"</string>
     <string name="l_7130903853c3" formatted="false">"Last synced"</string>
     <string name="l_7139e91de654" formatted="false">"Your speech server refused the call: %s"</string>
     <string name="l_7143b3c206b7" formatted="false">"Checking the hub for updates…"</string>
@@ -1961,6 +1972,7 @@
     <string name="l_9631af52c66f" formatted="false">"Delivery"</string>
     <string name="l_963d5901b5f2" formatted="false">"A real-time conversation with Grok that hands the work to Hermes. Needs the Hermes notifier plugin and a signed-in xAI account or key on your Hermes server."</string>
     <string name="l_965069197d66" formatted="false">"Could not update %s."</string>
+    <string name="l_965902973205" formatted="false">"Discard Draft"</string>
     <string name="l_965e50182db8" formatted="false">"Needs a key"</string>
     <string name="l_966144309e30" formatted="false">"Group Settings"</string>
     <string name="l_96675163bff7" formatted="false">"Compression target"</string>
@@ -2108,6 +2120,7 @@
     <string name="l_a05f5364e1a7" formatted="false">"Could not open the speech stream."</string>
     <string name="l_a08c4b7e7f9b" formatted="false">"Feeds couldn't load"</string>
     <string name="l_a08f306e71c7" formatted="false">"Could not open Android's package installer."</string>
+    <string name="l_a0932267e405" formatted="false">"Too large to open on this phone"</string>
     <string name="l_a0a01d07c52f" formatted="false">"Compress now"</string>
     <string name="l_a0c5b70dbd01" formatted="false">"Waiting for your computer…"</string>
     <string name="l_a0cd77418402" formatted="false">"Terminal output limit"</string>
@@ -2319,6 +2332,7 @@
     <string name="l_ae2f98a099fe" formatted="false">"Plan"</string>
     <string name="l_ae300a672aa3" formatted="false">"Version %s, read-only"</string>
     <string name="l_ae31ad5d6f76" formatted="false">"Featured"</string>
+    <string name="l_ae39dd9ffde2" formatted="false">"This file couldn't be opened for editing."</string>
     <string name="l_ae3b1e33ef2a" formatted="false">"Used for dates, reminders, and scheduled work."</string>
     <string name="l_ae440774e98b" formatted="false">"Hold to talk"</string>
     <string name="l_ae556d83cfdd" formatted="false">"Summarizes older messages so the chat has room again. The chat and its memory stay."</string>
@@ -2549,6 +2563,7 @@
     <string name="l_c0c9a525e903" formatted="false">"Couldn't read the screen"</string>
     <string name="l_c0e579cb59ac" formatted="false">"Scheduled job report"</string>
     <string name="l_c0e67bf7e15e" formatted="false">"Follow-ups"</string>
+    <string name="l_c0f75daaffbe" formatted="false">"No chats to show"</string>
     <string name="l_c10384d15e44" formatted="false">"Pulse brought this up: %s\n\nWhere does that stand now?"</string>
     <string name="l_c105cb475068" formatted="false">"Waiting for the browser…"</string>
     <string name="l_c10e240d6ee6" formatted="false">"Share with this host's other profiles"</string>
@@ -2709,6 +2724,7 @@
     <string name="l_cc5344b0829d" formatted="false">"Clear skies"</string>
     <string name="l_cc55d9411d0f" formatted="false">"Each dashboard keeps its own sign-in and cookies on this device."</string>
     <string name="l_cc8833eba401" formatted="false">"Pick who answers automatically"</string>
+    <string name="l_ccaf85ee7532" formatted="false">"New File"</string>
     <string name="l_ccb58b229959" formatted="false">"Workouts"</string>
     <string name="l_ccd4e9566265" formatted="false">"Sign Out of This Dashboard"</string>
     <string name="l_cce7155371fc" formatted="false">"Reload"</string>
@@ -2731,6 +2747,7 @@
     <string name="l_ceacaaf529a3" formatted="false">"From Hermes"</string>
     <string name="l_ceaec999d676" formatted="false">"Copied %s command"</string>
     <string name="l_cec9e3725077" formatted="false">"That code isn't a Conduit pairing code."</string>
+    <string name="l_ced7d4a794fd" formatted="false">"Keep Editing"</string>
     <string name="l_cedb394bea65" formatted="false">"Your color is adjusted where needed so text stays readable in light and dark mode."</string>
     <string name="l_cef2fe093b68" formatted="false">"Try Again"</string>
     <string name="l_cf03beb9dfc5" formatted="false">"Saved (%s)"</string>
@@ -2743,6 +2760,7 @@
     <string name="l_cf765512cc6d" formatted="false">"Sending…"</string>
     <string name="l_cf9b77061f7b" formatted="false">"Open"</string>
     <string name="l_cfc853bf81c3" formatted="false">"Someone you've linked with invited you to a room."</string>
+    <string name="l_cfcde694072f" formatted="false">"Conduit reached the server, but it refused this device. If a proxy, firewall or access list only lets in some networks, connect from one it allows, such as your VPN, Tailscale or home Wi-Fi."</string>
     <string name="l_cfea419c3b4e" formatted="false">"Apply"</string>
     <string name="l_cfece1a3ac07" formatted="false">"No work yet"</string>
     <string name="l_cffe5f3e726e" formatted="false">"After pairing with a push relay, run these on your Hermes host to verify delivery:"</string>
@@ -2842,11 +2860,13 @@
     <string name="l_d668f223a9c7" formatted="false">" · board default"</string>
     <string name="l_d66b444f9bad" formatted="false">"The slug is generated from the name (like Desktop) and cannot be changed after creation."</string>
     <string name="l_d69ca0d332d1" formatted="false">"Save note"</string>
+    <string name="l_d6a63936235d" formatted="false">"Add to Folder"</string>
     <string name="l_d6aaae678386" formatted="false">"Once it's installed, choose Pair with your iPhone on the computer and scan its code from here. It signs in with this phone's sign-ins."</string>
     <string name="l_d6afa8f12c23" formatted="false">"Search skills.sh, GitHub, ClawHub and the other sources Hermes has."</string>
     <string name="l_d6b15c609236" formatted="false">"Context engine"</string>
     <string name="l_d6d13b73826e" formatted="false">"Voice saved, but the preview couldn't play."</string>
     <string name="l_d6d8324e1a87" formatted="false">"This came up in another chat of mine (session %s). Look there if you need more of what was said."</string>
+    <string name="l_d6d90612adfe" formatted="false">"%s chats hidden"</string>
     <string name="l_d70be9c32802" formatted="false">"The shortcut stopped with an error."</string>
     <string name="l_d70f93df5e8f" formatted="false">"Address"</string>
     <string name="l_d7234dbb4108" formatted="false">"Back on %s"</string>
@@ -3034,6 +3054,7 @@
     <string name="l_e45714907316" formatted="false">"Not now"</string>
     <string name="l_e466a281d2be" formatted="false">"A fresh profile starts with Hermes' bundled skills and default tools. Edit the bot afterwards to change them."</string>
     <string name="l_e468861bf786" formatted="false">"Updating hub skills failed: %s"</string>
+    <string name="l_e4728d1733fc" formatted="false">"Show all sources"</string>
     <string name="l_e47658bc69c6" formatted="false">"Reconnect to Hermes to change this conversation."</string>
     <string name="l_e49000cd16ad" formatted="false">"No preview"</string>
     <string name="l_e49578edcffe" formatted="false">"Accent color"</string>
@@ -3092,12 +3113,17 @@
     <string name="l_e9c45563358e" formatted="false">"Warning"</string>
     <string name="l_e9f00579eabb" formatted="false">"Health Connect isn't available on this phone."</string>
     <string name="l_e9f5f90abcd4" formatted="false">"Couldn't resume Pulse notifications."</string>
+    <string name="l_e9f81751f28b" formatted="false">"Discard unsaved changes?"</string>
     <string name="l_e9fad003b2ad" formatted="false">"Remove Dashboard?"</string>
     <string name="l_e9fb8810c9e0" formatted="false">"Sound, vibration, and priority per alert category"</string>
     <string name="l_ea3d46e45f32" formatted="false">"Ready to listen"</string>
     <string name="l_ea6a01a04367" formatted="false">"Mark active"</string>
     <string name="l_ea757c97489c" formatted="false">"Device settings"</string>
     <string name="l_ea9c9b6affbe" formatted="false">"Not provisioned"</string>
+    <string name="l_eaaaa5062f44_few" formatted="false">"%s sources hidden"</string>
+    <string name="l_eaaaa5062f44_many" formatted="false">"%s sources hidden"</string>
+    <string name="l_eaaaa5062f44_one" formatted="false">"%s source hidden"</string>
+    <string name="l_eaaaa5062f44_other" formatted="false">"%s sources hidden"</string>
     <string name="l_eac4e4a48928" formatted="false">"Hermes didn't start the install."</string>
     <string name="l_eac92ee93f10" formatted="false">"The certificate must name the exact address you entered, as a host name or IP address in its Subject Alternative Name."</string>
     <string name="l_ead19fb822ee" formatted="false">"Ultrafast"</string>

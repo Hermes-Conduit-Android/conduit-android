@@ -26,6 +26,7 @@ import app.conduit.android.data.ChatCategoriesStorage
 import app.conduit.android.data.ChatCategoriesStore
 import app.conduit.android.data.Credentials
 import app.conduit.android.data.InMemoryCredentialStore
+import app.conduit.android.data.SessionSource
 import app.conduit.android.net.AuthMode
 import app.conduit.android.proto.SessionSummary
 import java.io.IOException
@@ -76,17 +77,19 @@ class ChatCategoriesUiTest {
     @After fun tearDown() = scope.coroutineContext[Job]!!.cancel()
 
     /** A chat last active [days] ago (0: just now). */
-    private fun chat(id: String, days: Int, pinned: Boolean = false, unread: Boolean = false) = SessionSummary(
+    private fun chat(
+        id: String, days: Int, pinned: Boolean = false, unread: Boolean = false, source: String = "gui",
+    ) = SessionSummary(
         id = id, title = "Chat $id", preview = null, updatedAt = System.currentTimeMillis() / 1000.0 - days * 86_400,
-        profile = "default", archived = false, pinned = pinned, unread = unread,
+        profile = "default", archived = false, pinned = pinned, unread = unread, source = source,
     )
 
     private fun file(name: String, vararg ids: String) = ids.forEach { store.file(setOf(it), it, "default", name) }
 
-    private fun show(vararg rows: SessionSummary, search: String = "") {
+    private fun show(vararg rows: SessionSummary, search: String = "", sources: Set<SessionSource> = emptySet()) {
         connection.sessionsResult = rows.toList()
         connection.saved = credentials.load()
-        val viewModel = SessionsViewModel(connection, credentials, categoryStore = store)
+        val viewModel = SessionsViewModel(connection, credentials, categoryStore = store).apply { setSources(sources) }
         compose.setContent {
             MaterialTheme {
                 val state by viewModel.state.collectAsState()
@@ -111,6 +114,8 @@ class ChatCategoriesUiTest {
                     onOpenProfiles = {},
                     onOpenDashboards = {},
                     onSelectFilter = { _, _ -> },
+                    onSelectSources = {},
+                    onHideSources = {},
                     onToggleSearch = {},
                     onSearchChange = {},
                     onOpenNeedsYou = {},
@@ -185,6 +190,17 @@ class ChatCategoriesUiTest {
         show(chat("a", 1), chat("b", 1), search = "chat A")
         assertOrder("Yesterday", "Chat a")
         compose.onAllNodesWithContentDescription("Work, Category options").assertCountEquals(0)
+    }
+
+    /** iOS keeps the list's sections for a source, unlike for its other filters. */
+    @Test fun `a chosen source keeps the headings`() {
+        file("Work", "mine", "tele")
+        show(
+            chat("mine", 1), chat("tele", 1, source = "telegram"), chat("loose", 1, source = "telegram"),
+            sources = setOf(SessionSource.Telegram),
+        )
+        assertOrder("Work", "Chat tele", "Yesterday", "Chat loose")
+        assertGone("Chat mine")
     }
 
     @Test fun `a long category shows its newest five, and marks what it hides`() {

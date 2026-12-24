@@ -21,6 +21,7 @@ import app.conduit.android.net.runCatchingDashboard
 import app.conduit.android.proto.Role
 import app.conduit.android.push.VisibleChat
 import app.conduit.android.ui.*
+import app.conduit.android.voice.ReplySpeaker
 import java.io.ByteArrayOutputStream
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicReference
@@ -46,10 +47,11 @@ internal object AssistantActivityTestHooks {
     @Volatile var biometric: (suspend (FragmentActivity, String) -> Boolean)? = null
     @Volatile var onVisibleChat: ((profile: String, sessionIds: Set<String>) -> Unit)? = null
     @Volatile var onVisibleChatCleared: (() -> Unit)? = null
+    @Volatile var onAdoptSpeech: ((messageId: String, text: String, speaker: ReplySpeaker) -> Boolean)? = null
 
     fun reset() {
         signedIn = null; locked = null; appLockEnabled = null; keyguardLocked = null
-        contextStore = null; biometric = null; onVisibleChat = null; onVisibleChatCleared = null
+        contextStore = null; biometric = null; onVisibleChat = null; onVisibleChatCleared = null; onAdoptSpeech = null
     }
 }
 
@@ -85,6 +87,7 @@ class AssistantActivity : FragmentActivity() {
     private var receiverRegistered = false
     private var launchId = UUID.randomUUID().toString()
     @Volatile internal var activeDictation: AssistantDictationController? = null
+    @Volatile internal var activeTypedSpeech: (((String, String, ReplySpeaker) -> Boolean) -> Boolean)? = null
 
     private val screenOffReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) { if (intent?.action == Intent.ACTION_SCREEN_OFF) closeOverlay() }
@@ -158,6 +161,7 @@ class AssistantActivity : FragmentActivity() {
             receiverRegistered = false
         }
         activeDictation = null
+        activeTypedSpeech = null
         if (isFinishing) contextStore?.clear()
         super.onDestroy()
     }
@@ -385,12 +389,21 @@ class AssistantActivity : FragmentActivity() {
                     .appendQueryParameter("profile", profile).build().toString()
             else -> "conduit://new"
         }
+        if (!startVoiceCall) handoffSpeakingToReadAloud(chat)
         stopVoiceForDismiss()
         if (startVoiceCall) VoiceLaunch.request(profile = profile, dashboardId = app?.dashboardRegistry?.activeId(), sessionId = targetSessionId)
         runCatching {
             startActivity(mainActivityIntent().setAction(Intent.ACTION_VIEW).setData(Uri.parse(uri)))
         }.onFailure { if (startVoiceCall) VoiceLaunch.clear() }
         closeOverlay()
+    }
+
+    private fun handoffSpeakingToReadAloud(chat: ChatViewModel?) {
+        val adopt = AssistantActivityTestHooks.onAdoptSpeech ?: app?.readAloud?.let { it::adopt } ?: return
+        val id = chat?.state?.value?.messages
+            ?.lastOrNull { it.role == Role.Assistant && it.clarify == null && it.text.isNotBlank() }
+            ?.id?.ifBlank { null } ?: "assistant-reply"
+        if (activeDictation?.handoffSpeaking { text, sp -> adopt(id, text, sp) } != true) activeTypedSpeech?.invoke(adopt)
     }
 
     internal fun stopVoiceForDismiss() { activeDictation?.close(); setVoiceActive(false) }

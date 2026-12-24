@@ -75,6 +75,7 @@ import app.conduit.android.data.BotOrderSync
 import app.conduit.android.data.BotWorkStore
 import app.conduit.android.data.Credentials
 import app.conduit.android.data.DiagLog
+import app.conduit.android.data.HiddenChatSources
 import app.conduit.android.data.InstallationId
 import app.conduit.android.data.ModelPickerPrefs
 import app.conduit.android.data.ProviderInfo
@@ -975,6 +976,16 @@ fun AppNav(
                             onBiometricLockChanged = { app.chatShortcuts.refresh() },
                             mutesStore = app.chatMutes,
                             categoryStore = app.chatCategories,
+                            hiddenSources = HiddenChatSources(HiddenChatSources.prefs(app)) { profile ->
+                                BotOrderSync(
+                                    request = { method, path, body ->
+                                        app.connection.dashboardPluginRequest(method, path, profile, emptyList(), body)
+                                    },
+                                    installationId = { InstallationId.of(app) },
+                                    deviceName = Build.MODEL.orEmpty(),
+                                    key = HiddenChatSources.SYNC_KEY,
+                                )
+                            },
                         )
                     }
                 },
