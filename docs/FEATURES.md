@@ -417,10 +417,11 @@ form, and the outcome.
 **Ask Hermes about screen.** Pull down Quick Settings and tap **Ask about
 screen** (you can add it in one tap on Android 13+ from **Settings > On this
 device > Ask Hermes About Screen** or **Settings > Voice > Ask Hermes About
-Screen**). After Android's one-shot screen-capture consent, Conduit captures a
-single frame via a short-lived `mediaProjection` foreground service, strips
-display row-stride padding, stages a lossless PNG, and tears down the
-projection immediately (respecting `FLAG_SECURE` windows without workarounds).
+Screen**). After Android's one-shot screen-capture consent (always for the
+whole screen, never for one app), Conduit captures a single frame via a
+short-lived `mediaProjection` foreground service, strips display row-stride
+padding, stages a lossless PNG, and tears down the projection immediately
+(respecting `FLAG_SECURE` windows without workarounds).
 External callers can also launch `app.conduit.android.action.ASK_ABOUT_SCREEN`
 with an external `content://` image URI (`EXTRA_STREAM`, `ClipData`, or
 `intent.data`) or trigger capture, plus optional `extra_question` and
@@ -431,11 +432,13 @@ dashboard-scoped pending screenshot (up to 4 chats in memory, cleared on
 sign-out and dashboard switches) ready to attach to the next turn sent in that
 chat, typed or spoken. A recent-chat policy joins the open chat within 5
 minutes of leaving Conduit (or after 5 seconds on screen, or during an active
-voice call) and opens a fresh chat otherwise, parking the screenshot offline
-until Hermes reconnects. In both the composer and the voice sheet (`Asking
-about this screenshot`), you can remove the screenshot (deleting the staged
-file) or tap **New Chat** to move it — along with any typed draft or active
-voice session — into a fresh chat; live voice models are instructed to
+voice call) and opens a fresh chat otherwise. While Hermes can't be reached or
+Conduit waits for its unlock, the screenshot is kept (a banner says so if
+Hermes stays away); after 30 seconds it no longer opens voice or sends a
+question, but waits in the composer, below any draft there. In both the composer and the voice sheet
+(`Asking about this screenshot`), you can remove the screenshot (deleting the
+staged file) or tap **New Chat** to move it — along with any typed draft or
+active voice session — into a fresh chat; live voice models are instructed to
 delegate screen questions via `ask_thread`. The Settings setup page also shows
 when the action was **Last used**.
 
@@ -769,6 +772,25 @@ one provider, tap a provider's header to fold its models. Search matches every
 word against model and provider names, and looks inside folded providers too.
 Pins, recents, and folded providers are kept on the device per dashboard, and
 are forgotten when the dashboard is removed.
+
+### Goal, loop and heartbeat above the composer
+
+A chat with a standing goal, loop or heartbeat shows each one above the
+composer: how far the goal is (`turn 3 of 20`), how often the loop or heartbeat
+runs, what it is for, and a loop's end condition. Set them with `/goal` (`/goal
+add` for an extra criterion) and `/loop`; Hermes runs both. The ⋯ menu on a row
+pauses or resumes it, takes off a goal's extra criteria one by one, or ends it.
+Ending one, or removing every criterion, asks first. Hermes' answer shows under
+the rows for a few seconds; a refusal stays until the next action. Changes made
+on another device show up by themselves. The menus are off while Conduit is
+reconnecting. The rows step aside while an approval waits or `/` or `@`
+suggestions are open, and on a phone held sideways while the keyboard is up.
+
+Three things differ from iOS. Resuming a goal also sends the turn Hermes hands
+back, so the goal goes on at once (after the reply that is running, if there is
+one). A loop that sets its own pace shows the pace it has now, and a loop
+started with `--times` counts to that number. A Hermes without
+`session.control.read` shows no rows; the commands still work.
 
 ### In-chat notices
 
@@ -1342,8 +1364,12 @@ WebView instead, using only bundled assets:
   conversation, or leaving the app pauses it, and it waits for you to press
   Play again. Play is off while you dictate. Scrolling its message off the
   screen or rotating the phone stops the clip and deletes its copy. Leaving
-  the chat cancels the download. Cards appear in chats, the Work side pane, and scheduled reports; group rooms and the assistant sheet
-  still show the tag as text, as do tags in code, quotes, and tables. In a
+  the chat cancels the download. Cards appear in chats, the Work side pane,
+  scheduled reports, and group rooms. In a room, a file is read from the
+  profile of the bot that sent it. Tags from a bot on another gateway, or from
+  one no longer in the room, stay text, because the file may be on another
+  host. Rooms don't draw a bot's pictures and videos yet. The assistant sheet
+  still shows the tag as text, as do tags in code, quotes, and tables. In a
   scheduled report, a tag alone on its line shows only the file's name.
   Downloaded copies older than three days are deleted when the app starts.
 - **Card buttons and follow-ups.** A card's buttons sit under it: open and copy
