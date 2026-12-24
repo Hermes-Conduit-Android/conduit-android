@@ -191,9 +191,11 @@ Sign In from Your Computer doesn't take any.
   dashboards. Scan the desktop's **Sign in your iPhone** code with the
   sign-in screen's scanner, Pair a Computer's scanner or the camera app.
   Nothing is sent before **Get Sign-ins**. After the words are confirmed on
-  the computer, its dashboards are listed here, and each opens the sign-in
-  screen filled in, which asks first and saves nothing until the sign-in
-  works. A dashboard new to this phone takes the name the computer gives it.
+  the computer, its dashboards are listed here, and each opens the **Sign-in
+  code** sheet (`Sign in to <name>?`), which asks first, saves nothing until
+  the sign-in works, and falls through to password, browser, or session-token
+  entry when needed. A dashboard new to this phone takes the name the
+  computer gives it (unless another saved dashboard already uses that name).
 - **Settings > Conduit for desktop** says what it is and whether it has used
   this Hermes (plugin 0.207 or newer), shares its download link and opens
   Pair a Computer. Chats offers it once, under the last chat, after Conduit
@@ -230,11 +232,17 @@ half-applied. Scheme and host matching is case-insensitive for the
 
 ### Deep links
 
-- **`conduit://connect?url=…&username=…&password=…&token=…`** — the pairing
-  link Hermes (or your desktop) hands you. `url` is required (and
-  normalized); `username`, `password`, and `token` are optional. Values are
-  URL-decoded, first occurrence wins. The link prefills the sign-in screen;
-  it does not sign you in by itself. Because a connect link can carry a
+- **`conduit://connect?url=…&username=…&password=…&token=…&name=…`** — the
+  pairing link Hermes (or your desktop) hands you. `url` is required (and
+  normalized); `username`, `password`, `token`, and `name` are optional.
+  Scheme and host matching are case-insensitive, paths beyond `/` and
+  duplicated known parameters are refused, and values are percent-decoded
+  (preserving literal `+`). Opening or scanning the link presents the
+  **Sign-in code** sheet (`Sign in to <name>?` with New/Saved status,
+  credential details, biometric option, and a localhost guard) over the
+  active screen; nothing connects until you tap **Sign in**, and nothing is
+  saved until sign-in works. A new dashboard adopts `name` unless another
+  saved dashboard already goes by it. Because a connect link can carry a
   password or token, treat it like a credential: only open one you asked
   for.
 - **`conduit://pair?…`** and **`conduit://signin?…`** — the codes Conduit for
@@ -573,14 +581,20 @@ exposure.
 
 ### QR pairing scanner
 
-The sign-in screen's scan button opens the camera sheet (**Scan Code**).
-It reads QR codes only (CameraX with on-device ML Kit decoding; images
-never leave the device) and accepts a `conduit://connect` link, a plain
-dashboard address or Conduit for desktop's `conduit://signin` code, acting
-the moment a usable code is seen. A code
-Conduit cannot sign in to keeps the camera looking and says "That code
-isn't a dashboard address." If the camera permission is denied, or the
-device cannot scan, the sheet says to type or paste the address instead.
+The sign-in screen's **Scan Code** button opens the camera sheet (**Scan
+Code**). It reads QR codes only (CameraX with pinch-to-zoom, tap-to-focus,
+and on-device ML Kit decoding; images never leave the device) and accepts a
+`conduit://connect` link (opening the **Sign-in code** confirmation sheet),
+a plain dashboard address with or without a scheme (checking it, or warning
+when it names Hermes' own `localhost`), or Conduit for desktop's
+`conduit://signin` code, acting the moment a usable code is seen. Under the
+camera, a copyable **Ask Hermes for a sign-in code** card gives the prompt
+that asks Hermes to print a `conduit://connect` QR code. A code Conduit
+cannot sign in to keeps the camera looking and shows a brief floating notice
+pill ("That code isn't a dashboard address."). If camera permission is
+denied, the sheet offers **Open Settings** and starts the camera once
+permission is granted; if the device has no camera, it says to type or paste
+the address instead.
 
 ## Chat, workstreams, and rich rendering
 

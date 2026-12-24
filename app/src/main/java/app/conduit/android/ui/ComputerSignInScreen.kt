@@ -1,5 +1,6 @@
 package app.conduit.android.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,8 +13,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -101,9 +104,7 @@ class ComputerSignInViewModel(
 
     /** The computer's name for [host] names a dashboard this saves, unless another one goes by it. */
     fun signIn(host: ComputerHost) {
-        newName = host.displayName?.takeIf { name ->
-            registry.find(host.url) == null && registry.dashboards().none { it.displayName.equals(name, ignoreCase = true) }
-        }
+        newName = resolveConnectLinkTarget(ConnectLink.of(host), registry.dashboards()).codeName
         _state.update { it.copy(signingIn = host, attempt = it.attempt + 1) }
     }
 
@@ -123,7 +124,16 @@ internal fun ComputerSignInScreen(
     onSignIn: (ComputerHost) -> Unit,
     onClose: () -> Unit,
 ) {
-    InfoPage(title = tr("Sign In from Your Computer"), onBack = onClose) {
+    val view = LocalView.current
+    LaunchedEffect(state.words) {
+        if (state.words != null) Haptics.success(view)
+    }
+    val hasHosts = state.hosts.isNotEmpty()
+    LaunchedEffect(hasHosts) {
+        if (hasHosts) Haptics.success(view)
+    }
+    BackHandler(enabled = state.starting) {}
+    InfoPage(title = tr("Sign In from Your Computer"), onBack = { if (!state.starting) onClose() }) {
         when {
             state.hosts.isNotEmpty() -> InfoSection(tr("Dashboards from your computer")) {
                 state.hosts.forEach { host -> HostRow(host, signedIn = host.url in state.signedIn) { onSignIn(host) } }

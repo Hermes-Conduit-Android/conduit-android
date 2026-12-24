@@ -75,7 +75,6 @@ data class SignInUiState(
     val error: String? = null,
     val signedIn: Boolean = false,
     val signedInWithPassword: Boolean = false,
-    val confirmHost: String? = null,
     /**
      * Host awaiting confirmation for a public-http connection (issue #104);
      * non-null shows the "Unencrypted connection" dialog. Not persisted: every
@@ -268,16 +267,10 @@ class SignInViewModel(
         }
     }
 
-    /**
-     * Prefill the screen from a `conduit://connect` link. Never connects on its
-     * own; the user must press Connect. Sets [SignInUiState.confirmHost] so the
-     * screen shows "Sign in to <host>?".
-     */
+    /** Prefills the screen from a `conduit://connect` link without connecting until [connectConfirmed]. */
     fun applyConnectLink(link: ConnectLink) {
         clearPendingInsecure()
-        val host = link.url.toHttpUrlOrNull()?.host
         _state.update {
-            // What the form holds belongs to its own address: a link to another one must not take it there.
             val kept = it.takeIf { normalizeOrNull(it.url) == link.url }
             it.copy(
                 url = link.url,
@@ -288,7 +281,6 @@ class SignInViewModel(
                 cfClientSecret = link.cfClientSecret ?: kept?.cfClientSecret.orEmpty(),
                 error = null,
                 insecureWarning = insecureWarning(link.url),
-                confirmHost = host ?: link.url,
             )
         }
     }
@@ -317,21 +309,24 @@ class SignInViewModel(
                 if (!probe.authRequired) {
                     connect(baseUrl, mode = null, s.cfClientId, s.cfClientSecret)
                 } else if (!probe.redirected && s.token.isNotBlank()) {
-                    connect(baseUrl, AuthMode.Token(s.token), s.cfClientId, s.cfClientSecret)
+                    connect(baseUrl, AuthMode.Token(s.token), s.cfClientId, s.cfClientSecret, fallbackStepOnBadCredentials = SignInStep.Token)
                 } else {
                     val harvested = edgeJustHarvested
                     edgeJustHarvested = false
                     when (val decision = authSource.discovery(baseUrl)) {
-                        DashboardSignInDecision.Password ->
-                            connect(baseUrl, AuthMode.Password(user = s.username, pass = s.password), s.cfClientId, s.cfClientSecret)
-                        is DashboardSignInDecision.PasswordOrBrowser -> {
+                        DashboardSignInDecision.Password, is DashboardSignInDecision.PasswordOrBrowser -> {
                             if (s.username.isNotBlank() && s.password.isNotBlank()) {
-                                connect(baseUrl, AuthMode.Password(user = s.username, pass = s.password), s.cfClientId, s.cfClientSecret)
+                                connect(
+                                    baseUrl, AuthMode.Password(user = s.username, pass = s.password),
+                                    s.cfClientId, s.cfClientSecret, fallbackStepOnBadCredentials = SignInStep.Password,
+                                )
                             } else {
+                                val provider = (decision as? DashboardSignInDecision.PasswordOrBrowser)?.provider
                                 _state.update {
                                     it.copy(
                                         step = SignInStep.Password, busy = false,
-                                        browserOffer = true, browserProvider = decision.provider,
+                                        browserOffer = decision is DashboardSignInDecision.PasswordOrBrowser,
+                                        browserProvider = provider,
                                         browserLegacy = false, browserEdge = false, edgeBrowserUrl = null,
                                     )
                                 }
@@ -373,8 +368,16 @@ class SignInViewModel(
         }
     }
 
-    /** Clear the connect-link confirmation (e.g. after consuming). */
-    fun clearConnectConfirmation() = _state.update { it.copy(confirmHost = null) }
+    /** Show a scanned address that only works on Hermes' own machine without probing it. */
+    fun showLocalhostScanNotice(address: String) {
+        onUrlChange(address)
+        _state.update {
+            it.copy(
+                error = tr("This address only works on the computer running Hermes.") + " " +
+                    tr("Ask Hermes for its Tailscale or network address instead."),
+            )
+        }
+    }
 
     /** `http://` + non-private host → warn. Private/Tailscale/localhost/https → no warning. */
     val insecureWarning: Boolean get() = _state.value.insecureWarning
@@ -977,7 +980,7 @@ class SignInViewModel(
         backToUrl()
         // Replace the previous dashboard's credentials wholesale: a
         // browser/token hand-off must not leave a stale username/password/token.
-        _state.update { it.copy(confirmHost = null, username = username, password = password, token = "") }
+        _state.update { it.copy(username = username, password = password, token = "") }
         onUrlChange(url)
     }
 
@@ -1016,7 +1019,6 @@ class SignInViewModel(
                 cfCookieHeader = "",
                 cfCookieOrigin = "",
                 browserAuthorizeUrl = null,
-                confirmHost = null,
                 pendingInsecureHost = null,
                 error = null,
                 insecureWarning = false,
@@ -1032,6 +1034,7 @@ class SignInViewModel(
         mode: AuthMode?,
         cfClientId: String,
         cfClientSecret: String,
+        fallbackStepOnBadCredentials: SignInStep? = null,
     ) {
         // This attempt's own token, before its probe/login/ticket (a dashboard
         // behind Cloudflare Access refuses them without it).
@@ -1061,7 +1064,8 @@ class SignInViewModel(
             }
         } catch (e: AuthError) {
             restoreCloudflareAccess()
-            _state.update { it.copy(busy = false, error = messageFor(e), signedIn = false, signedInWithPassword = false) }
+            val nextStep = fallbackStepOnBadCredentials?.takeIf { e == AuthError.BadCredentials }
+            _state.update { it.copy(step = nextStep ?: it.step, busy = false, error = messageFor(e), signedIn = false, signedInWithPassword = false) }
         } catch (e: CancellationException) {
             throw e
         } catch (t: Throwable) {
