@@ -58,6 +58,7 @@ import okhttp3.mockwebserver.SocketPolicy
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -274,6 +275,19 @@ class CombinedScreensTest {
         }
     }
 
+    @Test fun `a chat's double that arrives late shows under its dashboard's chip`() = runTest(dispatcher) {
+        val vm = chats()
+        advanceUntilIdle()
+        val before = vm.state.value
+        workLink.profileChatsResult = mapOf("default" to listOf(chat("w1", 30.0, pinned = true), chat("h1", 40.0)))
+        vm.refresh()
+        advanceUntilIdle()
+        val after = vm.state.value
+        assertEquals("All lists it once, as before", before.chats, after.chats)
+        assertEquals(listOf("h1", "w1"), after.shown(SessionsFilter.All, LocalChatFilter.None, "", dashboardId = "work").map { it.session.id })
+        assertNotEquals("the list drawn for the old state isn't kept", before, after)
+    }
+
     @Test fun `a chat on two dashboards shows under each one's chip`() = runTest(dispatcher) {
         val vm = chats()
         workLink.profileChatsResult = homeLink.profileChatsResult
@@ -287,7 +301,12 @@ class CombinedScreensTest {
     @Test fun `Done, archive and delete clear what the phone shows of the chat, a refused one doesn't`() = runTest(dispatcher) {
         chats()
         val cleared = mutableListOf<String>()
-        val vm = CombinedChatsViewModel(group, onCleared = { member, chat, gone -> cleared += "${member.id} ${chat.session.id} $gone" })
+        val deleted = mutableListOf<String>()
+        val vm = CombinedChatsViewModel(
+            group,
+            onCleared = { member, chat, gone -> cleared += "${member.id} ${chat.session.id} $gone" },
+            onDeleted = { deleted += "${it.mark.dashboardId} ${it.session.id}" },
+        )
         advanceUntilIdle()
         vm.setDone(vm.row("h1"), true)
         vm.setDone(vm.row("h2"), false)
@@ -300,6 +319,12 @@ class CombinedScreensTest {
         vm.delete(vm.row("h2"))
         advanceUntilIdle()
         assertEquals(2, cleared.size)
+        assertEquals("an archived chat keeps its category", emptyList<String>(), deleted)
+
+        homeLink.deleteError = null
+        vm.delete(vm.row("h2"))
+        advanceUntilIdle()
+        assertEquals(listOf("home h2"), deleted)
     }
 
     // --- Bots Home ---

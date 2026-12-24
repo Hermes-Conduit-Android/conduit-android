@@ -107,6 +107,8 @@ class CombinedChatsViewModel(
     private val workOf: (CombinedDashboard) -> BotWorkStore? = { it.kept?.botWork },
     /** A chat was marked Done, or archived or deleted ([gone]). */
     private val onCleared: (member: CombinedDashboard, chat: CombinedChat, gone: Boolean) -> Unit = { _, _, _ -> },
+    /** A chat was deleted for good; an archived one keeps its category. */
+    private val onDeleted: (CombinedChat) -> Unit = {},
 ) : ViewModel() {
     private val _state = MutableStateFlow(CombinedChatsState())
     val state: StateFlow<CombinedChatsState> = _state.asStateFlow()
@@ -245,7 +247,10 @@ class CombinedChatsViewModel(
         if (chat.session.pinned) attempt { setPinned(chat.session.id, pinned = false, profile = chat.profile) }
     }
 
-    fun delete(chat: CombinedChat) = change(chat, { null }, clears = true) { deleteSession(chat.session.id, chat.profile) }
+    fun delete(chat: CombinedChat) = change(chat, { null }, clears = true) {
+        deleteSession(chat.session.id, chat.profile)
+        onDeleted(chat)
+    }
 
     /** Shows [show] at once, then writes it there; a refused write puts the row back, says why and reads again. */
     private fun change(

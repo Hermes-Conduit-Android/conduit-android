@@ -1,6 +1,11 @@
 package app.conduit.android.voice
 
 import android.content.Context
+import app.conduit.android.voice.live.DirectLiveProvider
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 
 /**
  * This phone's voice choices (iOS keeps them in `UserDefaults`:
@@ -81,6 +86,23 @@ class VoicePrefs(context: Context) {
     var liveAnswerLength: String
         get() = prefs.getString("liveAnswerLength", null) ?: "standard"
         set(value) = prefs.edit().putString("liveAnswerLength", value).apply()
+
+    private val _liveConsent = MutableStateFlow(
+        DirectLiveProvider.entries.filter { prefs.getBoolean(consentKey(it), false) }.toSet(),
+    )
+
+    /**
+     * The live providers the user lets hear their calls (iOS `LiveVoiceProviderConsent`). Each asks once,
+     * so another provider asks again; Local Live stays with the user's own server and never does.
+     */
+    val liveConsent: StateFlow<Set<DirectLiveProvider>> = _liveConsent.asStateFlow()
+
+    fun setLiveConsent(provider: DirectLiveProvider, granted: Boolean) {
+        prefs.edit().apply { if (granted) putBoolean(consentKey(provider), true) else remove(consentKey(provider)) }.apply()
+        _liveConsent.update { if (granted) it + provider else it - provider }
+    }
+
+    private fun consentKey(provider: DirectLiveProvider) = "liveConsent.${provider.key}"
 
     var keepScreenAwake: Boolean
         get() = prefs.getBoolean("keepScreenAwake", true)

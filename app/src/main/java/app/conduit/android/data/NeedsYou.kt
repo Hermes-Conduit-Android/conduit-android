@@ -229,10 +229,12 @@ data class NeedsYouItem(
 
         /**
          * Whether two dashboards list one wait of one Hermes. Its id and profile aren't enough: every Hermes numbers
-         * its questions from P1. The chat it is in tells them apart, as iOS' `combinedHermesGroups` does.
+         * its questions from P1. The chat it is in tells them apart, as iOS' `combinedHermesGroups` does. A copy of
+         * a Hermes has the same chats, but pairs with this phone under its own gateway.
          */
         fun sameWaitAndChat(a: NeedsYouItem, b: NeedsYouItem): Boolean =
-            sameWait(a, b) && a.sessionIds.any { it in b.sessionIds }
+            sameWait(a, b) && a.sessionIds.any { it in b.sessionIds } &&
+                (a.relayGatewayId == null || b.relayGatewayId == null || a.relayGatewayId == b.relayGatewayId)
 
         private fun parseSessionIds(element: JsonElement?): List<String> =
             (element as? JsonArray).orEmpty().mapNotNull { el ->

@@ -151,6 +151,8 @@ fun ArtifactsScreen(
     group: List<CombinedDashboard> = emptyList(),
     /** Offers the Folder screen, which is this page's own dashboard's. */
     showsFolder: Boolean = true,
+    /** False as a tab, where there is no page to go back to. */
+    showBackButton: Boolean = true,
 ) {
     var pickedDashboard by rememberSaveable { mutableStateOf<String?>(null) }
     val picked = group.firstOrNull { it.id == pickedDashboard }
@@ -358,7 +360,7 @@ fun ArtifactsScreen(
         Column(modifier = Modifier.fillMaxSize().navigationBarsPadding()) {
             ConduitTopBar(
                 title = tr("Artifacts"),
-                onBack = onBack,
+                onBack = onBack.takeIf { showBackButton },
                 actions = {
                     ConduitControlCapsule {
                         ConduitCapsuleIconButton(

@@ -413,6 +413,15 @@ class CombinedDashboardsTest {
         )
     }
 
+    @Test fun `a restored copy of a Hermes keeps its own wait of the same chat`() {
+        val (work, copy) = listOf("work", "copy").map { DashboardMark(it, it, "X", 0) }
+        fun paired(gateway: String?) = question("default", "s1").copy(relayGatewayId = gateway)
+        fun shown(a: String?, b: String?) = distinctWaits(listOf(CombinedWait(work, paired(a)), CombinedWait(copy, paired(b)))).size
+        assertEquals(2, shown("gw-1", "gw-2"))
+        assertEquals("one Hermes at two addresses", 1, shown("gw-1", "gw-1"))
+        assertEquals("not paired there", 1, shown("gw-1", null))
+    }
+
     @Test fun `each connection sends its own dashboard's Cloudflare token`() {
         val url = server()
         val kept = CloudflareAccessCell()

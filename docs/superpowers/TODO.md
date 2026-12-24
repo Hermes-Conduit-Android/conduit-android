@@ -17,8 +17,7 @@ Restored 2026-12-13 from the pre-rewrite TODO (`git show 024dcb49d099065e47f542d
 ### Voice (Plan 4)
 
 - **Live-call tools beyond `ask_thread` and `end_conversation`.** Jobs (`start_job`, `list_jobs`, `interrupt_job`, ask first), `show_on_screen`, approvals and questions by voice, `find_chat` / `open_chat` / `read_chat`, `recall_memory`, and the Hermes web search tool.
-- **Photos on a call.** Mid-call still-photo input is not ported.
-- **Provider consent screen.** Each live provider's consent flow and keys are not ported as an iOS-style consent screen.
+- **Call photo texts without a translation.** "Photos you take during a call go to %s too." (the consent question and Settings > Voice, for Gemini and Qwen) and "Switch camera" show in English in every language, as iOS has neither. The generated [report](L10N-untranslated.md) doesn't list missing `tr()` texts.
 - **Live style settings.** Voice picker, tone, greeting, and extra instructions for live calls.
 - **Call saves and the call bar.** Saving calls as chats and the in-call bar are not ported.
 - **Keep listening when locked.** Wake-phrase listening while the phone is locked / Conduit is off screen is not ported; listening is in-app while Conduit is on screen.
@@ -33,7 +32,7 @@ Restored 2026-12-13 from the pre-rewrite TODO (`git show 024dcb49d099065e47f542d
 - **Bots / Pulse / Usage widgets.** Only the open / New Chat / Talk launcher widget exists. The Bots, Pulse, and Usage widgets are not ported.
 - **`conduit://new` link.** Entry handling exists in `MainActivity.kt` (scheme `conduit`, host `new` opens New Chat). Verify its depth against iOS before treating the link as done; the pre-rewrite TODO listed the link itself as not ported.
 - **Assistant App Actions.** Chat indexing (`GET_THING` shortcuts and `thingName` fallback), Send to Hermes (`CREATE_MESSAGE`, `ConduitActionActivity`), Log to Hermes (`LogToHermesReceiver`, Settings > Shortcuts inbox), Call a Bot (`CREATE_CALL`, `CallBotAction`), Ask Hermes about screen (`AskScreenTileService`, `ScreenCaptureService`, `ScreenCaptureActivity`, `ScreenQuestion.kt`, `ScreenQuestionSettingsScreen`), and **Conduit as Android's default digital assistant** (`assistant/` `VoiceInteractionService`/session/unbounded dictation overlay, `ACTION_ASSIST`/`ACTION_VOICE_COMMAND`, `AssistantDictationController` + **Live** handoff into all five voice modes, swipe-up open in Conduit, opt-in screen text/screenshot context above chat, lock-screen policy, delegating recognition proxy, Settings > Voice > Digital assistant) are built. Ask about the screen is also reachable through the system assistant gesture via `onHandleAssist`/`onHandleScreenshot`.
-- **Combined dashboards, the rest.** Combine Dashboards is built (`data/CombinedDashboards.kt`). Still for the dashboard on screen alone: the Inbox and its feeds, calls and Talk, New Chat, notification taps (a tap names no dashboard), widgets, and Pulse's settings and calendar or reminder changes. iOS also shows a banner for a new wait on another combined dashboard; here it only joins the Needs you list.
+- **Combined dashboards, the rest.** Combine Dashboards is built (`data/CombinedDashboards.kt`). Still for the dashboard on screen alone: the Inbox and its feeds, chat categories, calls and Talk, New Chat, notification taps (a tap names no dashboard), widgets, and Pulse's settings and calendar or reminder changes. iOS also shows a banner for a new wait on another combined dashboard; here it only joins the Needs you list.
 - **Last used marker.** No "last used" marker on saved dashboards.
 
 ### Bots and Bot Screen (Plan 6)
@@ -62,4 +61,5 @@ Restored 2026-12-13 from the pre-rewrite TODO (`git show 024dcb49d099065e47f542d
 - **Light-mode colour checks.** Many hardcoded `Color.White` / `Color(0xFF…)` values remain (mostly chat bubbles and cards). Check Light mode screen by screen, especially `ReviewCard` and `InfoCardViews`.
 - **Off-cable Tailscale test.** Install Tailscale on the phone (same account), scan the `tools/conduit-pair` QR, and sign in to the dashboard over Tailscale with no cable attached.
 - **Link-cut phone test.** Re-run on the current build: Reconnecting banner shows, the chat does not jump to the top, and Stop stays available while Hermes writes.
+- **Photos on a call phone checks.** The microphone stays live while the call's Camera is open, photos are upright from both cameras in portrait and landscape, and Gemini Live and Qwen Live answer about a photo from their own copy.
 - **Live voice phone checks.** Host plugin routes answer as iOS reads them (Gemini / Qwen / Grok), first-audio latency, echo on the speaker (`AcousticEchoCanceler` ignored on some phones — use headphones), a long call across a GoAway reconnect, push-to-talk slide-off cancel, and whether the plugin's `/api/audio/transcribe` takes `data_url` + `mime_type` as iOS sends it.
