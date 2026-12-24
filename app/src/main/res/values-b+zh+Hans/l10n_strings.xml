@@ -3214,6 +3214,7 @@
     <string name="l_f277fd295763" formatted="false">"推送中继器要求注册验证，但 Conduit 无法完成。请先关闭通知再重新开启，然后重试。"</string>
     <string name="l_f27a59a10c21" formatted="false">"无法选出由谁回答，所以所有人都会回答。"</string>
     <string name="l_f2aab6bb5bb7" formatted="false">"你的语音服务器无法朗读回复。"</string>
+    <string name="l_f2c488582957" formatted="false">"粘贴“%s”"</string>
     <string name="l_f2cca83ab2a4" formatted="false">"图片不可用"</string>
     <string name="l_f2e053851401" formatted="false">"此请求头已在列表中。"</string>
     <string name="l_f2e4be55c8bb" formatted="false">"此问题已失效。"</string>

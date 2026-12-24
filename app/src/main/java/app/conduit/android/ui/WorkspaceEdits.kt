@@ -84,6 +84,9 @@ sealed interface WorkspaceDialog {
 /** The file in the viewer; without a [target] it can only be read. */
 class WorkspaceViewing(val entry: WorkspaceEntry, val target: WorkspaceTarget?)
 
+/** An entry to paste, with the target it was copied from. */
+private class WorkspaceCopied(val entry: WorkspaceEntry, val target: WorkspaceTarget)
+
 class WorkspaceNotice(val title: String, val message: String)
 
 /** Something under [root] changed, or may have, so its open folders are read again. [found]: not by the user. */
@@ -116,6 +119,7 @@ class WorkspaceEditsViewModel(
     internal var editor by mutableStateOf<WorkspaceEditor?>(null)
         private set
     private var preparation: Job? = null
+    private var copied by mutableStateOf<WorkspaceCopied?>(null)
 
     fun ask(question: WorkspaceDialog) {
         if (busy) return
@@ -152,6 +156,21 @@ class WorkspaceEditsViewModel(
         viewing = null
     }
 
+    fun copy(entry: WorkspaceEntry, target: WorkspaceTarget) {
+        copied = WorkspaceCopied(entry, target)
+    }
+
+    /** What was copied, when it can be pasted into [folder]: under the same root, and never a folder into itself. */
+    fun pasteable(target: WorkspaceTarget, folder: String): WorkspaceEntry? = copied?.takeIf {
+        val from = it.target
+        from.dashboard == target.dashboard && from.profile == target.profile && from.root == target.root &&
+            !(it.entry.isDirectory && WorkspacePaths.isIn(folder, it.entry.path))
+    }?.entry
+
+    /** Copies [entry] beside itself, or into [folder]. */
+    fun duplicate(target: WorkspaceTarget, entry: WorkspaceEntry, folder: String? = null) =
+        perform(target) { target.api.duplicate(target.root, entry, folder, target.profile) }
+
     /** Answers the open [dialog]; [rawName] is what was typed, unused by a move or a delete. */
     fun confirm(rawName: String = "") {
         val asked = dialog ?: return
@@ -159,15 +178,15 @@ class WorkspaceEditsViewModel(
         val root = asked.target.root
         val profile = asked.target.profile
         when (asked) {
-            is WorkspaceDialog.Delete -> perform(asked, asked.entry) { api.delete(root, asked.entry, profile) }
+            is WorkspaceDialog.Delete -> perform(asked.target, asked.entry) { api.delete(root, asked.entry, profile) }
             is WorkspaceDialog.Move -> {
                 val folder = asked.folder
                 if (!WorkspacePaths.canMove(asked.entry.path, folder)) return
-                perform(asked, asked.entry) { api.move(root, asked.entry, folder, profile) }
+                perform(asked.target, asked.entry) { api.move(root, asked.entry, folder, profile) }
             }
             is WorkspaceDialog.Create -> {
                 val name = WorkspaceDocument.validName(rawName) ?: return
-                perform(asked) {
+                perform(asked.target) {
                     if (asked.isDirectory) {
                         api.makeFolder(root, asked.folder, name, profile)
                     } else {
@@ -184,13 +203,13 @@ class WorkspaceEditsViewModel(
                 val name = WorkspaceDocument.validName(rawName) ?: return
                 if (name == asked.entry.name) return dismissDialog()
                 val folder = WorkspacePaths.parent(asked.entry.path) ?: return
-                perform(asked, asked.entry) { api.rename(root, asked.entry, folder, name, profile) }
+                perform(asked.target, asked.entry) { api.rename(root, asked.entry, folder, name, profile) }
             }
         }
     }
 
     /** Sends one change, once. Whatever comes of it, the folders are read again; [gone] is what it takes away. */
-    private fun perform(asked: WorkspaceDialog, gone: WorkspaceEntry? = null, send: suspend () -> Unit) {
+    private fun perform(target: WorkspaceTarget, gone: WorkspaceEntry? = null, send: suspend () -> Unit) {
         if (busy) return
         busy = true
         dialogError = null
@@ -206,19 +225,20 @@ class WorkspaceEditsViewModel(
             val refused = failure != null && isWorkspaceRefusal(failure)
             val taken = gone?.takeIf { !refused }
             if (taken != null && viewing?.entry?.path?.let { WorkspacePaths.isIn(it, taken.path) } == true) closeViewer()
+            if (taken != null && copied?.entry?.path?.let { WorkspacePaths.isIn(it, taken.path) } == true) copied = null
             when {
                 failure == null -> dialog = null
-                refused && asked !is WorkspaceDialog.Delete -> dialogError = workspaceChangeMessage(failure)
+                refused && dialog != null && dialog !is WorkspaceDialog.Delete -> dialogError = workspaceChangeMessage(failure)
                 else -> {
                     dialog = null
                     notice = if (refused) WorkspaceNotice(tr("Couldn't do that"), workspaceChangeMessage(failure))
                     else WorkspaceNotice(tr("Hermes didn't confirm this"), tr("It may have been done. Check the folder before you try again."))
                 }
             }
-            change = WorkspaceChange(asked.target.root, succeeded = failure == null)
+            change = WorkspaceChange(target.root, succeeded = failure == null)
             busy = false
             // Last: a folder's copies are looked for in the whole cache.
-            taken?.let { forget(asked.target, it) }
+            taken?.let { forget(target, it) }
         }
     }
 

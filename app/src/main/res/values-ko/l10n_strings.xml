@@ -2456,6 +2456,7 @@
     <string name="l_f264604373df" formatted="false">"백그라운드에서"</string>
     <string name="l_f27a59a10c21" formatted="false">"답할 멤버를 고르지 못해 모두가 답해요."</string>
     <string name="l_f2aab6bb5bb7" formatted="false">"음성 서버가 답장을 읽어 주지 못했습니다."</string>
+    <string name="l_f2c488582957" formatted="false">"“%s” 붙여넣기"</string>
     <string name="l_f2cca83ab2a4" formatted="false">"이미지를 표시할 수 없음"</string>
     <string name="l_f2e053851401" formatted="false">"이 헤더는 이미 목록에 있어요."</string>
     <string name="l_f2e4be55c8bb" formatted="false">"이 질문은 더 이상 활성 상태가 아니에요."</string>

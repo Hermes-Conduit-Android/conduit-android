@@ -2530,6 +2530,7 @@
     <string name="l_f264604373df" formatted="false">"En arrière-plan"</string>
     <string name="l_f27a59a10c21" formatted="false">"Impossible de choisir qui répond, tout le monde répondra donc."</string>
     <string name="l_f2aab6bb5bb7" formatted="false">"Votre serveur vocal n'a pas pu lire la réponse."</string>
+    <string name="l_f2c488582957" formatted="false">"Coller « %s »"</string>
     <string name="l_f2cca83ab2a4" formatted="false">"Image indisponible"</string>
     <string name="l_f2e053851401" formatted="false">"Cet en-tête figure déjà dans la liste."</string>
     <string name="l_f2e4be55c8bb" formatted="false">"Cette question n'est plus active."</string>

@@ -136,6 +136,7 @@ internal class FakeWorkspaceHost : Dispatcher() {
                 return answer("""{"ok":true,"path":"$path"}""")
             }
         }
+        if (action == "duplicate") return duplicate(path, body["to"]?.let { real(it.jsonPrimitive.content) })
         val folder = if (action == "move") real(text("to")) else path
         val target = folder + "/" + text("name").trim()
         if (action == "move" && WorkspacePaths.isIn(folder, path)) return refuse(400, "A folder can't go inside itself")
@@ -149,6 +150,21 @@ internal class FakeWorkspaceHost : Dispatcher() {
                     .forEach { files[target + it.removePrefix(path)] = files.remove(it)!! }
             }
         }
+        return done(target)
+    }
+
+    /** As the plugin's `copy_name`: the name itself in another folder, else "a copy.txt", "a copy 2.txt"… */
+    private fun duplicate(path: String, to: String?): MockResponse {
+        val beside = path.substringBeforeLast('/')
+        val folder = to ?: beside
+        if (path in folders && WorkspacePaths.isIn(folder, path)) return refuse(400, "A folder can't be copied into itself")
+        val name = path.substringAfterLast('/')
+        val dot = name.lastIndexOf('.').takeIf { it > 0 } ?: name.length
+        val copies = generateSequence(1) { it + 1 }.map { name.take(dot) + " copy" + (if (it == 1) "" else " $it") + name.drop(dot) }
+        val target = ((if (folder == beside) emptySequence() else sequenceOf(name)) + copies)
+            .map { "$folder/$it" }.first { it !in folders && !files.containsKey(it) }
+        folders += folders.filter { WorkspacePaths.isIn(it, path) }.map { target + it.removePrefix(path) }
+        files.filterKeys { WorkspacePaths.isIn(it, path) }.forEach { (from, file) -> files[target + from.removePrefix(path)] = file }
         return done(target)
     }
 

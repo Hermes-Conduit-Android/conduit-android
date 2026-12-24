@@ -75,12 +75,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import app.conduit.android.data.NotifierPluginCapabilities
 import app.conduit.android.data.WorkspaceApi
 import app.conduit.android.data.WorkspaceFileKind
 import app.conduit.android.data.WorkspacePaths
 import app.conduit.android.data.WorkspaceTextCache
 import app.conduit.android.data.WorkspaceRootOption
 import app.conduit.android.data.tr
+import app.conduit.android.data.trf
 import app.conduit.android.net.dashboardErrorMessage
 import app.conduit.android.proto.ProjectSummary
 import app.conduit.android.proto.WorkspaceEntry
@@ -129,6 +131,7 @@ fun WorkspaceScreen(
             initializer { WorkspaceEditsViewModel(cache) { connection.savedCredentials()?.baseUrl } }
         },
     )
+    val plugin by connection.pluginCapabilities.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val view = LocalView.current
@@ -150,13 +153,26 @@ fun WorkspaceScreen(
         }
     }
 
+    val canPaste = plugin.reports(NotifierPluginCapabilities.CAPABILITY_WORKSPACE_COPY)
+
+    /** Paste for [folder], when something copied can go there. */
+    fun paste(folder: String): WorkspaceRowAction? {
+        val into = target?.takeIf { canPaste } ?: return null
+        val copied = edits.pasteable(into, folder) ?: return null
+        return WorkspaceRowAction(trf("Paste %s", copied.name), enabled = !edits.busy) { edits.duplicate(into, copied, folder) }
+    }
+
     /** What [entry]'s menu offers, in iOS' order. */
     fun actions(entry: WorkspaceEntry): List<WorkspaceRowAction> {
         val changes = target?.takeIf { it.canChange(entry) } ?: return emptyList()
+        val carries = changes.canCarry(entry)
         return buildList {
+            if (carries && canPaste) add(WorkspaceRowAction(tr("Copy")) { edits.copy(entry, changes) })
+            if (entry.isDirectory) paste(entry.path)?.let(::add)
             add(WorkspaceRowAction(tr("Rename")) { edits.ask(WorkspaceDialog.Rename(changes, entry)) })
-            if (changes.canCarry(entry)) {
+            if (carries) {
                 add(WorkspaceRowAction(tr("Move")) { edits.ask(WorkspaceDialog.Move(changes, entry)) })
+                add(WorkspaceRowAction(tr("Duplicate"), enabled = !edits.busy) { edits.duplicate(changes, entry) })
             }
             add(WorkspaceRowAction(tr("Delete"), destructive = true) { edits.ask(WorkspaceDialog.Delete(changes, entry)) })
         }
@@ -207,7 +223,7 @@ fun WorkspaceScreen(
                         if (target != null && breadcrumbPath != null &&
                             WorkspacePaths.isExact(target.root) && WorkspacePaths.isExact(breadcrumbPath)
                         ) {
-                            WorkspaceAddButton { isDirectory ->
+                            WorkspaceAddButton(paste(breadcrumbPath)) { isDirectory ->
                                 edits.ask(WorkspaceDialog.Create(target, breadcrumbPath, isDirectory))
                             }
                         }
@@ -832,7 +848,7 @@ private fun workspaceEntryIcon(entry: WorkspaceEntry, expanded: Boolean): Pair<I
 
 /** The top bar's +, for the folder the breadcrumb ends in (iOS `actions(in:)`). */
 @Composable
-private fun WorkspaceAddButton(onCreate: (isDirectory: Boolean) -> Unit) {
+private fun WorkspaceAddButton(paste: WorkspaceRowAction?, onCreate: (isDirectory: Boolean) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         ConduitCapsuleIconButton(
@@ -843,12 +859,20 @@ private fun WorkspaceAddButton(onCreate: (isDirectory: Boolean) -> Unit) {
         ConduitDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             DropdownMenuItem(text = { Text(tr("New Folder")) }, onClick = { open = false; onCreate(true) })
             DropdownMenuItem(text = { Text(tr("New File")) }, onClick = { open = false; onCreate(false) })
+            paste?.let {
+                DropdownMenuItem(text = { Text(it.label) }, enabled = it.enabled, onClick = { open = false; it.run() })
+            }
         }
     }
 }
 
 /** One line of a row's menu. */
-private class WorkspaceRowAction(val label: String, val destructive: Boolean = false, val run: () -> Unit)
+private class WorkspaceRowAction(
+    val label: String,
+    val enabled: Boolean = true,
+    val destructive: Boolean = false,
+    val run: () -> Unit,
+)
 
 /** Opens on a tap. A long press or the ⋯ button offers [actions], when there are any. */
 @OptIn(ExperimentalFoundationApi::class)
@@ -885,7 +909,7 @@ private fun WorkspaceTreeRow(
                 },
             )
             .semantics {
-                customActions = actions.map { action ->
+                customActions = actions.filter { it.enabled }.map { action ->
                     CustomAccessibilityAction(action.label) { action.run(); true }
                 }
             }
@@ -953,6 +977,7 @@ private fun WorkspaceTreeRow(
                             text = {
                                 Text(action.label, color = if (action.destructive) ConduitColors.Destructive else Color.Unspecified)
                             },
+                            enabled = action.enabled,
                             onClick = {
                                 menu = emptyList()
                                 action.run()

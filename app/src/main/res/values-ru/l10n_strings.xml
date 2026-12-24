@@ -2567,6 +2567,7 @@
     <string name="l_f264604373df" formatted="false">"В фоне"</string>
     <string name="l_f27a59a10c21" formatted="false">"Не удалось выбрать, кто ответит, поэтому ответят все."</string>
     <string name="l_f2aab6bb5bb7" formatted="false">"Голосовой сервер не смог зачитать ответ."</string>
+    <string name="l_f2c488582957" formatted="false">"Вставить «%s»"</string>
     <string name="l_f2cca83ab2a4" formatted="false">"Изображение недоступно"</string>
     <string name="l_f2e053851401" formatted="false">"Этот заголовок уже есть в списке."</string>
     <string name="l_f2e4be55c8bb" formatted="false">"Этот вопрос больше не активен."</string>

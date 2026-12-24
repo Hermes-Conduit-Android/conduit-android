@@ -26,9 +26,9 @@ import java.io.IOException
  * doesn't serve (an older host, or the plugin off for the profile) falls back
  * to Hermes' own `/api/fs/list`, which has names only.
  *
- * The plugin also makes, saves, renames, moves and deletes. No change is ever sent
- * twice: one without an answer may still have been done ([isWorkspaceRefusal]).
- * Uploads, copies and search stay out of this port.
+ * The plugin also makes, saves, renames, moves, copies and deletes. No change is
+ * ever sent twice: one without an answer may still have been done ([isWorkspaceRefusal]).
+ * Uploads and search stay out of this port.
  */
 class WorkspaceApi(private val http: DashboardHttp) {
 
@@ -121,6 +121,15 @@ class WorkspaceApi(private val http: DashboardHttp) {
             put("name", entry.name)
             put("overwrite", false)
         }
+    }
+
+    /**
+     * Copies [entry] beside itself, or into [folder] when the host reports
+     * [NotifierPluginCapabilities.CAPABILITY_WORKSPACE_COPY]. The host picks a free name.
+     */
+    suspend fun duplicate(root: String, entry: WorkspaceEntry, folder: String?, profile: String): WorkspaceEntry? {
+        val paths = mapOf("root" to root, "path" to entry.path) + listOfNotNull(folder?.let { "to" to it })
+        return change("duplicate", profile, paths, listOfNotNull(entry, folder?.let(::folderAt)), asOwnRoot = true) {}
     }
 
     /** Deletes a file, or a folder with everything in it. The host keeps no copy. */

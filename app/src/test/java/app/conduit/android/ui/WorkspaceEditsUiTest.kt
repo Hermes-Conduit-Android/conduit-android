@@ -17,6 +17,7 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import app.conduit.android.data.Credentials
+import app.conduit.android.data.NotifierPluginCapabilities
 import app.conduit.android.data.WorkspaceTextCache
 import app.conduit.android.net.AuthMode
 import org.junit.After
@@ -190,12 +191,48 @@ class WorkspaceEditsUiTest {
     }
 
     @Test
-    fun `a name starting with a space offers a rename but no move`() {
+    fun `a name starting with a space offers a rename but no move or copy`() {
+        pluginPastes()
         host.put("/w/ b", "one")
         show(waitFor = " b")
         compose.onNodeWithContentDescription("More,  b").performClick()
         compose.onNodeWithText("Rename").assertExists()
-        compose.onNodeWithText("Move").assertDoesNotExist()
+        listOf("Move", "Duplicate", "Copy").forEach { compose.onNodeWithText(it).assertDoesNotExist() }
+    }
+
+    private fun pluginPastes() {
+        connection.pluginCapabilities.value =
+            NotifierPluginCapabilities.reported(setOf(NotifierPluginCapabilities.CAPABILITY_WORKSPACE_COPY))
+    }
+
+    @Test
+    fun `a copied file pastes into another folder and beside itself`() {
+        pluginPastes()
+        host.folders += "/w/out"
+        host.put("/w/a.txt", "one")
+        show()
+        menu("a.txt", "Copy")
+        menu("out", "Paste a.txt")
+        compose.waitUntil(10_000) {
+            compose.waitForIdle()
+            "/w/out/a.txt" in host.files.keys && host.gets.count { it == "recent" } == 2
+        }
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Add to Folder").performClick()
+        compose.onNodeWithText("Paste a.txt").performClick()
+        waitForText("a copy.txt")
+        assertEquals(listOf("duplicate", "duplicate"), host.actions())
+    }
+
+    @Test
+    fun `a plugin that can't paste still duplicates`() {
+        host.put("/w/a.txt", "one")
+        show()
+        compose.onNodeWithContentDescription("More, a.txt").performClick()
+        compose.onNodeWithText("Copy").assertDoesNotExist()
+        compose.onNodeWithText("Duplicate").performClick()
+        waitForText("a copy.txt")
+        assertTrue("to" !in host.posts.single().second)
     }
 
     /** Recent is read last: once when the folder opens, then once for each refresh. */

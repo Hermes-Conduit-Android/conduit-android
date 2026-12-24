@@ -295,6 +295,13 @@ class WorkspaceEditsTest {
         move(entry, folder)
         assertNotNull("$entry into $folder", edits.dialogError)
         edits.dismissDialog()
+        // A copy beside the entry has no folder to refuse.
+        val copies = if (folder == "/w/out") listOf(folder, null) else listOf(folder)
+        copies.forEach {
+            duplicate(entry, it)
+            assertEquals("Couldn't do that", edits.notice!!.title)
+            edits.dismissNotice()
+        }
         assertTrue("$entry into $folder", host.posts.isEmpty())
     }
 
@@ -303,6 +310,11 @@ class WorkspaceEditsTest {
         edits.browse(folder)
         edits.confirm()
         waitUntil("the move settles") { !edits.busy }
+    }
+
+    private fun duplicate(entry: WorkspaceEntry, folder: String? = null) {
+        edits.duplicate(target, entry, folder)
+        waitUntil("the copy settles") { !edits.busy }
     }
 
     private fun folder(path: String) = WorkspaceEntry(path.substringAfterLast('/'), path, isDirectory = true)
@@ -393,6 +405,73 @@ class WorkspaceEditsTest {
         assertNull(edits.dialog)
         assertEquals("Hermes didn't confirm this", edits.notice!!.title)
         assertFalse(edits.change!!.succeeded)
+    }
+
+    @Test
+    fun `copies take a free name and replace nothing`() {
+        host.folders += listOf("/w/src", "/w/out")
+        host.put(note.path, "one")
+        host.put("/w/src/b.txt", "bee")
+        repeat(2) { duplicate(note) }
+        repeat(2) { duplicate(note, "/w/out") }
+        duplicate(folder("/w/src"), "/w/out")
+        assertEquals(
+            setOf(
+                "/w/a.txt", "/w/a copy.txt", "/w/a copy 2.txt", "/w/out/a.txt", "/w/out/a copy.txt",
+                "/w/src/b.txt", "/w/out/src/b.txt",
+            ),
+            host.files.keys.toSet(),
+        )
+        assertTrue(edits.change!!.succeeded)
+        assertNull(edits.notice)
+    }
+
+    @Test
+    fun `a copy without an answer is sent once and said`() {
+        host.put(note.path, "one")
+        host.onPost = { _, apply -> apply(); refuse(504, "may still finish") }
+        duplicate(note)
+        assertEquals(listOf("duplicate"), host.actions())
+        assertEquals("Hermes didn't confirm this", edits.notice!!.title)
+        assertFalse(edits.change!!.succeeded)
+    }
+
+    @Test
+    fun `a copied entry pastes only under its own root, and a folder never into itself`() {
+        assertNull(edits.pasteable(target, "/w"))
+        edits.copy(folder("/w/src"), target)
+        assertNotNull(edits.pasteable(WorkspaceTarget(host.api, "home", "default", "/w"), "/w/src2"))
+        listOf("/w/src", "/w/src/sub").forEach { assertNull(it, edits.pasteable(target, it)) }
+        listOf(
+            WorkspaceTarget(host.api, "office", "default", "/w"),
+            WorkspaceTarget(host.api, "home", "work", "/w"),
+            WorkspaceTarget(host.api, "home", "default", "/w/out"),
+        ).forEach { assertNull(edits.pasteable(it, "/w/out")) }
+    }
+
+    @Test
+    fun `what was copied is forgotten once it, or a folder around it, goes or may have gone`() {
+        val inside = WorkspaceEntry("a.txt", "/w/src/a.txt", isDirectory = false)
+        fun kept(change: () -> Unit): Boolean {
+            host.files.clear()
+            host.folders.clear()
+            host.folders += listOf("/w/src", "/w/out")
+            host.put(inside.path, "one")
+            host.put(note.path, "two")
+            edits.copy(inside, target)
+            change()
+            return edits.pasteable(target, "/w/out") != null
+        }
+        assertFalse(kept { confirm(WorkspaceDialog.Delete(target, inside)) })
+        assertFalse(kept { confirm(WorkspaceDialog.Rename(target, folder("/w/src")), "lib") })
+        assertFalse(kept { move(folder("/w/src"), "/w/out") })
+        assertTrue(kept { duplicate(inside, "/w/out") })
+        assertTrue(kept { confirm(WorkspaceDialog.Delete(target, note)) })
+        host.onPost = { _, _ -> refuse(409, "taken") }
+        assertTrue(kept { move(inside, "/w/out") })
+        host.onPost = { _, _ -> refuse(504, "may still finish") }
+        edits.dismissDialog()
+        assertFalse(kept { move(inside, "/w/out") })
     }
 
     @Test
