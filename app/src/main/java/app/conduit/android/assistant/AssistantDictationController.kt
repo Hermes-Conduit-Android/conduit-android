@@ -31,6 +31,7 @@ internal interface AssistantReplySpeaker {
     fun speak(text: String, useHermes: Boolean, rate: Float, onEnd: (ReplySpeaker.Outcome) -> Unit)
     fun stop()
     fun shutdown()
+    fun handoff(adopt: (ReplySpeaker) -> Boolean): Boolean = false
 }
 
 /**
@@ -50,6 +51,7 @@ internal class AssistantDictationController(
     private var watcherJob: Job? = null
     private var turnGen = 0L
     private var captureGen = 0L
+    private var speakingText = ""
     private var silences = 0
     private var confirmationKey: Any? = null
     private var captureConfirmationKey: Any? = null
@@ -140,7 +142,16 @@ internal class AssistantDictationController(
     fun close() {
         if (!isActive) return
         isActive = false; cancelWatcher(); listener.cancel(); speaker.stop()
-        resetCapture(); pendingUserText = ""; phase = AssistantDictationPhase.Idle
+        resetCapture(); pendingUserText = ""; speakingText = ""; phase = AssistantDictationPhase.Idle
+    }
+
+    /** Hands live playback off to [adopt] without interrupting audio, then closes listening. */
+    fun handoffSpeaking(adopt: (String, ReplySpeaker) -> Boolean): Boolean {
+        if (!isActive || phase != AssistantDictationPhase.Speaking || speakingText.isBlank()) return false
+        if (!speaker.handoff { adopt(speakingText, it) }) return false
+        isActive = false; cancelWatcher(); listener.cancel(); resetCapture()
+        pendingUserText = ""; speakingText = ""; phase = AssistantDictationPhase.Idle
+        return true
     }
 
     fun release() { close(); listener.destroy(); speaker.shutdown(); scope.cancel() }
@@ -150,7 +161,7 @@ internal class AssistantDictationController(
 
     private fun listen() {
         if (!isActive || isManuallyMuted) return
-        speaker.stop(); resetCapture(); val gen = captureGen; captureConfirmationKey = confirmationKey; phase = AssistantDictationPhase.Listening
+        speakingText = ""; speaker.stop(); resetCapture(); val gen = captureGen; captureConfirmationKey = confirmationKey; phase = AssistantDictationPhase.Listening
         listener.listen(dictationEngine(), words()) { result -> handleResult(gen, result) }
     }
 
@@ -224,7 +235,9 @@ internal class AssistantDictationController(
         }
         if (isCapturing) { listener.cancel(); resetCapture() }
         listener.restoreAudioNow(); onBeforeSpeak(); phase = AssistantDictationPhase.Speaking
+        speakingText = reply
         speaker.speak(reply, speaksWithHermes(), speechRate()) { outcome ->
+            if (outcome != ReplySpeaker.Outcome.Stopped) speakingText = ""
             when (outcome) {
                 ReplySpeaker.Outcome.Finished -> afterSpeech()
                 ReplySpeaker.Outcome.Stopped -> Unit
@@ -248,6 +261,7 @@ internal class AssistantDictationController(
         ): AssistantDictationController {
             val vl = VoiceListener(context, backend)
             val rs = ReplySpeaker(context, backend)
+            var speakerDetached = false
             return AssistantDictationController(
                 chat,
                 object : AssistantDictationListener {
@@ -265,9 +279,12 @@ internal class AssistantDictationController(
                     override fun destroy() = vl.destroy()
                 },
                 object : AssistantReplySpeaker {
-                    override fun speak(text: String, useHermes: Boolean, rate: Float, onEnd: (ReplySpeaker.Outcome) -> Unit) = rs.speak(text = text, useHermes = useHermes, rate = rate, onEnd = onEnd)
-                    override fun stop() = rs.stop()
-                    override fun shutdown() = rs.shutdown()
+                    override fun speak(text: String, useHermes: Boolean, rate: Float, onEnd: (ReplySpeaker.Outcome) -> Unit) {
+                        if (!speakerDetached) rs.speak(text = text, useHermes = useHermes, rate = rate, onEnd = onEnd)
+                    }
+                    override fun stop() { if (!speakerDetached) rs.stop() }
+                    override fun shutdown() { if (!speakerDetached) rs.shutdown() }
+                    override fun handoff(adopt: (ReplySpeaker) -> Boolean) = !speakerDetached && adopt(rs).also { if (it) speakerDetached = true }
                 },
                 { prefs.voiceMessageEngine() }, { prefs.speaksWithHermes }, { prefs.readAloudSpeed.rate }, words, onBeforeSpeak,
                 onConfirmationWords, onBusyChatWords,
