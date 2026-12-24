@@ -103,6 +103,8 @@ internal class FakeWorkspaceHost : Dispatcher() {
             path = real(path.substringBeforeLast('/')).trimEnd('/') + "/" + path.substringAfterLast('/')
         }
         if (!WorkspacePaths.isIn(path, root) || !WorkspacePaths.isIn(real(path), root)) return refuse(403, "That's outside this workspace")
+        if (files.containsKey(real(path))) return refuse(400, "That's not a folder")
+        if (real(path) != "/w" && real(path) !in folders) return refuse(404, "That file is no longer there")
         return answer("""{"ok":true,"path":"$path","root":"$root","entries":[${rows(real(path))}]}""")
     }
 

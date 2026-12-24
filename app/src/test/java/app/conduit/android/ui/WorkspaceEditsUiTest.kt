@@ -166,17 +166,39 @@ class WorkspaceEditsUiTest {
         menu("a.txt", "Move")
         compose.waitUntil(10_000) { compose.onAllNodesWithText("slow").fetchSemanticsNodes().size == 2 }
         val release = CountDownLatch(1)
+        val answered = CountDownLatch(1)
         val held = AtomicBoolean(true)
-        host.afterGet = { if (it == "list" && held.getAndSet(false)) release.await(10, TimeUnit.SECONDS) }
+        host.afterGet = {
+            if (it == "list" && held.getAndSet(false)) {
+                release.await(10, TimeUnit.SECONDS)
+                answered.countDown()
+            }
+        }
         compose.onAllNodesWithText("slow").onLast().performClick()
         compose.waitUntil(10_000) { !held.get() }
         compose.onNodeWithText("Move Here").assertIsNotEnabled()
         compose.onNodeWithText("Up One Folder").performClick()
         compose.waitUntil(10_000) { compose.onAllNodesWithText("out").fetchSemanticsNodes().size == 2 }
         release.countDown()
+        assertTrue(answered.await(10, TimeUnit.SECONDS))
         compose.waitForIdle()
         compose.onNodeWithText("late").assertDoesNotExist()
         compose.onAllNodesWithText("out").assertCountEquals(2)
+    }
+
+    @Test
+    fun `no other change is offered while a copy is being made`() {
+        host.put("/w/a.txt", "one")
+        show()
+        val release = CountDownLatch(1)
+        host.onPost = { _, apply -> release.await(10, TimeUnit.SECONDS); apply() }
+        menu("a.txt", "Duplicate")
+        compose.waitUntil(10_000) { compose.waitForIdle(); host.posts.size == 1 }
+        compose.onNodeWithContentDescription("More, a.txt").performClick()
+        listOf("Rename", "Move", "Duplicate", "Delete").forEach { compose.onNodeWithText(it).assertIsNotEnabled() }
+        release.countDown()
+        waitForText("a copy.txt")
+        assertEquals(listOf("duplicate"), host.actions())
     }
 
     @Test

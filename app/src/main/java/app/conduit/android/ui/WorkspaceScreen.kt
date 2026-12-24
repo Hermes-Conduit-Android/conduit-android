@@ -169,12 +169,12 @@ fun WorkspaceScreen(
         return buildList {
             if (carries && canPaste) add(WorkspaceRowAction(tr("Copy")) { edits.copy(entry, changes) })
             if (entry.isDirectory) paste(entry.path)?.let(::add)
-            add(WorkspaceRowAction(tr("Rename")) { edits.ask(WorkspaceDialog.Rename(changes, entry)) })
+            add(WorkspaceRowAction(tr("Rename"), enabled = !edits.busy) { edits.ask(WorkspaceDialog.Rename(changes, entry)) })
             if (carries) {
-                add(WorkspaceRowAction(tr("Move")) { edits.ask(WorkspaceDialog.Move(changes, entry)) })
+                add(WorkspaceRowAction(tr("Move"), enabled = !edits.busy) { edits.ask(WorkspaceDialog.Move(changes, entry)) })
                 add(WorkspaceRowAction(tr("Duplicate"), enabled = !edits.busy) { edits.duplicate(changes, entry) })
             }
-            add(WorkspaceRowAction(tr("Delete"), destructive = true) { edits.ask(WorkspaceDialog.Delete(changes, entry)) })
+            add(WorkspaceRowAction(tr("Delete"), enabled = !edits.busy, destructive = true) { edits.ask(WorkspaceDialog.Delete(changes, entry)) })
         }
     }
 
@@ -223,7 +223,7 @@ fun WorkspaceScreen(
                         if (target != null && breadcrumbPath != null &&
                             WorkspacePaths.isExact(target.root) && WorkspacePaths.isExact(breadcrumbPath)
                         ) {
-                            WorkspaceAddButton(paste(breadcrumbPath)) { isDirectory ->
+                            WorkspaceAddButton(!edits.busy, paste(breadcrumbPath)) { isDirectory ->
                                 edits.ask(WorkspaceDialog.Create(target, breadcrumbPath, isDirectory))
                             }
                         }
@@ -848,7 +848,7 @@ private fun workspaceEntryIcon(entry: WorkspaceEntry, expanded: Boolean): Pair<I
 
 /** The top bar's +, for the folder the breadcrumb ends in (iOS `actions(in:)`). */
 @Composable
-private fun WorkspaceAddButton(paste: WorkspaceRowAction?, onCreate: (isDirectory: Boolean) -> Unit) {
+private fun WorkspaceAddButton(enabled: Boolean, paste: WorkspaceRowAction?, onCreate: (isDirectory: Boolean) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         ConduitCapsuleIconButton(
@@ -857,8 +857,8 @@ private fun WorkspaceAddButton(paste: WorkspaceRowAction?, onCreate: (isDirector
             onClick = { open = true },
         )
         ConduitDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            DropdownMenuItem(text = { Text(tr("New Folder")) }, onClick = { open = false; onCreate(true) })
-            DropdownMenuItem(text = { Text(tr("New File")) }, onClick = { open = false; onCreate(false) })
+            DropdownMenuItem(text = { Text(tr("New Folder")) }, enabled = enabled, onClick = { open = false; onCreate(true) })
+            DropdownMenuItem(text = { Text(tr("New File")) }, enabled = enabled, onClick = { open = false; onCreate(false) })
             paste?.let {
                 DropdownMenuItem(text = { Text(it.label) }, enabled = it.enabled, onClick = { open = false; it.run() })
             }
