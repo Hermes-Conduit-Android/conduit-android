@@ -286,6 +286,21 @@ class BotsHomeAlertsUiTest {
         node("Needs you · 1 more waiting").assertExists()
     }
 
+    @Test fun `work that was turned off names nothing`() {
+        work.setSnapshot(
+            BotWorkSnapshot(
+                profile = "atlas",
+                policy = "off",
+                items = listOf(BotWorkItem(ref = "W1", status = "needs_you", title = "Comparing flights")),
+            ),
+        )
+        waitingRows("Kitchen quotes")
+        show()
+        node("Needs you · Kitchen quotes").assertExists()
+        node("Waiting for your input or approval").assertExists()
+        node("Comparing flights").assertDoesNotExist()
+    }
+
     @Test fun `with a question from the work waiting, no chat is named`() {
         work.setSnapshot(BotWorkSnapshot(profile = "atlas", policy = "lookups", needsYouCount = 1))
         waitingRows("Kitchen quotes")
