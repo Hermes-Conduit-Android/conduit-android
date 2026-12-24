@@ -19,6 +19,7 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.SettableFuture
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.flowOf
@@ -27,7 +28,9 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.currentTime
+import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
@@ -106,6 +109,49 @@ class CallPhotoTest {
             call.release()
         }
         AttachmentStaging.delete(store.pendingFor("stored", "dash")!!.attachment)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun `a photo leaves with the user's question and not with one GPT-Live opens with`() = runTest {
+        val dispatcher = UnconfinedTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        val connection = FakeConnection()
+        val chat = ChatViewModel(
+            connection, ChatIds(live = "live", stored = "stored"), ioDispatcher = dispatcher,
+            screenQuestions = store, dashboardIdProvider = { "dash" },
+        )
+        assertNull(runBlocking { addCallPhoto(context, photo(64, 48), chat, live = null) })
+        val photo = store.pendingFor("stored", "dash")!!.attachment
+        lateinit var peer: FakeGptLivePeer
+        val call = GptLiveConversationController(
+            VoicePrefs(context), GptLiveClient(FakeGptLiveHost().apply { answerFrameless() }) { "default" }, ChatVoicePort(chat),
+            hasConsent = { true },
+            makePeer = { listener -> FakeGptLivePeer(listener).also { peer = it } },
+            scope = CoroutineScope(dispatcher),
+            now = { currentTime },
+        )
+        fun delegate(id: String) = peer.listener.onMessage(
+            """{"type":"delegation.created","item":{"type":"delegation","target":"client","id":"$id","content":[{"type":"input_text","text":"describe the photo"}]}}""",
+        )
+        try {
+            call.start()
+            peer.started()
+            delegate("d1")
+            advanceTimeBy(10_000)
+            assertTrue(connection.sendCalls.isEmpty())
+            assertEquals(photo, store.pendingFor("stored", "dash")?.attachment)
+
+            peer.listener.onMessage("""{"type":"turn.done","turn":{"role":"user","transcript":"What is this?"}}""")
+            delegate("d2")
+            advanceTimeBy(1_000)
+            assertEquals("What is this?", connection.sendCalls.single().second)
+            assertEquals(1, connection.sendImages.single().size)
+            assertNull(store.pendingFor("stored", "dash"))
+        } finally {
+            call.release()
+            Dispatchers.resetMain()
+        }
+        AttachmentStaging.delete(photo)
     }
 
     @Test fun `a chat with no session yet keeps nothing and says why`() {
