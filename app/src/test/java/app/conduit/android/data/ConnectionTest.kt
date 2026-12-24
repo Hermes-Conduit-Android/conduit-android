@@ -3771,6 +3771,28 @@ class ConnectionTest {
     }
 
     @Test
+    fun `vault calls name their profile and go only to their own dashboard while it is in use`() = runBlocking {
+        val ws = FakeServer(respond = autoRespond("""{"id":"n1"}"""))
+        enqueueWs(ws)
+        val conn = connection()
+        conn.signIn(tokenCreds().copy(profile = "work"))
+        fun vaultCalls() = ws.jsonFrames.filter { it["method"]?.jsonPrimitive?.contentOrNull?.startsWith("vault.") == true }
+
+        conn.credentialVault(baseUrl(), "work", null).unlock("keywarden", "made up")
+        assertEquals("""{"name":"keywarden","password":"made up","profile":"work"}""", vaultCalls().single()["params"].toString())
+
+        // Another profile's or dashboard's page: refused before anything typed is sent.
+        listOf(baseUrl() to "default", "https://other.example" to "work").forEach { (dashboard, profile) ->
+            assertTrue(runCatching { conn.credentialVault(dashboard, profile, null).unlock("keywarden", "made up") }.isFailure)
+        }
+        conn.switchProfile(tokenCreds())
+        assertTrue(runCatching { conn.credentialVault(baseUrl(), "work", null).unlock("keywarden", "made up") }.isFailure)
+        assertEquals(1, vaultCalls().size)
+        conn.credentialVault(baseUrl(), "default", null).lock("keywarden")
+        assertEquals("""{"name":"keywarden"}""", vaultCalls().last()["params"].toString())
+    }
+
+    @Test
     fun `widget session calls are fenced to the dashboard socket generation`() = runBlocking {
         val ws = FakeServer(respond = autoRespond("""{"session_id":"s1","stored_session_id":"s1"}"""))
         enqueueWs(ws)
