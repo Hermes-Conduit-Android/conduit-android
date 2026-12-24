@@ -10,13 +10,15 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request cancels its older run. Each push to master keeps its own run:
+# the Android jobs run only there, and the path filter looks at that push alone.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: true
 
 jobs:
-  # Fast path-filter job so docs-only, relay-only, and tooling-only PRs skip
-  # the heavier Android Gradle build and keep CI runtime and runner usage low.
+  # Fast path filter, so each run only starts the jobs its changes need. The three
+  # android-* jobs skip pull requests: run `./tools/check.sh --android` locally instead.
   changes:
     name: Detect changed areas
     runs-on: ubuntu-latest
@@ -128,7 +130,7 @@ jobs:
   android-tests:
     name: Android unit tests
     needs: changes
-    if: needs.changes.outputs.android == 'true'
+    if: github.event_name != 'pull_request' && needs.changes.outputs.android == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -177,7 +179,7 @@ jobs:
   android-lint:
     name: Android lint
     needs: changes
-    if: needs.changes.outputs.android == 'true'
+    if: github.event_name != 'pull_request' && needs.changes.outputs.android == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -219,7 +221,7 @@ jobs:
   android-build:
     name: Android debug build
     needs: changes
-    if: needs.changes.outputs.android == 'true'
+    if: github.event_name != 'pull_request' && needs.changes.outputs.android == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -258,19 +260,19 @@ jobs:
         run: |
           ./gradlew :app:assembleDebug --console=plain -Dorg.gradle.jvmargs=-Xmx4g "-Pkotlin.daemon.jvmargs=-Xmx3g"
 
-      # Lets reviewers install a PR build from the Checks tab without building it.
+      # Lets people install a master build, or a manual run's, without building it.
       # Signed with the runner's throwaway debug key, which changes on every run.
       - name: Upload debug APK
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: conduit-debug-${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || github.sha }}
+          name: conduit-debug-${{ github.sha }}
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
           compression-level: 0
           overwrite: true
 
-  # Single stable status check for branch protection even when path-filtered jobs are skipped.
+  # Single stable status check for branch protection even when jobs are skipped.
   ci:
     name: CI
     needs: [changes, repo-checks, relay, android-tests, android-lint, android-build]
