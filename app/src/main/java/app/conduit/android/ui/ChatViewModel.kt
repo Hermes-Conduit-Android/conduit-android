@@ -40,6 +40,7 @@ import app.conduit.android.data.normalizeProfileScope
 import app.conduit.android.launch.PendingScreenshot
 import app.conduit.android.launch.ScreenQuestionChatHandoff
 import app.conduit.android.launch.ScreenQuestionStore
+import app.conduit.android.launch.SharedPictureKind
 import app.conduit.android.net.DashboardHttpException
 import app.conduit.android.net.dashboardErrorMessage
 import app.conduit.android.net.RpcError
@@ -910,6 +911,15 @@ class ChatViewModel(
     /** A file that couldn't be staged says why in the composer's error line. */
     fun attachmentFailed(message: String) {
         applyImmediate { it.copy(error = message) }
+    }
+
+    /** A photo from a call's Camera waits on this chat for its next turn; false when the chat has no session yet. */
+    fun addVoicePhoto(photo: Attachment): Boolean {
+        val store = screenQuestions ?: return false
+        val sessions = trackedSessionIds()
+        val sessionId = ids.stored.ifBlank { sessions.firstOrNull() } ?: return false
+        store.setPending(photo, sessionId, dashboardIdProvider(), SharedPictureKind.PHOTO, sessions)
+        return true
     }
 
     /** Discards this chat's pending screenshot and deletes its staged file. */

@@ -302,6 +302,7 @@
     <string name="l_1cf6d898360d" formatted="false">"Apprise"</string>
     <string name="l_1d02c54712b2" formatted="false">"À l’écoute sur le port %s"</string>
     <string name="l_1d09272d82d0" formatted="false">"Les moniteurs de changement et la sortie de l'exécution précédente nécessitent Hermes 0.21.6 ou ultérieur."</string>
+    <string name="l_1d4d43cc6f3a" formatted="false">"Utiliser"</string>
     <string name="l_1d5008ba9006" formatted="false">"Rechercher dans %s"</string>
     <string name="l_1d5bad77152d" formatted="false">"Gardez l’objectif sous 500 caractères."</string>
     <string name="l_1d74d74bfe98" formatted="false">"Ajouter des en-têtes"</string>
@@ -354,6 +355,7 @@
     <string name="l_2210cbe5913b" formatted="false">"Tous les jours à %s"</string>
     <string name="l_221ca63005ea" formatted="false">"Synchronisation…"</string>
     <string name="l_227e5ccc0528" formatted="false">"Les délégués approuvent les commandes"</string>
+    <string name="l_2298471c0ebd" formatted="false">"Prendre une photo"</string>
     <string name="l_229b31053a90" formatted="false">"En-têtes supplémentaires"</string>
     <string name="l_22a08365ccc9" formatted="false">"Impossible de créer une nouvelle clé : %s"</string>
     <string name="l_22c733428b79" formatted="false">"La mise à jour n'a pas abouti."</string>
@@ -864,6 +866,7 @@
     <string name="l_54838c6603f5" formatted="false">"Associer un ordinateur"</string>
     <string name="l_54908ce9e498" formatted="false">"Rechercher des infos"</string>
     <string name="l_54a2cf5e634d" formatted="false">"Navigateur"</string>
+    <string name="l_54b50c708cc3" formatted="false">"Conduit demande une fois par fournisseur. Vous pouvez retirer votre accord dans Réglages &gt; Voix."</string>
     <string name="l_5500eef9fdb1" formatted="false">"Prochaine étape"</string>
     <string name="l_550d1b5257dc" formatted="false">"Mises à jour d'auto-amélioration"</string>
     <string name="l_555a931574f3_many" formatted="false">"Tous les %s de jours"</string>
@@ -1181,6 +1184,7 @@
     <string name="l_77a4e006b6b6" formatted="false">"Impossible d'enregistrer %s."</string>
     <string name="l_77aafb5f7b77" formatted="false">"Valeur de l'en-tête %s"</string>
     <string name="l_77ba77698d4b" formatted="false">"%s a été informé"</string>
+    <string name="l_77c7b4909d39" formatted="false">"Autorisé"</string>
     <string name="l_77dfd2135f4d" formatted="false">"Annuler"</string>
     <string name="l_77e86d772f45" formatted="false">"Démarré, mais vos agents n'ont pas pu être ajoutés"</string>
     <string name="l_77fe9deee2b2" formatted="false">"Options pour speech-to-speech"</string>
@@ -1460,6 +1464,7 @@
     <string name="l_94a6ec6bb35b" formatted="false">"Autres données"</string>
     <string name="l_94ac9a58b609" formatted="false">"Renommer…"</string>
     <string name="l_94b582c544b7" formatted="false">"Ce qu'il fait (facultatif)"</string>
+    <string name="l_94e9278d73e1" formatted="false">"Envoyer votre voix à %s ?"</string>
     <string name="l_952f375412e8" formatted="false">"Lancer"</string>
     <string name="l_956bfe263fad" formatted="false">"Le modèle avec lequel Hermes vous répond dans une conversation vocale. Le raisonnement est désactivé par défaut pour que les réponses commencent plus tôt ; les messages saisis conservent le modèle de la discussion. Hermes Desktop utilise aussi ce réglage."</string>
     <string name="l_9586ee780fc2" formatted="false">"Mettez à jour le plugin Conduit sur votre hôte Hermes pour utiliser Local Live."</string>
@@ -1547,6 +1552,7 @@
     <string name="l_9d05f8f4c394" formatted="false">"Quand Hermes demande au fournisseur un traitement prioritaire plus rapide, sur les modèles qui le proposent."</string>
     <string name="l_9d3aa8393424" formatted="false">"Hermes a rencontré un problème avec votre demande."</string>
     <string name="l_9d43505e8ce8" formatted="false">"Dossier effectif"</string>
+    <string name="l_9d464a01aaab" formatted="false">"Conduit n'a pas pu enregistrer la photo. Réessayez."</string>
     <string name="l_9d4caa014be8" formatted="false">"Mettez à jour le plugin Conduit sur votre hôte Hermes pour voir et supprimer ce qui a été consigné."</string>
     <string name="l_9d4fa861b857" formatted="false">"Petits changements sans demander"</string>
     <string name="l_9d6f96f4eeda" formatted="false">"Pour un serveur doté de son propre modèle, comme un modèle temps réel hébergé : il se contente alors d'écouter et de lire à voix haute les réponses de Hermes. Laissez désactivé pour un serveur que vous pointez vers Conduit, comme speech-to-speech."</string>
@@ -1597,6 +1603,7 @@
     <string name="l_a233f21d8cae" formatted="false">"Hermes veut ajouter un contact"</string>
     <string name="l_a23a66018240" formatted="false">"%1$s est déjà le dossier de %2$s."</string>
     <string name="l_a2615ee91240" formatted="false">"Votre hôte Hermes n'a envoyé aucune clé."</string>
+    <string name="l_a2631b6e8212" formatted="false">"La photo n'a pas été ajoutée"</string>
     <string name="l_a268037ad24b" formatted="false">"Dans Pulse, sans notification"</string>
     <string name="l_a2a3479abd9a" formatted="false">"%s Celui-ci a été gardé sur le téléphone et part dès que le plugin est activé."</string>
     <string name="l_a2bb9d34b8a1" formatted="false">"Terminer"</string>
@@ -1773,6 +1780,7 @@
     <string name="l_b1c8168d6aa8" formatted="false">"Détient"</string>
     <string name="l_b1cf0a3ac8c3" formatted="false">"Confirmé %s"</string>
     <string name="l_b1e29a81c80a" formatted="false">"Fichiers et sortie"</string>
+    <string name="l_b1e5359f3a13" formatted="false">"Plus tard"</string>
     <string name="l_b21a4909358d" formatted="false">"Retenir les appels de Hermes"</string>
     <string name="l_b21f254623d7" formatted="false">"Permet à Hermes de conserver les préférences de l'utilisateur."</string>
     <string name="l_b2330a872603" formatted="false">"%s tok/s"</string>
@@ -1852,6 +1860,7 @@
     <string name="l_b9cc36a3c9f6" formatted="false">"Dossier de travail, approbations et confidentialité"</string>
     <string name="l_b9e78ced88a4" formatted="false">"En sourdine"</string>
     <string name="l_b9ef9a7dbdca" formatted="false">"Animer l'orbe d'appel"</string>
+    <string name="l_b9f9d6b20249" formatted="false">"La photo va dans le chat de l'appel. Demandez d'abord quelque chose pour que l'appel ait un chat, puis ajoutez-la."</string>
     <string name="l_ba164282ffe9" formatted="false">"Impossible de joindre votre serveur vocal."</string>
     <string name="l_ba20f294bc39" formatted="false">"Réagir à cette réponse"</string>
     <string name="l_ba36b00ab3d0" formatted="false">"Seuls les rappels GET sont acceptés."</string>
@@ -1968,6 +1977,7 @@
     <string name="l_c74d8bef0680" formatted="false">"%s attend votre accord."</string>
     <string name="l_c76d18079a07" formatted="false">"Mises à jour"</string>
     <string name="l_c77fba9f0a9c" formatted="false">"Non indiqué par cet hôte"</string>
+    <string name="l_c795b3f05a62" formatted="false">"Votre voix va à %s"</string>
     <string name="l_c7a1c21139c4" formatted="false">"Retirer la réponse citée"</string>
     <string name="l_c7aa03284de8" formatted="false">"Désactivé : la phrase reprend la dernière discussion où vous étiez, comme le bouton vocal de la discussion, et l'appel commence en sachant ce qui s'y est dit. Activé : chaque phrase lance une nouvelle conversation."</string>
     <string name="l_c7bfe0fac39b" formatted="false">"Supprimer le tableau de bord"</string>
@@ -1983,6 +1993,7 @@
     <string name="l_c90074bdc851" formatted="false">"Ce n'est pas un nom de fuseau horaire. Utilisez-en un comme America/Toronto ou Europe/Paris, ou laissez le champ vide pour l'heure locale du serveur."</string>
     <string name="l_c9414f7e6bae" formatted="false">"Ajouter une note (facultatif)"</string>
     <string name="l_c94dbc0a3446" formatted="false">"Modèle par défaut, raisonnement et fournisseurs"</string>
+    <string name="l_c950d1f72399" formatted="false">"Retirer"</string>
     <string name="l_c9544d54ff20" formatted="false">"Comme dans les discussions"</string>
     <string name="l_c967ecb1b6b7" formatted="false">"%s a une modification pour vous"</string>
     <string name="l_c974717e8c1c" formatted="false">"Copier la ligne"</string>
@@ -2235,6 +2246,7 @@
     <string name="l_e21602583ad0" formatted="false">"Alertes de commandes des délégués"</string>
     <string name="l_e235cb45b663" formatted="false">"Conduit n'a pas pu rouvrir cette discussion, donc rien n'a été envoyé. Ouvrez-la dans Conduit et réessayez."</string>
     <string name="l_e245c1092721" formatted="false">"Impossible de charger les rapports"</string>
+    <string name="l_e25c45d64396" formatted="false">"Demande avant le premier appel"</string>
     <string name="l_e25d89fd0695" formatted="false">"Mettre un prompt en file pour le prochain tour"</string>
     <string name="l_e272c597fd1f" formatted="false">"Raisonnement"</string>
     <string name="l_e29a79fe0c34" formatted="false">"Vérification"</string>
@@ -2409,6 +2421,7 @@
     <string name="l_f4847a7718a7" formatted="false">"Dans sa discussion"</string>
     <string name="l_f48b22222c23" formatted="false">"Cet appareil ne peut pas scanner de codes. Saisissez ou collez plutôt l'adresse."</string>
     <string name="l_f4c61aa67290" formatted="false">"La dictée nécessite l'accès au micro et à la reconnaissance vocale. Vous pouvez les autoriser dans Réglages."</string>
+    <string name="l_f4d1e555da57" formatted="false">"Pendant un appel %1$s, Conduit envoie à %2$s l’audio de votre micro, la transcription, ainsi que le contexte et les résultats d’outils ajoutés par Hermes. Leurs conditions et leur politique de confidentialité s’appliquent."</string>
     <string name="l_f4e2c47048f1" formatted="false">"Tester, dépanner ou modifier votre connexion"</string>
     <string name="l_f50ef880a65e" formatted="false">"Image utilisée quand le backend du terminal est Singularity."</string>
     <string name="l_f53cfc74c3e1" formatted="false">"N'importe quel préfixe de chemin utilisé par votre proxy."</string>
