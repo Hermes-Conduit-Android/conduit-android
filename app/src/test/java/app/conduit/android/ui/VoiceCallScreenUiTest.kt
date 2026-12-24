@@ -27,6 +27,8 @@ import app.conduit.android.voice.VoiceCall
 import app.conduit.android.voice.VoiceMode
 import app.conduit.android.voice.VoiceState
 import app.conduit.android.voice.live.DirectLiveProvider
+import app.conduit.android.voice.live.GptLiveProvider
+import app.conduit.android.voice.live.LiveVoiceProvider
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -64,7 +66,7 @@ class VoiceCallScreenUiTest {
         override fun release() = Unit
     }
 
-    private var consentNeeded by mutableStateOf<DirectLiveProvider?>(null)
+    private var consentNeeded by mutableStateOf<LiveVoiceProvider?>(null)
     private var cameraEnabled by mutableStateOf(true)
     private var closed = 0
     private var cameraTaps = 0
@@ -109,22 +111,22 @@ class VoiceCallScreenUiTest {
 
     @Test fun `the question names the photos where the provider is sent them`() {
         show()
-        for (provider in DirectLiveProvider.entries) {
+        for (provider in DirectLiveProvider.entries + GptLiveProvider) {
             composeRule.runOnIdle { consentNeeded = provider }
             composeRule.onNodeWithText("Send your voice to ${provider.company}?").assertExists()
             val photos = composeRule.onNodeWithText("Photos you take during a call go to ${provider.company} too.")
-            if (provider == DirectLiveProvider.Grok) photos.assertDoesNotExist() else photos.performScrollTo().assertIsDisplayed()
+            if (provider == DirectLiveProvider.Grok || provider == GptLiveProvider) photos.assertDoesNotExist() else photos.performScrollTo().assertIsDisplayed()
         }
     }
 
     @Test fun `settings name the photos where the provider is sent them`() {
-        var provider by mutableStateOf(DirectLiveProvider.Gemini)
+        var provider by mutableStateOf<LiveVoiceProvider>(DirectLiveProvider.Gemini)
         composeRule.setContent { ConduitTheme { LiveVoiceConsentRow(provider, granted = true, onTakeBack = {}) } }
-        for (each in DirectLiveProvider.entries) {
+        for (each in DirectLiveProvider.entries + GptLiveProvider) {
             composeRule.runOnIdle { provider = each }
             composeRule.onNodeWithText("Your voice goes to ${each.company}", substring = true).assertExists()
             val photos = composeRule.onNodeWithText("Photos you take during a call go to ${each.company} too.", substring = true)
-            if (each == DirectLiveProvider.Grok) photos.assertDoesNotExist() else photos.assertExists()
+            if (each == DirectLiveProvider.Grok || each == GptLiveProvider) photos.assertDoesNotExist() else photos.assertExists()
         }
     }
 
