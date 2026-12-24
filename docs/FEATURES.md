@@ -267,8 +267,10 @@ half-applied. Scheme and host matching is case-insensitive for the
   chat's voice conversation. Malformed links are ignored, active calls are
   blocked, pending requests wait behind sign-in and App Lock with a
   30-second expiry, and unknown, ambiguous, or failed requests show a toast.
-- **`conduit://new`** — a plain new chat. It maps onto the widget `newChat`
-  action; no query parameters are read.
+- **`conduit://new`** — a plain new chat, the same as the widget `newChat`
+  action. `conduit://new?profile=<name>` opens the new chat with that profile
+  and leaves the active profile as it is. A malformed profile name makes
+  Conduit ignore the link; other query parameters are ignored.
 - **`conduit://settings/voice`** — opens Voice settings. Works only when
   tapped inside a chat (from the assistant overlay it opens Conduit first):
   Hermes gives it when it may not change settings.
