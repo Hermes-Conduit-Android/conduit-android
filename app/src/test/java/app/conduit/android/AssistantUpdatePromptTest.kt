@@ -92,14 +92,19 @@ class AssistantUpdatePromptTest {
             main.resume().also { idle() }
             assertTrue(app.canPromptForUpdates())
 
-            // Reset throttle so this proves rotation itself skips onAppOpened().
+            // Wait for checkJob to finish so its write cannot overwrite the reset timestamp or hit the active-job guard.
+            joinCheckJob()
+            assertTrue(app.appUpdater.state.value is UpdateState.UpToDate)
             UpdateSettingsStore(app).setLastCheckedAtMillis(0L)
             main.configurationChange(Configuration(main.get().resources.configuration).apply {
                 orientation = Configuration.ORIENTATION_LANDSCAPE
             })
             idle()
+            assertNull(server.takeRequest(250, TimeUnit.MILLISECONDS))
+            joinCheckJob()
             assertTrue(app.canPromptForUpdates())
             assertEquals(1, server.requestCount)
+            assertEquals(0L, UpdateSettingsStore(app).lastCheckedAtMillis())
         }
     }
 
@@ -145,15 +150,15 @@ class AssistantUpdatePromptTest {
             server.enqueue(releaseResponse("v0.2.0"))
             controller.checkForUpdates(manual = false)
             assertNotNull(server.takeRequest(2, TimeUnit.SECONDS))
-            waitFor { controller.state.value is UpdateState.ReadyToInstall }
-            assertEquals(1 to 0, notifier.readyCount to notifier.cancelCount)
+            // _state flips to ReadyToInstall just before showReadyToInstall runs on the coroutine thread.
+            waitFor { controller.state.value is UpdateState.ReadyToInstall && notifier.readyCount == 1 }
+            assertEquals(0, notifier.cancelCount)
 
             foreground.set(true)
             server.enqueue(releaseResponse("v0.2.0"))
             controller.checkForUpdates(manual = false)
             assertNotNull(server.takeRequest(2, TimeUnit.SECONDS))
-            waitFor { controller.state.value is UpdateState.NeedsInstallPermission }
-            assertEquals(1, notifier.cancelCount)
+            waitFor { controller.state.value is UpdateState.NeedsInstallPermission && notifier.cancelCount == 1 }
         } finally { apk.delete() }
     }
 
@@ -174,6 +179,11 @@ class AssistantUpdatePromptTest {
 
     private fun releaseResponse(tag: String) = MockResponse().setResponseCode(200).setHeader("Content-Type", "application/json")
         .setBody("""{"tag_name":"$tag","name":"$tag","body":"Notes","html_url":"https://github.com/Hermes-Conduit-Android/conduit-android/releases/tag/$tag","draft":false,"prerelease":false,"assets":[{"name":"conduit-android-$tag.apk","browser_download_url":"${server.url("/download/conduit-android-$tag.apk")}","size":4}]}""")
+
+    private fun joinCheckJob() = runBlocking {
+        val job = AppUpdateController::class.java.getDeclaredField("checkJob").apply { isAccessible = true }.get(app.appUpdater) as? Job
+        job?.join()
+    }
 
     private fun waitFor(predicate: () -> Boolean) {
         val deadline = System.currentTimeMillis() + 3_000L

@@ -1278,7 +1278,7 @@ class ConduitApp : Application() {
                     mainActivityRotating = false
                     if (++startedMainActivities == 1 && !wasRotating && !appLock.locked.value) {
                         liveTurnController.onForegroundChanged(true)
-                        appUpdater.onAppOpened()
+                        if (resumedAssistantActivities == 0) appUpdater.onAppOpened()
                     }
                 }
                 if (startedActivities == 1) {
