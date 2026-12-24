@@ -20,9 +20,14 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -109,6 +114,7 @@ class CredentialVaultScreenUiTest {
         )
     }
 
+    private val reconnected = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     private val kept by lazy { KeptVaults(folder.root) }
 
     private fun show() = compose.setContent { MaterialTheme(typography = ConduitTypography) { Page("default") } }
@@ -116,7 +122,7 @@ class CredentialVaultScreenUiTest {
     @Composable
     private fun Page(profile: String) = CredentialVaultScreen(
         remember(profile) { CredentialVault("https://hermes.example", profile, kept, { true }) { method, params, _ -> answer(method, params) } },
-        MutableSharedFlow(), "Atlas", onBack = {},
+        reconnected, "Atlas", onBack = {},
     )
 
     private fun field(label: String) = compose.onNode(hasSetTextAction() and hasText(label))
@@ -258,12 +264,77 @@ class CredentialVaultScreenUiTest {
     }
 
     @Test
+    fun `a manager only shows as locked once the list says so`() {
+        show()
+        refuse = "vault.list" to RpcError(5095, "The vault is busy.", null)
+        compose.onNodeWithText("Lock").performClick()
+        val unchecked = "Conduit couldn't check that Keywarden is locked. Pull down to check again."
+        compose.onNodeWithText(unchecked).assertExists()
+        compose.onNodeWithText("Unlocked").assertExists()
+        compose.onNodeWithText("Library card").assertExists()
+        refuse = null
+        unlocked = false
+        reconnected.tryEmit(Unit)
+        compose.onNodeWithText("Locked").assertExists()
+        compose.onNodeWithText(unchecked).assertDoesNotExist()
+    }
+
+    @Test
+    fun `an edited item waits for the list before another edit, so the next one says what it was over`() {
+        show()
+        compose.onNodeWithContentDescription("Edit Example shop").performClick()
+        type("Site, like github.com", "example.com")
+        refuse = "vault.list" to RpcError(5095, "The vault is busy.", null)
+        save()
+        compose.onNodeWithContentDescription("Edit Example shop").assertIsNotEnabled()
+        compose.onNodeWithContentDescription("Remove Example shop").assertIsEnabled()
+        refuse = null
+        items = items.replace("\"revision\":3", "\"revision\":4")
+        reconnected.tryEmit(Unit)
+        compose.onNodeWithContentDescription("Edit Example shop").performClick()
+        type("Site, like github.com", "example.com")
+        save()
+        assertEquals(listOf("3", "4"), sent.map { it.second["expected_revision"].toString() })
+    }
+
+    @Test
+    fun `a change that worked clears what went wrong before it, and one that failed doesn't`() {
+        show()
+        refuse = "vault.remove" to RpcError(5095, "That item is protected.", null, "vault.remove")
+        compose.onNodeWithContentDescription("Remove Example shop").performClick()
+        compose.onNodeWithText("Remove").performClick()
+        refuse = "vault.update" to RpcError(5095, "Not now.", null, "vault.update")
+        compose.onNodeWithContentDescription("Edit Example shop").performClick()
+        type("Site, like github.com", "example.com")
+        save()
+        compose.onNodeWithText("Not now.").assertExists()
+        compose.onNodeWithText("That item is protected.").assertExists()
+        refuse = null
+        save()
+        compose.onNodeWithText("Edit Example shop").assertDoesNotExist()
+        compose.onNodeWithText("That item is protected.").assertDoesNotExist()
+
+        unlocked = false
+        reconnected.tryEmit(Unit)
+        refuse = "vault.source.set" to RpcError(5095, "Keywarden is busy.", null, "vault.source.set")
+        compose.onNode(isToggleable()).performClick()
+        compose.onNodeWithText("Keywarden is busy.").assertExists()
+        refuse = null
+        compose.onNodeWithText("Unlock").performClick()
+        type("Master password", "open sesame")
+        compose.onNode(hasText("Unlock") and hasAnyAncestor(isDialog())).performClick()
+        compose.onNodeWithText("Keywarden is busy.").assertDoesNotExist()
+    }
+
+    @Test
     fun `another profile's page opens with no form from the last one`() {
         var profile by mutableStateOf("default")
         compose.setContent { MaterialTheme(typography = ConduitTypography) { Page(profile) } }
         fillLogin()
+        RecordingAutofill.told.clear()
         profile = "work"
         compose.onNodeWithText("Add to vault").assertDoesNotExist()
+        assertNeverOffered("Changing the profile")
         openAdd()
         compose.onAllNodesWithText("example.com").assertCountEquals(0)
         assertTrue(sent.isEmpty())

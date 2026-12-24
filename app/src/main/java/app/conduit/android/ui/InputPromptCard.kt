@@ -15,6 +15,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.contextmenu.data.TextContextMenuKeys
+import androidx.compose.foundation.text.contextmenu.modifier.filterTextContextMenuComponents
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -38,6 +40,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -52,7 +55,10 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.platform.LocalAutofillManager
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.semantics.contentDataType
 import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.isSensitiveData
@@ -240,52 +246,58 @@ internal fun PromptField(
     // Re-mask whenever the prompt changes or disables (e.g. while Submitting).
     var revealed by remember(resetKey, enabled) { mutableStateOf(false) }
     // Tag vault login/OTP fields and opt other prompts out; submitting/dismissing cancels autofill.
-    OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
-        enabled = enabled,
-        singleLine = true,
-        label = label?.let { { Text(it) } },
-        placeholder = { Text(placeholder) },
-        visualTransformation = when {
-            !masked || revealed -> VisualTransformation.None
-            autofillContentType == null -> UntaggedMask
-            else -> PasswordVisualTransformation()
-        },
-        trailingIcon = if (!masked) null else {
-            {
-                IconButton(onClick = { revealed = !revealed }, enabled = enabled) {
-                    Icon(
-                        if (revealed) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                        if (revealed) tr("Hide password") else tr("Show password"),
-                        tint = ConduitColors.TextSecondary.copy(alpha = if (enabled) 1f else 0.45f),
-                    )
+    val hidden = masked && !revealed
+    val clipboard = LocalClipboard.current
+    val pasteOnly = remember(clipboard) { PasteOnly(clipboard) }
+    CompositionLocalProvider(LocalClipboard provides if (hidden) pasteOnly else clipboard) {
+        OutlinedTextField(
+            value = value,
+            onValueChange = onValueChange,
+            enabled = enabled,
+            singleLine = true,
+            label = label?.let { { Text(it) } },
+            placeholder = { Text(placeholder) },
+            visualTransformation = when {
+                !hidden -> VisualTransformation.None
+                autofillContentType == null -> UntaggedMask
+                else -> PasswordVisualTransformation()
+            },
+            trailingIcon = if (!masked) null else {
+                {
+                    IconButton(onClick = { revealed = !revealed }, enabled = enabled) {
+                        Icon(
+                            if (revealed) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                            if (revealed) tr("Hide password") else tr("Show password"),
+                            tint = ConduitColors.TextSecondary.copy(alpha = if (enabled) 1f else 0.45f),
+                        )
+                    }
                 }
-            }
-        },
-        keyboardOptions = KeyboardOptions(
-            capitalization = KeyboardCapitalization.None,
-            autoCorrectEnabled = false,
-            keyboardType = keyboardType,
-            imeAction = imeAction,
-        ),
-        keyboardActions = KeyboardActions(onNext = { onAction() }, onSend = { onAction() }),
-        shape = RoundedCornerShape(14.dp),
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedContainerColor = ConduitColors.Surface,
-            unfocusedContainerColor = ConduitColors.Surface,
-            disabledContainerColor = ConduitColors.Surface.copy(alpha = 0.6f),
-            disabledTextColor = ConduitColors.TextSecondary,
-            unfocusedBorderColor = ConduitColors.CardStroke,
-        ),
-        modifier = modifier
-            .then(autofillContentType?.let { Modifier.semantics { contentType = it } } ?: Modifier.noAutofill())
-            .then(if (!masked) Modifier else Modifier.semantics {
-                isSensitiveData = true
-                if (autofillContentType == null) contentType = NotForAutofill
-            })
-            .fillMaxWidth(),
-    )
+            },
+            keyboardOptions = KeyboardOptions(
+                capitalization = KeyboardCapitalization.None,
+                autoCorrectEnabled = false,
+                keyboardType = keyboardType,
+                imeAction = imeAction,
+            ),
+            keyboardActions = KeyboardActions(onNext = { onAction() }, onSend = { onAction() }),
+            shape = RoundedCornerShape(14.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = ConduitColors.Surface,
+                unfocusedContainerColor = ConduitColors.Surface,
+                disabledContainerColor = ConduitColors.Surface.copy(alpha = 0.6f),
+                disabledTextColor = ConduitColors.TextSecondary,
+                unfocusedBorderColor = ConduitColors.CardStroke,
+            ),
+            modifier = modifier
+                .then(autofillContentType?.let { Modifier.semantics { contentType = it } } ?: Modifier.noAutofill())
+                .then(if (!masked) Modifier else Modifier.semantics {
+                    isSensitiveData = true
+                    if (autofillContentType == null) contentType = NotForAutofill
+                })
+                .filterTextContextMenuComponents { !hidden || (it.key != TextContextMenuKeys.CopyKey && it.key != TextContextMenuKeys.CutKey) }
+                .fillMaxWidth(),
+        )
+    }
 }
 
 /**
@@ -296,6 +308,11 @@ internal fun PromptField(
  */
 internal val NotForAutofill = ContentType("notApplicable")
 private object UntaggedMask : VisualTransformation by PasswordVisualTransformation()
+
+/** Under a hidden secret, which can be pasted into but not copied: Compose only stops that for [PasswordVisualTransformation] itself. */
+private class PasteOnly(private val clipboard: Clipboard) : Clipboard by clipboard {
+    override suspend fun setClipEntry(clipEntry: ClipEntry?) = Unit
+}
 
 /** Computes the wire answer for [kind], or null when nothing valid is entered yet. */
 internal fun inputPromptAnswer(kind: InputPromptKind, identifier: String, value: String): String? = when (kind) {

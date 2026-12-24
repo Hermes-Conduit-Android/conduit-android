@@ -109,6 +109,8 @@ private fun VaultPage(vault: CredentialVault, reconnected: Flow<Unit>, profileNa
     var loading by remember { mutableStateOf(false) }
     // What went wrong with a change, and the item or manager it was for.
     var problem by remember { mutableStateOf<Pair<String, String>?>(null) }
+    // A manager Hermes was told to lock, until a list shows whether it is.
+    var lockUnchecked by remember { mutableStateOf<String?>(null) }
     // Counts the reads, so one a later read overtook never lands.
     var reads by remember { mutableIntStateOf(0) }
     var adding by remember { mutableStateOf(false) }
@@ -127,6 +129,7 @@ private fun VaultPage(vault: CredentialVault, reconnected: Flow<Unit>, profileNa
             if (read != reads) return false
             snapshot = answer
             error = null
+            lockUnchecked = null
             return true
         } catch (e: CancellationException) {
             throw e
@@ -137,6 +140,11 @@ private fun VaultPage(vault: CredentialVault, reconnected: Flow<Unit>, profileNa
         } finally {
             if (read == reads) loading = false
         }
+    }
+
+    /** Clears what went wrong before with [id], now that a form changed it. */
+    fun solved(id: String) {
+        if (problem?.first == id) problem = null
     }
 
     /** Shows a change Hermes took, even if the read that follows fails; [id]'s controls wait for that read. */
@@ -154,6 +162,7 @@ private fun VaultPage(vault: CredentialVault, reconnected: Flow<Unit>, profileNa
         if (id in busy) return
         busy[id] = switchingTo
         problem = null
+        lockUnchecked = null
         scope.launch {
             val failed = try {
                 change()
@@ -214,7 +223,9 @@ private fun VaultPage(vault: CredentialVault, reconnected: Flow<Unit>, profileNa
                 }
             }
             items(shown.managers) { source ->
-                WithProblem(problem, source.name) {
+                val unchecked = lockUnchecked?.takeIf { error != null && it !in busy }
+                    ?.let { it to trf("Conduit couldn't check that %s is locked. Pull down to check again.", source.displayName) }
+                WithProblem(problem ?: unchecked, source.name) {
                     ManagerCard(
                         source,
                         checked = busy[source.name] ?: source.enabled,
@@ -222,7 +233,7 @@ private fun VaultPage(vault: CredentialVault, reconnected: Flow<Unit>, profileNa
                         onEnabled = { on -> run(source.name, switchingTo = on, change = { vault.setEnabled(source.name, on) }) },
                         onUnlock = { unlocking = source },
                         onLock = {
-                            run(source.name, change = { vault.lock(source.name) }) {
+                            run(source.name, change = { vault.lock(source.name); lockUnchecked = source.name }) {
                                 // One signed in with a token has no session to forget.
                                 trf("Hermes still has %s unlocked. It may be signed in with a token, which Lock doesn't remove.", source.displayName)
                                     .takeIf { snapshot.stillUnlocked(source.name) }
@@ -248,6 +259,7 @@ private fun VaultPage(vault: CredentialVault, reconnected: Flow<Unit>, profileNa
         VaultItemSheet(item, onDismiss = { editing = null }) { request ->
             try {
                 vault.edit(item, request)
+                solved(item.id)
             } finally {
                 // Also after a refusal: it may have changed or gone since it was listed.
                 changed(item.id)
@@ -257,6 +269,7 @@ private fun VaultPage(vault: CredentialVault, reconnected: Flow<Unit>, profileNa
     unlocking?.let { source ->
         VaultUnlockSheet(source, onDismiss = { unlocking = null }) { password ->
             vault.unlock(source.name, password)
+            solved(source.name)
             changed(source.name)
         }
     }
@@ -302,7 +315,7 @@ private fun ItemCard(item: VaultItem, sources: List<VaultSource>, enabled: Boole
                     style = MaterialTheme.typography.bodySmall, maxLines = 4, overflow = TextOverflow.Ellipsis,
                 )
             }
-            if (item.isEditable) RowAction(Icons.Rounded.Edit, trf("Edit %s", item.label), enabled, onEdit)
+            if (item.isEditable) RowAction(Icons.Rounded.Edit, trf("Edit %s", item.label), enabled && !item.awaitsList, onEdit)
             if (item.isLocal) RowAction(Icons.Rounded.Delete, trf("Remove %s", item.label), enabled, onRemove)
         }
     }
@@ -460,6 +473,8 @@ private fun SecretSheet(
             }
         }
     }
+    // Whatever else takes the sheet away, like another profile. After the sheet, so it runs before the fields go.
+    DisposableEffect(Unit) { onDispose { autofill?.cancel() } }
 }
 
 /** Unlocks a password manager for Hermes with its master password (iOS `VaultSourceUnlockSheet`). */

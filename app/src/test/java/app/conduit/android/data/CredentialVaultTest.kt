@@ -185,13 +185,14 @@ class CredentialVaultTest {
         vault.edit(item, VaultItemDraft.editing(item).copy(label = "Home", password = "hunter3").request(editing = true))
         val kept = vault.kept()!!
         assertEquals(listOf("Home", "Bank", "github.com"), kept.items.map { it.label })
-        assertEquals("Its key is still saved, and the next list says which revision this made", item.copy(label = "Home", revision = null), kept.items[0])
-        assertEquals(VaultItem("n1", "login", "github.com", "https://github.com", "me@example.com", "email", hasOtp = true), kept.items[2])
+        assertEquals("Its key is still saved, and the next list says which revision this made", item.copy(label = "Home", revision = null, awaitsList = true), kept.items[0])
+        assertEquals(VaultItem("n1", "login", "github.com", "https://github.com", "me@example.com", "email", hasOtp = true, awaitsList = true), kept.items[2])
         listOf("hunter", "JBSW").forEach { assertFalse(it, it in keptText()) }
 
         vault.lock("keywarden")
-        assertEquals("A locked manager's items go", listOf("a1", "n1"), vault.kept()!!.items.map { it.id })
+        assertEquals("Hermes may still have it unlocked: the next list says", kept, vault.kept())
         vault.setEnabled("keywarden", false)
+        assertEquals("A turned-off manager's items go", listOf("a1", "n1"), vault.kept()!!.items.map { it.id })
         vault.setEnabled("keywarden", true)
         assertEquals("Turned on, it stays locked", listOf(true to false), vault.kept()!!.managers.map { it.enabled to it.unlocked })
         vault.unlock("keywarden", "open sesame")
@@ -199,6 +200,8 @@ class CredentialVaultTest {
         assertFalse("open sesame" in keptText())
         vault.remove("a1")
         assertEquals(listOf("n1"), vault.kept()!!.items.map { it.id })
+        vault.load()
+        assertFalse("The list says which revision it is now", vault.kept()!!.items.any { it.awaitsList })
     }
 
     @Test
@@ -263,6 +266,19 @@ class CredentialVaultTest {
         sent.clear()
         assertEquals("Connect to Hermes to see its saved logins.", refusal { vault.unlock("keywarden", "open sesame") })
         assertTrue("Nothing is sent to another connection", sent.isEmpty())
+    }
+
+    @Test
+    fun `dashboards whose paths differ in case keep their own list, and a wipe takes both`() = runBlocking {
+        val cache = ChatCache(folder.root)
+        cache.vaults.save("https://hermes.example/Team", "default", vault.load(), cache.vaults.mark)
+        assertNull(cache.vaults.load("https://hermes.example/team", "default"))
+        assertTrue("A host has no case", cache.vaults.load("https://Hermes.Example/Team/", "default") != null)
+        cache.vaults.save("https://hermes.example/team", "default", vault.load(), cache.vaults.mark)
+        // Conduit's list of saved dashboards has these two as one.
+        cache.wipeDashboard("https://hermes.example/team")
+        assertNull(cache.vaults.load("https://hermes.example/Team", "default"))
+        assertNull(cache.vaults.load("https://hermes.example/team", "default"))
     }
 
     @Test

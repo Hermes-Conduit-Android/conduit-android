@@ -1,5 +1,6 @@
 package app.conduit.android.data
 
+import app.conduit.android.net.DashboardUrl
 import app.conduit.android.net.RpcError
 import app.conduit.android.net.RpcSocketClosedException
 import java.io.File
@@ -55,6 +56,8 @@ data class VaultItem(
     val hasOtp: Boolean = false,
     /** [VaultSource.LOCAL] for Hermes' own vault, else the password manager's name. */
     val source: String = VaultSource.LOCAL,
+    /** Saved or edited here since the list was read: its revision is unknown, so another edit could undo someone else's. */
+    val awaitsList: Boolean = false,
 ) {
     val knownKind: VaultKind? get() = VaultKind.entries.firstOrNull { it.wire == kind }
 
@@ -153,6 +156,7 @@ data class VaultSnapshot(val items: List<VaultItem>, val sources: List<VaultSour
         identifierType = request.secret["identifier_type"],
         revision = null,
         hasOtp = hasOtp || "otp_secret" in request.secret,
+        awaitsList = true,
     )
 }
 
@@ -326,9 +330,11 @@ class KeptVaults(private val root: File?) {
         file(dashboard, profile)?.let { ChatCache.writeAtomically(it, json.encodeToString(VaultSnapshot.serializer(), snapshot)) }
     }
 
+    /** In the folder [ChatCache.wipeDashboard] clears, which ignores case; two dashboards whose paths differ only in case keep a file each. */
     private fun file(dashboard: String, profile: String): File? {
-        val key = ChatCache.normalizeDashboard(dashboard).ifEmpty { return null }
-        return File(File(File(root ?: return null, ChatCache.scopeKey(key)), ChatCache.scopeKey(profile)), "vault.json")
+        val folder = ChatCache.normalizeDashboard(dashboard).ifEmpty { return null }
+        val address = runCatching { DashboardUrl.normalize(dashboard) }.getOrDefault(folder)
+        return File(File(File(root ?: return null, ChatCache.scopeKey(folder)), ChatCache.scopeKey(profile)), "vault-${ChatCache.scopeKey(address)}.json")
     }
 
     private companion object {
@@ -403,8 +409,8 @@ class CredentialVault(
             changingSource(name) { it.copy(unlocked = true) }
         }
 
-    suspend fun lock(name: String) =
-        write("vault.lock", buildJsonObject { put("name", name) }) { changingSource(name) { it.copy(unlocked = false) } }
+    /** Hermes says yes even when a token keeps the manager unlocked, so only the next list shows it locked. */
+    suspend fun lock(name: String) = write("vault.lock", buildJsonObject { put("name", name) }) { this }
 
     /**
      * Sends a change, and once Hermes took it changes the list kept for this dashboard and profile, the one
