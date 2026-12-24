@@ -1643,6 +1643,7 @@ private fun ScheduledReportCard(
     val expanded = !empty && (expandedOverride ?: device.openReportsInFull)
     val expansionState = if (expanded) tr("Expanded") else tr("Collapsed")
     val time = message.timestamp?.let { formatMessageTime(it) }
+    val context = LocalContext.current
     @Composable
     fun scaled(style: TextStyle) = style.copy(
         fontFamily = device.fontStyle.fontFamily(),
@@ -1706,7 +1707,7 @@ private fun ScheduledReportCard(
                 Text(
                     text = report.name,
                     style = scaled(MaterialTheme.typography.titleSmall),
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -1724,6 +1725,7 @@ private fun ScheduledReportCard(
                     pictureBaseUrl = pictureBaseUrl,
                     onOpenPicture = onOpenPicture,
                     allowFileCards = true,
+                    inReport = true,
                 )
             } else {
                 Text(
@@ -1734,7 +1736,7 @@ private fun ScheduledReportCard(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            FlowRow(itemVerticalAlignment = Alignment.CenterVertically) {
                 TextButton(
                     onClick = { expandedOverride = !expanded },
                     modifier = Modifier.semantics { stateDescription = expansionState },
@@ -1742,6 +1744,7 @@ private fun ScheduledReportCard(
                     Text(tr(if (expanded) "Show less" else "Show all"))
                 }
                 TextButton(onClick = { onQuote(report.quote) }) { Text(tr("Quote")) }
+                CopyButton(tr("Copy")) { copyMessageText(context, report.body) }
                 if (player != null) {
                     ReadAloudButton(player.faceOf(message.id)) {
                         if (player.isPaused && player.isActive(message.id)) player.togglePause()

@@ -1,9 +1,11 @@
 package app.conduit.android.ui
 
 import android.app.Application
+import android.content.ClipboardManager
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.text.TextLayoutResult
 import app.conduit.android.data.ChatDeviceSettings
 import app.conduit.android.proto.ChatMessage
 import app.conduit.android.proto.Role
@@ -64,4 +66,43 @@ class ScheduledReportUiTest {
         compose.setContent { MaterialTheme { MessageItem(report("[Cronjob \"Stock check\" output]")) } }
         compose.onNodeWithText("Stock check").assertIsNotEnabled()
     }
+
+    @Test fun longJobNameTakesTwoLines() {
+        val name = "Weekly garden, greenhouse and balcony plan"
+        compose.setContent { MaterialTheme { MessageItem(report("[Cron job \"$name\" report: shown in the chat, no reply asked for]\n\nWater the tomatoes.")) } }
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText(name).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        assertEquals(2, layouts.single().layoutInput.maxLines)
+    }
+
+    @Test fun copyTakesTheReportAsPlainText() {
+        val message = report("[Cron job \"Daily\" report: shown in the chat, no reply asked for]\n\n# Today\n**Walk**\n@image:/demo/plot.png")
+        compose.setContent { MaterialTheme { MessageItem(message) } }
+        compose.onNodeWithContentDescription("Copy").performClick()
+        val clipboard = RuntimeEnvironment.getApplication().getSystemService(ClipboardManager::class.java)
+        assertEquals("Today\nWalk\nplot.png", clipboard.primaryClip?.getItemAt(0)?.text.toString())
+    }
+
+    /** Where the second item of a two-item list starts, below the first. */
+    private fun listStep(message: ChatMessage, first: String, second: String): Float {
+        compose.setContent { MaterialTheme { MessageItem(message) } }
+        compose.onNodeWithText("Show all").performClick()
+        val top = compose.onNodeWithText(first).getUnclippedBoundsInRoot()
+        return compose.onNodeWithText(second).getUnclippedBoundsInRoot().top.value - top.bottom.value
+    }
+
+    @Test fun longListItemsGetMoreSpace() {
+        val long = "Ask the building manager whether the spare parking bay is free next week"
+        assertEquals(10f, listStep(report("[Cron job \"Daily\" report: shown in the chat, no reply asked for]\n\n- $long\n- Milk"), long, "Milk"), 0.6f)
+    }
+
+    @Test fun longListItemsOutsideAReportKeepTheirSpace() {
+        val long = "Ask the building manager whether the spare parking bay is free next week"
+        compose.setContent { MaterialTheme { MarkdownContent("- $long\n- Milk") } }
+        val top = compose.onNodeWithText(long).getUnclippedBoundsInRoot()
+        assertEquals(6f, compose.onNodeWithText("Milk").getUnclippedBoundsInRoot().top.value - top.bottom.value, 0.6f)
+    }
+
+    @Test fun shortListItemsKeepTheirSpace() =
+        assertEquals(6f, listStep(report("[Cron job \"Daily\" report: shown in the chat, no reply asked for]\n\n- Bread\n- Milk"), "Bread", "Milk"), 0.6f)
 }

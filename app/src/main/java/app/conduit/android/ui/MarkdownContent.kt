@@ -46,6 +46,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableIntState
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -109,6 +110,7 @@ import app.conduit.android.ui.render.InlineMarkdownPalette
 import app.conduit.android.ui.render.InlineMarkdownParser
 import app.conduit.android.ui.render.MarkdownBlock
 import app.conduit.android.ui.render.MarkdownDocumentParser
+import app.conduit.android.ui.render.MarkdownListItem
 import app.conduit.android.ui.render.MarkdownSegment
 import app.conduit.android.ui.render.MathSegment
 import app.conduit.android.ui.render.MermaidSegment
@@ -284,6 +286,8 @@ fun MarkdownContent(
     allowFileCards: Boolean = false,
     /** What follows [content] in a collapsed reply; a quote cut there is still copied whole. */
     cutOff: String = "",
+    /** True for a scheduled job's report card. */
+    inReport: Boolean = false,
 ) {
     val files = LocalReplyFiles.current.takeIf { allowFileCards }
     val segments = remember(content, files != null, isComplete) {
@@ -297,7 +301,7 @@ fun MarkdownContent(
             override fun openUri(uri: String) = if (VoiceSettingsLinkBus.isLink(uri)) VoiceSettingsLinkBus.set() else uris.openUri(uri)
         }
     }
-    CompositionLocalProvider(LocalReplyFiles provides files, LocalUriHandler provides links) {
+    CompositionLocalProvider(LocalReplyFiles provides files, LocalUriHandler provides links, LocalInReport provides inReport) {
         BlocksSelection(colModifier) {
             Column(verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp)) {
                 segments.forEachIndexed { index, seg ->
@@ -332,6 +336,8 @@ fun MarkdownContent(
         }
     }
 }
+
+private val LocalInReport = compositionLocalOf { false }
 
 /**
  * One selection over all of a text's blocks, so a drag can cross them and Copy takes them
@@ -745,7 +751,7 @@ private fun RenderMarkdownBlocks(
                         textColor = textColor,
                         palette = palette,
                         usesAccentSurface = usesAccentSurface,
-                        itemSpacing = ramp.listItemSpacing,
+                        itemSpacing = if (LocalInReport.current && hasLongItem(block.items)) REPORT_LONG_LIST_SPACING else ramp.listItemSpacing,
                         mentionMembers = mentionMembers,
                         mentionColor = mentionColor,
                     )
@@ -861,6 +867,11 @@ private fun headingStyleFor(
         lineHeight = heading.lineHeight,
     )
 }
+
+/** A report's list with an item long enough to wrap gets this between its items. */
+private val REPORT_LONG_LIST_SPACING = 10.dp
+
+private fun hasLongItem(items: List<MarkdownListItem>): Boolean = items.any { it.text.length > 60 }
 
 @Composable
 private fun ConduitListBlock(
