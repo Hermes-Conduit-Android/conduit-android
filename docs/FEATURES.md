@@ -737,6 +737,8 @@ app, MCP server, plugin or skill.
   Conduit tells Hermes to check the account right away. **Try Again** asks for a
   new page when the old one failed or expired, and **Skip** leaves that app out
   while the others go on.
+- When Hermes suggests apps, **Browse Apps** opens the apps page with the
+  suggested ones first.
 - An install or a server's setup shows the keys it asks for, what an MCP server
   runs or contacts, and a catalog item's tier and security scan, with
   **Install** (or **Connect**, **Turn on**, **Turn off**, **Remove**) and
@@ -1317,6 +1319,14 @@ also reachable from the chat menu and Bots tab) lets you:
   editable here. **Not built**: a server's own page and editor, in-app
   OAuth sign-in (an OAuth connector tells you to finish signing in from
   the Hermes dashboard), Add Server by hand, and saved keys.
+- **Apps** (at the top of Connectors, when the Hermes has hosted apps). The
+  apps Hermes reaches through Nous Portal, such as Gmail, Slack or Notion.
+  **Browse Apps** lists the catalog by category with a search. An app's page
+  connects it on the app's own sign-in page in a browser tab, names its
+  accounts, signs one in again or disconnects it, and switches the app or
+  single tools off for Hermes. A sign-in you leave is given up, so no
+  half-made account stays behind. What your organization turned off can't be
+  switched on here. Hermes and Nous Portal keep the sign-ins, never Conduit.
 - **Plugins.** Installed agent plugins (switch, Update, Remove) and the
   curated catalog with Install. Hermes installs plugins for the host's
   default profile, so other profiles read the list but cannot change it.
@@ -1328,7 +1338,11 @@ also reachable from the chat menu and Bots tab) lets you:
 Replies render natively in Compose: Markdown blocks (headings, lists,
 tables, blockquotes, task lists, syntax-highlighted code) via the
 `ui/render/` parsers, plus rich cards (media, diffs, reviews, places,
-status) dispatched by type. Two kinds of content render in a sandboxed
+status) dispatched by type. A selection can run across a message's blocks.
+It takes the words on screen, not buttons, cards, list numbers or what is
+still behind **Show more**. A quote also has its own Copy button, which copies
+the whole quote as plain text, also when a collapsed long reply shows only its
+start. Two kinds of content render in a sandboxed
 WebView instead, using only bundled assets:
 
 - **Math and diagrams.** KaTeX 0.19.1 draws `$…$`, `$$…$$`, `\(…\)`, and
@@ -1457,7 +1471,9 @@ chat uses the same choice):
   and **Use Hermes personality**, which is off until you turn it on because
   it sends the profile's SOUL.md to OpenAI. What needs Hermes goes to the
   chat the call is attached to, one request at a time, and the reply is told
-  to you when nobody is speaking. When Hermes needs your approval or an
+  to you when nobody is speaking. Nothing goes there before you have said
+  something on the call, so a photo waiting in the chat stays until you ask.
+  When Hermes needs your approval or an
   answer, the call tells you to open the chat. Say goodbye to end the call; a
   call left alone in the background ends after five minutes of silence. That
   doesn't apply to one Hermes placed that you answered as a phone call,
@@ -1566,16 +1582,27 @@ releases that hold.
   user bubbles and full-width markdown replies) as Hermes responds and reads its
   reply aloud via `ReplySpeaker` (using your Voice settings output and speed).
   The microphone auto-mutes while Hermes speaks and auto-unmutes when Hermes
-  finishes (tapping the mic button toggles manual mute or interrupts speech).
+  finishes (tapping the mic button toggles manual mute).
   Dictation releases the microphone when the overlay leaves the foreground and
   resumes listening when it returns. Swipe up on the overlay (or tap the **Swipe up to open in Conduit** hint) to
-  open the conversation in Conduit (if the assistant is currently speaking,
-  playback continues uninterrupted in Conduit's Read Aloud player bar with
+  open the conversation in Conduit (a reply being read aloud carries on, playing
+  or paused, in Conduit's Read Aloud player bar with
   pause, resume, speed, and stop controls), or tap **Live** to open a live voice call in
   that conversation inside Conduit (preserving all six voice modes: `Classic`,
   `GeminiLive`, `QwenLive`, `GptLive`, `GrokLive`, `LocalLive`). Keyboard view uses the
   same unbounded gradient and conversation stream with an inline working orb and
-  a **Speak replies** toggle.
+  a **Speak replies** toggle (off by default; turning it off also stops the
+  reply being read).
+- **Pause and resume a spoken reply.** Tap the orb to pause Hermes and tap again
+  to resume; a paused orb dims and shows a play symbol. While a reply is playing
+  or paused the mic button says **Talk**: it pauses the reply and listens (the
+  button turns blue and says **Listening**), and tapping it again, silence,
+  background noise, or a microphone error goes back to paused. Tapping the orb
+  while listening resumes the reply. Opening or closing the keyboard never
+  interrupts a reply: a small pause control sits above the text box, and going
+  back to voice leaves the mic off while a reply is playing or paused. The reply
+  ends when you send something new, by voice or text, or leave the overlay;
+  answering a confirmation card does not end it.
 - **Ask about the screen (opt-in per turn).** When **Offer screen context** is
   on, both the voice and keyboard views show **Screenshot** and **Screen text**
   buttons above the chat for content delivered by the system assist framework
