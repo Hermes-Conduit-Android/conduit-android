@@ -6,6 +6,6 @@
     <color name="widget_agent_text_secondary">@android:color/system_neutral2_700</color>
     <color name="widget_agent_accent">@android:color/system_accent1_600</color>
     <color name="widget_agent_fill">@android:color/system_accent2_100</color>
-    <color name="widget_agent_good">#FF218745</color>
+    <color name="widget_agent_good">#FF177845</color>
     <color name="widget_agent_bad">#FFD70015</color>
 </resources>

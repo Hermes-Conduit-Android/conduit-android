@@ -18,7 +18,9 @@ import app.conduit.android.data.AgentWidgetAction
 import app.conduit.android.data.AgentWidgetLogic
 import app.conduit.android.data.AgentWidgetParse
 import app.conduit.android.data.AgentWidgetRecord
+import app.conduit.android.data.AgentWidgetState
 import app.conduit.android.data.AgentWidgetStore
+import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -30,6 +32,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
@@ -178,6 +181,21 @@ class AgentWidgetProviderTest {
         assertEquals("Water", AgentWidgetStore.get(context, mine.id)!!.spec.title)
         assertEquals(appWidgetId, AgentWidgetStore.get(context, mine.id)!!.appWidgetId)
         assertNull(theirs.appWidgetId)
+    }
+
+    @Test
+    fun aWidgetSavedForAnotherProfileDropsWhatTheLastOnesSourcesSaid() {
+        val first = AgentWidgetStore.createOrUpdate(context, spec, "dash", "ada")
+        fun say(text: String) = AgentWidgetStore.updateState(context, first.id, first.nonce) {
+            it.copy(values = mapOf("status" to text), data = JsonObject(emptyMap()), counters = mapOf("water" to 5), callsToday = 4)
+        }
+        say("Ada's")
+        assertEquals("Ada's", AgentWidgetStore.createOrUpdate(context, spec, "dash", "ada").state.values["status"])
+        val moved = AgentWidgetStore.createOrUpdate(context, spec, "dash", "roman")
+        assertEquals(AgentWidgetState(counters = mapOf("water" to 5), callsToday = 4), moved.state)
+        // A refresh that was still running for the first profile can't save its answer any more.
+        assertNull(say("Ada's again"))
+        assertEquals(moved, AgentWidgetStore.get(context, first.id))
     }
 
     @Test
@@ -358,6 +376,27 @@ class AgentWidgetProviderTest {
         assertNotNull(chart.drawable)
         assertEquals(PorterDuffColorFilter(context.getColor(R.color.widget_agent_accent), PorterDuff.Mode.SRC_ATOP), chart.colorFilter)
         assertEquals("Run", text(R.id.agent_list_items).text.toString())
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun aLongNumberIsCutBeforeItsUnitAndChange() {
+        fun statRow(value: String): List<View> {
+            val stat = AgentWidgetParse.parse(
+                """{"id":"s","title":"T","blocks":[{"type":"stat","value":"$value","unit":"kg","delta":"-0.8"}]}""",
+            )!!
+            val id = AgentWidgetStore.createOrUpdate(context, stat, "dash", "ada").id
+            AgentWidgetStore.bind(context, appWidgetId, id)
+            val view = inflate(appWidgetId)
+            fun exactly(size: Int) = View.MeasureSpec.makeMeasureSpec(size, View.MeasureSpec.EXACTLY)
+            view.measure(exactly(180), exactly(200)) // 1 px is 1 dp here
+            return listOf(R.id.agent_stat_value, R.id.agent_stat_unit, R.id.agent_stat_delta).map(view::findViewById)
+        }
+        val short = statRow("7").map { it.measuredWidth }
+        val long = statRow("1234567890.12").map { it.measuredWidth }
+        assertEquals(short.drop(1), long.drop(1))
+        assertTrue("$long", long[0] > short[0] && long.sum() + 14 <= 180 - 2 * 14)
+        assertTrue("a short number leaves no gap: $short", short[0] < 40)
     }
 
     @Test

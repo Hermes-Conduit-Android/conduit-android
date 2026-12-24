@@ -37,6 +37,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.conduit.android.ConduitApp
@@ -226,7 +227,9 @@ private fun PreviewStat(block: AgentWidgetBlock.Stat) {
                 color = ConduitColors.TextPrimary,
                 fontSize = 34.sp,
                 fontWeight = FontWeight.Bold,
-                modifier = Modifier.alignByBaseline(),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false).alignByBaseline(),
             )
             block.unit?.let {
                 Text(it, Modifier.alignByBaseline().padding(start = 4.dp), color = ConduitColors.TextSecondary, fontSize = 14.sp)

@@ -103,7 +103,7 @@ class AgentWidgetJobService : JobService() {
         // the widget later says it didn't finish instead of spinning forever.
         show("…", inFlight = true)
         try {
-            val reply = AgentWidgetPrompt.runFull(app, action.prompt, record.profile, record.shown.title, record.dashboardId) {
+            val reply = AgentWidgetPrompt.runFull(app, action.prompt, record.profile, record.chatTitle, record.dashboardId) {
                 AgentWidgetRefresh.owned(app, record)
             }
             show(reply?.take(AgentWidgetParse.MAX_VALUE)?.trimEnd() ?: tr("No reply yet — check the chat"))

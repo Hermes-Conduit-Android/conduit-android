@@ -56,6 +56,9 @@ object AgentWidgetPrompt {
     private const val POLL_MS = 1_500L
     private val TURN_ROLES = setOf("user", "assistant", "tool")
 
+    /** Notes Hermes writes between turns as user rows. The other kinds start a turn, so an answer is still to come. */
+    private val NOTE_KINDS = setOf("internal_notification", "model_switch", "personality_switch")
+
     /**
      * The agent's whole reply, or null when it didn't answer in time. Every request is fenced to the socket
      * generation open on the widget's dashboard, and [stillOwned] is checked
@@ -103,8 +106,9 @@ object AgentWidgetPrompt {
         val ids = rpcOrNull { connection.createSession(scope, expectedGeneration = gen, hidden = hidden) } ?: return null
         val live = ids.live?.ifBlank { null } ?: return null
         if (!bound()) return null
-        // An answer can name the widget, and Hermes knows a bot's own chat by its title: never use one bare.
-        rpcOrNull { connection.renameSession(live, (tr("Widget") + ": " + title).take(60), scope, expectedGeneration = gen) }
+        // Hermes knows a bot's own chat by its title, so a widget's never stands bare.
+        val chatTitle = if (title.isEmpty()) tr("Widget") else tr("Widget") + ": " + title
+        rpcOrNull { connection.renameSession(live, chatTitle.take(60), scope, expectedGeneration = gen) }
         if (!bound()) return null
         if (rpcOrNull { connection.sendPromptResult(live, prompt, scope, expectedGeneration = gen); Unit } == null) return null
         val stored = ids.stored.ifBlank { live }
@@ -136,7 +140,9 @@ object AgentWidgetPrompt {
         )
         val rows = (response["messages"] ?: response["data"] ?: response["_array"]) as? JsonArray ?: return null
         fun JsonObject.text(key: String) = (this[key] as? JsonPrimitive)?.contentOrNull
-        val last = rows.filterIsInstance<JsonObject>().lastOrNull { it.text("role") in TURN_ROLES } ?: return null
+        val last = rows.filterIsInstance<JsonObject>().lastOrNull { row ->
+            row.text("role") in TURN_ROLES && Parse.transcript(JsonArray(listOf(row))).none { it.displayKind in NOTE_KINDS }
+        } ?: return null
         if (last.text("role") != "assistant" || (last["tool_calls"] as? JsonArray).orEmpty().isNotEmpty()) return null
         // Hermes closes a turn that failed with a row of its own, which isn't the agent's answer.
         if (last.text("display_kind") == "failed_turn" && !failureNotice) return null
@@ -261,7 +267,7 @@ object AgentWidgetRefresh {
             is AgentWidgetBinding.Prompt -> {
                 if (!AgentWidgetStore.reserveCall(context, record.id, record.nonce)) throw IOException(tr("Daily limit reached"))
                 AgentWidgetPrompt.runFull(
-                    app, binding.prompt, record.profile, record.shown.title, record.dashboardId, hidden = true,
+                    app, binding.prompt, record.profile, record.chatTitle, record.dashboardId, hidden = true,
                 ) { owned(app, record) } ?: throw IOException(tr("The agent didn't answer in time. Refresh to try again."))
             }
             is AgentWidgetBinding.Cron ->
@@ -279,9 +285,10 @@ object AgentWidgetRefresh {
         val match = jobs.firstOrNull { it.id == job } ?: jobs.firstOrNull { it.name?.trim().equals(job.trim(), ignoreCase = true) }
             ?: throw IOException(trf("No scheduled job is named “%s”. Open the widget to change it.", job))
         val runs = api.runs(match.id, profile).filterNot { it.isActive }.ifEmpty { throw IOException(tr("The job hasn't run yet. Run it in Scheduled Jobs.")) }
-        val home = if (runs.any { !it.opensChat }) api.profileHome(profile) else ""
+        var home: String? = null
         return runs.firstNotNullOfOrNull { run ->
-            val document = if (run.opensChat) null else api.scriptDocument(run, home, profile)
+            val document = if (run.opensChat) null
+            else api.scriptDocument(run, home ?: api.profileHome(profile).also { home = it }, profile)
             if (run.failed || document?.let(CronParse::scriptFailed) == true) {
                 if (run === runs.first()) throw IOException(tr("The job's last run failed. Check it in Scheduled Jobs."))
                 return@firstNotNullOfOrNull null

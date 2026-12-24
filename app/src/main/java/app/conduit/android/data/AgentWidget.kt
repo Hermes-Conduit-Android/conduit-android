@@ -189,6 +189,9 @@ data class AgentWidgetRecord(
 ) {
     /** The spec as the widget shows it, with its data filled in. */
     val shown: AgentWidgetSpec get() = AgentWidgetLogic.filled(spec, state.data ?: spec.data)
+
+    /** The title for its chats, or "" when it comes from an answer: what a source says stays on the widget. */
+    val chatTitle: String get() = if (AgentWidgetLogic.PATH.matches(spec.title)) "" else spec.title
 }
 
 /** Parsing, limits and the pure rules behind a widget. */

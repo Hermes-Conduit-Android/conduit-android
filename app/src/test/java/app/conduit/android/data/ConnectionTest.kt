@@ -4486,14 +4486,14 @@ class ConnectionTest {
         }
         val conn = connection()
         conn.signIn(tokenCreds())
-        for (hidden in listOf(true, false)) {
-            assertEquals("73.2", AgentWidgetPrompt.runFull(conn, baseUrl(), "q", "default", "Weight", 5_000, hidden) { true })
+        for ((title, hidden) in listOf("Weight" to true, "" to false)) {
+            assertEquals("73.2", AgentWidgetPrompt.runFull(conn, baseUrl(), "q", "default", title, 5_000, hidden) { true })
         }
         val created = ws.jsonFrames.filter { it["method"]?.jsonPrimitive?.contentOrNull == "session.create" }
         assertEquals(listOf(true, null), created.map { it["params"]?.jsonObject?.get("hidden")?.jsonPrimitive?.booleanOrNull })
-        // A widget an answer named "Bot Chat" must not become the bot's own chat, which Hermes finds by that title.
+        // A widget named "Bot Chat" must not become the bot's own chat, which Hermes finds by that title.
         val named = ws.jsonFrames.filter { it["method"]?.jsonPrimitive?.contentOrNull == "session.title" }
-        assertEquals(listOf("Widget: Weight", "Widget: Weight"), named.map { it["params"]?.jsonObject?.get("title")?.jsonPrimitive?.contentOrNull })
+        assertEquals(listOf("Widget: Weight", "Widget"), named.map { it["params"]?.jsonObject?.get("title")?.jsonPrimitive?.contentOrNull })
     }
 
     @Test
@@ -4518,6 +4518,27 @@ class ConnectionTest {
         // A turn that failed is no value for a widget, but the person who tapped a button reads about it.
         assertNull(AgentWidgetPrompt.lastReply(conn, "s1", "default", baseUrl()))
         assertEquals("Your request was not processed.", AgentWidgetPrompt.lastReply(conn, "s1", "default", baseUrl(), failureNotice = true))
+    }
+
+    @Test
+    fun `a note after the final reply doesn't hide it, but a new turn does`() = runBlocking {
+        val replied = """{"id":1,"role":"assistant","content":"73.2 kg"}"""
+        val rows = ArrayDeque(
+            listOf(
+                """{"id":2,"role":"user","content":"Backup finished","display_kind":"internal_notification"}""",
+                """{"id":2,"role":"user","content":"[System: The active model for this chat has changed to gpt-x via provider openai.]","display_kind":"model_switch"}""",
+                """{"id":2,"role":"user","content":"The build is done","display_kind":"process_complete"}""",
+                """{"id":2,"role":"user","content":"And yesterday?"}""",
+            ),
+        )
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse =
+                if (request.path?.startsWith("/api/ws") == true) MockResponse().withWebSocketUpgrade(FakeServer(respond = autoRespond()))
+                else MockResponse().setBody("""{"messages":[$replied,${rows.removeFirst()}]}""")
+        }
+        val conn = connection()
+        conn.signIn(tokenCreds())
+        assertEquals(listOf("73.2 kg", "73.2 kg", null, null), List(4) { AgentWidgetPrompt.lastReply(conn, "s1", "default", baseUrl()) })
     }
 
     /** Answers the cron routes with [runs], each script run's document with [documents], and each run's chat with its reply in [replies]. */
@@ -4573,6 +4594,20 @@ class ConnectionTest {
                {"id":"done","source":"cron","is_active":false,"preview":"[IMPORTANT: …"}""",
             replies = mapOf("silent" to "[SILENT]", "done" to "Agent said this"),
         )
+        assertEquals("Agent said this", cronOutput("j1"))
+    }
+
+    @Test
+    fun `an agent's reply needs no script's file, so an older script run can't stop it`() = runBlocking {
+        answerCron(
+            """{"id":"done","source":"cron"},{"id":"cron_output:j1:2026-12-23_07-00-00","source":"cron_output"}""",
+            replies = mapOf("done" to "Agent said this"),
+        )
+        val answers = server.dispatcher
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse =
+                if (request.requestUrl?.encodedPath == "/api/profiles") MockResponse().setResponseCode(500) else answers.dispatch(request)
+        }
         assertEquals("Agent said this", cronOutput("j1"))
     }
 

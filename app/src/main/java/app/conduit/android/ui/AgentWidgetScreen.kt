@@ -122,7 +122,7 @@ fun AgentWidgetScreen(widgetId: String, onBack: () -> Unit) {
                             app,
                             prompt,
                             current.profile,
-                            title,
+                            current.chatTitle,
                             current.dashboardId,
                             stillOwned = ::owned,
                         )

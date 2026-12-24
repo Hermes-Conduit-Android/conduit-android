@@ -104,10 +104,15 @@ object AgentWidgetStore {
             ?.takeIf { it.dashboardId.equals(dashboardId, ignoreCase = true) }
         if (existing != null) {
             val updatedSpec = spec.copy(id = existing.id)
-            val updated = existing.copy(
+            val newProfile = profile.ifBlank { "default" }
+            val state = AgentWidgetLogic.carryState(existing.spec, updatedSpec, existing.state)
+            // Another profile must not show what the last one's sources said, nor take a refresh still running for it.
+            val updated = if (newProfile == existing.profile) existing.copy(spec = updatedSpec, state = state)
+            else existing.copy(
                 spec = updatedSpec,
-                profile = profile.ifBlank { "default" },
-                state = AgentWidgetLogic.carryState(existing.spec, updatedSpec, existing.state),
+                profile = newProfile,
+                state = AgentWidgetState(counters = state.counters, callsDate = state.callsDate, callsToday = state.callsToday),
+                nonce = AgentWidgetLogic.newId(),
             )
             write(context, records.map { if (it.id == existing.id) updated else it })
             return updated

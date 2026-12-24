@@ -348,6 +348,13 @@ class AgentWidgetTest {
     }
 
     @Test
+    fun aTitleFromAnAnswerIsNotSentBackAsAChatsName() {
+        val record = AgentWidgetRecord("weight", weight.copy(title = "$.name"), "dash", "ada", state = AgentWidgetState(data = weightData))
+        assertEquals("", record.chatTitle)
+        assertEquals("Water", record.copy(spec = weight.copy(title = "Water")).chatTitle)
+    }
+
+    @Test
     fun aWidgetBindingMustBeAbleToAnswerWithJson() {
         fun binding(json: String) = AgentWidgetParse.parse("""{"title":"T","binding":$json,"blocks":[{"type":"text","value":"v"}]}""")!!.binding
         assertEquals(AgentWidgetBinding.Url("https://example.com/w.json"), binding("""{"kind":"url","url":"https://example.com/w.json"}"""))
