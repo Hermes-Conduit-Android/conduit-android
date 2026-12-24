@@ -1,6 +1,7 @@
 package app.conduit.android.ui
 
 import app.conduit.android.data.tr
+import app.conduit.android.data.AnimatedPicture
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.conduit.android.data.BotCategories
@@ -68,6 +69,7 @@ data class CombinedBots(
     val bots: List<BotProfile> = emptyList(),
     val statuses: Map<String, BotPortraitStatus> = emptyMap(),
     val pictures: Map<String, ImageBitmap> = emptyMap(),
+    val moving: Map<String, ByteArray> = emptyMap(),
     val opening: String? = null,
     val asked: AskedChat? = null,
     val lastReplies: Map<String, BotLastReply> = emptyMap(),
@@ -110,6 +112,8 @@ data class BotsUiState(
     val order: BotOrder = BotOrder(),
     /** Bot pictures read from `profiles.get_asset`, by profile name. */
     val pictures: Map<String, ImageBitmap> = emptyMap(),
+    /** The file of each picture in [pictures] that moves, for the faces that play it. */
+    val moving: Map<String, ByteArray> = emptyMap(),
     /** What each bot is doing now, by profile name; a bot with no entry is idle. */
     val statuses: Map<String, BotPortraitStatus> = emptyMap(),
     /** What a bot last said in its Bot Chat, by that chat's id. */
@@ -128,6 +132,9 @@ data class BotsUiState(
 
     fun pictureOf(bot: BotProfile): ImageBitmap? =
         if (bot.dashboardId == null) pictures[bot.name] else combined?.pictures?.get(bot.key)
+
+    fun movingOf(bot: BotProfile): ByteArray? =
+        if (bot.dashboardId == null) moving[bot.name] else combined?.moving?.get(bot.key)
 
     fun isOpening(bot: BotProfile): Boolean =
         bot.key == if (bot.dashboardId == null) opening else combined?.opening
@@ -262,6 +269,7 @@ class BotsViewModel(
                         },
                         statuses = keyed(BotsUiState::statuses),
                         pictures = keyed(BotsUiState::pictures),
+                        moving = keyed(BotsUiState::moving),
                         asked = byId.firstNotNullOfOrNull { (id, bots) -> bots.asked?.copy(dashboardId = id) },
                         lastReplies = keyed(BotsUiState::lastReplies),
                         opening = byId.firstNotNullOfOrNull { (id, bots) -> bots.opening?.let { name -> "$id\u001F$name" } },
@@ -660,7 +668,7 @@ class BotsViewModel(
         for (bot in bots) {
             if (!bot.hasAvatar) {
                 // A picture removed elsewhere stops showing, on disk too.
-                if (pictureRequested.remove(bot.name)) _state.update { it.copy(pictures = it.pictures - bot.name) }
+                if (pictureRequested.remove(bot.name)) dropPicture(bot.name)
                 pictureStore?.let { store ->
                     viewModelScope.launch(Dispatchers.IO) { store.remove(bot.name) }
                 }
@@ -712,9 +720,18 @@ class BotsViewModel(
         } catch (e: Exception) {
             null
         } ?: return false
-        _state.update { it.copy(pictures = it.pictures + (name to bitmap)) }
+        val moves = AnimatedPicture.parse(bytes)?.isAnimated == true
+        _state.update {
+            it.copy(
+                pictures = it.pictures + (name to bitmap),
+                moving = if (moves) it.moving + (name to bytes) else it.moving - name,
+            )
+        }
         return true
     }
+
+    private fun dropPicture(name: String) =
+        _state.update { it.copy(pictures = it.pictures - name, moving = it.moving - name) }
 
     /** Reads [name]'s picture again after the person changed it. */
     fun reloadPicture(name: String) {
@@ -883,7 +900,7 @@ class BotsViewModel(
             val message = manager.delete(bot, connection.savedCredentials()?.profile ?: "default")
             if (message != null) _state.update { it.copy(error = message) }
             else {
-                _state.update { it.copy(pictures = it.pictures - bot.name) }
+                dropPicture(bot.name)
                 pictureStore?.let { store -> withContext(Dispatchers.IO) { store.remove(bot.name) } }
             }
         }
@@ -949,7 +966,7 @@ class BotsViewModel(
             if (draft.newAvatarPng != null) reloadPicture(bot.name)
             if (draft.removesAvatar && draft.newAvatarPng == null) {
                 pictureRequested.remove(bot.name)
-                _state.update { it.copy(pictures = it.pictures - bot.name) }
+                dropPicture(bot.name)
                 pictureStore?.let { store -> withContext(Dispatchers.IO) { store.remove(bot.name) } }
             }
             afterWrite()

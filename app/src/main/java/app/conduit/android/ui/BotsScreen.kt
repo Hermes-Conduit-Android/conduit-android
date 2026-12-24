@@ -6,7 +6,6 @@ import android.graphics.SweepGradient
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -127,7 +126,6 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -975,6 +973,7 @@ fun BotsScreen(
                         bot = bot,
                         size = 52.dp,
                         picture = state.pictureOf(bot),
+                        moving = state.movingOf(bot),
                     )
                 },
                 roomNameForId = { roomId -> roomsById[roomId]?.name },
@@ -3477,6 +3476,7 @@ private fun BotPortraitCell(
                     bot = bot,
                     size = portraitSize,
                     picture = state.pictureOf(bot),
+                    moving = state.movingOf(bot).takeIf { !workUi.isOverviewOpen },
                 )
 
                 if (opening) {
@@ -4279,6 +4279,8 @@ internal fun BotFace(
     size: Dp,
     modifier: Modifier = Modifier,
     picture: ImageBitmap? = null,
+    /** The picture's file where a moving one plays; rows and pickers leave it out and stay still. */
+    moving: ByteArray? = null,
 ) {
     val face = bot.faceLook
     val label = botDisplayName(bot)
@@ -4291,12 +4293,7 @@ internal fun BotFace(
         contentAlignment = Alignment.Center,
     ) {
         if (picture != null) {
-            Image(
-                bitmap = picture,
-                contentDescription = label,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
+            BotPicture(picture, moving, contentDescription = label)
         } else if (face != null) {
             Canvas(Modifier.fillMaxSize()) { drawStarterFace(face) }
         } else {
