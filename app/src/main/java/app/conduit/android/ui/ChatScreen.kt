@@ -526,7 +526,7 @@ fun ChatScreen(
     var contextSheetOpen by remember { mutableStateOf(false) }
     var modelPickerOpen by remember { mutableStateOf(false) }
     var botScreenOpen by rememberSaveable { mutableStateOf(false) }
-    var workspaceOpen by remember { mutableStateOf(false) }
+    var workspaceOpen by rememberSaveable { mutableStateOf(false) }
     val attachMenu = remember(viewModel) { AttachMenuState() }
     LaunchedEffect(voiceOpen) { if (voiceOpen) attachMenu.close() }
     var viewer by remember { mutableStateOf<ViewerRequest?>(null) }

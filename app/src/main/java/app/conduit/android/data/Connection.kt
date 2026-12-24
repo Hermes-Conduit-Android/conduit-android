@@ -3664,7 +3664,7 @@ class Connection(
         }
 
     private fun isTransientPasswordAuthFailure(e: AuthError): Boolean =
-        e is AuthError.Network || e is AuthError.RateLimited || (e is AuthError.Server && e.status >= 500)
+        e is AuthError.Network || e is AuthError.AccessDenied || e is AuthError.RateLimited || (e is AuthError.Server && e.status >= 500)
 
     private fun clearPasswordAuthCache() { passwordAuthGen++; passwordAuthCache = null }
 

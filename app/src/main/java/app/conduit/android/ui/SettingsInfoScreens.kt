@@ -62,7 +62,7 @@ import app.conduit.android.data.KeptStatus
 import app.conduit.android.data.SavedDashboardEntry
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
-import app.conduit.android.net.CustomHeaderStore
+import app.conduit.android.net.CustomHeaderPolicy
 import app.conduit.android.net.SocketState
 import app.conduit.android.ui.theme.AccentButtonStyle
 import app.conduit.android.ui.theme.CombinedDashboardBadge
@@ -526,7 +526,7 @@ fun ConnectionSettingsScreen(
         }
 
         item(key = "conn-extra-headers") {
-            val headers = CustomHeaderStore.shared.sendable(server)
+            val headers = CustomHeaderPolicy.sendable(savedExtraHeaders(server).orEmpty())
             ConduitSectionHeader(title = tr("Extra headers"), horizontalPadding = 0.dp)
             ConduitSettingsCard(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.fillMaxWidth()) {

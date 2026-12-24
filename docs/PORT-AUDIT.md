@@ -58,6 +58,10 @@ This revision updates the 2026-12-09 audit (master `466893f`); it does not super
 - **Pasting a link to a picture.** iOS downloads a copied picture link and attaches the picture. Android attaches copied pictures (`ui/ImagePasteField.kt`, after v0.3.0), but a link goes into the field as text.
 - **Attachments over 100 MB.** iOS offers up to 256 MB, sent as base64 in one socket message. OkHttp allows 16 MB per message, so Android uploads larger files to `/api/files/upload-stream`, which takes 100 MB (`Connection.uploadFile`).
 
+**Workspace folder**
+
+- **The rest of iOS' file actions.** New Folder, New File, text editing, Rename and Delete are built (`ui/WorkspaceEdits.kt`, `ui/WorkspaceEditorScreen.kt`). Missing: Move, Upload, Duplicate, Copy/Paste, search, file tabs, syntax colours, the Markdown toolbar, hidden configuration values, and editing from Artifacts or chat cards. On purpose, Replace It sends the date of the version it replaces, where iOS sends none.
+
 **Connectors (Skills & tools)**
 
 - **Connector editor and OAuth sign-in.** There is no connector editor page, no in-app OAuth sign-in, no Add Server by hand, and no saved keys. An OAuth connector tells the user to finish signing in from the Hermes dashboard. See `ui/CapabilityExtras.kt:510-511` and `:732`.
