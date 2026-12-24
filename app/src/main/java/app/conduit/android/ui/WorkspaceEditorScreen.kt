@@ -267,7 +267,6 @@ private fun WorkspaceDialogButton(
             text = text,
             color = if (enabled) color else ConduitColors.TextSecondary.copy(alpha = 0.5f),
             fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
         )
     }
 }
