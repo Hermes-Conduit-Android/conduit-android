@@ -51,7 +51,7 @@ class AutofillSemanticsUiTest {
     }
 
     // Compose Foundation auto-populates ContentType.Password on PasswordVisualTransformation
-    // fields, so opting a masked field out of autofill relies on ContentDataType.None.
+    // fields, so opting one of these out of autofill relies on ContentDataType.None.
     private fun assertMaskedNoAutofill(vararg labels: String) = labels.forEach { label ->
         composeRule.onNode(hasSetTextAction() and hasText(label))
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDataType, ContentDataType.None))
@@ -128,6 +128,11 @@ class AutofillSemanticsUiTest {
     @Test
     fun `in-chat sudo secret and unlock prompts opt out of autofill`() {
         setCard { Column { for (k in listOf(InputPromptKind.Sudo, InputPromptKind.Secret, InputPromptKind.VaultUnlock)) PromptCard(k) } }
+        listOf("sudo password", "Secret value", "Master password").forEach { label ->
+            composeRule.onNode(hasSetTextAction() and hasText(label))
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentType, NotForAutofill))
+                .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Password))
+        }
         assertMaskedNoAutofill("sudo password", "Secret value", "Master password")
     }
 

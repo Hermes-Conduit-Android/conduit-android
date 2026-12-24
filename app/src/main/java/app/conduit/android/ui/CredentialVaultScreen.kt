@@ -355,15 +355,15 @@ private fun ManagerCard(
     ConduitSettingsCard(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    source.displayName, Modifier.weight(1f, fill = false), color = ConduitColors.TextPrimary,
-                    style = MaterialTheme.typography.titleSmall,
-                )
-                SettingsStatusPill(source.status, if (source.enabled && source.unlocked) ConduitColors.Success else ConduitColors.TextSecondary)
+                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        source.displayName, Modifier.weight(1f, fill = false), color = ConduitColors.TextPrimary,
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    SettingsStatusPill(source.status, if (source.enabled && source.unlocked) ConduitColors.Success else ConduitColors.TextSecondary)
+                }
                 if (source.installed) {
-                    Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End) {
-                        Switch(checked, onEnabled, Modifier.semantics { contentDescription = source.displayName }, enabled = enabled)
-                    }
+                    Switch(checked, onEnabled, Modifier.semantics { contentDescription = source.displayName }, enabled = enabled)
                 }
             }
             Note(source.caption)

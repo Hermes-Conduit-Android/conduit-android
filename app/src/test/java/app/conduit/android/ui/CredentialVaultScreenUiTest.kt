@@ -16,6 +16,7 @@ import androidx.compose.ui.autofill.ContentDataType
 import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -31,6 +32,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.text.AnnotatedString
 import androidx.lifecycle.Lifecycle
 import app.conduit.android.data.AppStrings
 import app.conduit.android.data.CredentialVault
@@ -121,6 +123,9 @@ class CredentialVaultScreenUiTest {
     private fun type(label: String, text: String) = field(label).performScrollTo().performTextInput(text)
     private fun openAdd() = compose.onNodeWithText("Add a login, card or address").performClick()
     private fun save() = compose.onNodeWithText("Save").performScrollTo().performClick()
+    /** Compose tells autofill a field with this property is a password, whatever else opts it out. */
+    private fun SemanticsNodeInteraction.assertNotAPassword() = assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Password))
+        .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.ContentType) or SemanticsMatcher.expectValue(SemanticsProperties.ContentType, NotForAutofill))
     private fun secretsOf(call: Int) = sent[call].second["secret"].toString()
 
     private fun fillLogin() {
@@ -171,7 +176,7 @@ class CredentialVaultScreenUiTest {
         openAdd()
         fun expect(label: String, type: ContentType?) = field(label).assert(
             SemanticsMatcher.expectValue(SemanticsProperties.ContentDataType, if (type == null) ContentDataType.None else ContentDataType.Text),
-        ).also { if (type != null) it.assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentType, type)) }
+        ).also { if (type != null) it.assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentType, type)) else it.assertNotAPassword() }
         expect("Email", LoginIdentifierContentType)
         expect("Password", ContentType.Password)
         listOf("Label, like GitHub work account", "Site, like github.com", "Authenticator key (optional)").forEach { expect(it, null) }
@@ -184,7 +189,9 @@ class CredentialVaultScreenUiTest {
         unlocked = false
         show()
         compose.onNodeWithText("Unlock").performClick()
-        field("Master password").assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDataType, ContentDataType.None))
+        field("Master password").assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDataType, ContentDataType.None)).assertNotAPassword()
+        type("Master password", "open sesame")
+        compose.onNode(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("•".repeat(11)))).assertExists()
     }
 
     @Test

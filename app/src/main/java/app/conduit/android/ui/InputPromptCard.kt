@@ -55,6 +55,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalAutofillManager
 import androidx.compose.ui.semantics.contentDataType
 import androidx.compose.ui.semantics.contentType
+import androidx.compose.ui.semantics.isSensitiveData
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -246,7 +247,11 @@ internal fun PromptField(
         singleLine = true,
         label = label?.let { { Text(it) } },
         placeholder = { Text(placeholder) },
-        visualTransformation = if (masked && !revealed) PasswordVisualTransformation() else VisualTransformation.None,
+        visualTransformation = when {
+            !masked || revealed -> VisualTransformation.None
+            autofillContentType == null -> UntaggedMask
+            else -> PasswordVisualTransformation()
+        },
         trailingIcon = if (!masked) null else {
             {
                 IconButton(onClick = { revealed = !revealed }, enabled = enabled) {
@@ -273,9 +278,24 @@ internal fun PromptField(
             disabledTextColor = ConduitColors.TextSecondary,
             unfocusedBorderColor = ConduitColors.CardStroke,
         ),
-        modifier = modifier.then(autofillContentType?.let { Modifier.semantics { contentType = it } } ?: Modifier.noAutofill()).fillMaxWidth(),
+        modifier = modifier
+            .then(autofillContentType?.let { Modifier.semantics { contentType = it } } ?: Modifier.noAutofill())
+            .then(if (!masked) Modifier else Modifier.semantics {
+                isSensitiveData = true
+                if (autofillContentType == null) contentType = NotForAutofill
+            })
+            .fillMaxWidth(),
     )
 }
+
+/**
+ * For a secret that isn't a login's password. Compose tells the phone's autofill that a field with a password
+ * keyboard, or drawn by [PasswordVisualTransformation] itself, is one, even with [noAutofill]. So it gets
+ * Android's hint for a field autofill has no part in (`HintConstants.AUTOFILL_HINT_NOT_APPLICABLE`), and the
+ * same dots under another name.
+ */
+internal val NotForAutofill = ContentType("notApplicable")
+private object UntaggedMask : VisualTransformation by PasswordVisualTransformation()
 
 /** Computes the wire answer for [kind], or null when nothing valid is entered yet. */
 internal fun inputPromptAnswer(kind: InputPromptKind, identifier: String, value: String): String? = when (kind) {
