@@ -702,6 +702,7 @@
     <string name="l_451c056fc564" formatted="false">"ライブページはまだありません"</string>
     <string name="l_451d11b030c6" formatted="false">"APIキーを使う"</string>
     <string name="l_45303cb23430" formatted="false">"以前、役に立たないと評価されました"</string>
+    <string name="l_4536ee7e3736" formatted="false">"ここにはフォルダがありません。"</string>
     <string name="l_4591f52ed735" formatted="false">"ダッシュボードは古いPulseを実行しています。アップデートを使うには再起動してください。"</string>
     <string name="l_45c956871393" formatted="false">"共有をオンにする"</string>
     <string name="l_45d2b734167f" formatted="false">"このファイルは Hermes ホスト上で変更されました"</string>
@@ -1034,6 +1035,7 @@
     <string name="l_6615fcd94df4" formatted="false">"終了条件: %s"</string>
     <string name="l_6662c40bac78" formatted="false">"キーボード"</string>
     <string name="l_66639f7d455d" formatted="false">"バイナリ"</string>
+    <string name="l_66744fd77768" formatted="false">"1つ上のフォルダ"</string>
     <string name="l_66a5373e286d" formatted="false">"HaetsalとHanulはChatGPTの韓国語の音声です。ほかの音声と同じく、通話の言語で話します。ChatGPTプランにない音声を選ぶと、通話は始まりません。"</string>
     <string name="l_66ad6e9f82f1" formatted="false">"%s まで一時停止中。"</string>
     <string name="l_66b7a7289e02" formatted="false">"画面で済ませました。続けてください。"</string>
@@ -1192,6 +1194,7 @@
     <string name="l_765170e5ce2b" formatted="false">"フォルダを選択"</string>
     <string name="l_768e0c1c6957" formatted="false">"タイトル"</string>
     <string name="l_76ad553ad38c" formatted="false">"ターミナルのバックエンドが Modal のときに使うイメージです。"</string>
+    <string name="l_76cdb9507216" formatted="false">"移動"</string>
     <string name="l_76e8589584e5" formatted="false">"Hermesがその判断を受け付けませんでした。"</string>
     <string name="l_76eb7251c0ac" formatted="false">"まだありません"</string>
     <string name="l_76eec760c9b6" formatted="false">"最近"</string>
@@ -2366,6 +2369,7 @@
     <string name="l_e9c45563358e" formatted="false">"警告"</string>
     <string name="l_e9f81751f28b" formatted="false">"保存されていない変更を破棄しますか？"</string>
     <string name="l_e9fad003b2ad" formatted="false">"ダッシュボードを削除しますか？"</string>
+    <string name="l_ea23c7d5b2b6" formatted="false">"ここに移動"</string>
     <string name="l_ea3d46e45f32" formatted="false">"聞き取り待機中"</string>
     <string name="l_ea757c97489c" formatted="false">"デバイスの設定"</string>
     <string name="l_eaaaa5062f44_other" formatted="false">"%s件のソースが非表示"</string>

@@ -730,6 +730,7 @@
     <string name="l_451c056fc564" formatted="false">"Ancora nessuna pagina live"</string>
     <string name="l_451d11b030c6" formatted="false">"Usa la chiave API"</string>
     <string name="l_45303cb23430" formatted="false">"Hai già detto che non era utile"</string>
+    <string name="l_4536ee7e3736" formatted="false">"Nessuna cartella qui."</string>
     <string name="l_4591f52ed735" formatted="false">"La dashboard esegue una copia meno recente di Pulse. Riavviala per usare l’aggiornamento."</string>
     <string name="l_45c956871393" formatted="false">"Attiva condivisione"</string>
     <string name="l_45d2b734167f" formatted="false">"Questo file è cambiato sull’host Hermes"</string>
@@ -1072,6 +1073,7 @@
     <string name="l_6615fcd94df4" formatted="false">"Fino a %s"</string>
     <string name="l_6662c40bac78" formatted="false">"Tastiera"</string>
     <string name="l_66639f7d455d" formatted="false">"Binario"</string>
+    <string name="l_66744fd77768" formatted="false">"Su di una cartella"</string>
     <string name="l_66a5373e286d" formatted="false">"Haetsal e Hanul sono le voci coreane di ChatGPT. Come le altre, parlano la lingua della chiamata. Se il tuo piano ChatGPT non offre una voce, la chiamata non parte."</string>
     <string name="l_66ad6e9f82f1" formatted="false">"In pausa fino al %s."</string>
     <string name="l_66b7a7289e02" formatted="false">"L’ho fatto sullo schermo. Continua."</string>
@@ -1234,6 +1236,7 @@
     <string name="l_765170e5ce2b" formatted="false">"Scegli cartella"</string>
     <string name="l_768e0c1c6957" formatted="false">"Titolo"</string>
     <string name="l_76ad553ad38c" formatted="false">"Immagine usata quando il backend del terminale è Modal."</string>
+    <string name="l_76cdb9507216" formatted="false">"Sposta"</string>
     <string name="l_76e8589584e5" formatted="false">"Hermes non ha accettato quella decisione."</string>
     <string name="l_76eb7251c0ac" formatted="false">"Ancora niente"</string>
     <string name="l_76eec760c9b6" formatted="false">"Recenti"</string>
@@ -2436,6 +2439,7 @@
     <string name="l_e9c45563358e" formatted="false">"Avviso"</string>
     <string name="l_e9f81751f28b" formatted="false">"Scartare le modifiche non salvate?"</string>
     <string name="l_e9fad003b2ad" formatted="false">"Rimuovere la dashboard?"</string>
+    <string name="l_ea23c7d5b2b6" formatted="false">"Sposta qui"</string>
     <string name="l_ea3d46e45f32" formatted="false">"Pronto ad ascoltare"</string>
     <string name="l_ea757c97489c" formatted="false">"Impostazioni del dispositivo"</string>
     <string name="l_eaaaa5062f44_many" formatted="false">"%s di fonti nascoste"</string>

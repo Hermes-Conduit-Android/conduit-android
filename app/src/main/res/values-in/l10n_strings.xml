@@ -702,6 +702,7 @@
     <string name="l_451c056fc564" formatted="false">"Belum Ada Halaman Langsung"</string>
     <string name="l_451d11b030c6" formatted="false">"Gunakan kunci API"</string>
     <string name="l_45303cb23430" formatted="false">"Anda sebelumnya bilang ini tidak berguna"</string>
+    <string name="l_4536ee7e3736" formatted="false">"Tidak ada folder di sini."</string>
     <string name="l_4591f52ed735" formatted="false">"Dasbor menjalankan salinan Pulse yang lebih lama. Mulai ulang untuk menggunakan pembaruan."</string>
     <string name="l_45c956871393" formatted="false">"Nyalakan berbagi"</string>
     <string name="l_45d2b734167f" formatted="false">"File ini berubah di host Hermes Anda"</string>
@@ -1034,6 +1035,7 @@
     <string name="l_6615fcd94df4" formatted="false">"Sampai %s"</string>
     <string name="l_6662c40bac78" formatted="false">"Keyboard"</string>
     <string name="l_66639f7d455d" formatted="false">"Biner"</string>
+    <string name="l_66744fd77768" formatted="false">"Naik Satu Folder"</string>
     <string name="l_66a5373e286d" formatted="false">"Haetsal dan Hanul adalah suara Korea ChatGPT. Seperti suara lainnya, keduanya berbicara dalam bahasa panggilan. Jika paket ChatGPT Anda tidak menyediakan suatu suara, panggilan tidak akan dimulai."</string>
     <string name="l_66ad6e9f82f1" formatted="false">"Dijeda hingga %s."</string>
     <string name="l_66b7a7289e02" formatted="false">"Sudah saya lakukan di layar. Lanjutkan."</string>
@@ -1192,6 +1194,7 @@
     <string name="l_765170e5ce2b" formatted="false">"Pilih Folder"</string>
     <string name="l_768e0c1c6957" formatted="false">"Judul"</string>
     <string name="l_76ad553ad38c" formatted="false">"Image yang dipakai saat backend terminal adalah Modal."</string>
+    <string name="l_76cdb9507216" formatted="false">"Pindahkan"</string>
     <string name="l_76e8589584e5" formatted="false">"Hermes tidak menerima keputusan itu."</string>
     <string name="l_76eb7251c0ac" formatted="false">"Belum ada"</string>
     <string name="l_76eec760c9b6" formatted="false">"Terbaru"</string>
@@ -2366,6 +2369,7 @@
     <string name="l_e9c45563358e" formatted="false">"Peringatan"</string>
     <string name="l_e9f81751f28b" formatted="false">"Buang perubahan yang belum disimpan?"</string>
     <string name="l_e9fad003b2ad" formatted="false">"Hapus Dasbor?"</string>
+    <string name="l_ea23c7d5b2b6" formatted="false">"Pindahkan ke Sini"</string>
     <string name="l_ea3d46e45f32" formatted="false">"Siap mendengarkan"</string>
     <string name="l_ea757c97489c" formatted="false">"Pengaturan perangkat"</string>
     <string name="l_eaaaa5062f44_other" formatted="false">"%s sumber disembunyikan"</string>

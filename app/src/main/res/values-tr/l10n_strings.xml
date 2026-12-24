@@ -716,6 +716,7 @@
     <string name="l_451c056fc564" formatted="false">"Henüz Canlı Sayfa Yok"</string>
     <string name="l_451d11b030c6" formatted="false">"API anahtarını kullan"</string>
     <string name="l_45303cb23430" formatted="false">"Daha önce bunun işe yaramadığını söylediniz"</string>
+    <string name="l_4536ee7e3736" formatted="false">"Burada klasör yok."</string>
     <string name="l_4591f52ed735" formatted="false">"Pano, Pulse'ın eski bir kopyasını çalıştırıyor. Güncellemeyi kullanmak için yeniden başlatın."</string>
     <string name="l_45c956871393" formatted="false">"Paylaşımı aç"</string>
     <string name="l_45d2b734167f" formatted="false">"Bu dosya Hermes sunucunuzda değişti"</string>
@@ -1053,6 +1054,7 @@
     <string name="l_6615fcd94df4" formatted="false">"Şu olana dek: %s"</string>
     <string name="l_6662c40bac78" formatted="false">"Klavye"</string>
     <string name="l_66639f7d455d" formatted="false">"İkili"</string>
+    <string name="l_66744fd77768" formatted="false">"Bir Üst Klasör"</string>
     <string name="l_66a5373e286d" formatted="false">"Haetsal ve Hanul, ChatGPT'nin Korece sesleridir. Diğerleri gibi aramanın dilinde konuşurlar. ChatGPT planınız bir sesi sunmuyorsa arama başlamaz."</string>
     <string name="l_66ad6e9f82f1" formatted="false">"%s tarihine kadar duraklatıldı."</string>
     <string name="l_66b7a7289e02" formatted="false">"Ekranda yaptım. Devam et."</string>
@@ -1213,6 +1215,7 @@
     <string name="l_765170e5ce2b" formatted="false">"Klasör Seç"</string>
     <string name="l_768e0c1c6957" formatted="false">"Başlık"</string>
     <string name="l_76ad553ad38c" formatted="false">"Terminal arka ucu Modal olduğunda kullanılan imaj."</string>
+    <string name="l_76cdb9507216" formatted="false">"Taşı"</string>
     <string name="l_76e8589584e5" formatted="false">"Hermes bu kararı kabul etmedi."</string>
     <string name="l_76eb7251c0ac" formatted="false">"Henüz bir şey yok"</string>
     <string name="l_76eec760c9b6" formatted="false">"Son Kullanılanlar"</string>
@@ -2401,6 +2404,7 @@
     <string name="l_e9c45563358e" formatted="false">"Uyarı"</string>
     <string name="l_e9f81751f28b" formatted="false">"Kaydedilmemiş değişiklikler silinsin mi?"</string>
     <string name="l_e9fad003b2ad" formatted="false">"Panel kaldırılsın mı?"</string>
+    <string name="l_ea23c7d5b2b6" formatted="false">"Buraya Taşı"</string>
     <string name="l_ea3d46e45f32" formatted="false">"Dinlemeye hazır"</string>
     <string name="l_ea757c97489c" formatted="false">"Cihaz ayarları"</string>
     <string name="l_eaaaa5062f44_one" formatted="false">"%s kaynak gizli"</string>

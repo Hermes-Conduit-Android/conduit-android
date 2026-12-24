@@ -744,6 +744,7 @@
     <string name="l_451c056fc564" formatted="false">"Brak stron na żywo"</string>
     <string name="l_451d11b030c6" formatted="false">"Użyj klucza API"</string>
     <string name="l_45303cb23430" formatted="false">"Wcześniej oceniono to jako nieprzydatne"</string>
+    <string name="l_4536ee7e3736" formatted="false">"Brak tu folderów."</string>
     <string name="l_4591f52ed735" formatted="false">"Panel uruchamia starszą wersję Pulse. Uruchom go ponownie, aby użyć aktualizacji."</string>
     <string name="l_45c956871393" formatted="false">"Włącz udostępnianie"</string>
     <string name="l_45d2b734167f" formatted="false">"Ten plik zmienił się na hoście Hermes"</string>
@@ -1091,6 +1092,7 @@
     <string name="l_6615fcd94df4" formatted="false">"Do: %s"</string>
     <string name="l_6662c40bac78" formatted="false">"Klawiatura"</string>
     <string name="l_66639f7d455d" formatted="false">"Binarny"</string>
+    <string name="l_66744fd77768" formatted="false">"Folder wyżej"</string>
     <string name="l_66a5373e286d" formatted="false">"Haetsal i Hanul to koreańskie głosy ChatGPT. Tak jak pozostałe mówią w języku rozmowy. Jeśli Twój plan ChatGPT nie oferuje danego głosu, rozmowa się nie rozpocznie."</string>
     <string name="l_66ad6e9f82f1" formatted="false">"Wstrzymano do %s."</string>
     <string name="l_66b7a7289e02" formatted="false">"Zrobiłem to na ekranie. Kontynuuj."</string>
@@ -1255,6 +1257,7 @@
     <string name="l_765170e5ce2b" formatted="false">"Wybierz folder"</string>
     <string name="l_768e0c1c6957" formatted="false">"Tytuł"</string>
     <string name="l_76ad553ad38c" formatted="false">"Obraz używany, gdy backendem terminala jest Modal."</string>
+    <string name="l_76cdb9507216" formatted="false">"Przenieś"</string>
     <string name="l_76e8589584e5" formatted="false">"Hermes nie zaakceptował tej decyzji."</string>
     <string name="l_76eb7251c0ac" formatted="false">"Na razie nic"</string>
     <string name="l_76eec760c9b6" formatted="false">"Ostatnie"</string>
@@ -2471,6 +2474,7 @@
     <string name="l_e9c45563358e" formatted="false">"Ostrzeżenie"</string>
     <string name="l_e9f81751f28b" formatted="false">"Odrzucić niezapisane zmiany?"</string>
     <string name="l_e9fad003b2ad" formatted="false">"Usunąć panel?"</string>
+    <string name="l_ea23c7d5b2b6" formatted="false">"Przenieś tutaj"</string>
     <string name="l_ea3d46e45f32" formatted="false">"Gotowość do słuchania"</string>
     <string name="l_ea757c97489c" formatted="false">"Ustawienia urządzenia"</string>
     <string name="l_eaaaa5062f44_few" formatted="false">"%s ukryte źródła"</string>

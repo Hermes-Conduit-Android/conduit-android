@@ -730,6 +730,7 @@
     <string name="l_451c056fc564" formatted="false">"Aún no hay páginas vivas"</string>
     <string name="l_451d11b030c6" formatted="false">"Usar la clave de API"</string>
     <string name="l_45303cb23430" formatted="false">"Ya dijiste que no era útil"</string>
+    <string name="l_4536ee7e3736" formatted="false">"No hay carpetas aquí."</string>
     <string name="l_4591f52ed735" formatted="false">"El panel está ejecutando una copia anterior de Pulse. Reinícialo para usar la actualización."</string>
     <string name="l_45c956871393" formatted="false">"Empezar a compartir"</string>
     <string name="l_45d2b734167f" formatted="false">"Este archivo cambió en tu host de Hermes"</string>
@@ -1072,6 +1073,7 @@
     <string name="l_6615fcd94df4" formatted="false">"Hasta %s"</string>
     <string name="l_6662c40bac78" formatted="false">"Teclado"</string>
     <string name="l_66639f7d455d" formatted="false">"Binario"</string>
+    <string name="l_66744fd77768" formatted="false">"Subir una carpeta"</string>
     <string name="l_66a5373e286d" formatted="false">"Haetsal y Hanul son las voces coreanas de ChatGPT. Como las demás, hablan el idioma de la llamada. Si tu plan de ChatGPT no ofrece una voz, la llamada no empezará."</string>
     <string name="l_66ad6e9f82f1" formatted="false">"En pausa hasta %s."</string>
     <string name="l_66b7a7289e02" formatted="false">"Ya lo hice en la pantalla. Continúa."</string>
@@ -1234,6 +1236,7 @@
     <string name="l_765170e5ce2b" formatted="false">"Elegir carpeta"</string>
     <string name="l_768e0c1c6957" formatted="false">"Título"</string>
     <string name="l_76ad553ad38c" formatted="false">"Imagen que se usa cuando el backend de terminal es Modal."</string>
+    <string name="l_76cdb9507216" formatted="false">"Mover"</string>
     <string name="l_76e8589584e5" formatted="false">"Hermes no aceptó esa decisión."</string>
     <string name="l_76eb7251c0ac" formatted="false">"Aún nada"</string>
     <string name="l_76eec760c9b6" formatted="false">"Recientes"</string>
@@ -2437,6 +2440,7 @@
     <string name="l_e9c45563358e" formatted="false">"Advertencia"</string>
     <string name="l_e9f81751f28b" formatted="false">"¿Descartar los cambios sin guardar?"</string>
     <string name="l_e9fad003b2ad" formatted="false">"¿Quitar panel?"</string>
+    <string name="l_ea23c7d5b2b6" formatted="false">"Mover aquí"</string>
     <string name="l_ea3d46e45f32" formatted="false">"Listo para escuchar"</string>
     <string name="l_ea757c97489c" formatted="false">"Ajustes del dispositivo"</string>
     <string name="l_eaaaa5062f44_many" formatted="false">"%s de fuentes ocultas"</string>

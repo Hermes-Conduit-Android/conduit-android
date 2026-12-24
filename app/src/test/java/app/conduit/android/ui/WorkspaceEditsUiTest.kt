@@ -6,6 +6,7 @@ import androidx.activity.ComponentDialog
 import androidx.activity.compose.setContent
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -126,6 +127,75 @@ class WorkspaceEditsUiTest {
         show()
         compose.onNodeWithContentDescription("More, a.txt").assertExists()
         compose.onNodeWithContentDescription("More, b.txt ").assertDoesNotExist()
+    }
+
+    @Test
+    fun `the move sheet walks the folders without the one that moves`() {
+        host.links["/alias"] = "/w"
+        host.folders += listOf("/w/src", "/w/out", "/w/out/deep", "/w/bad ")
+        show(waitFor = "src", root = "/alias")
+        menu("src", "Move")
+        waitForText("Move src")
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("out").fetchSemanticsNodes().size == 2 }
+        // The sheet's own rows: neither the folder that moves nor one the host would read as another.
+        compose.onAllNodesWithText("src").assertCountEquals(1)
+        compose.onAllNodesWithText("bad ").assertCountEquals(1)
+        compose.onNodeWithText("Up One Folder").assertDoesNotExist()
+        compose.onNodeWithText("Move Here").assertIsNotEnabled()
+        compose.onAllNodesWithText("out").onLast().performClick()
+        waitForText("deep")
+        compose.activityRule.scenario.recreate()
+        show(waitFor = "deep", root = "/alias")
+        compose.onNodeWithText("Up One Folder").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("out").fetchSemanticsNodes().size == 2 }
+        compose.onNodeWithText("Up One Folder").assertDoesNotExist()
+        compose.onAllNodesWithText("out").onLast().performClick()
+        waitForText("deep")
+        compose.onNodeWithText("Move Here").performClick()
+        waitForNo("Move Here")
+        assertEquals(listOf("move"), host.actions())
+        assertTrue("/w/out/src" in host.folders)
+    }
+
+    @Test
+    fun `a late listing doesn't replace the folder the sheet shows`() {
+        host.folders += listOf("/w/slow", "/w/slow/late", "/w/out")
+        host.put("/w/a.txt", "one")
+        show()
+        menu("a.txt", "Move")
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("slow").fetchSemanticsNodes().size == 2 }
+        val release = CountDownLatch(1)
+        val held = AtomicBoolean(true)
+        host.afterGet = { if (it == "list" && held.getAndSet(false)) release.await(10, TimeUnit.SECONDS) }
+        compose.onAllNodesWithText("slow").onLast().performClick()
+        compose.waitUntil(10_000) { !held.get() }
+        compose.onNodeWithText("Move Here").assertIsNotEnabled()
+        compose.onNodeWithText("Up One Folder").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("out").fetchSemanticsNodes().size == 2 }
+        release.countDown()
+        compose.waitForIdle()
+        compose.onNodeWithText("late").assertDoesNotExist()
+        compose.onAllNodesWithText("out").assertCountEquals(2)
+    }
+
+    @Test
+    fun `a plugin turned off under the move sheet takes Move Here away`() {
+        host.folders += "/w/out"
+        host.put("/w/a.txt", "one")
+        show()
+        host.plugin = false
+        menu("a.txt", "Move")
+        waitForNo("Move Here")
+        assertTrue(host.posts.isEmpty())
+    }
+
+    @Test
+    fun `a name starting with a space offers a rename but no move`() {
+        host.put("/w/ b", "one")
+        show(waitFor = " b")
+        compose.onNodeWithContentDescription("More,  b").performClick()
+        compose.onNodeWithText("Rename").assertExists()
+        compose.onNodeWithText("Move").assertDoesNotExist()
     }
 
     /** Recent is read last: once when the folder opens, then once for each refresh. */

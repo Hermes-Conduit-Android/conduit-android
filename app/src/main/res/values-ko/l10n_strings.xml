@@ -702,6 +702,7 @@
     <string name="l_451c056fc564" formatted="false">"아직 라이브 페이지 없음"</string>
     <string name="l_451d11b030c6" formatted="false">"API 키 사용"</string>
     <string name="l_45303cb23430" formatted="false">"전에 유용하지 않다고 하셨습니다"</string>
+    <string name="l_4536ee7e3736" formatted="false">"여기에는 폴더가 없습니다."</string>
     <string name="l_4591f52ed735" formatted="false">"대시보드가 이전 버전의 Pulse를 실행 중입니다. 업데이트를 사용하려면 다시 시작하세요."</string>
     <string name="l_45c956871393" formatted="false">"공유 켜기"</string>
     <string name="l_45d2b734167f" formatted="false">"이 파일이 Hermes 호스트에서 변경되었습니다"</string>
@@ -1034,6 +1035,7 @@
     <string name="l_6615fcd94df4" formatted="false">"종료 조건: %s"</string>
     <string name="l_6662c40bac78" formatted="false">"키보드"</string>
     <string name="l_66639f7d455d" formatted="false">"바이너리"</string>
+    <string name="l_66744fd77768" formatted="false">"상위 폴더로"</string>
     <string name="l_66a5373e286d" formatted="false">"햇살(Haetsal)과 한울(Hanul)은 ChatGPT의 한국어 음성이에요. 다른 음성처럼 통화 언어로 말해요. ChatGPT 요금제에서 제공하지 않는 음성이면 통화가 시작되지 않아요."</string>
     <string name="l_66ad6e9f82f1" formatted="false">"%s까지 일시 정지됨."</string>
     <string name="l_66b7a7289e02" formatted="false">"화면에서 했어요. 계속하세요."</string>
@@ -1192,6 +1194,7 @@
     <string name="l_765170e5ce2b" formatted="false">"폴더 선택"</string>
     <string name="l_768e0c1c6957" formatted="false">"제목"</string>
     <string name="l_76ad553ad38c" formatted="false">"터미널 백엔드가 Modal일 때 사용하는 이미지입니다."</string>
+    <string name="l_76cdb9507216" formatted="false">"이동"</string>
     <string name="l_76e8589584e5" formatted="false">"Hermes가 그 결정을 받아들이지 않았어요."</string>
     <string name="l_76eb7251c0ac" formatted="false">"아직 없음"</string>
     <string name="l_76eec760c9b6" formatted="false">"최근"</string>
@@ -2366,6 +2369,7 @@
     <string name="l_e9c45563358e" formatted="false">"경고"</string>
     <string name="l_e9f81751f28b" formatted="false">"저장되지 않은 변경 사항을 버릴까요?"</string>
     <string name="l_e9fad003b2ad" formatted="false">"대시보드를 제거할까요?"</string>
+    <string name="l_ea23c7d5b2b6" formatted="false">"여기로 이동"</string>
     <string name="l_ea3d46e45f32" formatted="false">"들을 준비 완료"</string>
     <string name="l_ea757c97489c" formatted="false">"기기 설정"</string>
     <string name="l_eaaaa5062f44_other" formatted="false">"소스 %s개 숨김"</string>

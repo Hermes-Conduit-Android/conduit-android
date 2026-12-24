@@ -24,11 +24,21 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Where a change goes, taken when it starts: switching dashboard, profile or folder never redirects it. */
-class WorkspaceTarget(val api: WorkspaceApi, val dashboard: String?, val profile: String, val root: String) {
+class WorkspaceTarget(
+    val api: WorkspaceApi,
+    val dashboard: String?,
+    val profile: String,
+    val root: String,
+    /** [root] as the host names it: the root may be a link or `~`. */
+    val top: String = root,
+) {
 
     /** Whether the host would read [entry]'s path, and the folder around it, as they are. */
     fun canChange(entry: WorkspaceEntry): Boolean =
         listOf(root, entry.path, WorkspacePaths.parent(entry.path).orEmpty()).all(WorkspacePaths::isExact)
+
+    /** Whether [entry] can go to another folder too, where the host reads its name again. */
+    fun canCarry(entry: WorkspaceEntry): Boolean = canChange(entry) && WorkspacePaths.isExact(entry.name)
 
     /** [entry]'s date and then its bytes, so the date is never newer than the text. Null when it is gone. */
     internal suspend fun read(entry: WorkspaceEntry, maxBytes: Int = Int.MAX_VALUE): HostFile? {
@@ -63,6 +73,11 @@ sealed interface WorkspaceDialog {
 
     class Create(override val target: WorkspaceTarget, val folder: String, val isDirectory: Boolean) : WorkspaceDialog
     class Rename(override val target: WorkspaceTarget, val entry: WorkspaceEntry) : WorkspaceDialog
+    class Move(override val target: WorkspaceTarget, val entry: WorkspaceEntry) : WorkspaceDialog {
+        /** The folder the sheet shows, which is where Move Here moves to. */
+        var folder by mutableStateOf(target.top)
+            internal set
+    }
     class Delete(override val target: WorkspaceTarget, val entry: WorkspaceEntry) : WorkspaceDialog
 }
 
@@ -108,6 +123,14 @@ class WorkspaceEditsViewModel(
         dialog = question
     }
 
+    /** Shows [folder] in the open Move sheet. */
+    fun browse(folder: String) {
+        val asked = dialog as? WorkspaceDialog.Move ?: return
+        if (busy) return
+        dialogError = null
+        asked.folder = folder
+    }
+
     fun dismissDialog() {
         if (!busy) dialog = null
     }
@@ -129,7 +152,7 @@ class WorkspaceEditsViewModel(
         viewing = null
     }
 
-    /** Answers the open [dialog]; [rawName] is what was typed, unused by a delete. */
+    /** Answers the open [dialog]; [rawName] is what was typed, unused by a move or a delete. */
     fun confirm(rawName: String = "") {
         val asked = dialog ?: return
         val api = asked.target.api
@@ -137,6 +160,11 @@ class WorkspaceEditsViewModel(
         val profile = asked.target.profile
         when (asked) {
             is WorkspaceDialog.Delete -> perform(asked, asked.entry) { api.delete(root, asked.entry, profile) }
+            is WorkspaceDialog.Move -> {
+                val folder = asked.folder
+                if (!WorkspacePaths.canMove(asked.entry.path, folder)) return
+                perform(asked, asked.entry) { api.move(root, asked.entry, folder, profile) }
+            }
             is WorkspaceDialog.Create -> {
                 val name = WorkspaceDocument.validName(rawName) ?: return
                 perform(asked) {

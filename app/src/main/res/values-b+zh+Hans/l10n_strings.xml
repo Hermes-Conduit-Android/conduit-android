@@ -921,6 +921,7 @@
     <string name="l_451c056fc564" formatted="false">"还没有实时页面"</string>
     <string name="l_451d11b030c6" formatted="false">"使用 API 密钥"</string>
     <string name="l_45303cb23430" formatted="false">"你之前说过它没用"</string>
+    <string name="l_4536ee7e3736" formatted="false">"这里没有文件夹。"</string>
     <string name="l_4591f52ed735" formatted="false">"仪表板正在运行旧版 Pulse。请重新启动它以使用更新。"</string>
     <string name="l_4599dfc81b78" formatted="false">"主机密钥格式错误"</string>
     <string name="l_45c956871393" formatted="false">"开启共享"</string>
@@ -1355,6 +1356,7 @@
     <string name="l_6639cc226080" formatted="false">"请先在“设置”&gt;“通知”中将这部手机与此配置文件配对。此配置文件完成配对前，Hermes 来电会保持关闭。"</string>
     <string name="l_6662c40bac78" formatted="false">"键盘"</string>
     <string name="l_66639f7d455d" formatted="false">"二进制"</string>
+    <string name="l_66744fd77768" formatted="false">"上一级文件夹"</string>
     <string name="l_66a5373e286d" formatted="false">"Haetsal（햇살）和 Hanul（한울）是 ChatGPT 的韩语语音。和其他语音一样，它们用通话的语言说话。如果你的 ChatGPT 方案不提供某个语音，通话将无法开始。"</string>
     <string name="l_66aabd91fc41" formatted="false">"新"</string>
     <string name="l_66ad6e9f82f1" formatted="false">"已暂停至 %s。"</string>
@@ -1568,6 +1570,7 @@
     <string name="l_768e0c1c6957" formatted="false">"标题"</string>
     <string name="l_76ad553ad38c" formatted="false">"终端后端为 Modal 时使用的镜像。"</string>
     <string name="l_76af43ee9f00" formatted="false">"没有置顶的聊天"</string>
+    <string name="l_76cdb9507216" formatted="false">"移动"</string>
     <string name="l_76e8589584e5" formatted="false">"Hermes 未接受该决定。"</string>
     <string name="l_76eb7251c0ac" formatted="false">"暂无内容"</string>
     <string name="l_76eec760c9b6" formatted="false">"最近"</string>
@@ -3098,6 +3101,7 @@
     <string name="l_e9f81751f28b" formatted="false">"放弃未保存的更改？"</string>
     <string name="l_e9fad003b2ad" formatted="false">"移除仪表板？"</string>
     <string name="l_e9fb8810c9e0" formatted="false">"每种提醒类别的声音、震动与优先级"</string>
+    <string name="l_ea23c7d5b2b6" formatted="false">"移到这里"</string>
     <string name="l_ea3d46e45f32" formatted="false">"准备聆听"</string>
     <string name="l_ea6a01a04367" formatted="false">"标记为当前使用"</string>
     <string name="l_ea757c97489c" formatted="false">"设备设置"</string>

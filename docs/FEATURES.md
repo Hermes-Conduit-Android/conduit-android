@@ -1029,9 +1029,14 @@ When the host plugin serves the folder, you can also change it:
 
 - **+** makes a New Folder or New File in the folder the breadcrumb ends
   in. A new file opens in the editor.
-- A long press on a row, or its **⋯** button, offers **Rename** and
-  **Delete**. A delete is permanent and takes a folder's whole contents,
-  including files Conduit doesn't list, so it always asks first.
+- A long press on a row, or its **⋯** button, offers **Rename**,
+  **Move** and **Delete**. A delete is permanent and takes a folder's whole
+  contents, including files Conduit doesn't list, so it always asks first.
+- **Move** opens a sheet with the open folder's folders, one level at a
+  time. It doesn't list the folder that moves, and **Move Here** is off where
+  the entry already is. A name that is taken there is refused, never
+  replaced. The host lists at most 2000 items of a folder, and the sheet
+  doesn't say when some are missing.
 - **Edit** in the file viewer opens a plain text editor. It takes UTF-8
   files up to 256 KB with one kind of line ending, and keeps the file's
   line endings and byte order mark.
@@ -1053,12 +1058,15 @@ because the plugin strips those spaces and would change another file. Before
 it makes, renames or deletes anything, Conduit checks how the host reads the
 path, and sends nothing when it leads elsewhere: the host could change what a
 link points to. So links can't be renamed or deleted here, except a link to a
-folder on an SSH profile, where only the link itself changes. A link to a file
+folder on an SSH profile, where only the link itself changes. A move is
+stricter: it sends nothing for any link, or into one, on SSH too, and it isn't
+offered for a name that starts or ends with a space, which would arrive
+without it. A link to a file
 inside the open folder can be edited when the files are on the Hermes host
 itself: the save goes into the linked file and the link stays. On an SSH
 profile, or when it leads outside the folder, it can only be read. With Hermes' own
-listing (no plugin) nothing can be changed. **Not ported**: moving to another
-folder, upload, duplicate and copy/paste, search, file
+listing (no plugin) nothing can be changed. **Not ported**: dragging to
+move, upload, duplicate and copy/paste, search, file
 tabs, syntax colours, the Markdown toolbar, hiding configuration values, and
 editing from Artifacts or chat cards.
 

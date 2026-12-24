@@ -144,8 +144,22 @@ fun WorkspaceScreen(
     var gallery by remember { mutableStateOf<GalleryRequest?>(null) }
     var showsRecent by remember { mutableStateOf(false) }
     var focusedFolder by remember { mutableStateOf<String?>(null) }
-    val target = remember(controller, controller.root, controller.canChange) {
-        controller.root?.takeIf { controller.canChange }?.let { root -> api?.let { WorkspaceTarget(it, dashboard, profile, root) } }
+    val target = remember(controller, controller.root, controller.realRoot, controller.canChange) {
+        controller.root?.takeIf { controller.canChange }?.let { root ->
+            api?.let { WorkspaceTarget(it, dashboard, profile, root, controller.realRoot ?: root) }
+        }
+    }
+
+    /** What [entry]'s menu offers, in iOS' order. */
+    fun actions(entry: WorkspaceEntry): List<WorkspaceRowAction> {
+        val changes = target?.takeIf { it.canChange(entry) } ?: return emptyList()
+        return buildList {
+            add(WorkspaceRowAction(tr("Rename")) { edits.ask(WorkspaceDialog.Rename(changes, entry)) })
+            if (changes.canCarry(entry)) {
+                add(WorkspaceRowAction(tr("Move")) { edits.ask(WorkspaceDialog.Move(changes, entry)) })
+            }
+            add(WorkspaceRowAction(tr("Delete"), destructive = true) { edits.ask(WorkspaceDialog.Delete(changes, entry)) })
+        }
     }
 
     val images = remember(controller.entries) {
@@ -346,8 +360,7 @@ fun WorkspaceScreen(
                                                     expanded = false,
                                                     loading = false,
                                                     detail = controller.relativeLocation(entry),
-                                                    target = target,
-                                                    onAsk = edits::ask,
+                                                    actions = actions(entry),
                                                     onClick = { open(entry) },
                                                 )
                                             }
@@ -403,8 +416,7 @@ fun WorkspaceScreen(
                                                 expanded = controller.expanded.contains(entry.path),
                                                 loading = controller.loading.contains(entry.path),
                                                 detail = controller.detail(entry, context),
-                                                target = target,
-                                                onAsk = edits::ask,
+                                                actions = actions(entry),
                                                 onClick = { open(entry) },
                                             )
                                         }
@@ -835,7 +847,10 @@ private fun WorkspaceAddButton(onCreate: (isDirectory: Boolean) -> Unit) {
     }
 }
 
-/** Opens on a tap. With a [target], a long press or the ⋯ button offers Rename and Delete. */
+/** One line of a row's menu. */
+private class WorkspaceRowAction(val label: String, val destructive: Boolean = false, val run: () -> Unit)
+
+/** Opens on a tap. A long press or the ⋯ button offers [actions], when there are any. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun WorkspaceTreeRow(
@@ -844,18 +859,14 @@ private fun WorkspaceTreeRow(
     expanded: Boolean,
     loading: Boolean,
     detail: String,
-    target: WorkspaceTarget?,
-    onAsk: (WorkspaceDialog) -> Unit,
+    actions: List<WorkspaceRowAction>,
     onClick: () -> Unit,
 ) {
     val (icon, tint) = workspaceEntryIcon(entry, expanded)
     val view = LocalView.current
-    val changes = target?.takeIf { it.canChange(entry) }
-    // The questions are made when the menu opens, so a refresh under it can't point them at another file.
-    fun questions(): List<Pair<String, WorkspaceDialog>> = changes?.let {
-        listOf(tr("Rename") to WorkspaceDialog.Rename(it, entry), tr("Delete") to WorkspaceDialog.Delete(it, entry))
-    }.orEmpty()
-    var menu by remember { mutableStateOf<List<Pair<String, WorkspaceDialog>>>(emptyList()) }
+    // Kept as they were when the menu opened, so a refresh under it can't point them at another file.
+    var menu by remember { mutableStateOf<List<WorkspaceRowAction>>(emptyList()) }
+    val openMenu = { menu = actions }.takeIf { actions.isNotEmpty() }
     val indent = (14 + depth * 18).dp
 
     Row(
@@ -865,20 +876,20 @@ private fun WorkspaceTreeRow(
             .combinedClickable(
                 role = Role.Button,
                 onClick = onClick,
-                onLongClickLabel = changes?.let { tr("More") },
-                onLongClick = changes?.let {
+                onLongClickLabel = openMenu?.let { tr("More") },
+                onLongClick = openMenu?.let {
                     {
                         Haptics.longPress(view)
-                        menu = questions()
+                        it()
                     }
                 },
             )
             .semantics {
-                customActions = questions().map { (label, question) ->
-                    CustomAccessibilityAction(label) { onAsk(question); true }
+                customActions = actions.map { action ->
+                    CustomAccessibilityAction(action.label) { action.run(); true }
                 }
             }
-            .padding(start = indent, end = if (changes == null) 12.dp else 2.dp, top = 2.dp, bottom = 2.dp),
+            .padding(start = indent, end = if (openMenu == null) 12.dp else 2.dp, top = 2.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -924,27 +935,27 @@ private fun WorkspaceTreeRow(
                 strokeWidth = 1.5.dp,
             )
         }
-        if (changes != null) {
+        if (openMenu != null) {
             Box {
                 Box(
                     modifier = Modifier
                         .size(48.dp)
                         .clip(CircleShape)
-                        .clickable(role = Role.Button) { menu = questions() }
+                        .clickable(role = Role.Button, onClick = openMenu)
                         .semantics { contentDescription = tr("More") + ", " + entry.name },
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(Icons.Rounded.MoreHoriz, null, Modifier.size(18.dp), tint = ConduitColors.TextSecondary)
                 }
                 ConduitDropdownMenu(expanded = menu.isNotEmpty(), onDismissRequest = { menu = emptyList() }) {
-                    menu.forEach { (label, question) ->
+                    menu.forEach { action ->
                         DropdownMenuItem(
                             text = {
-                                Text(label, color = if (question is WorkspaceDialog.Delete) ConduitColors.Destructive else Color.Unspecified)
+                                Text(action.label, color = if (action.destructive) ConduitColors.Destructive else Color.Unspecified)
                             },
                             onClick = {
                                 menu = emptyList()
-                                onAsk(question)
+                                action.run()
                             },
                         )
                     }
