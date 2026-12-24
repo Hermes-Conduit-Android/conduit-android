@@ -164,6 +164,9 @@ object SessionManagement {
     /** Whether a row is a scheduled (cron) run: Hermes' `source` is `cron` (iOS `SessionSource.cron`). */
     fun isCron(row: SessionSummary): Boolean = row.source?.trim()?.lowercase() == "cron"
 
+    /** Whether a chat can be filed under a category: a scheduled run can't (iOS `canFileChat`). */
+    fun canFile(row: SessionSummary): Boolean = !isCron(row)
+
     /**
      * Whether a row is Pulse's home chat (iOS `isPulseHomeChat`,
      * PulseFeed.swift): the feed's home id on a row of the feed's own

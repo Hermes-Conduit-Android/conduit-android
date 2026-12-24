@@ -14,6 +14,8 @@ import app.conduit.android.data.BusyInputMode
 import app.conduit.android.data.BotMentions
 import app.conduit.android.data.MiniAppGuidance
 import app.conduit.android.data.ChatCache
+import app.conduit.android.data.ChatCategories
+import app.conduit.android.data.ChatCategoriesStore
 import app.conduit.android.data.ComposerSendChoice
 import app.conduit.android.data.ChatIds
 import app.conduit.android.data.ChatReducer
@@ -71,6 +73,7 @@ import app.conduit.android.proto.SlashCommand
 import app.conduit.android.proto.SlashExecResult
 import app.conduit.android.proto.SlashInvocation
 import app.conduit.android.proto.StreamEvent
+import app.conduit.android.proto.SessionSummary
 import app.conduit.android.push.ApprovalAnswerOutcome
 import app.conduit.android.push.NotificationActions
 import app.conduit.android.push.TapChat
@@ -210,6 +213,8 @@ class ChatViewModel(
     private val screenQuestions: ScreenQuestionStore? = null,
     private val dashboardIdProvider: () -> String? = { null },
     private val hermesInboxStore: HermesInboxStore? = null,
+    /** App-scoped chat categories; null = feature off, as tests keep it. */
+    private val categoryStore: ChatCategoriesStore? = null,
 ) : ViewModel() {
 
     private val _resolvedIds = MutableStateFlow(ids)
@@ -400,6 +405,14 @@ class ChatViewModel(
 
     /** Whether the chat is pinned (its `session.list` row, then this phone's writes). */
     val pinned: StateFlow<Boolean> = _pinned.asStateFlow()
+
+    private val _listRow = MutableStateFlow<SessionSummary?>(null)
+
+    /** The chat's row in the Chats list, once read: what a category files. */
+    val listRow: StateFlow<SessionSummary?> = _listRow.asStateFlow()
+
+    /** The dashboard's chat categories, for the ⋯ menu's Category. */
+    val categories: StateFlow<ChatCategories> = categoryStore?.categories ?: MutableStateFlow(ChatCategories())
 
     private val _done = MutableStateFlow(false)
 
@@ -3140,8 +3153,11 @@ class ChatViewModel(
     private suspend fun loadSessionRow() {
         val stored = ids.stored.takeIf { it.isNotBlank() } ?: return
         try {
-            val row = connection.sessions().firstOrNull { it.id == stored || it.id == ids.live }
+            val rows = connection.sessions()
+            // A chat compacted since it was opened is listed under a newer id.
+            val row = rows.firstOrNull { it.id == stored || it.id == ids.live } ?: rows.firstOrNull { stored in it.pinIds }
             if (row != null) {
+                _listRow.value = row
                 _title.value = row.title
                 _pinned.value = row.pinned
             }
@@ -3198,6 +3214,28 @@ class ChatViewModel(
         }
     }
 
+    /** Whether the ⋯ menu offers Category: the chat is in the list, and isn't a scheduled run. */
+    fun canFile(row: SessionSummary?): Boolean = categoryStore != null && row != null && SessionManagement.canFile(row)
+
+    /** The category the chat is filed under. */
+    fun categoryOf(row: SessionSummary): String? = categories.value.name(row.pinIds, row.profile ?: activeProfile)
+
+    /**
+     * Files the chat under [name] (null: takes it out). A pinned chat leaves
+     * Pinned for its category; returns whether it did, for the notice.
+     */
+    fun fileChat(row: SessionSummary, name: String?): Boolean {
+        val store = categoryStore ?: return false
+        store.file(row.pinIds, row.pinId, row.profile ?: activeProfile, name)
+        if (name == null || !_pinned.value) return false
+        togglePin()
+        return true
+    }
+
+    fun renameCategory(old: String, new: String) { categoryStore?.rename(old, new) }
+
+    fun deleteCategory(name: String) { categoryStore?.delete(name) }
+
     /** Mark the chat Done, or open again, through the plugin (`/chats/done`). */
     fun toggleDone() {
         val target = ids.stored.takeIf { it.isNotBlank() } ?: ids.live ?: return
@@ -3235,9 +3273,16 @@ class ChatViewModel(
     /** Delete the chat for good (`DELETE /api/sessions/{id}`); the caller asks first. */
     fun delete() {
         val target = ids.stored.takeIf { it.isNotBlank() } ?: ids.live ?: return
+        val dashboard = categoryStore?.dashboardId
+        val row = _listRow.value
         viewModelScope.launch {
             try {
                 connection.deleteSession(target, activeProfile)
+                categoryStore?.forgetChat(
+                    row?.pinIds.orEmpty() + trackedSessionIds(),
+                    row?.profile ?: activeProfile,
+                    dashboard,
+                )
                 onNotificationEvent(ChatNotificationEvent.ChatRemoved(activeProfile, trackedSessionIds()))
                 _closed.value = true
             } catch (t: Throwable) {
@@ -3981,6 +4026,7 @@ class ChatViewModel(
             screenQuestions: ScreenQuestionStore? = null,
             dashboardIdProvider: () -> String? = { null },
             hermesInboxStore: HermesInboxStore? = null,
+            categoryStore: ChatCategoriesStore? = null,
         ): ChatViewModel {
             val credentials = connection.savedCredentials()
             val dashboard = credentials?.baseUrl
@@ -4011,6 +4057,7 @@ class ChatViewModel(
                 screenQuestions = screenQuestions,
                 dashboardIdProvider = dashboardIdProvider,
                 hermesInboxStore = hermesInboxStore,
+                categoryStore = categoryStore,
             )
         }
 
@@ -4024,6 +4071,7 @@ class ChatViewModel(
             screenQuestions: ScreenQuestionStore? = null,
             dashboardIdProvider: () -> String? = { null },
             hermesInboxStore: HermesInboxStore? = null,
+            categoryStore: ChatCategoriesStore? = null,
         ): ChatViewModel {
             val credentials = connection.savedCredentials()
             return ChatViewModel(
@@ -4039,6 +4087,7 @@ class ChatViewModel(
                 screenQuestions = screenQuestions,
                 dashboardIdProvider = dashboardIdProvider,
                 hermesInboxStore = hermesInboxStore,
+                categoryStore = categoryStore,
             )
         }
     }

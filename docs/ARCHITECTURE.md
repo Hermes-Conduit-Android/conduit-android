@@ -107,6 +107,8 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
   `sessions.changed` coalescing), Inbox feeds (`Feeds.kt` models without sender tokens, list rules and `FeedsApi` over
   `/api/plugins/conduit_push/feeds`; app-scoped `FeedsStore.kt` reads every profile's feeds, binds each request to the
   dashboard it was opened on, and broadcasts read marks; `FeedIcons.kt` suggests each feed's icon and keeps chosen ones on the phone),
+  chat categories (`ChatCategories.kt` is the synced value, its merge and the Chats list's split; app-scoped `ChatCategoriesStore.kt` keeps a copy per
+  dashboard and the copy last agreed on per profile, and merges over `/api/plugins/conduit_push/conduit-prefs`),
   Let Hermes change settings (`AgentSettings.kt` model and per-request decision; app-scoped, main-thread `AgentSettingsSync.kt` exchanges the
   list, answers and requests in one `PUT /api/plugins/conduit_push/conduit-settings` and holds what waits for the user or can be undone.
   The list itself is `voice/VoiceAgentSettings.kt`: to offer another setting, add an entry that writes through the setter its page uses, small

@@ -463,6 +463,9 @@ fun ChatScreen(
     val chatTitle by viewModel.title.collectAsStateWithLifecycle()
     val pinned by viewModel.pinned.collectAsStateWithLifecycle()
     val done by viewModel.done.collectAsStateWithLifecycle()
+    val listRow by viewModel.listRow.collectAsStateWithLifecycle()
+    val categories by viewModel.categories.collectAsStateWithLifecycle()
+    var categoryPrompt by remember { mutableStateOf<ChatCategoryPrompt?>(null) }
     val closed by viewModel.closed.collectAsStateWithLifecycle()
     val replyReference by viewModel.replyReference.collectAsStateWithLifecycle()
     val busyInputMode by viewModel.busyInputMode.collectAsStateWithLifecycle()
@@ -1347,6 +1350,15 @@ fun ChatScreen(
                                             colors = menuColors,
                                             onClick = { menuOpen = false; viewModel.toggleDone() },
                                         )
+                                        // A workstream's chat isn't in the Chats list, where the headings are.
+                                        listRow?.takeIf { viewModel.canFile(it) && activeWorkstream == null }?.let { row ->
+                                            DropdownMenuItem(
+                                                leadingIcon = { Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                                                text = { Text(tr("Category")) },
+                                                colors = menuColors,
+                                                onClick = { menuOpen = false; categoryPrompt = ChatCategoryPrompt.File(row) },
+                                            )
+                                        }
                                         if (allowsSessionMutate) {
                                             DropdownMenuItem(
                                                 leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(18.dp)) },
@@ -1990,6 +2002,16 @@ fun ChatScreen(
             },
         )
     }
+
+    ChatCategoryPrompts(
+        prompt = categoryPrompt,
+        names = categories.names,
+        categoryOf = viewModel::categoryOf,
+        onPrompt = { categoryPrompt = it },
+        onFile = viewModel::fileChat,
+        onRename = viewModel::renameCategory,
+        onDelete = viewModel::deleteCategory,
+    )
 
     if (deleteOpen) {
         DeleteSessionDialog(

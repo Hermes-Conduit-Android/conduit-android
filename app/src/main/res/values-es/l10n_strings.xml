@@ -635,6 +635,7 @@
     <string name="l_3e4cfd1dde55" formatted="false">"Accesible desde"</string>
     <string name="l_3e76229588ac" formatted="false">"Otra persona tiene el control"</string>
     <string name="l_3ea6913eff14" formatted="false">"Respondido en otro dispositivo"</string>
+    <string name="l_3ed046817916" formatted="false">"Sus chats vuelven a la lista por fecha."</string>
     <string name="l_3ef142b8603a" formatted="false">"Qué merece una llamada"</string>
     <string name="l_3f44ede630e9" formatted="false">"Pulse mencionó esto: %s\n\nAyúdame a resolverlo antes de esa fecha."</string>
     <string name="l_3f790c8b31ec" formatted="false">"Modelo de los flujos de trabajo"</string>
@@ -663,6 +664,7 @@
     <string name="l_41fc0860886a" formatted="false">"Técnico"</string>
     <string name="l_421e7f2f8ea5" formatted="false">"La instalación no terminó."</string>
     <string name="l_4277659c74a1" formatted="false">"Hermes y Pulse ya no podrán leerlo. Tus automatizaciones siguen registrando eventos nuevos."</string>
+    <string name="l_42b8cf9a7958" formatted="false">"Gestionar categorías…"</string>
     <string name="l_42bfbac9bcd2" formatted="false">"Chat silenciado"</string>
     <string name="l_43182644bba4" formatted="false">"Detectado sobre %s"</string>
     <string name="l_4321629840a1" formatted="false">"Marcado como hecho"</string>
@@ -1201,6 +1203,9 @@
     <string name="l_78f67cdb0192" formatted="false">"Hacer una pregunta aparte sobre este chat"</string>
     <string name="l_797c62564817" formatted="false">"Límites de turnos, terminal y salida de herramientas"</string>
     <string name="l_79ba5e1b3f99" formatted="false">"Después"</string>
+    <string name="l_79c29ea850cb_many" formatted="false">"Mostrar %s más"</string>
+    <string name="l_79c29ea850cb_one" formatted="false">"Mostrar %s más"</string>
+    <string name="l_79c29ea850cb_other" formatted="false">"Mostrar %s más"</string>
     <string name="l_79d8089224d7" formatted="false">"Conduit para ordenador aún no se ha usado con este Hermes."</string>
     <string name="l_79fa249860fb" formatted="false">"¿Usar este modelo?"</string>
     <string name="l_7a14c093169b" formatted="false">"Gestionar el objetivo permanente de esta sesión"</string>
@@ -1276,6 +1281,7 @@
     <string name="l_8235e6127929" formatted="false">"Esperando tu respuesta"</string>
     <string name="l_825127c1dbff" formatted="false">"%s supera el límite de %s MB para archivos adjuntos. Puedes subir el límite en Ajustes › Chat."</string>
     <string name="l_82720fda647a" formatted="false">"Paneles de tu ordenador"</string>
+    <string name="l_82a36a696990" formatted="false">"«%1$s» pasó de Fijados a %2$s."</string>
     <string name="l_82b024c94ec6" formatted="false">"Aplazada hasta más tarde hoy. Entonces vuelve como nueva."</string>
     <string name="l_82b34a3a0241" formatted="false">"La instalación añade un pequeño escritorio y sus paquetes al host de Hermes (alrededor de 1 GB de disco). Hermes pide la contraseña del host si la necesita."</string>
     <string name="l_82bd72a326cc" formatted="false">"Aún no comprobado"</string>
@@ -1517,6 +1523,7 @@
     <string name="l_99f7ed543bf3" formatted="false">"De confianza"</string>
     <string name="l_9a074d462044" formatted="false">"No se guardó el modelo."</string>
     <string name="l_9a1fc1731f62" formatted="false">"Preguntas"</string>
+    <string name="l_9a34917c9c0c" formatted="false">"Gestionar categorías"</string>
     <string name="l_9a44d4e50a76" formatted="false">"Centro de habilidades"</string>
     <string name="l_9a718c1c5b44" formatted="false">"Las tareas nuevas replican el repositorio principal del proyecto."</string>
     <string name="l_9a76d88d8aef" formatted="false">"No se pudo usar esa imagen."</string>
@@ -1933,6 +1940,7 @@
     <string name="l_c27e0a87b152" formatted="false">"No se pudieron buscar actualizaciones: %s"</string>
     <string name="l_c2a0e7219f5e" formatted="false">"Abrir Conduit"</string>
     <string name="l_c2a6e3eaf7b9" formatted="false">"Detención solicitada."</string>
+    <string name="l_c2a70544be54" formatted="false">"Aún no hay categorías."</string>
     <string name="l_c2c6abc1f6b0" formatted="false">"La imagen se guardó, pero su aspecto no."</string>
     <string name="l_c2da9ec2ab45" formatted="false">"Se eliminan las listas de chats, las copias de conversaciones, las imágenes guardadas, las notas de comandos y lo que cada pantalla mostró por última vez, de todos los paneles. Nada cambia en Hermes, y Conduit los vuelve a guardar a medida que lo usas, salvo las notas de comandos, que Hermes no conserva."</string>
     <string name="l_c2de18b8621c" formatted="false">"La invitación caducó"</string>

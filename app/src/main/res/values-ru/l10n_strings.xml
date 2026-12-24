@@ -647,6 +647,7 @@
     <string name="l_3e4cfd1dde55" formatted="false">"Доступен из"</string>
     <string name="l_3e76229588ac" formatted="false">"Управляет кто-то другой"</string>
     <string name="l_3ea6913eff14" formatted="false">"Ответ дан на другом устройстве"</string>
+    <string name="l_3ed046817916" formatted="false">"Её чаты вернутся в список по датам."</string>
     <string name="l_3ef142b8603a" formatted="false">"Что стоит звонка"</string>
     <string name="l_3f44ede630e9" formatted="false">"Pulse обратил на это внимание: %s\n\nПомоги мне разобраться с этим до срока."</string>
     <string name="l_3f790c8b31ec" formatted="false">"Модель для рабочих потоков"</string>
@@ -675,6 +676,7 @@
     <string name="l_41fc0860886a" formatted="false">"Технический"</string>
     <string name="l_421e7f2f8ea5" formatted="false">"Установка не завершилась."</string>
     <string name="l_4277659c74a1" formatted="false">"Hermes и Pulse больше не смогут это прочитать. Ваши автоматизации продолжат записывать новые события."</string>
+    <string name="l_42b8cf9a7958" formatted="false">"Управление категориями…"</string>
     <string name="l_42bfbac9bcd2" formatted="false">"Чат без звука"</string>
     <string name="l_43182644bba4" formatted="false">"Замечено о %s"</string>
     <string name="l_4321629840a1" formatted="false">"Отмечено как готовое"</string>
@@ -1221,6 +1223,10 @@
     <string name="l_78f67cdb0192" formatted="false">"Задать попутный вопрос об этом чате"</string>
     <string name="l_797c62564817" formatted="false">"Лимиты ходов, терминал и вывод инструментов"</string>
     <string name="l_79ba5e1b3f99" formatted="false">"После"</string>
+    <string name="l_79c29ea850cb_few" formatted="false">"Показать ещё %s"</string>
+    <string name="l_79c29ea850cb_many" formatted="false">"Показать ещё %s"</string>
+    <string name="l_79c29ea850cb_one" formatted="false">"Показать ещё %s"</string>
+    <string name="l_79c29ea850cb_other" formatted="false">"Показать ещё %s"</string>
     <string name="l_79d8089224d7" formatted="false">"Conduit для компьютера ещё не подключался к этому Hermes."</string>
     <string name="l_79fa249860fb" formatted="false">"Использовать эту модель?"</string>
     <string name="l_7a14c093169b" formatted="false">"Управление постоянной целью этого сеанса"</string>
@@ -1296,6 +1302,7 @@
     <string name="l_8235e6127929" formatted="false">"Ждёт вашего ответа"</string>
     <string name="l_825127c1dbff" formatted="false">"%s превышает лимит вложений (%s МБ). Увеличить лимит можно в разделе «Настройки › Чат»."</string>
     <string name="l_82720fda647a" formatted="false">"Панели с компьютера"</string>
+    <string name="l_82a36a696990" formatted="false">"«%1$s» перемещён из закреплённых в %2$s."</string>
     <string name="l_82b024c94ec6" formatted="false">"Отложено на позже сегодня. Тогда карточка вернётся как новая."</string>
     <string name="l_82b34a3a0241" formatted="false">"Установка добавит на хост Hermes небольшой рабочий стол и его пакеты (около 1 ГБ на диске). Если нужно, Hermes спросит пароль хоста."</string>
     <string name="l_82bd72a326cc" formatted="false">"Ещё не проверено"</string>
@@ -1541,6 +1548,7 @@
     <string name="l_99f7ed543bf3" formatted="false">"Доверенный"</string>
     <string name="l_9a074d462044" formatted="false">"Модель не сохранена."</string>
     <string name="l_9a1fc1731f62" formatted="false">"Вопросы"</string>
+    <string name="l_9a34917c9c0c" formatted="false">"Управление категориями"</string>
     <string name="l_9a44d4e50a76" formatted="false">"Каталог навыков"</string>
     <string name="l_9a718c1c5b44" formatted="false">"Новые задачи отражают основной репозиторий проекта."</string>
     <string name="l_9a76d88d8aef" formatted="false">"Это изображение нельзя использовать."</string>
@@ -1963,6 +1971,7 @@
     <string name="l_c27e0a87b152" formatted="false">"Не удалось проверить обновления: %s"</string>
     <string name="l_c2a0e7219f5e" formatted="false">"Открыть Conduit"</string>
     <string name="l_c2a6e3eaf7b9" formatted="false">"Запрошена остановка."</string>
+    <string name="l_c2a70544be54" formatted="false">"Категорий пока нет."</string>
     <string name="l_c2c6abc1f6b0" formatted="false">"Изображение сохранено, но его оформление — нет."</string>
     <string name="l_c2da9ec2ab45" formatted="false">"Будут удалены сохранённые списки чатов, копии разговоров, изображения, заметки команд и то, что последним показывал каждый экран, для всех дашбордов. На Hermes ничего не изменится, а Conduit снова сохранит их по мере использования, кроме заметок команд, которые Hermes не хранит."</string>
     <string name="l_c2de18b8621c" formatted="false">"Срок действия приглашения истёк"</string>

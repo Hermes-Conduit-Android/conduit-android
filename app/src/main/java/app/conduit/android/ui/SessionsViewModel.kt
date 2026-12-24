@@ -6,6 +6,8 @@ import androidx.lifecycle.viewModelScope
 import app.conduit.android.data.BotWorkDiskCache
 import app.conduit.android.data.BotWorkStore
 import app.conduit.android.data.ChatCache
+import app.conduit.android.data.ChatCategories
+import app.conduit.android.data.ChatCategoriesStore
 import app.conduit.android.data.ChatMutes
 import app.conduit.android.data.ChatMutesApi
 import app.conduit.android.data.CredentialStore
@@ -65,7 +67,16 @@ data class SessionsUiState(
     val chatPreviews: Map<String, String> = emptyMap(),
     /** Muted chats, per profile, as the notifier plugin keeps them (iOS `ChatMutes`). */
     val mutes: ChatMutes = ChatMutes(),
-)
+    /** The dashboard's chat categories; the Chats list draws a heading for each. */
+    val categories: ChatCategories = ChatCategories(),
+    /** Folded headings, by `BotCategories.key`. */
+    val foldedCategories: Set<String> = emptySet(),
+) {
+    /** The category [session] is filed under. */
+    fun categoryOf(session: SessionSummary): String? =
+        if (categories.chats.isEmpty() || !SessionManagement.canFile(session)) null
+        else categories.name(session.pinIds, session.profile ?: currentProfile)
+}
 
 /**
  * Sessions list: loads `sessions()` + `profiles()` and the Done marks,
@@ -99,6 +110,8 @@ class SessionsViewModel(
     private val onBiometricLockChanged: (() -> Unit)? = null,
     /** Muted chats route; null = feature off, tests and hosts without the plugin keep working. */
     private val mutesApi: ChatMutesApi? = null,
+    /** App-scoped chat categories; null = feature off, as tests keep it. */
+    private val categoryStore: ChatCategoriesStore? = null,
 ) : ViewModel() {
 
     private data class ProfileSnapshot(
@@ -195,6 +208,11 @@ class SessionsViewModel(
                 }
             }
         }
+        categoryStore?.let { store ->
+            _state.update { it.copy(categories = store.categories.value, foldedCategories = store.folded.value) }
+            viewModelScope.launch { store.categories.collect { filed -> _state.update { it.copy(categories = filed) } } }
+            viewModelScope.launch { store.folded.collect { keys -> _state.update { it.copy(foldedCategories = keys) } } }
+        }
         viewModelScope.launch {
             connection.reconnected.collect {
                 profileSnapshots.clear()
@@ -219,6 +237,7 @@ class SessionsViewModel(
 
     /** Pull-to-refresh. */
     fun refresh() {
+        categoryStore?.refresh()
         reloadJob?.cancel()
         reloadJob = viewModelScope.launch {
             profileSnapshots.remove(_state.value.currentProfile)
@@ -518,8 +537,10 @@ class SessionsViewModel(
         viewModelScope.launch {
             try {
                 val profile = _state.value.currentProfile
+                val dashboard = categoryStore?.dashboardId
                 connection.deleteSession(session.id, profile)
                 cache?.removeTranscript(dashboardKey(), profile, session.id)
+                categoryStore?.forgetChat(session.pinIds, session.profile ?: profile, dashboard)
                 deletedIds += session.id
                 onChatCleared(profile, session.id, true)
                 dropRow(session.id)
@@ -583,6 +604,33 @@ class SessionsViewModel(
             }
         }
     }
+
+    // --- categories (iOS `AppState+ChatCategories`) ---
+
+    /**
+     * Files a chat under [name] (null: takes it out). A pinned chat leaves
+     * Pinned for its category, since the list shows a chat in one place and
+     * Pinned wins. Returns whether it did, for the notice that says so; taking
+     * a chat out never touches its pin.
+     */
+    fun fileChat(session: SessionSummary, name: String?): Boolean {
+        val store = categoryStore ?: return false
+        if (!SessionManagement.canFile(session)) return false
+        store.file(session.pinIds, session.pinId, session.profile ?: _state.value.currentProfile, name)
+        if (name == null || session.id !in _state.value.pinnedIds) return false
+        togglePin(session)
+        return true
+    }
+
+    fun renameCategory(old: String, new: String) = categoryStore?.rename(old, new)
+
+    /** Its chats go back to the list by date. */
+    fun deleteCategory(name: String) = categoryStore?.delete(name)
+
+    /** Moves a heading one place ([step] -1 or 1) among the [shown] ones. */
+    fun moveCategory(name: String, step: Int, shown: List<String>) = categoryStore?.move(name, step, shown)
+
+    fun toggleCategoryFold(name: String) = categoryStore?.toggleFold(name)
 
     // --- filters ---
 

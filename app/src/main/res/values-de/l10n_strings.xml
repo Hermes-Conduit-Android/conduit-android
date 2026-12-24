@@ -623,6 +623,7 @@
     <string name="l_3e4cfd1dde55" formatted="false">"Erreichbar von"</string>
     <string name="l_3e76229588ac" formatted="false">"Jemand anderes hat die Kontrolle"</string>
     <string name="l_3ea6913eff14" formatted="false">"Auf einem anderen Gerät beantwortet"</string>
+    <string name="l_3ed046817916" formatted="false">"Seine Chats kehren in die Liste nach Datum zurück."</string>
     <string name="l_3ef142b8603a" formatted="false">"Was einen Anruf wert ist"</string>
     <string name="l_3f44ede630e9" formatted="false">"Pulse hat das angesprochen: %s\n\nHilf mir, mich rechtzeitig darum zu kümmern."</string>
     <string name="l_3f790c8b31ec" formatted="false">"Modell für Workstreams"</string>
@@ -651,6 +652,7 @@
     <string name="l_41fc0860886a" formatted="false">"Technisch"</string>
     <string name="l_421e7f2f8ea5" formatted="false">"Die Installation wurde nicht abgeschlossen."</string>
     <string name="l_4277659c74a1" formatted="false">"Hermes und Pulse können es dann nicht mehr lesen. Deine Automationen protokollieren weiterhin neue Ereignisse."</string>
+    <string name="l_42b8cf9a7958" formatted="false">"Kategorien verwalten …"</string>
     <string name="l_42bfbac9bcd2" formatted="false">"Chat stummgeschaltet"</string>
     <string name="l_43182644bba4" formatted="false">"Zu %s aufgefallen"</string>
     <string name="l_4321629840a1" formatted="false">"Als erledigt markiert"</string>
@@ -1181,6 +1183,8 @@
     <string name="l_78f67cdb0192" formatted="false">"Eine Nebenfrage zu diesem Chat stellen"</string>
     <string name="l_797c62564817" formatted="false">"Schrittlimits, Terminal und Tool-Ausgabe"</string>
     <string name="l_79ba5e1b3f99" formatted="false">"Nachher"</string>
+    <string name="l_79c29ea850cb_one" formatted="false">"%s weitere anzeigen"</string>
+    <string name="l_79c29ea850cb_other" formatted="false">"%s weitere anzeigen"</string>
     <string name="l_79d8089224d7" formatted="false">"Conduit für den Computer wurde mit diesem Hermes noch nicht verwendet."</string>
     <string name="l_79fa249860fb" formatted="false">"Dieses Modell verwenden?"</string>
     <string name="l_7a14c093169b" formatted="false">"Das dauerhafte Ziel dieser Sitzung verwalten"</string>
@@ -1256,6 +1260,7 @@
     <string name="l_8235e6127929" formatted="false">"Wartet auf deine Antwort"</string>
     <string name="l_825127c1dbff" formatted="false">"%s überschreitet das Anhanglimit von %s MB. Du kannst das Limit unter „Einstellungen › Chat“ erhöhen."</string>
     <string name="l_82720fda647a" formatted="false">"Dashboards von deinem Computer"</string>
+    <string name="l_82a36a696990" formatted="false">"„%1$s“ wurde von „Angeheftet“ nach %2$s verschoben."</string>
     <string name="l_82b024c94ec6" formatted="false">"Bis später heute zurückgestellt. Dann kommt sie als neu zurück."</string>
     <string name="l_82b34a3a0241" formatted="false">"Die Installation fügt dem Hermes-Host einen kleinen Desktop und seine Pakete hinzu (etwa 1 GB Speicher). Hermes fragt nach dem Passwort des Hosts, falls es eins braucht."</string>
     <string name="l_82bd72a326cc" formatted="false">"Noch nicht geprüft"</string>
@@ -1493,6 +1498,7 @@
     <string name="l_99f7ed543bf3" formatted="false">"Vertrauenswürdig"</string>
     <string name="l_9a074d462044" formatted="false">"Das Modell wurde nicht gespeichert."</string>
     <string name="l_9a1fc1731f62" formatted="false">"Fragen"</string>
+    <string name="l_9a34917c9c0c" formatted="false">"Kategorien verwalten"</string>
     <string name="l_9a44d4e50a76" formatted="false">"Skill-Hub"</string>
     <string name="l_9a718c1c5b44" formatted="false">"Neue Aufgaben spiegeln das primäre Repository des Projekts."</string>
     <string name="l_9a76d88d8aef" formatted="false">"Dieses Bild konnte nicht verwendet werden."</string>
@@ -1903,6 +1909,7 @@
     <string name="l_c27e0a87b152" formatted="false">"Updates konnten nicht geprüft werden: %s"</string>
     <string name="l_c2a0e7219f5e" formatted="false">"Conduit öffnen"</string>
     <string name="l_c2a6e3eaf7b9" formatted="false">"Stopp angefordert."</string>
+    <string name="l_c2a70544be54" formatted="false">"Noch keine Kategorien."</string>
     <string name="l_c2c6abc1f6b0" formatted="false">"Das Bild wurde gespeichert, das Erscheinungsbild aber nicht."</string>
     <string name="l_c2da9ec2ab45" formatted="false">"Damit werden die gespeicherten Chat-Listen, Kopien von Unterhaltungen, Bilder, Befehlsnotizen und das, was jeder Bildschirm zuletzt gezeigt hat, aller Dashboards gelöscht. Auf Hermes ändert sich nichts, und Conduit speichert sie bei der Nutzung erneut, außer den Befehlsnotizen, die Hermes nicht aufbewahrt."</string>
     <string name="l_c2de18b8621c" formatted="false">"Die Einladung ist abgelaufen"</string>

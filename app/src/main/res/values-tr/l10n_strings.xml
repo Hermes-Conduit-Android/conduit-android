@@ -623,6 +623,7 @@
     <string name="l_3e4cfd1dde55" formatted="false">"Erişilebildiği yer"</string>
     <string name="l_3e76229588ac" formatted="false">"Kontrol başka birinde"</string>
     <string name="l_3ea6913eff14" formatted="false">"Başka bir cihazda yanıtlandı"</string>
+    <string name="l_3ed046817916" formatted="false">"Sohbetleri tarihe göre listeye geri döner."</string>
     <string name="l_3ef142b8603a" formatted="false">"Neler aramaya değer"</string>
     <string name="l_3f44ede630e9" formatted="false">"Pulse bunu gündeme getirdi: %s\n\nSon tarihten önce halletmeme yardım et."</string>
     <string name="l_3f790c8b31ec" formatted="false">"İş Akışı Modeli"</string>
@@ -651,6 +652,7 @@
     <string name="l_41fc0860886a" formatted="false">"Teknik"</string>
     <string name="l_421e7f2f8ea5" formatted="false">"Yükleme tamamlanmadı."</string>
     <string name="l_4277659c74a1" formatted="false">"Hermes ve Pulse artık bunları okuyamaz. Otomasyonlarınız yeni olayları kaydetmeye devam eder."</string>
+    <string name="l_42b8cf9a7958" formatted="false">"Kategorileri Yönet…"</string>
     <string name="l_42bfbac9bcd2" formatted="false">"Sohbet sessizde"</string>
     <string name="l_43182644bba4" formatted="false">"%s hakkında fark edilen"</string>
     <string name="l_4321629840a1" formatted="false">"Bitti olarak işaretlendi"</string>
@@ -1181,6 +1183,8 @@
     <string name="l_78f67cdb0192" formatted="false">"Bu sohbet hakkında ayrı bir soru sor"</string>
     <string name="l_797c62564817" formatted="false">"Tur sınırları, terminal ve araç çıktısı"</string>
     <string name="l_79ba5e1b3f99" formatted="false">"Sonra"</string>
+    <string name="l_79c29ea850cb_one" formatted="false">"%s tane daha göster"</string>
+    <string name="l_79c29ea850cb_other" formatted="false">"%s tane daha göster"</string>
     <string name="l_79d8089224d7" formatted="false">"Masaüstü için Conduit bu Hermes ile henüz kullanılmadı."</string>
     <string name="l_79fa249860fb" formatted="false">"Bu model kullanılsın mı?"</string>
     <string name="l_7a14c093169b" formatted="false">"Bu oturumun kalıcı hedefini yönet"</string>
@@ -1256,6 +1260,7 @@
     <string name="l_8235e6127929" formatted="false">"Yanıtınızı bekliyor"</string>
     <string name="l_825127c1dbff" formatted="false">"%s, %s MB ek sınırından büyük. Sınırı Ayarlar › Sohbet bölümünden yükseltebilirsiniz."</string>
     <string name="l_82720fda647a" formatted="false">"Bilgisayarınızdan gelen panolar"</string>
+    <string name="l_82a36a696990" formatted="false">"“%1$s” Sabitlenmiş’ten %2$s kategorisine taşındı."</string>
     <string name="l_82b024c94ec6" formatted="false">"Bugün daha sonraya ertelendi. O zaman yeni olarak geri gelir."</string>
     <string name="l_82b34a3a0241" formatted="false">"Kurulum, Hermes sunucusuna küçük bir masaüstü ve paketlerini ekler (yaklaşık 1 GB disk). Gerekirse Hermes sunucunun parolasını sorar."</string>
     <string name="l_82bd72a326cc" formatted="false">"Henüz denetlenmedi"</string>
@@ -1493,6 +1498,7 @@
     <string name="l_99f7ed543bf3" formatted="false">"Güvenilir"</string>
     <string name="l_9a074d462044" formatted="false">"Model kaydedilmedi."</string>
     <string name="l_9a1fc1731f62" formatted="false">"Sorular"</string>
+    <string name="l_9a34917c9c0c" formatted="false">"Kategorileri Yönet"</string>
     <string name="l_9a44d4e50a76" formatted="false">"Beceri Merkezi"</string>
     <string name="l_9a718c1c5b44" formatted="false">"Yeni görevler projenin birincil deposunu yansıtır."</string>
     <string name="l_9a76d88d8aef" formatted="false">"Bu resim kullanılamadı."</string>
@@ -1903,6 +1909,7 @@
     <string name="l_c27e0a87b152" formatted="false">"Güncellemeler denetlenemedi: %s"</string>
     <string name="l_c2a0e7219f5e" formatted="false">"Conduit’i aç"</string>
     <string name="l_c2a6e3eaf7b9" formatted="false">"Durdurma istendi."</string>
+    <string name="l_c2a70544be54" formatted="false">"Henüz kategori yok."</string>
     <string name="l_c2c6abc1f6b0" formatted="false">"Resim kaydedildi ancak görünümü kaydedilmedi."</string>
     <string name="l_c2da9ec2ab45" formatted="false">"Bu işlem tüm panellerin kayıtlı sohbet listelerini, konuşma kopyalarını, resimlerini, komut notlarını ve her ekranın en son gösterdiklerini siler. Hermes'te hiçbir şey değişmez ve Conduit bunları kullandıkça yeniden kaydeder; Hermes'in saklamadığı komut notları hariç."</string>
     <string name="l_c2de18b8621c" formatted="false">"Davetin süresi doldu"</string>

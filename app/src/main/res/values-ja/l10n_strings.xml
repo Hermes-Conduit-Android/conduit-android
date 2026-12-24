@@ -611,6 +611,7 @@
     <string name="l_3e4cfd1dde55" formatted="false">"アクセス元"</string>
     <string name="l_3e76229588ac" formatted="false">"他の人が操作中"</string>
     <string name="l_3ea6913eff14" formatted="false">"別のデバイスで回答済み"</string>
+    <string name="l_3ed046817916" formatted="false">"このカテゴリのチャットは日付順のリストに戻ります。"</string>
     <string name="l_3ef142b8603a" formatted="false">"電話してほしいこと"</string>
     <string name="l_3f44ede630e9" formatted="false">"Pulseからのお知らせ：%s\n\n期限までに片付けるのを手伝ってください。"</string>
     <string name="l_3f790c8b31ec" formatted="false">"ワークストリームのモデル"</string>
@@ -639,6 +640,7 @@
     <string name="l_41fc0860886a" formatted="false">"テクニカル"</string>
     <string name="l_421e7f2f8ea5" formatted="false">"インストールが完了しませんでした。"</string>
     <string name="l_4277659c74a1" formatted="false">"HermesとPulseは読めなくなります。オートメーションは引き続き新しいイベントを記録します。"</string>
+    <string name="l_42b8cf9a7958" formatted="false">"カテゴリを管理…"</string>
     <string name="l_42bfbac9bcd2" formatted="false">"チャットはミュート中"</string>
     <string name="l_43182644bba4" formatted="false">"%s について気づいたこと"</string>
     <string name="l_4321629840a1" formatted="false">"完了にしました"</string>
@@ -1161,6 +1163,7 @@
     <string name="l_78f67cdb0192" formatted="false">"このチャットについて別の質問をする"</string>
     <string name="l_797c62564817" formatted="false">"ターンの上限、ターミナル、ツール出力"</string>
     <string name="l_79ba5e1b3f99" formatted="false">"変更後"</string>
+    <string name="l_79c29ea850cb_other" formatted="false">"さらに%s件を表示"</string>
     <string name="l_79d8089224d7" formatted="false">"デスクトップ版 Conduit はまだこの Hermes で使われていません。"</string>
     <string name="l_79fa249860fb" formatted="false">"このモデルを使いますか？"</string>
     <string name="l_7a14c093169b" formatted="false">"このセッションの継続目標を管理"</string>
@@ -1236,6 +1239,7 @@
     <string name="l_8235e6127929" formatted="false">"回答を待っています"</string>
     <string name="l_825127c1dbff" formatted="false">"%sは添付ファイルの上限（%sMB）を超えています。上限は「設定」&gt;「チャット」で引き上げられます。"</string>
     <string name="l_82720fda647a" formatted="false">"コンピュータからのダッシュボード"</string>
+    <string name="l_82a36a696990" formatted="false">"「%1$s」を「ピン固定済み」から %2$s に移しました。"</string>
     <string name="l_82b024c94ec6" formatted="false">"今日の後ほどまで先送りしました。その時に新着として戻ります。"</string>
     <string name="l_82b34a3a0241" formatted="false">"インストールすると、Hermesホストに小さなデスクトップとそのパッケージが追加されます（ディスク約1 GB）。必要な場合、Hermesがホストのパスワードを尋ねます。"</string>
     <string name="l_82bd72a326cc" formatted="false">"未確認"</string>
@@ -1469,6 +1473,7 @@
     <string name="l_99f7ed543bf3" formatted="false">"信頼済み"</string>
     <string name="l_9a074d462044" formatted="false">"モデルは保存されませんでした。"</string>
     <string name="l_9a1fc1731f62" formatted="false">"質問"</string>
+    <string name="l_9a34917c9c0c" formatted="false">"カテゴリを管理"</string>
     <string name="l_9a44d4e50a76" formatted="false">"スキルハブ"</string>
     <string name="l_9a718c1c5b44" formatted="false">"新しいタスクはプロジェクトのメインリポジトリをミラーします。"</string>
     <string name="l_9a76d88d8aef" formatted="false">"その写真は使用できませんでした。"</string>
@@ -1873,6 +1878,7 @@
     <string name="l_c27e0a87b152" formatted="false">"アップデートを確認できませんでした: %s"</string>
     <string name="l_c2a0e7219f5e" formatted="false">"Conduit を開く"</string>
     <string name="l_c2a6e3eaf7b9" formatted="false">"停止をリクエストしました。"</string>
+    <string name="l_c2a70544be54" formatted="false">"カテゴリはまだありません。"</string>
     <string name="l_c2c6abc1f6b0" formatted="false">"画像は保存されましたが、見た目の設定は保存されませんでした。"</string>
     <string name="l_c2da9ec2ab45" formatted="false">"すべてのダッシュボードの保存済みチャット一覧、会話のコピー、画像、コマンドのメモ、各画面に最後に表示された内容を削除します。Hermes側は何も変わらず、Conduitを使うと再び保存されます。ただし、Hermesが保持しないコマンドのメモは戻りません。"</string>
     <string name="l_c2de18b8621c" formatted="false">"招待の期限が切れました"</string>
