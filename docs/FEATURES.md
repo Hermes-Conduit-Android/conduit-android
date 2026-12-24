@@ -174,7 +174,9 @@ minutes. The sign-ins are sealed on the device that sends them and pass
 through the mailbox the code names, which can't read them. Both screens show
 the same four words to compare. A code whose mailbox isn't `https` is
 refused, and a Cloudflare Access service token goes along only for a
-dashboard on `https`, in both directions.
+dashboard on `https`, in both directions. Pair a Computer also sends that
+dashboard's extra headers (above), so the computer gets past the same proxy;
+Sign In from Your Computer doesn't take any.
 
 - **Pair a Computer** (**Settings > Connection** or **Settings > Conduit for
   desktop**) sends the phone's sign-ins to the computer. Choose **Pair with
