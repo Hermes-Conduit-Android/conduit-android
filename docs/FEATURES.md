@@ -1364,7 +1364,7 @@ chat rather than inside the page.
 
 ### Voice modes
 
-**Settings > Voice** offers five conversation modes (the voice sheet in a
+**Settings > Voice** offers six conversation modes (the voice sheet in a
 chat uses the same choice):
 
 - **Classic.** Hold-to-talk through Hermes: hold the microphone button
