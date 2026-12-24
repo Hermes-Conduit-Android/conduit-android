@@ -1027,7 +1027,10 @@ because the plugin strips those spaces and would change another file. Before
 it makes, renames or deletes anything, Conduit checks how the host reads the
 path, and sends nothing when it leads elsewhere: the host could change what a
 link points to. So links can't be renamed or deleted here, except a link to a
-folder on an SSH profile, where only the link itself changes. With Hermes' own
+folder on an SSH profile, where only the link itself changes. A link to a file
+inside the open folder can be edited when the files are on the Hermes host
+itself: the save goes into the linked file and the link stays. On an SSH
+profile, or when it leads outside the folder, it can only be read. With Hermes' own
 listing (no plugin) nothing can be changed. **Not ported**: moving to another
 folder, upload, duplicate and copy/paste, search, file
 tabs, syntax colours, the Markdown toolbar, hiding configuration values, and
