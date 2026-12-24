@@ -703,6 +703,22 @@ class GptLiveConversationControllerTest {
         }
     }
 
+    @Test fun aCallAtItsTimeLimitOpensNoNewSession() {
+        prefs.gptLiveBilling = GptLiveBilling.Api
+        prefs.gptLiveApiMaxMinutes = 5
+        call {
+            peer.started()
+            advanceTimeBy(5 * 60_000L - 500)
+            // The limit comes in the second before the next try.
+            host.onSession = { host.obj("""{"ok":false,"detail":"Busy"}""") }
+            peer.listener.onDisconnected()
+            assertEquals(2, host.sessions.size)
+            advanceTimeBy(20_000)
+            assertEquals(2, host.sessions.size)
+            assertEquals(1, ended)
+        }
+    }
+
     @Test fun thePersonaIsSentOnlyWhenAllowed() {
         fun briefing() = host.sessions.last()["briefing"]!!.jsonPrimitive.content
         call { assertFalse(briefing().contains("A pirate.")) }

@@ -1418,8 +1418,10 @@ chat uses the same choice):
   call left alone in the background ends after five minutes of silence. That
   doesn't apply to one Hermes placed that you answered as a phone call,
   because Android shows it; its time limit on the API key still does. A lost
-  connection is replaced by a new session that knows the call so far. The
-  call plays through a headset when one is connected, else the loudspeaker.
+  connection is replaced by a new session that gets the recent conversation. The
+  call plays through a headset when one is connected, else the loudspeaker; one
+  answered as a phone call plays where Android's call does, **Start on the speaker**
+  included.
 - **Local Live (Hermes-turns only).** Your own speech-to-speech server
   (for example a Hugging Face space), relayed by the Hermes host. Every
   utterance becomes a chat turn for Hermes, which writes every reply it

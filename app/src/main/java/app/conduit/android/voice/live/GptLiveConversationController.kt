@@ -261,7 +261,8 @@ class GptLiveConversationController(
         awaitingSpeechUntil = NEVER
         startJob = scope.launch {
             if (attempt > 0) delay(1_000L shl (attempt - 1))
-            openSession()
+            // A call that began to end meanwhile needs no new session, which would listen again.
+            if (endRequestedAt == null) openSession()
         }
     }
 
