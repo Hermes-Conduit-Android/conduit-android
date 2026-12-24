@@ -880,6 +880,7 @@
     <string name="l_5837eea18d69" formatted="false">"Mikrofon şu anda kullanılamıyor."</string>
     <string name="l_584fc827a51f" formatted="false">"Korumalı alanı %s çalıştırıyor. Ekran için %s gerekir. Geçiş dosyalarını korur; içine kurulan paketler kullanıldığında geri gelir."</string>
     <string name="l_5853af6a915c" formatted="false">"İleriye bakış bunu atladı"</string>
+    <string name="l_5876266fb23f" formatted="false">"Dinleme"</string>
     <string name="l_58bd096fdfee" formatted="false">"Artık etkin değil"</string>
     <string name="l_58d7f4e6160c" formatted="false">"Tailscale, Hermes makinesinde yüklü."</string>
     <string name="l_58f6fd2d0f70" formatted="false">"Hermes düşünüyor"</string>
@@ -2428,6 +2429,7 @@
     <string name="l_fabcacd2a76a" formatted="false">"Tablet"</string>
     <string name="l_facfb88e8b43" formatted="false">"Tümünü Sil"</string>
     <string name="l_fad0554cb2ea" formatted="false">"Worktree"</string>
+    <string name="l_fae60b308a6d" formatted="false">"Nous Aboneliği"</string>
     <string name="l_fb06270f7c21" formatted="false">"Sayfa"</string>
     <string name="l_fb28ea16c3e3" formatted="false">"Zamanlanmış İş Yok"</string>
     <string name="l_fb710f5e7493" formatted="false">"Bunun hakkında konuş"</string>

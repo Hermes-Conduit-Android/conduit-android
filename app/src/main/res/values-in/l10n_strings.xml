@@ -862,6 +862,7 @@
     <string name="l_5837eea18d69" formatted="false">"Mikrofon tidak tersedia saat ini."</string>
     <string name="l_584fc827a51f" formatted="false">"Sandbox-nya memakai %s. Layar memerlukan %s. Beralih tetap menyimpan filenya; paket yang terpasang di dalamnya kembali saat dipakai."</string>
     <string name="l_5853af6a915c" formatted="false">"Tinjauan ke depan melewatkannya"</string>
+    <string name="l_5876266fb23f" formatted="false">"Mendengar dengan"</string>
     <string name="l_58bd096fdfee" formatted="false">"Sudah tidak aktif"</string>
     <string name="l_58d7f4e6160c" formatted="false">"Tailscale terinstal di mesin Hermes."</string>
     <string name="l_58f6fd2d0f70" formatted="false">"Hermes sedang berpikir"</string>
@@ -2394,6 +2395,7 @@
     <string name="l_fabcacd2a76a" formatted="false">"Tablet"</string>
     <string name="l_facfb88e8b43" formatted="false">"Hapus Semua"</string>
     <string name="l_fad0554cb2ea" formatted="false">"Worktree"</string>
+    <string name="l_fae60b308a6d" formatted="false">"Langganan Nous"</string>
     <string name="l_fb06270f7c21" formatted="false">"Halaman"</string>
     <string name="l_fb28ea16c3e3" formatted="false">"Tidak Ada Pekerjaan Terjadwal"</string>
     <string name="l_fb710f5e7493" formatted="false">"Bahas"</string>

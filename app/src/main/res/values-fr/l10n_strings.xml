@@ -898,6 +898,7 @@
     <string name="l_5837eea18d69" formatted="false">"Le micro n'est pas disponible pour le moment."</string>
     <string name="l_584fc827a51f" formatted="false">"Son bac à sable utilise %s. L’écran nécessite %s. Le changement conserve ses fichiers ; les paquets installés dedans reviennent à l’usage."</string>
     <string name="l_5853af6a915c" formatted="false">"Le tour d'horizon l'a laissé de côté"</string>
+    <string name="l_5876266fb23f" formatted="false">"Écoute avec"</string>
     <string name="l_58bd096fdfee" formatted="false">"Plus active"</string>
     <string name="l_58d7f4e6160c" formatted="false">"Tailscale est installé sur la machine Hermes."</string>
     <string name="l_58f6fd2d0f70" formatted="false">"Hermes réfléchit"</string>
@@ -2462,6 +2463,7 @@
     <string name="l_fabcacd2a76a" formatted="false">"Tablette"</string>
     <string name="l_facfb88e8b43" formatted="false">"Tout supprimer"</string>
     <string name="l_fad0554cb2ea" formatted="false">"Worktree"</string>
+    <string name="l_fae60b308a6d" formatted="false">"Abonnement Nous"</string>
     <string name="l_fb06270f7c21" formatted="false">"Page"</string>
     <string name="l_fb28ea16c3e3" formatted="false">"Aucun job planifié"</string>
     <string name="l_fb710f5e7493" formatted="false">"En discuter"</string>
