@@ -1844,6 +1844,7 @@
     <string name="l_b7ba994b98a0" formatted="false">"破棄する"</string>
     <string name="l_b7caebb3a0d2" formatted="false">"写真なし"</string>
     <string name="l_b7fcc14eaf84" formatted="false">"完了、続けて"</string>
+    <string name="l_b826e3401c95" formatted="false">"ConduitがHermesに接続できませんでした。スクリーンショットは保持され、Hermesが復帰したらチャットに添付されます。"</string>
     <string name="l_b83031b76e0a" formatted="false">"· パス"</string>
     <string name="l_b8499d467d11" formatted="false">"音声通話"</string>
     <string name="l_b871b58dad5e" formatted="false">"長いチャットを要約して、モデルのコンテキストに収まるようにします。"</string>

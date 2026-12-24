@@ -2411,6 +2411,7 @@
     <string name="l_b7f766f4cdc7" formatted="false">"請使用你的 Cloudflare Access 政策允許的帳號登入。"</string>
     <string name="l_b7fcc14eaf84" formatted="false">"完成，繼續"</string>
     <string name="l_b8004e353250" formatted="false">"無法載入外掛：%s"</string>
+    <string name="l_b826e3401c95" formatted="false">"Conduit 無法連線到 Hermes。你的截圖已保留，Hermes 恢復後會附加到聊天中。"</string>
     <string name="l_b83031b76e0a" formatted="false">"· 略過"</string>
     <string name="l_b8499d467d11" formatted="false">"語音通話"</string>
     <string name="l_b871b58dad5e" formatted="false">"摘要長聊天，讓它仍能放進模型的上下文。"</string>
