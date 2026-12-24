@@ -159,7 +159,7 @@ fun WorkspaceScreen(
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         val resolver = context.applicationContext.contentResolver
-        edits.upload(uris.map { { PickedFile.of(resolver, it) } }, File(context.cacheDir, "workspace-uploads"))
+        edits.upload(uris.map { uri -> { signal -> PickedFile.of(resolver, uri, signal) } }, File(context.cacheDir, "workspace-uploads"))
     }
 
     val canPaste = plugin.reports(NotifierPluginCapabilities.CAPABILITY_WORKSPACE_COPY)

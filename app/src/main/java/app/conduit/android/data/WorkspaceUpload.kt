@@ -2,12 +2,12 @@ package app.conduit.android.data
 
 import android.content.ContentResolver
 import android.net.Uri
+import android.os.CancellationSignal
 import android.provider.OpenableColumns
-import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.json.JsonObject
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody
@@ -16,38 +16,61 @@ import okio.ByteString.Companion.encodeUtf8
 import okio.buffer
 import okio.source
 import java.io.File
+import java.io.FilterInputStream
 import java.io.InputStream
 
-/** A file the system's picker gave, as its provider describes it. Both [name] and [size] may be missing or wrong. */
-class PickedFile(val name: String?, val size: Long?, private val open: () -> InputStream?) {
+/**
+ * A file the system's picker gave, as its provider describes it: [name] and [size] may be missing or wrong.
+ * [open]'s stream fails when the provider does, rather than just ending.
+ */
+class PickedFile(val name: String?, val size: Long?, private val open: (CancellationSignal) -> InputStream?) {
 
-    /** Copies at most [limit] bytes into [copy], whatever [size] says. Cancelling closes the file, which ends a slow read. */
-    suspend fun copyTo(copy: File, limit: Long): CopyOutcome = coroutineScope {
-        val input = runCatching(open).getOrNull() ?: return@coroutineScope CopyOutcome.Failed
-        val closer = launch(Dispatchers.Unconfined, CoroutineStart.UNDISPATCHED) {
-            try { awaitCancellation() } finally { runCatching { input.close() } }
-        }
+    /** Copies at most [limit] bytes into [copy]. Fewer than [size] is a file cut short, so a failure. */
+    suspend fun copyTo(copy: File, limit: Long): CopyOutcome = abandonable { signal ->
         try {
-            copy.outputStream().use { AttachmentCopy.copyBounded(input, it, limit) }
+            val input = open(signal) ?: return@abandonable CopyOutcome.Failed
+            signal.setOnCancelListener { runCatching { input.close() } }
+            val outcome = input.use { copy.outputStream().use { out -> AttachmentCopy.copyBounded(input, out, limit) } }
+            if (outcome == CopyOutcome.Copied && copy.length() < (size ?: 0)) CopyOutcome.Failed else outcome
+        } catch (_: Exception) {
+            CopyOutcome.Failed
         } finally {
-            closer.cancel()
+            if (signal.isCanceled) copy.delete()
         }
     }
 
     companion object {
-        fun of(resolver: ContentResolver, uri: Uri): PickedFile {
+        fun of(resolver: ContentResolver, uri: Uri, signal: CancellationSignal): PickedFile {
             var name: String? = null
             var size: Long? = null
             runCatching {
-                resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { row ->
+                resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null, signal)?.use { row ->
                     if (!row.moveToFirst()) return@use
                     name = row.getColumnIndex(OpenableColumns.DISPLAY_NAME).takeIf { it >= 0 }?.let(row::getString)
                     size = row.getColumnIndex(OpenableColumns.SIZE).takeIf { it >= 0 && !row.isNull(it) }?.let(row::getLong)
                 }
             }
-            return PickedFile(name, size) { resolver.openInputStream(uri) }
+            return PickedFile(name, size) { opening ->
+                resolver.openAssetFileDescriptor(uri, "r", opening)?.let { file ->
+                    object : FilterInputStream(file.createInputStream()) {
+                        override fun read(into: ByteArray, offset: Int, length: Int) =
+                            super.read(into, offset, length).also { if (it < 0) file.parcelFileDescriptor.checkError() }
+                    }
+                }
+            }
         }
     }
+}
+
+/**
+ * Runs [block], which waits on another app, off the main thread. Cancelling tells that app through
+ * the signal, also off the main thread, and goes on at once: an app that ignores it is left behind.
+ */
+internal suspend fun <T> abandonable(block: (CancellationSignal) -> T): T = suspendCancellableCoroutine { waiting ->
+    val signal = CancellationSignal()
+    val io = CoroutineScope(Dispatchers.IO)
+    waiting.invokeOnCancellation { io.launch { signal.cancel() } }
+    io.launch { waiting.resumeWith(runCatching { block(signal) }) }
 }
 
 /**

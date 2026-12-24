@@ -1064,12 +1064,15 @@ wouldn't keep as it is: Conduit doesn't change names. It also goes on after the
 host refuses one file. Any other failure ends it, and the files left are named.
 A file cut off while it was being sent may have arrived, so Conduit says that
 and doesn't send it again. An upload has no time limit, but two minutes without
-progress end it. It survives rotation and a screen opened on top. It ends when
-the Folder screen closes or Android ends the app, without a summary, and after a
-switch to another dashboard only the file being sent goes on, to the first one.
-A proxy in front of Hermes may take less than 25 MB. On an SSH profile the host
-gives each file 25 seconds to reach the other machine, so a large one may end
-up unconfirmed.
+progress end it. It survives rotation and a screen opened on top. It ends,
+without a summary, when Android ends the app or the screen that holds the Folder
+closes: the Folder's own page, or the chat or Sessions when it was opened inside
+one of them. After a switch to another dashboard only the file being sent goes
+on, to the first one. A proxy in front of Hermes may take less than 25 MB. On an
+SSH profile the host gives each file 25 seconds to reach the other machine, so a
+large one may end up unconfirmed. An unconfirmed file there may also be
+incomplete, because the plugin can leave a part of it when its connection to the
+other machine drops: check its size.
 
 A draft survives rotation and a screen opened on top, and always saves to
 the dashboard it was opened from. It does **not** survive Android ending the

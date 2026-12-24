@@ -15,6 +15,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.WebSocketListener
 import okhttp3.mockwebserver.Dispatcher
@@ -172,6 +173,21 @@ class DashboardHttpTest {
         DashboardHttp(baseUrl(), AuthMode.Token("tok"), watched).upload("/api/up", emptyList(), "x".toRequestBody())
 
         assertEquals(listOf(120_000L, 120_000L, 0L), limits)
+    }
+
+    @Test
+    fun `only an upload leaves HTTP 2`() = runBlocking {
+        val prior = client.newBuilder().protocols(listOf(Protocol.H2_PRIOR_KNOWLEDGE)).build()
+        // Each server speaks one protocol, so an answer says which was used.
+        MockWebServer().use { http2 ->
+            http2.protocols = listOf(Protocol.H2_PRIOR_KNOWLEDGE)
+            http2.enqueue(MockResponse().setBody("""{"ok":true}"""))
+            val http = DashboardHttp(http2.url("/").toString(), AuthMode.Token("tok"), prior)
+            assertTrue(http.json("POST", "/api/change", readTimeoutMs = 5_000, sendOnce = true)["ok"]!!.jsonPrimitive.boolean)
+        }
+        server.enqueue(MockResponse().setBody("""{"ok":true}"""))
+        val answer = DashboardHttp(baseUrl(), AuthMode.Token("tok"), prior).upload("/api/up", emptyList(), "x".toRequestBody())
+        assertTrue(answer["ok"]!!.jsonPrimitive.boolean)
     }
 
     @Test

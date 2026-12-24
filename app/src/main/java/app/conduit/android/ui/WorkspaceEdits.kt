@@ -1,5 +1,6 @@
 package app.conduit.android.ui
 
+import android.os.CancellationSignal
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -185,7 +186,7 @@ class WorkspaceEditsViewModel(
     }
 
     /** Uploads what was picked, through copies in [copies]. Leaving the screen for good stops it. */
-    fun upload(picked: List<() -> PickedFile>, copies: File) {
+    fun upload(picked: List<(CancellationSignal) -> PickedFile>, copies: File) {
         val into = pickingFor
         pickingFor = null
         if (picked.isEmpty()) return

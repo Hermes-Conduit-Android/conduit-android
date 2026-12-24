@@ -1,5 +1,6 @@
 package app.conduit.android.ui
 
+import android.os.CancellationSignal
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
@@ -7,6 +8,7 @@ import app.conduit.android.data.CopyOutcome
 import app.conduit.android.data.PickedFile
 import app.conduit.android.data.WorkspaceApi
 import app.conduit.android.data.WorkspacePaths
+import app.conduit.android.data.abandonable
 import app.conduit.android.data.isWorkspaceRefusal
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
@@ -18,6 +20,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.UUID
 
 /** One upload at a time in the whole app, since each empties the folder of copies first. */
 private val oneAtATime = Mutex()
@@ -49,13 +52,13 @@ internal class WorkspaceUpload(
     /** The files with no outcome yet. */
     private val waiting = ArrayDeque<PickedFile>()
 
-    suspend fun run(picked: List<() -> PickedFile>) = oneAtATime.withLock {
-        waiting += withContext(Dispatchers.IO) {
+    suspend fun run(picked: List<(CancellationSignal) -> PickedFile>) = oneAtATime.withLock {
+        withContext(Dispatchers.IO) {
             // A copy is left behind when Android ends the app during an upload.
             copies.deleteRecursively()
             copies.mkdirs()
-            picked.map { it() }
         }
+        waiting += abandonable { signal -> picked.map { it(signal) } }
         while (waiting.isNotEmpty()) {
             moved = activeDashboard() != target.dashboard
             if (moved) break
@@ -71,10 +74,10 @@ internal class WorkspaceUpload(
             return skip(trf("“%s” can't be used as a name on your Hermes host. Rename the file and try again.", name))
         }
         if ((file.size ?: 0) > WorkspaceApi.MAX_UPLOAD_BYTES) return skip(tooLarge(name))
-        val copy = File(copies, "file")
+        val copy = File(copies, UUID.randomUUID().toString())
         var sending = false
         try {
-            when (withContext(Dispatchers.IO) { file.copyTo(copy, WorkspaceApi.MAX_UPLOAD_BYTES) }) {
+            when (file.copyTo(copy, WorkspaceApi.MAX_UPLOAD_BYTES)) {
                 CopyOutcome.TooLarge -> return skip(tooLarge(name))
                 CopyOutcome.Failed -> return skip("$name: ${tr(UNREADABLE)}")
                 CopyOutcome.Copied -> Unit
@@ -116,7 +119,9 @@ internal class WorkspaceUpload(
             if (moved) uploadMoved()
             else waiting.takeIf { it.isNotEmpty() }?.let { left -> trf("Not uploaded: %s", left.joinToString { it.name ?: "?" }) },
         )
-        return if (uploaded == total) null else WorkspaceNotice(trf("Uploaded %s of %s", uploaded, total), lines.joinToString("\n\n"))
+        if (uploaded == total) return null
+        // Without a line, it was stopped before the files' names were read.
+        return WorkspaceNotice(trf("Uploaded %s of %s", uploaded, total), lines.joinToString("\n\n").ifEmpty { tr("Stopped") })
     }
 
     private fun tooLarge(name: String) = trf("%s is too large to upload. Files up to 25 MB can be uploaded.", name)

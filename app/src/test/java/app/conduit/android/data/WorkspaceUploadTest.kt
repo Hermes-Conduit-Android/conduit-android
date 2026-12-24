@@ -1,5 +1,11 @@
 package app.conduit.android.data
 
+import android.app.Application
+import android.content.ContentProvider
+import android.content.ContentValues
+import android.net.Uri
+import android.os.CancellationSignal
+import android.os.ParcelFileDescriptor
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -17,6 +23,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
@@ -25,6 +36,8 @@ import java.util.Base64
 import kotlin.random.Random
 
 /** What goes out for an uploaded file, and how a picked one is read. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = Application::class)
 class WorkspaceUploadTest {
     @get:Rule val temp = TemporaryFolder()
 
@@ -85,7 +98,7 @@ class WorkspaceUploadTest {
         val copy = temp.newFile()
         suspend fun copied(size: Int, declared: Long?) =
             PickedFile("a", declared) { ByteArray(size).inputStream() }.copyTo(copy, limit)
-        listOf(null, -1L, 0L, 5L).forEach { declared ->
+        listOf(null, -1L, 0L).forEach { declared ->
             assertEquals(CopyOutcome.TooLarge, copied(1001, declared))
             assertTrue(copy.length() <= limit)
             assertEquals(CopyOutcome.Copied, copied(1000, declared))
@@ -93,6 +106,39 @@ class WorkspaceUploadTest {
             assertEquals(CopyOutcome.Copied, copied(0, declared))
             assertEquals(0L, copy.length())
         }
+        assertEquals(CopyOutcome.TooLarge, copied(1001, 5))
+        assertEquals(CopyOutcome.Copied, copied(6, 5))
+        assertEquals("cut short", CopyOutcome.Failed, copied(4, 5))
+    }
+
+    /** A provider that sends "part" and then ends it, well or not. Robolectric's pipes don't carry the error themselves. */
+    class Cloud : ContentProvider() {
+        override fun onCreate() = true
+        override fun getType(uri: Uri) = null
+        override fun query(uri: Uri, projection: Array<String>?, selection: String?, args: Array<String>?, order: String?) = null
+        override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
+            val file = File.createTempFile("cloud", null, context!!.cacheDir).apply { writeText("part") }
+            return object : ParcelFileDescriptor(open(file, MODE_READ_ONLY)) {
+                override fun checkError() {
+                    if (uri.lastPathSegment == "fails") throw IOException("lost the network")
+                }
+            }
+        }
+        override fun insert(uri: Uri, values: ContentValues?) = null
+        override fun delete(uri: Uri, selection: String?, args: Array<String>?) = 0
+        override fun update(uri: Uri, values: ContentValues?, selection: String?, args: Array<String>?) = 0
+    }
+
+    @Test
+    fun `a provider that fails halfway isn't taken for the end of the file`() = runBlocking {
+        Robolectric.setupContentProvider(Cloud::class.java, "cloud")
+        val copy = temp.newFile()
+        suspend fun copied(name: String) = PickedFile
+            .of(RuntimeEnvironment.getApplication().contentResolver, Uri.parse("content://cloud/$name"), CancellationSignal())
+            .copyTo(copy, 100)
+        assertEquals(CopyOutcome.Copied, copied("ends"))
+        assertEquals("part", copy.readText())
+        assertEquals(CopyOutcome.Failed, copied("fails"))
     }
 
     @Test
