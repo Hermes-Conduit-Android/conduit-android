@@ -521,7 +521,10 @@ camera, microphone and location with Chrome's permission prompts. The
 service worker keeps the page (and any CDN scripts, styles, fonts and
 images it loaded) cached, so an installed app opens even when Conduit isn't
 running; while Conduit is running it loads the latest version, and
-`hermes.ask` works. Offline, the cached copy opens for 14 days after Conduit
+`hermes.ask` works. A new version of the app, or of the worker itself,
+reloads an open copy once, so it never stays on stale HTML. If Conduit is
+busy or answers with a server error, the cached page opens instead. Offline,
+the cached copy opens for 14 days after Conduit
 last served it, then asks for Conduit. Removing the app makes the server
 answer `410 Gone` the next time the installed copy opens with Conduit
 running: that page clears the copy's `localStorage`, `sessionStorage` and
@@ -1070,10 +1073,14 @@ of each file) are **not ported**.
 Ask Hermes for a page you'll come back to (a tracker, a checklist, a
 calculator) and it publishes one with `conduit_page_publish`. The page draws
 in the reply that shows it (`::page{id="…"}`), and **Open** draws it full
-screen. The Live Pages button on the Artifacts screen lists every page of the
-profile; tap one to open its newest version, pick an older one from its
-**Version** menu, or delete it from the host. Reading a reply aloud skips
-the line that draws a page.
+screen. There, **Version** goes back to an older version, and **More** has
+**Reload**, **Share** (the page as an HTML file) and **All Live Pages**. A
+reload that fails keeps the copy on screen and says why. The Live Pages
+button on the Artifacts screen lists every page of the profile and of your
+other bots, each under its bot's name, the one updated last first. Search it by
+title, description or bot, tap a page to open its newest version, pick an
+older one from its **Version** menu, or delete it from the host. Reading a
+reply aloud skips the line that draws a page.
 
 What you enter is saved on the host through `window.hermes.storage`, so it is
 there next time and on your other Conduits, and Hermes can read it. A page
@@ -1380,7 +1387,7 @@ chat rather than inside the page.
 
 ### Voice modes
 
-**Settings > Voice** offers five conversation modes (the voice sheet in a
+**Settings > Voice** offers six conversation modes (the voice sheet in a
 chat uses the same choice):
 
 - **Classic.** Hold-to-talk through Hermes: hold the microphone button
@@ -1417,15 +1424,36 @@ chat uses the same choice):
   request to the chat the call is attached to; Hermes works in the
   background and its reply arrives later on the call) and
   `end_conversation` (say goodbye, then close).
+- **GPT-Live.** A real-time conversation with OpenAI's GPT-Live over WebRTC,
+  started by your Hermes host (it needs the Hermes notifier plugin), so no
+  sign-in or key reaches the phone. **Settings > Voice > GPT-Live** chooses
+  who pays: the ChatGPT plan the host is signed in to, or, after a
+  confirmation, the host's OpenAI API key, which is billed per minute (0.22
+  or newer of the plugin). A call never changes from one to the other, the
+  call screen says which one it is on, and calls Hermes places stay on the
+  plan unless you allow the key for them too. The same page has the voice,
+  a time limit for API-key calls (20 minutes at first), the answer length,
+  and **Use Hermes personality**, which is off until you turn it on because
+  it sends the profile's SOUL.md to OpenAI. What needs Hermes goes to the
+  chat the call is attached to, one request at a time, and the reply is told
+  to you when nobody is speaking. When Hermes needs your approval or an
+  answer, the call tells you to open the chat. Say goodbye to end the call; a
+  call left alone in the background ends after five minutes of silence. That
+  doesn't apply to one Hermes placed that you answered as a phone call,
+  because Android shows it; its time limit on the API key still does. A lost
+  connection is replaced by a new session that gets the recent conversation. The
+  call plays through a headset when one is connected, else the loudspeaker; one
+  answered as a phone call plays where Android's call does, **Start on the speaker**
+  included.
 - **Local Live (Hermes-turns only).** Your own speech-to-speech server
   (for example a Hugging Face space), relayed by the Hermes host. Every
   utterance becomes a chat turn for Hermes, which writes every reply it
   speaks, with no provider token or provider wire of its own. Local
   Live's agent mode (Live > Local on iOS) is **not ported**.
 
-Before the first call with Gemini Live, Qwen Live or Grok Live, the call
-screen asks whether your voice may go to Google, Alibaba Cloud or xAI. For
-Gemini and Qwen it also says that photos taken on the call go there.
+Before the first call with Gemini Live, Qwen Live, GPT-Live or Grok Live, the
+call screen asks whether your voice may go to Google, Alibaba Cloud, OpenAI or
+xAI. For Gemini and Qwen it also says that photos taken on the call go there.
 Nothing is sent, and the microphone stays off, until you tap **Allow**; **Not
 Now** ends the call. Each provider asks once per phone, calls from Hermes
 included. **Take back** under the provider in **Settings > Voice** makes the
@@ -1520,9 +1548,11 @@ releases that hold.
   finishes (tapping the mic button toggles manual mute or interrupts speech).
   Dictation releases the microphone when the overlay leaves the foreground and
   resumes listening when it returns. Swipe up on the overlay (or tap the **Swipe up to open in Conduit** hint) to
-  open the conversation in Conduit, or tap **Live** to open a live voice call in
-  that conversation inside Conduit (preserving all five voice modes: `Classic`,
-  `GeminiLive`, `QwenLive`, `GrokLive`, `LocalLive`). Keyboard view uses the
+  open the conversation in Conduit (if the assistant is currently speaking,
+  playback continues uninterrupted in Conduit's Read Aloud player bar with
+  pause, resume, speed, and stop controls), or tap **Live** to open a live voice call in
+  that conversation inside Conduit (preserving all six voice modes: `Classic`,
+  `GeminiLive`, `QwenLive`, `GptLive`, `GrokLive`, `LocalLive`). Keyboard view uses the
   same unbounded gradient and conversation stream with an inline working orb and
   a **Speak replies** toggle.
 - **Ask about the screen (opt-in per turn).** When **Offer screen context** is
@@ -1688,9 +1718,10 @@ shortcuts to Android's own call-delivery settings.
 
 ### Not yet ported (voice and calls)
 
-- **GPT-Live.** There is no GPT-Live mode and no WebRTC code or
-  dependency; iOS speaks WebRTC to OpenAI, which needs a WebRTC library
-  decision on Android.
+- **GPT-Live extras.** Background jobs with corrections and read-backs,
+  approvals and questions by voice, finding chats, web lookups, Hermes'
+  memory, a spoken greeting, tone and extra instructions, and holding the
+  call while another app has the audio.
 - **Outgoing Telecom calls.** Conduit never places outgoing Telecom calls;
   the Settings test call is a ring the host sends you, not a call you
   place. Call a Bot starts an in-app voice conversation without one.

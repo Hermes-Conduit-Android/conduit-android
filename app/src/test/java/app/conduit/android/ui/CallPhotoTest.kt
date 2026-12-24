@@ -7,13 +7,27 @@ import app.conduit.android.data.AttachmentStaging
 import app.conduit.android.data.ChatIds
 import app.conduit.android.launch.ScreenQuestionStore
 import app.conduit.android.launch.SharedPictureKind
+import app.conduit.android.proto.ChatMessage
+import app.conduit.android.voice.VoiceChatPort
+import app.conduit.android.voice.VoicePrefs
+import app.conduit.android.voice.live.FakeGptLiveHost
+import app.conduit.android.voice.live.FakeGptLivePeer
+import app.conduit.android.voice.live.GptLiveClient
+import app.conduit.android.voice.live.GptLiveConversationController
 import app.conduit.android.voice.live.LiveVoicePhotoFrame
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.SettableFuture
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.currentTime
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
@@ -61,6 +75,37 @@ class CallPhotoTest {
         val saved = BitmapFactory.decodeFile(File(URI(waiting.attachment.uri)).path)
         assertEquals(64 to 48, saved.width to saved.height)
         AttachmentStaging.delete(waiting.attachment)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun `a GPT-Live call is told once that Hermes has the photo`() = runTest {
+        val port = object : VoiceChatPort {
+            override val updates = flowOf(emptyList<ChatMessage>() to false)
+            override fun send(text: String) = Unit
+            override fun stop() = Unit
+        }
+        lateinit var peer: FakeGptLivePeer
+        val call = GptLiveConversationController(
+            VoicePrefs(context), GptLiveClient(FakeGptLiveHost()) { "default" }, port,
+            hasConsent = { true },
+            makePeer = { listener -> FakeGptLivePeer(listener).also { peer = it } },
+            scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler)),
+            now = { currentTime },
+        )
+        try {
+            call.start()
+            peer.started()
+            val failure = runBlocking { addCallPhoto(context, photo(64, 48), chat(ChatIds(live = "live", stored = "stored")), call) }
+            assertNull(failure)
+            advanceTimeBy(5_000)
+            val notes = peer.appended("session.thinking.append").filter { "took a photo" in it }
+            assertEquals(1, notes.size)
+            assertTrue("You can't see it, but Hermes can" in notes.single())
+        } finally {
+            // A call left running would keep the test's clock going for good.
+            call.release()
+        }
+        AttachmentStaging.delete(store.pendingFor("stored", "dash")!!.attachment)
     }
 
     @Test fun `a chat with no session yet keeps nothing and says why`() {

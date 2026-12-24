@@ -105,6 +105,7 @@
     <string name="l_081ae3fdc403" formatted="false">"自定义"</string>
     <string name="l_0827bba1893a" formatted="false">"加入的人太少，所以没有开始"</string>
     <string name="l_0828f2267ded" formatted="false">"账号或密码错误"</string>
+    <string name="l_08393a140d5c" formatted="false">"GPT-Live 没有开始对话。如果你的 ChatGPT 方案不提供语音 %s，请在 GPT-Live 设置中换一个。"</string>
     <string name="l_0855e59a621a" formatted="false">"使用 Hermes 默认值"</string>
     <string name="l_08668849999c" formatted="false">"委派代理结果上限"</string>
     <string name="l_0867333690eb" formatted="false">"添加备用模型"</string>
@@ -186,6 +187,7 @@
     <string name="l_0d9d0df1102b" formatted="false">"需要你处理"</string>
     <string name="l_0db3b071497f" formatted="false">"心肺功能（VO2 max）"</string>
     <string name="l_0db80c25cc40" formatted="false">"Conduit 已连接到服务器，但其 TLS 证书不是为此地址签发的。请使用证书中列出的名称或 IP 地址连接，或将此地址添加到证书中。"</string>
+    <string name="l_0dc3807292e2" formatted="false">"所有实时页面"</string>
     <string name="l_0dd1383a0b6d" formatted="false">"这会从 Hermes 中移除“%s”。其文件夹、文件和对话都会保留。"</string>
     <string name="l_0ddc476fd94b" formatted="false">"无法读取 Hermes 的来电设置。"</string>
     <string name="l_0df174301e42" formatted="false">"长期上下文与委派智能体默认设置。"</string>
@@ -217,6 +219,7 @@
     <string name="l_1025c4fa2e0e" formatted="false">"可选，用于需要登录的服务器"</string>
     <string name="l_105272f6633d" formatted="false">"主配置文件"</string>
     <string name="l_105b4d4b0503" formatted="false">"此档案的默认工作方式与安全防护。"</string>
+    <string name="l_10850b937159" formatted="false">"不限"</string>
     <string name="l_108a32206d82" formatted="false">"此聊天正在使用屏幕"</string>
     <string name="l_1090fce74261" formatted="false">"因你的差评暂时搁置"</string>
     <string name="l_1097b553dcf8" formatted="false">"夜间"</string>
@@ -290,6 +293,7 @@
     <string name="l_15bd4acbf0ba" formatted="false">"需要批准或回答时来电"</string>
     <string name="l_15d88eb6fc32" formatted="false">"未排程"</string>
     <string name="l_15dbfd8ee387" formatted="false">"清除 Firebase 设置"</string>
+    <string name="l_15fd59dce227" formatted="false">"此页面太大，无法在此显示。"</string>
     <string name="l_1612e7f23da4" formatted="false">"此仪表板已保存的登录信息和 Cookie 将从此设备删除，与它共享的位置、健康数据和电话信息也会停止。它的通知也不会再发送到此设备。其他仪表板不受影响。"</string>
     <string name="l_161a1122ea72" formatted="false">"移除请求头 %s"</string>
     <string name="l_16213f85d7a6" formatted="false">"应用更新"</string>
@@ -372,6 +376,7 @@
     <string name="l_1b48d3f01424" formatted="false">"财务"</string>
     <string name="l_1b6c524ffb71" formatted="false">"已登录"</string>
     <string name="l_1b6d8c99db2b" formatted="false">"正在加载预览"</string>
+    <string name="l_1b7f4dc71c2d" formatted="false">"欢快"</string>
     <string name="l_1b9ff9e171d4" formatted="false">"无法保存备用模型：%s"</string>
     <string name="l_1bacbeaae242" formatted="false">"选择让你的哪些智能体加入，或者拒绝。"</string>
     <string name="l_1bad597b295a" formatted="false">"APK 下载失败（HTTP %s）"</string>
@@ -379,6 +384,7 @@
     <string name="l_1bdc3a27f8ae" formatted="false">"试试其他搜索词。"</string>
     <string name="l_1be9c5084e53" formatted="false">"此 Hermes 主机插件尚不支持 /e2e/rotate。你现有的密钥仍有效。"</string>
     <string name="l_1bf459356ce0" formatted="false">"%1$s 说它已移到 %2$s"</string>
+    <string name="l_1bf626046cde" formatted="false">"可用（%s）"</string>
     <string name="l_1c1ac13ed072" formatted="false">"未发现问题"</string>
     <string name="l_1c6abea2ea54" formatted="false">"打开记忆"</string>
     <string name="l_1ca43e582605" formatted="false">"从 %s 上升，变好"</string>
@@ -407,6 +413,7 @@
     <string name="l_1edd0e01f355_other" formatted="false">"还有 %s 项等待处理"</string>
     <string name="l_1edf4099ec98" formatted="false">"给这个聊天室的私人备注"</string>
     <string name="l_1eeff73a8afe" formatted="false">"这个控制台的登录方式来自较旧的 Hermes，Conduit 目前还无法用浏览器打开。请更新 Hermes 后再试一次。"</string>
+    <string name="l_1ef8275efb61" formatted="false">"API 密钥 · 按分钟计费"</string>
     <string name="l_1efd10416af7_other" formatted="false">"%s 行未更改"</string>
     <string name="l_1f056c25bd17" formatted="false">"前往通知设置"</string>
     <string name="l_1f1ce8bd27ba" formatted="false">"对话已继续。"</string>
@@ -427,9 +434,11 @@
     <string name="l_200ea2b23dd6_other" formatted="false">"%s 个令牌"</string>
     <string name="l_2018785dc084" formatted="false">"定时任务"</string>
     <string name="l_202e18541397" formatted="false">"获取登录信息"</string>
+    <string name="l_20387de42b91" formatted="false">"通过 API 密钥使用 GPT-Live 需要 Hermes 通知插件 0.22 或更高版本。"</string>
     <string name="l_203bc66d7067" formatted="false">"脸孔"</string>
     <string name="l_2043e8158da8" formatted="false">"目前没有任何内容等你批准或回复。"</string>
     <string name="l_20518d92a5b0" formatted="false">"无法在此删除此配置。"</string>
+    <string name="l_20540c9a9155" formatted="false">"GPT-Live 没有开始对话。请重试。"</string>
     <string name="l_20677f93a0b9" formatted="false">"Qwen Live 请求失败。请检查模型、业务空间和配额。"</string>
     <string name="l_2067ad74d3e0" formatted="false">"标识必须为 1-64 个小写字母或数字，首字符之后可使用连字符或下划线。"</string>
     <string name="l_207330c5b99d" formatted="false">"已暂停：请重新登录此控制台。打开 Conduit 后会再次发送位置。"</string>
@@ -478,6 +487,7 @@
     <string name="l_247604bba4ba" formatted="false">"插件没有说明建立了哪一组配对。"</string>
     <string name="l_2479bc911dc3" formatted="false">"关于“%s”的事"</string>
     <string name="l_2480707b3818" formatted="false">"那个代码不是控制台地址。"</string>
+    <string name="l_24b05f54219c" formatted="false">"GPT-Live 会以此配置文件 SOUL.md 中的个性说话。SOUL.md 会随对话发送给 OpenAI。从下一次对话开始生效。"</string>
     <string name="l_24ba548bd546" formatted="false">"Hermes 想设置一个闹钟"</string>
     <string name="l_24e60d9e7c31" formatted="false">"让 Hermes 配置 Tailscale Serve"</string>
     <string name="l_24f096b221f9" formatted="false">"回车"</string>
@@ -488,6 +498,7 @@
     <string name="l_25793d61860f" formatted="false">"Hermes 可以请求添加日程，但无法读取你的日历。"</string>
     <string name="l_25911d48e023" formatted="false">"显示更多"</string>
     <string name="l_25a43eee85ba" formatted="false">"创建调试报告"</string>
+    <string name="l_25b1560098c7" formatted="false">"无法使用 GPT-Live 的通话应答。"</string>
     <string name="l_25bec0124d82" formatted="false">"搜索技能、工具、连接器、插件"</string>
     <string name="l_25f0116d437d" formatted="false">"让 Hermes 设置仪表盘"</string>
     <string name="l_25f8c55de811" formatted="false">"闹钟"</string>
@@ -544,6 +555,7 @@
     <string name="l_29ab1c07139d" formatted="false">"在这部手机上。关闭时，则会改以「Hermes 想跟你谈谈」的通知代替：点「接听」来接听。"</string>
     <string name="l_29c4ebb45106" formatted="false">"解散群组聊天"</string>
     <string name="l_29c5ff60169d" formatted="false">"添加地点"</string>
+    <string name="l_29cd078c8acb" formatted="false">"Hermes 仍在处理你在此对话中的先前请求。请在完成后再问。"</string>
     <string name="l_29fbf39c8c62" formatted="false">"Hermes Conduit 连接的是你自己（或你的智能体）运行的 Hermes 仪表盘。仪表盘必须先启动，Conduit 才能访问它。"</string>
     <string name="l_2a20c7503389" formatted="false">"对话"</string>
     <string name="l_2a343badeac3" formatted="false">"连续对话"</string>
@@ -618,6 +630,7 @@
     <string name="l_2eb67a6d3ffe" formatted="false">"早上不发通知"</string>
     <string name="l_2eba6a03b89a" formatted="false">"取消置顶"</string>
     <string name="l_2ecb584e4dda" formatted="false">"浏览器登录已取消。"</string>
+    <string name="l_2edf5461af4b" formatted="false">"Hermes 没有使用 ChatGPT 订阅启动 GPT-Live，因此 Conduit 没有连接。"</string>
     <string name="l_2ee5e844882e" formatted="false">"这个 Hermes 没有辅助模型槽位。"</string>
     <string name="l_2f077421dd1f" formatted="false">"实时页面"</string>
     <string name="l_2f282dabaa38" formatted="false">"每位成员都应记住的事项"</string>
@@ -636,6 +649,7 @@
     <string name="l_2fcb98599c3d" formatted="false">"当你在外也想安全访问 Hermes 时，请使用 Tailscale。"</string>
     <string name="l_2fccb4697e15" formatted="false">"Docker 镜像"</string>
     <string name="l_2fe298772d26" formatted="false">"没有匹配的工具"</string>
+    <string name="l_301386bd1708_other" formatted="false">"%s 个版本"</string>
     <string name="l_302190228652" formatted="false">"较小"</string>
     <string name="l_3023052e77fe" formatted="false">"机器人目录"</string>
     <string name="l_304a27041d47" formatted="false">"安静时段"</string>
@@ -794,6 +808,7 @@
     <string name="l_3c74d95551a5" formatted="false">"任意已保存的地点"</string>
     <string name="l_3c8cdf37f716" formatted="false">"以下文件超过了群聊可接收的 %1$s MB 上限：%2$s。"</string>
     <string name="l_3c9b3433e6f2" formatted="false">"辅助模型"</string>
+    <string name="l_3c9bf0391fcc" formatted="false">"此 Hermes 服务器上无法使用 GPT-Live。"</string>
     <string name="l_3cac34e67446" formatted="false">"睡眠"</string>
     <string name="l_3cb964d1e2e1" formatted="false">"回到这里重新连接。"</string>
     <string name="l_3cc6e124a8e4" formatted="false">"文字大小"</string>
@@ -885,6 +900,7 @@
     <string name="l_43d22a68ed65" formatted="false">"session.context_breakdown 没有返回明细"</string>
     <string name="l_43e01f694966" formatted="false">"你所在的街区和城市、精确到约 1 公里的位置，以及到你已保存地点的距离。"</string>
     <string name="l_43e47c819a99" formatted="false">"正在加载档案设置…"</string>
+    <string name="l_43fef29d83f4" formatted="false">"再见|拜拜|结束对话|就这样吧"</string>
     <string name="l_441bda6cd856" formatted="false">"已删除"</string>
     <string name="l_441d28296d02" formatted="false">"询问 %s…"</string>
     <string name="l_44236eafd6b4" formatted="false">"这个问题已在别处回答。"</string>
@@ -903,12 +919,14 @@
     <string name="l_45047f7f45b3_other" formatted="false">"确认已选 %s 项"</string>
     <string name="l_451345ca3f3d" formatted="false">"在晨间简报中"</string>
     <string name="l_451c056fc564" formatted="false">"还没有实时页面"</string>
+    <string name="l_451d11b030c6" formatted="false">"使用 API 密钥"</string>
     <string name="l_45303cb23430" formatted="false">"你之前说过它没用"</string>
     <string name="l_4591f52ed735" formatted="false">"仪表板正在运行旧版 Pulse。请重新启动它以使用更新。"</string>
     <string name="l_4599dfc81b78" formatted="false">"主机密钥格式错误"</string>
     <string name="l_45c956871393" formatted="false">"开启共享"</string>
     <string name="l_45d2b734167f" formatted="false">"此文件已在你的 Hermes 主机上更改"</string>
     <string name="l_45dba83ab457" formatted="false">"还没有已解决的工作"</string>
+    <string name="l_45dbdd70502e" formatted="false">"活泼"</string>
     <string name="l_45ddf4aabf44_other" formatted="false">"另有 %s 个文件未包含。"</string>
     <string name="l_45dfa907c938" formatted="false">"Cloudflare 客户端 ID"</string>
     <string name="l_45e118d0563e" formatted="false">"普通"</string>
@@ -1125,6 +1143,7 @@
     <string name="l_54ac8eb3adf4" formatted="false">"重置标签页"</string>
     <string name="l_54b50c708cc3" formatted="false">"Conduit 对每个服务商只询问一次。你可以在「设置」&gt;「语音」中撤回。"</string>
     <string name="l_54d8631f5b94" formatted="false">"Android 通话传送"</string>
+    <string name="l_54eebea3536f" formatted="false">"搜索实时页面"</string>
     <string name="l_5500eef9fdb1" formatted="false">"下一步"</string>
     <string name="l_550d1b5257dc" formatted="false">"自我改进更新"</string>
     <string name="l_555a931574f3_other" formatted="false">"每 %s 天"</string>
@@ -1203,6 +1222,7 @@
     <string name="l_5b524389015a" formatted="false">"已呼叫 %s。此配置文件的来电会打到那台设备。"</string>
     <string name="l_5b62edf1073d" formatted="false">"你在编辑器中写字时键盘的行为。"</string>
     <string name="l_5b6d13445f4d" formatted="false">"Conduit 通知可正常工作"</string>
+    <string name="l_5b75f8a6b2c5" formatted="false">"每次通话时长上限"</string>
     <string name="l_5b9999758913" formatted="false">"接管"</string>
     <string name="l_5ba7d6c1df62" formatted="false">"Pulse 可以在你到达或离开某个已保存地点时，提醒你说过要在那里做的事、提出它为那个时刻保存的内容，并在查询时使用你的位置。"</string>
     <string name="l_5bb7829901d4" formatted="false">"我的机器人"</string>
@@ -1222,6 +1242,7 @@
     <string name="l_5d12bd53552c" formatted="false">"播放"</string>
     <string name="l_5d49d2c3f42f" formatted="false">"来自 Hermes 的更改"</string>
     <string name="l_5d7a8cb254d1" formatted="false">"这个动画太大了。请换一个更短或更简单的片段。"</string>
+    <string name="l_5d7a94699a2a" formatted="false">"你的 Hermes 服务器使用了声音 %1$s，而不是 %2$s。"</string>
     <string name="l_5d7ee768bed5" formatted="false">"Hermes 发送或写入的文件、它绘制的页面、你附加的文件和链接会显示在这里。"</string>
     <string name="l_5dafb1879add" formatted="false">"目标保留，只移除额外条件。"</string>
     <string name="l_5db43860cf5a" formatted="false">"Cloudflare Tunnel（免费）"</string>
@@ -1253,6 +1274,7 @@
     <string name="l_5fcebbab81d5" formatted="false">"尽可能在工具输出中隐藏检测到的凭据。"</string>
     <string name="l_5fcebeefad3c" formatted="false">"基本"</string>
     <string name="l_5fd7559407c4" formatted="false">"由谁回答"</string>
+    <string name="l_5fddfc2cbc86" formatted="false">"Hermes 没有使用 API 密钥启动 GPT-Live，因此 Conduit 没有连接。请更新 Hermes 通知插件。"</string>
     <string name="l_5ff083834fb7" formatted="false">"已配对 %s 个（共 %s 个）机器人。失败：%s"</string>
     <string name="l_600584c2d5cc" formatted="false">"页面"</string>
     <string name="l_601dcc1c87c3" formatted="false">"只读"</string>
@@ -1286,7 +1308,10 @@
     <string name="l_62256a20aecf" formatted="false">"可同时工作的子智能体数量上限。"</string>
     <string name="l_624eff69f51a" formatted="false">"安装到主机"</string>
     <string name="l_628eea4682a0" formatted="false">"请确保 Hermes 仪表盘可从本地网络中的其他设备访问，然后告诉我这台机器的局域网 IP 地址以及应与 Hermes Conduit 搭配使用的仪表盘端口。保持仪表盘身份验证启用。"</string>
+    <string name="l_6290c66216c7" formatted="false">"随和"</string>
+    <string name="l_62cd1b05ab6c" formatted="false">"ChatGPT 套餐"</string>
     <string name="l_62ddaf7e7e90" formatted="false">"语音回复"</string>
+    <string name="l_62f521bd2a7b" formatted="false">"要向 API 密钥计费 GPT-Live 吗？"</string>
     <string name="l_630d0b1949d4" formatted="false">"结束安静时段"</string>
     <string name="l_6313c5a7a5ba" formatted="false">"如果你已通过自己管理的 HTTPS 主机名访问 Hermes，请使用此选项。"</string>
     <string name="l_633018f5a717" formatted="false">"重命名项目"</string>
@@ -1323,12 +1348,14 @@
     <string name="l_65bfc9cee585" formatted="false">"已提出"</string>
     <string name="l_65c1634e6d23" formatted="false">"Hermes 无法扫描此技能，因此无法从这里安装。"</string>
     <string name="l_65c821a596ce" formatted="false">"实时"</string>
+    <string name="l_65f87e4c3d33" formatted="false">"无法准备 GPT-Live 通话。"</string>
     <string name="l_660cb8155d48" formatted="false">"需要登录"</string>
     <string name="l_66128dbfe04b" formatted="false">"使用“%s”"</string>
     <string name="l_6615fcd94df4" formatted="false">"直到：%s"</string>
     <string name="l_6639cc226080" formatted="false">"请先在“设置”&gt;“通知”中将这部手机与此配置文件配对。此配置文件完成配对前，Hermes 来电会保持关闭。"</string>
     <string name="l_6662c40bac78" formatted="false">"键盘"</string>
     <string name="l_66639f7d455d" formatted="false">"二进制"</string>
+    <string name="l_66a5373e286d" formatted="false">"Haetsal（햇살）和 Hanul（한울）是 ChatGPT 的韩语语音。和其他语音一样，它们用通话的语言说话。如果你的 ChatGPT 方案不提供某个语音，通话将无法开始。"</string>
     <string name="l_66aabd91fc41" formatted="false">"新"</string>
     <string name="l_66ad6e9f82f1" formatted="false">"已暂停至 %s。"</string>
     <string name="l_66b7a7289e02" formatted="false">"我已在屏幕上完成。继续吧。"</string>
@@ -1416,6 +1443,7 @@
     <string name="l_6da744e70b08" formatted="false">"你或 Hermes 已经在处理了"</string>
     <string name="l_6dc4490b4e07" formatted="false">"来电响铃、铃声与自动接听"</string>
     <string name="l_6dcd22d63948" formatted="false">"无法载入 Hermes 的模型目录。"</string>
+    <string name="l_6de0fb7bf993" formatted="false">"GPT-Live"</string>
     <string name="l_6e009019bc47" formatted="false">"向 %s 提问、附加文件或照片，或输入 / 浏览命令。"</string>
     <string name="l_6e06ef36a346" formatted="false">"Hermes 呼叫你时，会像一般电话一样响起。"</string>
     <string name="l_6e157c5da441" formatted="false">"创建"</string>
@@ -1577,8 +1605,10 @@
     <string name="l_78eb2fef8aef" formatted="false">"唤醒词列表"</string>
     <string name="l_78f67cdb0192" formatted="false">"就此聊天另问一个问题"</string>
     <string name="l_7900c5e0ffde" formatted="false">"无法加载技能与工具：%s"</string>
+    <string name="l_7930bf9fc20b" formatted="false">"平静"</string>
     <string name="l_797c62564817" formatted="false">"轮次上限、终端和工具输出"</string>
     <string name="l_797d56a80b48" formatted="false">"立即轮换密钥"</string>
+    <string name="l_79860ee6e611" formatted="false">"使用 Hermes 性格"</string>
     <string name="l_79a98db6dbaf" formatted="false">"实时通话界面上的光球会随通话移动。关闭此项可使用静止的光球，并减少耗电。仅适用于这台设备。"</string>
     <string name="l_79ba5e1b3f99" formatted="false">"之后"</string>
     <string name="l_79c29ea850cb_other" formatted="false">"显示更多 %s"</string>
@@ -1631,6 +1661,7 @@
     <string name="l_7e58a6e8d89e" formatted="false">"色相"</string>
     <string name="l_7e6160179e9f" formatted="false">"没有点名任何人的消息由负责人决定交给谁。@提及和 @everyone 仍会直接发给这些成员。"</string>
     <string name="l_7e64515077e5" formatted="false">"半径：%s 米"</string>
+    <string name="l_7e6bb550a7ca" formatted="false">"Hermes 返回了无效的 GPT-Live 应答。"</string>
     <string name="l_7e6d839fa4bf" formatted="false">"无法打开 Local Live 连接。"</string>
     <string name="l_7e810393319b" formatted="false">"登录 %s？"</string>
     <string name="l_7e8f49e9ce6f" formatted="false">"交还"</string>
@@ -1694,6 +1725,7 @@
     <string name="l_834e52878428" formatted="false">"它亲自做的事"</string>
     <string name="l_838decec9174" formatted="false">"你的机器人会登记它们拥有、维护或可获取的内容，让其他机器人知道该找谁。目录只存标题、简短说明和位置，从不存内容；找到条目不会让机器人得到任何东西，它仍需向拥有者请求。机器人可以让自己的条目更私密；只有你能放宽，在这里或在机器人的持有列表中。"</string>
     <string name="l_83977959ab45" formatted="false">"密钥 ID 不符"</string>
+    <string name="l_83a829e03200" formatted="false">"自信"</string>
     <string name="l_83b9391a2a69" formatted="false">"网关没有返回会话"</string>
     <string name="l_83e86e926459" formatted="false">"Hermes 不会在 Conduit 聊天中运行 /%s。"</string>
     <string name="l_84069fb314d6" formatted="false">"你未接听的 Hermes 来电。"</string>
@@ -1760,8 +1792,10 @@
     <string name="l_88b88becfe9f" formatted="false">"⚠️ 命令别名过多。"</string>
     <string name="l_88bc3fe3dadd" formatted="false">"报告"</string>
     <string name="l_88bc529428be" formatted="false">"正在等待你的输入或批准"</string>
+    <string name="l_88d0369ee827" formatted="false">"按通话分钟向 Hermes 服务器的 OpenAI API 密钥计费，与任何 ChatGPT 套餐分开。通话界面会显示通话使用的是哪一种。"</string>
     <string name="l_88d8294ba01a" formatted="false">"此 Hermes 上的所有机器人。"</string>
     <string name="l_89098eb51d7b" formatted="false">"发送测试通知"</string>
+    <string name="l_892f4660c17d" formatted="false">"向 Hermes 服务器登录的 ChatGPT 订阅计费。通话绝不会自行改用 API 密钥。"</string>
     <string name="l_893321ce2c6f" formatted="false">"保留当前镜像"</string>
     <string name="l_895de29601b5" formatted="false">"Hermes 会记住这些名称以及你所在的位置。地点的位置永远不会离开这部手机。私人地点只会以“一个私人地点”被提及。"</string>
     <string name="l_897ac855f273" formatted="false">"标识在创建后不可更改。"</string>
@@ -1778,6 +1812,7 @@
     <string name="l_8a92d8aab6e6" formatted="false">"此服务器尚无项目 — 看板保持不限定作用域（暂存工作区）。"</string>
     <string name="l_8aa57de6dce6" formatted="false">"更改"</string>
     <string name="l_8ac4c5762384" formatted="false">"需要安装权限"</string>
+    <string name="l_8ac4f97aadee" formatted="false">"GPT-Live 拒绝了对话：%s"</string>
     <string name="l_8ad26ecef693" formatted="false">"页面已不在主机上"</string>
     <string name="l_8ad2b7db7a08" formatted="false">"现在没人在用。上次使用：%s，%s。"</string>
     <string name="l_8b02f3de3906" formatted="false">"未连接"</string>
@@ -1813,6 +1848,7 @@
     <string name="l_8d5a5e72e8e8" formatted="false">"该 google-services.json 缺少必要的 Firebase 设置。请重新粘贴完整文件。"</string>
     <string name="l_8d65c4e273cb_other" formatted="false">"每 %s 小时"</string>
     <string name="l_8d6b34815ba4" formatted="false">"显示名称"</string>
+    <string name="l_8d870702012a" formatted="false">"明亮"</string>
     <string name="l_8d87f6060d1b" formatted="false">"推送中继器已将注册验证发送到这部手机，但尚未送达。请检查此设备的网络连接后重试。"</string>
     <string name="l_8da2959d3753" formatted="false">"连接尚未打开"</string>
     <string name="l_8dbe80503c12" formatted="false">"已安装的上下文管理引擎。"</string>
@@ -1962,6 +1998,7 @@
     <string name="l_999768a6a8dc" formatted="false">"Modal 镜像"</string>
     <string name="l_999a03e8d245" formatted="false">"Conduit 发送多久之前的数据。超过 30 天需要 Health Connect 的历史记录权限。"</string>
     <string name="l_999deb74b816" formatted="false">"语音消息"</string>
+    <string name="l_99b6d1ac799c" formatted="false">"本次通话已达到 API 密钥的时长上限。"</string>
     <string name="l_99bf283734f5" formatted="false">"运行时"</string>
     <string name="l_99c141c5a048" formatted="false">"传入工具命令的环境变量，每行一个。"</string>
     <string name="l_99c8ca3e4292" formatted="false">"至少 %s"</string>
@@ -1973,6 +2010,7 @@
     <string name="l_9a1fc1731f62" formatted="false">"问题"</string>
     <string name="l_9a34917c9c0c" formatted="false">"管理类别"</string>
     <string name="l_9a44d4e50a76" formatted="false">"技能中心"</string>
+    <string name="l_9a6a061a1f09" formatted="false">"使用 Hermes 服务器上已登录的 ChatGPT 进行实时对话，并把任务交给 Hermes 完成。需要 Hermes 通知插件。"</string>
     <string name="l_9a718c1c5b44" formatted="false">"新任务将镜像项目的主仓库。"</string>
     <string name="l_9a76d88d8aef" formatted="false">"无法使用该图片。"</string>
     <string name="l_9a77c085c9e7" formatted="false">"有可用更新！版本 %s"</string>
@@ -2025,6 +2063,7 @@
     <string name="l_9d7163be7057" formatted="false">"此聊天尚未运行任何内容。"</string>
     <string name="l_9d8376ecda47" formatted="false">"Conduit 会按你选择的详细程度，将你的位置以端到端加密方式发送到 %s 配置文件（%s）。它从不经过 Conduit 的通知中继，Conduit 的开发者也无法看到。"</string>
     <string name="l_9d8754aa0c0b" formatted="false">"请先选择 UnifiedPush 分发器。"</string>
+    <string name="l_9d8778367013" formatted="false">"可用（%1$s，声音 %2$s）"</string>
     <string name="l_9d9cec22f36f" formatted="false">"计时器"</string>
     <string name="l_9dd76589aa58" formatted="false">"移除一个条件"</string>
     <string name="l_9dd99d2cb140" formatted="false">"下周回来"</string>
@@ -2175,6 +2214,7 @@
     <string name="l_a752fd904e07" formatted="false">"语音服务器与本地 Live"</string>
     <string name="l_a771fe660534" formatted="false">"正在说话"</string>
     <string name="l_a78293e94b75" formatted="false">"你选了“%s”"</string>
+    <string name="l_a7860d3ea6e6" formatted="false">"服务器默认"</string>
     <string name="l_a797e30923ac" formatted="false">"主题"</string>
     <string name="l_a798882f1c31" formatted="false">"已锁定"</string>
     <string name="l_a79d5c6b190f" formatted="false">"%s 说它已移走"</string>
@@ -2223,6 +2263,7 @@
     <string name="l_ab22b8aef18e" formatted="false">"先检查"</string>
     <string name="l_ab23fbe6eeaf" formatted="false">"全部标为已读"</string>
     <string name="l_ab2e26dd8b88" formatted="false">"插件"</string>
+    <string name="l_ab2f3d277345" formatted="false">"无法重新加载此页面。正在显示之前的副本。"</string>
     <string name="l_ab3609cb5cd8" formatted="false">"推送中继器的响应是 Conduit 无法理解的内容。"</string>
     <string name="l_ab45ae5b415e" formatted="false">"输入验证码"</string>
     <string name="l_ab5641bb2a70" formatted="false">"%s 已回复完毕。"</string>
@@ -2233,6 +2274,7 @@
     <string name="l_ab9befa1884e" formatted="false">"建议"</string>
     <string name="l_aba34ae32137" formatted="false">"或输入自定义答案…"</string>
     <string name="l_aba96c4a0eec" formatted="false">"在此处或 Hermes Desktop 中创建的项目会显示在这里。"</string>
+    <string name="l_abaec4522bf6" formatted="false">"计费"</string>
     <string name="l_ac13e4f303bb" formatted="false">"正在发送消息"</string>
     <string name="l_ac16243638e5" formatted="false">"午间不发通知"</string>
     <string name="l_ac3cb07f3a5e" formatted="false">"需要休息时，随时暂停麦克风。"</string>
@@ -2334,6 +2376,7 @@
     <string name="l_b372456bec6c" formatted="false">"一次快速的模型调用会判断消息是给谁的。@提及仍会直接发给你点名的成员。"</string>
     <string name="l_b372f8bdbbfa" formatted="false">"要停止屏幕吗？"</string>
     <string name="l_b37554f695b1" formatted="false">"联系人"</string>
+    <string name="l_b3822f952855" formatted="false">"Hermes 来电使用 API 密钥"</string>
     <string name="l_b398f2c801d3" formatted="false">"听写应识别的名称和术语，按你希望的写法填写：公司、人名、产品。"</string>
     <string name="l_b3bd0b5a7049" formatted="false">"继续"</string>
     <string name="l_b3c68d7af367" formatted="false">"营养"</string>
@@ -2414,6 +2457,7 @@
     <string name="l_b906deff5668" formatted="false">"会朗读当前打开聊天中到达的每条回复，不论消息是你输入的还是听写的。可从播放器或扬声器按钮停止。朗读只会在 Conduit 界面打开时开始，然后会在手机锁定时继续。"</string>
     <string name="l_b90e486d6ac2" formatted="false">"显示此聊天的代理和后台进程"</string>
     <string name="l_b90e8969f750" formatted="false">"女性 · 日本"</string>
+    <string name="l_b92d51bc9701" formatted="false">"此 Hermes 服务器上无法使用 GPT-Live：%s"</string>
     <string name="l_b94d7e06d98e" formatted="false">"无法继续此对话：%s"</string>
     <string name="l_b95ef36d323e" formatted="false">"仪表盘已就绪"</string>
     <string name="l_b98c7cafb8f6" formatted="false">"SHA-256 指纹"</string>
@@ -2705,6 +2749,7 @@
     <string name="l_d0367cd1abaf" formatted="false">"记忆容量"</string>
     <string name="l_d03e8a2eff0b" formatted="false">"查看了你在哪里"</string>
     <string name="l_d0517071aa37" formatted="false">"链接"</string>
+    <string name="l_d05f98f91f37" formatted="false">"Hermes 给你打电话时，除非打开此选项，否则通话使用 ChatGPT 订阅。"</string>
     <string name="l_d06a8528c29c" formatted="false">"今天让 Pulse 安静"</string>
     <string name="l_d08cfec5e8fe" formatted="false">"%s 未及时响应。"</string>
     <string name="l_d08d8da0b3e1" formatted="false">"思考中"</string>
@@ -2802,6 +2847,7 @@
     <string name="l_d7234dbb4108" formatted="false">"%s回来"</string>
     <string name="l_d725d001fa87" formatted="false">"应用信息、隐私与已保存的聊天"</string>
     <string name="l_d74340399e2a" formatted="false">"当前档案"</string>
+    <string name="l_d76d93ecc5d7" formatted="false">"精明"</string>
     <string name="l_d770442bc5c3" formatted="false">"此机器人还没有可用的模型，因此跳过了自我介绍。请编辑机器人并选择一个模型。"</string>
     <string name="l_d7708a3161c9" formatted="false">"导入 google-services.json 文件"</string>
     <string name="l_d77989c1e3c0" formatted="false">"为什么？"</string>
@@ -2907,6 +2953,7 @@
     <string name="l_deb9d03cf06d" formatted="false">"审批"</string>
     <string name="l_debe2cfa1146" formatted="false">"将截图移到新聊天。"</string>
     <string name="l_dec1fccaba73" formatted="false">"知识"</string>
+    <string name="l_dec66c5bf0f7" formatted="false">"韩语"</string>
     <string name="l_dedf4871ad71" formatted="false">"Gemini Live 目前需要在 Hermes 服务器上设置 GEMINI_API_KEY 或 GOOGLE_API_KEY。conduit_push 插件尚未能从 Google AI Ultra OAuth 登录签发 Live 令牌。"</string>
     <string name="l_df06982d09d2" formatted="false">"Hermes 从应用中自我更新时，保留还是丢弃本地源码改动。从终端更新时总会询问。"</string>
     <string name="l_df0ad373b7ff" formatted="false">"青色"</string>
@@ -3015,6 +3062,7 @@
     <string name="l_e729e48ed1d6" formatted="false">"查看来自 Hermes 的更改"</string>
     <string name="l_e740ad6263f3" formatted="false">"网关连接不可用。"</string>
     <string name="l_e74b56a3e782" formatted="false">"仍然使用"</string>
+    <string name="l_e775f34448ff" formatted="false">"GPT-Live 通话将使用 Hermes 服务器的 OpenAI API 密钥，OpenAI 按通话分钟计费，与任何 ChatGPT 套餐分开。Hermes 服务器也必须允许（配置文件设置中的 voice.gpt_live.conduit_api_billing）。"</string>
     <string name="l_e782ebd27a42" formatted="false">"已记录你的回答"</string>
     <string name="l_e7b0965614f7" formatted="false">"选择照片"</string>
     <string name="l_e7ba18ed8232" formatted="false">"血糖"</string>
@@ -3026,9 +3074,11 @@
     <string name="l_e810f0276586" formatted="false">"已添加到你的提醒事项"</string>
     <string name="l_e81c69a19459" formatted="false">"留空则继承 %s"</string>
     <string name="l_e8249c664732" formatted="false">"全部移除"</string>
+    <string name="l_e82fd8d14987" formatted="false">"愉快"</string>
     <string name="l_e83393fd0727" formatted="false">"Hermes 与你的设置"</string>
     <string name="l_e83f6d9d00f3" formatted="false">"正在与子代理协作"</string>
     <string name="l_e86a7b9cb996" formatted="false">"与 %s 一起"</string>
+    <string name="l_e878a0ce66f4" formatted="false">"GPT-Live 结束了对话。"</string>
     <string name="l_e8799ff7a023" formatted="false">"有已关联的人"</string>
     <string name="l_e879b0be0190" formatted="false">"看板"</string>
     <string name="l_e890c80134fb" formatted="false">"提醒未完成或快到期的事：每天三条提醒。"</string>
@@ -3057,6 +3107,7 @@
     <string name="l_ead19fb822ee" formatted="false">"超快"</string>
     <string name="l_eafb556167bc" formatted="false">"正在朗读"</string>
     <string name="l_eb0c254ec917" formatted="false">"此主机没有 sudo。请自行在主机上运行安装命令。"</string>
+    <string name="l_eb20ab3bfc04" formatted="false">"更新 Conduit 插件"</string>
     <string name="l_eb28210f7a63" formatted="false">"家庭网络和 Tailscale 地址可以直接使用 ws://。互联网上的服务器需要 wss://。"</string>
     <string name="l_eb56239e9449" formatted="false">"取消置顶消息"</string>
     <string name="l_eb5c5fd780b9" formatted="false">"你的语音服务器没有询问 Hermes 就作答了。请确认它的模型地址和密钥与「设置」&gt;「语音」&gt;「Local Live」一致，然后重启它。"</string>
@@ -3081,6 +3132,7 @@
     <string name="l_ec9640d5a3fe" formatted="false">"暂停朗读回复"</string>
     <string name="l_ecb26f46e394" formatted="false">"紧急"</string>
     <string name="l_ecc98f669297" formatted="false">"无法载入工作设置。"</string>
+    <string name="l_ecd3ebe84ce9" formatted="false">"GPT-Live 连接已断开。"</string>
     <string name="l_ed06b9794711" formatted="false">"忽略问题"</string>
     <string name="l_ed1897b414d0" formatted="false">"删除此页面？"</string>
     <string name="l_ed28e0686e12" formatted="false">"断开连接"</string>
@@ -3285,6 +3337,7 @@
     <string name="l_fd346d89a760" formatted="false">"回答长度"</string>
     <string name="l_fd3613c82c78" formatted="false">"双指张开以放大。用两根手指拖动以四处查看。"</string>
     <string name="l_fd39ace74a72" formatted="false">"安装完成"</string>
+    <string name="l_fd3b4d9503ed" formatted="false">"使用 API 密钥的通话达到此上限时会道别并结束。"</string>
     <string name="l_fd3cd11bbe88" formatted="false">"自动下载新版本并提示安装"</string>
     <string name="l_fd3e79699426" formatted="false">"正在连接…"</string>
     <string name="l_fd50f43d843f" formatted="false">"关闭共享"</string>
@@ -3319,6 +3372,7 @@
     <string name="l_ffb2e628b0e9" formatted="false">"正在添加…"</string>
     <string name="l_ffb4a1c8efa3" formatted="false">"其他配置文件"</string>
     <string name="l_ffbb6ec1b2b4" formatted="false">"压缩"</string>
+    <string name="l_ffbf668169d3" formatted="false">"沉稳"</string>
     <string name="l_ffe6d1bb2d12" formatted="false">"无法编码语音请求。"</string>
     <string name="l_ffe8e99492ee" formatted="false">"订阅源"</string>
 </resources>

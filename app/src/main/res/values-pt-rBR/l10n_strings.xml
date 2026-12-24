@@ -84,6 +84,7 @@
     <string name="l_07f6dfee79e2" formatted="false">"Iniciando trabalho…"</string>
     <string name="l_081ae3fdc403" formatted="false">"Personalizado"</string>
     <string name="l_0827bba1893a" formatted="false">"Poucos entraram, então ela não começou"</string>
+    <string name="l_08393a140d5c" formatted="false">"O GPT-Live não iniciou a conversa. Se o seu plano do ChatGPT não oferecer a voz %s, escolha outra nos ajustes do GPT-Live."</string>
     <string name="l_0855e59a621a" formatted="false">"Usar padrão do Hermes"</string>
     <string name="l_08668849999c" formatted="false">"Limite do resultado de delegados"</string>
     <string name="l_087241529c46" formatted="false">"Comprimir o contexto desta conversa"</string>
@@ -141,6 +142,7 @@
     <string name="l_0d5970601d13" formatted="false">"Instalar %s"</string>
     <string name="l_0d9d0df1102b" formatted="false">"Precisa de você"</string>
     <string name="l_0db80c25cc40" formatted="false">"O Conduit alcançou o servidor, mas o certificado TLS dele não foi emitido para este endereço. Conecte com um nome ou endereço IP listado no certificado, ou adicione este endereço ao certificado."</string>
+    <string name="l_0dc3807292e2" formatted="false">"Todas as páginas vivas"</string>
     <string name="l_0dd1383a0b6d" formatted="false">"Isso remove %s do Hermes. As pastas, os arquivos e as conversas dele são mantidos."</string>
     <string name="l_0ddc476fd94b" formatted="false">"Não foi possível ler os ajustes de chamadas do Hermes."</string>
     <string name="l_0df174301e42" formatted="false">"Contexto de longo prazo e padrões dos agentes delegados."</string>
@@ -169,6 +171,7 @@
     <string name="l_1025c4fa2e0e" formatted="false">"Opcional, para um servidor com login"</string>
     <string name="l_105272f6633d" formatted="false">"Perfil principal"</string>
     <string name="l_105b4d4b0503" formatted="false">"Padrões de trabalho e proteções deste perfil."</string>
+    <string name="l_10850b937159" formatted="false">"Sem limite"</string>
     <string name="l_108a32206d82" formatted="false">"Este chat está usando a tela"</string>
     <string name="l_1090fce74261" formatted="false">"Em pausa após seu polegar para baixo"</string>
     <string name="l_1097b553dcf8" formatted="false">"Noite"</string>
@@ -226,6 +229,7 @@
     <string name="l_1575e5db3a50" formatted="false">"Expirou antes de a sala começar"</string>
     <string name="l_15bd4acbf0ba" formatted="false">"Ligar sobre aprovações e perguntas"</string>
     <string name="l_15d88eb6fc32" formatted="false">"Sem agendamento"</string>
+    <string name="l_15fd59dce227" formatted="false">"Esta página é grande demais para ser mostrada aqui."</string>
     <string name="l_1612e7f23da4" formatted="false">"O login salvo e os cookies deste painel serão apagados deste aparelho, e o compartilhamento de localização, dados de saúde e telefone com ele para. As notificações dele deixam de chegar a este aparelho. Os outros painéis não são afetados."</string>
     <string name="l_161a1122ea72" formatted="false">"Remover cabeçalho %s"</string>
     <string name="l_1627510b242f" formatted="false">"Ramificar"</string>
@@ -296,10 +300,12 @@
     <string name="l_1b48d3f01424" formatted="false">"Finanças"</string>
     <string name="l_1b6c524ffb71" formatted="false">"Conectado"</string>
     <string name="l_1b6d8c99db2b" formatted="false">"Carregando pré-visualização…"</string>
+    <string name="l_1b7f4dc71c2d" formatted="false">"Animada"</string>
     <string name="l_1b9ff9e171d4" formatted="false">"Não foi possível salvar os modelos reserva: %s"</string>
     <string name="l_1bacbeaae242" formatted="false">"Escolha quais dos seus agentes entram, ou recuse."</string>
     <string name="l_1bdc3a27f8ae" formatted="false">"Tente outra busca."</string>
     <string name="l_1bf459356ce0" formatted="false">"%1$s disse que foi movido para %2$s"</string>
+    <string name="l_1bf626046cde" formatted="false">"Disponível (%s)"</string>
     <string name="l_1c1ac13ed072" formatted="false">"Nenhum problema encontrado"</string>
     <string name="l_1ca43e582605" formatted="false">"Subiu de %s, melhor"</string>
     <string name="l_1cc7820a08e2" formatted="false">"Círculo"</string>
@@ -322,6 +328,7 @@
     <string name="l_1edd0e01f355_many" formatted="false">"Mais %s aguardando"</string>
     <string name="l_1edd0e01f355_one" formatted="false">"Mais %s aguardando"</string>
     <string name="l_1edd0e01f355_other" formatted="false">"Mais %s aguardando"</string>
+    <string name="l_1ef8275efb61" formatted="false">"Chave de API · cobrança por minuto"</string>
     <string name="l_1efd10416af7_many" formatted="false">"%s de linhas sem alteração"</string>
     <string name="l_1efd10416af7_one" formatted="false">"%s linha sem alteração"</string>
     <string name="l_1efd10416af7_other" formatted="false">"%s linhas sem alteração"</string>
@@ -343,8 +350,10 @@
     <string name="l_200ea2b23dd6_one" formatted="false">"%s token"</string>
     <string name="l_200ea2b23dd6_other" formatted="false">"%s tokens"</string>
     <string name="l_202e18541397" formatted="false">"Receber acessos"</string>
+    <string name="l_20387de42b91" formatted="false">"O GPT-Live com chave de API precisa do plugin notificador do Hermes 0.22 ou mais recente."</string>
     <string name="l_203bc66d7067" formatted="false">"Rosto"</string>
     <string name="l_20518d92a5b0" formatted="false">"Este perfil não pode ser apagado daqui."</string>
+    <string name="l_20540c9a9155" formatted="false">"O GPT-Live não iniciou a conversa. Tente novamente."</string>
     <string name="l_20677f93a0b9" formatted="false">"A solicitação ao Qwen Live falhou. Verifique o modelo, o espaço de trabalho e a cota."</string>
     <string name="l_2067ad74d3e0" formatted="false">"O slug precisa ter de 1 a 64 letras minúsculas ou números, com hifens ou sublinhados depois do primeiro caractere."</string>
     <string name="l_207330c5b99d" formatted="false">"Pausado: entre neste painel novamente. A localização volta a ser enviada quando você abrir o Conduit."</string>
@@ -381,6 +390,7 @@
     <string name="l_24544bebed36" formatted="false">"Resposta fixada"</string>
     <string name="l_2479bc911dc3" formatted="false">"Coisas sobre “%s”"</string>
     <string name="l_2480707b3818" formatted="false">"Esse código não é o endereço de um painel."</string>
+    <string name="l_24b05f54219c" formatted="false">"O GPT-Live fala com a personalidade do SOUL.md deste perfil. O SOUL.md é enviado à OpenAI com a conversa. Vale a partir da próxima conversa."</string>
     <string name="l_24ba548bd546" formatted="false">"O Hermes quer definir um alarme"</string>
     <string name="l_24e60d9e7c31" formatted="false">"Pedir ao Hermes para configurar o Tailscale Serve"</string>
     <string name="l_24f096b221f9" formatted="false">"Return"</string>
@@ -388,6 +398,7 @@
     <string name="l_25793d61860f" formatted="false">"O Hermes pode pedir para adicionar eventos, mas não pode ler seu calendário."</string>
     <string name="l_25911d48e023" formatted="false">"Ver mais"</string>
     <string name="l_25a43eee85ba" formatted="false">"Criar um relatório de depuração"</string>
+    <string name="l_25b1560098c7" formatted="false">"Não foi possível usar a resposta de chamada do GPT-Live."</string>
     <string name="l_25f0116d437d" formatted="false">"Pedir ao Hermes para configurar o painel"</string>
     <string name="l_25f8c55de811" formatted="false">"Alarme"</string>
     <string name="l_2606f7a66b31" formatted="false">"Ele mudou depois que você o abriu. Substitua pela sua versão ou continue editando e copie o que precisar."</string>
@@ -427,6 +438,7 @@
     <string name="l_29894c7a3a69" formatted="false">"Nada tocou: %s desativou esse tipo de notificação."</string>
     <string name="l_29a10ae9cad4" formatted="false">"O Hermes encontrou um problema no servidor. Verifique os logs do Hermes e tente novamente."</string>
     <string name="l_29c5ff60169d" formatted="false">"Adicionar um lugar"</string>
+    <string name="l_29cd078c8acb" formatted="false">"O Hermes ainda está trabalhando nos seus pedidos anteriores neste chat. Peça de novo quando eles terminarem."</string>
     <string name="l_29fbf39c8c62" formatted="false">"O Hermes Conduit se conecta a um painel do Hermes que você (ou seu assistente) executa. O painel precisa estar no ar para que o Conduit consiga acessá-lo."</string>
     <string name="l_2a20c7503389" formatted="false">"Conversa"</string>
     <string name="l_2a343badeac3" formatted="false">"Conversa Contínua"</string>
@@ -486,6 +498,7 @@
     <string name="l_2eb56be3c2d9" formatted="false">"Fontes"</string>
     <string name="l_2eb67a6d3ffe" formatted="false">"Sem notificações de manhã"</string>
     <string name="l_2eba6a03b89a" formatted="false">"Desafixar"</string>
+    <string name="l_2edf5461af4b" formatted="false">"O Hermes não iniciou o GPT-Live na assinatura do ChatGPT, então o Conduit não se conectou."</string>
     <string name="l_2f077421dd1f" formatted="false">"Página viva"</string>
     <string name="l_2f282dabaa38" formatted="false">"Fatos que todos os membros devem ter em mente"</string>
     <string name="l_2f2e89d6027c" formatted="false">"Atualize o Hermes para explorar e instalar habilidades do hub."</string>
@@ -500,6 +513,9 @@
     <string name="l_2fcb98599c3d" formatted="false">"Use o Tailscale quando quiser acessar o Hermes com segurança fora de casa."</string>
     <string name="l_2fccb4697e15" formatted="false">"Imagem do Docker"</string>
     <string name="l_2fe298772d26" formatted="false">"Nenhuma ferramenta correspondente"</string>
+    <string name="l_301386bd1708_many" formatted="false">"%s versões"</string>
+    <string name="l_301386bd1708_one" formatted="false">"%s versão"</string>
+    <string name="l_301386bd1708_other" formatted="false">"%s versões"</string>
     <string name="l_302190228652" formatted="false">"Menor"</string>
     <string name="l_3023052e77fe" formatted="false">"Diretório de bots"</string>
     <string name="l_304a27041d47" formatted="false">"Períodos de silêncio"</string>
@@ -627,6 +643,7 @@
     <string name="l_3c67d2fdf040" formatted="false">"Aqui aparece só o início deste arquivo. “Compartilhar ou salvar” abre ele inteiro."</string>
     <string name="l_3c74d95551a5" formatted="false">"Qualquer local salvo"</string>
     <string name="l_3c8cdf37f716" formatted="false">"Estes arquivos excedem os %s MB que uma sala aceita: %s."</string>
+    <string name="l_3c9bf0391fcc" formatted="false">"O GPT-Live não está disponível neste servidor Hermes."</string>
     <string name="l_3cac34e67446" formatted="false">"Sono"</string>
     <string name="l_3cb964d1e2e1" formatted="false">"Volte aqui e conecte de novo."</string>
     <string name="l_3cff56f1861f" formatted="false">"Toque em Ouvir quando estiver pronto para retomar."</string>
@@ -696,6 +713,7 @@
     <string name="l_43a943fcdca7" formatted="false">"Shell persistente"</string>
     <string name="l_43e01f694966" formatted="false">"Seu bairro e sua cidade, uma posição com precisão de cerca de 1 km e as distâncias até seus locais salvos."</string>
     <string name="l_43e47c819a99" formatted="false">"Carregando ajustes do perfil…"</string>
+    <string name="l_43fef29d83f4" formatted="false">"tchau|até logo|encerrar conversa|é só isso"</string>
     <string name="l_441bda6cd856" formatted="false">"Excluído"</string>
     <string name="l_44236eafd6b4" formatted="false">"Esta pergunta já foi respondida em outro lugar."</string>
     <string name="l_444e71745be9" formatted="false">"Menciona menos"</string>
@@ -710,11 +728,13 @@
     <string name="l_45047f7f45b3_other" formatted="false">"Confirmar %s selecionadas"</string>
     <string name="l_451345ca3f3d" formatted="false">"No resumo da manhã"</string>
     <string name="l_451c056fc564" formatted="false">"Nenhuma página viva ainda"</string>
+    <string name="l_451d11b030c6" formatted="false">"Usar a chave de API"</string>
     <string name="l_45303cb23430" formatted="false">"Você já disse que não era útil"</string>
     <string name="l_4591f52ed735" formatted="false">"O painel está executando uma cópia mais antiga do Pulse. Reinicie-o para usar a atualização."</string>
     <string name="l_45c956871393" formatted="false">"Ativar compartilhamento"</string>
     <string name="l_45d2b734167f" formatted="false">"Este arquivo mudou no seu host do Hermes"</string>
     <string name="l_45dba83ab457" formatted="false">"Nada resolvido ainda"</string>
+    <string name="l_45dbdd70502e" formatted="false">"Expressiva"</string>
     <string name="l_45ddf4aabf44_many" formatted="false">"Mais %s de arquivos ficaram de fora."</string>
     <string name="l_45ddf4aabf44_one" formatted="false">"Mais %s arquivo ficou de fora."</string>
     <string name="l_45ddf4aabf44_other" formatted="false">"Mais %s arquivos ficaram de fora."</string>
@@ -893,6 +913,7 @@
     <string name="l_54a2cf5e634d" formatted="false">"Navegador"</string>
     <string name="l_54ac8eb3adf4" formatted="false">"Redefinir abas"</string>
     <string name="l_54b50c708cc3" formatted="false">"O Conduit pergunta uma vez para cada provedor. Você pode retirar a permissão em Ajustes &gt; Voz."</string>
+    <string name="l_54eebea3536f" formatted="false">"Buscar páginas vivas"</string>
     <string name="l_5500eef9fdb1" formatted="false">"Próximo passo"</string>
     <string name="l_550d1b5257dc" formatted="false">"Atualizações de autoaprimoramento"</string>
     <string name="l_555a931574f3_many" formatted="false">"A cada %s de dias"</string>
@@ -951,6 +972,7 @@
     <string name="l_5b0821a484df" formatted="false">"Explorar o hub de habilidades"</string>
     <string name="l_5b3c65b3e539" formatted="false">"Enviado pelo chat do bot"</string>
     <string name="l_5b524389015a" formatted="false">"%s tocou. As ligações deste perfil vão para esse dispositivo."</string>
+    <string name="l_5b75f8a6b2c5" formatted="false">"Limite de tempo por chamada"</string>
     <string name="l_5b9999758913" formatted="false">"Assumir"</string>
     <string name="l_5bb7829901d4" formatted="false">"Meus bots"</string>
     <string name="l_5bbd3488aab7" formatted="false">"Retomar leitura da resposta"</string>
@@ -967,6 +989,7 @@
     <string name="l_5d12bd53552c" formatted="false">"Reproduzir"</string>
     <string name="l_5d49d2c3f42f" formatted="false">"Alterações do Hermes"</string>
     <string name="l_5d7a8cb254d1" formatted="false">"Essa animação é grande demais. Tente um clipe mais curto ou mais simples."</string>
+    <string name="l_5d7a94699a2a" formatted="false">"Seu servidor Hermes usou a voz %s em vez de %s."</string>
     <string name="l_5d7ee768bed5" formatted="false">"Arquivos que o Hermes envia ou grava, páginas que ele desenha, arquivos que você anexa e links aparecem aqui."</string>
     <string name="l_5dafb1879add" formatted="false">"O objetivo continua; só os critérios extras saem."</string>
     <string name="l_5dc80069a64b" formatted="false">"Quando ativado, o Conduit volta a ouvir automaticamente após cada resposta e continua ouvindo durante silêncios longos até você pausar o microfone. Quando desativado, a sessão continua aberta e você inicia o próximo turno de escuta manualmente. Isso não altera Pausar microfone, Interromper, Fechar nem os ajustes de palavra de ativação."</string>
@@ -989,6 +1012,7 @@
     <string name="l_5fcebbab81d5" formatted="false">"Ocultar credenciais detectadas na saída das ferramentas quando possível."</string>
     <string name="l_5fcebeefad3c" formatted="false">"Básico"</string>
     <string name="l_5fd7559407c4" formatted="false">"Quem responde"</string>
+    <string name="l_5fddfc2cbc86" formatted="false">"O Hermes não iniciou o GPT-Live com a chave de API, então o Conduit não se conectou. Atualize o plugin notificador do Hermes."</string>
     <string name="l_600584c2d5cc" formatted="false">"Páginas"</string>
     <string name="l_601dcc1c87c3" formatted="false">"Somente leitura"</string>
     <string name="l_603508d5bc4f" formatted="false">"Não é um arquivo de texto"</string>
@@ -1016,7 +1040,10 @@
     <string name="l_62256a20aecf" formatted="false">"Número máximo de agentes filhos trabalhando ao mesmo tempo."</string>
     <string name="l_624eff69f51a" formatted="false">"Instalar no host"</string>
     <string name="l_628eea4682a0" formatted="false">"Garanta que o painel do Hermes esteja acessível a partir de outros dispositivos da minha rede local e depois me diga o endereço IP local da máquina e a porta do painel que devo usar com o Hermes Conduit. Mantenha a autenticação do painel ativada."</string>
+    <string name="l_6290c66216c7" formatted="false">"Tranquila"</string>
+    <string name="l_62cd1b05ab6c" formatted="false">"Plano do ChatGPT"</string>
     <string name="l_62ddaf7e7e90" formatted="false">"Respostas por voz"</string>
+    <string name="l_62f521bd2a7b" formatted="false">"Cobrar o GPT-Live na chave de API?"</string>
     <string name="l_630d0b1949d4" formatted="false">"Encerrar o silêncio"</string>
     <string name="l_6313c5a7a5ba" formatted="false">"Use esta opção se você já acessa o Hermes por um nome de host HTTPS que você gerencia."</string>
     <string name="l_633018f5a717" formatted="false">"Renomear projeto"</string>
@@ -1040,10 +1067,12 @@
     <string name="l_655ae9d9ce38" formatted="false">"Filósofo"</string>
     <string name="l_65754a098c3f" formatted="false">"O Hermes não conseguiu iniciar um novo chat, então a captura de tela continua neste."</string>
     <string name="l_65c1634e6d23" formatted="false">"O Hermes não conseguiu verificar esta habilidade, então ela não pode ser instalada daqui."</string>
+    <string name="l_65f87e4c3d33" formatted="false">"Não foi possível preparar a chamada do GPT-Live."</string>
     <string name="l_660cb8155d48" formatted="false">"Precisa de login"</string>
     <string name="l_6615fcd94df4" formatted="false">"Até %s"</string>
     <string name="l_6662c40bac78" formatted="false">"Teclado"</string>
     <string name="l_66639f7d455d" formatted="false">"Binário"</string>
+    <string name="l_66a5373e286d" formatted="false">"Haetsal e Hanul são as vozes coreanas do ChatGPT. Como as outras, falam o idioma da chamada. Se o seu plano do ChatGPT não oferecer uma voz, a chamada não começa."</string>
     <string name="l_66ad6e9f82f1" formatted="false">"Pausado até %s."</string>
     <string name="l_66b7a7289e02" formatted="false">"Já fiz na tela. Continue."</string>
     <string name="l_66c55ada0108" formatted="false">"Máximo de caracteres do perfil do usuário que o Hermes guarda."</string>
@@ -1115,6 +1144,7 @@
     <string name="l_6da0f9eafd47" formatted="false">"Desafixar esta resposta"</string>
     <string name="l_6da4e91f92e0" formatted="false">"senha do sudo"</string>
     <string name="l_6da744e70b08" formatted="false">"Você ou o Hermes já estão cuidando disso"</string>
+    <string name="l_6de0fb7bf993" formatted="false">"GPT-Live"</string>
     <string name="l_6e157c5da441" formatted="false">"Criar"</string>
     <string name="l_6e2496aa7832" formatted="false">"%s pergunta"</string>
     <string name="l_6e35c134b76e" formatted="false">"O Hermes recusou %s (%s)"</string>
@@ -1234,7 +1264,9 @@
     <string name="l_78b7c9f6d6d7" formatted="false">"Escolher"</string>
     <string name="l_78eb2fef8aef" formatted="false">"Frases de ativação"</string>
     <string name="l_78f67cdb0192" formatted="false">"Fazer uma pergunta paralela sobre este chat"</string>
+    <string name="l_7930bf9fc20b" formatted="false">"Calma"</string>
     <string name="l_797c62564817" formatted="false">"Limites de turnos, terminal e saída de ferramentas"</string>
+    <string name="l_79860ee6e611" formatted="false">"Usar personalidade do Hermes"</string>
     <string name="l_79ba5e1b3f99" formatted="false">"Depois"</string>
     <string name="l_79c29ea850cb_many" formatted="false">"Mostrar mais %s"</string>
     <string name="l_79c29ea850cb_one" formatted="false">"Mostrar mais %s"</string>
@@ -1271,6 +1303,7 @@
     <string name="l_7d44bc449c2a" formatted="false">"Azul"</string>
     <string name="l_7d75fdeb771d" formatted="false">"O site está pedindo um código de uso único de uma mensagem de texto, e-mail ou app autenticador. O Hermes o digita na página; o modelo nunca o vê."</string>
     <string name="l_7e6160179e9f" formatted="false">"O líder escolhe quem fica com uma mensagem que não cita ninguém. As @menções e @everyone continuam indo direto para esses membros."</string>
+    <string name="l_7e6bb550a7ca" formatted="false">"O Hermes retornou uma resposta do GPT-Live inválida."</string>
     <string name="l_7e6d839fa4bf" formatted="false">"Não foi possível abrir a conexão do Local Live."</string>
     <string name="l_7e810393319b" formatted="false">"Entrar em %s?"</string>
     <string name="l_7e8f49e9ce6f" formatted="false">"Devolver"</string>
@@ -1328,6 +1361,7 @@
     <string name="l_834b52625b1e" formatted="false">"Esta opção é apenas para uma infraestrutura HTTPS que você já opera — o Conduit não orienta a criação de uma."</string>
     <string name="l_834e52878428" formatted="false">"O que faz sozinho"</string>
     <string name="l_838decec9174" formatted="false">"Seus bots registram o que têm, mantêm ou podem conseguir, para que os outros saibam a quem pedir. O diretório guarda títulos, descrições curtas e locais, nunca o conteúdo, e encontrar uma entrada não dá nada a um bot: ele ainda precisa pedir ao bot que tem. Um bot pode deixar uma entrada sua mais privada; só você pode abri-la, aqui ou no que um bot possui."</string>
+    <string name="l_83a829e03200" formatted="false">"Confiante"</string>
     <string name="l_83e86e926459" formatted="false">"O Hermes não executa /%s em conversas do Conduit."</string>
     <string name="l_843e315bb42f" formatted="false">"Organizar"</string>
     <string name="l_84658f6793c5" formatted="false">"Subiu de %s"</string>
@@ -1382,7 +1416,9 @@
     <string name="l_88b829cb1087" formatted="false">"O que não vence em até um dia"</string>
     <string name="l_88b88becfe9f" formatted="false">"⚠️ Aliases de comando demais."</string>
     <string name="l_88bc3fe3dadd" formatted="false">"Relatórios"</string>
+    <string name="l_88d0369ee827" formatted="false">"Cobra a chave de API da OpenAI do seu servidor Hermes por minuto de chamada, à parte de qualquer plano do ChatGPT. A tela da chamada mostra qual a chamada está usando."</string>
     <string name="l_88d8294ba01a" formatted="false">"Todos os seus bots neste Hermes."</string>
+    <string name="l_892f4660c17d" formatted="false">"Cobra a assinatura do ChatGPT em que seu servidor Hermes está conectado. Uma chamada nunca passa sozinha para a chave de API."</string>
     <string name="l_893321ce2c6f" formatted="false">"Manter imagem atual"</string>
     <string name="l_897ac855f273" formatted="false">"O slug não pode ser alterado depois da criação."</string>
     <string name="l_898770871c9b" formatted="false">"O Hermes responde neste servidor, então não há nada para configurar nele. O plugin do Conduit conduz cada turno e faz o servidor ler a resposta em voz alta."</string>
@@ -1395,6 +1431,7 @@
     <string name="l_8a8b956178c8" formatted="false">"Reconectando…"</string>
     <string name="l_8a92d8aab6e6" formatted="false">"Ainda não há projetos neste servidor — o quadro fica sem escopo (espaços de trabalho temporários)."</string>
     <string name="l_8aa57de6dce6" formatted="false">"Alterações"</string>
+    <string name="l_8ac4f97aadee" formatted="false">"O GPT-Live recusou a conversa: %s"</string>
     <string name="l_8ad26ecef693" formatted="false">"A página não está mais no host"</string>
     <string name="l_8ad2b7db7a08" formatted="false">"Ninguém está usando agora. Último uso: %s, %s."</string>
     <string name="l_8b02f3de3906" formatted="false">"Não conectado"</string>
@@ -1425,6 +1462,7 @@
     <string name="l_8d65c4e273cb_one" formatted="false">"A cada %s hora"</string>
     <string name="l_8d65c4e273cb_other" formatted="false">"A cada %s horas"</string>
     <string name="l_8d6b34815ba4" formatted="false">"Nome de Exibição"</string>
+    <string name="l_8d870702012a" formatted="false">"Radiante"</string>
     <string name="l_8dbe80503c12" formatted="false">"Mecanismo de gerenciamento de contexto instalado."</string>
     <string name="l_8dc208f8ebe8" formatted="false">"Plugin"</string>
     <string name="l_8dc3261b7747" formatted="false">"Começar com"</string>
@@ -1552,6 +1590,7 @@
     <string name="l_99720da5ba4d" formatted="false">"Você age sobre elas à noite"</string>
     <string name="l_999768a6a8dc" formatted="false">"Imagem do Modal"</string>
     <string name="l_999deb74b816" formatted="false">"Mensagem de voz"</string>
+    <string name="l_99b6d1ac799c" formatted="false">"Esta chamada atingiu o limite de tempo na chave de API."</string>
     <string name="l_99bf283734f5" formatted="false">"Durante a execução"</string>
     <string name="l_99c141c5a048" formatted="false">"Variáveis de ambiente repassadas aos comandos das ferramentas, uma por linha."</string>
     <string name="l_99c8ca3e4292" formatted="false">"Pelo menos %s"</string>
@@ -1563,6 +1602,7 @@
     <string name="l_9a1fc1731f62" formatted="false">"Perguntas"</string>
     <string name="l_9a34917c9c0c" formatted="false">"Gerenciar categorias"</string>
     <string name="l_9a44d4e50a76" formatted="false">"Hub de habilidades"</string>
+    <string name="l_9a6a061a1f09" formatted="false">"Uma conversa em tempo real pelo login do ChatGPT do seu servidor Hermes, que passa o trabalho para o Hermes. Requer o plugin notificador do Hermes."</string>
     <string name="l_9a718c1c5b44" formatted="false">"As novas tarefas espelham o repositório principal do projeto."</string>
     <string name="l_9a76d88d8aef" formatted="false">"Não foi possível usar essa imagem."</string>
     <string name="l_9a78b5b71988" formatted="false">"Assuntos pessoais"</string>
@@ -1603,6 +1643,7 @@
     <string name="l_9d6f96f4eeda" formatted="false">"Para um servidor com modelo próprio, como um modelo em tempo real hospedado: ele passa a apenas ouvir e ler em voz alta as respostas do Hermes. Deixe desativado para um servidor que você aponta para o Conduit, como o speech-to-speech."</string>
     <string name="l_9d7163be7057" formatted="false">"Nada foi executado neste chat ainda."</string>
     <string name="l_9d8376ecda47" formatted="false">"O Conduit envia sua localização, no detalhe que você escolher, para o perfil %s em %s, criptografada de ponta a ponta. Ela nunca passa pelo relé de notificações do Conduit, e o desenvolvedor do Conduit não pode vê-la."</string>
+    <string name="l_9d8778367013" formatted="false">"Disponível (%s, voz %s)"</string>
     <string name="l_9d9cec22f36f" formatted="false">"Timer"</string>
     <string name="l_9dd76589aa58" formatted="false">"Remover um critério"</string>
     <string name="l_9dd99d2cb140" formatted="false">"Volta semana que vem"</string>
@@ -1708,6 +1749,7 @@
     <string name="l_a752a7dc056f" formatted="false">"Não foi possível ler o Pulse"</string>
     <string name="l_a771fe660534" formatted="false">"Falando"</string>
     <string name="l_a78293e94b75" formatted="false">"Você escolheu “%s”"</string>
+    <string name="l_a7860d3ea6e6" formatted="false">"Padrão do servidor"</string>
     <string name="l_a797e30923ac" formatted="false">"Tema"</string>
     <string name="l_a798882f1c31" formatted="false">"Bloqueado"</string>
     <string name="l_a79d5c6b190f" formatted="false">"%s disse que foi movido"</string>
@@ -1744,6 +1786,7 @@
     <string name="l_ab22b8aef18e" formatted="false">"Verificar primeiro"</string>
     <string name="l_ab23fbe6eeaf" formatted="false">"Marcar tudo como lido"</string>
     <string name="l_ab2e26dd8b88" formatted="false">"Plugins"</string>
+    <string name="l_ab2f3d277345" formatted="false">"Não foi possível recarregar a página. A cópia anterior está sendo exibida."</string>
     <string name="l_ab45ae5b415e" formatted="false">"Inserir código"</string>
     <string name="l_ab5641bb2a70" formatted="false">"%s terminou de responder."</string>
     <string name="l_ab76fcb41a8e" formatted="false">"Slug: %s"</string>
@@ -1752,6 +1795,7 @@
     <string name="l_ab9befa1884e" formatted="false">"Sugestão"</string>
     <string name="l_aba34ae32137" formatted="false">"Ou digite uma resposta personalizada…"</string>
     <string name="l_aba96c4a0eec" formatted="false">"Os projetos que você criar aqui ou no Hermes Desktop aparecem aqui."</string>
+    <string name="l_abaec4522bf6" formatted="false">"Cobrança"</string>
     <string name="l_ac13e4f303bb" formatted="false">"Enviando uma mensagem"</string>
     <string name="l_ac16243638e5" formatted="false">"Sem notificações no meio do dia"</string>
     <string name="l_ac3cb07f3a5e" formatted="false">"Pause o microfone sempre que precisar de uma pausa."</string>
@@ -1843,6 +1887,7 @@
     <string name="l_b372456bec6c" formatted="false">"Uma chamada rápida a um modelo escolhe para quem é a mensagem. As @menções continuam indo direto para os membros que você citar."</string>
     <string name="l_b372f8bdbbfa" formatted="false">"Parar a tela?"</string>
     <string name="l_b37554f695b1" formatted="false">"Pessoas"</string>
+    <string name="l_b3822f952855" formatted="false">"Chamadas do Hermes na chave de API"</string>
     <string name="l_b398f2c801d3" formatted="false">"Nomes e termos que o ditado deve esperar, escritos do jeito que você quer: sua empresa, pessoas, produtos."</string>
     <string name="l_b3bd0b5a7049" formatted="false">"Retomar"</string>
     <string name="l_b3c68d7af367" formatted="false">"Nutrição"</string>
@@ -1903,6 +1948,7 @@
     <string name="l_b8d7acaede1f" formatted="false">"Mensagens recentes protegidas"</string>
     <string name="l_b8fc01f5df19" formatted="false">"Escolha de 2 a 6 bots para um chat em grupo."</string>
     <string name="l_b90e486d6ac2" formatted="false">"Mostrar os agentes e processos em segundo plano deste chat"</string>
+    <string name="l_b92d51bc9701" formatted="false">"O GPT-Live não está disponível neste servidor Hermes: %s"</string>
     <string name="l_b94d7e06d98e" formatted="false">"Não foi possível continuar esta conversa: %s"</string>
     <string name="l_b95ef36d323e" formatted="false">"O painel está pronto"</string>
     <string name="l_b98c7cafb8f6" formatted="false">"Impressão digital SHA-256"</string>
@@ -2118,6 +2164,7 @@
     <string name="l_d0367cd1abaf" formatted="false">"Orçamento de memória"</string>
     <string name="l_d03e8a2eff0b" formatted="false">"Verificou onde você está"</string>
     <string name="l_d0517071aa37" formatted="false">"Link"</string>
+    <string name="l_d05f98f91f37" formatted="false">"Quando o Hermes liga para você, a chamada usa a assinatura do ChatGPT, a menos que isto esteja ativado."</string>
     <string name="l_d08cfec5e8fe" formatted="false">"%s não respondeu a tempo."</string>
     <string name="l_d08d8da0b3e1" formatted="false">"Pensando"</string>
     <string name="l_d0a252452d55" formatted="false">"Este Hermes é antigo demais para executar o Pulse. Atualize o Hermes e reinicie o painel."</string>
@@ -2191,6 +2238,7 @@
     <string name="l_d70f93df5e8f" formatted="false">"Endereço"</string>
     <string name="l_d7234dbb4108" formatted="false">"Volta %s"</string>
     <string name="l_d74340399e2a" formatted="false">"Perfil ativo"</string>
+    <string name="l_d76d93ecc5d7" formatted="false">"Perspicaz"</string>
     <string name="l_d770442bc5c3" formatted="false">"Ainda não há um modelo pronto para este bot, então ele pulou a apresentação. Edite o bot e escolha um modelo."</string>
     <string name="l_d77989c1e3c0" formatted="false">"Por quê?"</string>
     <string name="l_d7916bdbafde" formatted="false">"Semanalmente: %s, às %s"</string>
@@ -2278,6 +2326,7 @@
     <string name="l_deb9d03cf06d" formatted="false">"Aprovações"</string>
     <string name="l_debe2cfa1146" formatted="false">"Move a captura de tela para um novo chat."</string>
     <string name="l_dec1fccaba73" formatted="false">"Conhecimento"</string>
+    <string name="l_dec66c5bf0f7" formatted="false">"Coreana"</string>
     <string name="l_df06982d09d2" formatted="false">"Quando o Hermes se atualiza por um app, manter ou descartar as alterações locais no código. Atualizações pelo terminal sempre perguntam."</string>
     <string name="l_df0ad373b7ff" formatted="false">"Azul-petróleo"</string>
     <string name="l_df233c52861e" formatted="false">"Máximo de turnos que um agente delegado pode usar."</string>
@@ -2360,6 +2409,7 @@
     <string name="l_e729e48ed1d6" formatted="false">"Revisar alterações do Hermes"</string>
     <string name="l_e740ad6263f3" formatted="false">"A conexão com o gateway não está disponível."</string>
     <string name="l_e74b56a3e782" formatted="false">"Usar mesmo assim"</string>
+    <string name="l_e775f34448ff" formatted="false">"As chamadas do GPT-Live vão usar a chave de API da OpenAI do seu servidor Hermes, que a OpenAI cobra por minuto de chamada, à parte de qualquer plano do ChatGPT. Seu servidor Hermes também precisa permitir isso (voice.gpt_live.conduit_api_billing na configuração do perfil)."</string>
     <string name="l_e782ebd27a42" formatted="false">"Registrou sua resposta"</string>
     <string name="l_e7b0965614f7" formatted="false">"Escolher Foto"</string>
     <string name="l_e7c76680454a" formatted="false">"O Hermes de %s pergunta"</string>
@@ -2368,8 +2418,10 @@
     <string name="l_e810f0276586" formatted="false">"Adicionado aos seus lembretes"</string>
     <string name="l_e81c69a19459" formatted="false">"Deixe vazio para herdar %s"</string>
     <string name="l_e8249c664732" formatted="false">"Remover tudo"</string>
+    <string name="l_e82fd8d14987" formatted="false">"Alegre"</string>
     <string name="l_e83393fd0727" formatted="false">"O Hermes e seus ajustes"</string>
     <string name="l_e83f6d9d00f3" formatted="false">"Trabalhando com subagentes"</string>
+    <string name="l_e878a0ce66f4" formatted="false">"O GPT-Live encerrou a conversa."</string>
     <string name="l_e8799ff7a023" formatted="false">"Com pessoas vinculadas"</string>
     <string name="l_e879b0be0190" formatted="false">"Quadro"</string>
     <string name="l_e890c80134fb" formatted="false">"Um aviso sobre o que está pendente ou vencendo: três lembretes por dia."</string>
@@ -2393,6 +2445,7 @@
     <string name="l_ead19fb822ee" formatted="false">"Ultrarrápido"</string>
     <string name="l_eafb556167bc" formatted="false">"Lendo em voz alta"</string>
     <string name="l_eb0c254ec917" formatted="false">"Este host não tem sudo. Execute você mesmo o comando de instalação no host."</string>
+    <string name="l_eb20ab3bfc04" formatted="false">"Atualizar o plugin do Conduit"</string>
     <string name="l_eb28210f7a63" formatted="false">"ws:// simples funciona com endereços da rede de casa e do Tailscale. Um servidor na internet precisa de wss://."</string>
     <string name="l_eb5c5fd780b9" formatted="false">"Seu servidor de voz respondeu sem perguntar ao Hermes. Confira se o endereço do modelo e a chave correspondem a Ajustes &gt; Voz &gt; Local Live e reinicie-o."</string>
     <string name="l_eb9a4bc1c0c1" formatted="false">"Data"</string>
@@ -2413,6 +2466,7 @@
     <string name="l_ec9640d5a3fe" formatted="false">"Pausar leitura da resposta"</string>
     <string name="l_ecb26f46e394" formatted="false">"Urgente"</string>
     <string name="l_ecc98f669297" formatted="false">"Não foi possível carregar os ajustes de trabalho."</string>
+    <string name="l_ecd3ebe84ce9" formatted="false">"A conexão com o GPT-Live foi perdida."</string>
     <string name="l_ed06b9794711" formatted="false">"Descartar pergunta"</string>
     <string name="l_ed1897b414d0" formatted="false">"Apagar esta página?"</string>
     <string name="l_ed28e0686e12" formatted="false">"Desconectar"</string>
@@ -2573,6 +2627,7 @@
     <string name="l_fd346d89a760" formatted="false">"Tamanho da resposta"</string>
     <string name="l_fd3613c82c78" formatted="false">"Faça pinça para ampliar. Arraste com dois dedos para se mover."</string>
     <string name="l_fd39ace74a72" formatted="false">"Instalação concluída"</string>
+    <string name="l_fd3b4d9503ed" formatted="false">"Uma chamada na chave de API se despede e termina quando atinge este limite."</string>
     <string name="l_fd3e79699426" formatted="false">"Conectando…"</string>
     <string name="l_fd50f43d843f" formatted="false">"Desativar compartilhamento"</string>
     <string name="l_fd57e65b2e31" formatted="false">"Novo Projeto"</string>
@@ -2604,6 +2659,7 @@
     <string name="l_ffb2e628b0e9" formatted="false">"Adicionando…"</string>
     <string name="l_ffb4a1c8efa3" formatted="false">"Outros perfis"</string>
     <string name="l_ffbb6ec1b2b4" formatted="false">"Compactação"</string>
+    <string name="l_ffbf668169d3" formatted="false">"Serena"</string>
     <string name="l_ffe6d1bb2d12" formatted="false">"Não foi possível codificar a solicitação de fala."</string>
     <string name="l_ffe8e99492ee" formatted="false">"Feeds"</string>
 </resources>
