@@ -1,10 +1,21 @@
 package app.conduit.android.ui
 
 import android.app.Application
+import android.content.ContentProvider
+import android.content.ContentValues
+import android.database.MatrixCursor
+import android.net.Uri
+import android.os.ParcelFileDescriptor
 import androidx.activity.ComponentActivity
 import androidx.activity.ComponentDialog
+import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.compose.setContent
+import androidx.activity.result.ActivityResultRegistry
+import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.contract.ActivityResultContract
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
@@ -16,6 +27,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.core.app.ActivityOptionsCompat
 import app.conduit.android.data.Credentials
 import app.conduit.android.data.NotifierPluginCapabilities
 import app.conduit.android.data.WorkspaceTextCache
@@ -27,9 +39,11 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowDialog
+import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -53,9 +67,93 @@ class WorkspaceEditsUiTest {
 
     private fun show(waitFor: String = "a.txt", root: String = "/w") {
         compose.activity.runOnUiThread {
-            compose.activity.setContent { MaterialTheme { WorkspaceScreen(connection, "default", root, onBack = {}, cache = cache) } }
+            compose.activity.setContent {
+                CompositionLocalProvider(LocalActivityResultRegistryOwner provides picker) {
+                    MaterialTheme { WorkspaceScreen(connection, "default", root, onBack = {}, cache = cache) }
+                }
+            }
         }
         waitForText(waitFor)
+    }
+
+    /** The system's picker: [finishPicking] answers it. */
+    private val picker = object : ActivityResultRegistryOwner {
+        var code = 0
+        override val activityResultRegistry = object : ActivityResultRegistry() {
+            override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?) {
+                assertTrue(contract is ActivityResultContracts.OpenMultipleDocuments)
+                code = requestCode
+            }
+        }
+    }
+
+    private fun pickFiles() {
+        compose.onNodeWithContentDescription("Add to Folder").performClick()
+        compose.onNodeWithText("Upload Files").performClick()
+        compose.waitForIdle()
+    }
+
+    private fun finishPicking(vararg names: String) = compose.runOnUiThread {
+        Robolectric.setupContentProvider(Documents::class.java, "documents")
+        picker.activityResultRegistry.dispatchResult(picker.code, names.map { Uri.parse("content://documents/$it") })
+    }
+
+    /** Files that hold their own name, under a size that is wrong. */
+    class Documents : ContentProvider() {
+        override fun onCreate() = true
+        override fun getType(uri: Uri) = "text/plain"
+        override fun query(uri: Uri, projection: Array<String>?, selection: String?, args: Array<String>?, order: String?) =
+            MatrixCursor(projection!!).apply { addRow(arrayOf<Any?>(uri.lastPathSegment, 1L)) }
+        override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
+            val file = File.createTempFile("document", null, context!!.cacheDir).apply { writeText(uri.lastPathSegment!!) }
+            return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+        }
+        override fun insert(uri: Uri, values: ContentValues?) = null
+        override fun delete(uri: Uri, selection: String?, args: Array<String>?) = 0
+        override fun update(uri: Uri, values: ContentValues?, selection: String?, args: Array<String>?) = 0
+    }
+
+    @Test
+    fun `picked files go to the folder shown, through a rotation and Back, and it is read once`() {
+        host.folders += "/w/src"
+        host.put("/w/a.txt", "one")
+        show()
+        compose.onNodeWithText("src").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("src").fetchSemanticsNodes().size == 2 }
+        pickFiles()
+        val release = CountDownLatch(1)
+        host.onPost = { _, apply -> release.await(10, TimeUnit.SECONDS); apply() }
+        finishPicking("b.txt", "c.txt")
+        compose.waitUntil(10_000) { compose.waitForIdle(); host.posts.size == 1 }
+        compose.onNodeWithText("1 of 2").assertExists()
+        compose.activityRule.scenario.recreate()
+        show(waitFor = "Uploading files…")
+        compose.runOnUiThread { (ShadowDialog.getLatestDialog() as ComponentDialog).onBackPressedDispatcher.onBackPressed() }
+        compose.onNodeWithText("Stop").assertExists()
+        val reads = host.gets.count { it == "recent" }
+        release.countDown()
+        waitForNo("Uploading files…")
+        compose.waitUntil(10_000) { compose.waitForIdle(); host.gets.count { it == "recent" } > reads }
+        compose.waitForIdle()
+        assertEquals(reads + 1, host.gets.count { it == "recent" })
+        assertEquals(listOf("b.txt", "c.txt"), listOf("b.txt", "c.txt").map { host.files["/w/src/$it"]?.text })
+        compose.onNodeWithText("OK").assertDoesNotExist()
+    }
+
+    @Test
+    fun `Stop ends an upload and says what became of each file`() {
+        host.put("/w/a.txt", "one")
+        show()
+        pickFiles()
+        val release = CountDownLatch(1)
+        host.onPost = { _, apply -> release.await(10, TimeUnit.SECONDS); apply() }
+        finishPicking("b.txt", "c.txt")
+        compose.waitUntil(10_000) { compose.waitForIdle(); host.posts.size == 1 }
+        compose.onNodeWithText("Stop").performClick()
+        waitForText("Uploaded 0 of 2")
+        release.countDown()
+        waitForText("Not uploaded: c.txt")
+        assertEquals(1, host.posts.size)
     }
 
     private fun waitForText(text: String) =

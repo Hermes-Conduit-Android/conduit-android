@@ -439,6 +439,7 @@
     <string name="l_2b03b59293b6" formatted="false">"Tolak"</string>
     <string name="l_2b12f3692491" formatted="false">"Tenggat"</string>
     <string name="l_2b2ce1648eec" formatted="false">"Delegasi dengan alat yang lebih sedikit tetap memakai alat dari konektor Anda."</string>
+    <string name="l_2b5306584b95" formatted="false">"File yang tersisa tidak diunggah karena folder atau koneksi berubah."</string>
     <string name="l_2b61858ac9ec" formatted="false">"Hapus %s?"</string>
     <string name="l_2b67f8ba4288" formatted="false">"Baru Diubah"</string>
     <string name="l_2b7d938e6787" formatted="false">"Sinkronkan sekarang"</string>
@@ -772,6 +773,7 @@
     <string name="l_4bb80e0eb189" formatted="false">"Buka Layar"</string>
     <string name="l_4bed336194a9" formatted="false">"Output"</string>
     <string name="l_4bf18e376494" formatted="false">"MENGIRIM JAWABAN"</string>
+    <string name="l_4bf2cc96cb54" formatted="false">"Unggah File"</string>
     <string name="l_4c078126d382" formatted="false">"Tidak ada plugin yang cocok"</string>
     <string name="l_4c1accf2c5bd" formatted="false">"Pulse mengangkat ini: %s\n\nCeritakan lebih lanjut."</string>
     <string name="l_4c21f75bc670" formatted="false">"Tidak dapat membuat bot: %s"</string>
@@ -1307,6 +1309,7 @@
     <string name="l_8235e6127929" formatted="false">"Menunggu jawaban Anda"</string>
     <string name="l_825127c1dbff" formatted="false">"%s melebihi batas lampiran %s MB. Anda dapat menaikkan batas di Pengaturan › Obrolan."</string>
     <string name="l_82720fda647a" formatted="false">"Dasbor dari komputer Anda"</string>
+    <string name="l_82748a011754" formatted="false">"%s terlalu besar untuk diunggah. File hingga 25 MB dapat diunggah."</string>
     <string name="l_8288f4e784c8" formatted="false">"Jeda Loop"</string>
     <string name="l_82a36a696990" formatted="false">"“%1$s” dipindahkan dari Disematkan ke %2$s."</string>
     <string name="l_82b024c94ec6" formatted="false">"Ditunda sampai nanti hari ini. Kartu ini kembali sebagai baru saat itu."</string>
@@ -1529,6 +1532,7 @@
     <string name="l_98041cdee480" formatted="false">"Hermes juga boleh menelepon atas inisiatifnya sendiri saat ada kabar yang tidak bisa menunggu, sesuai batas Anda. Hermes tidak pernah menelepon untuk kabar rutin."</string>
     <string name="l_9804819b67bc" formatted="false">"Laporannya juga dihapus. Pengirim diberi tahu bahwa feed sudah tidak ada."</string>
     <string name="l_9819a4b5bcbe" formatted="false">"Masukkan URL relai HTTPS lengkap, seperti https://push.example.com."</string>
+    <string name="l_9823026f2d0e" formatted="false">"Mengunggah file…"</string>
     <string name="l_982b1040348a" formatted="false">"Teman dan keluarga"</string>
     <string name="l_9847b3ef4725" formatted="false">"Dipilih"</string>
     <string name="l_989feea01990" formatted="false">"%s memulai obrolan sendiri untuk tugas yang lebih panjang, mengerjakannya di latar belakang, dan memberi tahu Anda di Obrolan Bot-nya saat selesai."</string>
@@ -1593,6 +1597,7 @@
     <string name="l_9d7163be7057" formatted="false">"Belum ada yang berjalan di obrolan ini."</string>
     <string name="l_9d8376ecda47" formatted="false">"Conduit mengirim lokasimu, dengan tingkat detail pilihanmu, ke profil %s di %s, terenkripsi ujung ke ujung. Lokasi tidak pernah melewati relai notifikasi Conduit, dan pengembang Conduit tidak dapat melihatnya."</string>
     <string name="l_9d8778367013" formatted="false">"Tersedia (%s, suara %s)"</string>
+    <string name="l_9d8e401790cb" formatted="false">"File ini tidak dapat dibuka."</string>
     <string name="l_9d9cec22f36f" formatted="false">"Timer"</string>
     <string name="l_9dd76589aa58" formatted="false">"Hapus Kriteria"</string>
     <string name="l_9dd99d2cb140" formatted="false">"Kembali minggu depan"</string>

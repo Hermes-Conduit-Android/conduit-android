@@ -455,6 +455,7 @@
     <string name="l_2b03b59293b6" formatted="false">"Rifiuta"</string>
     <string name="l_2b12f3692491" formatted="false">"Scadenza"</string>
     <string name="l_2b2ce1648eec" formatted="false">"Un delegato con meno strumenti mantiene comunque quelli dei tuoi connettori."</string>
+    <string name="l_2b5306584b95" formatted="false">"I file rimanenti non sono stati caricati perché la cartella o la connessione è cambiata."</string>
     <string name="l_2b61858ac9ec" formatted="false">"Eliminare %s?"</string>
     <string name="l_2b67f8ba4288" formatted="false">"Modificati di recente"</string>
     <string name="l_2b7d938e6787" formatted="false">"Sincronizza ora"</string>
@@ -806,6 +807,7 @@
     <string name="l_4bb80e0eb189" formatted="false">"Apri schermo"</string>
     <string name="l_4bed336194a9" formatted="false">"Output"</string>
     <string name="l_4bf18e376494" formatted="false">"INVIO RISPOSTA"</string>
+    <string name="l_4bf2cc96cb54" formatted="false">"Carica file"</string>
     <string name="l_4c078126d382" formatted="false">"Nessun plugin corrispondente"</string>
     <string name="l_4c1accf2c5bd" formatted="false">"Pulse ha segnalato questo: %s\n\nDimmi di più."</string>
     <string name="l_4c21f75bc670" formatted="false">"Impossibile creare il bot: %s"</string>
@@ -1351,6 +1353,7 @@
     <string name="l_8235e6127929" formatted="false">"In attesa della tua risposta"</string>
     <string name="l_825127c1dbff" formatted="false">"%s supera il limite di %s MB per gli allegati. Puoi aumentare il limite in Impostazioni › Chat."</string>
     <string name="l_82720fda647a" formatted="false">"Dashboard dal computer"</string>
+    <string name="l_82748a011754" formatted="false">"%s è troppo grande da caricare. Si possono caricare file fino a 25 MB."</string>
     <string name="l_8288f4e784c8" formatted="false">"Metti in pausa il ciclo"</string>
     <string name="l_82a36a696990" formatted="false">"“%1$s” è passata da In evidenza a %2$s."</string>
     <string name="l_82b024c94ec6" formatted="false">"Rimandata a più tardi oggi. Allora torna come nuova."</string>
@@ -1581,6 +1584,7 @@
     <string name="l_98041cdee480" formatted="false">"Hermes può anche chiamarti di sua iniziativa quando una notizia non può aspettare, entro i tuoi limiti. Non chiama mai per aggiornamenti di routine."</string>
     <string name="l_9804819b67bc" formatted="false">"Anche i suoi report vengono eliminati. A chi invia viene detto che il feed non c’è più."</string>
     <string name="l_9819a4b5bcbe" formatted="false">"Inserisci un URL HTTPS completo del relay, ad esempio https://push.example.com."</string>
+    <string name="l_9823026f2d0e" formatted="false">"Caricamento dei file…"</string>
     <string name="l_982b1040348a" formatted="false">"Amici e famiglia"</string>
     <string name="l_9847b3ef4725" formatted="false">"Scelto"</string>
     <string name="l_989feea01990" formatted="false">"%s apre una chat a parte per le attività più lunghe, ci lavora in background e ti avvisa nella sua chat del bot quando ha finito."</string>
@@ -1647,6 +1651,7 @@
     <string name="l_9d7163be7057" formatted="false">"In questa chat non è ancora stato eseguito nulla."</string>
     <string name="l_9d8376ecda47" formatted="false">"Conduit invia la tua posizione, con il dettaglio che scegli, al profilo %s su %s, cifrata end-to-end. Non passa mai dal relay delle notifiche di Conduit e lo sviluppatore di Conduit non può vederla."</string>
     <string name="l_9d8778367013" formatted="false">"Disponibile (%s, voce %s)"</string>
+    <string name="l_9d8e401790cb" formatted="false">"Impossibile aprire questo file."</string>
     <string name="l_9d9cec22f36f" formatted="false">"Timer"</string>
     <string name="l_9dd76589aa58" formatted="false">"Rimuovi un criterio"</string>
     <string name="l_9dd99d2cb140" formatted="false">"Torna la settimana prossima"</string>

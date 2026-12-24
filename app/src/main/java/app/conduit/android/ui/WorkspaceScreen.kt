@@ -2,6 +2,8 @@ package app.conduit.android.ui
 
 import android.content.Context
 import android.text.format.Formatter
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -76,6 +78,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import app.conduit.android.data.NotifierPluginCapabilities
+import app.conduit.android.data.PickedFile
 import app.conduit.android.data.WorkspaceApi
 import app.conduit.android.data.WorkspaceFileKind
 import app.conduit.android.data.WorkspacePaths
@@ -103,6 +106,7 @@ import app.conduit.android.ui.theme.conduitSoftEdgeFade
 import coil3.ImageLoader
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import java.io.File
 
 /**
  * Workspace Folder Explorer using `ConduitTopBar`, 2-tab glass switcher
@@ -151,6 +155,11 @@ fun WorkspaceScreen(
         controller.root?.takeIf { controller.canChange }?.let { root ->
             api?.let { WorkspaceTarget(it, dashboard, profile, root, controller.realRoot ?: root) }
         }
+    }
+
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        val resolver = context.applicationContext.contentResolver
+        edits.upload(uris.map { { PickedFile.of(resolver, it) } }, File(context.cacheDir, "workspace-uploads"))
     }
 
     val canPaste = plugin.reports(NotifierPluginCapabilities.CAPABILITY_WORKSPACE_COPY)
@@ -223,9 +232,15 @@ fun WorkspaceScreen(
                         if (target != null && breadcrumbPath != null &&
                             WorkspacePaths.isExact(target.root) && WorkspacePaths.isExact(breadcrumbPath)
                         ) {
-                            WorkspaceAddButton(!edits.busy, paste(breadcrumbPath)) { isDirectory ->
-                                edits.ask(WorkspaceDialog.Create(target, breadcrumbPath, isDirectory))
-                            }
+                            WorkspaceAddButton(
+                                enabled = !edits.busy,
+                                paste = paste(breadcrumbPath),
+                                onUpload = {
+                                    edits.pickFor(target, breadcrumbPath)
+                                    picker.launch(arrayOf("*/*"))
+                                },
+                                onCreate = { edits.ask(WorkspaceDialog.Create(target, breadcrumbPath, isDirectory = it)) },
+                            )
                         }
                         ConduitCapsuleIconButton(
                             icon = Icons.Rounded.Refresh,
@@ -848,7 +863,12 @@ private fun workspaceEntryIcon(entry: WorkspaceEntry, expanded: Boolean): Pair<I
 
 /** The top bar's +, for the folder the breadcrumb ends in (iOS `actions(in:)`). */
 @Composable
-private fun WorkspaceAddButton(enabled: Boolean, paste: WorkspaceRowAction?, onCreate: (isDirectory: Boolean) -> Unit) {
+private fun WorkspaceAddButton(
+    enabled: Boolean,
+    paste: WorkspaceRowAction?,
+    onUpload: () -> Unit,
+    onCreate: (isDirectory: Boolean) -> Unit,
+) {
     var open by remember { mutableStateOf(false) }
     Box {
         ConduitCapsuleIconButton(
@@ -859,6 +879,7 @@ private fun WorkspaceAddButton(enabled: Boolean, paste: WorkspaceRowAction?, onC
         ConduitDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             DropdownMenuItem(text = { Text(tr("New Folder")) }, enabled = enabled, onClick = { open = false; onCreate(true) })
             DropdownMenuItem(text = { Text(tr("New File")) }, enabled = enabled, onClick = { open = false; onCreate(false) })
+            DropdownMenuItem(text = { Text(tr("Upload Files")) }, enabled = enabled, onClick = { open = false; onUpload() })
             paste?.let {
                 DropdownMenuItem(text = { Text(it.label) }, enabled = it.enabled, onClick = { open = false; it.run() })
             }

@@ -15,6 +15,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import okhttp3.OkHttpClient
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.WebSocketListener
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -153,6 +154,24 @@ class DashboardHttpTest {
         http.json("POST", "/api/change", body = Json.parseToJsonElement("""{"a":1}""").jsonObject, sendOnce = true)
 
         assertEquals(listOf("""{"a":1}""", """{"a":1}"""), bodies.toList())
+
+        bodies.clear()
+        http.upload("/api/up", emptyList(), "file".toRequestBody())
+        assertEquals(listOf("file", "file"), bodies.toList())
+    }
+
+    @Test
+    fun `an upload may take any time as long as it moves`() = runBlocking {
+        val limits = mutableListOf<Long>()
+        val watched = client.newBuilder().addInterceptor { chain ->
+            limits += listOf(chain.readTimeoutMillis().toLong(), chain.writeTimeoutMillis().toLong(), chain.call().timeout().timeoutNanos())
+            chain.proceed(chain.request())
+        }.build()
+        server.enqueue(MockResponse().setBody("{}"))
+
+        DashboardHttp(baseUrl(), AuthMode.Token("tok"), watched).upload("/api/up", emptyList(), "x".toRequestBody())
+
+        assertEquals(listOf(120_000L, 120_000L, 0L), limits)
     }
 
     @Test

@@ -601,6 +601,7 @@
     <string name="l_2b12f3692491" formatted="false">"Deadline"</string>
     <string name="l_2b2ce1648eec" formatted="false">"A delegate given fewer tools still keeps your connectors' tools."</string>
     <string name="l_2b393018946e" formatted="false">"Blood oxygen, respiratory rate, blood pressure, body temperature"</string>
+    <string name="l_2b5306584b95" formatted="false">"The remaining files weren't uploaded, since the folder or connection changed."</string>
     <string name="l_2b61858ac9ec" formatted="false">"Delete %s?"</string>
     <string name="l_2b67f8ba4288" formatted="false">"Recently Changed"</string>
     <string name="l_2b7d938e6787" formatted="false">"Sync now"</string>
@@ -1063,6 +1064,7 @@
     <string name="l_4bd8039963cf" formatted="false">"Hermes dashboard"</string>
     <string name="l_4bed336194a9" formatted="false">"Output"</string>
     <string name="l_4bf18e376494" formatted="false">"SENDING ANSWER"</string>
+    <string name="l_4bf2cc96cb54" formatted="false">"Upload Files"</string>
     <string name="l_4c078126d382" formatted="false">"No matching plugins"</string>
     <string name="l_4c0bed5508f3" formatted="false">"Couldn't play this video."</string>
     <string name="l_4c1accf2c5bd" formatted="false">"Pulse brought this up: %s\n\nTell me more."</string>
@@ -1780,6 +1782,7 @@
     <string name="l_8235e6127929" formatted="false">"Waiting for your answer"</string>
     <string name="l_825127c1dbff" formatted="false">"%s is larger than the %s MB attachment limit. You can raise the limit in Settings › Chat."</string>
     <string name="l_82720fda647a" formatted="false">"Dashboards from your computer"</string>
+    <string name="l_82748a011754" formatted="false">"%s is too large to upload. Files up to 25 MB can be uploaded."</string>
     <string name="l_8288f4e784c8" formatted="false">"Pause Loop"</string>
     <string name="l_82a36a696990" formatted="false">"“%s” moved from Pinned to %s."</string>
     <string name="l_82b024c94ec6" formatted="false">"Put off until later today. It comes back as new then."</string>
@@ -2064,6 +2067,7 @@
     <string name="l_98041cdee480" formatted="false">"Hermes may also call on its own when news can't wait, within your limits. It never calls for routine updates."</string>
     <string name="l_9804819b67bc" formatted="false">"Its reports are deleted too. Senders are told the feed is gone."</string>
     <string name="l_9819a4b5bcbe" formatted="false">"Enter a full HTTPS relay URL, like https://push.example.com."</string>
+    <string name="l_9823026f2d0e" formatted="false">"Uploading files…"</string>
     <string name="l_982b1040348a" formatted="false">"Friends and family"</string>
     <string name="l_9847b3ef4725" formatted="false">"Picked"</string>
     <string name="l_98514f483b70" formatted="false">"This is a local test notification from Conduit."</string>
@@ -2148,6 +2152,7 @@
     <string name="l_9d8376ecda47" formatted="false">"Conduit sends your location, at the detail you choose, to the %s profile on %s, sealed end to end. It never goes through Conduit's notification relay, and Conduit's developer can't see it."</string>
     <string name="l_9d8754aa0c0b" formatted="false">"Choose a UnifiedPush distributor first."</string>
     <string name="l_9d8778367013" formatted="false">"Available (%s, voice %s)"</string>
+    <string name="l_9d8e401790cb" formatted="false">"This file couldn't be opened."</string>
     <string name="l_9d9cec22f36f" formatted="false">"Timer"</string>
     <string name="l_9dd76589aa58" formatted="false">"Remove a Criterion"</string>
     <string name="l_9dd99d2cb140" formatted="false">"Back next week"</string>

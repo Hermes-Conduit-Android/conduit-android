@@ -447,6 +447,7 @@
     <string name="l_2b03b59293b6" formatted="false">"Ablehnen"</string>
     <string name="l_2b12f3692491" formatted="false">"Frist"</string>
     <string name="l_2b2ce1648eec" formatted="false">"Ein Delegierter mit weniger Werkzeugen behält trotzdem die Werkzeuge deiner Konnektoren."</string>
+    <string name="l_2b5306584b95" formatted="false">"Die übrigen Dateien wurden nicht hochgeladen, da sich der Ordner oder die Verbindung geändert hat."</string>
     <string name="l_2b61858ac9ec" formatted="false">"%s löschen?"</string>
     <string name="l_2b67f8ba4288" formatted="false">"Kürzlich geändert"</string>
     <string name="l_2b7d938e6787" formatted="false">"Jetzt synchronisieren"</string>
@@ -789,6 +790,7 @@
     <string name="l_4bb80e0eb189" formatted="false">"Bildschirm öffnen"</string>
     <string name="l_4bed336194a9" formatted="false">"Ausgabe"</string>
     <string name="l_4bf18e376494" formatted="false">"ANTWORT WIRD GESENDET"</string>
+    <string name="l_4bf2cc96cb54" formatted="false">"Dateien hochladen"</string>
     <string name="l_4c078126d382" formatted="false">"Keine passenden Plugins"</string>
     <string name="l_4c1accf2c5bd" formatted="false">"Pulse hat das angesprochen: %s\n\nErzähl mir mehr dazu."</string>
     <string name="l_4c21f75bc670" formatted="false">"Der Bot konnte nicht erstellt werden: %s"</string>
@@ -1329,6 +1331,7 @@
     <string name="l_8235e6127929" formatted="false">"Wartet auf deine Antwort"</string>
     <string name="l_825127c1dbff" formatted="false">"%s überschreitet das Anhanglimit von %s MB. Du kannst das Limit unter „Einstellungen › Chat“ erhöhen."</string>
     <string name="l_82720fda647a" formatted="false">"Dashboards von deinem Computer"</string>
+    <string name="l_82748a011754" formatted="false">"%s ist zu groß zum Hochladen. Dateien bis 25 MB können hochgeladen werden."</string>
     <string name="l_8288f4e784c8" formatted="false">"Schleife pausieren"</string>
     <string name="l_82a36a696990" formatted="false">"„%1$s“ wurde von „Angeheftet“ nach %2$s verschoben."</string>
     <string name="l_82b024c94ec6" formatted="false">"Bis später heute zurückgestellt. Dann kommt sie als neu zurück."</string>
@@ -1555,6 +1558,7 @@
     <string name="l_98041cdee480" formatted="false">"Hermes darf auch von sich aus anrufen, wenn Neuigkeiten nicht warten können, im Rahmen deiner Limits. Für Routine-Updates ruft er nie an."</string>
     <string name="l_9804819b67bc" formatted="false">"Seine Berichte werden ebenfalls gelöscht. Absendern wird mitgeteilt, dass der Feed weg ist."</string>
     <string name="l_9819a4b5bcbe" formatted="false">"Gib eine vollständige HTTPS-Relay-URL ein, z. B. https://push.example.com."</string>
+    <string name="l_9823026f2d0e" formatted="false">"Dateien werden hochgeladen…"</string>
     <string name="l_982b1040348a" formatted="false">"Freunde und Familie"</string>
     <string name="l_9847b3ef4725" formatted="false">"Gewählt"</string>
     <string name="l_989feea01990" formatted="false">"%s startet für längere Aufgaben einen eigenen Chat, arbeitet im Hintergrund daran und sagt dir im Bot-Chat, wenn sie fertig sind."</string>
@@ -1620,6 +1624,7 @@
     <string name="l_9d7163be7057" formatted="false">"In diesem Chat ist noch nichts gelaufen."</string>
     <string name="l_9d8376ecda47" formatted="false">"Conduit sendet deinen Standort in der gewählten Genauigkeit an das Profil %s auf %s, Ende-zu-Ende verschlüsselt. Er geht nie über Conduits Mitteilungs-Relay, und Conduits Entwickler kann ihn nicht sehen."</string>
     <string name="l_9d8778367013" formatted="false">"Verfügbar (%s, Stimme %s)"</string>
+    <string name="l_9d8e401790cb" formatted="false">"Diese Datei konnte nicht geöffnet werden."</string>
     <string name="l_9d9cec22f36f" formatted="false">"Timer"</string>
     <string name="l_9dd76589aa58" formatted="false">"Kriterium entfernen"</string>
     <string name="l_9dd99d2cb140" formatted="false">"Zurück nächste Woche"</string>

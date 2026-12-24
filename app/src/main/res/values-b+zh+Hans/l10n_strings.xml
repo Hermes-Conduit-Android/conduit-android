@@ -577,6 +577,7 @@
     <string name="l_2b12f3692491" formatted="false">"截止日期"</string>
     <string name="l_2b2ce1648eec" formatted="false">"即使工具集被缩小，委派代理仍会保留你连接器中的工具。"</string>
     <string name="l_2b393018946e" formatted="false">"血氧、呼吸频率、血压、体温"</string>
+    <string name="l_2b5306584b95" formatted="false">"文件夹或连接已更改，其余文件未上传。"</string>
     <string name="l_2b61858ac9ec" formatted="false">"删除 %s？"</string>
     <string name="l_2b67f8ba4288" formatted="false">"最近更改"</string>
     <string name="l_2b7d938e6787" formatted="false">"立即同步"</string>
@@ -1012,6 +1013,7 @@
     <string name="l_4bd8039963cf" formatted="false">"Hermes 控制台"</string>
     <string name="l_4bed336194a9" formatted="false">"输出"</string>
     <string name="l_4bf18e376494" formatted="false">"正在发送答案"</string>
+    <string name="l_4bf2cc96cb54" formatted="false">"上传文件"</string>
     <string name="l_4c078126d382" formatted="false">"没有匹配的插件"</string>
     <string name="l_4c0bed5508f3" formatted="false">"无法播放此视频。"</string>
     <string name="l_4c1accf2c5bd" formatted="false">"Pulse 提到了这件事：%s\n\n再多说说。"</string>
@@ -1714,6 +1716,7 @@
     <string name="l_8235e6127929" formatted="false">"正在等待你的回答"</string>
     <string name="l_825127c1dbff" formatted="false">"%1$s 超过了 %2$s MB 的附件大小上限。你可以在“设置 › 聊天”中提高上限。"</string>
     <string name="l_82720fda647a" formatted="false">"来自电脑的仪表板"</string>
+    <string name="l_82748a011754" formatted="false">"%s 太大，无法上传。最多可上传 25 MB 的文件。"</string>
     <string name="l_8288f4e784c8" formatted="false">"暂停循环"</string>
     <string name="l_82a36a696990" formatted="false">"“%1$s”已从“已置顶”移到 %2$s。"</string>
     <string name="l_82b024c94ec6" formatted="false">"已推迟到今天晚些时候。到时它会作为新卡片回来。"</string>
@@ -1986,6 +1989,7 @@
     <string name="l_98041cdee480" formatted="false">"有等不及的消息时，Hermes 也可以在你的限制范围内主动来电。它绝不会为例行更新打电话。"</string>
     <string name="l_9804819b67bc" formatted="false">"其报告也会被删除。发送方会被告知订阅源已不存在。"</string>
     <string name="l_9819a4b5bcbe" formatted="false">"请输入完整的 HTTPS 中继地址，例如 https://push.example.com。"</string>
+    <string name="l_9823026f2d0e" formatted="false">"正在上传文件…"</string>
     <string name="l_982b1040348a" formatted="false">"朋友和家人"</string>
     <string name="l_9847b3ef4725" formatted="false">"已选择"</string>
     <string name="l_98514f483b70" formatted="false">"这是 Conduit 的本地测试通知。"</string>
@@ -2067,6 +2071,7 @@
     <string name="l_9d8376ecda47" formatted="false">"Conduit 会按你选择的详细程度，将你的位置以端到端加密方式发送到 %s 配置文件（%s）。它从不经过 Conduit 的通知中继，Conduit 的开发者也无法看到。"</string>
     <string name="l_9d8754aa0c0b" formatted="false">"请先选择 UnifiedPush 分发器。"</string>
     <string name="l_9d8778367013" formatted="false">"可用（%1$s，声音 %2$s）"</string>
+    <string name="l_9d8e401790cb" formatted="false">"无法打开此文件。"</string>
     <string name="l_9d9cec22f36f" formatted="false">"计时器"</string>
     <string name="l_9dd76589aa58" formatted="false">"移除一个条件"</string>
     <string name="l_9dd99d2cb140" formatted="false">"下周回来"</string>

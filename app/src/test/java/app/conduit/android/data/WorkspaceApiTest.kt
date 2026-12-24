@@ -227,13 +227,32 @@ class WorkspaceApiTest {
         assertFalse(isWorkspaceRefusal(error!!))
     }
 
+    private suspend fun upload(name: String, profile: String = "default") {
+        val file = java.io.File.createTempFile("upload", null).apply { writeText("hi") }
+        try { api().upload("/w", "/w/out", name, file, profile) {} } finally { file.delete() }
+    }
+
+    @Test
+    fun `an upload checks its folder as its own root and never replaces`() = runBlocking {
+        server.enqueue(MockResponse().setBody("""{"path":"/w/out","root":"/w/out"}"""))
+        server.enqueue(MockResponse().setBody("""{"ok":true}"""))
+        upload("b.txt", "work")
+        assertEquals("/api/plugins/conduit_push/workspace/list?path=%2Fw%2Fout&root=%2Fw%2Fout&profile=work", server.takeRequest().path)
+        val sent = server.takeRequest()
+        assertEquals("/api/plugins/conduit_push/workspace/upload?profile=work", sent.path)
+        assertEquals(
+            """{"root":"/w","path":"/w/out","name":"b.txt","overwrite":false,"data":"aGk="}""",
+            sent.body.readUtf8(),
+        )
+    }
+
     private fun assertSentOnce(unclear: () -> MockResponse) = runBlocking {
         val entry = WorkspaceEntry("a", "/w/a", isDirectory = false)
         val changes = listOf<Pair<String, suspend () -> Unit>>(
             "/w" to { api().makeFolder("/w", "/w", "b", "default") },
             "/w/a" to { api().rename("/w", entry, "/w", "b", "default") },
             "/w/a" to { api().delete("/w", entry, "default") },
-        ) + carries(entry).map { "/w/a" to it }
+        ) + carries(entry).map { "/w/a" to it } + listOf<Pair<String, suspend () -> Unit>>("/w/out" to { upload("b") })
         for ((checked, change) in changes) {
             val posts = AtomicInteger()
             server.dispatcher = object : Dispatcher() {

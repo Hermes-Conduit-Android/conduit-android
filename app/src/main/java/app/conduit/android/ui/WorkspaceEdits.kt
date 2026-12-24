@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.TextRange
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.conduit.android.data.PickedFile
 import app.conduit.android.data.WorkspaceApi
 import app.conduit.android.data.WorkspaceDocument
 import app.conduit.android.data.WorkspaceFailure
@@ -22,6 +23,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 
 /** Where a change goes, taken when it starts: switching dashboard, profile or folder never redirects it. */
 class WorkspaceTarget(
@@ -118,6 +120,12 @@ class WorkspaceEditsViewModel(
         private set
     internal var editor by mutableStateOf<WorkspaceEditor?>(null)
         private set
+    /** The upload that runs, for its dialog. */
+    internal var upload by mutableStateOf<WorkspaceUpload?>(null)
+        private set
+    private var uploadJob: Job? = null
+    /** Where the files being picked go: taken when the picker opens. */
+    private var pickingFor: Pair<WorkspaceTarget, String>? = null
     private var preparation: Job? = null
     private var copied by mutableStateOf<WorkspaceCopied?>(null)
 
@@ -170,6 +178,40 @@ class WorkspaceEditsViewModel(
     /** Copies [entry] beside itself, or into [folder]. */
     fun duplicate(target: WorkspaceTarget, entry: WorkspaceEntry, folder: String? = null) =
         perform(target) { target.api.duplicate(target.root, entry, folder, target.profile) }
+
+    /** Files are about to be picked for [folder]. */
+    fun pickFor(target: WorkspaceTarget, folder: String) {
+        pickingFor = target to folder
+    }
+
+    /** Uploads what was picked, through copies in [copies]. Leaving the screen for good stops it. */
+    fun upload(picked: List<() -> PickedFile>, copies: File) {
+        val into = pickingFor
+        pickingFor = null
+        if (picked.isEmpty()) return
+        if (into == null || busy) {
+            // Android ended the app while the picker was open.
+            notice = WorkspaceNotice(tr("Couldn't do that"), uploadMoved())
+            return
+        }
+        busy = true
+        val running = WorkspaceUpload(into.first, into.second, picked.size, copies, activeDashboard)
+        upload = running
+        uploadJob = viewModelScope.launch {
+            try {
+                running.run(picked)
+            } finally {
+                notice = running.summary()
+                if (running.reachedHost) change = WorkspaceChange(running.target.root, succeeded = notice == null)
+                upload = null
+                busy = false
+            }
+        }
+    }
+
+    fun stopUpload() {
+        uploadJob?.cancel()
+    }
 
     /** Answers the open [dialog]; [rawName] is what was typed, unused by a move or a delete. */
     fun confirm(rawName: String = "") {

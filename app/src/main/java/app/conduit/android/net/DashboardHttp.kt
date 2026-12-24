@@ -224,6 +224,12 @@ class DashboardHttp(
         )
     }
 
+    /** Posts [body] once. It may take as long as it needs, but not stand still. */
+    suspend fun upload(path: String, query: List<Pair<String, String>>, body: RequestBody): JsonObject = send(
+        "POST", path, query, body, MAX_RESPONSE_BYTES,
+        retryOn401 = true, retryOn429 = false, readTimeoutMs = UPLOAD_STALL_TIMEOUT_MS, sendOnce = true,
+    )
+
     private suspend fun send(
         method: String,
         path: String,
