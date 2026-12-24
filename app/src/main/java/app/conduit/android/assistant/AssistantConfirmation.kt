@@ -34,6 +34,7 @@ private fun normalize(text: String): String = text.trim()
 
 /** Parses an unambiguous voice/keyboard confirm (`true`) or deny (`false`) for [change]; `null` passes through to chat. */
 internal fun parsePhoneConfirmation(raw: String, change: PhoneChange, batchSize: Int = 1): Boolean? {
+    if (PhoneChangeWording.answeredOnlyOnCard(change.kind)) return null
     val norm = normalize(raw)
     if (norm.isEmpty()) return null
     val verb = normalize(PhoneChangeWording.approveTitle(change))

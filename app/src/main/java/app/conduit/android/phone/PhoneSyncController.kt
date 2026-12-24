@@ -7,11 +7,14 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.net.Uri
 import android.os.Build
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import app.conduit.android.location.HostCall
 import app.conduit.android.location.LocationBinding
 import app.conduit.android.location.SealedHostClient
 import app.conduit.android.location.SharingStorage
 import app.conduit.android.location.StoredSealedKey
+import app.conduit.android.net.BoundDestinationChangedException
 import app.conduit.android.net.DashboardHttpException
 import app.conduit.android.push.DashboardRequest
 import kotlinx.coroutines.CancellationException
@@ -27,6 +30,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import java.io.File
 
 enum class PhoneSyncReason {
     CONNECTED, FOREGROUND, MESSAGE_SENT, TURN_FINISHED, CALENDAR_CHANGED, FOCUS_CHANGED, PUSH, ANSWERED, MANUAL, TURNED_ON, ASSISTANT_CHECK,
@@ -51,6 +55,8 @@ data class PhoneSyncUiState(
     val manualFocus: PhoneFocusSnapshot? = null,
     val systemDndActive: Boolean = false,
     val canScheduleExactAlarms: Boolean = true,
+    val photosAccess: PhonePhotoAccess = PhonePhotoAccess.DENIED,
+    val photosProgress: PhonePhotoProgress = PhonePhotoProgress(),
 )
 
 /** Decoupled hooks for `IncomingCalls` and `ContactCard`. */
@@ -63,7 +69,8 @@ object PhoneSyncHooks {
 class PhoneSyncController(
     private val context: Context,
     private val scope: CoroutineScope,
-    private val request: DashboardRequest,
+    /** Requests to one dashboard; null unless that one is signed in now. */
+    private val bindHost: (dashboardId: String) -> DashboardRequest?,
     private val destination: () -> LocationBinding?,
     private val deviceName: String,
     private val now: () -> Long = System::currentTimeMillis,
@@ -86,6 +93,13 @@ class PhoneSyncController(
     val contactsSource = AndroidContactsPhoneSource(context)
     val shortcutRunner = AndroidShortcutRunner(context = context, isForeground = isForeground)
 
+    // Descriptions of the user's photos, and pictures waiting to go: never in a backup.
+    private val photosFolder = File(context.noBackupFilesDir, "phone-photos")
+    val photoSource: PhonePhotoSource = PhonePhotoLibrary(
+        catalog = MediaStorePhotoCatalog(context), looker = MlKitPhotoLooker(context), places = GeocoderPhotoPlaces(context),
+        file = File(photosFolder, "index.json"), now = now,
+    )
+
     private var exactAlarmWasAuthorized = alarmSource.canScheduleExactAlarms
 
     private val deletionMutex = Mutex()
@@ -103,11 +117,10 @@ class PhoneSyncController(
     val engine: PhoneSyncEngine = PhoneSyncEngine(
         keys = StoredSealedKey(storage, KEY_SESSION),
         host = HostCall { method, path, query, body ->
-            val profile = engine.preferences.value.destination?.profile
-                ?: engine.state.value.destination?.profile
-                ?: destination()?.profile
-                ?: "default"
-            request.request(method, path, profile, query, body)
+            // The host this pass is for. A pass that waited for its turn while the user switched dashboards
+            // must not reach the new one: what's sealed here, photos included, was meant for the old one.
+            val bound = engine.state.value.destination ?: engine.preferences.value.destination ?: throw BoundDestinationChangedException()
+            requestTo(bound.dashboardId).request(method, path, bound.profile, query, body)
         },
         calendarSource = calendarSource,
         deviceName = { deviceName.ifBlank { "Android" } },
@@ -124,6 +137,8 @@ class PhoneSyncController(
         initialPeople = PhonePeopleStore.load(storage),
         onPeople = { PhonePeopleStore.save(storage, it); syncUi() },
         asyncScope = scope,
+        photoSource = photoSource,
+        photoUploadsFolder = File(photosFolder, "uploads"),
     )
 
     private val dndReceiver = object : BroadcastReceiver() {
@@ -149,6 +164,7 @@ class PhoneSyncController(
     private var calendarDebounceJob: Job? = null
     private var calendarReloadJob: Job? = null
     private var turnFinishedDebounceJob: Job? = null
+    private var photosJob: Job? = null
 
     init {
         engine.onRanWithoutAsking = { runSync(PhoneSyncReason.ANSWERED) }
@@ -184,6 +200,8 @@ class PhoneSyncController(
         manualFocus = focusStore.manualSnapshot(),
         systemDndActive = focusStore.isSystemDndActive(),
         canScheduleExactAlarms = alarmSource.canScheduleExactAlarms,
+        photosAccess = photoSource.access,
+        photosProgress = photoSource.progress,
     )
 
     private fun syncUi(reloadCalendars: Boolean = false) {
@@ -298,6 +316,8 @@ class PhoneSyncController(
             calendarReloadJob = null
             turnFinishedDebounceJob?.cancel()
             turnFinishedDebounceJob = null
+            photosJob?.cancel()
+            photosJob = null
         }
     }
 
@@ -340,7 +360,7 @@ class PhoneSyncController(
                 deleteFromHost = canReach,
                 wipeCall = if (canReach && dest != null) {
                     { devId ->
-                        request.request("POST", "${PhoneSyncEngine.BASE}/wipe", dest.profile, emptyList(), buildJsonObject { put("device_id", devId) })
+                        requestTo(dest.dashboardId).request("POST", "${PhoneSyncEngine.BASE}/wipe", dest.profile, emptyList(), buildJsonObject { put("device_id", devId) })
                     }
                 } else null,
             )
@@ -464,8 +484,37 @@ class PhoneSyncController(
         if (reason in ROUTINE_REASONS && lastAttempt != null && (now() - lastAttempt) in 0 until ROUTINE_SPACING_MS) {
             return PhoneSyncOutcome.Unfinished
         }
-        return engine.sync(waitForLock = !isAssistantCheck)
+        val outcome = engine.sync(waitForLock = !isAssistantCheck)
+        if (outcome == PhoneSyncOutcome.Synced) describePhotos()
+        return outcome
     }
+
+    /**
+     * Describes photos a few dozen at a time while Conduit is open, sending each lot as it's ready.
+     * Beside the passes, not in them, so a photo Hermes asks for isn't held up by it.
+     */
+    private fun describePhotos() {
+        if (!engine.preferences.value.photos) return
+        synchronized(debounceLock) {
+            if (photosJob?.isActive == true) return
+            photosJob = scope.launch {
+                while (isForeground() && !isLocked()) {
+                    val pass = engine.describePhotos()
+                    syncUi()
+                    if (pass.changed && !isLocked() && isBoundDashboard()) engine.sync()
+                    if (!pass.more) break
+                    delay(PHOTOS_REST_MS)
+                }
+            }
+        }
+    }
+
+    private fun isBoundDashboard(): Boolean = destination()?.dashboardId.let { it != null && it == engine.preferences.value.destination?.dashboardId }
+
+    /** A small copy of a photo Hermes asks for, so the user sees it before Send. */
+    suspend fun photoThumbnail(photoId: String): ImageBitmap? = photoSource.thumbnail(photoId, PHOTO_CARD_SIDE)?.asImageBitmap()
+
+    private fun requestTo(dashboardId: String): DashboardRequest = bindHost(dashboardId) ?: throw BoundDestinationChangedException()
 
     suspend fun finishPendingDeletions() {
         if (isLocked()) return
@@ -479,7 +528,7 @@ class PhoneSyncController(
             val confirmed = mutableSetOf<PhoneSyncPendingDeletion>()
             for (item in matching) {
                 try {
-                    request.request("POST", "${PhoneSyncEngine.BASE}/wipe", item.profile, emptyList(), buildJsonObject { put("device_id", item.deviceId) })
+                    requestTo(item.dashboardId).request("POST", "${PhoneSyncEngine.BASE}/wipe", item.profile, emptyList(), buildJsonObject { put("device_id", item.deviceId) })
                     confirmed += item
                 } catch (e: DashboardHttpException) {
                     if (e.status == 404 && SealedHostClient.pluginOffRemedy(e.detail) == null) confirmed += item
@@ -505,6 +554,9 @@ class PhoneSyncController(
     }
 
     companion object {
+        /** For one request, a photo of up to 1.4 MB included: a host that never answers must not hold up later passes, or turning off. */
+        const val REQUEST_TIMEOUT_MS = 120_000L
+
         private const val KEY_PREFS = "phone.prefs"
         private const val KEY_STATE = "phone.state"
         private const val KEY_SESSION = "phone.key"
@@ -515,5 +567,7 @@ class PhoneSyncController(
         private const val ROUTINE_SPACING_MS = 30_000L
         private const val CALENDAR_CHANGE_DEBOUNCE_MS = 5_000L
         private const val TURN_FINISHED_DEBOUNCE_MS = 1_000L
+        private const val PHOTOS_REST_MS = 10_000L
+        private const val PHOTO_CARD_SIDE = 1_024
     }
 }

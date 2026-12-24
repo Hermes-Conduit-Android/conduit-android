@@ -144,6 +144,7 @@
     <string name="l_0dfece71c0f1" formatted="false">"평일 %s"</string>
     <string name="l_0e12c1f5e0ce" formatted="false">"“%s”와(과) 일치하는 항목이 없습니다."</string>
     <string name="l_0e1d7d68e2e4" formatted="false">"%s 사본에 사용할 이름이 없습니다."</string>
+    <string name="l_0e426b34551a" formatted="false">"Hermes 앨범에 저장"</string>
     <string name="l_0e5ae727ba97" formatted="false">"대화 제목"</string>
     <string name="l_0e806ddf6580" formatted="false">"반응을 저장하지 못했어요. %s"</string>
     <string name="l_0ea5e4bc8a79" formatted="false">"터미널 백엔드가 Docker일 때 사용하는 이미지입니다."</string>
@@ -357,6 +358,7 @@
     <string name="l_237dfa0a21c8" formatted="false">"비공개"</string>
     <string name="l_23a46c5b1293" formatted="false">"여기서는 이 형식을 재생할 수 없어요. 대신 전체 화면으로 여세요."</string>
     <string name="l_23afb2647972" formatted="false">"호스트의 기록"</string>
+    <string name="l_23f1681c8b4e" formatted="false">"Hermes가 사진을 검색하도록 허용"</string>
     <string name="l_24345a14377f" formatted="false">"오늘"</string>
     <string name="l_244c710f7abf" formatted="false">"간단한 일은 여기서"</string>
     <string name="l_24544bebed36" formatted="false">"고정된 답장"</string>
@@ -886,6 +888,7 @@
     <string name="l_58f9d2025c9c" formatted="false">"호출마다 압축 모델을 기다리는 초입니다. 느린 로컬 모델이라면 늘리세요."</string>
     <string name="l_59368de46d4a" formatted="false">"이 방에 파일을 보내려면 Hermes에 연결하세요."</string>
     <string name="l_596ab555f333" formatted="false">"제목과 선택적으로 Markdown 본문, 심각도(info, warning, critical), 링크가 담긴 JSON을 토큰을 Bearer 토큰으로 하여 보냅니다."</string>
+    <string name="l_599502f3d316" formatted="false">"Conduit이 사진을 볼 수 없어요. Hermes와 공유하려면 설정에서 Conduit의 사진 접근을 허용하세요."</string>
     <string name="l_59953fcbbe8d" formatted="false">"API 호출"</string>
     <string name="l_59acfe5899da" formatted="false">"벨소리"</string>
     <string name="l_5a000ad7bd1b" formatted="false">"건너뜀"</string>
@@ -1435,6 +1438,7 @@
     <string name="l_94ac9a58b609" formatted="false">"이름 변경…"</string>
     <string name="l_94b582c544b7" formatted="false">"하는 일(선택 사항)"</string>
     <string name="l_94e9278d73e1" formatted="false">"음성을 %s에 보낼까요?"</string>
+    <string name="l_94f5a7d070e6" formatted="false">"Conduit은 선택한 사진만 볼 수 있어요. Hermes가 모든 사진을 검색하게 하려면 설정에서 Conduit에 전체 접근을 허용하세요."</string>
     <string name="l_952f375412e8" formatted="false">"시작"</string>
     <string name="l_956bfe263fad" formatted="false">"음성 대화에서 Hermes가 답할 때 사용하는 모델이에요. 응답이 더 빨리 시작되도록 추론은 기본적으로 꺼져 있어요. 입력한 메시지에는 채팅 모델이 그대로 사용돼요. Hermes Desktop도 이 설정을 사용해요."</string>
     <string name="l_9586ee780fc2" formatted="false">"Local Live를 사용하려면 Hermes 호스트의 Conduit 플러그인을 업데이트하세요."</string>
@@ -1744,6 +1748,7 @@
     <string name="l_b1c8168d6aa8" formatted="false">"보유"</string>
     <string name="l_b1cf0a3ac8c3" formatted="false">"%s 확인됨"</string>
     <string name="l_b1e29a81c80a" formatted="false">"파일 및 출력"</string>
+    <string name="l_b1e4466a6a6d" formatted="false">"Hermes가 사진을 보고 싶어 하면 카드에 표시되고, 보내기를 탭할 때만 호스트로 전송돼요."</string>
     <string name="l_b1e5359f3a13" formatted="false">"나중에"</string>
     <string name="l_b21a4909358d" formatted="false">"Hermes의 전화 보류"</string>
     <string name="l_b21f254623d7" formatted="false">"Hermes가 사용자 선호 사항을 관리할 수 있게 해요."</string>
@@ -1866,6 +1871,7 @@
     <string name="l_bfc697181043" formatted="false">"캘린더 및 iPhone"</string>
     <string name="l_bfd58ee3a270" formatted="false">"커뮤니티"</string>
     <string name="l_bfd5ef2267c1" formatted="false">"소리 내어 읽기"</string>
+    <string name="l_c0495247dc41" formatted="false">"Hermes가 요청한 사진"</string>
     <string name="l_c0508fdb76b2" formatted="false">"답변함"</string>
     <string name="l_c07ba259a5fd" formatted="false">"표시 안 함"</string>
     <string name="l_c0a945924c39" formatted="false">"이 대화의 이름을 변경할 수 없어요: %s"</string>
@@ -1952,6 +1958,7 @@
     <string name="l_c7f10b704994" formatted="false">"수동은 승인이 필요한 모든 작업 전에 묻고, 스마트는 Hermes가 각 작업을 판단해 위험할 때 묻고, 끔은 묻지 않고 실행합니다. 이 프로필의 모든 채팅에 적용되며 모델 시트에서도 바꿀 수 있습니다."</string>
     <string name="l_c7f73bb54d92" formatted="false">"설정"</string>
     <string name="l_c836979b73e0" formatted="false">"10초 후"</string>
+    <string name="l_c8b2e864eccb" formatted="false">"사진"</string>
     <string name="l_c8e804c29164" formatted="false">"· 답변 중…"</string>
     <string name="l_c8e9b52b217c" formatted="false">"눌러서 말하고 손을 떼면 전송합니다. 닫기를 누르면 음성 세션이 끝납니다."</string>
     <string name="l_c90074bdc851" formatted="false">"시간대 이름이 아닙니다. America/Toronto나 Europe/Paris 같은 이름을 사용하거나, 비워 두면 서버 현지 시간을 사용합니다."</string>
@@ -2330,6 +2337,7 @@
     <string name="l_edf95fb10ed1" formatted="false">"Hermes 웹 앱이 현재 실행 중인지 확인해 주세요. 게이트웨이의 웹 앱(config.yaml의 webapp.enabled)이나 독립 실행형 `hermes dashboard`입니다. 둘 중 하나가 실행 중이라면 계속 그것을 사용하고 어떤 포트를 사용하는지 알려 주세요. 둘 다 아니라면 별도의 `hermes dashboard`를 시작하지 말고 게이트웨이에서 웹 앱을 켜 주세요. 대시보드 인증은 계속 켜져 있도록 해 주세요."</string>
     <string name="l_edfb4c56600a" formatted="false">"모델 및 실행 설정 열기"</string>
     <string name="l_ee07d8f13cdf" formatted="false">"조율만 하기"</string>
+    <string name="l_ee3aa6a7cdef" formatted="false">"지금까지 설명한 사진: %s"</string>
     <string name="l_ee45c30326b7" formatted="false">"리포트"</string>
     <string name="l_ee63cc54bcb9" formatted="false">"무언가를 바꿀 수 있는 단계 도중에 끊긴 작업은 항상 사용자를 기다려요. 이 설정은 나머지에 적용돼요."</string>
     <string name="l_ee6d6afa9f3a" formatted="false">"스크립트"</string>

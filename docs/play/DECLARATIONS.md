@@ -92,9 +92,11 @@ optionally their own notification relay).
 | Data type | Collected by developer | Shared with user's own server/relay | Encrypted in transit | Optional / user-initiated |
 | --- | --- | --- | --- | --- |
 | Precise location | No | Yes — the Hermes profile and host the user picked (sealed end to end before upload) | Yes (TLS; sealed payload) | Yes — Settings > Location off by default |
+| Precise location in photos | No | No — with Photos on, the phone's own map service (usually Google's) gets a photo's coordinates to name the town; Hermes gets the town only | Up to the map service | Yes — Settings > Calendar & phone > Photos, off by default |
 | Approximate location | No | Yes, same destination, at the precision the user chose | Yes | Yes |
 | Health data (per groups above) | No | Yes — user's Hermes server only, sealed end to end | Yes | Yes — per-group opt-in, off by default |
 | Messages / user-generated content | No | Yes — the user's Hermes server; model providers it is configured with (its own policies apply) | Yes for HTTPS dashboards; `http://` only for private/LAN/Tailscale addresses with an in-app warning | Yes — only when the user sends |
+| Photos | No | Yes — the user's Hermes server only, sealed end to end: a description of each photo (labels, words in it, town, date) while Photos is on, and a photo itself only when the user taps Send on its card | Yes | Yes — off by default; the system also offers "select photos" |
 | Voice recordings | No | Yes — user's Hermes server speech service or phone recognizer, only when the user uses dictation/voice | Yes (same rule) | Yes |
 | Screen context (screen text / screenshot from Android assist) | No | Yes — the user's Hermes server (and model providers it is configured with; its own policies apply), only after the user enables **Offer screen context** and opts in per turn; unsent captures stay in RAM only, submitted screen text enters normal conversation history/cache | Yes (same rule) | Yes — off by default, opt-in per turn |
 | Device or other IDs (FCM token) | No | Yes — Google Firebase and the notification relay **the user pairs** (their own instance), only when notifications are turned on | Yes | Yes |

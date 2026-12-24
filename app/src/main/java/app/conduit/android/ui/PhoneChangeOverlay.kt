@@ -5,6 +5,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -34,6 +35,7 @@ import androidx.compose.material.icons.rounded.Photo
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.TaskAlt
 import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -43,6 +45,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -51,8 +54,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -118,6 +126,9 @@ object PhoneChangeWording {
     }
 
     fun isRemoval(kind: PhoneChange.Kind): Boolean = kind in REMOVALS
+
+    /** Answered only on its card, never by a spoken or typed yes: a photo goes once the user sees it there (iOS `SpokenApprovals`). */
+    fun answeredOnlyOnCard(kind: PhoneChange.Kind): Boolean = kind == PhoneChange.Kind.SEND_PHOTO
 
     fun batchablePrompts(prompts: List<PhoneChangePrompt>): List<PhoneChangePrompt> {
         val first = prompts.firstOrNull() ?: return emptyList()
@@ -215,6 +226,11 @@ object PhoneChangeWording {
                 }
                 PhoneChange.Kind.DELETE_CONTACT -> (personName ?: f.personName)?.let(parts::add)
                 PhoneChange.Kind.RUN_SHORTCUT -> f.shortcut?.let(parts::add)
+                // When and where it was taken.
+                PhoneChange.Kind.SEND_PHOTO -> {
+                    f.takenMillis?.let { parts += fmtDate(it, dateOnly = true) }
+                    f.place?.let(parts::add)
+                }
                 else -> listOfNotNull(f.label, f.shortcut).firstOrNull()?.let(parts::add)
             }
         }
@@ -279,7 +295,11 @@ fun PhoneChangeOverlay(controller: PhoneSyncController, modifier: Modifier = Mod
     ) {
         AnimatedVisibility(visible = currentBatch.isNotEmpty(), enter = enter, exit = exit) {
             if (currentBatch.isNotEmpty()) {
-                PhoneChangeCard(currentBatch, prompts.size, onAnswer = { controller.answerChanges(currentBatch, it) })
+                PhoneChangeCard(
+                    currentBatch, prompts.size, onAnswer = { controller.answerChanges(currentBatch, it) },
+                    bodyMaxHeight = if (PhoneChangeWording.answeredOnlyOnCard(currentBatch.first().change.kind)) 280.dp else 220.dp,
+                    photo = controller::photoThumbnail,
+                )
             }
         }
         AnimatedVisibility(visible = visibleAutoAdded != null, enter = enter, exit = exit) {
@@ -307,10 +327,15 @@ fun PhoneChangeCard(
     onAnswer: (approve: Boolean) -> Unit,
     modifier: Modifier = Modifier,
     bodyMaxHeight: Dp = 220.dp,
+    /** A photo Hermes asks for, from the library, so the user sees it before Send. */
+    photo: suspend (photoId: String) -> ImageBitmap? = { null },
 ) {
     val view = LocalView.current
     val prompt = batch.firstOrNull() ?: return
     val change = prompt.change
+    // Kept per request: a card that moves on to the next one never shows the last one's photo.
+    var picture by remember(prompt.id, change.photoId) { mutableStateOf<ImageBitmap?>(null) }
+    val waitsForPicture = change.kind == PhoneChange.Kind.SEND_PHOTO && picture == null
     val isBatch = batch.size > 1
     val isRemoval = !isBatch && PhoneChangeWording.isRemoval(change.kind)
     val accentTint = if (isRemoval) ConduitColors.Destructive else ConduitColors.Accent
@@ -348,7 +373,11 @@ fun PhoneChangeCard(
             }
         } else {
             key(prompt.id) {
-                Column(Modifier.fillMaxWidth().heightIn(max = bodyMaxHeight).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (change.kind == PhoneChange.Kind.SEND_PHOTO) {
+                    PhotoRequestBody(PhoneChangeWording.detail(change), change.reason, bodyMaxHeight, limitsPhoto = picture != null) {
+                        AskedPhoto(change.photoId, picture, photo) { picture = it }
+                    }
+                } else Column(Modifier.fillMaxWidth().heightIn(max = bodyMaxHeight).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     val detail = prompt.alarmTitle ?: PhoneChangeWording.detail(change, prompt.personName)
                     if (detail.isNotEmpty()) Text(detail, style = MaterialTheme.typography.bodyMedium, color = ConduitColors.TextPrimary)
                     if (change.kind == PhoneChange.Kind.RUN_SHORTCUT) {
@@ -391,13 +420,75 @@ fun PhoneChangeCard(
             ConduitAccentButton(
                 label = if (isBatch) PhoneChangeWording.batchApproveTitle(change.kind, batch.size) else PhoneChangeWording.approveTitle(change),
                 style = if (isRemoval) AccentButtonStyle.DESTRUCTIVE else AccentButtonStyle.PRIMARY,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f), enabled = !waitsForPicture,
                 onClick = { Haptics.success(view); onAnswer(true) },
             )
         }
         val remaining = waiting - batch.size
         if (remaining > 0) {
             Text(trf("%d more waiting", remaining), style = MaterialTheme.typography.labelSmall.tabularNumbers(), color = ConduitColors.TextSecondary)
+        }
+    }
+}
+
+/**
+ * When and where the photo was taken and why Hermes asks, whole wherever they fit, since that's what the user
+ * decides on. The photo gets what they leave of [maxHeight] (less on a low screen), and never less than 96dp:
+ * words too long for that scroll by themselves, so a photo that can be sent is always in view.
+ */
+@Composable
+private fun PhotoRequestBody(detail: String, reason: String?, maxHeight: Dp, limitsPhoto: Boolean, photo: @Composable () -> Unit) {
+    val screen = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
+    Layout(
+        modifier = Modifier.fillMaxWidth(),
+        contents = listOf(
+            {
+                Column(Modifier.padding(bottom = 8.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (detail.isNotEmpty()) Text(detail, style = MaterialTheme.typography.bodyMedium, color = ConduitColors.TextPrimary)
+                    if (!reason.isNullOrBlank()) Text(reason, style = MaterialTheme.typography.bodySmall, color = ConduitColors.TextSecondary)
+                }
+            },
+            { Box { photo() } },
+        ),
+    ) { (words, picture), constraints ->
+        val most = (screen * 0.6f).roundToPx() // So the buttons stay on the screen.
+        val smallest = 96.dp.roundToPx()
+        // Only the photo itself is made smaller: "Try again" keeps its size.
+        val notice = if (limitsPhoto) null else picture.single().measure(constraints.copy(minHeight = 0, maxHeight = most))
+        val top = words.single().measure(constraints.copy(minHeight = 0, maxHeight = maxOf(most - (notice?.height ?: smallest), 0)))
+        val room = minOf(maxHeight, screen * 0.45f).roundToPx() - top.height
+        val below = notice ?: picture.single().measure(constraints.copy(minHeight = 0, maxHeight = maxOf(room, smallest)))
+        layout(constraints.maxWidth, top.height + below.height) {
+            top.placeRelative(0, 0)
+            below.placeRelative(0, top.height)
+        }
+    }
+}
+
+/** The photo Hermes asks for, read from this phone, or a way to try again when it can't be shown. */
+@Composable
+private fun AskedPhoto(
+    photoId: String?, picture: ImageBitmap?, photo: suspend (String) -> ImageBitmap?, onPicture: (ImageBitmap?) -> Unit,
+) {
+    var missing by remember { mutableStateOf(false) }
+    var attempt by remember { mutableIntStateOf(0) }
+    LaunchedEffect(photoId, attempt) {
+        missing = false
+        val found = photoId?.let { photo(it) }
+        onPicture(found)
+        missing = found == null
+    }
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        when {
+            picture != null -> Image(
+                bitmap = picture, contentDescription = tr("The photo Hermes asks for"), contentScale = ContentScale.Fit,
+                modifier = Modifier.clip(RoundedCornerShape(12.dp)),
+            )
+            missing -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(tr("This photo isn't on your phone any more."), style = MaterialTheme.typography.bodySmall, color = ConduitColors.TextSecondary)
+                TextButton(onClick = { attempt += 1 }) { Text(tr("Try again"), color = ConduitColors.Accent) }
+            }
+            else -> CircularProgressIndicator(Modifier.padding(vertical = 24.dp).size(24.dp), color = ConduitColors.Accent, strokeWidth = 2.dp)
         }
     }
 }

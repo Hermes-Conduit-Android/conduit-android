@@ -146,6 +146,7 @@
     <string name="l_0dfece71c0f1" formatted="false">"Hafta içi saat %s"</string>
     <string name="l_0e12c1f5e0ce" formatted="false">"“%s” ile eşleşen bir şey yok."</string>
     <string name="l_0e1d7d68e2e4" formatted="false">"%s kopyası için boş ad yok."</string>
+    <string name="l_0e426b34551a" formatted="false">"Hermes Albümüne Kaydet"</string>
     <string name="l_0e5ae727ba97" formatted="false">"Konuşma başlığı"</string>
     <string name="l_0e806ddf6580" formatted="false">"Tepkiniz kaydedilmedi. %s"</string>
     <string name="l_0ea5e4bc8a79" formatted="false">"Terminal arka ucu Docker olduğunda kullanılan imaj."</string>
@@ -364,6 +365,7 @@
     <string name="l_237dfa0a21c8" formatted="false">"Özel"</string>
     <string name="l_23a46c5b1293" formatted="false">"Bu biçim burada oynatılamıyor. Bunun yerine tam ekran açın."</string>
     <string name="l_23afb2647972" formatted="false">"Sunucudaki geçmiş"</string>
+    <string name="l_23f1681c8b4e" formatted="false">"Hermes'in fotoğraflarınızda arama yapmasına izin ver"</string>
     <string name="l_24345a14377f" formatted="false">"Bugün"</string>
     <string name="l_244c710f7abf" formatted="false">"Hızlı işler burada"</string>
     <string name="l_24544bebed36" formatted="false">"Sabitlenmiş yanıt"</string>
@@ -904,6 +906,7 @@
     <string name="l_58f9d2025c9c" formatted="false">"Her çağrıda sıkıştırma modelinin bekleneceği saniye. Yavaş yerel modeller için artırın."</string>
     <string name="l_59368de46d4a" formatted="false">"Bu odaya dosya göndermek için Hermes'e bağlan."</string>
     <string name="l_596ab555f333" formatted="false">"Bir başlık ve isteğe bağlı olarak Markdown gövde, önem düzeyi (info, warning veya critical) ve bağlantılar içeren JSON'u, anahtarı Bearer anahtarı olarak kullanarak gönderin."</string>
+    <string name="l_599502f3d316" formatted="false">"Conduit fotoğraflarınızı göremiyor. Hermes ile paylaşmak için Ayarlar'da Conduit'e Fotoğraflar erişimi verin."</string>
     <string name="l_59953fcbbe8d" formatted="false">"API çağrıları"</string>
     <string name="l_59acfe5899da" formatted="false">"Zil sesi"</string>
     <string name="l_5a000ad7bd1b" formatted="false">"Atlandı"</string>
@@ -1460,6 +1463,7 @@
     <string name="l_94ac9a58b609" formatted="false">"Yeniden Adlandır…"</string>
     <string name="l_94b582c544b7" formatted="false">"Ne yaptığı (isteğe bağlı)"</string>
     <string name="l_94e9278d73e1" formatted="false">"Sesiniz %s şirketine gönderilsin mi?"</string>
+    <string name="l_94f5a7d070e6" formatted="false">"Conduit yalnızca onun için seçtiğiniz fotoğrafları görür. Hermes'in hepsinde arama yapabilmesi için Ayarlar'da Conduit'e tam erişim verin."</string>
     <string name="l_952f375412e8" formatted="false">"Başlat"</string>
     <string name="l_956bfe263fad" formatted="false">"Hermes'in sesli konuşmada size yanıt verirken kullandığı model. Yanıtlar daha erken başlasın diye akıl yürütme varsayılan olarak kapalıdır; yazılı mesajlar sohbetin modelini kullanmaya devam eder. Hermes Desktop da bu ayarı kullanır."</string>
     <string name="l_9586ee780fc2" formatted="false">"Local Live'ı kullanmak için Hermes sunucunuzdaki Conduit eklentisini güncelleyin."</string>
@@ -1774,6 +1778,7 @@
     <string name="l_b1c8168d6aa8" formatted="false">"Sahip oldukları"</string>
     <string name="l_b1cf0a3ac8c3" formatted="false">"%s onaylandı"</string>
     <string name="l_b1e29a81c80a" formatted="false">"Dosyalar ve çıktı"</string>
+    <string name="l_b1e4466a6a6d" formatted="false">"Hermes bir fotoğrafı görmek istediğinde fotoğraf bir kartta görünür ve yalnızca Gönder'e dokunursanız sunucunuza gider."</string>
     <string name="l_b1e5359f3a13" formatted="false">"Şimdi Değil"</string>
     <string name="l_b21a4909358d" formatted="false">"Hermes'ten gelen aramaları beklet"</string>
     <string name="l_b21f254623d7" formatted="false">"Hermes'in kullanıcı tercihlerini tutmasına izin verin."</string>
@@ -1897,6 +1902,7 @@
     <string name="l_bfc697181043" formatted="false">"Takvim ve iPhone"</string>
     <string name="l_bfd58ee3a270" formatted="false">"Topluluk"</string>
     <string name="l_bfd5ef2267c1" formatted="false">"Sesli Okuma"</string>
+    <string name="l_c0495247dc41" formatted="false">"Hermes'in istediği fotoğraf"</string>
     <string name="l_c0508fdb76b2" formatted="false">"YANITLANDI"</string>
     <string name="l_c07ba259a5fd" formatted="false">"Hiçbir zaman gösterme"</string>
     <string name="l_c0a945924c39" formatted="false">"Bu konuşma yeniden adlandırılamadı: %s"</string>
@@ -1983,6 +1989,7 @@
     <string name="l_c7f10b704994" formatted="false">"Manuel, onay gerektiren her işlemden önce sorar; Akıllı, Hermes'in her işlemi değerlendirip riskliyse sormasını sağlar; Kapalı ise sormadan çalışır. Bu profildeki tüm sohbetlere uygulanır ve Model sayfasından da değiştirilebilir."</string>
     <string name="l_c7f73bb54d92" formatted="false">"Ayarlar"</string>
     <string name="l_c836979b73e0" formatted="false">"10 saniye sonra"</string>
+    <string name="l_c8b2e864eccb" formatted="false">"Fotoğraflar"</string>
     <string name="l_c8e804c29164" formatted="false">"· yanıtlıyor…"</string>
     <string name="l_c8e9b52b217c" formatted="false">"Konuşmak için basılı tutun, göndermek için bırakın. Kapat sesli oturumu sonlandırır."</string>
     <string name="l_c90074bdc851" formatted="false">"Bu bir saat dilimi adı değil. America/Toronto veya Europe/Paris gibi bir ad kullanın ya da sunucunun yerel saati için boş bırakın."</string>
@@ -2366,6 +2373,7 @@
     <string name="l_edf95fb10ed1" formatted="false">"Lütfen Hermes web uygulamasının şu anda çalışıp çalışmadığını kontrol et: ağ geçidinin web uygulaması (config.yaml içinde webapp.enabled) ya da bağımsız bir `hermes dashboard`. Biri çalışıyorsa onu kullanmaya devam et ve hangi bağlantı noktasını kullandığını söyle. Hiçbiri çalışmıyorsa ayrı bir `hermes dashboard` başlatmak yerine web uygulamasını ağ geçidinde aç. Panel kimlik doğrulamasının etkin kaldığından emin ol."</string>
     <string name="l_edfb4c56600a" formatted="false">"Model ve çalıştırma ayarlarını aç"</string>
     <string name="l_ee07d8f13cdf" formatted="false">"Yalnızca Koordine Eder"</string>
+    <string name="l_ee3aa6a7cdef" formatted="false">"Şimdiye kadar tanımlanan fotoğraflar: %s"</string>
     <string name="l_ee45c30326b7" formatted="false">"Rapor"</string>
     <string name="l_ee63cc54bcb9" formatted="false">"Bir şeyleri değiştirebilecek bir adımda kesilen iş her zaman sizi bekler. Bu ayar geri kalanı içindir."</string>
     <string name="l_ee6d6afa9f3a" formatted="false">"Betik"</string>

@@ -150,6 +150,7 @@
     <string name="l_0dfece71c0f1" formatted="false">"По будням в %s"</string>
     <string name="l_0e12c1f5e0ce" formatted="false">"Ничего не найдено по запросу «%s»."</string>
     <string name="l_0e1d7d68e2e4" formatted="false">"Нет свободного имени для копии %s."</string>
+    <string name="l_0e426b34551a" formatted="false">"Сохранить в альбом Hermes"</string>
     <string name="l_0e5ae727ba97" formatted="false">"Название чата"</string>
     <string name="l_0e806ddf6580" formatted="false">"Реакция не сохранена. %s"</string>
     <string name="l_0ea5e4bc8a79" formatted="false">"Образ для бэкенда терминала Docker."</string>
@@ -378,6 +379,7 @@
     <string name="l_237dfa0a21c8" formatted="false">"Приватное"</string>
     <string name="l_23a46c5b1293" formatted="false">"Этот формат нельзя воспроизвести здесь. Откройте его на весь экран."</string>
     <string name="l_23afb2647972" formatted="false">"История на хосте"</string>
+    <string name="l_23f1681c8b4e" formatted="false">"Разрешить Hermes искать в ваших фото"</string>
     <string name="l_24345a14377f" formatted="false">"Сегодня"</string>
     <string name="l_244c710f7abf" formatted="false">"Быстрое здесь"</string>
     <string name="l_24544bebed36" formatted="false">"Закреплённый ответ"</string>
@@ -940,6 +942,7 @@
     <string name="l_58f9d2025c9c" formatted="false">"Сколько секунд ждать модель сжатия при каждом вызове. Увеличьте для медленных локальных моделей."</string>
     <string name="l_59368de46d4a" formatted="false">"Подключитесь к Hermes, чтобы отправлять файлы в эту комнату."</string>
     <string name="l_596ab555f333" formatted="false">"Отправляйте JSON с заголовком и, при желании, текстом в Markdown, важностью (info, warning или critical) и ссылками, с токеном в качестве Bearer-токена."</string>
+    <string name="l_599502f3d316" formatted="false">"Conduit не видит ваши фото. Разрешите Conduit доступ к Фото в Настройках, чтобы делиться ими с Hermes."</string>
     <string name="l_59953fcbbe8d" formatted="false">"Вызовы API"</string>
     <string name="l_59acfe5899da" formatted="false">"Рингтон"</string>
     <string name="l_5a000ad7bd1b" formatted="false">"Пропущено"</string>
@@ -1510,6 +1513,7 @@
     <string name="l_94ac9a58b609" formatted="false">"Переименовать…"</string>
     <string name="l_94b582c544b7" formatted="false">"Что она делает (необязательно)"</string>
     <string name="l_94e9278d73e1" formatted="false">"Отправлять ваш голос в %s?"</string>
+    <string name="l_94f5a7d070e6" formatted="false">"Conduit видит только выбранные для него фото. Чтобы Hermes мог искать во всех, разрешите Conduit полный доступ в Настройках."</string>
     <string name="l_952f375412e8" formatted="false">"Запустить"</string>
     <string name="l_956bfe263fad" formatted="false">"Модель, которой Hermes отвечает вам в голосовом разговоре. Рассуждения по умолчанию выключены, чтобы ответы начинались быстрее; для набранных сообщений используется модель чата. Hermes Desktop тоже использует эту настройку."</string>
     <string name="l_9586ee780fc2" formatted="false">"Обновите плагин Conduit на хосте Hermes, чтобы пользоваться Local Live."</string>
@@ -1834,6 +1838,7 @@
     <string name="l_b1c8168d6aa8" formatted="false">"Справочник"</string>
     <string name="l_b1cf0a3ac8c3" formatted="false">"Подтверждено %s"</string>
     <string name="l_b1e29a81c80a" formatted="false">"Файлы и вывод"</string>
+    <string name="l_b1e4466a6a6d" formatted="false">"Когда Hermes хочет посмотреть фото, оно появляется на карточке и уходит на ваш хост, только если вы нажмёте «Отправить»."</string>
     <string name="l_b1e5359f3a13" formatted="false">"Не сейчас"</string>
     <string name="l_b21a4909358d" formatted="false">"Откладывать звонки от Hermes"</string>
     <string name="l_b21f254623d7" formatted="false">"Разрешить Hermes сохранять предпочтения пользователя."</string>
@@ -1959,6 +1964,7 @@
     <string name="l_bfc697181043" formatted="false">"Календарь и iPhone"</string>
     <string name="l_bfd58ee3a270" formatted="false">"Сообщество"</string>
     <string name="l_bfd5ef2267c1" formatted="false">"Чтение вслух"</string>
+    <string name="l_c0495247dc41" formatted="false">"Фото, которое просит Hermes"</string>
     <string name="l_c0508fdb76b2" formatted="false">"ОТВЕЧЕНО"</string>
     <string name="l_c07ba259a5fd" formatted="false">"Никогда не показывать"</string>
     <string name="l_c0a945924c39" formatted="false">"Не удалось переименовать этот чат: %s"</string>
@@ -2045,6 +2051,7 @@
     <string name="l_c7f10b704994" formatted="false">"Вручную спрашивает перед каждым действием, которому нужно одобрение, Умный режим даёт Hermes оценить каждое действие и спросить, если оно рискованное, а Выкл. выполняет без вопросов. Действует для всех чатов этого профиля, его можно изменить и в окне модели."</string>
     <string name="l_c7f73bb54d92" formatted="false">"Настройки"</string>
     <string name="l_c836979b73e0" formatted="false">"Через 10 секунд"</string>
+    <string name="l_c8b2e864eccb" formatted="false">"Фото"</string>
     <string name="l_c8e804c29164" formatted="false">"· отвечает…"</string>
     <string name="l_c8e9b52b217c" formatted="false">"Удерживайте, чтобы говорить, отпустите, чтобы отправить. «Закрыть» завершает голосовой сеанс."</string>
     <string name="l_c90074bdc851" formatted="false">"Это не название часового пояса. Укажите название вроде America/Toronto или Europe/Paris или оставьте поле пустым, чтобы использовать местное время сервера."</string>
@@ -2438,6 +2445,7 @@
     <string name="l_edf95fb10ed1" formatted="false">"Проверь, пожалуйста, запущено ли сейчас веб-приложение Hermes: веб-приложение шлюза (webapp.enabled в config.yaml) или отдельный `hermes dashboard`. Если одно из них работает, продолжай пользоваться им и скажи, какой порт оно использует. Если ни одно не работает, включи веб-приложение в шлюзе вместо запуска отдельного `hermes dashboard`. Убедись, что аутентификация дашборда остаётся включённой."</string>
     <string name="l_edfb4c56600a" formatted="false">"Открыть настройки модели и запуска"</string>
     <string name="l_ee07d8f13cdf" formatted="false">"Только координирует"</string>
+    <string name="l_ee3aa6a7cdef" formatted="false">"Описано фото: %s"</string>
     <string name="l_ee45c30326b7" formatted="false">"Отчёт"</string>
     <string name="l_ee63cc54bcb9" formatted="false">"Работа, прерванная на шаге, который может что-то изменить, всегда ждёт вас. Эта настройка — для остальной."</string>
     <string name="l_ee6d6afa9f3a" formatted="false">"Скрипт"</string>

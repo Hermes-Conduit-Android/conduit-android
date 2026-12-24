@@ -474,10 +474,19 @@ class ConduitApp : Application() {
         )
     }
 
-    /** Settings > Calendar & phone: sealed calendar, reminders, alarms, status/Focus, contacts, and shortcuts sync. */
+    /** Requests to the dashboard phone sync is bound to, or null when another one (or none) is signed in now. */
+    private fun bindPhoneHost(dashboardId: String): DashboardRequest? {
+        val entry = dashboardRegistry.active()?.takeIf { it.signedIn && it.id == dashboardId } ?: return null
+        return connection.pinnedPluginClient(
+            entry.baseUrl, expectedProfile = null, callTimeoutMs = app.conduit.android.phone.PhoneSyncController.REQUEST_TIMEOUT_MS,
+            useConduitProfileParam = connection.usesConduitProfileParam,
+        )
+    }
+
+    /** Settings > Calendar & phone: sealed calendar, reminders, alarms, status/Focus, contacts, shortcuts, and photos sync. */
     val phoneSyncController: app.conduit.android.phone.PhoneSyncController by lazy {
         app.conduit.android.phone.PhoneSyncController(
-            context = this, scope = appScope, request = sharingRequest,
+            context = this, scope = appScope, bindHost = ::bindPhoneHost,
             destination = { sharingDestination() }, deviceName = android.os.Build.MODEL.orEmpty(),
             isLocked = { appLock.locked.value },
             isForeground = { hasResumedActivity() && !appLock.locked.value },

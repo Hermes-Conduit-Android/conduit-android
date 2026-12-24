@@ -84,7 +84,10 @@ internal data class AssistantStageState(
     val isMicMuted: Boolean get() = isManuallyMuted || dictationPhase != AssistantDictationPhase.Listening
     private val pendingApproval: Approval? get() = chatState.approval?.takeIf { !lockScreenMode && it.status == ApprovalStatus.Pending }
     val hasMultipleConfirmations: Boolean get() = !lockScreenMode && phoneChangeBatch.isNotEmpty() && pendingApproval != null
-    val hasPendingConfirmation: Boolean get() = !lockScreenMode && !hasMultipleConfirmations && (phoneChangeBatch.isNotEmpty() || pendingApproval != null)
+    /** A card only a tap answers (a photo Hermes asks for): no yes or no is offered for it. */
+    private val needsTap: Boolean get() = phoneChangeBatch.any { PhoneChangeWording.answeredOnlyOnCard(it.change.kind) }
+    val waitsForTap: Boolean get() = hasMultipleConfirmations || (!lockScreenMode && needsTap)
+    val hasPendingConfirmation: Boolean get() = !lockScreenMode && !waitsForTap && (phoneChangeBatch.isNotEmpty() || pendingApproval != null)
 }
 
 internal data class AssistantStageActions(
@@ -97,6 +100,7 @@ internal data class AssistantStageActions(
     val onAnswerPhoneChange: (List<PhoneChangePrompt>, Boolean) -> Unit = { _, _ -> }, val onUndoAutoAdded: () -> Unit = {},
     val onDismissAutoAdded: () -> Unit = {}, val onOpenClock: () -> Unit = {},
     val onDismissChangeError: () -> Unit = {}, val onAnswerApproval: (Approval, String) -> Unit = { _, _ -> },
+    val photo: suspend (photoId: String) -> ImageBitmap? = { null },
 )
 
 @Composable
@@ -213,7 +217,7 @@ private fun AssistantReadyContent(activity: AssistantActivity, reduceMotion: Boo
     val pendingApproval = state.approval?.takeIf { !lock && it.status == ApprovalStatus.Pending }
     val hasMultipleConfirmations = visiblePhoneBatch.isNotEmpty() && pendingApproval != null
     val confirmationKey: Any? = when {
-        hasMultipleConfirmations -> null
+        hasMultipleConfirmations || visiblePhoneBatch.any { PhoneChangeWording.answeredOnlyOnCard(it.change.kind) } -> null
         visiblePhoneBatch.isNotEmpty() -> "p:${visiblePhoneBatch.joinToString(",") { it.id }}"
         else -> pendingApproval
     }
@@ -455,6 +459,7 @@ private fun AssistantReadyContent(activity: AssistantActivity, reduceMotion: Boo
                     staleApprovalNotice = tr("That approval changed — try again.")
                 }
             },
+            photo = phoneController::photoThumbnail,
         ),
         headerLeading = { BotPictureFace(rosterByName[session.profile] ?: BotProfile(name = session.profile), 28.dp, pictures) },
         profileSwitcher = if (canSwitchProfile) {
@@ -558,7 +563,8 @@ internal fun AssistantReadyStage(
                         batch = state.phoneChangeBatch,
                         waiting = maxOf(state.phoneChangeBatch.size, state.phoneChangeWaiting),
                         onAnswer = { ok -> actions.onAnswerPhoneChange(state.phoneChangeBatch, ok) },
-                        bodyMaxHeight = 120.dp,
+                        bodyMaxHeight = if (PhoneChangeWording.answeredOnlyOnCard(state.phoneChangeBatch.first().change.kind)) 200.dp else 120.dp,
+                        photo = actions.photo,
                     )
                 }
                 state.chatState.approval?.let { approval ->
@@ -731,7 +737,7 @@ private fun DictationOrbDock(state: AssistantStageState, actions: AssistantStage
             LiquidOrbState.LISTENING,
             1.0f,
             when {
-                state.hasMultipleConfirmations -> tr("Listening · Tap a card to confirm")
+                state.waitsForTap -> tr("Listening · Tap a card to confirm")
                 state.hasPendingConfirmation -> tr("Listening · Say yes or no")
                 else -> tr("Listening")
             },

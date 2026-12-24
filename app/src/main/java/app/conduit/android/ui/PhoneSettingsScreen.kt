@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.People
+import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Sync
@@ -76,10 +77,13 @@ import app.conduit.android.ConduitApp
 import app.conduit.android.data.NotifierPluginCapabilities
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
+import app.conduit.android.phone.MediaStorePhotoCatalog
 import app.conduit.android.phone.PhoneCalendarAccess
 import app.conduit.android.phone.PhoneCalendarWindow
 import app.conduit.android.phone.PhonePerson
 import app.conduit.android.phone.PhonePersonProblem
+import app.conduit.android.phone.PhonePhotoAccess
+import app.conduit.android.phone.PhonePhotoProgress
 import app.conduit.android.phone.PhoneShortcut
 import app.conduit.android.phone.PhoneShortcutTargetType
 import app.conduit.android.phone.PhoneSyncPause
@@ -144,6 +148,8 @@ internal object PhoneSettingsText {
         PhoneCalendarAccess.READ_ONLY -> arrayOf(Manifest.permission.READ_CALENDAR)
         PhoneCalendarAccess.OFF -> emptyArray()
     }
+
+    fun photosDenied() = tr("Conduit can't see your photos. Allow Photos for Conduit in Settings to share them with Hermes.")
 }
 
 /** Settings > Calendar & phone: opt-in sealed sharing of Android calendars and Conduit reminders. */
@@ -171,6 +177,7 @@ fun PhoneSettingsScreen(
     var showFocusDialog by remember { mutableStateOf(false) }
     var pendingContactsConsent by remember { mutableStateOf<Boolean?>(null) } // false = read, true = read+write
     var pendingApply by remember { mutableStateOf<PhoneSyncPreferences?>(null) }
+    var askedPermissions by remember { mutableStateOf(emptyList<String>()) }
     var permissionError by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) { controller.refreshUiState() }
@@ -194,20 +201,33 @@ fun PhoneSettingsScreen(
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
         val target = pendingApply ?: return@rememberLauncherForActivityResult
         pendingApply = null
-        if (target.calendar != PhoneCalendarAccess.OFF && !PhoneSettingsText.permissionsFor(target.calendar).all { grants[it] == true }) {
+        if (PhoneSettingsText.permissionsFor(target.calendar).any { it in askedPermissions && grants[it] != true }) {
             permissionError = tr("Conduit doesn't have access to your calendar. Allow it in Android Settings.")
             if (prefs.isOn) draft = prefs
             return@rememberLauncherForActivityResult
         }
-        permissionError = null
-        if (prefs.isOn) controller.updatePreferences(target) else controller.turnOn(target)
+        // Photos need the library; without it the rest of the choices still stand.
+        val allowed = if (target.photos && !controller.photoSource.access.canRead) target.copy(photos = false) else target
+        permissionError = if (allowed != target) PhoneSettingsText.photosDenied() else null
+        draft = allowed
+        if (!allowed.sharesAnything) return@rememberLauncherForActivityResult
+        if (prefs.isOn) controller.updatePreferences(allowed) else controller.turnOn(allowed)
+    }
+    // More photos picked, or access given back, while Photos is already on.
+    val requestPhotos = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        controller.refreshUiState()
+        if (controller.photoSource.access.canRead) controller.syncNow()
     }
 
     fun commit(next: PhoneSyncPreferences, askPermissions: Boolean) {
-        val needed = if (askPermissions) PhoneSettingsText.permissionsFor(next.calendar) else emptyArray()
+        val needed = buildList {
+            if (askPermissions) addAll(PhoneSettingsText.permissionsFor(next.calendar))
+            if (next.photos && !(prefs.isOn && prefs.photos) && !controller.photoSource.access.canRead) addAll(MediaStorePhotoCatalog.permissions())
+        }
         if (needed.isNotEmpty()) {
             pendingApply = next
-            permissionLauncher.launch(needed)
+            askedPermissions = needed
+            permissionLauncher.launch(needed.toTypedArray())
         } else {
             permissionError = null
             if (prefs.isOn) controller.updatePreferences(next) else controller.turnOn(next)
@@ -228,6 +248,7 @@ fun PhoneSettingsScreen(
     val showsPeople = pluginCapabilities.reports(NotifierPluginCapabilities.CAPABILITY_PHONE_CONTACTS) || prefs.contacts
     val showsContactEdits = pluginCapabilities.reports(NotifierPluginCapabilities.CAPABILITY_PHONE_CONTACT_EDITS) || prefs.contactsEdit
     val showsShortcuts = pluginCapabilities.reports(NotifierPluginCapabilities.CAPABILITY_PHONE_SHORTCUTS) || prefs.shortcuts
+    val showsPhotos = pluginCapabilities.reports(NotifierPluginCapabilities.CAPABILITY_PHONE_PHOTOS) || prefs.photos
     val showsTurnStatus = (draft.status || draft.focus) &&
         (pluginCapabilities.reports(NotifierPluginCapabilities.CAPABILITY_PHONE_TURN_STATUS) || draft.turnStatus)
 
@@ -616,6 +637,16 @@ fun PhoneSettingsScreen(
                 }
             }
 
+            if (showsPhotos) item(key = "sec-photos") {
+                SectionCard(title = tr("Photos")) {
+                    PhotosChoice(
+                        on = draft.photos, sharing = prefs.isOn && prefs.photos, access = ui.photosAccess, progress = ui.photosProgress,
+                        onChange = { applyChoices(draft.copy(photos = it)) },
+                        onAllow = { requestPhotos.launch(MediaStorePhotoCatalog.permissions()) },
+                    )
+                }
+            }
+
             if (prefs.isOn && showsOtherProfiles) {
                 item(key = "phone-other-profiles") {
                     SectionCard(title = tr("Other profiles")) {
@@ -670,7 +701,7 @@ fun PhoneSettingsScreen(
     if (showTurnOff) {
         PhoneConfirmDialog(
             title = tr("Turn off sharing"),
-            body = tr("Conduit stops sending your calendar, reminders, status, Focus, alarms, people, and shortcuts. Delete what the host already has too?"),
+            body = tr("Conduit stops sending your calendar, reminders, status, Focus, alarms, people, shortcuts, and photos. Delete what the host already has too?"),
             confirmLabel = tr("Stop sharing and delete"), confirmColor = ConduitColors.Destructive, dismissLabel = tr("Cancel"),
             extraLabel = tr("Turn off, keep it"),
             onExtra = { showTurnOff = false; controller.turnOff(deleteFromHost = false) },
@@ -842,6 +873,38 @@ private fun AddShortcutDialog(selfPackageName: String, onDismiss: () -> Unit, on
             PhoneDialogField(packageName, if (targetType == PhoneShortcutTargetType.BROADCAST_INTENT) tr("Target package (required)") else tr("Target package (optional)")) { packageName = it }
             if (targetType == PhoneShortcutTargetType.URI_CALLBACK) {
                 SettingsToggleRow(tr("Wait for callback result"), expectsCallback, { expectsCallback = it })
+            }
+        }
+    }
+}
+
+/** Photos for Hermes: the choice, what it sends in plain words, and how far describing the library has come. */
+@Composable
+internal fun PhotosChoice(
+    on: Boolean, sharing: Boolean, access: PhonePhotoAccess, progress: PhonePhotoProgress, onChange: (Boolean) -> Unit, onAllow: () -> Unit,
+) {
+    SettingsToggleRow(
+        title = tr("Let Hermes search your photos"),
+        icon = Icons.Rounded.PhotoLibrary, iconTint = ConduitColors.Accent,
+        checked = on, onCheckedChange = onChange,
+    )
+    Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf(
+            tr("Conduit describes each photo on this phone, a few at a time while it's open: what's in it (Google's on-device labels), words in the picture, the town or area, and when it was taken. Only that description goes to your Hermes host, for your newest 5,000 photos, never the photo itself."),
+            tr("To name the town or area, Conduit looks up the photo's location with this phone's map service, usually Google's. The description also says whether it's a favorite or a screenshot, and its size."),
+            tr("When Hermes wants to see a photo, it shows on a card and goes to your host only if you tap Send."),
+        ).forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = ConduitColors.TextSecondary) }
+        if (on && sharing) {
+            if (progress.total > 0) {
+                Text(trf("Photos described so far: %s", progress.described), style = MaterialTheme.typography.bodySmall.tabularNumbers(), color = ConduitColors.TextSecondary)
+            }
+            if (access != PhonePhotoAccess.FULL) {
+                SettingsNoticeBanner(
+                    message = if (access == PhonePhotoAccess.LIMITED) {
+                        tr("Conduit sees only the photos you chose for it. To let Hermes search them all, allow full access for Conduit in Settings.")
+                    } else PhoneSettingsText.photosDenied(),
+                    trailing = { TextButton(onClick = onAllow) { Text(tr("Allow"), color = ConduitColors.Accent) } },
+                )
             }
         }
     }

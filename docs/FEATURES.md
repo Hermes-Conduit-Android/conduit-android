@@ -792,6 +792,14 @@ Leaving the chat stops an upload that is still running. A picture is scaled
 down to 2048 px before it is sent; a GIF too large for one message goes as a
 file. Files in group rooms have their own limit, see below.
 
+### Picture viewer: Save to Hermes Album
+
+**Save** on a chat picture opened full screen has two choices. **Save to
+Hermes Album** adds the picture to `Pictures/Hermes`, which gallery apps show
+as an album called Hermes; only Android 8 and 9 ask for the storage permission
+first. **Save to Files** asks where to put it. If a picture can't be loaded,
+shared or saved, the viewer says so.
+
 ### Composer: pasted pictures
 
 A picture on the clipboard (a copied screenshot, an image copied from another
@@ -1549,6 +1557,8 @@ releases that hold.
   explicit choice (`this session` or `always`) rather than a generic "yes".
   When both a phone-change card and an approval card are showing at the same
   time, tap the card you mean rather than replying with bare "yes" or "no".
+  A photo Hermes asks for is always answered on its card: no spoken or typed
+  "yes" sends one.
   Longer or unrelated prompts still go to Hermes as normal messages (queued as
   the next turn when Hermes is busy). On the lock screen, confirmation cards
   stay hidden behind an **Open in Conduit** prompt that dismisses Keyguard first.
@@ -1790,7 +1800,7 @@ confirmation card.
 ### Phone services (**Settings > Calendar & phone**)
 
 On the same `conduit-phone-v1` sealed channel, **Settings > On this device >
-Calendar & phone** also lets you opt into four modular phone services (each
+Calendar & phone** also lets you opt into five modular phone services (each
 behind its own switch and host capability, with prominent disclosure consent
 before turning sharing on or requesting Android Contacts permissions):
 
@@ -1839,6 +1849,24 @@ before turning sharing on or requesting Android Contacts permissions):
   confirmation card (with a **Show all** toggle for long inputs), or run
   immediately while Conduit is open when **Run without asking** is on. Results
   return up to 4,000 chars within the 16,000-byte per-exchange budget.
+- **Photos (`phone-photos`).** With **Let Hermes search your photos** on, the
+  phone describes your newest 5,000 photos, newest first, about 60 at a time
+  while Conduit is open: labels for what's in the picture, the words in it
+  (Latin letters only), the town or area, when it was taken, its size, and
+  whether it's a favorite or a screenshot. Only that description goes to your
+  host; the picture, its position and its Android id don't (Android's map service,
+  usually Google's, gets the position to name the town). When
+  Hermes asks for a photo, a card shows it, and only **Send** (which waits until
+  the photo is on screen) sends a JPEG of at most 1.4 MB. A yes that can't be
+  delivered is kept until the host is reachable, and dropped if you turn Photos
+  off. A photo edited after the card showed it isn't sent. Each photo is
+  described once: editing it later doesn't change its description. Android 14's
+  "select photos" works too: Hermes then finds only those, without the pictures
+  Conduit saved itself, and **Allow** in Settings picks more. Labels and words come from ML Kit models that
+  Google Play services fetches to the phone; until they are there, and without
+  Play services, photos are described by date and place only. **Stop sharing and delete** removes the
+  descriptions from the host and the phone; **Turn off, keep it** only from
+  the phone.
 
 ## Log to Hermes: sealed shortcut inbox
 
