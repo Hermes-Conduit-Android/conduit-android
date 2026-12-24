@@ -520,7 +520,10 @@ camera, microphone and location with Chrome's permission prompts. The
 service worker keeps the page (and any CDN scripts, styles, fonts and
 images it loaded) cached, so an installed app opens even when Conduit isn't
 running; while Conduit is running it loads the latest version, and
-`hermes.ask` works. Offline, the cached copy opens for 14 days after Conduit
+`hermes.ask` works. A new version of the app, or of the worker itself,
+reloads an open copy once, so it never stays on stale HTML. If Conduit is
+busy or answers with a server error, the cached page opens instead. Offline,
+the cached copy opens for 14 days after Conduit
 last served it, then asks for Conduit. Removing the app makes the server
 answer `410 Gone` the next time the installed copy opens with Conduit
 running: that page clears the copy's `localStorage`, `sessionStorage` and
