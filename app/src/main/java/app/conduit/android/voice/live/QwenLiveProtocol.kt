@@ -13,15 +13,32 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 
+/** A live voice whose [company] hears the call: the user allows each once (iOS `LiveVoiceModeName`). */
+interface LiveVoiceProvider {
+    val key: String
+    val displayName: String
+    val company: String
+
+    /** Whether the model sees a photo itself. */
+    val takesPhotos: Boolean
+}
+
+/** GPT-Live runs a session of its own, so it is not a [DirectLiveProvider]. Photos go to Hermes only, as on iOS. */
+object GptLiveProvider : LiveVoiceProvider {
+    override val key = "gpt"
+    override val displayName = "GPT-Live"
+    override val company = "OpenAI"
+    override val takesPhotos = false
+}
+
 /** The live providers that share one conversation controller and session (iOS `DirectLiveProvider`). */
 enum class DirectLiveProvider(
-    val key: String,
-    val displayName: String,
-    /** Who hears the call: the user allows each company once (iOS `LiveVoiceModeName.company`). */
-    val company: String,
-    /** Whether the model sees a photo itself; xAI documents no picture input. */
-    val takesPhotos: Boolean,
-) {
+    override val key: String,
+    override val displayName: String,
+    override val company: String,
+    /** xAI documents no picture input. */
+    override val takesPhotos: Boolean,
+) : LiveVoiceProvider {
     Gemini("gemini", "Gemini Live", "Google", takesPhotos = true),
     Qwen("qwen", "Qwen Live", "Alibaba Cloud", takesPhotos = true),
     /** Runs through the Hermes host's relay to xAI: the phone never holds xAI's credential. */

@@ -453,10 +453,11 @@ form, and the outcome.
 **Ask Hermes about screen.** Pull down Quick Settings and tap **Ask about
 screen** (you can add it in one tap on Android 13+ from **Settings > On this
 device > Ask Hermes About Screen** or **Settings > Voice > Ask Hermes About
-Screen**). After Android's one-shot screen-capture consent, Conduit captures a
-single frame via a short-lived `mediaProjection` foreground service, strips
-display row-stride padding, stages a lossless PNG, and tears down the
-projection immediately (respecting `FLAG_SECURE` windows without workarounds).
+Screen**). After Android's one-shot screen-capture consent (always for the
+whole screen, never for one app), Conduit captures a single frame via a
+short-lived `mediaProjection` foreground service, strips display row-stride
+padding, stages a lossless PNG, and tears down the projection immediately
+(respecting `FLAG_SECURE` windows without workarounds).
 External callers can also launch `app.conduit.android.action.ASK_ABOUT_SCREEN`
 with an external `content://` image URI (`EXTRA_STREAM`, `ClipData`, or
 `intent.data`) or trigger capture, plus optional `extra_question` and
@@ -467,11 +468,13 @@ dashboard-scoped pending screenshot (up to 4 chats in memory, cleared on
 sign-out and dashboard switches) ready to attach to the next turn sent in that
 chat, typed or spoken. A recent-chat policy joins the open chat within 5
 minutes of leaving Conduit (or after 5 seconds on screen, or during an active
-voice call) and opens a fresh chat otherwise, parking the screenshot offline
-until Hermes reconnects. In both the composer and the voice sheet (`Asking
-about this screenshot`), you can remove the screenshot (deleting the staged
-file) or tap **New Chat** to move it — along with any typed draft or active
-voice session — into a fresh chat; live voice models are instructed to
+voice call) and opens a fresh chat otherwise. While Hermes can't be reached or
+Conduit waits for its unlock, the screenshot is kept (a banner says so if
+Hermes stays away); after 30 seconds it no longer opens voice or sends a
+question, but waits in the composer, below any draft there. In both the composer and the voice sheet
+(`Asking about this screenshot`), you can remove the screenshot (deleting the
+staged file) or tap **New Chat** to move it — along with any typed draft or
+active voice session — into a fresh chat; live voice models are instructed to
 delegate screen questions via `ask_thread`. The Settings setup page also shows
 when the action was **Last used**.
 
@@ -804,6 +807,25 @@ word against model and provider names, and looks inside folded providers too.
 Pins, recents, and folded providers are kept on the device per dashboard, and
 are forgotten when the dashboard is removed.
 
+### Goal, loop and heartbeat above the composer
+
+A chat with a standing goal, loop or heartbeat shows each one above the
+composer: how far the goal is (`turn 3 of 20`), how often the loop or heartbeat
+runs, what it is for, and a loop's end condition. Set them with `/goal` (`/goal
+add` for an extra criterion) and `/loop`; Hermes runs both. The ⋯ menu on a row
+pauses or resumes it, takes off a goal's extra criteria one by one, or ends it.
+Ending one, or removing every criterion, asks first. Hermes' answer shows under
+the rows for a few seconds; a refusal stays until the next action. Changes made
+on another device show up by themselves. The menus are off while Conduit is
+reconnecting. The rows step aside while an approval waits or `/` or `@`
+suggestions are open, and on a phone held sideways while the keyboard is up.
+
+Three things differ from iOS. Resuming a goal also sends the turn Hermes hands
+back, so the goal goes on at once (after the reply that is running, if there is
+one). A loop that sets its own pace shows the pace it has now, and a loop
+started with `--times` counts to that number. A Hermes without
+`session.control.read` shows no rows; the commands still work.
+
 ### In-chat notices
 
 Hermes `notification.show` events appear as muted in-chat rows (`info`,
@@ -1090,10 +1112,14 @@ of each file) are **not ported**.
 Ask Hermes for a page you'll come back to (a tracker, a checklist, a
 calculator) and it publishes one with `conduit_page_publish`. The page draws
 in the reply that shows it (`::page{id="…"}`), and **Open** draws it full
-screen. The Live Pages button on the Artifacts screen lists every page of the
-profile; tap one to open its newest version, pick an older one from its
-**Version** menu, or delete it from the host. Reading a reply aloud skips
-the line that draws a page.
+screen. There, **Version** goes back to an older version, and **More** has
+**Reload**, **Share** (the page as an HTML file) and **All Live Pages**. A
+reload that fails keeps the copy on screen and says why. The Live Pages
+button on the Artifacts screen lists every page of the profile and of your
+other bots, each under its bot's name, the one updated last first. Search it by
+title, description or bot, tap a page to open its newest version, pick an
+older one from its **Version** menu, or delete it from the host. Reading a
+reply aloud skips the line that draws a page.
 
 What you enter is saved on the host through `window.hermes.storage`, so it is
 there next time and on your other Conduits, and Hermes can read it. A page
@@ -1364,8 +1390,12 @@ WebView instead, using only bundled assets:
   conversation, or leaving the app pauses it, and it waits for you to press
   Play again. Play is off while you dictate. Scrolling its message off the
   screen or rotating the phone stops the clip and deletes its copy. Leaving
-  the chat cancels the download. Cards appear in chats, the Work side pane, and scheduled reports; group rooms and the assistant sheet
-  still show the tag as text, as do tags in code, quotes, and tables. In a
+  the chat cancels the download. Cards appear in chats, the Work side pane,
+  scheduled reports, and group rooms. In a room, a file is read from the
+  profile of the bot that sent it. Tags from a bot on another gateway, or from
+  one no longer in the room, stay text, because the file may be on another
+  host. Rooms don't draw a bot's pictures and videos yet. The assistant sheet
+  still shows the tag as text, as do tags in code, quotes, and tables. In a
   scheduled report, a tag alone on its line shows only the file's name.
   Downloaded copies older than three days are deleted when the app starts.
 - **Card buttons and follow-ups.** A card's buttons sit under it: open and copy
@@ -1400,7 +1430,7 @@ chat rather than inside the page.
 
 ### Voice modes
 
-**Settings > Voice** offers five conversation modes (the voice sheet in a
+**Settings > Voice** offers six conversation modes (the voice sheet in a
 chat uses the same choice):
 
 - **Classic.** Hold-to-talk through Hermes: hold the microphone button
@@ -1437,15 +1467,36 @@ chat uses the same choice):
   request to the chat the call is attached to; Hermes works in the
   background and its reply arrives later on the call) and
   `end_conversation` (say goodbye, then close).
+- **GPT-Live.** A real-time conversation with OpenAI's GPT-Live over WebRTC,
+  started by your Hermes host (it needs the Hermes notifier plugin), so no
+  sign-in or key reaches the phone. **Settings > Voice > GPT-Live** chooses
+  who pays: the ChatGPT plan the host is signed in to, or, after a
+  confirmation, the host's OpenAI API key, which is billed per minute (0.22
+  or newer of the plugin). A call never changes from one to the other, the
+  call screen says which one it is on, and calls Hermes places stay on the
+  plan unless you allow the key for them too. The same page has the voice,
+  a time limit for API-key calls (20 minutes at first), the answer length,
+  and **Use Hermes personality**, which is off until you turn it on because
+  it sends the profile's SOUL.md to OpenAI. What needs Hermes goes to the
+  chat the call is attached to, one request at a time, and the reply is told
+  to you when nobody is speaking. When Hermes needs your approval or an
+  answer, the call tells you to open the chat. Say goodbye to end the call; a
+  call left alone in the background ends after five minutes of silence. That
+  doesn't apply to one Hermes placed that you answered as a phone call,
+  because Android shows it; its time limit on the API key still does. A lost
+  connection is replaced by a new session that gets the recent conversation. The
+  call plays through a headset when one is connected, else the loudspeaker; one
+  answered as a phone call plays where Android's call does, **Start on the speaker**
+  included.
 - **Local Live (Hermes-turns only).** Your own speech-to-speech server
   (for example a Hugging Face space), relayed by the Hermes host. Every
   utterance becomes a chat turn for Hermes, which writes every reply it
   speaks, with no provider token or provider wire of its own. Local
   Live's agent mode (Live > Local on iOS) is **not ported**.
 
-Before the first call with Gemini Live, Qwen Live or Grok Live, the call
-screen asks whether your voice may go to Google, Alibaba Cloud or xAI. For
-Gemini and Qwen it also says that photos taken on the call go there.
+Before the first call with Gemini Live, Qwen Live, GPT-Live or Grok Live, the
+call screen asks whether your voice may go to Google, Alibaba Cloud, OpenAI or
+xAI. For Gemini and Qwen it also says that photos taken on the call go there.
 Nothing is sent, and the microphone stays off, until you tap **Allow**; **Not
 Now** ends the call. Each provider asks once per phone, calls from Hermes
 included. **Take back** under the provider in **Settings > Voice** makes the
@@ -1543,8 +1594,8 @@ releases that hold.
   open the conversation in Conduit (if the assistant is currently speaking,
   playback continues uninterrupted in Conduit's Read Aloud player bar with
   pause, resume, speed, and stop controls), or tap **Live** to open a live voice call in
-  that conversation inside Conduit (preserving all five voice modes: `Classic`,
-  `GeminiLive`, `QwenLive`, `GrokLive`, `LocalLive`). Keyboard view uses the
+  that conversation inside Conduit (preserving all six voice modes: `Classic`,
+  `GeminiLive`, `QwenLive`, `GptLive`, `GrokLive`, `LocalLive`). Keyboard view uses the
   same unbounded gradient and conversation stream with an inline working orb and
   a **Speak replies** toggle.
 - **Ask about the screen (opt-in per turn).** When **Offer screen context** is
@@ -1710,9 +1761,10 @@ shortcuts to Android's own call-delivery settings.
 
 ### Not yet ported (voice and calls)
 
-- **GPT-Live.** There is no GPT-Live mode and no WebRTC code or
-  dependency; iOS speaks WebRTC to OpenAI, which needs a WebRTC library
-  decision on Android.
+- **GPT-Live extras.** Background jobs with corrections and read-backs,
+  approvals and questions by voice, finding chats, web lookups, Hermes'
+  memory, a spoken greeting, tone and extra instructions, and holding the
+  call while another app has the audio.
 - **Outgoing Telecom calls.** Conduit never places outgoing Telecom calls;
   the Settings test call is a ring the host sends you, not a call you
   place. Call a Bot starts an in-app voice conversation without one.

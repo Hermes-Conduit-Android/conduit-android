@@ -22,6 +22,7 @@ cameraX = "1.4.2"
 mlkitBarcode = "17.3.0"
 guava = "32.1.2-android"
 playServicesLocation = "21.3.0"
+webrtc = "150.7871.10"
 googleServices = "4.6.0"
 junit = "4.13.2"
 orgJson = "20250517"
@@ -60,6 +61,7 @@ camera-view = { group = "androidx.camera", name = "camera-view", version.ref = "
 mlkit-barcode-scanning = { group = "com.google.mlkit", name = "barcode-scanning", version.ref = "mlkitBarcode" }
 guava = { group = "com.google.guava", name = "guava", version.ref = "guava" }
 play-services-location = { group = "com.google.android.gms", name = "play-services-location", version.ref = "playServicesLocation" }
+webrtc = { group = "io.github.webrtc-sdk", name = "android-prefixed-stripped", version.ref = "webrtc" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 org-json = { group = "org.json", name = "json", version.ref = "orgJson" }
 kotlinx-coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-test", version.ref = "coroutines" }

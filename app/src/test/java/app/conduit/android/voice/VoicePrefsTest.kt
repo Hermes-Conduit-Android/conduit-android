@@ -3,6 +3,7 @@ package app.conduit.android.voice
 import android.app.Application
 import android.content.Context
 import app.conduit.android.voice.live.DirectLiveProvider
+import app.conduit.android.voice.live.GptLiveProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -53,6 +54,9 @@ class VoicePrefsTest {
         assertEquals("another provider asks again", setOf(DirectLiveProvider.Gemini), prefs.liveConsent.value)
         assertEquals("kept", setOf(DirectLiveProvider.Gemini), VoicePrefs(context).liveConsent.value)
 
+        prefs.setLiveConsent(GptLiveProvider, granted = true)
+        assertEquals("GPT-Live too", setOf(DirectLiveProvider.Gemini, GptLiveProvider), VoicePrefs(context).liveConsent.value)
+        prefs.setLiveConsent(GptLiveProvider, granted = false)
         prefs.setLiveConsent(DirectLiveProvider.Gemini, granted = false)
         assertEquals(emptySet<DirectLiveProvider>(), prefs.liveConsent.value)
         assertEquals(emptySet<DirectLiveProvider>(), VoicePrefs(context).liveConsent.value)

@@ -742,7 +742,8 @@ private fun RenderMarkdownBlocks(
                     val files = LocalReplyFiles.current
                     if (files != null && block.url.startsWith("MEDIA:")) {
                         val path = block.url.removePrefix("MEDIA:")
-                        key(path, files) { ReplyFileCard(path, files) }
+                        // A room's bubble is one selection: a long press here opens the card's menu instead.
+                        key(path, files) { DisableSelection { ReplyFileCard(path, files) } }
                     } else if (app.conduit.android.data.AttachmentTypePolicy.videoExtension(ext)) {
                         InlineReplyVideo(
                             rawUrl = block.url,

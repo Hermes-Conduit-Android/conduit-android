@@ -6,7 +6,7 @@ Older notes were removed as stale. They described unbuilt cloud-sandbox copies a
 
 ## Still to do
 
-- **GPT-Live voice.** Not built. iOS speaks WebRTC to OpenAI, so Android needs a WebRTC library first. Classic, Gemini Live, Qwen Live, Grok Live, and Local Live are built. See `voice/VoiceMode.kt`.
+- **GPT-Live on a phone.** Built and unit-tested with a fake peer, but no call has been made on a device yet. Check: a call on each payer, the loudspeaker and a Bluetooth headset, echo while the model speaks, switching from Wi-Fi to mobile data, and a call Hermes places.
 - **Outgoing calls.** Hermes calls ring through Telecom (`calls/ConduitConnectionService.kt`). The app does not place outgoing Telecom calls. Call a Bot starts an in-app voice conversation instead.
 - **On-device checks.** Recent slices still need phone verification passes. The README "Project status" section says the same.
 
@@ -23,7 +23,7 @@ Restored 2026-12-13 from the pre-rewrite TODO (`git show 024dcb49d099065e47f542d
 - **Keep listening when locked.** Wake-phrase listening while the phone is locked / Conduit is off screen is not ported; listening is in-app while Conduit is on screen.
 - **Voice messages (hold-to-record bar).** Composer hold-to-record voice messages are not ported.
 - **Lock-screen Now Playing for Read Aloud.** No media session / Now Playing surface yet (`voice/ReadAloudController.kt` KDoc notes the iOS Now Playing control is not built).
-- **GPT-Live.** See "Still to do" above (WebRTC library needed).
+- **GPT-Live extras.** Background jobs, approvals and questions by voice, finding chats, web lookups, Hermes' memory, a spoken greeting, tone and extra instructions, and holding the call while another app has the audio.
 
 ### Phone, widgets and sharing (Plan 9)
 
@@ -31,7 +31,7 @@ Restored 2026-12-13 from the pre-rewrite TODO (`git show 024dcb49d099065e47f542d
 - **Widget labels and resume title.** The launcher widget has no workspace/profile labels and no resume-last-chat title; both need iOS' widget snapshot.
 - **Bots / Pulse / Usage widgets.** Only the open / New Chat / Talk launcher widget exists. The Bots, Pulse, and Usage widgets are not ported.
 - **`conduit://new` link.** Entry handling exists in `MainActivity.kt` (scheme `conduit`, host `new` opens New Chat). Verify its depth against iOS before treating the link as done; the pre-rewrite TODO listed the link itself as not ported.
-- **Assistant App Actions.** Chat indexing (`GET_THING` shortcuts and `thingName` fallback), Send to Hermes (`CREATE_MESSAGE`, `ConduitActionActivity`), Log to Hermes (`LogToHermesReceiver`, Settings > Shortcuts inbox), Call a Bot (`CREATE_CALL`, `CallBotAction`), Ask Hermes about screen (`AskScreenTileService`, `ScreenCaptureService`, `ScreenCaptureActivity`, `ScreenQuestion.kt`, `ScreenQuestionSettingsScreen`), and **Conduit as Android's default digital assistant** (`assistant/` `VoiceInteractionService`/session/unbounded dictation overlay, `ACTION_ASSIST`/`ACTION_VOICE_COMMAND`, `AssistantDictationController` + **Live** handoff into all five voice modes, swipe-up open in Conduit, opt-in screen text/screenshot context above chat, lock-screen policy, delegating recognition proxy, Settings > Voice > Digital assistant) are built. Ask about the screen is also reachable through the system assistant gesture via `onHandleAssist`/`onHandleScreenshot`.
+- **Assistant App Actions.** Chat indexing (`GET_THING` shortcuts and `thingName` fallback), Send to Hermes (`CREATE_MESSAGE`, `ConduitActionActivity`), Log to Hermes (`LogToHermesReceiver`, Settings > Shortcuts inbox), Call a Bot (`CREATE_CALL`, `CallBotAction`), Ask Hermes about screen (`AskScreenTileService`, `ScreenCaptureService`, `ScreenCaptureActivity`, `ScreenQuestion.kt`, `ScreenQuestionSettingsScreen`), and **Conduit as Android's default digital assistant** (`assistant/` `VoiceInteractionService`/session/unbounded dictation overlay, `ACTION_ASSIST`/`ACTION_VOICE_COMMAND`, `AssistantDictationController` + **Live** handoff into all six voice modes, swipe-up open in Conduit, opt-in screen text/screenshot context above chat, lock-screen policy, delegating recognition proxy, Settings > Voice > Digital assistant) are built. Ask about the screen is also reachable through the system assistant gesture via `onHandleAssist`/`onHandleScreenshot`.
 - **Combined dashboards, the rest.** Combine Dashboards is built (`data/CombinedDashboards.kt`). Still for the dashboard on screen alone: the Inbox and its feeds, chat categories, calls and Talk, New Chat, notification taps (a tap names no dashboard), widgets, and Pulse's settings and calendar or reminder changes. iOS also shows a banner for a new wait on another combined dashboard; here it only joins the Needs you list.
 - **Last used marker.** No "last used" marker on saved dashboards.
 

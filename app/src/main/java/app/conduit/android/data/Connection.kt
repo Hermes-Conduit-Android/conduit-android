@@ -45,6 +45,9 @@ import app.conduit.android.proto.ReactionTarget
 import app.conduit.android.proto.RedirectOutcome
 import app.conduit.android.proto.ReviewRounds
 import app.conduit.android.proto.SessionCompress
+import app.conduit.android.proto.SessionControlAction
+import app.conduit.android.proto.SessionControlAnswer
+import app.conduit.android.proto.SessionControlSnapshot
 import app.conduit.android.proto.SessionSummary
 import app.conduit.android.proto.SessionUsageParse
 import app.conduit.android.proto.SessionUsageReadout
@@ -1962,6 +1965,24 @@ class Connection(
         return Parse.slashExecResult(result)
     }
 
+    /** `session.control.read {session_id (LIVE)}`: the chat's goal, loop and heartbeat. */
+    suspend fun sessionControl(id: String): SessionControlSnapshot? = SessionControlSnapshot.from(
+        socket.call(METHOD_SESSION_CONTROL_READ, buildJsonObject { put("session_id", liveIdFor(id)) }),
+    )
+
+    /** `session.control {session_id (LIVE), action[, args: {index}]}`; [index] is a criterion's place, from 1. */
+    suspend fun runSessionControl(id: String, action: SessionControlAction, index: Int? = null): SessionControlAnswer =
+        SessionControlAnswer.from(
+            socket.call(
+                METHOD_SESSION_CONTROL,
+                buildJsonObject {
+                    put("session_id", liveIdFor(id))
+                    put("action", action.wire)
+                    if (index != null) putJsonObject("args") { put("index", index) }
+                },
+            ),
+        )
+
     /**
      * `session.interrupt {session_id (LIVE)[, execution_generation]}`: like
      * [redirect], a canonical gateway fences the interrupt on the running
@@ -2575,11 +2596,13 @@ class Connection(
         useConduitProfileParam: Boolean = usesConduitProfileParam &&
             path.startsWith(NotifierPluginCapabilities.CONDUIT_PUSH_PREFIX) &&
             path != "${NotifierPluginCapabilities.CONDUIT_PUSH_PREFIX}waiting",
+        callTimeoutMs: Long? = null,
     ): JsonObject = restClient().json(
         method,
         path,
         BotWorkApi.profileQuery(profile, useConduitProfileParam) + query,
         body,
+        callTimeoutMs = callTimeoutMs,
     )
 
     /** [dashboardPluginRequest] on the dashboard signed in to now, even if the call is made after switching to another. */
@@ -3288,7 +3311,9 @@ class Connection(
         return PagesApi(http) {
             // A page's save can outlast a switch to another dashboard, whose answer isn't this one's.
             if (dashboard() == own) conduitProfile = usesConduitProfileParam
-            BotWorkApi.profileQuery(profile, conduitProfile)
+            // "default" is named too: left out, the host reads the profile its dashboard was started with.
+            val parameter = if (conduitProfile) BotWorkApi.CONDUIT_PROFILE_PARAM else BotWorkApi.PROFILE_PARAM
+            if (profile.isEmpty()) emptyList() else listOf(parameter to profile)
         }
     }
 
@@ -4073,6 +4098,8 @@ class Connection(
         private const val METHOD_COMMANDS_CATALOG = "commands.catalog"
         private const val METHOD_SLASH_EXEC = "slash.exec"
         private const val METHOD_COMMAND_DISPATCH = "command.dispatch"
+        private const val METHOD_SESSION_CONTROL_READ = "session.control.read"
+        private const val METHOD_SESSION_CONTROL = "session.control"
         private const val METHOD_APPROVAL_RESPOND = "approval.respond"
         private const val METHOD_CONFIG_SET = "config.set"
         private const val METHOD_SESSION_TITLE = "session.title"

@@ -625,9 +625,13 @@ fun AppNav(
         ThingLookupBus.consume()
     }
 
+    // Why a parked screenshot is still waiting; gone once it is taken.
+    var screenshotNotice by remember { mutableStateOf<String?>(null) }
+
     // Ask Hermes About Screen: routes an incoming or parked screenshot once signed in and connected.
     suspend fun routeScreenQuestion(request: ScreenQuestionRequest, resumingParked: Boolean) {
-        fun toast(msg: String, length: Int = Toast.LENGTH_SHORT) = Toast.makeText(app, msg, length).show()
+        screenshotNotice = null // It was about an earlier screenshot, or about this one's wait.
+        fun toast(msg: String) = Toast.makeText(app, msg, Toast.LENGTH_SHORT).show()
         val activeDashboardId = app.dashboardRegistry.activeId()
         fun isStillValid(): Boolean = app.screenQuestions.canRetainInFlight(
             request = request,
@@ -707,10 +711,8 @@ fun AppNav(
                 targetId = created?.stored?.ifBlank { created.live.orEmpty() }.orEmpty()
                 if (targetId.isEmpty()) {
                     app.screenQuestions.park(request, profile = requestedProfile, dashboardId = activeDashboardId)
-                    toast(
-                        tr("Hermes could not start a chat for the screenshot. It's kept and will be attached once Hermes is ready."),
-                        Toast.LENGTH_LONG,
-                    )
+                    screenshotNotice =
+                        tr("Hermes could not start a chat for the screenshot. It's kept and will be attached once Hermes is ready.")
                     return
                 }
                 targetAliases = listOfNotNull(created?.live, created?.stored)
@@ -726,11 +728,13 @@ fun AppNav(
             attached = true
             val question = request.question?.trim()?.takeIf { it.isNotEmpty() }
             val voiceActiveNow = VoiceLaunch.active
+            // Asked again here: Hermes may have taken longer than the launch window to start the chat.
+            val waitsInComposer = resumingParked || ScreenQuestionPolicy.isLate(request, System.currentTimeMillis())
             when {
                 question != null -> {
                     val autoSend = ScreenQuestionPolicy.shouldAutoSendQuestion(
                         request = request,
-                        resumingParked = resumingParked,
+                        resumingParked = waitsInComposer,
                         chatBusy = chatBusy,
                         isSlashCommand = Parse.parseSlashCommand(question) != null,
                     )
@@ -746,7 +750,7 @@ fun AppNav(
                 inCurrentChat && voiceActiveNow -> Unit
                 ScreenQuestionPolicy.shouldStartVoice(
                     request = request,
-                    resumingParked = resumingParked,
+                    resumingParked = waitsInComposer,
                     chatBusy = chatBusy,
                     voiceActive = voiceActiveNow,
                     hasActiveCall = hasActiveCall(),
@@ -789,18 +793,36 @@ fun AppNav(
                 }
                 return@collectLatest
             }
-            routeScreenQuestion(taken, resumingParked = false)
+            routeScreenQuestion(taken, resumingParked = ScreenQuestionPolicy.isLate(taken, System.currentTimeMillis()))
         }
     }
 
-    // Keyed on signedInRoute + appSocketState (not parked itself) so a failed createSession
-    // re-parks cleanly and waits for the next reconnect instead of looping.
-    LaunchedEffect(signedInRoute, appSocketState) {
-        if (!signedInRoute || appSocketState != SocketState.Open) return@LaunchedEffect
-        val taken = app.screenQuestions.takeParked(app.dashboardRegistry.activeId()) ?: return@LaunchedEffect
-        val isLate = System.currentTimeMillis() - taken.request.enqueuedAtMs >= ScreenQuestionPolicy.INCOMING_TTL_MS
-        val isOffScreen = !app.screenQuestions.isForeground
-        routeScreenQuestion(taken.request, resumingParked = isLate || isOffScreen)
+    // Follows the socket (not parked itself) so a failed createSession re-parks cleanly and waits
+    // for the next reconnect instead of looping. The socket's own state, not the composed one: that
+    // stands still off screen, and a reconnect there would leave the screenshot parked.
+    LaunchedEffect(signedInRoute) {
+        if (!signedInRoute) return@LaunchedEffect
+        connection.state.collectLatest { socket ->
+            if (socket != SocketState.Open) return@collectLatest
+            val taken = app.screenQuestions.takeParked(app.dashboardRegistry.activeId()) ?: return@collectLatest
+            val isLate = ScreenQuestionPolicy.isLate(taken.request, System.currentTimeMillis())
+            val isOffScreen = !app.screenQuestions.isForeground
+            routeScreenQuestion(taken.request, resumingParked = isLate || isOffScreen)
+        }
+    }
+
+    // Hermes stayed away for the whole launch window: say where the screenshot is (iOS `screenQuestionFailureMessage`).
+    LaunchedEffect(Unit) {
+        app.screenQuestions.parked.collectLatest { waiting ->
+            if (waiting == null) {
+                screenshotNotice = null
+                return@collectLatest
+            }
+            delay(ScreenQuestionPolicy.LAUNCH_WINDOW_MS - (System.currentTimeMillis() - waiting.request.enqueuedAtMs))
+            if (connection.state.value == SocketState.Open) return@collectLatest
+            screenshotNotice =
+                tr("Conduit couldn't reach Hermes. Your screenshot is kept and will be attached to a chat when Hermes is back.")
+        }
     }
 
     // A wake phrase opens the voice conversation where [wakeVoiceTarget] says. Detecting it stopped
@@ -1607,6 +1629,7 @@ fun AppNav(
             Column(modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding()) {
                 PhoneChangeOverlay(controller = app.phoneSyncController)
                 AgentSettingsOverlay(app.agentSettings)
+                screenshotNotice?.let { ScreenshotWaitingBanner(it, onDismiss = { screenshotNotice = null }) }
             }
         }
     }
