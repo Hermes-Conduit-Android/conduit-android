@@ -369,7 +369,8 @@ fun VoiceConversationSheet(
     val close = { controller.close(); onClose() }
     BackHandler(onBack = close)
 
-    val voiceMode = app.voicePrefs.voiceMode
+    // The mode this call runs on: Hermes may change the setting while it goes on.
+    val voiceMode = remember(controller) { app.voicePrefs.voiceMode }
     val live = voiceMode == VoiceMode.LocalLive || voiceMode.liveProvider != null
     val animateOrb = app.voicePrefs.animateCallOrb
     var showTranscript by remember { mutableStateOf(false) }

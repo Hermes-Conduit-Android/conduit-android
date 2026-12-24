@@ -7,6 +7,8 @@ import android.net.Network
 import android.os.PowerManager
 import android.os.SystemClock
 import java.util.concurrent.atomic.AtomicBoolean
+import app.conduit.android.data.AgentSettingsSync
+import app.conduit.android.data.AgentSettingsTarget
 import app.conduit.android.data.AndroidOutboxStorage
 import app.conduit.android.data.AttachmentStaging
 import app.conduit.android.data.BotPictureStore
@@ -465,6 +467,24 @@ class ConduitApp : Application() {
         )
     }
 
+    /** The settings Hermes may ask to change, and the changes that wait for the user. */
+    val agentSettings: AgentSettingsSync by lazy {
+        AgentSettingsSync(
+            context = this, scope = CoroutineScope(appScope.coroutineContext + Dispatchers.Main.immediate),
+            settings = app.conduit.android.voice.voiceAgentSettings(voicePrefs),
+            deviceName = android.os.Build.MODEL.orEmpty(), appVersion = appVersionName(),
+            active = { sharingDestination()?.let { AgentSettingsTarget(it.dashboardId, it.profile) } },
+            host = ::agentSettingsHost,
+        )
+    }
+
+    /** Only while the app is open: a change must not apply, or its Undo run out, with nobody there to see it. */
+    private fun agentSettingsHost(target: AgentSettingsTarget): DashboardRequest? {
+        if (!isMainAppInForeground() || !connection.pluginCapabilities.value.servesConduitSettings) return null
+        val entry = dashboardRegistry.active()?.takeIf { it.signedIn && it.id == target.dashboardId } ?: return null
+        return connection.pinnedPluginClient(entry.baseUrl, null, AGENT_SETTINGS_REQUEST_TIMEOUT_MS, connection.usesConduitProfileParam)
+    }
+
     /** Log to Hermes: sealed inbox queue, sender, and Settings > Shortcuts inbox browser. */
     lateinit var shortcutInbox: ShortcutInboxController
         private set
@@ -841,6 +861,7 @@ class ConduitApp : Application() {
                 readUnreadBotsWork(profiles)
             }
             if (caps.servesShortcutInbox) appScope.launch { shortcutInbox.drainShortcutInbox() }
+            agentSettings.sync()
             // A reconnect forgets the plugin for a moment, which empties the feeds without changing these.
             if (prev != caps || !feedsStore.state.value.supported) feedsStore.sync()
         }
@@ -938,7 +959,14 @@ class ConduitApp : Application() {
                         sessionIds = connection.sessionAliases(event.sessionId),
                         requestId = event.requestId,
                     )
-                    is StreamEvent.ToolComplete, is StreamEvent.MessageComplete -> phoneSyncController.onTurnFinished()
+                    is StreamEvent.ToolComplete -> {
+                        phoneSyncController.onTurnFinished()
+                        // Hermes just read or asked to change Conduit's settings, in this chat's own profile.
+                        if (event.name.equals(AgentSettingsSync.TOOL, ignoreCase = true)) {
+                            agentSettings.sync(connection.profileFor(event.sessionId))
+                        }
+                    }
+                    is StreamEvent.MessageComplete -> phoneSyncController.onTurnFinished()
                     is StreamEvent.Busy -> if (!event.busy) phoneSyncController.onTurnFinished()
                     else -> Unit
                 }
@@ -983,6 +1011,7 @@ class ConduitApp : Application() {
             screenQuestions.discardAll()
             ThingLookupBus.consume()
             phoneSyncController.onSignedOut()
+            agentSettings.leave()
             healthController.onDestinationChanged()
             syncOutboxSchedule()
             syncHealthSchedule()
@@ -1022,6 +1051,7 @@ class ConduitApp : Application() {
             ThingLookupBus.consume()
             syncDirectNotificationRuntime(checkNow = true)
             primeBotRosterIfNeeded(currentDashboardScope)
+            agentSettings.leave()
             phoneSyncController.onDashboardChanged()
             healthController.onDestinationChanged()
             syncHealthSchedule()
@@ -1030,6 +1060,7 @@ class ConduitApp : Application() {
         }
         connection.onProfileChanged = { profile ->
             hermesInboxStore.onProfileChanged(profile)
+            agentSettings.sync()
             feedsStore.onSourcesChanged()
             voiceBackend.onDestinationChanged()
             stopReadAloudOnMain()
@@ -1214,6 +1245,7 @@ class ConduitApp : Application() {
                 locationController.onAppOpened()
                 healthController.onAppOpened()
                 if (!appLock.locked.value) phoneSyncController.onAppOpened()
+                agentSettings.sync()
                 syncDirectNotificationRuntime(checkNow = true)
                 primeBotRosterIfNeeded(currentDashboardScope)
                 if (connection.pluginCapabilities.value.state == NotifierPluginCapabilities.State.Unknown) {
@@ -1387,5 +1419,6 @@ class ConduitApp : Application() {
     private companion object {
         const val SHORTCUT_INBOX_REQUEST_TIMEOUT_MS = 20_000L
         const val FEEDS_REQUEST_TIMEOUT_MS = 20_000L
+        const val AGENT_SETTINGS_REQUEST_TIMEOUT_MS = 20_000L
     }
 }

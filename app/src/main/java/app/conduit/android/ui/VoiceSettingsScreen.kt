@@ -127,7 +127,9 @@ fun VoiceSettingsScreen(onBack: () -> Unit, profile: String? = null) {
     val context = LocalContext.current
     val app = context.applicationContext as ConduitApp
     val prefs = app.voicePrefs
-    var readReplies by remember { mutableStateOf(prefs.readRepliesAloud) }
+    // Hermes may change these while the page is open.
+    val agentRevision by app.agentSettings.revision.collectAsStateWithLifecycle()
+    var readReplies by remember(agentRevision) { mutableStateOf(prefs.readRepliesAloud) }
     var speed by remember { mutableStateOf(prefs.readAloudSpeed) }
     var speechOutput by remember { mutableStateOf(prefs.speechOutput) }
     val hermesVoice = speechOutput == VoiceSpeechOutput.Hermes
@@ -136,16 +138,18 @@ fun VoiceSettingsScreen(onBack: () -> Unit, profile: String? = null) {
         prefs.speechOutput = picked
         app.voiceBackend.resetSpeechFallback()
     }
-    var continuous by remember { mutableStateOf(prefs.continuousConversation) }
+    var continuous by remember(agentRevision) { mutableStateOf(prefs.continuousConversation) }
     var awake by remember { mutableStateOf(prefs.keepScreenAwake) }
     var orb by remember { mutableStateOf(prefs.animateCallOrb) }
-    var mode by remember { mutableStateOf(prefs.voiceMode) }
-    var pushToTalk by remember { mutableStateOf(prefs.pushToTalk) }
-    var turnPause by remember { mutableStateOf(prefs.turnPause) }
-    var answerLength by remember { mutableStateOf(LiveAnswerLength.of(prefs.liveAnswerLength)) }
+    var mode by remember(agentRevision) { mutableStateOf(prefs.voiceMode) }
+    var pushToTalk by remember(agentRevision) { mutableStateOf(prefs.pushToTalk) }
+    var turnPause by remember(agentRevision) { mutableStateOf(prefs.turnPause) }
+    var answerLength by remember(agentRevision) { mutableStateOf(LiveAnswerLength.of(prefs.liveAnswerLength)) }
     val liveConsent by prefs.liveConsent.collectAsStateWithLifecycle()
     var openScreenQuestion by rememberSaveable { mutableStateOf(false) }
     var openAssistant by rememberSaveable { mutableStateOf(false) }
+    val pluginCapabilities by app.connection.pluginCapabilities.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { app.agentSettings.sync() }
 
     if (openAssistant) {
         BackHandler { openAssistant = false }
@@ -514,12 +518,19 @@ fun VoiceSettingsScreen(onBack: () -> Unit, profile: String? = null) {
             WakePhraseSection(app)
         }
 
-        // 8. Dictation & voice messages
+        // 8. Let Hermes change settings
+        if (pluginCapabilities.servesConduitSettings) {
+            item(key = "agent-settings") {
+                AgentSettingsModeSection(app.agentSettings)
+            }
+        }
+
+        // 9. Dictation & voice messages
         item(key = "dictation") {
             DictationSection(app)
         }
 
-        // 9. Ask Hermes About Screen
+        // 10. Ask Hermes About Screen
         item(key = "screen-question") {
             ConduitSectionHeader(title = tr("Ask Hermes About Screen"), horizontalPadding = 0.dp)
             ConduitSettingsCard(modifier = Modifier.fillMaxWidth()) {
@@ -533,7 +544,7 @@ fun VoiceSettingsScreen(onBack: () -> Unit, profile: String? = null) {
             }
         }
 
-        // 10. Digital assistant
+        // 11. Digital assistant
         item(key = "digital-assistant") {
             ConduitSectionHeader(title = tr("Digital assistant"), horizontalPadding = 0.dp)
             ConduitSettingsCard(modifier = Modifier.fillMaxWidth()) {

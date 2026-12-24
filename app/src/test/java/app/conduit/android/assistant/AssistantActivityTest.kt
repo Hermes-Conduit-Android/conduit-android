@@ -6,6 +6,7 @@ import android.os.Looper
 import android.view.WindowManager
 import app.conduit.android.MainActivity
 import app.conduit.android.data.*
+import app.conduit.android.launch.VoiceSettingsLinkBus
 import app.conduit.android.net.AuthMode
 import app.conduit.android.proto.ChatMessage
 import app.conduit.android.push.VisibleChat
@@ -38,7 +39,7 @@ class AssistantActivityTest {
     }
 
     @After fun tearDown() {
-        VoiceLaunch.clear(); AssistantActivityTestHooks.reset()
+        VoiceLaunch.clear(); VoiceSettingsLinkBus.consume(); AssistantActivityTestHooks.reset()
         VisibleChat.clear(); VisibleChat.clearOverlay(); VisibleChat.clearBeside(); VisibleChat.clearRoom()
         AppStrings.resolver = null
     }
@@ -130,6 +131,23 @@ class AssistantActivityTest {
             assertFalse(VoiceLaunch.take(profile = "work", sessionId = "other-chat"))
             assertTrue(VoiceLaunch.take(profile = "work", sessionId = "stored-new")); assertTrue(activity.isFinishing)
             assertNull(store.current()); assertFalse(VisibleChat.matches("stored-new", null, "work"))
+        }
+    }
+
+    @Test fun theLinkToVoiceSettingsOpensConduit() {
+        allowReady()
+        withController("token-voice-settings") { controller, activity ->
+            // Tapped in Conduit itself, with the overlay behind it: Conduit's own business.
+            controller.pause(); VoiceSettingsLinkBus.set(); idle()
+            VoiceSettingsLinkBus.consume(); controller.resume(); idle()
+            assertNull(shadowOf(activity).nextStartedActivity); assertFalse(activity.isFinishing)
+
+            VoiceSettingsLinkBus.set(); idle()
+            val started = shadowOf(activity).nextStartedActivity
+            assertEquals(MainActivity::class.java.name, started.component?.className); assertNull(started.data)
+            assertTrue(activity.isFinishing)
+            // Left for AppNav, which opens the settings.
+            assertTrue(VoiceSettingsLinkBus.pending.value)
         }
     }
 
