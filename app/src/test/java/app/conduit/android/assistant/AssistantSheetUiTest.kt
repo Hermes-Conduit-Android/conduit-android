@@ -144,7 +144,7 @@ class AssistantSheetUiTest {
         composeRule.onNodeWithContentDescription("Resume reading response").performClick(); assertEquals(2, speechToggles)
 
         phase = AssistantDictationPhase.Listening
-        composeRule.onNodeWithText("Go ahead · Tap orb to resume").assertIsDisplayed().assert(polite.not())
+        composeRule.onNodeWithText("Listening · Tap to resume reply").assertIsDisplayed().assert(polite.not())
         composeRule.onNodeWithText("Listening").assertIsDisplayed(); composeRule.onNodeWithContentDescription("Stop listening").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("Resume reading response").performClick(); assertEquals(3, speechToggles)
 

@@ -722,7 +722,7 @@ private fun DictationOrbDock(state: AssistantStageState, actions: AssistantStage
             LiquidOrbState.LISTENING,
             1.0f,
             when {
-                state.holdsReply -> tr("Go ahead · Tap orb to resume")
+                state.holdsReply -> tr("Listening · Tap to resume reply")
                 state.hasMultipleConfirmations -> tr("Listening · Tap a card to confirm")
                 state.hasPendingConfirmation -> tr("Listening · Say yes or no")
                 else -> tr("Listening")
