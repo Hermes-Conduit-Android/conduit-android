@@ -959,7 +959,7 @@ managing Links with friends' Conduits, sending or drafting invites from
 Android, per-room pictures, reading room pictures back, and Hermes' own
 native room-attachment route (the plugin route is used for every upload).
 
-### Workspace files (read-only)
+### Workspace files
 
 The Folder/workspace browser reads one root at a time through the host
 plugin's tree (`/api/plugins/conduit_push/workspace/…`), falling back to
@@ -969,9 +969,41 @@ and any other text with line numbers; pictures open in the picture
 viewer; a file the host calls binary says so. Opened files are cached on
 this device: a reopen is validated against the listing, Refresh re-reads
 anyway, and when the host cannot be reached the last copy shows silently
-(only a file with no cached copy reports the failure). The screen is
-**read-only** in this port: there is no create, rename, move, upload,
-delete, or search.
+(only a file with no cached copy reports the failure).
+
+When the host plugin serves the folder, you can also change it:
+
+- **+** makes a New Folder or New File in the folder the breadcrumb ends
+  in. A new file opens in the editor.
+- A long press on a row, or its **⋯** button, offers **Rename** and
+  **Delete**. A delete is permanent and takes a folder's whole contents,
+  including files Conduit doesn't list, so it always asks first.
+- **Edit** in the file viewer opens a plain text editor. It takes UTF-8
+  files up to 256 KB with one kind of line ending, and keeps the file's
+  line endings and byte order mark.
+
+A save never silently replaces someone else's edit. If the file changed on
+the host after you opened it, Conduit asks whether to replace it or keep
+editing. It compares the text right before saving, and the host compares the
+date. On an SSH profile dates have whole seconds only, so an edit that lands
+between those two checks can go unnoticed. A change without a clear answer
+from the host is never sent again on its own: Conduit reads the folder or
+file again and says what it found.
+
+A draft survives rotation and a screen opened on top, and always saves to
+the dashboard it was opened from. It does **not** survive Android ending the
+app's process, or switching dashboard in Settings.
+
+Files and folders whose path starts or ends with a space can only be read,
+because the plugin strips those spaces and would change another file. Before
+it makes, renames or deletes anything, Conduit checks how the host reads the
+path, and sends nothing when it leads elsewhere: the host could change what a
+link points to. So links can't be renamed or deleted here, except a link to a
+folder on an SSH profile, where only the link itself changes. With Hermes' own
+listing (no plugin) nothing can be changed. **Not ported**: moving to another
+folder, upload, duplicate and copy/paste, search, file
+tabs, syntax colours, the Markdown toolbar, hiding configuration values, and
+editing from Artifacts or chat cards.
 
 ### Artifacts
 
