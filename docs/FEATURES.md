@@ -1569,6 +1569,8 @@ releases that hold.
   reply aloud via `ReplySpeaker` (using your Voice settings output and speed).
   The microphone auto-mutes while Hermes speaks and auto-unmutes when Hermes
   finishes (tapping the mic button toggles manual mute).
+  The overlay says what the bot is doing by name ("Luna is thinking"), or calls
+  it Hermes if it has no name.
   Dictation releases the microphone when the overlay leaves the foreground and
   resumes listening when it returns. Swipe up on the overlay (or tap the **Swipe up to open in Conduit** hint) to
   open the conversation in Conduit (a reply being read aloud carries on, playing
@@ -1580,7 +1582,8 @@ releases that hold.
   a **Speak replies** toggle (off by default; turning it off also stops the
   reply being read).
 - **Pause and resume a spoken reply.** Tap the orb to pause Hermes and tap again
-  to resume; a paused orb dims and shows a play symbol. While a reply is playing
+  to resume; a paused orb dims and shows a play symbol. The status says
+  **Preparing to speak…** until the first sound. While a reply is playing
   or paused the mic button says **Talk**: it pauses the reply and listens (the
   button turns blue and says **Listening**), and tapping it again, silence,
   background noise, or a microphone error goes back to paused. Tapping the orb
