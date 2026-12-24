@@ -320,8 +320,8 @@
     <string name="l_1fdd452ac5d9" formatted="false">"Ditunda sampai besok. Kartu ini kembali sebagai baru saat itu."</string>
     <string name="l_20089565f1b2" formatted="false">"Anda menindaklanjutinya di pagi hari"</string>
     <string name="l_200e35e2302e" formatted="false">"Buka %s"</string>
-    <string name="l_202e18541397" formatted="false">"Ambil Info Masuk"</string>
     <string name="l_200ea2b23dd6_other" formatted="false">"%s token"</string>
+    <string name="l_202e18541397" formatted="false">"Ambil Info Masuk"</string>
     <string name="l_203bc66d7067" formatted="false">"Wajah"</string>
     <string name="l_20518d92a5b0" formatted="false">"Profil ini tidak dapat dihapus dari sini."</string>
     <string name="l_20677f93a0b9" formatted="false">"Permintaan Qwen Live gagal. Periksa model, ruang kerja, dan kuota."</string>
@@ -1371,8 +1371,8 @@
     <string name="l_9001ac2d5ce1" formatted="false">"Dapatkan Conduit untuk desktop"</string>
     <string name="l_90104a2d3d6c" formatted="false">"Hermes tidak menerima jawaban itu."</string>
     <string name="l_9062621a7a2a" formatted="false">"· gagal"</string>
-    <string name="l_908d95f78cdc_other" formatted="false">"%s berjalan"</string>
     <string name="l_9069155fc32e" formatted="false">"Dibuka pertama"</string>
+    <string name="l_908d95f78cdc_other" formatted="false">"%s berjalan"</string>
     <string name="l_909e70c2c479" formatted="false">"Mengirim laporan"</string>
     <string name="l_90ada7912610" formatted="false">"Memeriksa memori"</string>
     <string name="l_90b4ffcf2111" formatted="false">"Akurat"</string>

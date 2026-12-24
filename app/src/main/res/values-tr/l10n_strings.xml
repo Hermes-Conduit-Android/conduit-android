@@ -326,9 +326,9 @@
     <string name="l_1fdd452ac5d9" formatted="false">"Yarına ertelendi. O zaman yeni olarak geri gelir."</string>
     <string name="l_20089565f1b2" formatted="false">"Bunlarla sabah ilgileniyorsun"</string>
     <string name="l_200e35e2302e" formatted="false">"%s aç"</string>
-    <string name="l_202e18541397" formatted="false">"Oturumları Al"</string>
     <string name="l_200ea2b23dd6_one" formatted="false">"%s token"</string>
     <string name="l_200ea2b23dd6_other" formatted="false">"%s token"</string>
+    <string name="l_202e18541397" formatted="false">"Oturumları Al"</string>
     <string name="l_203bc66d7067" formatted="false">"Yüz"</string>
     <string name="l_20518d92a5b0" formatted="false">"Bu profil buradan silinemez."</string>
     <string name="l_20677f93a0b9" formatted="false">"Qwen Live isteği başarısız oldu. Modeli, çalışma alanını ve kotayı kontrol edin."</string>
@@ -1395,9 +1395,9 @@
     <string name="l_9001ac2d5ce1" formatted="false">"Masaüstü için Conduit edinin"</string>
     <string name="l_90104a2d3d6c" formatted="false">"Hermes bu yanıtı almadı."</string>
     <string name="l_9062621a7a2a" formatted="false">"· başarısız"</string>
+    <string name="l_9069155fc32e" formatted="false">"İlk açılır"</string>
     <string name="l_908d95f78cdc_one" formatted="false">"%s çalışıyor"</string>
     <string name="l_908d95f78cdc_other" formatted="false">"%s çalışıyor"</string>
-    <string name="l_9069155fc32e" formatted="false">"İlk açılır"</string>
     <string name="l_909e70c2c479" formatted="false">"Rapor gönderme"</string>
     <string name="l_90ada7912610" formatted="false">"Belleği kontrol ediyor"</string>
     <string name="l_90b4ffcf2111" formatted="false">"Kesin"</string>

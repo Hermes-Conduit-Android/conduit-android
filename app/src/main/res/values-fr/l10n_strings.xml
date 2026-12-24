@@ -332,10 +332,10 @@
     <string name="l_1fdd452ac5d9" formatted="false">"Reportée à demain. Elle revient alors comme nouvelle."</string>
     <string name="l_20089565f1b2" formatted="false">"Vous y donnez suite le matin"</string>
     <string name="l_200e35e2302e" formatted="false">"Ouvrir %s"</string>
-    <string name="l_202e18541397" formatted="false">"Recevoir les identifiants"</string>
     <string name="l_200ea2b23dd6_many" formatted="false">"%s de jetons"</string>
     <string name="l_200ea2b23dd6_one" formatted="false">"%s jeton"</string>
     <string name="l_200ea2b23dd6_other" formatted="false">"%s jetons"</string>
+    <string name="l_202e18541397" formatted="false">"Recevoir les identifiants"</string>
     <string name="l_203bc66d7067" formatted="false">"Visage"</string>
     <string name="l_20518d92a5b0" formatted="false">"Ce profil ne peut pas être supprimé d'ici."</string>
     <string name="l_20677f93a0b9" formatted="false">"Échec de la requête Qwen Live. Vérifiez le modèle, l’espace de travail et le quota."</string>
@@ -1419,10 +1419,10 @@
     <string name="l_9001ac2d5ce1" formatted="false">"Obtenir Conduit pour ordinateur"</string>
     <string name="l_90104a2d3d6c" formatted="false">"Hermes n'a pas reçu cette réponse."</string>
     <string name="l_9062621a7a2a" formatted="false">"· en échec"</string>
+    <string name="l_9069155fc32e" formatted="false">"S’ouvre en premier"</string>
     <string name="l_908d95f78cdc_many" formatted="false">"%s en cours"</string>
     <string name="l_908d95f78cdc_one" formatted="false">"%s en cours"</string>
     <string name="l_908d95f78cdc_other" formatted="false">"%s en cours"</string>
-    <string name="l_9069155fc32e" formatted="false">"S’ouvre en premier"</string>
     <string name="l_909e70c2c479" formatted="false">"Envoyer des rapports"</string>
     <string name="l_90ada7912610" formatted="false">"Consulte la mémoire"</string>
     <string name="l_90b4ffcf2111" formatted="false">"Précise"</string>

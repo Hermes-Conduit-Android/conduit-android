@@ -320,8 +320,8 @@
     <string name="l_1fdd452ac5d9" formatted="false">"明日まで先送りしました。その時に新着として戻ります。"</string>
     <string name="l_20089565f1b2" formatted="false">"朝に対応しています"</string>
     <string name="l_200e35e2302e" formatted="false">"%sを開く"</string>
-    <string name="l_202e18541397" formatted="false">"サインインを受け取る"</string>
     <string name="l_200ea2b23dd6_other" formatted="false">"%sトークン"</string>
+    <string name="l_202e18541397" formatted="false">"サインインを受け取る"</string>
     <string name="l_203bc66d7067" formatted="false">"顔"</string>
     <string name="l_20518d92a5b0" formatted="false">"このプロファイルはここからは削除できません。"</string>
     <string name="l_20677f93a0b9" formatted="false">"Qwen Live のリクエストに失敗しました。モデル、ワークスペース、クォータを確認してください。"</string>
@@ -1371,8 +1371,8 @@
     <string name="l_9001ac2d5ce1" formatted="false">"デスクトップ版 Conduit を入手"</string>
     <string name="l_90104a2d3d6c" formatted="false">"Hermesはその回答を受け取れませんでした。"</string>
     <string name="l_9062621a7a2a" formatted="false">"· 失敗"</string>
-    <string name="l_908d95f78cdc_other" formatted="false">"%s件 作業中"</string>
     <string name="l_9069155fc32e" formatted="false">"最初に開く"</string>
+    <string name="l_908d95f78cdc_other" formatted="false">"%s件 作業中"</string>
     <string name="l_909e70c2c479" formatted="false">"レポートの送信"</string>
     <string name="l_90ada7912610" formatted="false">"メモリを確認中"</string>
     <string name="l_90b4ffcf2111" formatted="false">"正確"</string>

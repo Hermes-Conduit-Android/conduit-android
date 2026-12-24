@@ -338,11 +338,11 @@
     <string name="l_1fdd452ac5d9" formatted="false">"Отложено до завтра. Тогда карточка вернётся как новая."</string>
     <string name="l_20089565f1b2" formatted="false">"Вы реагируете на них утром"</string>
     <string name="l_200e35e2302e" formatted="false">"Открыть %s"</string>
-    <string name="l_202e18541397" formatted="false">"Получить данные входа"</string>
     <string name="l_200ea2b23dd6_few" formatted="false">"%s токена"</string>
     <string name="l_200ea2b23dd6_many" formatted="false">"%s токенов"</string>
     <string name="l_200ea2b23dd6_one" formatted="false">"%s токен"</string>
     <string name="l_200ea2b23dd6_other" formatted="false">"%s токена"</string>
+    <string name="l_202e18541397" formatted="false">"Получить данные входа"</string>
     <string name="l_203bc66d7067" formatted="false">"Лицо"</string>
     <string name="l_20518d92a5b0" formatted="false">"Этот профиль нельзя удалить отсюда."</string>
     <string name="l_20677f93a0b9" formatted="false">"Запрос Qwen Live не выполнен. Проверьте модель, рабочее пространство и квоту."</string>
@@ -1443,11 +1443,11 @@
     <string name="l_9001ac2d5ce1" formatted="false">"Установить Conduit для компьютера"</string>
     <string name="l_90104a2d3d6c" formatted="false">"Hermes не получил этот ответ."</string>
     <string name="l_9062621a7a2a" formatted="false">"· ошибка"</string>
+    <string name="l_9069155fc32e" formatted="false">"Открывается первой"</string>
     <string name="l_908d95f78cdc_few" formatted="false">"%s в работе"</string>
     <string name="l_908d95f78cdc_many" formatted="false">"%s в работе"</string>
     <string name="l_908d95f78cdc_one" formatted="false">"%s в работе"</string>
     <string name="l_908d95f78cdc_other" formatted="false">"%s в работе"</string>
-    <string name="l_9069155fc32e" formatted="false">"Открывается первой"</string>
     <string name="l_909e70c2c479" formatted="false">"Отправка отчётов"</string>
     <string name="l_90ada7912610" formatted="false">"Проверяет память"</string>
     <string name="l_90b4ffcf2111" formatted="false">"Точная"</string>

@@ -338,11 +338,11 @@
     <string name="l_1fdd452ac5d9" formatted="false">"Odłożona na jutro. Wtedy wraca jako nowa."</string>
     <string name="l_20089565f1b2" formatted="false">"Zajmujesz się nimi rano"</string>
     <string name="l_200e35e2302e" formatted="false">"Otwórz %s"</string>
-    <string name="l_202e18541397" formatted="false">"Pobierz logowania"</string>
     <string name="l_200ea2b23dd6_few" formatted="false">"%s tokeny"</string>
     <string name="l_200ea2b23dd6_many" formatted="false">"%s tokenów"</string>
     <string name="l_200ea2b23dd6_one" formatted="false">"%s token"</string>
     <string name="l_200ea2b23dd6_other" formatted="false">"%s tokena"</string>
+    <string name="l_202e18541397" formatted="false">"Pobierz logowania"</string>
     <string name="l_203bc66d7067" formatted="false">"Twarz"</string>
     <string name="l_20518d92a5b0" formatted="false">"Tego profilu nie można tutaj usunąć."</string>
     <string name="l_20677f93a0b9" formatted="false">"Żądanie Qwen Live nie powiodło się. Sprawdź model, obszar roboczy i limit."</string>
@@ -1443,11 +1443,11 @@
     <string name="l_9001ac2d5ce1" formatted="false">"Pobierz Conduit na komputer"</string>
     <string name="l_90104a2d3d6c" formatted="false">"Hermes nie otrzymał tej odpowiedzi."</string>
     <string name="l_9062621a7a2a" formatted="false">"· błąd"</string>
+    <string name="l_9069155fc32e" formatted="false">"Otwiera się pierwsza"</string>
     <string name="l_908d95f78cdc_few" formatted="false">"%s w toku"</string>
     <string name="l_908d95f78cdc_many" formatted="false">"%s w toku"</string>
     <string name="l_908d95f78cdc_one" formatted="false">"%s w toku"</string>
     <string name="l_908d95f78cdc_other" formatted="false">"%s w toku"</string>
-    <string name="l_9069155fc32e" formatted="false">"Otwiera się pierwsza"</string>
     <string name="l_909e70c2c479" formatted="false">"Wysyłanie raportów"</string>
     <string name="l_90ada7912610" formatted="false">"Sprawdza pamięć"</string>
     <string name="l_90b4ffcf2111" formatted="false">"Dokładna"</string>

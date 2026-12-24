@@ -26,6 +26,7 @@ import app.conduit.android.data.ChatDeviceSettings
 import app.conduit.android.data.DeviceChatCategoriesStorage
 import app.conduit.android.data.CronPins
 import app.conduit.android.data.FeedIcons
+import app.conduit.android.data.FeedOrders
 import app.conduit.android.data.DashboardRegistry
 import app.conduit.android.data.DiagLog
 import app.conduit.android.data.EncryptedCredentialStore
@@ -562,6 +563,7 @@ class ConduitApp : Application() {
         PinnedReplies.init(this)
         CronPins.init(this)
         FeedIcons.init(this)
+        FeedOrders.init(this)
         voicePrefs = app.conduit.android.voice.VoicePrefs(this)
         assistantPrefs = AssistantPrefs(this)
         readAloud = app.conduit.android.voice.ReadAloudController(this, voicePrefs) { voiceBackend }
@@ -628,6 +630,7 @@ class ConduitApp : Application() {
             ModelPickerPrefs.forgetDashboard(this, removed.id)
             CustomHeaderStore.shared.forget(removed.baseUrl, remaining = dashboardRegistry.dashboards().map { it.baseUrl })
             chatCategories.forgetDashboard(removed.id)
+            FeedOrders.forgetDashboard(this, removed.id)
         }
         chatCategories = ChatCategoriesStore(
             storage = DeviceChatCategoriesStorage(this),

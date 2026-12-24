@@ -326,9 +326,9 @@
     <string name="l_1fdd452ac5d9" formatted="false">"Bis morgen zurückgestellt. Dann kommt sie als neu zurück."</string>
     <string name="l_20089565f1b2" formatted="false">"Du reagierst morgens darauf"</string>
     <string name="l_200e35e2302e" formatted="false">"%s öffnen"</string>
-    <string name="l_202e18541397" formatted="false">"Anmeldungen holen"</string>
     <string name="l_200ea2b23dd6_one" formatted="false">"%s Token"</string>
     <string name="l_200ea2b23dd6_other" formatted="false">"%s Token"</string>
+    <string name="l_202e18541397" formatted="false">"Anmeldungen holen"</string>
     <string name="l_203bc66d7067" formatted="false">"Gesicht"</string>
     <string name="l_20518d92a5b0" formatted="false">"Dieses Profil kann hier nicht gelöscht werden."</string>
     <string name="l_20677f93a0b9" formatted="false">"Qwen Live-Anfrage fehlgeschlagen. Modell, Arbeitsbereich und Kontingent prüfen."</string>
@@ -1395,9 +1395,9 @@
     <string name="l_9001ac2d5ce1" formatted="false">"Conduit für den Computer holen"</string>
     <string name="l_90104a2d3d6c" formatted="false">"Hermes hat diese Antwort nicht erhalten."</string>
     <string name="l_9062621a7a2a" formatted="false">"· fehlgeschlagen"</string>
+    <string name="l_9069155fc32e" formatted="false">"Öffnet zuerst"</string>
     <string name="l_908d95f78cdc_one" formatted="false">"%s in Arbeit"</string>
     <string name="l_908d95f78cdc_other" formatted="false">"%s in Arbeit"</string>
-    <string name="l_9069155fc32e" formatted="false">"Öffnet zuerst"</string>
     <string name="l_909e70c2c479" formatted="false">"Berichte senden"</string>
     <string name="l_90ada7912610" formatted="false">"Prüft das Gedächtnis"</string>
     <string name="l_90b4ffcf2111" formatted="false">"Genau"</string>

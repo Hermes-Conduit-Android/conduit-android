@@ -332,10 +332,10 @@
     <string name="l_1fdd452ac5d9" formatted="false">"Aplazada hasta mañana. Entonces vuelve como nueva."</string>
     <string name="l_20089565f1b2" formatted="false">"Las atiendes por la mañana"</string>
     <string name="l_200e35e2302e" formatted="false">"Abrir %s"</string>
-    <string name="l_202e18541397" formatted="false">"Obtener inicios de sesión"</string>
     <string name="l_200ea2b23dd6_many" formatted="false">"%s de tokens"</string>
     <string name="l_200ea2b23dd6_one" formatted="false">"%s token"</string>
     <string name="l_200ea2b23dd6_other" formatted="false">"%s tokens"</string>
+    <string name="l_202e18541397" formatted="false">"Obtener inicios de sesión"</string>
     <string name="l_203bc66d7067" formatted="false">"Cara"</string>
     <string name="l_20518d92a5b0" formatted="false">"Este perfil no se puede eliminar desde aquí."</string>
     <string name="l_20677f93a0b9" formatted="false">"La solicitud de Qwen Live falló. Comprueba el modelo, el espacio de trabajo y la cuota."</string>
@@ -1419,10 +1419,10 @@
     <string name="l_9001ac2d5ce1" formatted="false">"Obtener Conduit para ordenador"</string>
     <string name="l_90104a2d3d6c" formatted="false">"Hermes no recibió esa respuesta."</string>
     <string name="l_9062621a7a2a" formatted="false">"· falló"</string>
+    <string name="l_9069155fc32e" formatted="false">"Se abre primero"</string>
     <string name="l_908d95f78cdc_many" formatted="false">"%s en curso"</string>
     <string name="l_908d95f78cdc_one" formatted="false">"%s en curso"</string>
     <string name="l_908d95f78cdc_other" formatted="false">"%s en curso"</string>
-    <string name="l_9069155fc32e" formatted="false">"Se abre primero"</string>
     <string name="l_909e70c2c479" formatted="false">"Enviar informes"</string>
     <string name="l_90ada7912610" formatted="false">"Consultando la memoria"</string>
     <string name="l_90b4ffcf2111" formatted="false">"Precisa"</string>

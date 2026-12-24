@@ -2771,7 +2771,9 @@ private fun soloWaits(
     val items by (store?.items ?: none).collectAsStateWithLifecycle()
     val waits = BotsWorkstreamsLogic.waits(bot.name, items, status) ?: return null
     val newest = waits.newest
-    val waitingWork = if (newest == null) workUi.snapshots[bot.name]?.items?.firstOrNull { it.needsYou }?.shownTitle else null
+    // Work tracking that was turned off keeps its last list: it names nothing.
+    val work = workUi.snapshots[bot.name]?.takeIf { it.isOn }
+    val waitingWork = if (newest == null) work?.items?.firstOrNull { it.needsYou }?.shownTitle else null
     val title = when {
         newest != null -> BotWorkTextRender.plainPreview(newest.summary).ifBlank { newest.kindLine }
         else -> waitingWork ?: tr("Waiting for your input or approval")

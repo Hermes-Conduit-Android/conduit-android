@@ -901,6 +901,18 @@ scheduled jobs' list.
   are. Past eight feeds a search field finds one by name, group or profile. A
   profile that can't be read is named with **Try Again** while the others stay,
   even when no feed has been read yet.
+- **Your own order:** **Reorder**, beside **New Feed**, puts pinned feeds,
+  folders (your groups), the feeds inside each folder and the feeds in none in
+  the order you want: drag a row by its handle, or tap the handle for Move to
+  top, up, down and bottom. Tap a folder to open it in place and arrange its
+  feeds; one folder is open at a time, and dragging a folder closes it. A feed
+  stays inside its folder. A list you arranged keeps that order, unread or
+  not; the others stay unread first, then by name, with folders A to Z. New
+  feeds and folders come after the arranged ones. Folders are matched by name,
+  so one under a new name is a new folder. **Reset to automatic order** undoes
+  all of it. Muted feeds stay at the bottom and search is unchanged. The order
+  is kept on this phone for each dashboard, not synced. iOS can't reorder its
+  Inbox.
 - **Telling feeds apart:** In the mailbox and in **All unread** each feed has an
   icon and a colour (eight, so more feeds than that share some). The icon is
   suggested by the feed's name, then its folder (in English: Transactions gets a
