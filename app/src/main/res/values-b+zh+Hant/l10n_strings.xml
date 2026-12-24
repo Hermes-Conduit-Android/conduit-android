@@ -1813,8 +1813,8 @@
     <string name="l_9001ac2d5ce1" formatted="false">"取得桌面版 Conduit"</string>
     <string name="l_90104a2d3d6c" formatted="false">"Hermes 沒有收到該回答。"</string>
     <string name="l_9062621a7a2a" formatted="false">"· 失敗"</string>
-    <string name="l_908d95f78cdc_other" formatted="false">"%s 項進行中"</string>
     <string name="l_9069155fc32e" formatted="false">"啟動時打開"</string>
+    <string name="l_908d95f78cdc_other" formatted="false">"%s 項進行中"</string>
     <string name="l_9099fc280487" formatted="false">"無法讀取 Pulse 的設定"</string>
     <string name="l_909e70c2c479" formatted="false">"傳送報告"</string>
     <string name="l_90ada7912610" formatted="false">"正在查看記憶"</string>

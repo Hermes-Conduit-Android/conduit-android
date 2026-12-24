@@ -1885,11 +1885,11 @@
     <string name="l_9001ac2d5ce1" formatted="false">"Get Conduit for desktop"</string>
     <string name="l_90104a2d3d6c" formatted="false">"Hermes did not receive that answer."</string>
     <string name="l_9062621a7a2a" formatted="false">"· failed"</string>
+    <string name="l_9069155fc32e" formatted="false">"Opens first"</string>
     <string name="l_908d95f78cdc_few" formatted="false">"%s working"</string>
     <string name="l_908d95f78cdc_many" formatted="false">"%s working"</string>
     <string name="l_908d95f78cdc_one" formatted="false">"%s working"</string>
     <string name="l_908d95f78cdc_other" formatted="false">"%s working"</string>
-    <string name="l_9069155fc32e" formatted="false">"Opens first"</string>
     <string name="l_9099fc280487" formatted="false">"Couldn't read Pulse's settings"</string>
     <string name="l_909e70c2c479" formatted="false">"Sending reports"</string>
     <string name="l_90ada7912610" formatted="false">"Checking memory"</string>
