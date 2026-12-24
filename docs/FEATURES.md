@@ -267,6 +267,9 @@ half-applied. Scheme and host matching is case-insensitive for the
   30-second expiry, and unknown, ambiguous, or failed requests show a toast.
 - **`conduit://new`** — a plain new chat. It maps onto the widget `newChat`
   action; no query parameters are read.
+- **`conduit://settings/voice`** — opens Voice settings. Works only when
+  tapped inside a chat (from the assistant overlay it opens Conduit first):
+  Hermes gives it when it may not change settings.
 
 ### Share sheet
 
@@ -1008,6 +1011,22 @@ no messages to Hermes; storage is its only extra. An older version, or
 one a reply names, is read-only: it shows the page's saved data but can't
 change it. Needs a Conduit plugin with the `pages` capability.
 
+### Moving bot pictures
+
+**Choose GIF or Video** in New Bot and Edit Bot takes a GIF, an animated PNG or
+a video from the system photo picker and turns it, on the phone, into a looping
+square animated PNG, which Hermes stores and syncs like any picture. It keeps
+the frames that start in the first 3 seconds, at most 36 of them and 1.5 MB,
+without sound. **Save** and
+the other picture buttons wait while it is prepared, and leaving the editor
+stops the work. A still picked there is used as a photo. Animated WebP, HEIF
+and AVIF are refused. **Choose Photo** still keeps only a GIF's first frame.
+
+The picture moves on Bots Home's portraits, in the bot overview's header and in
+the editor. Lists, chats, pickers, notifications, widgets and shortcuts show its
+first frame. It stays still with animations removed, in Battery Saver, when the
+phone is hot, and out of view; the portraits also stop under an open overview.
+
 ### Bots Home with one bot
 
 With one bot showing in the grid layout and no categories (other bots may be
@@ -1054,6 +1073,35 @@ A cold launch shows the profile's last saved chat list, with its Pinned
 section, until Hermes sends the live one. If Hermes answers with an error, the
 saved list and pins stay on screen and the error shows. The next successful load
 replaces them, so a chat unpinned on another device leaves Pinned then.
+
+### Chat categories
+
+Touch and hold a chat (or open its ⋯ menu) and pick **Category** to file it
+under a name of your own, such as Work or Home. Once a chat is filed, the Chats
+list has a heading for each category:
+
+- Pinned comes first, then every chat active today, filed or not, then the
+  headings with their older chats, then the older chats in no category by day.
+  A filed chat active today, or found by a search or a filter, shows its
+  category's name. One in Pinned doesn't, as on iOS.
+- A heading lists its newest five chats until **Show more**, and folds. What it
+  hides still shows: a dot for an unread chat, a count for chats waiting for
+  you.
+- Its ⋯ menu renames, moves or deletes it. Deleting a category keeps its chats.
+  **Manage Categories…** lists every category, also those without a heading (of
+  pinned, archived or another profile's chats).
+- Filing a pinned chat unpins it, and a notice says so. Scheduled runs can't be
+  filed. A search or a filter lists by day, without headings.
+
+A category exists while a chat is in it. Names, order and filings are shared
+with Conduit on your other devices through the Conduit plugin's preferences on
+your Hermes host (key `chats.categories`). They sync on signing in, on
+connecting, on a profile switch, on a pull to refresh and a second after a
+change here. Changes made on two devices are merged chat by chat; if both moved
+the same chat, the phone that syncs last wins. Without the plugin, or offline,
+they stay on this phone and go with the next sync. Which headings are folded
+stays on each device. The host keeps at most 16 KB of filings (some 400 chats);
+past that they stay on this phone.
 
 ### BotWork: workstreams beside the Bot Chat
 
@@ -1256,11 +1304,57 @@ chat uses the same choice):
   speaks, with no provider token or provider wire of its own. Local
   Live's agent mode (Live > Local on iOS) is **not ported**.
 
+Before the first call with Gemini Live, Qwen Live or Grok Live, the call
+screen asks whether your voice may go to Google, Alibaba Cloud or xAI. For
+Gemini and Qwen it also says that photos taken on the call go there.
+Nothing is sent, and the microphone stays off, until you tap **Allow**; **Not
+Now** ends the call. Each provider asks once per phone, calls from Hermes
+included. **Take back** under the provider in **Settings > Voice** makes the
+next call ask again. Classic and Local Live never ask, as no live provider
+hears those calls.
+
+**Camera** in the row of call buttons, in every voice mode, takes a photo
+without leaving the call, so the microphone keeps listening. After **Use**
+the photo waits on the call's chat, shown as *Asking about this photo*, and
+goes to Hermes with your next request. Gemini Live and Qwen Live are also
+sent a small copy at once and can answer about it themselves; the other modes
+leave questions about it to Hermes. So does Qwen Live on a Token Plan, which
+takes no photos: the photo goes only to Hermes. Remove it from the banner to keep it out
+of the next request (Gemini or Qwen has already seen it). Phones without a
+camera don't show the button. If camera access is off, the call says so and
+offers **Open Settings**. The screen keeps its orientation until the call
+closes, because turning it would end the call.
+
 The voice sheet's orb (`LiquidOrb`) shows the conversation state: calm at
 rest, cool blue while listening, connecting, or thinking, and fast bright
 gold while speaking, honoring reduced-motion settings. Under it, Classic says
 what the bot is doing by name ("Luna is thinking"), or calls it Hermes if it
 has no name.
+
+### Let Hermes change settings
+
+Ask Hermes to change Conduit ("turn on Read replies aloud", "keep live
+answers short") and Conduit makes the change once you agree. **Settings >
+Voice > Hermes and your settings** has three choices, for this phone:
+
+- **Off.** Hermes can read and explain the settings but not change them.
+- **Ask me every time** (the default). A banner over the app opens each
+  change with its old and new value and Hermes' reason, to apply or dismiss.
+- **Small changes without asking.** Answer length and Pause before sending
+  apply right away with an Undo for 10 seconds; the others still ask.
+
+Hermes can change the voice mode, answer length, Read replies aloud,
+Continuous Conversation, Push to talk and Pause before sending. A new voice
+mode or answer length applies from the next call. It never sees keys, the wake phrase, call
+permissions or anything else that isn't in that list, and it can't change
+this choice. If you changed a setting after Hermes read it, your value stays.
+
+This needs a notifier plugin that reports `conduit-settings` and a profile
+paired in Settings > Notifications; without the first, the section is hidden.
+While it is open, Conduit shares the settings and picks up requests when it
+connects, opens or switches profile, when Voice settings opens, and after
+Hermes used its `conduit_settings` tool. A bot gets the tool once its profile
+has been the active one; from then on it is kept up to date too.
 
 ### Default digital assistant (Android)
 
@@ -1425,6 +1519,14 @@ has no live STT, that profile stops trying until the app restarts and
 uploads are used instead; a mere transport blip only sends that one
 utterance to the upload.
 
+**Settings > Voice > Dictation & voice messages > Listens with** chooses the
+Hermes speech recognizer (`stt.provider`) for the active bot or, with
+**All bots**, for every bot at once. Choices come from each bot's Hermes
+schema, including user-defined command providers such as `qwen3`. A bot
+that does not offer the chosen recognizer is skipped and named, so it stays
+able to transcribe. The picker is dimmed and disabled while neither
+dictation nor voice messages use Hermes.
+
 ### Calls from Hermes (incoming only)
 
 Hermes can ring your phone like a real call. Conduit registers one
@@ -1473,7 +1575,6 @@ shortcuts to Android's own call-delivery settings.
 - **Outgoing Telecom calls.** Conduit never places outgoing Telecom calls;
   the Settings test call is a ring the host sends you, not a call you
   place. Call a Bot starts an in-app voice conversation without one.
-- **Mid-call photos.** The still-photo input during a call is not ported.
 - **Live-call tools beyond the two above.** Jobs (`start_job`,
   `list_jobs`, `interrupt_job`), `show_on_screen`, approvals and questions
   by voice, find/open/read chat, memory recall, and a Hermes web-search

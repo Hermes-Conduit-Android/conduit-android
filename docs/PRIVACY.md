@@ -1,6 +1,6 @@
 # Conduit for Android: Privacy Policy
 
-*DRAFT, last updated: 2026-12-20. Publisher action required before publishing: review this draft. This is not legal advice, and it is not final until that review is done.*
+*DRAFT, last updated: 2026-12-23. Publisher action required before publishing: review this draft. This is not legal advice, and it is not final until that review is done.*
 
 Conduit for Android ("the app") is an independent, open-source client for a
 Hermes server that **you** run or have access to. It is not affiliated with or
@@ -21,9 +21,11 @@ or crash-reporting service.
   handles data is outside this app's control. Addresses starting with `https://`
   are encrypted in transit; the app also allows `http://` for private networks
   and warns you when an `http://` address is not on a private network.
+- **Voice settings Hermes can change.** If your server's Conduit plugin supports it, the app sends the current values of the settings listed under Let Hermes change settings in [FEATURES.md](FEATURES.md), with your phone's model name, so Hermes can explain and change them.
 - **Models and providers.** Anything you send is passed on by your Hermes server to the model providers it is configured to use, under their policies.
 - **Speech.** Dictation uses your phone's own speech recognition service (which
   may be provided by Google or another vendor under their policy) or, if you pick it, your Hermes server. Read Aloud uses your phone's text-to-speech or your Hermes server. If you set Conduit as your default digital assistant, its recognition service delegates to another installed speech recognizer rather than recording on its own; microphone access is still only used when you start a voice conversation.
+- **Live voice providers (only if you choose one and allow it).** During a Gemini Live, Qwen Live or Grok Live call, your microphone audio, the transcript, and the context and tool results Hermes adds go to Google, Alibaba Cloud or xAI, under their terms and privacy policies. A photo you take on a Gemini Live or Qwen Live call goes to that provider too. With a Qwen Token Plan it goes only to your Hermes server. The app asks once for each provider before the first call and sends nothing until you tap **Allow**; you can take it back in Settings > Voice.
 - **Assistant screen context (only if you turn it on and opt in for a turn).** When Conduit is your default digital assistant, Android may pass the current app's visible text and a screenshot to the assistant session only when **Offer screen context** is on (and you are signed in, unlocked, and not on the lock screen). Unsent captures stay in memory only; nothing is written to disk or sent until you turn on **Screenshot** or **Screen text** for that turn and submit. An opted-in screenshot is then briefly staged as a temporary attachment file (deleted immediately if upload fails) and uploaded to your Hermes server like any other message (and to the model providers it uses). In **extracted screen text**, password/PIN/OTP and payment fields and hidden views are skipped when apps mark their input type or autofill hints, only `http`/`https` URLs are kept, and text is capped at 8,000 characters. **Screenshots are not redacted** and may contain visible sensitive content. Submitted screen text becomes part of the saved conversation and on-device transcript cache and follows normal conversation retention (and the model providers your server uses). Screen context is never offered on the lock screen, and the overlay is disabled by App Lock until you unlock and by the lock-screen policy unless you enable **Allow on lock screen** with App Lock off.
 
 - **Location (only if you turn it on in Settings > Location).** While you talk to Hermes, or when you open the app, Conduit can send your phone's position, at the detail you choose (saved places only, your area, or precise), to the Hermes profile you picked. It is encrypted on your phone before it is sent and goes only to your Hermes server (never to the developer or the notification relay). If you also turn on background sharing at Precise, or Walking past in Pulse, the app asks Android for background location so it can notice when you walk past a kind of shop Pulse asked it to watch while the app is closed; those entries are reported to your Hermes server the same way. You can pause it, choose how long the server keeps it, and delete it from the server in the same screen. Saved places' coordinates stay on your phone.
@@ -42,6 +44,8 @@ Saved Chats**, sign out of a dashboard to remove its credentials, or uninstall
 the app to remove everything. **Extra headers** you set for a reverse proxy
 are stored encrypted too, but signing out keeps them: they are deleted when
 you remove the dashboard, unless another saved dashboard is on the same server.
+**Chat categories**, their names and which chats are in them, also stay on the
+phone after you sign out and are deleted when you remove the dashboard.
 
 ## Notifications
 
@@ -64,7 +68,7 @@ The default, **Automatic**, uses FCM only when Firebase is present on the phone 
 - **Calls from Hermes (`MANAGE_OWN_CALLS`, `USE_FULL_SCREEN_INTENT`):** declared for all installs; used only if you use calls from Hermes (Settings > Calls from Hermes). `MANAGE_OWN_CALLS` lets Conduit handle a call from Hermes as a real phone call of its own through Android's call system; `USE_FULL_SCREEN_INTENT` lets an incoming Hermes call ring full-screen when Android grants full-screen intent (which it may refuse, e.g. on Android 14+), so you can see and answer it. Ringing alone leaves the microphone off. An Answer uses a single-use token to open voice in the matching chat once the phone is unlocked and App Lock allows access. Voice requires microphone permission.
 - **Location (approximate and precise):** only after you turn on Settings > Location. The background-location permission is asked for only when background sharing at Precise (or Pulse Walking past) is on, so geofences can report shops you walk past; nothing is tracked while those are off.
 - **Health Connect (read only, per group, plus optional history and background read):** only after you turn on Settings > Health and allow each in Health Connect. `READ_HEALTH_DATA_HISTORY` backs history windows older than 30 days, and `READ_HEALTH_DATA_IN_BACKGROUND` backs optional periodic background sync while Conduit is closed.
-- **Camera:** the app opens your phone's camera app to take a picture; it does not access the camera itself. The QR scanner of the sign-in screen and Pair a Computer uses the camera on-device to read a code you point it at; images never leave the phone.
+- **Camera:** in a chat, the app opens your phone's camera app to take a picture. The Camera button on a voice call uses the camera directly, only while its screen is open; a photo goes nowhere until you tap **Use**. The QR scanner of the sign-in screen and Pair a Computer uses the camera on-device to read a code you point it at; its images never leave the phone.
 - **Install unknown apps (`REQUEST_INSTALL_PACKAGES`):** used only when you install a verified GitHub Release update downloaded by Conduit (Settings > Updates).
 
 ## Children

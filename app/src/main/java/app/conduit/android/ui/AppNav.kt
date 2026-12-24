@@ -6,7 +6,9 @@ import android.os.Build
 import android.util.Log
 import android.widget.Toast
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -58,6 +60,7 @@ import app.conduit.android.launch.ScreenQuestionPolicy
 import app.conduit.android.launch.ScreenQuestionRequest
 import app.conduit.android.data.ConnectionSetupHandoff
 import app.conduit.android.launch.SessionLinkBus
+import app.conduit.android.launch.VoiceSettingsLinkBus
 import app.conduit.android.launch.ShareDraftBus
 import app.conduit.android.launch.SharedPictureKind
 import app.conduit.android.launch.ThingLookupBus
@@ -531,6 +534,14 @@ fun AppNav(
         BotLinkBus.consume()
     }
 
+    // A conduit://settings/voice link in a chat opens Voice settings over it, so Back returns there.
+    val voiceSettingsLink by VoiceSettingsLinkBus.pending.collectAsStateWithLifecycle()
+    LaunchedEffect(voiceSettingsLink, signedInRoute) {
+        if (!voiceSettingsLink || !signedInRoute) return@LaunchedEffect
+        nav.navigate(ROUTE_VOICE_SETTINGS) { launchSingleTop = true }
+        VoiceSettingsLinkBus.consume()
+    }
+
     // A conduit://new?profile=<name> handoff keeps the requested profile local
     // to the new chat route without switching shared connection credentials.
     val newChatProfile by NewChatLinkBus.pending.collectAsStateWithLifecycle()
@@ -970,6 +981,7 @@ fun AppNav(
                                 },
                                 profile = { connection.savedCredentials()?.profile ?: "default" },
                             ),
+                            categoryStore = app.chatCategories,
                         )
                     }
                 },
@@ -1079,7 +1091,7 @@ fun AppNav(
             val vm: ProjectsViewModel = viewModel(
                 key = "projects",
                 factory = viewModelFactory {
-                    initializer { ProjectsViewModel(connection, app.credentialStore, app.botWorkStore) }
+                    initializer { ProjectsViewModel(connection, app.credentialStore, app.botWorkStore, app.chatCategories) }
                 },
             )
             ProjectsScreen(
@@ -1120,6 +1132,11 @@ fun AppNav(
                 onBack = { nav.popBackStack() },
                 pluginCapabilities = pluginCaps,
             )
+        }
+
+        // --- Settings > Voice (from a conduit://settings/voice link in a chat) ---
+        composable(ROUTE_VOICE_SETTINGS) {
+            VoiceSettingsScreen(onBack = { nav.popBackStack() })
         }
 
         // --- One agent-built widget's page (#365): preview, edit in chat, permissions, delete ---
@@ -1171,6 +1188,7 @@ fun AppNav(
                         screenQuestions = app.screenQuestions,
                         dashboardIdProvider = { app.dashboardRegistry.activeId() },
                         hermesInboxStore = app.hermesInboxStore,
+                        categoryStore = app.chatCategories,
                     )
                 },
             )
@@ -1205,6 +1223,7 @@ fun AppNav(
                         screenQuestions = app.screenQuestions,
                         dashboardIdProvider = { app.dashboardRegistry.activeId() },
                         hermesInboxStore = app.hermesInboxStore,
+                        categoryStore = app.chatCategories,
                     )
                 },
             )
@@ -1233,6 +1252,7 @@ fun AppNav(
                         screenQuestions = app.screenQuestions,
                         dashboardIdProvider = { app.dashboardRegistry.activeId() },
                         hermesInboxStore = app.hermesInboxStore,
+                        categoryStore = app.chatCategories,
                     )
                 },
             )
@@ -1274,6 +1294,7 @@ fun AppNav(
                         screenQuestions = app.screenQuestions,
                         dashboardIdProvider = { app.dashboardRegistry.activeId() },
                         hermesInboxStore = app.hermesInboxStore,
+                        categoryStore = app.chatCategories,
                     )
                 },
             )
@@ -1378,6 +1399,7 @@ fun AppNav(
                             dashboardIdProvider = { app.activeWorkDashboardScope() },
                             servesBotWorkstreamsProvider = { connection.servesBotWorkstreams },
                             onBotsIndexed = { bots -> app.chatShortcuts.updateBots(bots) },
+                            onBotDeleted = app.chatCategories::forgetProfile,
                         )
                     }
                 },
@@ -1538,10 +1560,10 @@ fun AppNav(
 
         }
         if (signedInRoute) {
-            PhoneChangeOverlay(
-                controller = app.phoneSyncController,
-                modifier = Modifier.align(Alignment.TopCenter),
-            )
+            Column(modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding()) {
+                PhoneChangeOverlay(controller = app.phoneSyncController)
+                AgentSettingsOverlay(app.agentSettings)
+            }
         }
     }
 }
@@ -2083,6 +2105,7 @@ private const val ROUTE_PROJECTS = "projects"
 private const val ROUTE_PULSE = "pulse?$ARG_SETTINGS={$ARG_SETTINGS}"
 internal const val ROUTE_INBOX = "inbox"
 private const val ROUTE_PHONE_SETTINGS = "phone-settings"
+private const val ROUTE_VOICE_SETTINGS = "voice-settings"
 private const val ROUTE_PAIR_COMPUTER = "pair-computer"
 private const val ARG_WIDGET = "widgetId"
 private const val ROUTE_AGENT_WIDGET = "widget-agent/{$ARG_WIDGET}"

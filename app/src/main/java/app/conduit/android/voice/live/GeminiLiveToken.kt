@@ -83,6 +83,9 @@ class GeminiLiveToken(
 ) {
     val isQwen: Boolean get() = provider == DirectLiveProvider.Qwen
 
+    /** Whether this call's model sees photos: a Bailian Token Plan's qwen-audio takes voice only. */
+    val takesPhotos: Boolean get() = provider.takesPhotos && !webSocketUrl.startsWith("wss://token-plan.", ignoreCase = true)
+
     /**
      * The URL to open: for header-authenticated tokens (Qwen, OAuth / Vertex / AI Ultra bearer),
      * the credential stays out of the URL; for query-authenticated tokens, it is appended unless
