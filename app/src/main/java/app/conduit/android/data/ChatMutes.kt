@@ -44,6 +44,10 @@ data class ChatMutes(
     fun hasRead(profile: String, dashboardId: String?): Boolean =
         this.dashboardId == dashboardId && readProfiles.contains(profile.lowercase(Locale.ROOT))
 
+    /** When the next timed mute lasting at [nowMs] ends; null when none does. */
+    fun nextEnd(nowMs: Long): Long? =
+        mutesByProfile.values.flatten().mapNotNull { it.until }.filter { it > nowMs }.minOrNull()
+
     /** Without the mutes that ended by [nowMs]; empty profiles go too. */
     fun droppingEnded(nowMs: Long): ChatMutes {
         val lasting = mutesByProfile.mapNotNull { (profile, mutes) ->

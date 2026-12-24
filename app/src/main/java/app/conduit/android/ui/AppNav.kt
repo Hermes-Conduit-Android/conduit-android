@@ -73,7 +73,6 @@ import app.conduit.android.data.BotChatGateway
 import app.conduit.android.data.BotChatOpener
 import app.conduit.android.data.BotOrderSync
 import app.conduit.android.data.BotWorkStore
-import app.conduit.android.data.ChatMutesApi
 import app.conduit.android.data.Credentials
 import app.conduit.android.data.DiagLog
 import app.conduit.android.data.InstallationId
@@ -974,13 +973,7 @@ fun AppNav(
                             },
                             onChatListChanged = { rows, pinnedIds -> app.chatShortcuts.updateSessions(rows, pinnedIds) },
                             onBiometricLockChanged = { app.chatShortcuts.refresh() },
-                            mutesApi = ChatMutesApi(
-                                request = { method, path, body ->
-                                    val profile = connection.savedCredentials()?.profile ?: "default"
-                                    app.connection.dashboardPluginRequest(method, path, profile, emptyList(), body)
-                                },
-                                profile = { connection.savedCredentials()?.profile ?: "default" },
-                            ),
+                            mutesStore = app.chatMutes,
                             categoryStore = app.chatCategories,
                         )
                     }
@@ -1734,6 +1727,7 @@ private fun ChatRoute(
                     nav.navigate(botEditorRoute(botProfile))
                 },
                 servesBotWorkstreams = servesBotWorkstreams,
+                chatMutes = app.chatMutes,
             )
         }
     }

@@ -1,6 +1,7 @@
 package app.conduit.android.ui
 
 import app.conduit.android.data.tr
+import app.conduit.android.data.trf
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -22,6 +24,8 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -44,13 +48,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.conduit.android.data.ChatMutes
 import app.conduit.android.data.SessionManagement
 import app.conduit.android.data.SessionsFilter
 import app.conduit.android.proto.SessionSummary
 import app.conduit.android.ui.theme.ConduitColors
 import app.conduit.android.ui.theme.ConduitDropdownMenu
+import app.conduit.android.ui.theme.conduitMenuItemColors
 
 // Chat management UI shared by the Chats list and a chat's ⋯ menu
 // (Plan 2, task 2.2). Every label is the iOS app's
@@ -64,11 +71,8 @@ sealed interface SessionAction {
     data object ReorderPinned : SessionAction
     data object MarkDone : SessionAction
     data object MarkNotDone : SessionAction
-    data object Unmute : SessionAction
-    data object MuteFifteenMinutes : SessionAction
-    data object MuteOneHour : SessionAction
-    data object MuteOneDay : SessionAction
-    data object MuteUntilUnmuted : SessionAction
+    /** Mutes the chat; a null [duration] unmutes it. */
+    data class Mute(val duration: ChatMutes.Duration?) : SessionAction
     data object Category : SessionAction
     data object Archive : SessionAction
     data object Delete : SessionAction
@@ -122,6 +126,51 @@ fun SessionActionsMenu(
             leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null, tint = ConduitColors.Destructive) },
             onClick = { onDismiss(); onAction(SessionAction.Delete) },
         )
+    }
+}
+
+/**
+ * Mute Notifications, which opens its durations in place, or the way out of
+ * [mute] (iOS `ChatMuteMenu`, `Conduit/Views/SidebarView.swift:1683-1720`).
+ * [onPick] gets null for Unmute.
+ */
+@Composable
+fun ChatMuteMenuItems(mute: ChatMutes.Mute?, onPick: (ChatMutes.Duration?) -> Unit) {
+    val context = LocalContext.current
+    var choosing by remember { mutableStateOf(false) }
+    if (mute != null) {
+        val label = mute.until?.let { trf("Unmute (Muted Until %s)", sessionTime(context, it / 1000.0)) }
+            ?: tr("Unmute Notifications")
+        DropdownMenuItem(
+            text = { Text(label) },
+            leadingIcon = { Icon(Icons.Rounded.NotificationsActive, contentDescription = null, modifier = Modifier.size(18.dp)) },
+            colors = conduitMenuItemColors(),
+            onClick = { onPick(null) },
+        )
+        return
+    }
+    DropdownMenuItem(
+        text = { Text(tr("Mute Notifications")) },
+        leadingIcon = { Icon(Icons.Rounded.NotificationsOff, contentDescription = null, modifier = Modifier.size(18.dp)) },
+        colors = conduitMenuItemColors(),
+        onClick = { choosing = !choosing },
+    )
+    if (choosing) {
+        ChatMutes.Duration.entries.forEach { duration ->
+            val label = when (duration) {
+                ChatMutes.Duration.FIFTEEN_MINUTES -> tr("For 15 Minutes")
+                ChatMutes.Duration.ONE_HOUR -> tr("For 1 Hour")
+                ChatMutes.Duration.ONE_DAY -> tr("For 1 Day")
+                ChatMutes.Duration.UNTIL_UNMUTED -> tr("Until I Unmute")
+            }
+            DropdownMenuItem(
+                text = { Text(label) },
+                // Lines the choices up under the words of the item that opened them.
+                leadingIcon = { Spacer(Modifier.size(18.dp)) },
+                colors = conduitMenuItemColors(),
+                onClick = { onPick(duration) },
+            )
+        }
     }
 }
 

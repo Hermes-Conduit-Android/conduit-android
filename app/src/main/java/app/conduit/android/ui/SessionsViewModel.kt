@@ -9,7 +9,7 @@ import app.conduit.android.data.ChatCache
 import app.conduit.android.data.ChatCategories
 import app.conduit.android.data.ChatCategoriesStore
 import app.conduit.android.data.ChatMutes
-import app.conduit.android.data.ChatMutesApi
+import app.conduit.android.data.ChatMutesStore
 import app.conduit.android.data.CredentialStore
 import app.conduit.android.data.Credentials
 import app.conduit.android.data.SessionManagement
@@ -108,8 +108,8 @@ class SessionsViewModel(
     private val onChatListChanged: ((List<SessionSummary>, List<String>) -> Unit)? = null,
     /** Called when the active sign-in's biometric lock setting toggles. */
     private val onBiometricLockChanged: (() -> Unit)? = null,
-    /** Muted chats route; null = feature off, tests and hosts without the plugin keep working. */
-    private val mutesApi: ChatMutesApi? = null,
+    /** App-scoped muted chats; null = feature off, as tests keep it. */
+    private val mutesStore: ChatMutesStore? = null,
     /** App-scoped chat categories; null = feature off, as tests keep it. */
     private val categoryStore: ChatCategoriesStore? = null,
 ) : ViewModel() {
@@ -153,9 +153,8 @@ class SessionsViewModel(
     private var reloadJob: Job? = null
     /** [readExtras], apart from the listing so no slow read holds the chats back. */
     private var extrasJob: Job? = null
-    /** Its Done and mutes reads: a mark or mute set here is newer than their answer, so it cancels them. */
+    /** Its Done read: a mark set here is newer than its answer, so it cancels it. */
     private var doneRead: Job? = null
-    private var mutesRead: Job? = null
     // Mutation reloads run outside reloadJob. Only the latest listing may publish or save.
     private var listingGeneration = 0L
 
@@ -172,6 +171,9 @@ class SessionsViewModel(
         // is asked again (iOS `SavedChatList`, OfflineChatCache.swift:211-232).
         seedFromCache(committedProfile)
         seedProfilesFromCache()
+        mutesStore?.let { store ->
+            viewModelScope.launch { store.mutes.collect { mutes -> _state.update { it.copy(mutes = mutes) } } }
+        }
         // reload on StreamEvent.SessionsChanged, debounced 500 ms
         viewModelScope.launch {
             connection.events
@@ -327,10 +329,7 @@ class SessionsViewModel(
         doneRead = launch {
             answerOrNull { connection.doneIds(profile) }?.let { publish(done = it) }
         }
-        if (mutesApi != null) mutesRead = launch {
-            val mutes = answerOrNull { mutesApi.read(nowMs()) } ?: return@launch
-            _state.update { it.copy(mutes = it.mutes.droppingEnded(nowMs()).replacing(mutes, profile, activeDashboardId())) }
-        }
+        mutesStore?.read(profile)
         // Pulse's home chat (iOS `rememberPulseHome`): gateway-wide, read once per connection / refresh.
         if (includePulse) launch {
             val page = answerOrNull { connection.pulseApi()?.feed(proposals = false, looks = false) } ?: return@launch
@@ -579,30 +578,9 @@ class SessionsViewModel(
 
     // --- mutes ---
 
-    /**
-     * Mute the chats for [duration] (null unmutes them): shown at once, then
-     * on the host, whose answer replaces what this showed. A failed write puts
-     * back the previous mutes and re-reads them without a notice, as iOS does.
-     */
-    fun setChatMute(sessions: List<SessionSummary>, duration: ChatMutes.Duration?) {
-        val api = mutesApi ?: return
-        val ids = sessions.flatMap { ChatMutes.idsFor(it) }.distinct().take(ChatMutes.MAX_IDS)
-        if (ids.isEmpty()) return
-        val profile = _state.value.currentProfile
-        val now = nowMs()
-        val previous = _state.value.mutes
-        mutesRead?.cancel()
-        _state.update { it.copy(mutes = previous.setting(ids, duration, profile, now)) }
-        viewModelScope.launch {
-            val answered = answerOrNull { api.set(ids, duration, now) }
-            if (answered != null) {
-                val dashboardId = activeDashboardId()
-                _state.update { it.copy(mutes = it.mutes.replacing(answered, profile, dashboardId)) }
-            } else {
-                _state.update { it.copy(mutes = previous) }
-                reloadInternal(clearError = false)
-            }
-        }
+    /** Mutes the chat for [duration]; null unmutes it. */
+    fun setChatMute(session: SessionSummary, duration: ChatMutes.Duration?) {
+        mutesStore?.set(ChatMutes.idsFor(session), duration, _state.value.currentProfile)
     }
 
     // --- categories (iOS `AppState+ChatCategories`) ---
