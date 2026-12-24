@@ -1718,15 +1718,17 @@ private fun ScheduledReportCard(
                 modifier = Modifier.padding(bottom = 6.dp),
             )
             if (expanded) {
-                MarkdownContent(
-                    content = report.shown,
-                    imageLoader = imageLoader,
-                    resolvePicture = resolvePicture,
-                    pictureBaseUrl = pictureBaseUrl,
-                    onOpenPicture = onOpenPicture,
-                    allowFileCards = true,
-                    inReport = true,
-                )
+                QuotableSelection(onQuote) {
+                    MarkdownContent(
+                        content = report.shown,
+                        imageLoader = imageLoader,
+                        resolvePicture = resolvePicture,
+                        pictureBaseUrl = pictureBaseUrl,
+                        onOpenPicture = onOpenPicture,
+                        allowFileCards = true,
+                        inReport = true,
+                    )
+                }
             } else {
                 Text(
                     text = remember(report) { report.preview },

@@ -890,7 +890,8 @@ A report the bot acts on is the same card, folded to one line (the job's name
 and the time) above the bot's reply. Tap it to open it. It always shows, as its
 reply would otherwise have no visible cause.
 
-- **Quote** puts the job name and report in the composer.
+- **Quote** puts the job name and report in the composer. In an open report,
+  select a passage and choose **Quote** from the menu to quote only that.
 - **Copy** copies the report as plain text.
 - The speaker reads the report with Read Aloud, folded or open, and only on a
   tap.
