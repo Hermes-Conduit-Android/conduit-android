@@ -92,15 +92,19 @@ class CallPhotoTest {
             scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler)),
             now = { currentTime },
         )
-        call.start()
-        peer.started()
-        val failure = runBlocking { addCallPhoto(context, photo(64, 48), chat(ChatIds(live = "live", stored = "stored")), call) }
-        assertNull(failure)
-        advanceTimeBy(5_000)
-        val notes = peer.appended("session.thinking.append").filter { "took a photo" in it }
-        assertEquals(1, notes.size)
-        assertTrue("You can't see it, but Hermes can" in notes.single())
-        call.release()
+        try {
+            call.start()
+            peer.started()
+            val failure = runBlocking { addCallPhoto(context, photo(64, 48), chat(ChatIds(live = "live", stored = "stored")), call) }
+            assertNull(failure)
+            advanceTimeBy(5_000)
+            val notes = peer.appended("session.thinking.append").filter { "took a photo" in it }
+            assertEquals(1, notes.size)
+            assertTrue("You can't see it, but Hermes can" in notes.single())
+        } finally {
+            // A call left running would keep the test's clock going for good.
+            call.release()
+        }
         AttachmentStaging.delete(store.pendingFor("stored", "dash")!!.attachment)
     }
 
