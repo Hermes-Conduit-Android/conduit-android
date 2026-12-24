@@ -72,6 +72,7 @@ This revision updates the 2026-12-09 audit (master `466893f`); it does not super
 
 - **Linked rooms: partial.** Receiving and answering invites is built: `RoomInvitesApi` (`data/RoomInvites.kt:231-249`), the join card `RoomInviteSheet` (`ui/RoomExtrasUi.kt:154`), and the Room Invites section in `ui/GroupChatsScreen.kt:361-409`. Still missing: creating and managing Links with friends' Conduits, and sending or drafting invites from Android. `RoomInvitesApi` has no send or create call.
 - **Per-room pictures.** Room settings carry no picture. There is no picture or avatar field in `data/GroupsApi.kt`, `data/GroupRoomSettings.kt` or `ui/GroupRoomSettingsSheet.kt`. Room file attachments exist, but they are not a room picture.
+- **Media in rooms: partial.** A bot's `MEDIA:` file is a card, as in a chat. Its pictures and videos aren't drawn (`RoomMessage` in `ui/GroupChatsScreen.kt` passes no picture loader), and a bot taken out of the room keeps its tags as text, where iOS still reads them through the room's former members.
 
 **Bots**
 
