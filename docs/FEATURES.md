@@ -737,6 +737,8 @@ app, MCP server, plugin or skill.
   Conduit tells Hermes to check the account right away. **Try Again** asks for a
   new page when the old one failed or expired, and **Skip** leaves that app out
   while the others go on.
+- When Hermes suggests apps, **Browse Apps** opens the apps page with the
+  suggested ones first.
 - An install or a server's setup shows the keys it asks for, what an MCP server
   runs or contacts, and a catalog item's tier and security scan, with
   **Install** (or **Connect**, **Turn on**, **Turn off**, **Remove**) and
@@ -1303,6 +1305,14 @@ also reachable from the chat menu and Bots tab) lets you:
   editable here. **Not built**: a server's own page and editor, in-app
   OAuth sign-in (an OAuth connector tells you to finish signing in from
   the Hermes dashboard), Add Server by hand, and saved keys.
+- **Apps** (at the top of Connectors, when the Hermes has hosted apps). The
+  apps Hermes reaches through Nous Portal, such as Gmail, Slack or Notion.
+  **Browse Apps** lists the catalog by category with a search. An app's page
+  connects it on the app's own sign-in page in a browser tab, names its
+  accounts, signs one in again or disconnects it, and switches the app or
+  single tools off for Hermes. A sign-in you leave is given up, so no
+  half-made account stays behind. What your organization turned off can't be
+  switched on here. Hermes and Nous Portal keep the sign-ins, never Conduit.
 - **Plugins.** Installed agent plugins (switch, Update, Remove) and the
   curated catalog with Install. Hermes installs plugins for the host's
   default profile, so other profiles read the list but cannot change it.
