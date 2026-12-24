@@ -116,7 +116,7 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
     var resumeError: Throwable? = null
     /** Per-id resume failures, thrown before [resumeError]/[resumeHandler]; ids not named pass. */
     val resumeErrorsById = mutableMapOf<String, Throwable>()
-    var resumeHandler: ((String, String?) -> Resumed)? = null
+    var resumeHandler: (suspend (String, String?) -> Resumed)? = null
     /** Events the gateway sends while the resume answer is on its way. */
     var resumeEmits: List<StreamEvent> = emptyList()
 
@@ -137,6 +137,7 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
 
     // bot chat lookup for a workstream tap's Bot Chat surface (#145)
     var botChatRows: List<app.conduit.android.proto.BotChatLookupRow>? = null
+    var botChatFindGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
     var botChatCreateResult: String? = null
     val botChatFindCalls = mutableListOf<String>()
     val botChatCreateCalls = mutableListOf<String>()
@@ -163,6 +164,7 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
     var profilesResult: List<String> = listOf("default")
     var botRosterResult: app.conduit.android.proto.BotRosterSnapshot? = null
     var botRosterError: Throwable? = null
+    val botAvatars = mutableMapOf<String, ByteArray>()
     var sessionsError: Throwable? = null
     var sessionsCalls = 0
 
@@ -225,6 +227,7 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
     override suspend fun profiles(): List<String> = profilesResult
     override suspend fun botRoster(): app.conduit.android.proto.BotRosterSnapshot? =
         botRosterError?.let { throw it } ?: botRosterResult
+    override suspend fun botAvatar(name: String): ByteArray? = botAvatars[name]
     override suspend fun modelDefaults(): app.conduit.android.data.ProfileModelDefaults? {
         modelDefaultsCalls++
         modelDefaultsError?.let { throw it }
@@ -275,6 +278,7 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
 
     val sendSubmissionIds = mutableListOf<String?>()
     val sendVoiceTurns = mutableListOf<Boolean>()
+    val sendSpoken = mutableListOf<Boolean>()
     val queuedSendSubmissionIds = mutableListOf<String?>()
     val queuedSendVoiceTurns = mutableListOf<Boolean>()
 
@@ -286,11 +290,13 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
         expectedGeneration: Int?,
         profile: String?,
         voiceTurn: Boolean,
+        spoken: Boolean,
     ) {
         sendCalls += id to text
         sendImages += images
         sendSubmissionIds += submissionId
         sendVoiceTurns += voiceTurn
+        sendSpoken += spoken
         sendHandler?.invoke(id, text, images, submissionId)
         sendError?.let { throw it }
     }
@@ -301,6 +307,7 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
         images: List<String>,
         submissionId: String?,
         voiceTurn: Boolean,
+        spoken: Boolean,
     ) {
         queuedSendCalls += id to text
         queuedSendImages += images
@@ -378,6 +385,7 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
 
     override suspend fun findBotChatSession(profile: String): List<app.conduit.android.proto.BotChatLookupRow>? {
         botChatFindCalls += profile
+        botChatFindGate?.await()
         return botChatRows
     }
 

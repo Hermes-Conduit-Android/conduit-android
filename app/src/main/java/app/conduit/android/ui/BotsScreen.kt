@@ -6,7 +6,6 @@ import android.graphics.SweepGradient
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -28,6 +27,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -119,9 +119,9 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.LocalView
 import androidx.core.content.edit
@@ -135,6 +135,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -158,6 +159,7 @@ import app.conduit.android.data.BotWorkRefresh
 import app.conduit.android.data.BotWorkSnapshot
 import app.conduit.android.data.BotWorkStore
 import app.conduit.android.data.BotWorkStoreState
+import app.conduit.android.data.ChatDeviceSettings
 import app.conduit.android.data.NeedsYouStore
 import app.conduit.android.data.SessionSubtitle
 import app.conduit.android.data.tr
@@ -169,6 +171,7 @@ import app.conduit.android.proto.BotProfile
 import app.conduit.android.proto.GroupMember
 import app.conduit.android.proto.GroupRoom
 import app.conduit.android.proto.StarterFace
+import app.conduit.android.proto.StreamEvent
 import app.conduit.android.ui.orbs.ConduitOrb
 import app.conduit.android.ui.theme.AccentButtonStyle
 import app.conduit.android.ui.theme.AppearanceSettings
@@ -203,6 +206,11 @@ import app.conduit.android.ui.work.BotsHomeWorkSection
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -321,6 +329,12 @@ fun BotsScreen(
         if (socketState == SocketState.Open && state.roster.isNotEmpty()) {
             viewModel.refreshStatuses()
         }
+    }
+
+    // The screen opens an Ask's chat, not the lookup: a rotation meanwhile replaces the navigation it would have used.
+    LaunchedEffect(state.asked) { viewModel.takeAsked()?.let { onOpenChat(it.stored, it.profile) } }
+    DisposableEffect(viewModel) {
+        onDispose { if (context.findActivity()?.isChangingConfigurations != true) viewModel.cancelAsk() }
     }
 
     // Hosted Group Rooms state (loaded via WS JSON-RPC without hammering HTTP endpoints).
@@ -449,6 +463,18 @@ fun BotsScreen(
         BotsLayout.entries.firstOrNull { it.name == stored } ?: BotsLayout.Grid
     }
     var layout by rememberSaveable { mutableStateOf(initialLayout) }
+    // A lone bot's last reply comes from its chat's history: read now, when that chat may have moved on, and as
+    // turns end. Conflated, so a slow read never holds up the app's other listeners.
+    val replyBot = state.visible.singleOrNull().takeIf { layout != BotsLayout.List }
+    LaunchedEffect(replyBot?.name, replyBot?.canonicalSession, state.statuses[replyBot?.name], socketState) {
+        if (replyBot == null || socketState != SocketState.Open) return@LaunchedEffect
+        (effectiveConnection?.events ?: emptyFlow())
+            .filter { it is StreamEvent.MessageComplete }
+            .map { }
+            .onStart { emit(Unit) }
+            .conflate()
+            .collect { viewModel.refreshLastReply(replyBot) }
+    }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     var showHiddenBots by rememberSaveable { mutableStateOf(false) }
     var deleteFor by remember { mutableStateOf<BotProfile?>(null) }
@@ -811,6 +837,8 @@ fun BotsScreen(
                                 largeFontScale = largeFontScale,
                                 motionAllowed = !reduceMotion,
                                 onOpen = openBot,
+                                askDrafts = viewModel.askDrafts,
+                                onAsk = viewModel::ask,
                                 actions = actions,
                                 menuCallbacks = botMenuCallbacks,
                                 workUi = workUi,
@@ -904,6 +932,7 @@ fun BotsScreen(
                         bot = bot,
                         size = 52.dp,
                         picture = state.pictures[bot.name],
+                        moving = state.moving[bot.name],
                     )
                 },
                 roomNameForId = { roomId -> roomsById[roomId]?.name },
@@ -1624,6 +1653,8 @@ private fun BotsAdaptiveRoster(
     largeFontScale: Boolean,
     motionAllowed: Boolean,
     onOpen: (BotProfile) -> Unit,
+    askDrafts: MutableMap<String, String>,
+    onAsk: (BotProfile) -> Unit,
     actions: BotMenuActions,
     menuCallbacks: BotContextMenuCallbacks,
     workUi: BotsHomeWorkUi,
@@ -1635,6 +1666,7 @@ private fun BotsAdaptiveRoster(
         verticalArrangement = Arrangement.spacedBy(14.dp),
         modifier = Modifier
             .fillMaxSize()
+            .imePadding()
             .conduitSoftEdgeFade(top = 10.dp, bottom = 20.dp),
     ) {
         if (isSearching && state.shown.isEmpty() && matchingHiddenBots.isEmpty()) {
@@ -1660,6 +1692,9 @@ private fun BotsAdaptiveRoster(
                             largeFontScale = largeFontScale,
                             motionAllowed = motionAllowed,
                             onOpen = { onOpen(soloBot) },
+                            askDraft = askDrafts[soloBot.name].orEmpty(),
+                            onAskDraftChange = { askDrafts[soloBot.name] = it },
+                            onAsk = { onAsk(soloBot) },
                             actions = actions,
                             menuCallbacks = menuCallbacks,
                             workUi = workUi,
@@ -2654,6 +2689,9 @@ private fun SoloBotSection(
     largeFontScale: Boolean,
     motionAllowed: Boolean,
     onOpen: () -> Unit,
+    askDraft: String,
+    onAskDraftChange: (String) -> Unit,
+    onAsk: () -> Unit,
     actions: BotMenuActions,
     menuCallbacks: BotContextMenuCallbacks,
     workUi: BotsHomeWorkUi,
@@ -2662,8 +2700,7 @@ private fun SoloBotSection(
 ) {
     val botName = botDisplayName(bot)
     val bio = bot.profileDescription.trim()
-    val preview = bot.canonicalSession?.preview?.let(BotWorkTextRender::plainPreview).orEmpty()
-    val lastActiveLabel = BotsListTime.label(bot.lastActivity)
+    val reply = state.lastReplies[bot.canonicalSession?.id]
     val hasWork = workUi.servesBotWorkstreams &&
         BotWorkChatChromeLogic.botsHomeWorkPreview(workUi.snapshots[bot.name]).isNotEmpty()
 
@@ -2712,15 +2749,18 @@ private fun SoloBotSection(
                     )
                 }
 
-                BotsHomeAskPill(
+                BotsHomeAskField(
                     botName = botName,
-                    onClick = onOpen,
+                    text = askDraft,
+                    onTextChange = onAskDraftChange,
+                    sending = state.opening != null,
+                    onSend = onAsk,
                 )
 
-                if (preview.isNotEmpty()) {
+                if (reply != null) {
                     BotLastReplyCard(
-                        preview = preview,
-                        lastActiveLabel = lastActiveLabel,
+                        preview = reply.text,
+                        timeLabel = BotsListTime.label(reply.at),
                         onClick = onOpen,
                     )
                 }
@@ -2771,65 +2811,86 @@ private fun SoloBotChatsSection(
     }
 }
 
-/**
- * Inline frosted Ask pill in Solo mode (matches iOS `BotsHomeAskField` geometry);
- * tapping opens/starts the canonical Bot Chat immediately.
- */
+/** A lone bot's Ask field (iOS `BotsHomeAskField`): what is typed here is sent in its Bot Chat, which opens. */
 @Composable
-private fun BotsHomeAskPill(
+private fun BotsHomeAskField(
     botName: String,
-    onClick: () -> Unit,
+    text: String,
+    onTextChange: (String) -> Unit,
+    sending: Boolean,
+    onSend: () -> Unit,
 ) {
     val view = LocalView.current
-    val reduceMotion = rememberReduceMotion()
-    val interactionSource = remember { MutableInteractionSource() }
+    val focus = LocalFocusManager.current
+    val device by ChatDeviceSettings.values.collectAsStateWithLifecycle()
     val shape = RoundedCornerShape(ConduitRadius.Composer)
+    val canSend = text.isNotBlank() && !sending
+    val send = {
+        if (canSend) {
+            Haptics.tap(view)
+            focus.clearFocus()
+            onSend()
+        }
+    }
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .conduitPressable(interactionSource = interactionSource, reduceMotion = reduceMotion)
-            .clip(shape)
             .background(ConduitColors.ComposerSurface, shape)
             .border(1.dp, ConduitColors.ComposerStroke, shape)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = ripple(bounded = true, color = ConduitColors.TextPrimary.copy(alpha = 0.10f)),
-                role = Role.Button,
-                onClick = {
-                    Haptics.tap(view)
-                    onClick()
-                },
-            )
-            .padding(start = 18.dp, end = 6.dp, top = 6.dp, bottom = 6.dp)
-            .semantics { contentDescription = trf("Message %s", botName) },
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(start = 18.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.Bottom,
     ) {
-        Text(
-            text = trf("Ask %s…", botName),
-            style = MaterialTheme.typography.bodyLarge,
-            color = ConduitColors.TextTertiary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+        BasicTextField(
+            value = text,
+            onValueChange = onTextChange,
+            enabled = !sending,
+            textStyle = MaterialTheme.typography.bodyLarge.copy(color = ConduitColors.TextPrimary),
+            cursorBrush = SolidColor(ConduitColors.Accent),
+            keyboardOptions = KeyboardOptions(
+                capitalization = if (device.autocorrect) KeyboardCapitalization.Sentences else KeyboardCapitalization.None,
+                autoCorrectEnabled = device.autocorrect,
+                imeAction = if (device.returnKeySends) ImeAction.Send else ImeAction.Default,
+            ),
+            keyboardActions = KeyboardActions(onSend = { send() }),
+            maxLines = 5,
             modifier = Modifier
                 .weight(1f)
-                .padding(vertical = 7.dp),
+                .align(Alignment.CenterVertically)
+                .noAutofill(),
+            decorationBox = { inner ->
+                Box(Modifier.heightIn(min = 44.dp).padding(vertical = 7.dp), contentAlignment = Alignment.CenterStart) {
+                    if (text.isEmpty()) {
+                        Text(
+                            text = trf("Ask %s…", botName),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = ConduitColors.TextTertiary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    inner()
+                }
+            },
         )
         Spacer(Modifier.width(4.dp))
         Box(
-            modifier = Modifier.size(44.dp),
+            modifier = Modifier
+                .size(44.dp)
+                .clip(CircleShape)
+                .clickable(enabled = canSend, role = Role.Button, onClick = send),
             contentAlignment = Alignment.Center,
         ) {
             Box(
                 modifier = Modifier
                     .size(32.dp)
                     .clip(CircleShape)
-                    .background(ConduitColors.Accent),
+                    .background(if (canSend) ConduitColors.Accent else ConduitColors.TextSecondary.copy(alpha = 0.35f)),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = Icons.Rounded.ArrowUpward,
-                    contentDescription = null,
+                    contentDescription = tr("Send"),
                     tint = ConduitColors.OnAccent,
                     modifier = Modifier.size(18.dp),
                 )
@@ -2841,7 +2902,7 @@ private fun BotsHomeAskPill(
 @Composable
 private fun BotLastReplyCard(
     preview: String,
-    lastActiveLabel: String?,
+    timeLabel: String?,
     onClick: () -> Unit,
 ) {
     val view = LocalView.current
@@ -2869,9 +2930,9 @@ private fun BotLastReplyCard(
                     style = MaterialTheme.typography.labelMedium,
                     color = ConduitColors.TextSecondary,
                 )
-                if (!lastActiveLabel.isNullOrBlank()) {
+                if (!timeLabel.isNullOrBlank()) {
                     Text(
-                        text = lastActiveLabel,
+                        text = timeLabel,
                         style = MaterialTheme.typography.labelMedium.tabularNumbers(),
                         color = ConduitColors.TextSecondary,
                     )
@@ -3361,6 +3422,7 @@ private fun BotPortraitCell(
                     bot = bot,
                     size = portraitSize,
                     picture = state.pictures[bot.name],
+                    moving = state.moving[bot.name].takeIf { !workUi.isOverviewOpen },
                 )
 
                 if (opening) {
@@ -4087,6 +4149,8 @@ internal fun BotFace(
     size: Dp,
     modifier: Modifier = Modifier,
     picture: ImageBitmap? = null,
+    /** The picture's file where a moving one plays; rows and pickers leave it out and stay still. */
+    moving: ByteArray? = null,
 ) {
     val face = bot.faceLook
     val label = botDisplayName(bot)
@@ -4099,12 +4163,7 @@ internal fun BotFace(
         contentAlignment = Alignment.Center,
     ) {
         if (picture != null) {
-            Image(
-                bitmap = picture,
-                contentDescription = label,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
+            BotPicture(picture, moving, contentDescription = label)
         } else if (face != null) {
             Canvas(Modifier.fillMaxSize()) { drawStarterFace(face) }
         } else {

@@ -16,6 +16,7 @@ import androidx.lifecycle.*
 import app.conduit.android.ConduitApp
 import app.conduit.android.MainActivity
 import app.conduit.android.data.*
+import app.conduit.android.launch.VoiceSettingsLinkBus
 import app.conduit.android.net.runCatchingDashboard
 import app.conduit.android.proto.Role
 import app.conduit.android.push.VisibleChat
@@ -98,6 +99,8 @@ class AssistantActivity : FragmentActivity() {
         launchId = savedInstanceState?.getString(EXTRA_LAUNCH_ID) ?: launchId
         setContent { ConduitTheme { AssistantOverlay(this) } }
         lifecycleScope.launch { contextStore?.lockShown?.collect { closeOverlay() } }
+        // Only a tap in the overlay itself: one in Conduit's own chats finds this activity paused.
+        lifecycleScope.launch { VoiceSettingsLinkBus.pending.collect { if (it && lifecycle.currentState == Lifecycle.State.RESUMED) openVoiceSettings() } }
         receiverRegistered = runCatching {
             ContextCompat.registerReceiver(this, screenOffReceiver, IntentFilter(Intent.ACTION_SCREEN_OFF), ContextCompat.RECEIVER_NOT_EXPORTED)
             true
@@ -277,7 +280,7 @@ class AssistantActivity : FragmentActivity() {
         prepareSession()
     }
 
-    internal fun sendPrompt(question: String, attachScreenText: Boolean, attachScreenshot: Boolean, onSent: () -> Unit, onError: () -> Unit = {}) {
+    internal fun sendPrompt(question: String, attachScreenText: Boolean, attachScreenshot: Boolean, onSent: () -> Unit, spoken: Boolean = false, onError: () -> Unit = {}) {
         val current = session ?: return
         if (loadingConversation || sendingPrompt) return
         val snapshot = contextStore?.forToken(token); val screen = snapshot?.screen; val text = question.trim()
@@ -286,7 +289,7 @@ class AssistantActivity : FragmentActivity() {
         val outbound = if (useText) ScreenContextPromptBuilder.build(screen, text) else text
         if (outbound.isBlank() && !useShot) return
         errorMessage = null
-        if (!useShot) { current.chat.send(outbound); onSent(); return }
+        if (!useShot) { current.chat.send(outbound, spoken = spoken); onSent(); return }
 
         sendingPrompt = true
         lifecycleScope.launch {
@@ -318,7 +321,7 @@ class AssistantActivity : FragmentActivity() {
                 }
                 val attachment = owned.getAndSet(null) ?: return@launch
                 val delivered = CompletableDeferred<Boolean>()
-                current.chat.sendWithOneShotAttachment(outbound, attachment) { delivered.complete(it) }
+                current.chat.sendWithOneShotAttachment(outbound, attachment, spoken) { delivered.complete(it) }
                 if (delivered.await()) {
                     onSent()
                 } else {
@@ -349,10 +352,19 @@ class AssistantActivity : FragmentActivity() {
 
     internal fun openInConduit() = openConduit(startVoiceCall = false)
     internal fun openLiveCallInConduit() = openConduit(startVoiceCall = true)
-    private fun openConduit(startVoiceCall: Boolean) {
-        if (lockScreenMode && keyguard?.isKeyguardLocked == true) dismissKeyguardThen(onCancelled = {}) { launchMainActivity(startVoiceCall) }
-        else launchMainActivity(startVoiceCall)
+    private fun openConduit(startVoiceCall: Boolean) = unlockedThen { launchMainActivity(startVoiceCall) }
+
+    /** Hermes' link to Voice settings, tapped in the overlay: AppNav opens them once Conduit is in front. */
+    private fun openVoiceSettings() = unlockedThen(onCancelled = VoiceSettingsLinkBus::consume) {
+        runCatching { startActivity(mainActivityIntent()) }.onFailure { VoiceSettingsLinkBus.consume() }
+        closeOverlay()
     }
+
+    private fun unlockedThen(onCancelled: () -> Unit = {}, open: () -> Unit) =
+        if (lockScreenMode && keyguard?.isKeyguardLocked == true) dismissKeyguardThen(onCancelled, open) else open()
+
+    private fun mainActivityIntent() = Intent(this, MainActivity::class.java)
+        .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
 
     private fun launchMainActivity(startVoiceCall: Boolean) {
         if (isFinishing) return
@@ -376,10 +388,7 @@ class AssistantActivity : FragmentActivity() {
         stopVoiceForDismiss()
         if (startVoiceCall) VoiceLaunch.request(profile = profile, dashboardId = app?.dashboardRegistry?.activeId(), sessionId = targetSessionId)
         runCatching {
-            startActivity(Intent(this, MainActivity::class.java).apply {
-                action = Intent.ACTION_VIEW; data = Uri.parse(uri)
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            })
+            startActivity(mainActivityIntent().setAction(Intent.ACTION_VIEW).setData(Uri.parse(uri)))
         }.onFailure { if (startVoiceCall) VoiceLaunch.clear() }
         closeOverlay()
     }

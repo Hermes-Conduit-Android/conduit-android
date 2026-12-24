@@ -1,6 +1,7 @@
 package app.conduit.android.ui
 
 import app.conduit.android.data.tr
+import app.conduit.android.data.AnimatedPicture
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.conduit.android.data.BotCategories
@@ -12,6 +13,7 @@ import app.conduit.android.data.BotCategorySection
 import app.conduit.android.data.BotChatGateway
 import app.conduit.android.data.BotChatOpener
 import app.conduit.android.data.BotEditorDraft
+import app.conduit.android.data.BotLastReply
 import app.conduit.android.data.BotManager
 import app.conduit.android.data.BotOrder
 import app.conduit.android.data.BotWorkFeed
@@ -33,7 +35,9 @@ import app.conduit.android.net.dashboardErrorMessage
 import app.conduit.android.proto.BotChatLookupRow
 import app.conduit.android.proto.BotProfile
 import app.conduit.android.proto.GroupRoom
+import app.conduit.android.push.ChatReplyHandoff
 import android.graphics.BitmapFactory
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import kotlinx.coroutines.CancellationException
@@ -48,6 +52,9 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/** Where an Ask goes: a bot's profile and its Bot Chat's stored id. */
+data class AskedChat(val profile: String, val stored: String)
+
 /** What Bots Home shows (iOS `V2BotsView` + `BotRosterView`). */
 data class BotsUiState(
     /** Every bot Hermes listed, hidden ones included. */
@@ -59,13 +66,19 @@ data class BotsUiState(
     val query: String = "",
     /** The bot whose chat is opening. */
     val opening: String? = null,
+    /** The chat an Ask is to be sent in, until the screen opens it. */
+    val asked: AskedChat? = null,
     val error: String? = null,
     /** The order the person set by moving portraits; empty follows Hermes' (pinned, then newest activity). */
     val order: BotOrder = BotOrder(),
     /** Bot pictures read from `profiles.get_asset`, by profile name. */
     val pictures: Map<String, ImageBitmap> = emptyMap(),
+    /** The file of each picture in [pictures] that moves, for the faces that play it. */
+    val moving: Map<String, ByteArray> = emptyMap(),
     /** What each bot is doing now, by profile name; a bot with no entry is idle. */
     val statuses: Map<String, BotPortraitStatus> = emptyMap(),
+    /** What a bot last said in its Bot Chat, by that chat's id. */
+    val lastReplies: Map<String, BotLastReply> = emptyMap(),
     /** A sentence about the last management action (Made a copy, Could not update...). */
     val notice: String? = null,
     /** The order of the category headings the person set (synced as `bots.categories`). */
@@ -131,7 +144,15 @@ class BotsViewModel(
     private val rosterDashboard: () -> String? = { null },
     /** A bot was deleted, and its profile's chats with it. */
     private val onBotDeleted: (profile: String) -> Unit = {},
+    /** Reads the newest reply in a chat's saved history; null when there is none to show. */
+    private val lastReply: suspend (sessionId: String, profile: String) -> BotLastReply? = { _, _ -> null },
+    /** Hands words typed on Bots Home to the chat that is about to open. */
+    private val sendToChat: (stored: String, text: String) -> Unit = ChatReplyHandoff::put,
 ) : ViewModel() {
+
+    /** What is typed in a bot's Ask field, by profile name: kept here so a rotation or another tab keeps it. */
+    val askDrafts = mutableStateMapOf<String, String>()
+    private var askJob: kotlinx.coroutines.Job? = null
 
     private var statusJob: kotlinx.coroutines.Job? = null
     private var pendingStatusRefresh: Boolean = false
@@ -443,6 +464,46 @@ class BotsViewModel(
         }
     }
 
+    /**
+     * Sends [bot]'s Ask field to its Bot Chat (iOS `askBotFromHome`): finds the chat, then
+     * [BotsUiState.asked] has the screen open it. The words stay in the field until [takeAsked].
+     */
+    fun ask(bot: BotProfile) {
+        if (askDrafts[bot.name].isNullOrBlank() || _state.value.opening != null) return
+        val notSent = tr("Conduit couldn't confirm that chat on Hermes, so nothing was sent. Try again.")
+        if (connection.state.value != SocketState.Open) return _state.update { it.copy(error = notSent) }
+        val dashboard = rosterDashboard()
+        _state.update { it.copy(opening = bot.name, error = null) }
+        askJob = viewModelScope.launch {
+            val stored = opener.open(bot).getOrNull()?.takeIf { rosterDashboard() == dashboard }
+            _state.update {
+                if (stored == null) it.copy(opening = null, error = notSent) else it.copy(asked = AskedChat(bot.name, stored))
+            }
+        }
+    }
+
+    /** The chat an Ask found, once: its words leave the field for that chat as the screen opens it. */
+    fun takeAsked(): AskedChat? {
+        val asked = _state.value.asked ?: return null
+        _state.update { it.copy(asked = null, opening = null) }
+        askDrafts.remove(asked.profile)?.let { sendToChat(asked.stored, it.trim()) }
+        return asked
+    }
+
+    /** The person left before the chat was found: nothing is sent and the words stay in the field. */
+    fun cancelAsk() {
+        if (askJob?.isActive != true && _state.value.asked == null) return
+        askJob?.cancel()
+        _state.update { it.copy(asked = null, opening = null) }
+    }
+
+    /** Reads [bot]'s last reply again. One already shown stays when the read fails or finds none. */
+    suspend fun refreshLastReply(bot: BotProfile) {
+        val chat = bot.canonicalSession ?: return
+        val reply = lastReply(chat.resolvedId?.ifEmpty { null } ?: chat.id, bot.name) ?: return
+        _state.update { it.copy(lastReplies = it.lastReplies + (chat.id to reply)) }
+    }
+
     // --- pictures (iOS `loadBotAvatarIfNeeded`) ---
 
     /** Reads the pictures of the bots that have one and aren't read yet. */
@@ -450,7 +511,7 @@ class BotsViewModel(
         for (bot in bots) {
             if (!bot.hasAvatar) {
                 // A picture removed elsewhere stops showing, on disk too.
-                if (pictureRequested.remove(bot.name)) _state.update { it.copy(pictures = it.pictures - bot.name) }
+                if (pictureRequested.remove(bot.name)) dropPicture(bot.name)
                 pictureStore?.let { store ->
                     viewModelScope.launch(Dispatchers.IO) { store.remove(bot.name) }
                 }
@@ -502,9 +563,18 @@ class BotsViewModel(
         } catch (e: Exception) {
             null
         } ?: return false
-        _state.update { it.copy(pictures = it.pictures + (name to bitmap)) }
+        val moves = AnimatedPicture.parse(bytes)?.isAnimated == true
+        _state.update {
+            it.copy(
+                pictures = it.pictures + (name to bitmap),
+                moving = if (moves) it.moving + (name to bytes) else it.moving - name,
+            )
+        }
         return true
     }
+
+    private fun dropPicture(name: String) =
+        _state.update { it.copy(pictures = it.pictures - name, moving = it.moving - name) }
 
     /** Reads [name]'s picture again after the person changed it. */
     fun reloadPicture(name: String) {
@@ -647,7 +717,7 @@ class BotsViewModel(
         if (message != null) _state.update { it.copy(error = message) }
         else {
             onBotDeleted(bot.name)
-            _state.update { it.copy(pictures = it.pictures - bot.name) }
+            dropPicture(bot.name)
             pictureStore?.let { store -> withContext(Dispatchers.IO) { store.remove(bot.name) } }
         }
     }
@@ -712,7 +782,7 @@ class BotsViewModel(
             if (draft.newAvatarPng != null) reloadPicture(bot.name)
             if (draft.removesAvatar && draft.newAvatarPng == null) {
                 pictureRequested.remove(bot.name)
-                _state.update { it.copy(pictures = it.pictures - bot.name) }
+                dropPicture(bot.name)
                 pictureStore?.let { store -> withContext(Dispatchers.IO) { store.remove(bot.name) } }
             }
             afterWrite()

@@ -4,6 +4,7 @@ import app.conduit.android.proto.BotChatLookupRow
 import app.conduit.android.proto.BotChatResolution
 import app.conduit.android.proto.BotChatResolver
 import app.conduit.android.proto.BotProfile
+import kotlinx.coroutines.TimeoutCancellationException
 
 /** The two gateway calls opening a Bot Chat takes (a slice of the connection). */
 interface BotChatGateway {
@@ -31,6 +32,9 @@ class BotChatOpener(private val gateway: BotChatGateway) {
     private suspend fun create(bot: BotProfile): Result<String> {
         val stored = try {
             gateway.create(bot.name)
+        } catch (e: TimeoutCancellationException) {
+            // A call Hermes didn't answer in time failed; it is a cancellation only by type.
+            return Result.failure(e)
         } catch (e: kotlin.coroutines.cancellation.CancellationException) {
             throw e
         } catch (e: Throwable) {
@@ -51,6 +55,8 @@ class BotChatOpener(private val gateway: BotChatGateway) {
 
     private suspend fun lookup(profile: String): List<BotChatLookupRow>? = try {
         gateway.find(profile)
+    } catch (_: TimeoutCancellationException) {
+        null
     } catch (e: kotlin.coroutines.cancellation.CancellationException) {
         throw e
     } catch (_: Throwable) {

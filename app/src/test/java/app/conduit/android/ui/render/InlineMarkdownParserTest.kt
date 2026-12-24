@@ -201,6 +201,8 @@ class InlineMarkdownParserTest {
         assertEquals(listOf(session), urls(InlineMarkdownParser.parse("[Open W3]($session)", darkPalette)))
         listOf(
             "conduit://connect?url=https%3A%2F%2Fexample.invalid",
+            "conduit://pair?v=1&m=https%3A%2F%2Fexample.invalid",
+            "conduit://signin?v=1&m=https%3A%2F%2Fexample.invalid",
             "conduit://widget/v1/open",
             "javascript:alert(1)",
         ).forEach { url ->
@@ -208,6 +210,14 @@ class InlineMarkdownParserTest {
             assertEquals(url, emptyList<String>(), urls(s))
             assertEquals("Open", s.text)
         }
+    }
+
+    /** Hermes gives this one when it may not change settings; other pages have no route from a chat. */
+    @Test
+    fun voiceSettingsIsTheOnlySettingsLink() {
+        val voice = "conduit://settings/voice"
+        assertEquals(listOf(voice), urls(InlineMarkdownParser.parse("[Voice settings]($voice)", darkPalette)))
+        assertEquals(emptyList<String>(), urls(InlineMarkdownParser.parse("[Open](conduit://settings/calls)", darkPalette)))
     }
 
     @Test

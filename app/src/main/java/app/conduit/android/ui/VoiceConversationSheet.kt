@@ -110,7 +110,7 @@ import kotlin.math.hypot
 /** A [ChatViewModel] as the chat a voice conversation talks through. */
 class ChatVoicePort(private val vm: ChatViewModel, private val classic: Boolean = false) : VoiceChatPort {
     override val updates = vm.state.map { it.messages to it.busy }
-    override fun send(text: String) = vm.send(text, voiceTurn = classic)
+    override fun send(text: String) = vm.send(text, voiceTurn = classic, spoken = true)
     override fun stop() = vm.stop()
 }
 
@@ -169,7 +169,7 @@ internal fun createVoiceCall(
             runtimeId = { viewModel.ids.live ?: viewModel.ids.stored },
             redirectTurn = { text ->
                 if (viewModel.state.value.busy) {
-                    viewModel.steer(text)
+                    viewModel.steer(text, spoken = true)
                     LocalLiveRedirectResult.Redirected
                 } else {
                     LocalLiveRedirectResult.NotRunning
@@ -347,7 +347,8 @@ fun VoiceConversationSheet(
     val close = { controller.close(); onClose() }
     BackHandler(onBack = close)
 
-    val voiceMode = app.voicePrefs.voiceMode
+    // The mode this call runs on: Hermes may change the setting while it goes on.
+    val voiceMode = remember(controller) { app.voicePrefs.voiceMode }
     val live = voiceMode == VoiceMode.LocalLive || voiceMode.liveProvider != null
     val animateOrb = app.voicePrefs.animateCallOrb
     var showTranscript by remember { mutableStateOf(false) }

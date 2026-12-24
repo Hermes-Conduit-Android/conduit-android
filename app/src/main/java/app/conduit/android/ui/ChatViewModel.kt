@@ -998,11 +998,10 @@ class ChatViewModel(
      *
      * `ChatReducer.userSent`, clear composer immediately, then
      * `connection.send(ids.live ?: ids.stored, text)`. On failure set
-     * `state.error` and keep the text in the composer.
+     * `state.error` and keep the text in the composer. [spoken]: said rather
+     * than typed; [voiceTurn] marks Classic voice only.
      */
-    fun send(text: String) = send(text, voiceTurn = false)
-
-    fun send(text: String, voiceTurn: Boolean) {
+    fun send(text: String, voiceTurn: Boolean = false, spoken: Boolean = voiceTurn) {
         val slash = Parse.parseSlashCommand(text)
         if (slash != null) {
             // A slash command runs as typed: the reply and any pending screenshot stay waiting.
@@ -1026,10 +1025,10 @@ class ChatViewModel(
         val guided = withMiniAppGuidance(mentioned)
         val outbound = reference?.outboundText(guided, allAttachments.isNotEmpty()) ?: guided
         if (allAttachments.isNotEmpty()) {
-            sendWithAttachments(text, outbound, HeldSendMode.Send, reference, composerAttachments, pendingEntry, voiceTurn = voiceTurn)
+            sendWithAttachments(text, outbound, HeldSendMode.Send, reference, composerAttachments, pendingEntry, voiceTurn = voiceTurn, spoken = spoken)
             return
         }
-        sendOrHold(text, outbound, HeldSendMode.Send, reference, voiceTurn = voiceTurn)
+        sendOrHold(text, outbound, HeldSendMode.Send, reference, voiceTurn = voiceTurn, spoken = spoken)
     }
 
     /** [text] plus the mini app guide when it asks for or tweaks an app (see [MiniAppGuidance]). */
@@ -1462,7 +1461,7 @@ class ChatViewModel(
     fun sendComposer() = send(_composer.value)
 
     /**
-     * A reply push's Reply (iOS issue 3607): its words, sent in this chat as
+     * A reply push's Reply (iOS issue 3607) or Bots Home's Ask: its words, sent in this chat as
      * typed, once the chat has finished opening (including a transcript still
      * drawn from the offline copy). A turn already running gets them as the
      * next turn (Queue); they are never read as a slash command, carry no
@@ -1473,17 +1472,29 @@ class ChatViewModel(
     fun sendNotificationReply(text: String) {
         val words = text.trim()
         if (words.isEmpty()) return
+        // The notes a typed message carries for whom it tags and for mini apps.
+        fun outbound() = withMiniAppGuidance(BotMentions.middlewareAnnotation(words, mentionRoster, cacheProfile) ?: words)
         viewModelScope.launch {
-            if (!openedChat.await()) {
+            val opened = try {
+                openedChat.await()
+            } catch (t: CancellationException) {
+                // The person left before the chat opened: the words wait in the outbox, as typed ones do.
+                if (cacheDashboard == null || connection.savedCredentials()?.baseUrl == cacheDashboard) {
+                    hold(outbound(), HeldSendMode.Send, draftText = words, clearComposer = false)
+                }
+                throw t
+            }
+            if (!opened) {
                 keepNotificationReply(words)
                 return@launch
             }
+            val outbound = outbound()
             val mode = if (_source.value.busy) HeldSendMode.Queue else HeldSendMode.Send
             if (mustHold) {
                 // Held like any typed message while the socket is down; the
                 // composer keeps what the person typed (the words go above it
                 // if the held send fails).
-                if (!hold(words, mode, draftText = notificationReplyDraft(words), clearComposer = false)) {
+                if (!hold(outbound, mode, draftText = notificationReplyDraft(words), clearComposer = false)) {
                     keepNotificationReply(words)
                 }
                 return@launch
@@ -1493,19 +1504,18 @@ class ChatViewModel(
                 keepNotificationReply(words)
                 return@launch
             }
-            applyImmediate { ChatReducer.userSent(it, words) }
+            applyImmediate { ChatReducer.userSent(it, outbound) }
             val localId = _source.value.messages.last().id
             val submissionId = UUID.randomUUID().toString()
             try {
-                deliver(target, mode, words, submissionId = submissionId)
-            } catch (t: CancellationException) {
-                throw t
+                deliver(target, mode, outbound, submissionId = submissionId)
             } catch (t: Throwable) {
+                if (t is CancellationException && t !is TimeoutCancellationException) throw t
                 if (t is RpcSocketClosedException) {
                     // The socket went down under the send: held until a
                     // reconnect can say whether Hermes has it.
                     if (!hold(
-                            words,
+                            outbound,
                             mode,
                             possiblySent = !certainlyNotSent(t),
                             existingId = localId,
@@ -1534,7 +1544,7 @@ class ChatViewModel(
     private fun keepNotificationReply(words: String) = setComposer(notificationReplyDraft(words))
 
     /** Queue while a turn runs: `prompt.submit` with `queued: true` (the next turn). */
-    fun queue(text: String) {
+    fun queue(text: String, spoken: Boolean = false) {
         val composerAttachments = _attachments.value
         val pendingEntry = screenQuestions?.takePendingEntry(trackedSessionIds(), dashboardIdProvider())
         val allAttachments = listOfNotNull(pendingEntry?.attachment) + composerAttachments
@@ -1543,10 +1553,10 @@ class ChatViewModel(
         val guided = withMiniAppGuidance(text)
         val outbound = reference?.outboundText(guided, allAttachments.isNotEmpty()) ?: guided
         if (allAttachments.isNotEmpty()) {
-            sendWithAttachments(text, outbound, HeldSendMode.Queue, reference, composerAttachments, pendingEntry)
+            sendWithAttachments(text, outbound, HeldSendMode.Queue, reference, composerAttachments, pendingEntry, spoken = spoken)
             return
         }
-        sendOrHold(text, outbound, HeldSendMode.Queue, reference)
+        sendOrHold(text, outbound, HeldSendMode.Queue, reference, spoken = spoken)
     }
 
     /**
@@ -1555,7 +1565,7 @@ class ChatViewModel(
      * A socket dropping under either call holds the words, as a send does; a
      * redirect the gateway answered is never replayed blindly.
      */
-    fun steer(text: String) {
+    fun steer(text: String, spoken: Boolean = false) {
         val composerAttachments = _attachments.value
         val pendingEntry = screenQuestions?.takePendingEntry(trackedSessionIds(), dashboardIdProvider())
         val allAttachments = listOfNotNull(pendingEntry?.attachment) + composerAttachments
@@ -1564,13 +1574,13 @@ class ChatViewModel(
         if (allAttachments.isNotEmpty()) {
             val reference = referenceFor(text, hasAttachments = true)
             val outbound = reference?.outboundText(guided, true) ?: guided
-            sendWithAttachments(text, outbound, HeldSendMode.Steer, reference, composerAttachments, pendingEntry)
+            sendWithAttachments(text, outbound, HeldSendMode.Steer, reference, composerAttachments, pendingEntry, spoken = spoken)
             return
         }
         val reference = referenceFor(text)
         val outbound = reference?.outboundText(guided) ?: guided
         if (mustHold) {
-            hold(outbound, HeldSendMode.Steer, draftText = text, reference = reference)
+            hold(outbound, HeldSendMode.Steer, draftText = text, reference = reference, spoken = spoken)
             return
         }
         _composer.value = ""
@@ -1585,7 +1595,7 @@ class ChatViewModel(
                 if (outcome == RedirectOutcome.Rejected) {
                     val submissionId = UUID.randomUUID().toString()
                     try {
-                        submitTurn(target, outbound, submissionId = submissionId)
+                        submitTurn(target, outbound, submissionId = submissionId, spoken = spoken)
                     } catch (t: Throwable) {
                         if (t is RpcSocketClosedException) {
                             hold(
@@ -1595,6 +1605,7 @@ class ChatViewModel(
                                 draftText = text,
                                 reference = reference,
                                 submissionId = submissionId,
+                                spoken = spoken,
                             )
                             return@launch
                         }
@@ -1610,6 +1621,7 @@ class ChatViewModel(
                         possiblySent = !certainlyNotSent(t),
                         draftText = text,
                         reference = reference,
+                        spoken = spoken,
                     )
                     return@launch
                 }
@@ -1761,6 +1773,7 @@ class ChatViewModel(
     internal fun sendWithOneShotAttachment(
         text: String,
         attachment: Attachment,
+        spoken: Boolean = false,
         onComplete: (Boolean) -> Unit = {},
     ) {
         val mentioned = BotMentions.middlewareAnnotation(text, mentionRoster, cacheProfile) ?: text
@@ -1770,6 +1783,7 @@ class ChatViewModel(
             mode = HeldSendMode.Send,
             reference = null,
             attachments = listOf(attachment),
+            spoken = spoken,
             restoreOnFailure = false,
             deleteOnFailure = true,
             onDelivered = onComplete,
@@ -1785,6 +1799,7 @@ class ChatViewModel(
         pendingScreenshot: PendingScreenshot? = null,
         bypassRunningGuard: Boolean = false,
         voiceTurn: Boolean = false,
+        spoken: Boolean = voiceTurn,
         restoreOnFailure: Boolean = true,
         deleteOnFailure: Boolean = false,
         onDelivered: ((Boolean) -> Unit)? = null,
@@ -1797,7 +1812,7 @@ class ChatViewModel(
                 }
                 sendWithAttachments(
                     draft, outbound, mode, reference, attachments, retryPending,
-                    bypassRunningGuard = true, voiceTurn = voiceTurn,
+                    bypassRunningGuard = true, voiceTurn = voiceTurn, spoken = spoken,
                     restoreOnFailure = restoreOnFailure,
                     deleteOnFailure = deleteOnFailure,
                     onDelivered = onDelivered,
@@ -1851,7 +1866,7 @@ class ChatViewModel(
                 val staged = withContext(ioDispatcher) { stageUploads(target, allAttachments) }
                 stagedImages = staged.imagePaths
                 continueOpenConnection()
-                deliver(target, mode, AttachmentText.promptText(outbound, staged.fileReferences), staged.imagePaths, voiceTurn = voiceTurn)
+                deliver(target, mode, AttachmentText.promptText(outbound, staged.fileReferences), staged.imagePaths, voiceTurn = voiceTurn, spoken = spoken)
                 report(true)
             } catch (t: Throwable) {
                 val failedDetaches = if (target.isNotBlank()) detachOrRemember(target, stagedImages) else emptyList()
@@ -2018,13 +2033,14 @@ class ChatViewModel(
         reference: ComposerReplyReference?,
         bypassRunningGuard: Boolean = false,
         voiceTurn: Boolean = false,
+        spoken: Boolean = voiceTurn,
     ) {
         if (!bypassRunningGuard && guardRunningInboxSession(mode) {
-                sendOrHold(draft, outbound, mode, reference, bypassRunningGuard = true, voiceTurn = voiceTurn)
+                sendOrHold(draft, outbound, mode, reference, bypassRunningGuard = true, voiceTurn = voiceTurn, spoken = spoken)
             }
         ) return
         if (mustHold) {
-            hold(outbound, mode, draftText = draft, reference = reference, voiceTurn = voiceTurn)
+            hold(outbound, mode, draftText = draft, reference = reference, voiceTurn = voiceTurn, spoken = spoken)
             return
         }
         applyImmediate { ChatReducer.userSent(it, outbound) }   // append user message immediately
@@ -2038,7 +2054,7 @@ class ChatViewModel(
             try {
                 flushPendingDetaches(target)   // a message this stops must not continue the card
                 continueOpenConnection()
-                deliver(target, mode, outbound, submissionId = submissionId, voiceTurn = voiceTurn)
+                deliver(target, mode, outbound, submissionId = submissionId, voiceTurn = voiceTurn, spoken = spoken)
             } catch (t: Throwable) {
                 if (t is RpcSocketClosedException) {
                     // The socket went down under the send: the row stays, held until
@@ -2052,6 +2068,7 @@ class ChatViewModel(
                         reference = reference,
                         submissionId = submissionId,
                         voiceTurn = voiceTurn,
+                        spoken = spoken,
                     )
                     return@launch
                 }
@@ -2070,33 +2087,33 @@ class ChatViewModel(
     }
 
     /** One delivery of a message in [mode]: the RPC each composer action names. */
-    private suspend fun deliver(target: String, mode: HeldSendMode, text: String, images: List<String> = emptyList(), submissionId: String? = null, voiceTurn: Boolean = false) {
+    private suspend fun deliver(target: String, mode: HeldSendMode, text: String, images: List<String> = emptyList(), submissionId: String? = null, voiceTurn: Boolean = false, spoken: Boolean = voiceTurn) {
         when (mode) {
             HeldSendMode.Send -> {
                 flushPendingDetaches(target)
-                submitTurn(target, text, images, submissionId, voiceTurn)
+                submitTurn(target, text, images, submissionId, voiceTurn, spoken)
             }
             HeldSendMode.Queue -> {
                 flushPendingDetaches(target)
-                connection.sendQueued(target, text, images, submissionId, voiceTurn)
+                connection.sendQueued(target, text, images, submissionId, voiceTurn, spoken)
             }
             HeldSendMode.Steer -> {
                 flushPendingDetaches(target)
                 if (connection.redirect(target, text) == RedirectOutcome.Rejected) {
-                    submitTurn(target, text, images, submissionId, voiceTurn)
+                    submitTurn(target, text, images, submissionId, voiceTurn, spoken)
                 }
             }
             HeldSendMode.Interrupt -> {
                 flushPendingDetaches(target)
                 connection.interrupt(target)
-                submitTurn(target, text, images, submissionId, voiceTurn)
+                submitTurn(target, text, images, submissionId, voiceTurn, spoken)
             }
         }
     }
 
-    private suspend fun submitTurn(target: String, text: String, images: List<String> = emptyList(), submissionId: String? = null, voiceTurn: Boolean = false) {
+    private suspend fun submitTurn(target: String, text: String, images: List<String> = emptyList(), submissionId: String? = null, voiceTurn: Boolean = false, spoken: Boolean = voiceTurn) {
         onNotificationEvent(ChatNotificationEvent.TurnSubmitting(trackedSessionIds(target)))
-        connection.send(target, text, images, submissionId, voiceTurn = voiceTurn)
+        connection.send(target, text, images, submissionId, voiceTurn = voiceTurn, spoken = spoken)
         val linkId = ids.stored.trim().takeIf { it.isNotEmpty() } ?: target
         val chatTitle = _title.value?.trim()?.takeIf { it.isNotEmpty() } ?: tr("Chat")
         onNotificationEvent(
@@ -2159,6 +2176,7 @@ class ChatViewModel(
         clearComposer: Boolean = true,
         submissionId: String = UUID.randomUUID().toString(),
         voiceTurn: Boolean = false,
+        spoken: Boolean = voiceTurn,
     ): Boolean {
         retryPendingRekey()
         val held = HeldSends.Held(
@@ -2166,6 +2184,7 @@ class ChatViewModel(
             text = text,
             mode = mode,
             voiceTurn = voiceTurn,
+            spoken = spoken,
             possiblySent = possiblySent,
             draftText = draftText,
             replyQuote = reference?.text,
@@ -3740,6 +3759,7 @@ class ChatViewModel(
                     held.text,
                     submissionId = current.submissionId.ifBlank { held.id },
                     voiceTurn = held.voiceTurn,
+                    spoken = held.spoken,
                 )
                 if (!HeldSends.settleDelivered(key, held.id)) {
                     applyImmediate { it.copy(error = tr("Couldn't update queued message. Try again."), busy = false) }
@@ -4118,6 +4138,8 @@ object HeldSends {
         val mode: HeldSendMode,
         /** A Classic voice turn: keep `voice_turn` on replay. */
         val voiceTurn: Boolean = false,
+        /** Said rather than typed, in any voice mode. */
+        val spoken: Boolean = voiceTurn,
         /** The frame may already have been written: Hermes may have it. */
         val possiblySent: Boolean = false,
         /** What the composer held, for a failure that puts the words back. */

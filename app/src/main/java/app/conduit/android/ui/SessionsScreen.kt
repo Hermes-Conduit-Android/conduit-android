@@ -155,6 +155,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import app.conduit.android.ConduitApp
+import app.conduit.android.computer.DesktopOffer
 import app.conduit.android.data.AppLanguages
 import app.conduit.android.data.BotCategoryOps
 import app.conduit.android.data.BotOrderSync
@@ -180,11 +181,15 @@ import app.conduit.android.data.SessionsFilter
 import app.conduit.android.launch.ShortcutInboxLocalState
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
+import app.conduit.android.launch.ShortcutSendRuntime
+import app.conduit.android.location.LocationHooks
 import app.conduit.android.net.SocketState
 import app.conduit.android.proto.BotMode
 import app.conduit.android.proto.BotProfile
+import app.conduit.android.proto.Parse
 import app.conduit.android.proto.ProjectSummary
 import app.conduit.android.proto.SessionSummary
+import app.conduit.android.push.ChatReplyHandoff
 import app.conduit.android.push.PushPairingClient
 import app.conduit.android.ui.orbs.ConduitOrb
 import app.conduit.android.ui.orbs.OrbState
@@ -301,6 +306,7 @@ fun SessionsScreen(
     onOpenGroupRoom: ((roomId: String) -> Unit)? = null,
     /** Opens Edit Bot > Work settings for a bot profile (`profile`, `botName`). */
     onOpenBotWorkSettings: ((profile: String, botName: String) -> Unit)? = null,
+    onPairComputer: () -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val stateHolder = rememberSaveableStateHolder()
@@ -462,6 +468,16 @@ fun SessionsScreen(
                     rosterCache = app.chatCache,
                     rosterDashboard = { (connection.savedCredentials() ?: app.credentialStore.load())?.baseUrl },
                     onBotDeleted = app.chatCategories::forgetProfile,
+                    lastReply = { stored, profile -> ShortcutSendRuntime.lastReply(app.connection, stored, profile) },
+                    sendToChat = { stored, text ->
+                        // A command waits in the chat's composer: the handoff that sends would send it as plain words.
+                        if (Parse.parseSlashCommand(text) != null) {
+                            ChatComposerHandoff.put(app.dashboardRegistry.activeId(), stored, text)
+                        } else {
+                            LocationHooks.messageSent?.invoke()
+                            ChatReplyHandoff.put(stored, text)
+                        }
+                    },
                 )
             }
         },
@@ -756,8 +772,15 @@ fun SessionsScreen(
                         cfHasSecret = connection.savedCredentials()?.cfClientSecret.orEmpty().isNotEmpty(),
                         onSaveCloudflareAccess = { id, secret -> viewModel.setCloudflareAccess(id, secret) },
                         onClearCloudflareAccess = { viewModel.clearCloudflareAccess() },
+                        onPairComputer = onPairComputer,
                     )
                 }
+                openInfoPage == "desktop" -> ConduitDesktopScreen(
+                    readDesktopSeen = { DesktopOffer.desktopSeen(connection.currentDashboardRequest()) },
+                    connected = socketState == SocketState.Open,
+                    onPairComputer = onPairComputer,
+                    onBack = { openInfoPage = null },
+                )
                 openInfoPage == "calls" -> {
                     BackHandler { openInfoPage = null }
                     CallsSettingsScreen(
@@ -972,6 +995,7 @@ fun SessionsScreen(
                                 }
 
                                 V2Tab.CHATS -> {
+                                    var offersDesktop by rememberDesktopOffer(connection, dashboardUrl, socketState == SocketState.Open)
                                     Box(modifier = Modifier.fillMaxSize()) {
                                         V2ChatsTab(
                                             state = state,
@@ -1032,6 +1056,11 @@ fun SessionsScreen(
                                             onAction = ::perform,
                                             onRefresh = viewModel::refresh,
                                             onClearError = viewModel::clearError,
+                                            offersDesktop = offersDesktop,
+                                            onRetireDesktopOffer = {
+                                                DesktopOffer(prefsContext).retire()
+                                                offersDesktop = false
+                                            },
                                         )
                                         ChatListUpdatingPill(isUpdating = showsChatListUpdating(state, socketState))
                                     }
@@ -1541,6 +1570,8 @@ internal fun V2ChatsTab(
     onAction: (SessionSummary, SessionAction) -> Unit,
     onRefresh: () -> Unit,
     onClearError: () -> Unit,
+    offersDesktop: Boolean,
+    onRetireDesktopOffer: () -> Unit,
 ) {
     val bottomChrome = LocalShellBottomChrome.current
     val bottomPadding = maxOf(bottomChrome + 16.dp, 96.dp)
@@ -1916,6 +1947,15 @@ internal fun V2ChatsTab(
                             }
                         }
                         days(lists.below)
+                    }
+                }
+
+                if (offersDesktop && !isFilterActive && searchQuery.isBlank()) {
+                    item(key = "conduit-desktop") {
+                        ConduitDesktopCard(
+                            onRetire = onRetireDesktopOffer,
+                            modifier = Modifier.padding(horizontal = ConduitSpacing.ScreenHorizontal, vertical = 12.dp),
+                        )
                     }
                 }
             }
@@ -3440,6 +3480,14 @@ private fun SettingsTab(
                                 icon = Icons.Rounded.Info,
                                 iconTint = ConduitColors.TextSecondary,
                                 onClick = { onOpenInfo("help") },
+                            )
+                            ConduitHairlineDivider()
+                            SettingsBadgeRow(
+                                title = tr("Conduit for desktop"),
+                                subtitle = tr("Windows, Mac and Linux"),
+                                icon = Icons.Rounded.Computer,
+                                iconTint = ConduitColors.Accent,
+                                onClick = { onOpenInfo("desktop") },
                             )
                             ConduitHairlineDivider()
                             SettingsBadgeRow(
