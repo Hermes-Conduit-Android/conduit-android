@@ -2,7 +2,11 @@ package app.conduit.android.ui
 
 import android.app.Application
 import android.os.Looper
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -11,11 +15,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -29,14 +38,17 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.test.core.app.ApplicationProvider
 import app.conduit.android.data.FakeFeedsHost
-import app.conduit.android.data.FeedLink
 import app.conduit.android.data.Feed
+import app.conduit.android.data.FeedLink
 import app.conduit.android.data.FeedLists
 import app.conduit.android.data.FeedOrder
 import app.conduit.android.data.FeedOrders
@@ -149,11 +161,16 @@ class FeedsUiTest {
             }
         }
         compose.onNodeWithText("Reset to automatic order").assertDoesNotExist()
-        compose.onNodeWithContentDescription("Move up: Code").assertIsNotEnabled()
-        compose.onNodeWithContentDescription("Move up: Money").performClick()
+        // A tap on the handle offers only the moves that would change something.
+        compose.onNodeWithContentDescription("Code").performClick()
+        compose.onNodeWithText("Move up").assertDoesNotExist()
+        compose.onNodeWithText("Move to top").assertDoesNotExist()
+        compose.onNodeWithText("Move down").assertIsDisplayed()
+        compose.onNodeWithText("Move to bottom").performClick()
         assertEquals(listOf("money", "code"), order.folders)
         compose.onNodeWithText("Code").performClick()
-        compose.onNodeWithContentDescription("Move down: API server").performClick()
+        compose.onNodeWithContentDescription("API server").performClick()
+        compose.onNodeWithText("Move down").performClick()
         assertEquals("default|${api.id}", order.inside.getValue("code").last())
         compose.onNodeWithContentDescription("Back").performClick()
 
@@ -165,6 +182,242 @@ class FeedsUiTest {
         assertTrue(order.isAutomatic)
         FeedOrders.init(app)
         assertTrue(FeedOrders.saved.value.isEmpty())
+    }
+
+    /** The loose feeds Alpha, Bravo, Charlie, ... in a sheet's content that keeps what is saved. */
+    private inner class Arranging(count: Int, height: Dp? = null) {
+        val names = listOf("Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot", "Golf", "Hotel", "India", "Juliet", "Kilo", "Lima").take(count)
+        val ids = names.mapIndexed { index, name -> "default|${host.feed(index + 1, name).id}" }
+        var rows by mutableStateOf(loaded().rows)
+        var order by mutableStateOf(FeedOrder())
+        var saves = 0
+        var height by mutableStateOf(height)
+
+        init {
+            show {
+                Box(this.height?.let { Modifier.height(it) } ?: Modifier) {
+                    ReorderFeedsContent(FeedLists.sections(rows, order), rememberFeedLooks(rows), order) {
+                        order = it
+                        saves++
+                    }
+                }
+            }
+        }
+
+        fun handle(name: String) = compose.onNodeWithContentDescription(name)
+
+        fun top(name: String) = handle(name).fetchSemanticsNode().positionInRoot.y
+
+        fun saved() = order.inside.getValue(FeedOrder.LOOSE).map { names[ids.indexOf(it)] }
+
+        /** A finger on [name]'s handle, moved [rows] rows in small steps and not lifted. */
+        fun pull(name: String, rows: Float) {
+            val row = (top("Bravo") - top("Alpha")) * rows
+            handle(name).performTouchInput {
+                down(center)
+                repeat(10) { moveBy(Offset(0f, row / 10)) }
+            }
+            compose.waitForIdle()
+        }
+
+        fun letGo(name: String) {
+            handle(name).performTouchInput { up() }
+            compose.waitForIdle()
+        }
+    }
+
+    @Test fun aHandleDragsItsRowAndSavesOnceOnTheDrop() {
+        val list = Arranging(4)
+        val start = list.top("Alpha")
+        val step = list.top("Bravo") - start
+        list.pull("Alpha", 2f)
+        // Nothing is saved yet; the two rows it passed have stepped up to make room.
+        assertEquals(0, list.saves)
+        assertEquals(start + 2 * step, list.top("Alpha"), 2f)
+        assertEquals(start, list.top("Bravo"), 2f)
+        assertEquals(start + step, list.top("Charlie"), 2f)
+        list.letGo("Alpha")
+        assertEquals(1, list.saves)
+        assertEquals(listOf("Bravo", "Charlie", "Alpha", "Delta"), list.saved())
+        assertEquals(start + 2 * step, list.top("Alpha"), 2f)
+        assertEquals(start, list.top("Bravo"), 2f)
+    }
+
+    @Test fun aRowCantBeDraggedOutOfItsList() {
+        val list = Arranging(3)
+        val start = list.top("Alpha")
+        list.pull("Bravo", -9f)
+        assertEquals(start, list.top("Bravo"), 2f)
+        list.letGo("Bravo")
+        assertEquals(listOf("Bravo", "Alpha", "Charlie"), list.saved())
+    }
+
+    @Test fun aDragThatGoesNowhereOrIsCancelledLeavesTheOrderAutomatic() {
+        val list = Arranging(3)
+        val start = list.top("Alpha")
+        list.pull("Alpha", 0.3f)
+        list.letGo("Alpha")
+        list.pull("Alpha", 2f)
+        list.handle("Alpha").performTouchInput { cancel() }
+        compose.waitForIdle()
+        assertEquals(0, list.saves)
+        assertTrue(list.order.isAutomatic)
+        assertEquals(start, list.top("Alpha"), 2f)
+        compose.onNodeWithText("Move down").assertDoesNotExist()
+    }
+
+    @Test fun aListThatChangesUnderADragEndsItAndKeepsTheNewList() {
+        val list = Arranging(3)
+        list.pull("Alpha", 2f)
+        host.feed(9, "Aardvark")
+        list.rows = loaded().rows
+        compose.waitForIdle()
+        assertTrue(list.top("Aardvark") < list.top("Alpha"))
+        assertTrue(list.top("Alpha") < list.top("Bravo"))
+        list.letGo("Alpha")
+        assertEquals(0, list.saves)
+        // And the next drag works.
+        list.pull("Alpha", 1f)
+        list.letGo("Alpha")
+        assertEquals(1, list.saves)
+    }
+
+    @Test fun aHandleOffersTheSameMovesAsScreenReaderActions() {
+        val list = Arranging(3)
+        fun actions(name: String) = list.handle(name).fetchSemanticsNode().config[SemanticsActions.CustomActions]
+        assertEquals(listOf("Move down", "Move to bottom"), actions("Alpha").map { it.label })
+        assertEquals(listOf("Move to top", "Move up", "Move down", "Move to bottom"), actions("Bravo").map { it.label })
+        assertEquals(listOf("Move to top", "Move up"), actions("Charlie").map { it.label })
+        compose.runOnUiThread { actions("Charlie").first { it.label == "Move to top" }.action() }
+        compose.waitForIdle()
+        assertEquals(listOf("Charlie", "Alpha", "Bravo"), list.saved())
+        assertEquals(listOf("Move down", "Move to bottom"), actions("Charlie").map { it.label })
+        list.handle("Charlie").assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
+    }
+
+    @Test fun aListOfOneHasNoHandle() {
+        val list = Arranging(1)
+        list.handle("Alpha").assertDoesNotExist()
+        compose.onNodeWithText("Alpha").assertIsDisplayed()
+    }
+
+    @Test fun draggingAHandleDoesNotScrollAndSwipingElsewhereDoes() {
+        val list = Arranging(12, height = 500.dp)
+        val title = compose.onNodeWithText("Reorder")
+        val start = title.fetchSemanticsNode().positionInRoot.y
+        list.pull("Delta", -2f)
+        assertEquals(start, title.fetchSemanticsNode().positionInRoot.y, 1f)
+        list.letGo("Delta")
+        compose.onNodeWithText("Delta").performTouchInput { swipeUp(startY = centerY, endY = centerY - 300f) }
+        compose.waitForIdle()
+        assertTrue(title.fetchSemanticsNode().positionInRoot.y < start)
+    }
+
+    @Test fun aRowHeldAtTheEdgeScrollsALongListToItsEnd() {
+        val list = Arranging(12, height = 400.dp)
+        val step = list.top("Bravo") - list.top("Alpha")
+        val title = compose.onNodeWithText("Reorder")
+        val start = title.fetchSemanticsNode().positionInRoot.y
+        val bottom = with(compose.density) { 400.dp.toPx() }
+        val from = list.handle("Alpha").fetchSemanticsNode().let { it.positionInRoot.y + it.size.height / 2 }
+        list.handle("Alpha").performTouchInput {
+            down(center)
+            repeat(10) { moveBy(Offset(0f, (bottom - 4f - from) / 10)) }
+        }
+        // Waiting runs the frames the scroll asks for, and ends because the scroll does.
+        compose.waitForIdle()
+        assertTrue(title.fetchSemanticsNode().positionInRoot.y < start - 3 * step)
+        list.letGo("Alpha")
+        assertEquals("Alpha", list.saved().last())
+        assertEquals(1, list.saves)
+    }
+
+    @Test fun aRowPickedUpNearAnEdgeAndDraggedAwayFromItDoesNotScroll() {
+        val list = Arranging(12, height = 400.dp)
+        // The column ends just under India, so its handle starts inside the bottom edge's zone.
+        val node = list.handle("India").fetchSemanticsNode()
+        list.height = with(compose.density) { (node.positionInRoot.y + node.size.height).toDp() } + 4.dp
+        compose.waitForIdle()
+        val title = compose.onNodeWithText("Reorder")
+        val start = title.fetchSemanticsNode().positionInRoot.y
+        // Upwards, but not yet out of the zone.
+        list.pull("India", -0.3f)
+        assertEquals(start, title.fetchSemanticsNode().positionInRoot.y, 1f)
+        list.letGo("India")
+        assertEquals(0, list.saves)
+    }
+
+    @Test fun theDropShowsTheNewOrderInItsFirstFrame() {
+        val list = Arranging(4)
+        val start = list.top("Alpha")
+        val step = list.top("Bravo") - start
+        list.pull("Alpha", 2f)
+        compose.mainClock.autoAdvance = false
+        list.handle("Alpha").performTouchInput { up() }
+        Snapshot.sendApplyNotifications()
+        compose.mainClock.advanceTimeByFrame()
+        assertEquals(1, list.saves)
+        assertEquals(start, list.top("Bravo"), 2f)
+        assertEquals(start + step, list.top("Charlie"), 2f)
+        assertEquals(start + 2 * step, list.top("Alpha"), 2f)
+    }
+
+    @Test fun aDroppedOrderGivesWayToTheNextListThatArrives() {
+        var keys by mutableStateOf(listOf("a", "b", "c"))
+        show {
+            ReorderList(keys, ReorderViewport(rememberScrollState()), {}) { id, _, handle ->
+                Row(Modifier.height(56.dp)) { handle?.let { ReorderHandle("row $id", it) } }
+            }
+        }
+        fun order() = keys.sortedBy { compose.onNodeWithContentDescription("row $it").fetchSemanticsNode().positionInRoot.y }
+        compose.onNodeWithContentDescription("row a").performClick()
+        compose.onNodeWithText("Move to bottom").performClick()
+        compose.waitForIdle()
+        // Shown as dropped while the save is still on its way.
+        assertEquals(listOf("b", "c", "a"), order())
+        keys = listOf("c", "a", "b")
+        compose.waitForIdle()
+        assertEquals(listOf("c", "a", "b"), order())
+    }
+
+    @Test fun foldersAndPinnedFeedsDragTheSameWay() {
+        host.feed(1, "Alpha") { it.copy(pinned = true) }
+        host.feed(2, "Bravo") { it.copy(pinned = true) }
+        host.feed(3, "Website") { it.copy(group = "Code") }
+        host.feed(4, "Bills") { it.copy(group = "Money") }
+        val rows = loaded().rows
+        var order by mutableStateOf(FeedOrder())
+        show { ReorderFeedsContent(FeedLists.sections(rows, order), rememberFeedLooks(rows), order) { order = it } }
+        for (name in listOf("Alpha", "Code")) {
+            compose.onNodeWithContentDescription(name).performTouchInput {
+                down(center)
+                repeat(10) { moveBy(Offset(0f, height / 10f * 1.5f)) }
+                up()
+            }
+            compose.waitForIdle()
+        }
+        assertEquals(listOf("Bravo", "Alpha"), FeedLists.sections(rows, order).pinned.map { it.feed.name })
+        assertEquals(listOf("money", "code"), order.folders)
+    }
+
+    @Test fun draggingInTheSheetItselfKeepsItOpen() {
+        host.feed(1, "Alpha")
+        host.feed(2, "Bravo")
+        host.feed(3, "Charlie")
+        val rows = loaded().rows
+        var order by mutableStateOf(FeedOrder())
+        var dismissed = 0
+        show { ReorderFeedsSheet(FeedLists.sections(rows, order), rememberFeedLooks(rows), order, { order = it }) { dismissed++ } }
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Alpha").performTouchInput {
+            down(center)
+            repeat(20) { moveBy(Offset(0f, 40f)) }
+            up()
+        }
+        compose.waitForIdle()
+        assertEquals(0, dismissed)
+        assertEquals("default|${rows.first { it.feed.name == "Alpha" }.feed.id}", order.inside.getValue(FeedOrder.LOOSE).last())
+        compose.onNodeWithText("Reorder").assertIsDisplayed()
     }
 
     @Test fun theInboxShowsTheArrangedOrderAndOffersReorderOnlyWhenThereIsSomethingToArrange() {
