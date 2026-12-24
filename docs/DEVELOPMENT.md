@@ -94,8 +94,9 @@ any stray copy before it runs the unit tests.
 
 `tools/check.sh` is the gate for a pull request: run it locally before you push. `--quick` runs the
 repo/l10n checks and the relay tests, `--android` runs the unit tests, lint and debug build. CI on
-a pull request runs only the fast checks (repo/l10n and relay), so a green `CI` there says nothing
-about the Android code. The Android jobs run on `master`. Put your local results in the pull request.
+a pull request runs only the fast checks (repo/l10n and relay), so a green `CI` there does not mean
+that the Android tests, lint or build passed. Those run on `master`. Put your local results in the
+pull request.
 
 Usage:
 
@@ -159,12 +160,15 @@ YAML (group 3 above), which is the only place that happens.
 
 The `android-*` jobs are skipped on every pull request, and on pushes to `master` that change no
 Android path. The single stable `CI` check still reports success then (it treats `skipped` as
-passing). Manual `workflow_dispatch` runs (and pushes whose `before` SHA is unavailable) set all
-three outputs to `true` and run everything, so this runs the Android jobs for a branch before it is
-merged, in this repo or in your fork:
+passing). So a green docs-only push does not clear an Android failure from an earlier push: look at
+the last run that had the Android jobs.
+
+Manual `workflow_dispatch` runs (and pushes whose `before` SHA is unavailable) set all three outputs
+to `true` and run everything. To run the Android jobs before a merge, start the workflow by hand on
+the branch. In a fork, enable Actions first:
 
 ```sh
-gh workflow run ci.yml --ref <branch>
+gh workflow run ci.yml --repo <owner>/conduit-android --ref <branch>
 ```
 
 Exact Gradle differences vs local `./tools/check.sh --android`:
