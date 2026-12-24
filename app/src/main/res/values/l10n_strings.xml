@@ -375,6 +375,7 @@
     <string name="l_1a839ed31991" formatted="false">"Mark as Done"</string>
     <string name="l_1a89bbf65934" formatted="false">"Connection Setup"</string>
     <string name="l_1aa96b8f44f6" formatted="false">"yesterday"</string>
+    <string name="l_1aab9f182430" formatted="false">"Not installed"</string>
     <string name="l_1ad6f6974aa4" formatted="false">"Image used when the terminal backend is Daytona."</string>
     <string name="l_1adfafbc5b25" formatted="false">"Port %s is in use"</string>
     <string name="l_1b1e08bf3ed7" formatted="false">"Deadlines from Shortcuts"</string>
@@ -393,6 +394,7 @@
     <string name="l_1bce0ad8d023" formatted="false">"Per-app locale (instant switch)"</string>
     <string name="l_1bdc3a27f8ae" formatted="false">"Try a different search."</string>
     <string name="l_1be9c5084e53" formatted="false">"This Hermes host plugin does not support /e2e/rotate yet. Your existing key remains active."</string>
+    <string name="l_1bebea5d860e" formatted="false">"HERMES IS WAITING"</string>
     <string name="l_1bf459356ce0" formatted="false">"%s said it moved to %s"</string>
     <string name="l_1c1ac13ed072" formatted="false">"No problems found"</string>
     <string name="l_1c6abea2ea54" formatted="false">"Open memories"</string>
@@ -1251,6 +1253,7 @@
     <string name="l_5a20763adfb0" formatted="false">"Next week"</string>
     <string name="l_5a2c286b5b47" formatted="false">"The sign-in response was invalid."</string>
     <string name="l_5a3452581943" formatted="false">"Send to %s"</string>
+    <string name="l_5a4982ecd262" formatted="false">"Security scan failed"</string>
     <string name="l_5a4988bf345b" formatted="false">"%s reported"</string>
     <string name="l_5a723b0fa07d" formatted="false">"Show reply speed"</string>
     <string name="l_5a7834eab78f" formatted="false">"Remove %s"</string>
@@ -1401,6 +1404,7 @@
     <string name="l_672178ac9cc7" formatted="false">"Relay unreachable"</string>
     <string name="l_672d82d0a6fb" formatted="false">"Copy Link"</string>
     <string name="l_67300d0fed7c" formatted="false">"Clear search"</string>
+    <string name="l_6742048e5f1b" formatted="false">"%s (required)"</string>
     <string name="l_674df7316b2d" formatted="false">"Sleet"</string>
     <string name="l_67661a0c868d" formatted="false">"Days without activity before a chat is archived."</string>
     <string name="l_6771ade6e896" formatted="false">"Attachments"</string>
@@ -1561,6 +1565,7 @@
     <string name="l_7336a7915447" formatted="false">"Room Invites"</string>
     <string name="l_73798216544f" formatted="false">"Wrap Lines"</string>
     <string name="l_738fd1d2452f" formatted="false">"Large"</string>
+    <string name="l_7397ac097b99" formatted="false">"Continue lets Hermes carry on without what isn't connected yet."</string>
     <string name="l_73989d9c5926" formatted="false">"Running"</string>
     <string name="l_73a75e775a09" formatted="false">"I've finished signing in"</string>
     <string name="l_73aca48c9168" formatted="false">"Mark as Unread"</string>
@@ -1682,6 +1687,7 @@
     <string name="l_7c46e4b072a2" formatted="false">"Send to Hermes"</string>
     <string name="l_7c62a1424469" formatted="false">"Available"</string>
     <string name="l_7ce0f33b74e0" formatted="false">"It stops the room's work and can't be reopened."</string>
+    <string name="l_7ce604fa4ac1" formatted="false">"Already installed"</string>
     <string name="l_7ceacdcaab4c" formatted="false">"Privacy policy"</string>
     <string name="l_7ceee3f3615a" formatted="false">"Provider"</string>
     <string name="l_7cf38e1377e8" formatted="false">"Tool cards"</string>
@@ -2060,6 +2066,7 @@
     <string name="l_99f7ed543bf3" formatted="false">"Trusted"</string>
     <string name="l_9a074d462044" formatted="false">"The model was not saved."</string>
     <string name="l_9a1fc1731f62" formatted="false">"Questions"</string>
+    <string name="l_9a2a057928f0" formatted="false">"Security scan found warnings"</string>
     <string name="l_9a34917c9c0c" formatted="false">"Manage Categories"</string>
     <string name="l_9a44d4e50a76" formatted="false">"Skill Hub"</string>
     <string name="l_9a718c1c5b44" formatted="false">"New tasks mirror the project's primary repository."</string>
@@ -2092,6 +2099,7 @@
     <string name="l_9bed57d03fc0_other" formatted="false">"Waiting for %s background agents"</string>
     <string name="l_9bef81456832" formatted="false">"There’s already a project named %s."</string>
     <string name="l_9bf263ee132c" formatted="false">"Reviews how skills are used and suggests improvements."</string>
+    <string name="l_9bffaadef4b9" formatted="false">"Waiting for the sign-in…"</string>
     <string name="l_9c0500d5907f" formatted="false">"Hermes answered the suggestion without the suggestion."</string>
     <string name="l_9c05737ed419" formatted="false">"Dictation or a call is using the microphone. Read Aloud will work once it ends."</string>
     <string name="l_9c293ad46574" formatted="false">"Unpair"</string>
@@ -2855,6 +2863,7 @@
     <string name="l_d2104ca30455" formatted="false">"Open chat"</string>
     <string name="l_d215cf333c2b" formatted="false">"That file couldn't be read. Choose the google-services.json you downloaded from the Firebase console."</string>
     <string name="l_d219c68101f5" formatted="false">"Location"</string>
+    <string name="l_d2266df4875e" formatted="false">"Security scan passed"</string>
     <string name="l_d236f0599f1f" formatted="false">"Help me debug an issue"</string>
     <string name="l_d2371d3dfd62" formatted="false">"The chat changed while it was compressing. Try again."</string>
     <string name="l_d24d6ecbc85c" formatted="false">"Voice and dictation"</string>
@@ -3148,6 +3157,7 @@
     <string name="l_e729e48ed1d6" formatted="false">"Review changes from Hermes"</string>
     <string name="l_e740ad6263f3" formatted="false">"Gateway connection is unavailable."</string>
     <string name="l_e74b56a3e782" formatted="false">"Use It Anyway"</string>
+    <string name="l_e782e7728e49" formatted="false">"DONE"</string>
     <string name="l_e782ebd27a42" formatted="false">"Kept your answer"</string>
     <string name="l_e7b0965614f7" formatted="false">"Choose Photo"</string>
     <string name="l_e7ba18ed8232" formatted="false">"Blood glucose"</string>
@@ -3424,6 +3434,7 @@
     <string name="l_fc86bcf4153f" formatted="false">"Save Firebase settings"</string>
     <string name="l_fc9368f5f880" formatted="false">"Hermes forgets this connector's settings for this profile."</string>
     <string name="l_fcb7965e0aed" formatted="false">"Location is off for Conduit on this phone."</string>
+    <string name="l_fcc251ad8c36" formatted="false">"Connected, but its tools didn't load"</string>
     <string name="l_fce06e20e5f7" formatted="false">"Comments"</string>
     <string name="l_fceb627b87f7" formatted="false">"Failed: %s"</string>
     <string name="l_fd1fae3d3619" formatted="false">"Same as Start From"</string>

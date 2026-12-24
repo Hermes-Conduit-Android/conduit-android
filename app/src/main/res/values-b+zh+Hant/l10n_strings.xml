@@ -363,6 +363,7 @@
     <string name="l_1a839ed31991" formatted="false">"標示為已完成"</string>
     <string name="l_1a89bbf65934" formatted="false">"連線設定"</string>
     <string name="l_1aa96b8f44f6" formatted="false">"昨天"</string>
+    <string name="l_1aab9f182430" formatted="false">"未安裝"</string>
     <string name="l_1ad6f6974aa4" formatted="false">"終端機後端為 Daytona 時使用的映像檔。"</string>
     <string name="l_1adfafbc5b25" formatted="false">"連接埠 %s 已被佔用"</string>
     <string name="l_1b1e08bf3ed7" formatted="false">"來自捷徑的截止日期"</string>
@@ -381,6 +382,7 @@
     <string name="l_1bce0ad8d023" formatted="false">"個別應用程式語言（即時切換）"</string>
     <string name="l_1bdc3a27f8ae" formatted="false">"試試其他搜尋字詞。"</string>
     <string name="l_1be9c5084e53" formatted="false">"此 Hermes 主機外掛尚不支援 /e2e/rotate。你現有的金鑰仍有效。"</string>
+    <string name="l_1bebea5d860e" formatted="false">"HERMES 正在等待"</string>
     <string name="l_1bf459356ce0" formatted="false">"%1$s 說它已移到 %2$s"</string>
     <string name="l_1c1ac13ed072" formatted="false">"未發現問題"</string>
     <string name="l_1c6abea2ea54" formatted="false">"開啟記憶"</string>
@@ -1197,6 +1199,7 @@
     <string name="l_5a20763adfb0" formatted="false">"下週"</string>
     <string name="l_5a2c286b5b47" formatted="false">"登入回應無效。"</string>
     <string name="l_5a3452581943" formatted="false">"傳送給 %s"</string>
+    <string name="l_5a4982ecd262" formatted="false">"安全掃描未通過"</string>
     <string name="l_5a4988bf345b" formatted="false">"%s 報告"</string>
     <string name="l_5a723b0fa07d" formatted="false">"顯示回覆速度"</string>
     <string name="l_5a7834eab78f" formatted="false">"移除 %s"</string>
@@ -1347,6 +1350,7 @@
     <string name="l_672178ac9cc7" formatted="false">"無法連線中繼"</string>
     <string name="l_672d82d0a6fb" formatted="false">"拷貝連結"</string>
     <string name="l_67300d0fed7c" formatted="false">"清除搜尋"</string>
+    <string name="l_6742048e5f1b" formatted="false">"%s（必填）"</string>
     <string name="l_674df7316b2d" formatted="false">"雨夾雪"</string>
     <string name="l_67661a0c868d" formatted="false">"聊天無活動多少天後封存。"</string>
     <string name="l_6771ade6e896" formatted="false">"附件"</string>
@@ -1504,6 +1508,7 @@
     <string name="l_7336a7915447" formatted="false">"聊天室邀請"</string>
     <string name="l_73798216544f" formatted="false">"自動換行"</string>
     <string name="l_738fd1d2452f" formatted="false">"大"</string>
+    <string name="l_7397ac097b99" formatted="false">"點按「繼續」，Hermes 會在沒有尚未連線的項目下繼續。"</string>
     <string name="l_73989d9c5926" formatted="false">"執行中"</string>
     <string name="l_73a75e775a09" formatted="false">"我已完成登入"</string>
     <string name="l_73aca48c9168" formatted="false">"標示為未讀"</string>
@@ -1619,6 +1624,7 @@
     <string name="l_7c46e4b072a2" formatted="false">"傳送給 Hermes"</string>
     <string name="l_7c62a1424469" formatted="false">"可用"</string>
     <string name="l_7ce0f33b74e0" formatted="false">"這會停止群組的工作，且無法重新開啟。"</string>
+    <string name="l_7ce604fa4ac1" formatted="false">"已安裝"</string>
     <string name="l_7ceacdcaab4c" formatted="false">"隱私權政策"</string>
     <string name="l_7ceee3f3615a" formatted="false">"供應商"</string>
     <string name="l_7cf38e1377e8" formatted="false">"工具卡片"</string>
@@ -1982,6 +1988,7 @@
     <string name="l_99f7ed543bf3" formatted="false">"受信任"</string>
     <string name="l_9a074d462044" formatted="false">"模型未儲存。"</string>
     <string name="l_9a1fc1731f62" formatted="false">"問題"</string>
+    <string name="l_9a2a057928f0" formatted="false">"安全掃描發現警告"</string>
     <string name="l_9a34917c9c0c" formatted="false">"管理類別"</string>
     <string name="l_9a44d4e50a76" formatted="false">"技能中心"</string>
     <string name="l_9a718c1c5b44" formatted="false">"新任務會鏡像專案的主要儲存庫。"</string>
@@ -2011,6 +2018,7 @@
     <string name="l_9bed57d03fc0_other" formatted="false">"正在等待 %s 個背景代理程式"</string>
     <string name="l_9bef81456832" formatted="false">"已有名為 %s 的專案。"</string>
     <string name="l_9bf263ee132c" formatted="false">"檢查技能的使用情況並提出改進建議。"</string>
+    <string name="l_9bffaadef4b9" formatted="false">"正在等待登入⋯"</string>
     <string name="l_9c0500d5907f" formatted="false">"Hermes 回傳的建議不完整，缺少建議內容。"</string>
     <string name="l_9c05737ed419" formatted="false">"聽寫或通話正在使用麥克風。結束後朗讀即可運作。"</string>
     <string name="l_9c293ad46574" formatted="false">"取消配對"</string>
@@ -2750,6 +2758,7 @@
     <string name="l_d2104ca30455" formatted="false">"打開聊天"</string>
     <string name="l_d215cf333c2b" formatted="false">"無法讀取該檔案。請選擇你從 Firebase 主控台下載的 google-services.json。"</string>
     <string name="l_d219c68101f5" formatted="false">"位置"</string>
+    <string name="l_d2266df4875e" formatted="false">"安全掃描通過"</string>
     <string name="l_d236f0599f1f" formatted="false">"幫我除錯一個問題"</string>
     <string name="l_d2371d3dfd62" formatted="false">"壓縮期間聊天內容有變動。請再試一次。"</string>
     <string name="l_d24d6ecbc85c" formatted="false">"語音與聽寫"</string>
@@ -3034,6 +3043,7 @@
     <string name="l_e729e48ed1d6" formatted="false">"檢視來自 Hermes 的變更"</string>
     <string name="l_e740ad6263f3" formatted="false">"無法使用閘道連線。"</string>
     <string name="l_e74b56a3e782" formatted="false">"仍然使用"</string>
+    <string name="l_e782e7728e49" formatted="false">"完成"</string>
     <string name="l_e782ebd27a42" formatted="false">"已記錄你的回答"</string>
     <string name="l_e7b0965614f7" formatted="false">"選擇照片"</string>
     <string name="l_e7ba18ed8232" formatted="false">"血糖"</string>
@@ -3301,6 +3311,7 @@
     <string name="l_fc86bcf4153f" formatted="false">"儲存 Firebase 設定"</string>
     <string name="l_fc9368f5f880" formatted="false">"Hermes 會忘記這個連接器在此設定檔中的設定。"</string>
     <string name="l_fcb7965e0aed" formatted="false">"這支手機上 Conduit 的位置資訊已關閉。"</string>
+    <string name="l_fcc251ad8c36" formatted="false">"已連線，但其工具未能載入"</string>
     <string name="l_fce06e20e5f7" formatted="false">"留言"</string>
     <string name="l_fceb627b87f7" formatted="false">"失敗：%s"</string>
     <string name="l_fd1fae3d3619" formatted="false">"與「起始於」相同"</string>

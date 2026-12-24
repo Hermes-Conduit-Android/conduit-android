@@ -282,6 +282,7 @@
     <string name="l_1a81de096141" formatted="false">"変更後は再接続してください。"</string>
     <string name="l_1a839ed31991" formatted="false">"完了にする"</string>
     <string name="l_1a89bbf65934" formatted="false">"接続設定"</string>
+    <string name="l_1aab9f182430" formatted="false">"未インストール"</string>
     <string name="l_1ad6f6974aa4" formatted="false">"ターミナルのバックエンドが Daytona のときに使うイメージです。"</string>
     <string name="l_1adfafbc5b25" formatted="false">"ポート %s は使用中です"</string>
     <string name="l_1b1e08bf3ed7" formatted="false">"ショートカットからの期限"</string>
@@ -294,6 +295,7 @@
     <string name="l_1b9ff9e171d4" formatted="false">"代替モデルを保存できませんでした: %s"</string>
     <string name="l_1bacbeaae242" formatted="false">"参加させるエージェントを選ぶか、辞退してください。"</string>
     <string name="l_1bdc3a27f8ae" formatted="false">"別の検索語句をお試しください。"</string>
+    <string name="l_1bebea5d860e" formatted="false">"HERMES が待機中"</string>
     <string name="l_1bf459356ce0" formatted="false">"%1$s によると %2$s に移動しました"</string>
     <string name="l_1c1ac13ed072" formatted="false">"問題は見つかりませんでした"</string>
     <string name="l_1ca43e582605" formatted="false">"%sから上昇、改善"</string>
@@ -915,6 +917,7 @@
     <string name="l_5a20763adfb0" formatted="false">"来週"</string>
     <string name="l_5a2c286b5b47" formatted="false">"サインインの応答が無効でした。"</string>
     <string name="l_5a3452581943" formatted="false">"%sに送信"</string>
+    <string name="l_5a4982ecd262" formatted="false">"セキュリティスキャンに失敗"</string>
     <string name="l_5a4988bf345b" formatted="false">"%s の報告"</string>
     <string name="l_5a723b0fa07d" formatted="false">"返信の速度を表示"</string>
     <string name="l_5a7834eab78f" formatted="false">"%sを削除"</string>
@@ -1025,6 +1028,7 @@
     <string name="l_672178ac9cc7" formatted="false">"リレーに接続できません"</string>
     <string name="l_672d82d0a6fb" formatted="false">"リンクをコピー"</string>
     <string name="l_67300d0fed7c" formatted="false">"検索をクリア"</string>
+    <string name="l_6742048e5f1b" formatted="false">"%s（必須）"</string>
     <string name="l_674df7316b2d" formatted="false">"みぞれ"</string>
     <string name="l_67661a0c868d" formatted="false">"チャットがアーカイブされるまでの無操作日数です。"</string>
     <string name="l_6771ade6e896" formatted="false">"添付ファイル"</string>
@@ -1142,6 +1146,7 @@
     <string name="l_72f8349128f9" formatted="false">"新しいワークストリームはこのモデルで始まります。%sへの指示でタスクに別のモデルが指定されていれば、そのワークストリームだけがそのモデルで動き、カードに表示されます。実行中の作業は元のモデルのままです。"</string>
     <string name="l_72f93a51a47e" formatted="false">"ボットの開いているウインドウが閉じます。次に必要になったときに再び起動します。"</string>
     <string name="l_73798216544f" formatted="false">"行を折り返す"</string>
+    <string name="l_7397ac097b99" formatted="false">"「続ける」で、まだ接続していないものなしで Hermes が先へ進みます。"</string>
     <string name="l_73989d9c5926" formatted="false">"実行中"</string>
     <string name="l_73aca48c9168" formatted="false">"未読にする"</string>
     <string name="l_73adb0275495" formatted="false">"モデルを変更しました"</string>
@@ -1224,6 +1229,7 @@
     <string name="l_7c2525a1d421" formatted="false">"一致するものはありません。"</string>
     <string name="l_7c46e4b072a2" formatted="false">"Hermesに送信"</string>
     <string name="l_7c62a1424469" formatted="false">"利用可能"</string>
+    <string name="l_7ce604fa4ac1" formatted="false">"インストール済み"</string>
     <string name="l_7ceacdcaab4c" formatted="false">"プライバシーポリシー"</string>
     <string name="l_7ceee3f3615a" formatted="false">"プロバイダ"</string>
     <string name="l_7cf38e1377e8" formatted="false">"ツールカード"</string>
@@ -1522,6 +1528,7 @@
     <string name="l_99f7ed543bf3" formatted="false">"信頼済み"</string>
     <string name="l_9a074d462044" formatted="false">"モデルは保存されませんでした。"</string>
     <string name="l_9a1fc1731f62" formatted="false">"質問"</string>
+    <string name="l_9a2a057928f0" formatted="false">"セキュリティスキャンで警告あり"</string>
     <string name="l_9a34917c9c0c" formatted="false">"カテゴリを管理"</string>
     <string name="l_9a44d4e50a76" formatted="false">"スキルハブ"</string>
     <string name="l_9a718c1c5b44" formatted="false">"新しいタスクはプロジェクトのメインリポジトリをミラーします。"</string>
@@ -1543,6 +1550,7 @@
     <string name="l_9bed57d03fc0_other" formatted="false">"%s件のバックグラウンドエージェントを待機中"</string>
     <string name="l_9bef81456832" formatted="false">"%s という名前のプロジェクトはすでにあります。"</string>
     <string name="l_9bf263ee132c" formatted="false">"スキルの使われ方を確認し、改善を提案します。"</string>
+    <string name="l_9bffaadef4b9" formatted="false">"サインインを待っています…"</string>
     <string name="l_9c2a37b4cbb1" formatted="false">"%s内"</string>
     <string name="l_9c4625a18ac3" formatted="false">"保存済みのチャットを削除"</string>
     <string name="l_9c66e4835aa1" formatted="false">"グループのメンバーが変更されました。"</string>
@@ -2091,6 +2099,7 @@
     <string name="l_d20777c743f6" formatted="false">"アーティファクトを読み込めませんでした"</string>
     <string name="l_d2104ca30455" formatted="false">"チャットを開く"</string>
     <string name="l_d219c68101f5" formatted="false">"位置情報"</string>
+    <string name="l_d2266df4875e" formatted="false">"セキュリティスキャンに合格"</string>
     <string name="l_d25dee44ac48" formatted="false">"自分が送信"</string>
     <string name="l_d2624bad9a5f" formatted="false">"このチャットの使用状況を読み込めませんでした。"</string>
     <string name="l_d2b94c63703e" formatted="false">"連絡先に追加"</string>
@@ -2311,6 +2320,7 @@
     <string name="l_e729e48ed1d6" formatted="false">"Hermesからの変更を確認"</string>
     <string name="l_e740ad6263f3" formatted="false">"ゲートウェイに接続できません。"</string>
     <string name="l_e74b56a3e782" formatted="false">"それでも使う"</string>
+    <string name="l_e782e7728e49" formatted="false">"完了"</string>
     <string name="l_e782ebd27a42" formatted="false">"あなたの回答を記録"</string>
     <string name="l_e7b0965614f7" formatted="false">"写真を選択"</string>
     <string name="l_e7c76680454a" formatted="false">"%s の Hermes からの質問"</string>
@@ -2515,6 +2525,7 @@
     <string name="l_fc356cd01600" formatted="false">"会話はチャットでも続きます。「閉じる」でこの音声セッションを終了します。"</string>
     <string name="l_fc4a695f02a8" formatted="false">"アプリ"</string>
     <string name="l_fc6182fe3069" formatted="false">"Kanbanタスクの詳細"</string>
+    <string name="l_fcc251ad8c36" formatted="false">"接続済みですが、ツールを読み込めませんでした"</string>
     <string name="l_fce06e20e5f7" formatted="false">"コメント"</string>
     <string name="l_fceb627b87f7" formatted="false">"失敗: %s"</string>
     <string name="l_fd1fae3d3619" formatted="false">"作成元と同じ"</string>

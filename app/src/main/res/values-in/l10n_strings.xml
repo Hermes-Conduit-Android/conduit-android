@@ -282,6 +282,7 @@
     <string name="l_1a81de096141" formatted="false">"Hubungkan ulang setelah mengubahnya."</string>
     <string name="l_1a839ed31991" formatted="false">"Tandai selesai"</string>
     <string name="l_1a89bbf65934" formatted="false">"Penyiapan Koneksi"</string>
+    <string name="l_1aab9f182430" formatted="false">"Belum terpasang"</string>
     <string name="l_1ad6f6974aa4" formatted="false">"Image yang dipakai saat backend terminal adalah Daytona."</string>
     <string name="l_1adfafbc5b25" formatted="false">"Port %s sedang digunakan"</string>
     <string name="l_1b1e08bf3ed7" formatted="false">"Tenggat dari Pintasan"</string>
@@ -294,6 +295,7 @@
     <string name="l_1b9ff9e171d4" formatted="false">"Tidak dapat menyimpan model cadangan: %s"</string>
     <string name="l_1bacbeaae242" formatted="false">"Pilih agen Anda yang bergabung, atau tolak."</string>
     <string name="l_1bdc3a27f8ae" formatted="false">"Coba pencarian lain."</string>
+    <string name="l_1bebea5d860e" formatted="false">"HERMES MENUNGGU"</string>
     <string name="l_1bf459356ce0" formatted="false">"%1$s bilang sudah dipindah ke %2$s"</string>
     <string name="l_1c1ac13ed072" formatted="false">"Tidak ada masalah ditemukan"</string>
     <string name="l_1ca43e582605" formatted="false">"Naik dari %s, lebih baik"</string>
@@ -915,6 +917,7 @@
     <string name="l_5a20763adfb0" formatted="false">"Minggu depan"</string>
     <string name="l_5a2c286b5b47" formatted="false">"Respons masuk tidak valid."</string>
     <string name="l_5a3452581943" formatted="false">"Kirim ke %s"</string>
+    <string name="l_5a4982ecd262" formatted="false">"Pemindaian keamanan gagal"</string>
     <string name="l_5a4988bf345b" formatted="false">"%s melaporkan"</string>
     <string name="l_5a723b0fa07d" formatted="false">"Tampilkan kecepatan balasan"</string>
     <string name="l_5a7834eab78f" formatted="false">"Hapus %s"</string>
@@ -1025,6 +1028,7 @@
     <string name="l_672178ac9cc7" formatted="false">"Relay tidak terjangkau"</string>
     <string name="l_672d82d0a6fb" formatted="false">"Salin Tautan"</string>
     <string name="l_67300d0fed7c" formatted="false">"Hapus pencarian"</string>
+    <string name="l_6742048e5f1b" formatted="false">"%s (wajib)"</string>
     <string name="l_674df7316b2d" formatted="false">"Hujan es"</string>
     <string name="l_67661a0c868d" formatted="false">"Jumlah hari tanpa aktivitas sebelum chat diarsipkan."</string>
     <string name="l_6771ade6e896" formatted="false">"Lampiran"</string>
@@ -1142,6 +1146,7 @@
     <string name="l_72f8349128f9" formatted="false">"Workstream baru dimulai dengan model ini. Jika kata-katamu kepada %s menyebut model lain untuk suatu tugas, workstream itu berjalan dengan model tersebut, dan kartunya menunjukkannya. Pekerjaan yang sudah berjalan tetap memakai modelnya sendiri."</string>
     <string name="l_72f93a51a47e" formatted="false">"Jendela bot yang terbuka akan ditutup. Layar mulai lagi saat dibutuhkan berikutnya."</string>
     <string name="l_73798216544f" formatted="false">"Bungkus Baris"</string>
+    <string name="l_7397ac097b99" formatted="false">"Lanjutkan membuat Hermes meneruskan tanpa yang belum terhubung."</string>
     <string name="l_73989d9c5926" formatted="false">"Berjalan"</string>
     <string name="l_73aca48c9168" formatted="false">"Tandai belum dibaca"</string>
     <string name="l_73adb0275495" formatted="false">"Model diubah"</string>
@@ -1224,6 +1229,7 @@
     <string name="l_7c2525a1d421" formatted="false">"Tidak ada yang cocok."</string>
     <string name="l_7c46e4b072a2" formatted="false">"Kirim ke Hermes"</string>
     <string name="l_7c62a1424469" formatted="false">"Tersedia"</string>
+    <string name="l_7ce604fa4ac1" formatted="false">"Sudah terpasang"</string>
     <string name="l_7ceacdcaab4c" formatted="false">"Kebijakan privasi"</string>
     <string name="l_7ceee3f3615a" formatted="false">"Penyedia"</string>
     <string name="l_7cf38e1377e8" formatted="false">"Kartu alat"</string>
@@ -1522,6 +1528,7 @@
     <string name="l_99f7ed543bf3" formatted="false">"Tepercaya"</string>
     <string name="l_9a074d462044" formatted="false">"Model tidak disimpan."</string>
     <string name="l_9a1fc1731f62" formatted="false">"Pertanyaan"</string>
+    <string name="l_9a2a057928f0" formatted="false">"Pemindaian keamanan menemukan peringatan"</string>
     <string name="l_9a34917c9c0c" formatted="false">"Kelola Kategori"</string>
     <string name="l_9a44d4e50a76" formatted="false">"Skill Hub"</string>
     <string name="l_9a718c1c5b44" formatted="false">"Tugas baru mencerminkan repositori utama proyek."</string>
@@ -1543,6 +1550,7 @@
     <string name="l_9bed57d03fc0_other" formatted="false">"Menunggu %s agen latar"</string>
     <string name="l_9bef81456832" formatted="false">"Sudah ada proyek bernama %s."</string>
     <string name="l_9bf263ee132c" formatted="false">"Meninjau cara skill dipakai dan menyarankan perbaikan."</string>
+    <string name="l_9bffaadef4b9" formatted="false">"Menunggu proses masuk…"</string>
     <string name="l_9c2a37b4cbb1" formatted="false">"Di %s"</string>
     <string name="l_9c4625a18ac3" formatted="false">"Hapus Obrolan Tersimpan"</string>
     <string name="l_9c66e4835aa1" formatted="false">"Anggota ruang berubah."</string>
@@ -2091,6 +2099,7 @@
     <string name="l_d20777c743f6" formatted="false">"Artefak tidak dapat dimuat"</string>
     <string name="l_d2104ca30455" formatted="false">"Buka obrolan"</string>
     <string name="l_d219c68101f5" formatted="false">"Lokasi"</string>
+    <string name="l_d2266df4875e" formatted="false">"Pemindaian keamanan lulus"</string>
     <string name="l_d25dee44ac48" formatted="false">"Anda kirim"</string>
     <string name="l_d2624bad9a5f" formatted="false">"Tidak dapat memuat penggunaan obrolan ini."</string>
     <string name="l_d2b94c63703e" formatted="false">"Tambah ke Kontak"</string>
@@ -2311,6 +2320,7 @@
     <string name="l_e729e48ed1d6" formatted="false">"Tinjau perubahan dari Hermes"</string>
     <string name="l_e740ad6263f3" formatted="false">"Koneksi gateway tidak tersedia."</string>
     <string name="l_e74b56a3e782" formatted="false">"Tetap gunakan"</string>
+    <string name="l_e782e7728e49" formatted="false">"SELESAI"</string>
     <string name="l_e782ebd27a42" formatted="false">"Jawaban Anda dicatat"</string>
     <string name="l_e7b0965614f7" formatted="false">"Pilih Foto"</string>
     <string name="l_e7c76680454a" formatted="false">"Hermes milik %s bertanya"</string>
@@ -2515,6 +2525,7 @@
     <string name="l_fc356cd01600" formatted="false">"Percakapan Anda juga berlanjut di obrolan. Tutup mengakhiri sesi suara ini."</string>
     <string name="l_fc4a695f02a8" formatted="false">"Aplikasi"</string>
     <string name="l_fc6182fe3069" formatted="false">"Detail tugas Kanban"</string>
+    <string name="l_fcc251ad8c36" formatted="false">"Terhubung, tetapi alatnya tidak termuat"</string>
     <string name="l_fce06e20e5f7" formatted="false">"Komentar"</string>
     <string name="l_fceb627b87f7" formatted="false">"Gagal: %s"</string>
     <string name="l_fd1fae3d3619" formatted="false">"Sama dengan Mulai Dari"</string>

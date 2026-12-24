@@ -286,6 +286,7 @@
     <string name="l_1a81de096141" formatted="false">"Verbinde dich nach einer Änderung neu."</string>
     <string name="l_1a839ed31991" formatted="false">"Als erledigt markieren"</string>
     <string name="l_1a89bbf65934" formatted="false">"Verbindung einrichten"</string>
+    <string name="l_1aab9f182430" formatted="false">"Nicht installiert"</string>
     <string name="l_1ad6f6974aa4" formatted="false">"Image für das Terminal-Backend Daytona."</string>
     <string name="l_1adfafbc5b25" formatted="false">"Port %s ist belegt"</string>
     <string name="l_1b1e08bf3ed7" formatted="false">"Fristen aus Kurzbefehlen"</string>
@@ -298,6 +299,7 @@
     <string name="l_1b9ff9e171d4" formatted="false">"Ersatzmodelle konnten nicht gesichert werden: %s"</string>
     <string name="l_1bacbeaae242" formatted="false">"Wähle, welche deiner Agenten beitreten, oder lehne ab."</string>
     <string name="l_1bdc3a27f8ae" formatted="false">"Versuche es mit einer anderen Suche."</string>
+    <string name="l_1bebea5d860e" formatted="false">"HERMES WARTET"</string>
     <string name="l_1bf459356ce0" formatted="false">"%1$s sagt, es ist nach %2$s umgezogen"</string>
     <string name="l_1c1ac13ed072" formatted="false">"Keine Probleme gefunden"</string>
     <string name="l_1ca43e582605" formatted="false">"Gestiegen von %s, besser"</string>
@@ -933,6 +935,7 @@
     <string name="l_5a20763adfb0" formatted="false">"Nächste Woche"</string>
     <string name="l_5a2c286b5b47" formatted="false">"Die Anmeldeantwort war ungültig."</string>
     <string name="l_5a3452581943" formatted="false">"An %s senden"</string>
+    <string name="l_5a4982ecd262" formatted="false">"Sicherheitsprüfung fehlgeschlagen"</string>
     <string name="l_5a4988bf345b" formatted="false">"%s hat berichtet"</string>
     <string name="l_5a723b0fa07d" formatted="false">"Antwortgeschwindigkeit anzeigen"</string>
     <string name="l_5a7834eab78f" formatted="false">"%s entfernen"</string>
@@ -1043,6 +1046,7 @@
     <string name="l_672178ac9cc7" formatted="false">"Relay nicht erreichbar"</string>
     <string name="l_672d82d0a6fb" formatted="false">"Link kopieren"</string>
     <string name="l_67300d0fed7c" formatted="false">"Suche löschen"</string>
+    <string name="l_6742048e5f1b" formatted="false">"%s (erforderlich)"</string>
     <string name="l_674df7316b2d" formatted="false">"Schneeregen"</string>
     <string name="l_67661a0c868d" formatted="false">"Tage ohne Aktivität, bevor ein Chat archiviert wird."</string>
     <string name="l_6771ade6e896" formatted="false">"Anhänge"</string>
@@ -1161,6 +1165,7 @@
     <string name="l_72f8349128f9" formatted="false">"Neue Workstreams starten mit diesem Modell. Nennen deine Worte an %s für eine Aufgabe ein anderes Modell, läuft dieser eine Workstream damit, und seine Karte zeigt es. Laufende Arbeit behält ihr eigenes."</string>
     <string name="l_72f93a51a47e" formatted="false">"Die offenen Fenster des Bots werden geschlossen. Er startet wieder, wenn er das nächste Mal gebraucht wird."</string>
     <string name="l_73798216544f" formatted="false">"Zeilen umbrechen"</string>
+    <string name="l_7397ac097b99" formatted="false">"Mit Weiter macht Hermes ohne das weiter, was noch nicht verbunden ist."</string>
     <string name="l_73989d9c5926" formatted="false">"Läuft"</string>
     <string name="l_73aca48c9168" formatted="false">"Als ungelesen markieren"</string>
     <string name="l_73adb0275495" formatted="false">"Modell geändert"</string>
@@ -1245,6 +1250,7 @@
     <string name="l_7c2525a1d421" formatted="false">"Hier passt nichts."</string>
     <string name="l_7c46e4b072a2" formatted="false">"An Hermes senden"</string>
     <string name="l_7c62a1424469" formatted="false">"Verfügbar"</string>
+    <string name="l_7ce604fa4ac1" formatted="false">"Bereits installiert"</string>
     <string name="l_7ceacdcaab4c" formatted="false">"Datenschutzrichtlinie"</string>
     <string name="l_7ceee3f3615a" formatted="false">"Anbieter"</string>
     <string name="l_7cf38e1377e8" formatted="false">"Tool-Karten"</string>
@@ -1548,6 +1554,7 @@
     <string name="l_99f7ed543bf3" formatted="false">"Vertrauenswürdig"</string>
     <string name="l_9a074d462044" formatted="false">"Das Modell wurde nicht gespeichert."</string>
     <string name="l_9a1fc1731f62" formatted="false">"Fragen"</string>
+    <string name="l_9a2a057928f0" formatted="false">"Sicherheitsprüfung mit Warnungen"</string>
     <string name="l_9a34917c9c0c" formatted="false">"Kategorien verwalten"</string>
     <string name="l_9a44d4e50a76" formatted="false">"Skill-Hub"</string>
     <string name="l_9a718c1c5b44" formatted="false">"Neue Aufgaben spiegeln das primäre Repository des Projekts."</string>
@@ -1570,6 +1577,7 @@
     <string name="l_9bed57d03fc0_other" formatted="false">"Wartet auf %s Hintergrundagenten"</string>
     <string name="l_9bef81456832" formatted="false">"Es gibt bereits ein Projekt namens %s."</string>
     <string name="l_9bf263ee132c" formatted="false">"Prüft, wie Skills genutzt werden, und schlägt Verbesserungen vor."</string>
+    <string name="l_9bffaadef4b9" formatted="false">"Warte auf die Anmeldung…"</string>
     <string name="l_9c2a37b4cbb1" formatted="false">"In %s"</string>
     <string name="l_9c4625a18ac3" formatted="false">"Gespeicherte Chats löschen"</string>
     <string name="l_9c66e4835aa1" formatted="false">"Die Mitglieder des Raums haben sich geändert."</string>
@@ -2126,6 +2134,7 @@
     <string name="l_d20777c743f6" formatted="false">"Artefakte konnten nicht geladen werden"</string>
     <string name="l_d2104ca30455" formatted="false">"Chat öffnen"</string>
     <string name="l_d219c68101f5" formatted="false">"Standort"</string>
+    <string name="l_d2266df4875e" formatted="false">"Sicherheitsprüfung bestanden"</string>
     <string name="l_d25dee44ac48" formatted="false">"Von dir gesendet"</string>
     <string name="l_d2624bad9a5f" formatted="false">"Die Nutzung dieses Chats konnte nicht geladen werden."</string>
     <string name="l_d2b94c63703e" formatted="false">"Zu Kontakten hinzufügen"</string>
@@ -2349,6 +2358,7 @@
     <string name="l_e729e48ed1d6" formatted="false">"Änderungen von Hermes prüfen"</string>
     <string name="l_e740ad6263f3" formatted="false">"Gateway-Verbindung nicht verfügbar."</string>
     <string name="l_e74b56a3e782" formatted="false">"Trotzdem verwenden"</string>
+    <string name="l_e782e7728e49" formatted="false">"FERTIG"</string>
     <string name="l_e782ebd27a42" formatted="false">"Deine Antwort festgehalten"</string>
     <string name="l_e7b0965614f7" formatted="false">"Foto auswählen"</string>
     <string name="l_e7c76680454a" formatted="false">"Der Hermes von %s fragt"</string>
@@ -2556,6 +2566,7 @@
     <string name="l_fc356cd01600" formatted="false">"Deine Unterhaltung geht auch im Chat weiter. „Schließen“ beendet diese Sprachsitzung."</string>
     <string name="l_fc4a695f02a8" formatted="false">"App"</string>
     <string name="l_fc6182fe3069" formatted="false">"Kanban-Aufgabendetails"</string>
+    <string name="l_fcc251ad8c36" formatted="false">"Verbunden, aber die Werkzeuge wurden nicht geladen"</string>
     <string name="l_fce06e20e5f7" formatted="false">"Kommentare"</string>
     <string name="l_fceb627b87f7" formatted="false">"Fehlgeschlagen: %s"</string>
     <string name="l_fd1fae3d3619" formatted="false">"Wie „Ausgehend von“"</string>

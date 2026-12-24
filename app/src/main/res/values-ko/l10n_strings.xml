@@ -282,6 +282,7 @@
     <string name="l_1a81de096141" formatted="false">"변경한 후에 다시 연결하세요."</string>
     <string name="l_1a839ed31991" formatted="false">"완료로 표시"</string>
     <string name="l_1a89bbf65934" formatted="false">"연결 설정"</string>
+    <string name="l_1aab9f182430" formatted="false">"설치되지 않음"</string>
     <string name="l_1ad6f6974aa4" formatted="false">"터미널 백엔드가 Daytona일 때 사용하는 이미지입니다."</string>
     <string name="l_1adfafbc5b25" formatted="false">"포트 %s이(가) 사용 중입니다"</string>
     <string name="l_1b1e08bf3ed7" formatted="false">"단축어에서 가져온 기한"</string>
@@ -294,6 +295,7 @@
     <string name="l_1b9ff9e171d4" formatted="false">"대체 모델을 저장할 수 없습니다: %s"</string>
     <string name="l_1bacbeaae242" formatted="false">"참여할 에이전트를 고르거나 거절하세요."</string>
     <string name="l_1bdc3a27f8ae" formatted="false">"다른 검색어를 사용해 보세요."</string>
+    <string name="l_1bebea5d860e" formatted="false">"HERMES가 기다리는 중"</string>
     <string name="l_1bf459356ce0" formatted="false">"%1$s: %2$s(으)로 옮겨졌다고 함"</string>
     <string name="l_1c1ac13ed072" formatted="false">"문제가 발견되지 않았습니다"</string>
     <string name="l_1ca43e582605" formatted="false">"%s에서 상승, 개선"</string>
@@ -915,6 +917,7 @@
     <string name="l_5a20763adfb0" formatted="false">"다음 주"</string>
     <string name="l_5a2c286b5b47" formatted="false">"로그인 응답이 유효하지 않았어요."</string>
     <string name="l_5a3452581943" formatted="false">"%s에 보내기"</string>
+    <string name="l_5a4982ecd262" formatted="false">"보안 검사 실패"</string>
     <string name="l_5a4988bf345b" formatted="false">"%s의 보고"</string>
     <string name="l_5a723b0fa07d" formatted="false">"답장 속도 표시"</string>
     <string name="l_5a7834eab78f" formatted="false">"%s 제거"</string>
@@ -1025,6 +1028,7 @@
     <string name="l_672178ac9cc7" formatted="false">"릴레이에 연결할 수 없음"</string>
     <string name="l_672d82d0a6fb" formatted="false">"링크 복사"</string>
     <string name="l_67300d0fed7c" formatted="false">"검색 지우기"</string>
+    <string name="l_6742048e5f1b" formatted="false">"%s (필수)"</string>
     <string name="l_674df7316b2d" formatted="false">"진눈깨비"</string>
     <string name="l_67661a0c868d" formatted="false">"활동이 없는 채팅을 보관하기까지의 일수입니다."</string>
     <string name="l_6771ade6e896" formatted="false">"첨부 파일"</string>
@@ -1142,6 +1146,7 @@
     <string name="l_72f8349128f9" formatted="false">"새 워크스트림은 이 모델로 시작합니다. %s에게 한 말에서 어떤 작업에 다른 모델을 지정하면 그 워크스트림만 해당 모델로 실행되고 카드에 표시됩니다. 이미 실행 중인 작업은 기존 모델을 유지합니다."</string>
     <string name="l_72f93a51a47e" formatted="false">"봇의 열린 창이 닫힙니다. 다음에 필요할 때 다시 시작됩니다."</string>
     <string name="l_73798216544f" formatted="false">"줄 바꿈"</string>
+    <string name="l_7397ac097b99" formatted="false">"계속을 누르면 Hermes가 아직 연결되지 않은 것 없이 진행합니다."</string>
     <string name="l_73989d9c5926" formatted="false">"실행 중"</string>
     <string name="l_73aca48c9168" formatted="false">"읽지 않음으로 표시"</string>
     <string name="l_73adb0275495" formatted="false">"모델 변경됨"</string>
@@ -1224,6 +1229,7 @@
     <string name="l_7c2525a1d421" formatted="false">"일치하는 항목이 없습니다."</string>
     <string name="l_7c46e4b072a2" formatted="false">"Hermes에 보내기"</string>
     <string name="l_7c62a1424469" formatted="false">"사용 가능"</string>
+    <string name="l_7ce604fa4ac1" formatted="false">"이미 설치됨"</string>
     <string name="l_7ceacdcaab4c" formatted="false">"개인정보 처리방침"</string>
     <string name="l_7ceee3f3615a" formatted="false">"제공자"</string>
     <string name="l_7cf38e1377e8" formatted="false">"도구 카드"</string>
@@ -1522,6 +1528,7 @@
     <string name="l_99f7ed543bf3" formatted="false">"신뢰함"</string>
     <string name="l_9a074d462044" formatted="false">"모델이 저장되지 않았습니다."</string>
     <string name="l_9a1fc1731f62" formatted="false">"질문"</string>
+    <string name="l_9a2a057928f0" formatted="false">"보안 검사에서 경고 발견"</string>
     <string name="l_9a34917c9c0c" formatted="false">"카테고리 관리"</string>
     <string name="l_9a44d4e50a76" formatted="false">"스킬 허브"</string>
     <string name="l_9a718c1c5b44" formatted="false">"새 태스크는 프로젝트의 기본 저장소를 미러링해요."</string>
@@ -1543,6 +1550,7 @@
     <string name="l_9bed57d03fc0_other" formatted="false">"백그라운드 에이전트 %s개를 기다리는 중"</string>
     <string name="l_9bef81456832" formatted="false">"이미 %s(이)라는 프로젝트가 있어요."</string>
     <string name="l_9bf263ee132c" formatted="false">"스킬 사용 방식을 검토하고 개선점을 제안합니다."</string>
+    <string name="l_9bffaadef4b9" formatted="false">"로그인을 기다리는 중…"</string>
     <string name="l_9c2a37b4cbb1" formatted="false">"%s에"</string>
     <string name="l_9c4625a18ac3" formatted="false">"저장된 채팅 삭제"</string>
     <string name="l_9c66e4835aa1" formatted="false">"방의 멤버가 변경됐어요."</string>
@@ -2091,6 +2099,7 @@
     <string name="l_d20777c743f6" formatted="false">"아티팩트를 불러올 수 없음"</string>
     <string name="l_d2104ca30455" formatted="false">"채팅 열기"</string>
     <string name="l_d219c68101f5" formatted="false">"위치"</string>
+    <string name="l_d2266df4875e" formatted="false">"보안 검사 통과"</string>
     <string name="l_d25dee44ac48" formatted="false">"내가 보냄"</string>
     <string name="l_d2624bad9a5f" formatted="false">"이 채팅의 사용량을 불러올 수 없습니다."</string>
     <string name="l_d2b94c63703e" formatted="false">"연락처에 추가"</string>
@@ -2311,6 +2320,7 @@
     <string name="l_e729e48ed1d6" formatted="false">"Hermes의 변경 사항 검토"</string>
     <string name="l_e740ad6263f3" formatted="false">"게이트웨이에 연결할 수 없어요."</string>
     <string name="l_e74b56a3e782" formatted="false">"그래도 사용"</string>
+    <string name="l_e782e7728e49" formatted="false">"완료"</string>
     <string name="l_e782ebd27a42" formatted="false">"답변을 기록함"</string>
     <string name="l_e7b0965614f7" formatted="false">"사진 선택"</string>
     <string name="l_e7c76680454a" formatted="false">"%s의 Hermes가 물어봐요"</string>
@@ -2515,6 +2525,7 @@
     <string name="l_fc356cd01600" formatted="false">"대화는 채팅에서도 계속돼요. ‘닫기’를 누르면 이 음성 세션이 종료돼요."</string>
     <string name="l_fc4a695f02a8" formatted="false">"앱"</string>
     <string name="l_fc6182fe3069" formatted="false">"Kanban 작업 세부 정보"</string>
+    <string name="l_fcc251ad8c36" formatted="false">"연결됐지만 도구를 불러오지 못했습니다"</string>
     <string name="l_fce06e20e5f7" formatted="false">"댓글"</string>
     <string name="l_fceb627b87f7" formatted="false">"실패: %s"</string>
     <string name="l_fd1fae3d3619" formatted="false">"시작 기준과 같음"</string>
