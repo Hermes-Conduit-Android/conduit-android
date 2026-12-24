@@ -5,7 +5,6 @@ import android.content.pm.PackageManager
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import app.conduit.android.data.AppStrings
-import com.google.mlkit.common.MlKit
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -23,7 +22,6 @@ class CodeScannerSheetTest {
 
     @Before fun setUp() {
         AppStrings.resolver = null
-        runCatching { MlKit.initialize(RuntimeEnvironment.getApplication()) }
     }
 
     @Test
