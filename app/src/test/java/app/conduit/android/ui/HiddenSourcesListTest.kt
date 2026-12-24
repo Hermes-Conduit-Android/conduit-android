@@ -75,10 +75,13 @@ class HiddenSourcesListTest {
             profile = profile, archived = false, pinned = pinned, source = source, unread = unread,
         )
 
-    private val own = chat("own", "desktop")
+    private val own = chat("own", "gui")
     private val tele = chat("tele", "telegram", unread = true)
     private val pinnedTele = chat("pinned", "telegram", pinned = true)
     private val disc = chat("disc", "discord")
+
+    /** The chats handed on for launcher shortcuts. */
+    private var indexed = emptySet<String>()
 
     private lateinit var viewModel: SessionsViewModel
     private val state get() = viewModel.state.value
@@ -90,7 +93,11 @@ class HiddenSourcesListTest {
 
     private fun TestScope.load(vararg rows: SessionSummary) {
         connection.sessionsResult = rows.toList()
-        viewModel = SessionsViewModel(connection, store, hiddenSources = hiddenSources)
+        viewModel = SessionsViewModel(
+            connection, store,
+            onChatListChanged = { chats, _ -> indexed = chats.map { it.id }.toSet() },
+            hiddenSources = hiddenSources,
+        )
         advanceUntilIdle()
     }
 
@@ -100,7 +107,7 @@ class HiddenSourcesListTest {
     }
 
     @Test
-    fun `a hidden source leaves the list, its unread dots and Bots Home, but not its pinned chat`() = runTest {
+    fun `a hidden source leaves the list, its unread dots, Bots Home and shortcuts, but not its pinned chat`() = runTest {
         load(own, tele, pinnedTele, disc)
         assertEquals(listOf(Discord, Telegram), state.hideableSources)
 
@@ -109,6 +116,7 @@ class HiddenSourcesListTest {
         assertEquals(setOf("own", "pinned", "disc"), listed())
         assertTrue(state.sessions.none { it.unread == true })
         assertEquals(setOf("own", "pinned", "disc"), state.homeChats.map { it.id }.toSet())
+        assertEquals(setOf("own", "pinned", "disc"), indexed)
         // A search still finds it, and so does its own filter.
         assertTrue("tele" in state.searched.map { it.id })
         viewModel.setSources(setOf(Telegram))

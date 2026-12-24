@@ -66,9 +66,12 @@ enum class SessionSource(val id: String, private val labelEn: String) {
             "server" to Api,
         )
 
-        /** What Hermes calls chats started in Conduit, Hermes Desktop, the dashboard or a terminal. */
+        /**
+         * What Hermes calls chats started in Conduit, Hermes Desktop, the dashboard or a terminal. iOS's
+         * list lacks `gui`, but Conduit starts its chats under that name (`Connection.createSession`).
+         */
         private val ownChats = setOf(
-            "", "desktop", "gateway", "tui", "web", "dashboard", "mobile", "cli", "local", "default", "unknown",
+            "", "gui", "desktop", "gateway", "tui", "web", "dashboard", "mobile", "cli", "local", "default", "unknown",
         )
 
         fun withId(id: String): SessionSource? = byId[id]

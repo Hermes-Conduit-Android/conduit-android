@@ -419,6 +419,7 @@ class SessionsViewModel(
         // A source the filter chose lists its chats, hidden or not.
         val listed = SessionManagement.withoutSources(filtered, hidden - sources, order)
         val pinnedAll = SessionManagement.pinned(visible + visibleCron, order)
+        val shown = SessionManagement.withoutSources(visible, hidden, order)
         _state.update {
             it.copy(
                 sessions = listed,
@@ -429,14 +430,12 @@ class SessionsViewModel(
                 searched = SessionManagement.recent(filtered, order),
                 hiddenSources = hidden,
                 listedSources = visible.map { row -> row.chatSource }.toSet(),
-                homeChats = SessionManagement.homeChats(
-                    pinnedAll, SessionManagement.withoutSources(visible, hidden, order), done,
-                ),
+                homeChats = SessionManagement.homeChats(pinnedAll, shown, done),
                 doneIds = done,
                 chatPreviews = chatPreviewsFor(visible + visibleCron),
             )
         }
-        onChatListChanged?.invoke(visible, order)
+        onChatListChanged?.invoke(shown, order)
     }
 
     /**

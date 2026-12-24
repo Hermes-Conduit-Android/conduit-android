@@ -27,8 +27,8 @@ class SessionSourceTest {
             "api_server" to SessionSource.Api, "Slack" to SessionSource.Slack, "discord" to SessionSource.Discord,
             "telegram" to SessionSource.Telegram, "cron" to SessionSource.Cron,
         ).forEach { (name, source) -> assertEquals(name, source, SessionSource.of(name)) }
-        // The person's own chats, and a platform this app doesn't know yet.
-        listOf(null, "", "desktop", "cli", "local", "tui").forEach { assertEquals(SessionSource.Chat, SessionSource.of(it)) }
+        // The person's own chats (Conduit starts its own as "gui"), and a platform this app doesn't know yet.
+        listOf(null, "", "gui", "desktop", "cli", "local", "tui").forEach { assertEquals(SessionSource.Chat, SessionSource.of(it)) }
         listOf("relay", "voice").forEach { assertEquals(SessionSource.Other, SessionSource.of(it)) }
     }
 

@@ -56,7 +56,7 @@ class ChatSourceFilterTest {
         profile = "default", archived = false, source = source,
     )
 
-    private val own = chat("own", "desktop")
+    private val own = chat("own", "gui")
     private val tele = chat("tele", "telegram")
     private val disc = chat("disc", "discord")
 
@@ -116,6 +116,8 @@ class ChatSourceFilterTest {
                     onAction = { _, _ -> },
                     onRefresh = {},
                     onClearError = {},
+                    offersDesktop = false,
+                    onRetireDesktopOffer = {},
                 )
             }
         }

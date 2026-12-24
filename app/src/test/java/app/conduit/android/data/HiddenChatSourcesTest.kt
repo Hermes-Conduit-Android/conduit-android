@@ -146,5 +146,15 @@ class HiddenChatSourcesTest {
         assertEquals(setOf(Telegram), sources.get("A", "default"))
         assertEquals(listOf("telegram", "carrier_pigeon"), onHost("default"))
         assertEquals(0, uploads)
+
+        // Nor by a change here, showing all of this app's sources included.
+        sources.set("A", "default", setOf(Telegram, Discord))
+        sources.sync("A", "default")
+        assertEquals(listOf("carrier_pigeon", "discord", "telegram"), onHost("default"))
+
+        sources.set("A", "default", emptySet())
+        sources.sync("A", "default")
+        assertEquals(listOf("carrier_pigeon"), onHost("default"))
+        assertEquals(emptySet<SessionSource>(), sources.get("A", "default"))
     }
 }

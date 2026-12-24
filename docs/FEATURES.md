@@ -287,7 +287,8 @@ bot chats. The index reserves up to two slots for bots (one on a three-slot
 launcher) so high chat volume does not crowd them out, updates on a
 2-second debounce as pins, titles, bot rosters, sign-ins, or dashboards
 change, and removes stale entries when chats are deleted or archived or the
-dashboard/sign-in changes. When the active saved sign-in requires
+dashboard/sign-in changes. Chats from sources that **Show in Chats** hides are
+left out, unless they are pinned. When the active saved sign-in requires
 biometrics (App Lock), chat indexing is skipped and any previously indexed
 chat shortcuts are cleared so chat titles do not appear on the launcher.
 Indexed chats publish as long-lived dynamic shortcuts bound to the
@@ -1072,8 +1073,9 @@ filter menu has a **Sources** part:
   other choice, so **In progress** with **Telegram** lists the open Telegram
   chats. **All** clears it. The choice isn't kept when the app closes.
 - **Show in Chats** has every source ticked. An unticked one leaves the list,
-  its unread dots and the chats on Bots Home. Its pinned chats stay, a search
-  still finds the others, and picking it under **Sources** lists them.
+  its unread dots, the chats on Bots Home and the launcher shortcuts. Its
+  pinned chats stay, a search still finds the others, and picking it under
+  **Sources** lists them.
 
 While sources are hidden, the filter button has a crossed-out eye and the
 menu says which one, or how many. A list with nothing else to show says so and
@@ -1083,7 +1085,8 @@ What is hidden is kept for each dashboard and profile. With a Conduit plugin
 that has the `conduit-prefs` capability it is shared with the person's other
 Android devices, and with iPhones and iPads that have **Sync across devices**
 on. A device takes the host's choice on its first sync; after that the later
-change wins.
+change wins. A source that only a newer Conduit knows stays hidden there,
+whatever is changed here.
 
 A chat handed off to a platform counts as that platform's. Chats started in
 Conduit, Hermes Desktop, the dashboard or a terminal are **Chat**, which can't

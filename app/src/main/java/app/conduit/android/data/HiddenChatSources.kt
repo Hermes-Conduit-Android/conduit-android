@@ -16,9 +16,11 @@ class HiddenChatSources(
     fun get(dashboardId: String?, profile: String): Set<SessionSource> =
         ids(key(dashboardId, profile)).mapNotNull(SessionSource::withId).filter { it.canBeHidden }.toSet()
 
+    /** Hides [hidden] and no other source this app knows. One only a newer Conduit knows stays as that one set it. */
     fun set(dashboardId: String?, profile: String, hidden: Set<SessionSource>) {
         val key = key(dashboardId, profile)
-        keep(key, hidden.map { it.id }.sorted())
+        val unknown = ids(key).filter { SessionSource.withId(it) == null }
+        keep(key, (hidden.map { it.id } + unknown).sorted())
         // The host may already have a change whose answer never came, so taking it back is sent too.
         if (prefs.contains(SYNCED + key)) prefs.edit().putString(SYNCED + key, CHANGED).apply()
     }
