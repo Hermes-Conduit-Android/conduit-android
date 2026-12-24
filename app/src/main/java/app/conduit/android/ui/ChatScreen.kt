@@ -156,6 +156,7 @@ import app.conduit.android.data.rowsIn
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
 import android.widget.Toast
+import app.conduit.android.launch.ScreenQuestionPolicy
 import app.conduit.android.launch.SharedPictureKind
 import app.conduit.android.net.SocketState
 import app.conduit.android.proto.ApprovalStatus
@@ -623,7 +624,7 @@ fun ChatScreen(
     val screenQuestionHandoff = screenQuestions?.handoff?.collectAsStateWithLifecycle()?.value
     LaunchedEffect(screenQuestionHandoff, resolvedIds) {
         val taken = screenQuestions?.takeHandoff(viewModel.trackedSessionIds()) ?: return@LaunchedEffect
-        taken.prefillText?.let { viewModel.onComposerChange(it) }
+        taken.prefillText?.let { viewModel.onComposerChange(ScreenQuestionPolicy.besideDraft(viewModel.composer.value, it)) }
         if (!taken.autoSendQuestion.isNullOrBlank()) {
             viewModel.send(taken.autoSendQuestion)
         } else if (taken.focusComposer) {
@@ -1737,6 +1738,15 @@ fun ChatScreen(
                                 plan = checklistPlan,
                                 workRef = activeWorkstream!!.ref,
                                 initiallyExpanded = activeWorkstream.isWorking,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                            )
+                        }
+
+                        // Out of the way while an approval or suggestions need the room above the composer.
+                        if (state.approval == null && slashSuggestions.isEmpty() && mentionSuggestions.isEmpty()) {
+                            SessionControlDock(
+                                controls = viewModel.sessionControls,
+                                connected = connectionStatus.connected,
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                             )
                         }

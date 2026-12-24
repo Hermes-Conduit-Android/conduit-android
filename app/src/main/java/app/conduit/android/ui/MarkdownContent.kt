@@ -764,6 +764,7 @@ private fun RenderMarkdownBlocks(
                     )
                 }
 
+                // Not words: a long press on a file card opens its own menu.
                 is MarkdownBlock.Image -> DisableSelection {
                     // A Markdown picture naming a video is a video: Coil would
                     // draw nothing for it, so it plays instead of vanishing.
