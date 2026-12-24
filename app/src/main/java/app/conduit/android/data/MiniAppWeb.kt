@@ -85,7 +85,7 @@ object MiniAppWeb {
         window.hermes=Object.freeze({ask:function(p){var r=q.then(function(){return call(p);});q=r.catch(function(){});return r;}});
         if('serviceWorker' in navigator){
         var had=!!navigator.serviceWorker.controller;
-        navigator.serviceWorker.addEventListener('controllerchange',function(){if(had){had=false;location.reload();}});
+        navigator.serviceWorker.addEventListener('controllerchange',function(){if(had){had=false;location.reload();}else{had=true;}});
         window.addEventListener('load',function(){navigator.serviceWorker.register('/sw.js',{updateViaCache:'none'}).catch(function(){});});
         }
         })();
@@ -160,9 +160,11 @@ object MiniAppWeb {
                 // Each file on its own: a missing icon must not stop the worker installing.
                 const ok = await Promise.all(FILES.map(f =>
                   c.add(new Request(f, { cache: 'reload' })).then(() => true, () => false)));
-                if (ok[0]) await c.put('/__seen', new Response(String(Date.now())));
+                // Without the page there is nothing to open offline: keep the old worker and its cache.
+                if (!ok[0]) throw new Error('page not cached');
+                await c.put('/__seen', new Response(String(Date.now())));
                 await self.skipWaiting();
-              })().catch(() => self.skipWaiting()));
+              })());
             });
             self.addEventListener('activate', e => {
               e.waitUntil((async () => {

@@ -99,8 +99,9 @@ class MiniAppWebTest {
         assertFalse(sw.contains("addAll(FILES)"))
         assertTrue(sw.contains("FILES.map(f =>"))
         assertTrue(sw.contains("c.add(new Request(f, { cache: 'reload' })).then(() => true, () => false)"))
-        assertTrue(sw.contains("if (ok[0]) await c.put('/__seen'"))
-        assertTrue(sw.contains("catch(() => self.skipWaiting())"))
+        // Without the page the install fails, so the old worker and its cached page stay.
+        assertTrue(sw.contains("if (!ok[0]) throw new Error('page not cached')"))
+        assertTrue(sw.contains("await c.put('/__seen', new Response(String(Date.now())));"))
     }
 
     @Test
@@ -141,7 +142,8 @@ class MiniAppWebTest {
     fun theShimReloadsAnOpenPageWhenTheWorkerUpdates() {
         val page = MiniAppWeb.page(record(), 0)
         assertTrue(page.contains("var had=!!navigator.serviceWorker.controller;"))
-        assertTrue(page.contains("addEventListener('controllerchange',function(){if(had){had=false;location.reload();}})"))
+        // The first claim only sets had, so a later update still reloads this page.
+        assertTrue(page.contains("addEventListener('controllerchange',function(){if(had){had=false;location.reload();}else{had=true;}})"))
         assertTrue(page.contains("{updateViaCache:'none'}"))
     }
 
