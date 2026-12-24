@@ -153,7 +153,7 @@ class WorkspaceApi(private val http: DashboardHttp) {
             paths.forEach { (key, path) -> put(key, path) }
             fields()
         }
-        val answer = http.json("POST", "$PLUGIN_PATH/$action", profileQuery(profile), body, callTimeoutMs = CALL_TIMEOUT_MS)
+        val answer = http.json("POST", "$PLUGIN_PATH/$action", profileQuery(profile), body, callTimeoutMs = CALL_TIMEOUT_MS, sendOnce = true)
         if ((answer["ok"] as? JsonPrimitive)?.booleanOrNull != true) throw WorkspaceFailure(tr(MALFORMED))
         return answer["entry"]?.let(WorkspaceParse::entry)
     }

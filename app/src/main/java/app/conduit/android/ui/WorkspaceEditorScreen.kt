@@ -53,6 +53,7 @@ import androidx.compose.ui.window.DialogProperties
 import app.conduit.android.data.WorkspaceDocument
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
+import app.conduit.android.ui.theme.ClampedFontScale
 import app.conduit.android.ui.theme.ConduitColors
 
 /** A text file's plain editor over the Folder screen (iOS `WorkspaceFileSheet` while editing). */
@@ -74,23 +75,25 @@ internal fun WorkspaceEditorScreen(editor: WorkspaceEditor, edits: WorkspaceEdit
                 .navigationBarsPadding()
                 .imePadding(),
         ) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                WorkspaceDialogButton(tr("Cancel"), enabled = !editor.saving) { edits.closeEditor() }
-                Text(
-                    text = editor.entry.name,
-                    color = ConduitColors.TextPrimary,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.weight(1f),
-                )
-                WorkspaceDialogButton(
-                    text = if (editor.saving) tr("Saving…") else tr("Save"),
-                    color = ConduitColors.Accent,
-                    enabled = editor.hasChanges && !editor.saving,
-                ) { edits.save() }
+            ClampedFontScale {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    WorkspaceDialogButton(tr("Cancel"), enabled = !editor.saving) { edits.closeEditor() }
+                    Text(
+                        text = editor.entry.name,
+                        color = ConduitColors.TextPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.weight(1f),
+                    )
+                    WorkspaceDialogButton(
+                        text = if (editor.saving) tr("Saving…") else tr("Save"),
+                        color = ConduitColors.Accent,
+                        enabled = editor.hasChanges && !editor.saving,
+                    ) { edits.save() }
+                }
             }
             HorizontalDivider(color = ConduitColors.overlay(0.12f))
             editor.error?.let { message ->

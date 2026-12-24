@@ -222,10 +222,11 @@ class WorkspaceEditsViewModel(
         viewModelScope.launch {
             val saved = open.save(replacing) ?: return@launch catchUp(open.target, open.entry, open.latest)
             forget(open.target, saved)
-            viewing = WorkspaceViewing(saved, open.target)
+            // Another file may have been opened meanwhile.
+            if (viewing?.entry?.path == saved.path) viewing = WorkspaceViewing(saved, open.target)
             change = WorkspaceChange(open.target.root, succeeded = true)
             // Words typed during the save stay open as a draft of their own.
-            if (!open.hasChanges) editor = null
+            if (editor === open && !open.hasChanges) editor = null
         }
     }
 

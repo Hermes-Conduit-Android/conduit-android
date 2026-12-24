@@ -163,6 +163,22 @@ class WorkspaceApiTest {
     }
 
     @Test
+    fun `a change the host may have done is never sent twice`() = runBlocking {
+        val busy = MockResponse().setResponseCode(503).setHeader("Retry-After", "0")
+        for (first in listOf(MockResponse().setResponseCode(408), busy)) {
+            val before = server.requestCount
+            server.enqueue(MockResponse().setBody("""{"path":"/w/a"}"""))
+            server.enqueue(first)
+            server.enqueue(MockResponse().setResponseCode(404).setBody("""{"detail":"That file is no longer there"}"""))
+            val entry = WorkspaceEntry("a", "/w/a", isDirectory = false)
+            val error = runCatching { api().delete("/w", entry, "default") }.exceptionOrNull()!!
+            assertFalse(isWorkspaceRefusal(error))
+            assertEquals(2, server.requestCount - before)
+            server.dispatcher = okhttp3.mockwebserver.QueueDispatcher()
+        }
+    }
+
+    @Test
     fun `only a 4xx is a refusal and it shows the host's own words`() {
         assertTrue(isWorkspaceRefusal(DashboardHttpException(409, "taken")))
         listOf(0, 408, 500, 502, 504).forEach { assertFalse(isWorkspaceRefusal(DashboardHttpException(it, ""))) }

@@ -417,6 +417,29 @@ class WorkspaceEditsTest {
     }
 
     @Test
+    fun `a save that finishes late leaves the next file open`() {
+        val editor = open()
+        host.put("/w/b.txt", "bee")
+        val next = WorkspaceEntry("b.txt", "/w/b.txt", isDirectory = false, size = 3, modified = host.files["/w/b.txt"]!!.modified)
+        editor.type("two")
+        edits.changeSeen()
+        // The cache is busy, so the save can't drop its old copy yet.
+        synchronized(cache) {
+            save(editor)
+            edits.closeEditor()
+            edits.closeViewer()
+            edits.view(next, target)
+            edits.edit()
+            waitUntil("the next editor opens") { edits.editor != null }
+        }
+        waitUntil("the save finishes") { edits.change != null && !edits.preparing }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals("two", hosted())
+        assertEquals("b.txt", edits.viewing!!.entry.name)
+        assertEquals("b.txt", edits.editor!!.entry.name)
+    }
+
+    @Test
     fun `leaving with changes asks and leaving without them doesn't`() {
         val editor = open()
         editor.type("two")
