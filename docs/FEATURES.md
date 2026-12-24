@@ -1281,7 +1281,8 @@ leave questions about it to Hermes. So does Qwen Live on a Token Plan, which
 takes no photos: the photo goes only to Hermes. Remove it from the banner to keep it out
 of the next request (Gemini or Qwen has already seen it). Phones without a
 camera don't show the button. If camera access is off, the call says so and
-offers **Open Settings**.
+offers **Open Settings**. The screen keeps its orientation until the call
+closes, because turning it would end the call.
 
 The voice sheet's orb (`LiquidOrb`) shows the conversation state: calm at
 rest, cool blue while listening, connecting, or thinking, and fast bright

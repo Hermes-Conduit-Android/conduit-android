@@ -1,7 +1,6 @@
 package app.conduit.android.ui
 
 import android.content.Context
-import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Matrix
@@ -111,13 +110,6 @@ internal fun CallCamera(onUse: (Bitmap) -> Unit, onFailed: () -> Unit, onClose: 
             open = false
             camera.unbind()
         }
-    }
-    // Turning the phone would recreate the activity and end the call; the photo is upright either way.
-    DisposableEffect(Unit) {
-        val activity = context.findActivity()
-        val previous = activity?.requestedOrientation
-        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LOCKED
-        onDispose { previous?.let { activity.requestedOrientation = it } }
     }
     var capturing by remember { mutableStateOf(false) }
     var photo by remember { mutableStateOf<Bitmap?>(null) }

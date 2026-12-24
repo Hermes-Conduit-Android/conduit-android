@@ -2,6 +2,7 @@ package app.conduit.android.ui
 
 import android.Manifest
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
@@ -366,6 +367,7 @@ fun VoiceConversationSheet(
         view.keepScreenOn = app.voicePrefs.keepScreenAwake
         onDispose { view.keepScreenOn = false }
     }
+    KeepScreenOrientation()
     val close = { controller.close(); onClose() }
     BackHandler(onBack = close)
 
@@ -502,6 +504,18 @@ fun VoiceConversationSheet(
         )
     }
     if (cameraDenied) CameraDeniedDialog(onDismiss = { cameraDenied = false })
+}
+
+/** Turning the phone, for a photo say, would recreate the activity and end the call. */
+@Composable
+internal fun KeepScreenOrientation() {
+    val context = LocalContext.current
+    DisposableEffect(Unit) {
+        val activity = context.findActivity()
+        val previous = activity?.requestedOrientation
+        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LOCKED
+        onDispose { previous?.let { activity.requestedOrientation = it } }
+    }
 }
 
 /** Android stops asking after the second no, so the way on is this app's page in Android's Settings. */

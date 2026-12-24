@@ -98,8 +98,7 @@ class GeminiLiveSession(
         @Volatile lateinit var socket: WebSocket
         @Volatile var ready = false
         @Volatile var close: LiveServerClose? = null
-        /** The photo still going out: audio waiting behind it isn't backed up. */
-        var photoBytes = 0L
+        val backlog = LiveAudioBacklog()
     }
 
     private val lock = Any()
@@ -137,11 +136,10 @@ class GeminiLiveSession(
         val connection = active ?: return
         if (!connection.ready) return
         synchronized(connection) {
-            val queued = connection.socket.queueSize()
-            if (queued <= MAX_QUEUED_AUDIO_BYTES) connection.photoBytes = 0
-            if (queued > MAX_QUEUED_AUDIO_BYTES + connection.photoBytes) return
-            val frame = connection.wire?.audio(pcm16) ?: GeminiLiveProtocol.audioMessage(pcm16)
-            connection.socket.send(frame.toString())
+            if (!connection.backlog.admitsAudio(connection.socket.queueSize())) return
+            val frame = (connection.wire?.audio(pcm16) ?: GeminiLiveProtocol.audioMessage(pcm16)).toString()
+            connection.backlog.audioQueued(frame.length)
+            connection.socket.send(frame)
         }
     }
 
@@ -152,7 +150,7 @@ class GeminiLiveSession(
         // Not between a microphone chunk and its place in the queue: Qwen wants audio first.
         synchronized(connection) {
             val frames = (connection.wire?.outbound(message) ?: listOf(message)).map { it.toString() }
-            connection.photoBytes += frames.sumOf { it.length }
+            connection.backlog.photoQueued(frames.sumOf { it.length })
             return frames.all { connection.socket.send(it) }
         }
     }
@@ -358,5 +356,29 @@ class GeminiLiveSession(
             Request.Builder().url(token.connectUrl).apply {
                 token.upgradeHeaders.forEach { (name, value) -> header(name, value) }
             }.build()
+    }
+}
+
+/**
+ * Which microphone chunks still go out: a connection that is backed up drops them, but audio waiting
+ * behind a photo isn't late until the photo has left the queue.
+ */
+internal class LiveAudioBacklog {
+    private var photo = 0L
+    private var behindPhoto = 0L
+
+    fun photoQueued(bytes: Int) {
+        photo += bytes
+        behindPhoto = 0
+    }
+
+    fun audioQueued(bytes: Int) {
+        behindPhoto += bytes
+    }
+
+    /** Whether one more chunk may join the [queued] bytes. */
+    fun admitsAudio(queued: Long): Boolean {
+        if (queued <= behindPhoto) photo = 0
+        return queued <= GeminiLiveSession.MAX_QUEUED_AUDIO_BYTES + photo
     }
 }

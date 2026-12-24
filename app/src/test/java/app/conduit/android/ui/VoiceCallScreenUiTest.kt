@@ -1,12 +1,15 @@
 package app.conduit.android.ui
 
+import android.app.Activity
 import android.app.Application
+import android.content.pm.ActivityInfo
 import android.provider.Settings
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -123,6 +126,18 @@ class VoiceCallScreenUiTest {
             val photos = composeRule.onNodeWithText("Photos you take during a call go to ${each.company} too.", substring = true)
             if (each == DirectLiveProvider.Grok) photos.assertDoesNotExist() else photos.assertExists()
         }
+    }
+
+    @Test fun `the screen keeps its orientation until the call closes`() {
+        var activity: Activity? = null
+        var calling by mutableStateOf(true)
+        composeRule.setContent {
+            activity = LocalContext.current.findActivity()
+            if (calling) KeepScreenOrientation()
+        }
+        composeRule.runOnIdle { assertEquals(ActivityInfo.SCREEN_ORIENTATION_LOCKED, activity!!.requestedOrientation) }
+        calling = false
+        composeRule.runOnIdle { assertEquals(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED, activity!!.requestedOrientation) }
     }
 
     @Test fun `without camera access the call offers this app's settings`() {
