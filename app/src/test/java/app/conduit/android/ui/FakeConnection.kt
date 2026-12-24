@@ -40,6 +40,7 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
     var refreshPluginCapabilitiesCalls = 0
     var botWorkApiResult: BotWorkApi? = null
     var needsYouApiResult: NeedsYouApi? = null
+    var activeSessionsResult: kotlinx.serialization.json.JsonElement? = null
 
     override suspend fun refreshPluginCapabilities(): NotifierPluginCapabilities {
         refreshPluginCapabilitiesCalls++
@@ -49,6 +50,7 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
     override fun botWorkApi(): BotWorkApi? = botWorkApiResult
 
     override fun needsYouApi(): NeedsYouApi? = needsYouApiResult
+    override suspend fun activeSessions(profile: String) = activeSessionsResult
 
     var lastCredentials: Credentials? = null
     override val dashboardProfile = MutableStateFlow<String?>(null)
