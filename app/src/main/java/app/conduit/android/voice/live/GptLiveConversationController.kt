@@ -107,12 +107,19 @@ class GptLiveConversationController(
     private var heardOpen = false
     private var repliedOpen = false
 
-    /** A delegation that came before the words it is about, which must begin by [earlyUntil]. */
-    private var early: Delegation? = null
-    private var earlyUntil = NEVER
+    /**
+     * A delegation that came before the words it is about, which must begin by [until]. [echo] is set when nobody was
+     * heard to begin: then only a turn that says the same is the one meant (iOS `waitForWords`).
+     */
+    private class Early(val delegation: Delegation, val echo: String?, val until: Long)
+    private var early: Early? = null
 
-    /** The first request, when it went out by the text the model wrote: its words are still to come, and are the same request. */
+    /**
+     * The first request, when it went out by the text the model wrote: words that say it by [openingUntil] are the
+     * same request, and later ones a new one.
+     */
     private var openingText: String? = null
+    private var openingUntil = NEVER
     private var speechStartedAt = NEVER
     private var lastUserSpeechAt = NEVER
     private var lastModelSpeechAt = NEVER
@@ -124,7 +131,7 @@ class GptLiveConversationController(
     private val notices = ArrayDeque<Notice>()
     private var awaitingSpeechUntil = NEVER
 
-    /** The results handed to the model since it last spoke: a lost connection takes them along. */
+    /** The results handed to the model since it last finished speaking: a lost connection takes them along. */
     private val untold = mutableListOf<Notice>()
 
     /** A request is taken, and its last words may still come. */
@@ -303,7 +310,7 @@ class GptLiveConversationController(
             open.text += text
         } else {
             if (text.isBlank()) return
-            if (now() > earlyUntil) early = null
+            early = early?.takeIf { now() <= it.until }
             // The last words of a request can come just after the delegation that took it.
             userLine = Line(isUser = true, text, handled = now() <= handledUntil).also { lines += it }
             handledUntil = NEVER
@@ -315,7 +322,6 @@ class GptLiveConversationController(
 
     private fun say(text: String) {
         lastModelSpeechAt = now()
-        untold.clear()
         handledUntil = NEVER
         val open = modelLine
         if (open != null) open.text += text
@@ -327,13 +333,14 @@ class GptLiveConversationController(
     }
 
     private fun userFinished(transcript: String) {
+        // Before the empty turn of a noise is left out: it began the speech, too.
+        speechStartedAt = NEVER
         val line = userLine ?: if (transcript.isEmpty()) return else {
             // A turn can arrive whole, with no pieces before it.
             hear(transcript)
             userLine ?: return
         }
         userLine = null
-        speechStartedAt = NEVER
         if (transcript.isNotEmpty()) line.text = transcript
         if (repeatsOpening((freshLines() + line).distinct())) {
             freshLines().forEach { it.handled = true }
@@ -344,13 +351,16 @@ class GptLiveConversationController(
             requestEnd()
             return
         }
-        early?.let { take(it, "") }
+        early?.takeIf { it.echo == null || it.echo == wordsOf(line.text) }?.let { take(it.delegation, "") }
         early = null
     }
 
     private fun modelFinished(transcript: String) {
         if (modelLine == null && transcript.isNotEmpty()) say(transcript)
-        modelLine?.let { if (transcript.isNotEmpty()) it.text = transcript }
+        modelLine?.let {
+            if (transcript.isNotEmpty()) it.text = transcript
+            untold.clear()
+        }
         modelLine = null
         awaitingSpeechUntil = NEVER
         lastModelTurnEndedAt = now()
@@ -367,7 +377,7 @@ class GptLiveConversationController(
 
     /** Whether [said] is the request that already went out as [openingText], case and punctuation aside. */
     private fun repeatsOpening(said: List<Line>): Boolean {
-        val sent = openingText?.let(::wordsOf) ?: return false
+        val sent = openingText?.takeIf { now() <= openingUntil }?.let(::wordsOf) ?: return false
         return wordsOf(said.joinToString(" ") { it.text }).contains(sent)
     }
 
@@ -388,20 +398,21 @@ class GptLiveConversationController(
         val isOpening = words.isEmpty() && openingText == null && speechStartedAt == NEVER && lines.none(Line::isUser)
         val request = if (isOpening) text.trim() else words
         if (request.isEmpty() || isSettling) {
-            val speaking = !isSettling && now() - speechStartedAt <= EARLY_WINDOW_MS && early == null
-            if (speaking) {
-                early = delegation
-                earlyUntil = now() + EARLY_WINDOW_MS
-            }
+            val hasBegun = now() - speechStartedAt <= EARLY_WINDOW_MS
+            val isWaiting = !isSettling && (hasBegun || text.isNotBlank()) && early.let { it == null || now() > it.until }
+            if (isWaiting) early = Early(delegation, wordsOf(text).takeUnless { hasBegun }, now() + EARLY_WINDOW_MS)
             session?.append(
-                if (speaking) GptLiveInstructions.WAITING_FOR_INPUT else GptLiveInstructions.NO_NEW_INPUT,
+                if (isWaiting) GptLiveInstructions.WAITING_FOR_INPUT else GptLiveInstructions.NO_NEW_INPUT,
                 GptLiveProtocol.Channel.Commentary,
                 delegation.id,
             )
             return
         }
         openingText = request.takeIf { isOpening }
-        if (isOpening) handledUntil = now() + GptLiveProtocol.TAIL_WINDOW_MS
+        if (isOpening) {
+            openingUntil = now() + EARLY_WINDOW_MS
+            handledUntil = now() + GptLiveProtocol.TAIL_WINDOW_MS
+        }
         if (askJob?.isActive == true) {
             refuse(delegation)
             return
@@ -626,7 +637,7 @@ class GptLiveConversationController(
         /** iOS `maximumReconnectAttempts`, after the first new session. */
         const val MAX_REJOIN_ATTEMPTS = 3
 
-        /** iOS `LiveDelegationAdmission`: how long a delegation waits for words the user has begun to say. */
+        /** iOS `LiveDelegationAdmission`: how long a delegation waits for its words, and an opening for its own. */
         const val EARLY_WINDOW_MS = 5_000L
 
         /** The last words of a request have come when none did for this long. */

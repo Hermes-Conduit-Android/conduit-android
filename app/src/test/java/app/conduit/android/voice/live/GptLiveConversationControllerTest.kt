@@ -83,6 +83,31 @@ class GptLiveConversationControllerTest {
     private fun spoken() = peer.appended("session.commentary.append").joinToString("")
     private fun billed() = host.sessions.last()["billing"]!!.jsonPrimitive.content
 
+    @Test fun nothingIsAskedForBeforeTheUserAllowsIt() {
+        consent = false
+        call {
+            advanceTimeBy(60_000)
+            assertFalse(call.isActive)
+            assertEquals(VoiceState.Idle, call.state)
+            assertEquals(0, host.requests)
+            assertEquals(0, peers.size)
+
+            consent = true
+            call.start()
+            assertEquals(1, host.sessions.size)
+            peer.started()
+            assertEquals(VoiceState.Listening, call.state)
+
+            // Taken back: the screen closes the call, and it doesn't start again.
+            consent = false
+            call.close()
+            assertTrue(peer.closed)
+            call.start()
+            assertFalse(call.isActive)
+            assertEquals(1, host.sessions.size)
+        }
+    }
+
     @Test fun connectsThenListens() = call {
         assertTrue(call.isConnecting)
         peer.started()
@@ -181,8 +206,16 @@ class GptLiveConversationControllerTest {
         advanceTimeBy(10_000)
         assertTrue(spoken().contains("Two new messages."))
 
+        // Cut off while it was being told.
+        peer.model("You have")
+        peer.listener.onDisconnected()
+        peer.started()
+        advanceTimeBy(10_000)
+        assertTrue(spoken().contains("Two new messages."))
+
         // Told now, so another lost connection doesn't bring it back.
         peer.model("You have two new messages.")
+        advanceTimeBy(5_000)
         peer.listener.onDisconnected()
         peer.started()
         advanceTimeBy(10_000)
@@ -378,6 +411,77 @@ class GptLiveConversationControllerTest {
             framelessDelegation("d3", "send Bob the report")
             assertEquals("Send Bob the report.", requests().last())
             assertEquals(3, chat.sent.size)
+        }
+    }
+
+    private fun speechStarted() = frameless("""{"type":"input_audio_buffer.speech_started"}""")
+
+    /** iOS `testExpiredSpeechBlipDoesNotConsumeExactEcho`: the first sentence took longer than the wait for its words. */
+    @Test fun aLongFirstSentenceIsSentOnceItsWordsSayTheSame() {
+        host.answerFrameless()
+        for (late in listOf(0L, 4_000L)) call {
+            chat.sent.clear()
+            chat.updates.value = emptyList<ChatMessage>() to false
+            peer.started()
+            speechStarted()
+            advanceTimeBy(8_000)
+            framelessDelegation("d1", "Check the route")
+            assertTrue(GptLiveInstructions.WAITING_FOR_INPUT in peer.sent.last().toString())
+            advanceTimeBy(late)
+            framelessTurn("Check the route,")
+            assertEquals(listOf("Check the route,"), chat.sent)
+        }
+    }
+
+    @Test fun aRequestNobodyWasHeardToBeginTakesNoOtherWords() {
+        host.answerFrameless()
+        call {
+            peer.started()
+            speechStarted()
+            advanceTimeBy(8_000)
+            framelessDelegation("d1", "Check the route")
+            framelessTurn("Don't check the route.")
+            assertEquals(emptyList<String>(), chat.sent)
+
+            // A wait that ran out doesn't stand in the way of the next one.
+            framelessDelegation("d2", "Don't check the route.")
+            chat.reply("Fine.")
+            advanceTimeBy(20_000)
+            framelessDelegation("d3", "Check the mail")
+            advanceTimeBy(6_000)
+            speechStarted()
+            framelessDelegation("d4", "mail")
+            framelessTurn("Check the mail, please.")
+            assertEquals(listOf("Don't check the route.", "Check the mail, please."), requests())
+        }
+    }
+
+    @Test fun aLaterRequestWithTheOpeningsWordsIsANewOne() {
+        host.answerFrameless()
+        for (hasSpeechEvent in listOf(true, false)) call {
+            chat.sent.clear()
+            chat.updates.value = emptyList<ChatMessage>() to false
+            peer.started()
+            framelessDelegation("d1", "check the weather")
+            advanceTimeBy(1_000)
+            chat.reply("Sunny.")
+            advanceTimeBy(9_000)
+            if (hasSpeechEvent) speechStarted()
+            framelessTurn("Check the weather in Paris for tomorrow, please.")
+            framelessDelegation("d2", "check the weather in Paris for tomorrow")
+            assertEquals(listOf("check the weather", "Check the weather in Paris for tomorrow, please."), requests())
+        }
+    }
+
+    @Test fun aNoiseBeforeTheOpeningDoesNotHoldItBack() {
+        host.answerFrameless()
+        call {
+            peer.started()
+            speechStarted()
+            framelessTurn("")
+            advanceTimeBy(10_000)
+            framelessDelegation("d1", "check the mail")
+            assertEquals(listOf("check the mail"), chat.sent)
         }
     }
 
