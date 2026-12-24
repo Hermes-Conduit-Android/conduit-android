@@ -56,6 +56,9 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
     override fun needsYouApi(): NeedsYouApi? = needsYouApiResult
     override suspend fun activeSessions(profile: String) = activeSessionsResult
 
+    var hostedApps: app.conduit.android.data.HostedAppsApi? = null
+    override fun hostedAppsApi(profile: String?) = hostedApps
+
     var lastCredentials: Credentials? = null
     override val dashboardProfile = MutableStateFlow<String?>(null)
     var saved: Credentials? = null
