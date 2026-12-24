@@ -200,7 +200,8 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
   live-voice `ask_thread` instructions).
 - **`update/`**. Self-update from GitHub Releases: `AppUpdateController` coordinates checks (Stable/Pre-release channels), cached APK
   downloads (`UpdateCache`, `UpdateNotifier`), Data Saver/Wi-Fi-only constraints; `GitHubReleaseClient` fetches over an HTTPS-only
-  host allowlist, honors ETags, and verifies SHA-256 before `ApkInstaller` runs.
+  host allowlist, honors ETags, and verifies SHA-256 before `ApkInstaller` runs. `ConduitApp` only triggers `onAppOpened()` and allows
+  automatic install prompts (`canPromptForUpdates()`) while `MainActivity` is open and unlocked without `AssistantActivity` overlaid.
 - **`ui/`**. Compose UI: `AppNav` (navigation host, routes above; calls `resolveWidgetLaunch` in `ui/WidgetLaunchRouting.kt` to
   switch a widget/shortcut link's saved dashboard and profile, including profile-scoped Talk links that match iOS's profile
   parameter on the voice intent, respecting saved credentials and the biometric lock), screens

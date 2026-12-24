@@ -1884,10 +1884,13 @@ non-prerelease release; **Pre-release** follows the highest SemVer among
 recent releases, so a newer stable is never hidden behind an older
 prerelease.
 
-- Checks run automatically when the app opens, at most once every 6
-  hours, and manually via **Check for Updates**. Conditional requests
-  cache the release's ETag (a `304` means nothing changed; the last seen
-  release is kept so the badge and banner survive restarts).
+- Checks run automatically when the main app opens and is unlocked, at most
+  once every 6 hours, and manually via **Check for Updates** (never when
+  hailing the digital assistant overlay). Install prompts likewise only open
+  while the main app is open and unlocked without the assistant overlay active;
+  otherwise a ready-to-install notification is posted instead. Conditional
+  requests cache the release's ETag (a `304` means nothing changed; the last
+  seen release is kept so the badge and banner survive restarts).
 - Downloads come only from allowlisted GitHub HTTPS hosts over a clean
   connection (no dashboard auth, no Cloudflare interceptors), and the APK's
   SHA-256 is verified before it is handed to the installer. You can also
