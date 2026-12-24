@@ -20,6 +20,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.core.content.FileProvider
 import androidx.test.core.app.ApplicationProvider
 import app.conduit.android.data.PageStore
 import app.conduit.android.data.PagesApi
@@ -64,6 +65,9 @@ class PagesUiTest {
     private val meta = """{"id":"habit-1a2b3c","title":"Habit tracker","description":"Daily","updated_at":1,"current":2}"""
 
     @Before fun setUp() {
+        // FileProvider remembers its folders for the process, but each Robolectric test has its own cache folder.
+        val roots = FileProvider::class.java.getDeclaredField("sCache").apply { isAccessible = true }
+        (roots.get(null) as MutableMap<*, *>).clear()
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val call = "${request.method} ${request.path!!.removePrefix(PagesApi.PATH)}"
