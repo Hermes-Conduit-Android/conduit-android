@@ -39,6 +39,8 @@ class GptLiveConversationController(
     private val prefs: VoicePrefs,
     private val client: GptLiveClient,
     private val chat: VoiceChatPort,
+    /** Whether the user lets OpenAI hear them: asked before every call (iOS `missingConsent`). */
+    private val hasConsent: () -> Boolean,
     private val makePeer: (GptLivePeer.Listener) -> GptLivePeer,
     /** The profile's persona, asked for only when the user allowed sending it to OpenAI. */
     private val personality: suspend () -> String? = { null },
@@ -138,7 +140,8 @@ class GptLiveConversationController(
     // --- starting ---
 
     override fun start() {
-        if (isActive) return
+        // Nothing reaches OpenAI, and the host starts no session, until the user has allowed it.
+        if (isActive || !hasConsent()) return
         isActive = true
         isConnecting = true
         state = VoiceState.Thinking

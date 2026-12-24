@@ -45,6 +45,9 @@ internal class FakeGptLivePeer(val listener: GptLivePeer.Listener) : GptLivePeer
 internal class FakeGptLiveHost : DashboardRequest {
     val sessions = mutableListOf<JsonObject>()
 
+    /** Every question to the host, the one whether GPT-Live is there included. */
+    var requests = 0
+
     /** As the plugin answers: a plan call on Codex's GA endpoint never has the briefing in it. */
     var onSession: (JsonObject) -> JsonObject = { body ->
         val auth = body["billing"]!!.jsonPrimitive.content
@@ -56,13 +59,12 @@ internal class FakeGptLiveHost : DashboardRequest {
         onSession = { obj("""{"ok":true,"auth":"subscription","briefing_applied":true,"transport":{"type":"webrtc","sdp":"v=0 answer"}}""") }
     }
 
-    override suspend fun request(method: String, path: String, profile: String, query: List<Pair<String, String>>, body: JsonObject?): JsonObject =
-        if (body == null) {
-            obj("""{"ok":true,"available":true,"auth":"subscription","model":"m","api":{"available":true,"auth":"api","model":"m"}}""")
-        } else {
-            sessions += body
-            onSession(body)
-        }
+    override suspend fun request(method: String, path: String, profile: String, query: List<Pair<String, String>>, body: JsonObject?): JsonObject {
+        requests++
+        if (body == null) return obj("""{"ok":true,"available":true,"auth":"subscription","model":"m","api":{"available":true,"auth":"api","model":"m"}}""")
+        sessions += body
+        return onSession(body)
+    }
 
     fun obj(text: String): JsonObject = Json.parseToJsonElement(text).jsonObject
 }

@@ -26,4 +26,13 @@ class VoiceModeTest {
         assertEquals(DirectLiveProvider.Qwen, VoiceMode.QwenLive.liveProvider)
         assertEquals(DirectLiveProvider.Grok, VoiceMode.GrokLive.liveProvider)
     }
+
+    /** A mode left out here would send a voice to its company without asking. */
+    @Test
+    fun namesWhoHearsTheCallForEveryModeOfACompany() {
+        val asks = VoiceMode.entries.filter { it.voiceGoesTo != null }
+        assertEquals(VoiceMode.entries - VoiceMode.Classic - VoiceMode.LocalLive, asks)
+        assertEquals("OpenAI", VoiceMode.GptLive.voiceGoesTo?.company)
+        assertEquals(asks.map { it.key }, asks.map { it.voiceGoesTo?.key })
+    }
 }

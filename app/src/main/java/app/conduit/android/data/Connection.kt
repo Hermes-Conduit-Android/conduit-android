@@ -3139,6 +3139,9 @@ class Connection(
      */
     fun speakingVoiceBackend(): SpeakingVoiceBackend = SpeakingVoiceApi(profileConfigApi())
 
+    /** Settings > Voice's "Listens with" picker over the shared config write queue, for the profile the screen names. */
+    fun speechToTextBackend(): SpeechToTextBackend = SpeechToTextApi(profileConfigApi())
+
     /**
      * The picker's sample player over the signed-in dashboard, synthesizing
      * under whichever profile the caller names (the bot whose voice was
@@ -3613,7 +3616,7 @@ class Connection(
         }
 
     private fun isTransientPasswordAuthFailure(e: AuthError): Boolean =
-        e is AuthError.Network || e is AuthError.RateLimited || (e is AuthError.Server && e.status >= 500)
+        e is AuthError.Network || e is AuthError.AccessDenied || e is AuthError.RateLimited || (e is AuthError.Server && e.status >= 500)
 
     private fun clearPasswordAuthCache() { passwordAuthGen++; passwordAuthCache = null }
 

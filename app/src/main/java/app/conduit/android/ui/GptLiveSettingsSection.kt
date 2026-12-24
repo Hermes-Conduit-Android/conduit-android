@@ -31,6 +31,7 @@ import app.conduit.android.voice.VoicePrefs
 import app.conduit.android.voice.live.GptLiveAvailability
 import app.conduit.android.voice.live.GptLiveBilling
 import app.conduit.android.voice.live.GptLiveClient
+import app.conduit.android.voice.live.GptLiveProvider
 import app.conduit.android.voice.live.LiveAnswerLength
 import app.conduit.android.voice.live.badge
 import kotlinx.coroutines.CancellationException
@@ -43,6 +44,8 @@ import kotlinx.coroutines.CancellationException
 internal fun GptLiveSettingsSection(
     client: GptLiveClient,
     prefs: VoicePrefs,
+    /** The user lets OpenAI hear their calls. */
+    granted: Boolean,
     answerLength: LiveAnswerLength,
     onAnswerLength: (LiveAnswerLength) -> Unit,
 ) {
@@ -86,6 +89,8 @@ internal fun GptLiveSettingsSection(
                 isAvailable = status?.let { it is GptLiveAvailability.Available },
                 onCheck = { checks += 1 },
             )
+            ConduitHairlineDivider(insetStart = 0.dp, insetEnd = 0.dp)
+            LiveVoiceConsentRow(GptLiveProvider, granted) { prefs.setLiveConsent(GptLiveProvider, granted = false) }
             ConduitHairlineDivider(insetStart = 0.dp, insetEnd = 0.dp)
 
             SettingsPickerRow(tr("Billing"), billing.badge, GptLiveBilling.entries.map { it.badge }) { index ->

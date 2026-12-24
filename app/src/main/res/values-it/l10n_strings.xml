@@ -306,6 +306,7 @@
     <string name="l_1cf6d898360d" formatted="false">"Appresa"</string>
     <string name="l_1d02c54712b2" formatted="false">"In ascolto sulla porta %s"</string>
     <string name="l_1d09272d82d0" formatted="false">"I monitor dei cambiamenti e l'output dell'esecuzione precedente richiedono Hermes 0.21.6 o successivo."</string>
+    <string name="l_1d4d43cc6f3a" formatted="false">"Usa"</string>
     <string name="l_1d5008ba9006" formatted="false">"Cerca in %s"</string>
     <string name="l_1d5bad77152d" formatted="false">"Mantieni lo scopo sotto i 500 caratteri."</string>
     <string name="l_1d74d74bfe98" formatted="false">"Aggiungi intestazioni"</string>
@@ -336,10 +337,10 @@
     <string name="l_1fdd452ac5d9" formatted="false">"Rimandata a domani. Allora torna come nuova."</string>
     <string name="l_20089565f1b2" formatted="false">"Le gestisci al mattino"</string>
     <string name="l_200e35e2302e" formatted="false">"Apri %s"</string>
-    <string name="l_202e18541397" formatted="false">"Ricevi accessi"</string>
     <string name="l_200ea2b23dd6_many" formatted="false">"%s di token"</string>
     <string name="l_200ea2b23dd6_one" formatted="false">"%s token"</string>
     <string name="l_200ea2b23dd6_other" formatted="false">"%s token"</string>
+    <string name="l_202e18541397" formatted="false">"Ricevi accessi"</string>
     <string name="l_20387de42b91" formatted="false">"GPT-Live con una chiave API richiede il plugin di notifica di Hermes 0.22 o successivo."</string>
     <string name="l_203bc66d7067" formatted="false">"Volto"</string>
     <string name="l_20518d92a5b0" formatted="false">"Questo profilo non può essere eliminato da qui."</string>
@@ -360,7 +361,9 @@
     <string name="l_219f3bcc3900" formatted="false">"Sposta in %s"</string>
     <string name="l_2210cbe5913b" formatted="false">"Ogni giorno alle %s"</string>
     <string name="l_221ca63005ea" formatted="false">"Sincronizzazione…"</string>
+    <string name="l_227cbb3138d9" formatted="false">"Impossibile farlo"</string>
     <string name="l_227e5ccc0528" formatted="false">"I delegati approvano i comandi"</string>
+    <string name="l_2298471c0ebd" formatted="false">"Scatta una foto"</string>
     <string name="l_229b31053a90" formatted="false">"Intestazioni aggiuntive"</string>
     <string name="l_22a08365ccc9" formatted="false">"Impossibile creare una nuova chiave: %s"</string>
     <string name="l_22c733428b79" formatted="false">"L'aggiornamento non è terminato."</string>
@@ -389,6 +392,7 @@
     <string name="l_25b1560098c7" formatted="false">"Impossibile usare la risposta di chiamata di GPT-Live."</string>
     <string name="l_25f0116d437d" formatted="false">"Chiedi a Hermes di configurare la dashboard"</string>
     <string name="l_25f8c55de811" formatted="false">"Sveglia"</string>
+    <string name="l_2606f7a66b31" formatted="false">"È cambiato dopo che l’hai aperto. Sostituiscilo con la tua versione oppure continua a modificare e copia ciò che ti serve."</string>
     <string name="l_260ff8ae7182" formatted="false">"Sposta giù"</string>
     <string name="l_2621c6fd51a5" formatted="false">"Archivia"</string>
     <string name="l_2634ab26a16c" formatted="false">"Tocca lo schermo per fare clic. Ciò che scrivi in questa barra arriva così com’è, qualunque sia il layout della tua tastiera."</string>
@@ -607,6 +611,7 @@
     <string name="l_3acfb188fd91" formatted="false">"Impossibile salvare il modello ausiliario: %s"</string>
     <string name="l_3ad0e3698278" formatted="false">"Consenti"</string>
     <string name="l_3ae5e94459fb" formatted="false">"Chat sullo schermo"</string>
+    <string name="l_3b10ee4850c0" formatted="false">"Il file viene eliminato dall’host Hermes. L’operazione non può essere annullata."</string>
     <string name="l_3b2eb5131055" formatted="false">"Ogni giorno"</string>
     <string name="l_3b3b27278273" formatted="false">"Skill popolari dall'Hermes Index. Hermes scansiona ogni skill prima di installarla."</string>
     <string name="l_3b4b291f0122" formatted="false">"Coordina il lavoro"</string>
@@ -645,9 +650,11 @@
     <string name="l_3e4cfd1dde55" formatted="false">"Raggiungibile da"</string>
     <string name="l_3e76229588ac" formatted="false">"Qualcun altro ha il controllo"</string>
     <string name="l_3ea6913eff14" formatted="false">"Risposta data su un altro dispositivo"</string>
+    <string name="l_3ed046817916" formatted="false">"Le sue chat tornano nell'elenco per data."</string>
     <string name="l_3ef142b8603a" formatted="false">"Cosa merita una chiamata"</string>
     <string name="l_3f44ede630e9" formatted="false">"Pulse ha segnalato questo: %s\n\nAiutami a occuparmene prima della scadenza."</string>
     <string name="l_3f790c8b31ec" formatted="false">"Modello dei flussi di lavoro"</string>
+    <string name="l_3f9cdc408576" formatted="false">"Modifica schede"</string>
     <string name="l_3fb7ded8925e" formatted="false">"Ogni esecuzione vede ciò che ha riportato la precedente e può evitare ripetizioni."</string>
     <string name="l_3fb82151b2ae" formatted="false">"Hermes è occupato in quella chat, quindi lo leggerà quando avrà finito la risposta in corso."</string>
     <string name="l_3fd293a9d615" formatted="false">"%s di %s"</string>
@@ -673,6 +680,7 @@
     <string name="l_41fc0860886a" formatted="false">"Tecnico"</string>
     <string name="l_421e7f2f8ea5" formatted="false">"L'installazione non è terminata."</string>
     <string name="l_4277659c74a1" formatted="false">"Hermes e Pulse non potranno più leggerlo. Le tue automazioni continuano a registrare i nuovi eventi."</string>
+    <string name="l_42b8cf9a7958" formatted="false">"Gestisci categorie…"</string>
     <string name="l_42bfbac9bcd2" formatted="false">"Chat silenziata"</string>
     <string name="l_43182644bba4" formatted="false">"Notato su %s"</string>
     <string name="l_4321629840a1" formatted="false">"Segnato come fatto"</string>
@@ -703,6 +711,7 @@
     <string name="l_45303cb23430" formatted="false">"Hai già detto che non era utile"</string>
     <string name="l_4591f52ed735" formatted="false">"La dashboard esegue una copia meno recente di Pulse. Riavviala per usare l’aggiornamento."</string>
     <string name="l_45c956871393" formatted="false">"Attiva condivisione"</string>
+    <string name="l_45d2b734167f" formatted="false">"Questo file è cambiato sull’host Hermes"</string>
     <string name="l_45dba83ab457" formatted="false">"Ancora niente di risolto"</string>
     <string name="l_45dbdd70502e" formatted="false">"Animata"</string>
     <string name="l_45ddf4aabf44_many" formatted="false">"Altri %s file sono stati esclusi."</string>
@@ -714,6 +723,7 @@
     <string name="l_465f236cd387" formatted="false">"Hai detto a %s"</string>
     <string name="l_468011883f77" formatted="false">"Rimosso dal tuo calendario"</string>
     <string name="l_468231b16e82" formatted="false">"Conduit non è riuscito a leggere quell'immagine. Prova a copiarla di nuovo."</string>
+    <string name="l_4683c21fd204" formatted="false">"Sostituisci"</string>
     <string name="l_4692078ca087" formatted="false">"La Home dei bot mostra il bot sotto questa intestazione."</string>
     <string name="l_469601856d28" formatted="false">"Conduit non è riuscito a raggiungere Hermes. Apri Conduit e controlla la connessione."</string>
     <string name="l_46a6668888b8" formatted="false">"Le righe più lunghe vengono tagliate a questo numero di caratteri."</string>
@@ -879,6 +889,8 @@
     <string name="l_54838c6603f5" formatted="false">"Abbina un computer"</string>
     <string name="l_54908ce9e498" formatted="false">"Cercare informazioni"</string>
     <string name="l_54a2cf5e634d" formatted="false">"Browser"</string>
+    <string name="l_54ac8eb3adf4" formatted="false">"Ripristina schede"</string>
+    <string name="l_54b50c708cc3" formatted="false">"Conduit chiede una volta per ogni provider. Puoi revocarlo in Impostazioni &gt; Voce."</string>
     <string name="l_5500eef9fdb1" formatted="false">"Prossimo passo"</string>
     <string name="l_550d1b5257dc" formatted="false">"Aggiornamenti di automiglioramento"</string>
     <string name="l_555a931574f3_many" formatted="false">"Ogni %s di giorni"</string>
@@ -889,6 +901,7 @@
     <string name="l_55eb1e4e32bb" formatted="false">"Usa i miei dati"</string>
     <string name="l_55f8ebc805e6" formatted="false">"Descrizione"</string>
     <string name="l_56260887be90" formatted="false">"Nota su questo giro (facoltativa)"</string>
+    <string name="l_564a4b879558" formatted="false">"La cartella e tutto il suo contenuto vengono eliminati dall’host Hermes. L’operazione non può essere annullata."</string>
     <string name="l_56516c111c5c" formatted="false">"%s inoltra"</string>
     <string name="l_56650c1c4055" formatted="false">"%s ti ha invitato"</string>
     <string name="l_567a04e87e02" formatted="false">"Registrati"</string>
@@ -913,6 +926,7 @@
     <string name="l_5837eea18d69" formatted="false">"Il microfono non è disponibile al momento."</string>
     <string name="l_584fc827a51f" formatted="false">"La sua sandbox usa %s. Lo schermo richiede %s. Il cambio mantiene i suoi file; i pacchetti installati al suo interno tornano all’uso."</string>
     <string name="l_5853af6a915c" formatted="false">"Lo sguardo avanti l'ha tralasciato"</string>
+    <string name="l_5876266fb23f" formatted="false">"Ascolta con"</string>
     <string name="l_58bd096fdfee" formatted="false">"Non più attiva"</string>
     <string name="l_58d7f4e6160c" formatted="false">"Tailscale è installato sul computer di Hermes."</string>
     <string name="l_58f6fd2d0f70" formatted="false">"Hermes sta pensando"</string>
@@ -1204,6 +1218,7 @@
     <string name="l_77a4e006b6b6" formatted="false">"Impossibile salvare %s."</string>
     <string name="l_77aafb5f7b77" formatted="false">"Valore dell'intestazione %s"</string>
     <string name="l_77ba77698d4b" formatted="false">"Avvisato %s"</string>
+    <string name="l_77c7b4909d39" formatted="false">"Consentito"</string>
     <string name="l_77dfd2135f4d" formatted="false">"Annulla"</string>
     <string name="l_77e86d772f45" formatted="false">"È partita, ma non è stato possibile aggiungere i tuoi agenti"</string>
     <string name="l_77fe9deee2b2" formatted="false">"Opzioni per speech-to-speech"</string>
@@ -1222,6 +1237,9 @@
     <string name="l_797c62564817" formatted="false">"Limiti di turni, terminale e output degli strumenti"</string>
     <string name="l_79860ee6e611" formatted="false">"Usa la personalità di Hermes"</string>
     <string name="l_79ba5e1b3f99" formatted="false">"Dopo"</string>
+    <string name="l_79c29ea850cb_many" formatted="false">"Mostra altri %s"</string>
+    <string name="l_79c29ea850cb_one" formatted="false">"Mostra %s altro"</string>
+    <string name="l_79c29ea850cb_other" formatted="false">"Mostra altri %s"</string>
     <string name="l_79d8089224d7" formatted="false">"Conduit per computer non è ancora stato usato con questo Hermes."</string>
     <string name="l_79fa249860fb" formatted="false">"Usare questo modello?"</string>
     <string name="l_7a14c093169b" formatted="false">"Gestisci l'obiettivo permanente di questa sessione"</string>
@@ -1298,6 +1316,7 @@
     <string name="l_8235e6127929" formatted="false">"In attesa della tua risposta"</string>
     <string name="l_825127c1dbff" formatted="false">"%s supera il limite di %s MB per gli allegati. Puoi aumentare il limite in Impostazioni › Chat."</string>
     <string name="l_82720fda647a" formatted="false">"Dashboard dal computer"</string>
+    <string name="l_82a36a696990" formatted="false">"“%1$s” è passata da In evidenza a %2$s."</string>
     <string name="l_82b024c94ec6" formatted="false">"Rimandata a più tardi oggi. Allora torna come nuova."</string>
     <string name="l_82b34a3a0241" formatted="false">"L’installazione aggiunge un piccolo desktop e i suoi pacchetti sull’host Hermes (circa 1 GB di disco). Hermes chiede la password dell’host se serve."</string>
     <string name="l_82bd72a326cc" formatted="false">"Non ancora verificato"</string>
@@ -1438,6 +1457,7 @@
     <string name="l_9001ac2d5ce1" formatted="false">"Scarica Conduit per computer"</string>
     <string name="l_90104a2d3d6c" formatted="false">"Hermes non ha ricevuto quella risposta."</string>
     <string name="l_9062621a7a2a" formatted="false">"· non riuscito"</string>
+    <string name="l_9069155fc32e" formatted="false">"Si apre per prima"</string>
     <string name="l_908d95f78cdc_many" formatted="false">"%s in corso"</string>
     <string name="l_908d95f78cdc_one" formatted="false">"%s in corso"</string>
     <string name="l_908d95f78cdc_other" formatted="false">"%s in corso"</string>
@@ -1491,6 +1511,7 @@
     <string name="l_94a6ec6bb35b" formatted="false">"Altri dati"</string>
     <string name="l_94ac9a58b609" formatted="false">"Rinomina…"</string>
     <string name="l_94b582c544b7" formatted="false">"Cosa fa (facoltativo)"</string>
+    <string name="l_94e9278d73e1" formatted="false">"Inviare la tua voce a %s?"</string>
     <string name="l_952f375412e8" formatted="false">"Avvia"</string>
     <string name="l_956bfe263fad" formatted="false">"Il modello con cui Hermes ti risponde in una conversazione vocale. Il ragionamento è disattivato per impostazione predefinita, così le risposte iniziano prima; i messaggi scritti mantengono il modello della chat. Anche Hermes Desktop usa questa impostazione."</string>
     <string name="l_9586ee780fc2" formatted="false">"Aggiorna il plugin Conduit sul tuo host Hermes per usare Local Live."</string>
@@ -1502,6 +1523,7 @@
     <string name="l_9622c995367a" formatted="false">"Le notifiche indicano la chat, il progetto, l’attività pianificata o il flusso di lavoro da cui arrivano, e il bot, e mostrano ciò che ha detto Hermes. Un’approvazione mostra il suo comando, così puoi approvarla dalla notifica."</string>
     <string name="l_9631af52c66f" formatted="false">"Recapito"</string>
     <string name="l_965069197d66" formatted="false">"Impossibile aggiornare %s."</string>
+    <string name="l_965902973205" formatted="false">"Elimina bozza"</string>
     <string name="l_966144309e30" formatted="false">"Impostazioni gruppo"</string>
     <string name="l_96675163bff7" formatted="false">"Obiettivo di compressione"</string>
     <string name="l_96aa3c949efc" formatted="false">"Scegli la forma delle immagini dei bot e dei profili e delle icone delle chat di gruppo. Le foto delle persone restano rotonde."</string>
@@ -1544,6 +1566,7 @@
     <string name="l_99f7ed543bf3" formatted="false">"Attendibile"</string>
     <string name="l_9a074d462044" formatted="false">"Il modello non è stato salvato."</string>
     <string name="l_9a1fc1731f62" formatted="false">"Domande"</string>
+    <string name="l_9a34917c9c0c" formatted="false">"Gestisci categorie"</string>
     <string name="l_9a44d4e50a76" formatted="false">"Skill Hub"</string>
     <string name="l_9a6a061a1f09" formatted="false">"Una conversazione in tempo reale tramite l'accesso ChatGPT del tuo server Hermes, che passa il lavoro a Hermes. Richiede il plugin di notifica di Hermes."</string>
     <string name="l_9a718c1c5b44" formatted="false">"Le nuove attività rispecchiano il repository principale del progetto."</string>
@@ -1580,6 +1603,7 @@
     <string name="l_9d05f8f4c394" formatted="false">"Quando Hermes chiede al provider un'elaborazione prioritaria più veloce, sui modelli che la offrono."</string>
     <string name="l_9d3aa8393424" formatted="false">"Hermes ha avuto un problema con la tua richiesta."</string>
     <string name="l_9d43505e8ce8" formatted="false">"Directory effettiva"</string>
+    <string name="l_9d464a01aaab" formatted="false">"Conduit non è riuscito a salvare la foto. Riprova."</string>
     <string name="l_9d4caa014be8" formatted="false">"Aggiorna il plugin Conduit sul tuo host Hermes per vedere ed eliminare ciò che è stato registrato."</string>
     <string name="l_9d4fa861b857" formatted="false">"Piccole modifiche senza chiedere"</string>
     <string name="l_9d6f96f4eeda" formatted="false">"Per un server con un modello proprio, come un modello realtime ospitato: in quel caso ascolta soltanto e legge ad alta voce le risposte di Hermes. Lascialo disattivato per un server che punti a Conduit, come speech-to-speech."</string>
@@ -1610,6 +1634,7 @@
     <string name="l_9fd4c6e4bc77" formatted="false">"Invio non riuscito: %s"</string>
     <string name="l_a05f5364e1a7" formatted="false">"Impossibile aprire il flusso vocale."</string>
     <string name="l_a08c4b7e7f9b" formatted="false">"Impossibile caricare i feed"</string>
+    <string name="l_a0932267e405" formatted="false">"Troppo grande per essere aperto su questo telefono"</string>
     <string name="l_a0c5b70dbd01" formatted="false">"In attesa del computer…"</string>
     <string name="l_a0cd77418402" formatted="false">"Limite di output del terminale"</string>
     <string name="l_a0fb821bdaf9" formatted="false">"Scopo"</string>
@@ -1631,6 +1656,7 @@
     <string name="l_a233f21d8cae" formatted="false">"Hermes vuole aggiungere un contatto"</string>
     <string name="l_a23a66018240" formatted="false">"%1$s è già la cartella di %2$s."</string>
     <string name="l_a2615ee91240" formatted="false">"Il tuo host Hermes non ha inviato alcuna chiave."</string>
+    <string name="l_a2631b6e8212" formatted="false">"La foto non è stata aggiunta"</string>
     <string name="l_a268037ad24b" formatted="false">"In Pulse, senza notifica"</string>
     <string name="l_a2a3479abd9a" formatted="false">"%s Questo è stato tenuto sul telefono e parte appena il plugin è attivo."</string>
     <string name="l_a2bb9d34b8a1" formatted="false">"Termina"</string>
@@ -1765,6 +1791,7 @@
     <string name="l_ae2f98a099fe" formatted="false">"Piano"</string>
     <string name="l_ae300a672aa3" formatted="false">"Versione %s, sola lettura"</string>
     <string name="l_ae31ad5d6f76" formatted="false">"In evidenza"</string>
+    <string name="l_ae39dd9ffde2" formatted="false">"Impossibile aprire questo file per modificarlo."</string>
     <string name="l_ae3b1e33ef2a" formatted="false">"Si usa per date, promemoria e lavoro pianificato."</string>
     <string name="l_ae440774e98b" formatted="false">"Tieni premuto per parlare"</string>
     <string name="l_ae556d83cfdd" formatted="false">"Riassume i messaggi meno recenti per liberare spazio nella chat. La chat e la sua memoria restano."</string>
@@ -1809,6 +1836,7 @@
     <string name="l_b1c8168d6aa8" formatted="false">"Possiede"</string>
     <string name="l_b1cf0a3ac8c3" formatted="false">"Confermato %s"</string>
     <string name="l_b1e29a81c80a" formatted="false">"File e output"</string>
+    <string name="l_b1e5359f3a13" formatted="false">"Non ora"</string>
     <string name="l_b21a4909358d" formatted="false">"Trattieni le chiamate di Hermes"</string>
     <string name="l_b21f254623d7" formatted="false">"Consenti a Hermes di mantenere le preferenze dell'utente."</string>
     <string name="l_b2330a872603" formatted="false">"%s tok/s"</string>
@@ -1890,6 +1918,7 @@
     <string name="l_b9cc36a3c9f6" formatted="false">"Directory di lavoro, approvazioni e privacy"</string>
     <string name="l_b9e78ced88a4" formatted="false">"Silenziato"</string>
     <string name="l_b9ef9a7dbdca" formatted="false">"Anima la sfera della chiamata"</string>
+    <string name="l_b9f9d6b20249" formatted="false">"La foto va nella chat della chiamata. Chiedi prima qualcosa, così la chiamata ha una chat, poi aggiungila."</string>
     <string name="l_ba164282ffe9" formatted="false">"Impossibile raggiungere il tuo server vocale."</string>
     <string name="l_ba20f294bc39" formatted="false">"Reagisci a questa risposta"</string>
     <string name="l_ba36b00ab3d0" formatted="false">"Sono accettati solo callback GET."</string>
@@ -1962,6 +1991,7 @@
     <string name="l_c27e0a87b152" formatted="false">"Impossibile cercare aggiornamenti: %s"</string>
     <string name="l_c2a0e7219f5e" formatted="false">"Apri Conduit"</string>
     <string name="l_c2a6e3eaf7b9" formatted="false">"Interruzione richiesta."</string>
+    <string name="l_c2a70544be54" formatted="false">"Nessuna categoria ancora."</string>
     <string name="l_c2c6abc1f6b0" formatted="false">"L'immagine è stata salvata, ma il suo aspetto no."</string>
     <string name="l_c2da9ec2ab45" formatted="false">"Vengono eliminati gli elenchi delle chat, le copie delle conversazioni, le immagini salvate, le note dei comandi e ciò che ogni schermata mostrava per ultimo, per ogni dashboard. Su Hermes non cambia nulla e Conduit li salva di nuovo man mano che lo usi, tranne le note dei comandi, che Hermes non conserva."</string>
     <string name="l_c2de18b8621c" formatted="false">"L'invito è scaduto"</string>
@@ -2006,6 +2036,7 @@
     <string name="l_c74d8bef0680" formatted="false">"%s attende la tua approvazione."</string>
     <string name="l_c76d18079a07" formatted="false">"Aggiornamenti"</string>
     <string name="l_c77fba9f0a9c" formatted="false">"Non indicato da questo host"</string>
+    <string name="l_c795b3f05a62" formatted="false">"La tua voce va a %s"</string>
     <string name="l_c7a1c21139c4" formatted="false">"Rimuovi risposta citata"</string>
     <string name="l_c7aa03284de8" formatted="false">"Disattivato: la frase continua l'ultima chat in cui eri, come il pulsante vocale della chat, e la chiamata inizia sapendo cosa è stato detto lì. Attivato: ogni frase avvia una nuova conversazione."</string>
     <string name="l_c7bfe0fac39b" formatted="false">"Rimuovi dashboard"</string>
@@ -2021,6 +2052,7 @@
     <string name="l_c90074bdc851" formatted="false">"Questo non è il nome di un fuso orario. Usane uno come America/Toronto o Europe/Paris, oppure lascia vuoto per l'ora locale del server."</string>
     <string name="l_c9414f7e6bae" formatted="false">"Aggiungi una nota (facoltativa)"</string>
     <string name="l_c94dbc0a3446" formatted="false">"Modello predefinito, ragionamento e provider"</string>
+    <string name="l_c950d1f72399" formatted="false">"Revoca"</string>
     <string name="l_c9544d54ff20" formatted="false">"Come nelle chat"</string>
     <string name="l_c967ecb1b6b7" formatted="false">"%s ha una modifica per te"</string>
     <string name="l_c974717e8c1c" formatted="false">"Copia riga"</string>
@@ -2054,6 +2086,7 @@
     <string name="l_cc4a2be2ff96" formatted="false">"Ogni membro legge lo scopo e le note con ogni messaggio. Una modifica vale dal messaggio successivo."</string>
     <string name="l_cc5344b0829d" formatted="false">"Sereno"</string>
     <string name="l_cc8833eba401" formatted="false">"Scegli automaticamente chi risponde"</string>
+    <string name="l_ccaf85ee7532" formatted="false">"Nuovo file"</string>
     <string name="l_ccb58b229959" formatted="false">"Allenamenti"</string>
     <string name="l_ccd4e9566265" formatted="false">"Esci da questa dashboard"</string>
     <string name="l_cce7155371fc" formatted="false">"Ricarica"</string>
@@ -2071,6 +2104,7 @@
     <string name="l_ce96f49e6ed9" formatted="false">"Hermes sta aggiungendo un promemoria"</string>
     <string name="l_ceacaaf529a3" formatted="false">"Da Hermes"</string>
     <string name="l_cec9e3725077" formatted="false">"Quel codice non è un codice di abbinamento di Conduit."</string>
+    <string name="l_ced7d4a794fd" formatted="false">"Continua a modificare"</string>
     <string name="l_cedb394bea65" formatted="false">"Il tuo colore viene regolato quando serve, così il testo resta leggibile in modalità chiara e scura."</string>
     <string name="l_cef2fe093b68" formatted="false">"Riprova"</string>
     <string name="l_cf160a3516be" formatted="false">"Da una chiamata vocale"</string>
@@ -2081,6 +2115,7 @@
     <string name="l_cf765512cc6d" formatted="false">"Invio…"</string>
     <string name="l_cf9b77061f7b" formatted="false">"Apri"</string>
     <string name="l_cfc853bf81c3" formatted="false">"Una persona collegata ti ha invitato in una stanza."</string>
+    <string name="l_cfcde694072f" formatted="false">"Conduit ha raggiunto il server, ma questo ha rifiutato il dispositivo. Se un proxy, un firewall o una lista di accesso ammette solo alcune reti, connettiti da una consentita, come la tua VPN, Tailscale o il Wi-Fi di casa."</string>
     <string name="l_cfea419c3b4e" formatted="false">"Applica"</string>
     <string name="l_cfece1a3ac07" formatted="false">"Ancora nessun lavoro"</string>
     <string name="l_d0065f31c822" formatted="false">"Queste domande non sono più attive: il tempo è scaduto e Hermes ha continuato."</string>
@@ -2151,6 +2186,7 @@
     <string name="l_d650a47be3b4" formatted="false">"Più usati prima"</string>
     <string name="l_d668f223a9c7" formatted="false">" · predefinito della bacheca"</string>
     <string name="l_d66b444f9bad" formatted="false">"Lo slug viene generato dal nome (come in Desktop) e non può essere modificato dopo la creazione."</string>
+    <string name="l_d6a63936235d" formatted="false">"Aggiungi alla cartella"</string>
     <string name="l_d6aaae678386" formatted="false">"Una volta installato, scegli “Abbina con il tuo iPhone” sul computer e scansiona il codice da qui. Accede con le credenziali di questo iPhone."</string>
     <string name="l_d6afa8f12c23" formatted="false">"Cerca su skills.sh, GitHub, ClawHub e le altre fonti di Hermes."</string>
     <string name="l_d6b15c609236" formatted="false">"Motore del contesto"</string>
@@ -2276,6 +2312,7 @@
     <string name="l_e21602583ad0" formatted="false">"Avvisi sui comandi dei delegati"</string>
     <string name="l_e235cb45b663" formatted="false">"Conduit non è riuscito a riaprire quella chat, quindi non è stato inviato nulla. Aprila in Conduit e riprova."</string>
     <string name="l_e245c1092721" formatted="false">"Impossibile caricare i report"</string>
+    <string name="l_e25c45d64396" formatted="false">"Chiede prima della prima chiamata"</string>
     <string name="l_e25d89fd0695" formatted="false">"Metti in coda un prompt per il prossimo turno"</string>
     <string name="l_e272c597fd1f" formatted="false">"Ragionamento"</string>
     <string name="l_e29a79fe0c34" formatted="false">"Revisione"</string>
@@ -2318,6 +2355,7 @@
     <string name="l_e5f3631e9509" formatted="false">"In aumento da %s, peggio"</string>
     <string name="l_e5f7b43062fb" formatted="false">"«%s» si è fermato prima di finire."</string>
     <string name="l_e60d9222de3d" formatted="false">"Qui compaiono i report che i tuoi script e servizi inviano a questo feed. Indirizzo e token sono in Impostazioni."</string>
+    <string name="l_e61211f2288d" formatted="false">"Non presente in questa dashboard"</string>
     <string name="l_e61584f55604" formatted="false">"Nessuna modifica alla bacheca da salvare."</string>
     <string name="l_e668e01df93f" formatted="false">"Connettiti a Hermes per modificare le impostazioni di questa chat di gruppo."</string>
     <string name="l_e6e7c8e892cd" formatted="false">"Impossibile raggiungere il servizio di abbinamento. Controlla la connessione e riprova."</string>
@@ -2347,6 +2385,7 @@
     <string name="l_e9a1d30b9406" formatted="false">"Rimandata alla settimana prossima. Allora torna come nuova."</string>
     <string name="l_e9b450d14bc2" formatted="false">"Fatto"</string>
     <string name="l_e9c45563358e" formatted="false">"Avviso"</string>
+    <string name="l_e9f81751f28b" formatted="false">"Scartare le modifiche non salvate?"</string>
     <string name="l_e9fad003b2ad" formatted="false">"Rimuovere la dashboard?"</string>
     <string name="l_ea3d46e45f32" formatted="false">"Pronto ad ascoltare"</string>
     <string name="l_ea757c97489c" formatted="false">"Impostazioni del dispositivo"</string>
@@ -2454,6 +2493,7 @@
     <string name="l_f4847a7718a7" formatted="false">"Nella sua chat"</string>
     <string name="l_f48b22222c23" formatted="false">"Questo dispositivo non può scansionare codici. Scrivi o incolla l'indirizzo."</string>
     <string name="l_f4c61aa67290" formatted="false">"La dettatura richiede l'accesso al microfono e al riconoscimento vocale. Puoi consentirli in Impostazioni."</string>
+    <string name="l_f4d1e555da57" formatted="false">"Durante una chiamata %1$s, Conduit invia a %2$s l’audio del microfono, la trascrizione e il contesto e i risultati degli strumenti aggiunti da Hermes. Si applicano i loro termini e la loro informativa sulla privacy."</string>
     <string name="l_f4e2c47048f1" formatted="false">"Verifica, risolvi problemi o cambia la tua connessione"</string>
     <string name="l_f50ef880a65e" formatted="false">"Immagine usata quando il backend del terminale è Singularity."</string>
     <string name="l_f53cfc74c3e1" formatted="false">"Qualsiasi prefisso di percorso usato dal tuo proxy."</string>
@@ -2508,6 +2548,7 @@
     <string name="l_fabcacd2a76a" formatted="false">"Tablet"</string>
     <string name="l_facfb88e8b43" formatted="false">"Elimina tutto"</string>
     <string name="l_fad0554cb2ea" formatted="false">"Worktree"</string>
+    <string name="l_fae60b308a6d" formatted="false">"Abbonamento Nous"</string>
     <string name="l_fb06270f7c21" formatted="false">"Pagina"</string>
     <string name="l_fb28ea16c3e3" formatted="false">"Nessun job pianificato"</string>
     <string name="l_fb710f5e7493" formatted="false">"Parlarne"</string>

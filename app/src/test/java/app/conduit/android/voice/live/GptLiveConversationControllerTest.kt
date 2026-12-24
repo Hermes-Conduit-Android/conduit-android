@@ -55,12 +55,14 @@ class GptLiveConversationControllerTest {
     private val peer get() = peers.last()
     private var ended = 0
     private var attended = true
+    private var consent = true
     private var picture: SharedPictureKind? = null
     private lateinit var call: GptLiveConversationController
 
     private fun call(isCallFromHermes: Boolean = false, test: suspend TestScope.() -> Unit) = runTest {
         call = GptLiveConversationController(
             prefs, GptLiveClient(host) { "default" }, chat,
+            hasConsent = { consent },
             makePeer = { listener -> FakeGptLivePeer(listener).also { peers += it } },
             personality = { "A pirate." },
             isCallFromHermes = isCallFromHermes,

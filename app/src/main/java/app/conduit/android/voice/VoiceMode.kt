@@ -43,6 +43,10 @@ enum class VoiceMode(val key: String, val title: String) {
             LocalLive -> null
         }
 
+    /** Whose company hears the call, which the user has to allow first; null when none does. */
+    val voiceGoesTo: app.conduit.android.voice.live.LiveVoiceProvider?
+        get() = if (this == GptLive) app.conduit.android.voice.live.GptLiveProvider else liveProvider
+
     companion object {
         fun of(key: String?): VoiceMode = entries.firstOrNull { it.key == key } ?: Classic
     }
