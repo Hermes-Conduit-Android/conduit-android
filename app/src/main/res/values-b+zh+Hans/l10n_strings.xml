@@ -1140,6 +1140,7 @@
     <string name="l_5837eea18d69" formatted="false">"麦克风当前不可用。"</string>
     <string name="l_584fc827a51f" formatted="false">"它的沙盒运行 %s。屏幕需要 %s。切换会保留文件；沙盒内安装的软件包会在使用时恢复。"</string>
     <string name="l_5853af6a915c" formatted="false">"前瞻没有提到它"</string>
+    <string name="l_5876266fb23f" formatted="false">"语音识别"</string>
     <string name="l_58bd096fdfee" formatted="false">"已失效"</string>
     <string name="l_58c3c8f2bc0b" formatted="false">"显示更多（还剩约 %s KB）"</string>
     <string name="l_58d7f4e6160c" formatted="false">"Hermes 电脑上已安装 Tailscale。"</string>
@@ -3179,6 +3180,7 @@
     <string name="l_fabcacd2a76a" formatted="false">"平板"</string>
     <string name="l_facfb88e8b43" formatted="false">"全部删除"</string>
     <string name="l_fad0554cb2ea" formatted="false">"工作树"</string>
+    <string name="l_fae60b308a6d" formatted="false">"Nous 订阅"</string>
     <string name="l_fb06270f7c21" formatted="false">"页面"</string>
     <string name="l_fb28d6b441d1" formatted="false">"无法读取屏幕。"</string>
     <string name="l_fb28ea16c3e3" formatted="false">"没有定时任务"</string>

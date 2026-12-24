@@ -864,6 +864,7 @@
     <string name="l_5837eea18d69" formatted="false">"지금은 마이크를 사용할 수 없어요."</string>
     <string name="l_584fc827a51f" formatted="false">"샌드박스가 %s(으)로 실행 중입니다. 화면에는 %s이(가) 필요합니다. 전환해도 파일은 유지되며, 안에 설치한 패키지는 사용할 때 다시 설치됩니다."</string>
     <string name="l_5853af6a915c" formatted="false">"내다보기에서 다루지 않았습니다"</string>
+    <string name="l_5876266fb23f" formatted="false">"음성 인식"</string>
     <string name="l_58bd096fdfee" formatted="false">"더 이상 활성 상태 아님"</string>
     <string name="l_58d7f4e6160c" formatted="false">"Hermes 컴퓨터에 Tailscale이 설치되어 있어요."</string>
     <string name="l_58f6fd2d0f70" formatted="false">"Hermes가 생각하는 중"</string>
@@ -2400,6 +2401,7 @@
     <string name="l_fabcacd2a76a" formatted="false">"태블릿"</string>
     <string name="l_facfb88e8b43" formatted="false">"모두 삭제"</string>
     <string name="l_fad0554cb2ea" formatted="false">"워크트리"</string>
+    <string name="l_fae60b308a6d" formatted="false">"Nous 구독"</string>
     <string name="l_fb06270f7c21" formatted="false">"페이지"</string>
     <string name="l_fb28ea16c3e3" formatted="false">"예약 작업 없음"</string>
     <string name="l_fb710f5e7493" formatted="false">"이것에 대해 대화하기"</string>
