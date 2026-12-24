@@ -1801,6 +1801,7 @@
     <string name="l_b7ba994b98a0" formatted="false">"버리기"</string>
     <string name="l_b7caebb3a0d2" formatted="false">"사진 없음"</string>
     <string name="l_b7fcc14eaf84" formatted="false">"완료, 계속하기"</string>
+    <string name="l_b826e3401c95" formatted="false">"Conduit이 Hermes에 연결할 수 없어요. 스크린샷은 그대로 유지되며 Hermes가 다시 연결되면 채팅에 첨부돼요."</string>
     <string name="l_b83031b76e0a" formatted="false">"· 넘김"</string>
     <string name="l_b8499d467d11" formatted="false">"음성 통화"</string>
     <string name="l_b871b58dad5e" formatted="false">"긴 채팅을 요약해 모델의 컨텍스트에 계속 들어가게 합니다."</string>

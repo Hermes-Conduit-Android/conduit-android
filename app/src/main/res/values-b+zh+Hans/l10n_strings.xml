@@ -2368,6 +2368,7 @@
     <string name="l_b7f766f4cdc7" formatted="false">"请使用你的 Cloudflare Access 策略允许的账号登录。"</string>
     <string name="l_b7fcc14eaf84" formatted="false">"完成，继续"</string>
     <string name="l_b8004e353250" formatted="false">"无法加载插件：%s"</string>
+    <string name="l_b826e3401c95" formatted="false">"Conduit 无法连接 Hermes。你的截图已保留，Hermes 恢复后会附加到对话中。"</string>
     <string name="l_b83031b76e0a" formatted="false">"· 跳过"</string>
     <string name="l_b8499d467d11" formatted="false">"语音通话"</string>
     <string name="l_b871b58dad5e" formatted="false">"总结长聊天，让它仍能放进模型的上下文。"</string>

@@ -332,8 +332,7 @@ class ScreenQuestionPolicyTest {
 
     @Test
     fun parkNewestWinsAndDiscardAllCleansEveryStagedFile() {
-        var now = 10_000L
-        val store = ScreenQuestionStore(nowMs = { now })
+        val store = ScreenQuestionStore(nowMs = { 10_000L })
 
         val (oldPark, oldParkFile) = stagedAttachment("old-park.png")
         val (newPark, newParkFile) = stagedAttachment("new-park.png")
@@ -362,12 +361,24 @@ class ScreenQuestionPolicyTest {
         assertFalse(pendingFile.exists())
         assertFalse(incomingFile.exists())
 
-        // Incoming TTL expiry deletes file on take.
-        val (expiringAtt, expiringFile) = stagedAttachment("expiring.png")
-        store.enqueue(ScreenQuestionRequest(expiringAtt, enqueuedAtMs = now), ttlMs = 5_000L)
-        now += 5_000L
-        assertNull(store.takeIncoming())
-        assertFalse(expiringFile.exists())
+    }
+
+    @Test
+    fun screenshotHeldUpPastTheLaunchWindowIsKeptAndOnlyLosesVoiceAndAutoSend() {
+        val (attachment, file) = stagedAttachment("late.png")
+        val request = ScreenQuestionRequest(attachment, question = "What is this?", enqueuedAtMs = 10_000L)
+        val store = ScreenQuestionStore(nowMs = { 10_000L + 10 * 60_000L })
+        store.enqueue(request)
+
+        assertEquals(request, store.takeIncoming())
+        assertTrue(file.exists())
+        assertNull("Taken once", store.takeIncoming())
+
+        assertFalse(ScreenQuestionPolicy.isLate(request, 10_000L + ScreenQuestionPolicy.LAUNCH_WINDOW_MS - 1))
+        val late = ScreenQuestionPolicy.isLate(request, 10_000L + ScreenQuestionPolicy.LAUNCH_WINDOW_MS)
+        assertTrue(late)
+        assertFalse(ScreenQuestionPolicy.shouldAutoSendQuestion(request, resumingParked = late, chatBusy = false, isSlashCommand = false))
+        assertFalse(ScreenQuestionPolicy.shouldStartVoice(request.copy(question = null), late, chatBusy = false, voiceActive = false, hasActiveCall = false))
     }
 
     @Test

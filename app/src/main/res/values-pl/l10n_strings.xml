@@ -1891,6 +1891,7 @@
     <string name="l_b7ba994b98a0" formatted="false">"Odrzuć"</string>
     <string name="l_b7caebb3a0d2" formatted="false">"Brak zdjęcia"</string>
     <string name="l_b7fcc14eaf84" formatted="false">"Gotowe, kontynuuj"</string>
+    <string name="l_b826e3401c95" formatted="false">"Conduit nie mógł połączyć się z Hermesem. Zrzut ekranu został zachowany i zostanie załączony do czatu, gdy Hermes wróci."</string>
     <string name="l_b83031b76e0a" formatted="false">"· spasował"</string>
     <string name="l_b8499d467d11" formatted="false">"Połączenie głosowe"</string>
     <string name="l_b871b58dad5e" formatted="false">"Streszcza długi czat, żeby nadal mieścił się w kontekście modelu."</string>

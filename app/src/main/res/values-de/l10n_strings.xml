@@ -1831,6 +1831,7 @@
     <string name="l_b7ba994b98a0" formatted="false">"Verwerfen"</string>
     <string name="l_b7caebb3a0d2" formatted="false">"Kein Foto"</string>
     <string name="l_b7fcc14eaf84" formatted="false">"Erledigt, weitermachen"</string>
+    <string name="l_b826e3401c95" formatted="false">"Conduit konnte Hermes nicht erreichen. Dein Bildschirmfoto bleibt erhalten und wird an einen Chat angehängt, sobald Hermes wieder da ist."</string>
     <string name="l_b83031b76e0a" formatted="false">"· hat ausgesetzt"</string>
     <string name="l_b8499d467d11" formatted="false">"Sprachanruf"</string>
     <string name="l_b871b58dad5e" formatted="false">"Fasst einen langen Chat zusammen, damit er weiter in den Kontext des Modells passt."</string>

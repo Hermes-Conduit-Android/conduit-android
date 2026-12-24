@@ -1891,6 +1891,7 @@
     <string name="l_b7ba994b98a0" formatted="false">"Удалить"</string>
     <string name="l_b7caebb3a0d2" formatted="false">"Нет фото"</string>
     <string name="l_b7fcc14eaf84" formatted="false">"Готово, продолжай"</string>
+    <string name="l_b826e3401c95" formatted="false">"Conduit не удалось связаться с Hermes. Снимок экрана сохранён и будет прикреплён к чату, когда Hermes снова станет доступен."</string>
     <string name="l_b83031b76e0a" formatted="false">"· пропустил"</string>
     <string name="l_b8499d467d11" formatted="false">"Голосовой звонок"</string>
     <string name="l_b871b58dad5e" formatted="false">"Сжимает длинный чат, чтобы он помещался в контекст модели."</string>

@@ -1861,6 +1861,7 @@
     <string name="l_b7ba994b98a0" formatted="false">"Les jeter"</string>
     <string name="l_b7caebb3a0d2" formatted="false">"Aucune photo"</string>
     <string name="l_b7fcc14eaf84" formatted="false">"C’est fait, continue"</string>
+    <string name="l_b826e3401c95" formatted="false">"Conduit n'a pas pu joindre Hermes. Votre capture d'écran est conservée et sera jointe à une discussion dès qu'Hermes sera de retour."</string>
     <string name="l_b83031b76e0a" formatted="false">"· a passé son tour"</string>
     <string name="l_b8499d467d11" formatted="false">"Appel vocal"</string>
     <string name="l_b871b58dad5e" formatted="false">"Résume une longue conversation pour qu’elle tienne encore dans le contexte du modèle."</string>
