@@ -639,6 +639,7 @@
     <string name="l_3ef142b8603a" formatted="false">"Qué merece una llamada"</string>
     <string name="l_3f44ede630e9" formatted="false">"Pulse mencionó esto: %s\n\nAyúdame a resolverlo antes de esa fecha."</string>
     <string name="l_3f790c8b31ec" formatted="false">"Modelo de los flujos de trabajo"</string>
+    <string name="l_3f9cdc408576" formatted="false">"Editar pestañas"</string>
     <string name="l_3fb7ded8925e" formatted="false">"Cada ejecución ve lo que informó la anterior, así puede evitar repeticiones."</string>
     <string name="l_3fb82151b2ae" formatted="false">"Hermes está ocupado en ese chat, así que lo leerá cuando termine la respuesta actual."</string>
     <string name="l_3fd293a9d615" formatted="false">"%s de %s"</string>
@@ -868,6 +869,7 @@
     <string name="l_54838c6603f5" formatted="false">"Vincular un ordenador"</string>
     <string name="l_54908ce9e498" formatted="false">"Buscar información"</string>
     <string name="l_54a2cf5e634d" formatted="false">"Navegador"</string>
+    <string name="l_54ac8eb3adf4" formatted="false">"Restablecer pestañas"</string>
     <string name="l_54b50c708cc3" formatted="false">"Conduit pregunta una vez por cada proveedor. Puedes retirarlo en Ajustes &gt; Voz."</string>
     <string name="l_5500eef9fdb1" formatted="false">"Siguiente paso"</string>
     <string name="l_550d1b5257dc" formatted="false">"Actualizaciones de automejora"</string>
@@ -1420,6 +1422,7 @@
     <string name="l_908d95f78cdc_many" formatted="false">"%s en curso"</string>
     <string name="l_908d95f78cdc_one" formatted="false">"%s en curso"</string>
     <string name="l_908d95f78cdc_other" formatted="false">"%s en curso"</string>
+    <string name="l_9069155fc32e" formatted="false">"Se abre primero"</string>
     <string name="l_909e70c2c479" formatted="false">"Enviar informes"</string>
     <string name="l_90ada7912610" formatted="false">"Consultando la memoria"</string>
     <string name="l_90b4ffcf2111" formatted="false">"Precisa"</string>
@@ -2298,6 +2301,7 @@
     <string name="l_e5f3631e9509" formatted="false">"Subió desde %s, peor"</string>
     <string name="l_e5f7b43062fb" formatted="false">"«%s» se detuvo antes de terminar."</string>
     <string name="l_e60d9222de3d" formatted="false">"Aquí aparecen los informes que tus scripts y servicios envían a este feed. Su dirección y su token están en Ajustes."</string>
+    <string name="l_e61211f2288d" formatted="false">"No está en este panel"</string>
     <string name="l_e61584f55604" formatted="false">"No hay cambios del tablero que guardar."</string>
     <string name="l_e668e01df93f" formatted="false">"Conéctate a Hermes para cambiar los ajustes de este chat de grupo."</string>
     <string name="l_e6e7c8e892cd" formatted="false">"No se pudo contactar con el servicio de vinculación. Comprueba tu conexión y vuelve a intentarlo."</string>

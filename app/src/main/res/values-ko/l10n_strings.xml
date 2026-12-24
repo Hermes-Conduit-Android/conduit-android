@@ -615,6 +615,7 @@
     <string name="l_3ef142b8603a" formatted="false">"전화할 만한 일"</string>
     <string name="l_3f44ede630e9" formatted="false">"Pulse가 알려 준 소식: %s\n\n기한 전에 처리하도록 도와줘."</string>
     <string name="l_3f790c8b31ec" formatted="false">"워크스트림 모델"</string>
+    <string name="l_3f9cdc408576" formatted="false">"탭 편집"</string>
     <string name="l_3fb7ded8925e" formatted="false">"각 실행은 이전 실행이 보고한 내용을 보므로 반복을 피할 수 있습니다."</string>
     <string name="l_3fb82151b2ae" formatted="false">"Hermes가 그 채팅에서 작업 중이라 현재 답장이 끝나면 읽습니다."</string>
     <string name="l_3fd293a9d615" formatted="false">"%s / %s"</string>
@@ -834,6 +835,7 @@
     <string name="l_54838c6603f5" formatted="false">"컴퓨터 페어링"</string>
     <string name="l_54908ce9e498" formatted="false">"정보 찾아보기"</string>
     <string name="l_54a2cf5e634d" formatted="false">"브라우저"</string>
+    <string name="l_54ac8eb3adf4" formatted="false">"탭 재설정"</string>
     <string name="l_54b50c708cc3" formatted="false">"Conduit은 제공자마다 한 번만 물어봐요. ‘설정’ &gt; ‘음성’에서 철회할 수 있어요."</string>
     <string name="l_5500eef9fdb1" formatted="false">"다음 단계"</string>
     <string name="l_550d1b5257dc" formatted="false">"자기 개선 업데이트"</string>
@@ -1370,6 +1372,7 @@
     <string name="l_90104a2d3d6c" formatted="false">"Hermes가 그 답변을 받지 못했어요."</string>
     <string name="l_9062621a7a2a" formatted="false">"· 실패"</string>
     <string name="l_908d95f78cdc_other" formatted="false">"%s개 작업 중"</string>
+    <string name="l_9069155fc32e" formatted="false">"처음에 열림"</string>
     <string name="l_909e70c2c479" formatted="false">"보고서 보내기"</string>
     <string name="l_90ada7912610" formatted="false">"메모리 확인 중"</string>
     <string name="l_90b4ffcf2111" formatted="false">"정확한 위치"</string>
@@ -2229,6 +2232,7 @@
     <string name="l_e5f3631e9509" formatted="false">"%s에서 상승, 악화"</string>
     <string name="l_e5f7b43062fb" formatted="false">"“%s” 작업이 끝나기 전에 중지됐어요."</string>
     <string name="l_e60d9222de3d" formatted="false">"스크립트와 서비스가 이 피드에 보낸 보고서가 여기에 표시됩니다. 주소와 토큰은 설정에 있습니다."</string>
+    <string name="l_e61211f2288d" formatted="false">"이 대시보드에는 없음"</string>
     <string name="l_e61584f55604" formatted="false">"저장할 보드 변경 사항이 없어요."</string>
     <string name="l_e668e01df93f" formatted="false">"이 그룹 채팅 설정을 바꾸려면 Hermes에 연결하세요."</string>
     <string name="l_e6e7c8e892cd" formatted="false">"페어링 서비스에 연결할 수 없습니다. 연결 상태를 확인하고 다시 시도하세요."</string>

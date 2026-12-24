@@ -651,6 +651,7 @@
     <string name="l_3ef142b8603a" formatted="false">"Co jest warte telefonu"</string>
     <string name="l_3f44ede630e9" formatted="false">"Pulse zwrócił na to uwagę: %s\n\nPomóż mi to załatwić przed terminem."</string>
     <string name="l_3f790c8b31ec" formatted="false">"Model wątków pracy"</string>
+    <string name="l_3f9cdc408576" formatted="false">"Edytuj karty"</string>
     <string name="l_3fb7ded8925e" formatted="false">"Każde uruchomienie widzi poprzedni raport, więc może unikać powtórzeń."</string>
     <string name="l_3fb82151b2ae" formatted="false">"Hermes jest zajęty na tym czacie, więc przeczyta to po zakończeniu bieżącej odpowiedzi."</string>
     <string name="l_3fd293a9d615" formatted="false">"%s z %s"</string>
@@ -885,6 +886,7 @@
     <string name="l_54838c6603f5" formatted="false">"Sparuj komputer"</string>
     <string name="l_54908ce9e498" formatted="false">"Wyszukiwanie informacji"</string>
     <string name="l_54a2cf5e634d" formatted="false">"Przeglądarka"</string>
+    <string name="l_54ac8eb3adf4" formatted="false">"Przywróć karty"</string>
     <string name="l_54b50c708cc3" formatted="false">"Conduit pyta raz dla każdego dostawcy. Zgodę możesz wycofać w sekcji Ustawienia &gt; Głos."</string>
     <string name="l_5500eef9fdb1" formatted="false">"Następny krok"</string>
     <string name="l_550d1b5257dc" formatted="false">"Aktualizacje samodoskonalenia"</string>
@@ -1445,6 +1447,7 @@
     <string name="l_908d95f78cdc_many" formatted="false">"%s w toku"</string>
     <string name="l_908d95f78cdc_one" formatted="false">"%s w toku"</string>
     <string name="l_908d95f78cdc_other" formatted="false">"%s w toku"</string>
+    <string name="l_9069155fc32e" formatted="false">"Otwiera się pierwsza"</string>
     <string name="l_909e70c2c479" formatted="false">"Wysyłanie raportów"</string>
     <string name="l_90ada7912610" formatted="false">"Sprawdza pamięć"</string>
     <string name="l_90b4ffcf2111" formatted="false">"Dokładna"</string>
@@ -2331,6 +2334,7 @@
     <string name="l_e5f3631e9509" formatted="false">"Wzrost z %s, gorzej"</string>
     <string name="l_e5f7b43062fb" formatted="false">"„%s” zatrzymało się przed końcem."</string>
     <string name="l_e60d9222de3d" formatted="false">"Tutaj pojawiają się raporty, które Twoje skrypty i usługi wysyłają do tego kanału. Adres i token są w Ustawieniach."</string>
+    <string name="l_e61211f2288d" formatted="false">"Brak na tym panelu"</string>
     <string name="l_e61584f55604" formatted="false">"Brak zmian tablicy do zapisania."</string>
     <string name="l_e668e01df93f" formatted="false">"Połącz się z Hermes, aby zmienić ustawienia tego czatu grupowego."</string>
     <string name="l_e6e7c8e892cd" formatted="false">"Nie udało się połączyć z usługą parowania. Sprawdź połączenie i spróbuj ponownie."</string>

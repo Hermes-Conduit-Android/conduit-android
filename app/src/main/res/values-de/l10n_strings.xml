@@ -627,6 +627,7 @@
     <string name="l_3ef142b8603a" formatted="false">"Was einen Anruf wert ist"</string>
     <string name="l_3f44ede630e9" formatted="false">"Pulse hat das angesprochen: %s\n\nHilf mir, mich rechtzeitig darum zu kümmern."</string>
     <string name="l_3f790c8b31ec" formatted="false">"Modell für Workstreams"</string>
+    <string name="l_3f9cdc408576" formatted="false">"Tabs bearbeiten"</string>
     <string name="l_3fb7ded8925e" formatted="false">"Jeder Lauf sieht, was der letzte gemeldet hat, und kann Wiederholungen vermeiden."</string>
     <string name="l_3fb82151b2ae" formatted="false">"Hermes ist in diesem Chat beschäftigt und liest das, sobald die aktuelle Antwort fertig ist."</string>
     <string name="l_3fd293a9d615" formatted="false">"%s von %s"</string>
@@ -851,6 +852,7 @@
     <string name="l_54838c6603f5" formatted="false">"Computer koppeln"</string>
     <string name="l_54908ce9e498" formatted="false">"Dinge nachschlagen"</string>
     <string name="l_54a2cf5e634d" formatted="false">"Browser"</string>
+    <string name="l_54ac8eb3adf4" formatted="false">"Tabs zurücksetzen"</string>
     <string name="l_54b50c708cc3" formatted="false">"Conduit fragt einmal pro Anbieter. Du kannst es unter „Einstellungen“ &gt; „Sprachmodus“ zurücknehmen."</string>
     <string name="l_5500eef9fdb1" formatted="false">"Nächster Schritt"</string>
     <string name="l_550d1b5257dc" formatted="false">"Updates zur Selbstverbesserung"</string>
@@ -1395,6 +1397,7 @@
     <string name="l_9062621a7a2a" formatted="false">"· fehlgeschlagen"</string>
     <string name="l_908d95f78cdc_one" formatted="false">"%s in Arbeit"</string>
     <string name="l_908d95f78cdc_other" formatted="false">"%s in Arbeit"</string>
+    <string name="l_9069155fc32e" formatted="false">"Öffnet zuerst"</string>
     <string name="l_909e70c2c479" formatted="false">"Berichte senden"</string>
     <string name="l_90ada7912610" formatted="false">"Prüft das Gedächtnis"</string>
     <string name="l_90b4ffcf2111" formatted="false">"Genau"</string>
@@ -2263,6 +2266,7 @@
     <string name="l_e5f3631e9509" formatted="false">"Gestiegen von %s, schlechter"</string>
     <string name="l_e5f7b43062fb" formatted="false">"„%s“ wurde vor dem Ende gestoppt."</string>
     <string name="l_e60d9222de3d" formatted="false">"Berichte, die deine Skripte und Dienste an diesen Feed senden, erscheinen hier. Adresse und Token findest du in den Einstellungen."</string>
+    <string name="l_e61211f2288d" formatted="false">"Nicht auf diesem Dashboard"</string>
     <string name="l_e61584f55604" formatted="false">"Keine Board-Änderungen zu speichern."</string>
     <string name="l_e668e01df93f" formatted="false">"Verbinde dich mit Hermes, um die Einstellungen dieses Gruppenchats zu ändern."</string>
     <string name="l_e6e7c8e892cd" formatted="false">"Der Kopplungsdienst ist nicht erreichbar. Prüfe deine Verbindung und versuche es erneut."</string>

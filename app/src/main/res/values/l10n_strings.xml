@@ -851,6 +851,7 @@
     <string name="l_3f31496606b7" formatted="false">"Firebase settings cleared from this phone."</string>
     <string name="l_3f44ede630e9" formatted="false">"Pulse brought this up: %s\n\nHelp me take care of it before then."</string>
     <string name="l_3f790c8b31ec" formatted="false">"Workstream Model"</string>
+    <string name="l_3f9cdc408576" formatted="false">"Edit Tabs"</string>
     <string name="l_3fb7ded8925e" formatted="false">"Each run sees what the last one reported, so it can avoid repeats."</string>
     <string name="l_3fb82151b2ae" formatted="false">"Hermes is busy in that chat, so it will read this when its current reply finishes."</string>
     <string name="l_3fd0cb8706fb" formatted="false">"Ready on this Hermes server."</string>
@@ -1150,6 +1151,7 @@
     <string name="l_54838c6603f5" formatted="false">"Pair a Computer"</string>
     <string name="l_54908ce9e498" formatted="false">"Look things up"</string>
     <string name="l_54a2cf5e634d" formatted="false">"Browser"</string>
+    <string name="l_54ac8eb3adf4" formatted="false">"Reset Tabs"</string>
     <string name="l_54b50c708cc3" formatted="false">"Conduit asks once for each provider. You can take it back in Settings &gt; Voice."</string>
     <string name="l_54d8631f5b94" formatted="false">"Android call delivery"</string>
     <string name="l_5500eef9fdb1" formatted="false">"Next step"</string>
@@ -1887,6 +1889,7 @@
     <string name="l_908d95f78cdc_many" formatted="false">"%s working"</string>
     <string name="l_908d95f78cdc_one" formatted="false">"%s working"</string>
     <string name="l_908d95f78cdc_other" formatted="false">"%s working"</string>
+    <string name="l_9069155fc32e" formatted="false">"Opens first"</string>
     <string name="l_9099fc280487" formatted="false">"Couldn't read Pulse's settings"</string>
     <string name="l_909e70c2c479" formatted="false">"Sending reports"</string>
     <string name="l_90ada7912610" formatted="false">"Checking memory"</string>
@@ -3050,6 +3053,7 @@
     <string name="l_e5f3631e9509" formatted="false">"Up from %s, worse"</string>
     <string name="l_e5f7b43062fb" formatted="false">"“%s” stopped before finishing."</string>
     <string name="l_e60d9222de3d" formatted="false">"Reports your scripts and services post to this feed show here. Its address and token are in Settings."</string>
+    <string name="l_e61211f2288d" formatted="false">"Not on this dashboard"</string>
     <string name="l_e61584f55604" formatted="false">"No board changes to save."</string>
     <string name="l_e668e01df93f" formatted="false">"Connect to Hermes to change this group chat's settings."</string>
     <string name="l_e6cd0bcfa258" formatted="false">"Hear a sample"</string>

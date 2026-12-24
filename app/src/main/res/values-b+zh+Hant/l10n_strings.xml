@@ -815,6 +815,7 @@
     <string name="l_3f31496606b7" formatted="false">"Firebase 設定已從此手機清除。"</string>
     <string name="l_3f44ede630e9" formatted="false">"Pulse 提到了這件事：%s\n\n幫我在截止前處理好。"</string>
     <string name="l_3f790c8b31ec" formatted="false">"工作流模型"</string>
+    <string name="l_3f9cdc408576" formatted="false">"編輯分頁"</string>
     <string name="l_3fb7ded8925e" formatted="false">"每次執行都能看到上次回報的內容，從而避免重複。"</string>
     <string name="l_3fb82151b2ae" formatted="false">"Hermes 正在該聊天中忙碌，會在目前回覆結束後閱讀這則內容。"</string>
     <string name="l_3fd0cb8706fb" formatted="false">"在此 Hermes 伺服器上已就緒。"</string>
@@ -1099,6 +1100,7 @@
     <string name="l_54838c6603f5" formatted="false">"配對電腦"</string>
     <string name="l_54908ce9e498" formatted="false">"查詢資訊"</string>
     <string name="l_54a2cf5e634d" formatted="false">"瀏覽器"</string>
+    <string name="l_54ac8eb3adf4" formatted="false">"重置分頁"</string>
     <string name="l_54b50c708cc3" formatted="false">"Conduit 對每個供應商只詢問一次。你可以在「設定」&gt;「語音」中撤回。"</string>
     <string name="l_54d8631f5b94" formatted="false">"Android 通話傳送"</string>
     <string name="l_5500eef9fdb1" formatted="false">"下一步"</string>
@@ -1812,6 +1814,7 @@
     <string name="l_90104a2d3d6c" formatted="false">"Hermes 沒有收到該回答。"</string>
     <string name="l_9062621a7a2a" formatted="false">"· 失敗"</string>
     <string name="l_908d95f78cdc_other" formatted="false">"%s 項進行中"</string>
+    <string name="l_9069155fc32e" formatted="false">"啟動時打開"</string>
     <string name="l_9099fc280487" formatted="false">"無法讀取 Pulse 的設定"</string>
     <string name="l_909e70c2c479" formatted="false">"傳送報告"</string>
     <string name="l_90ada7912610" formatted="false">"正在查看記憶"</string>
@@ -2948,6 +2951,7 @@
     <string name="l_e5f3631e9509" formatted="false">"從 %s 上升，變差"</string>
     <string name="l_e5f7b43062fb" formatted="false">"「%s」在完成前停止了。"</string>
     <string name="l_e60d9222de3d" formatted="false">"你的腳本和服務傳送到此訂閱源的報告會顯示在這裡。位址和權杖在設定中。"</string>
+    <string name="l_e61211f2288d" formatted="false">"此儀表板上沒有"</string>
     <string name="l_e61584f55604" formatted="false">"沒有要儲存的看板變更。"</string>
     <string name="l_e668e01df93f" formatted="false">"連線 Hermes 後才能更改此群組聊天的設定。"</string>
     <string name="l_e6cd0bcfa258" formatted="false">"聽範例"</string>
