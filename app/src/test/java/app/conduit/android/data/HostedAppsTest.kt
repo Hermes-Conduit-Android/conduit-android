@@ -19,6 +19,9 @@ import org.junit.Test
 internal class FakeApps {
     val answers = mutableMapOf<String, (JsonObject) -> String>()
     val calls = mutableListOf<Pair<String, JsonObject>>()
+
+    /** Runs before an answer, to keep it back. */
+    var hold: suspend (method: String) -> Unit = {}
     val api = HostedAppsApi("https://hermes.example|default", ::rpc)
 
     init {
@@ -42,6 +45,7 @@ internal class FakeApps {
 
     private suspend fun rpc(method: String, params: JsonObject): JsonElement {
         calls += method to params
+        hold(method)
         return Json.parseToJsonElement((answers[method] ?: throw RpcError(-32601, "unknown method", null))(params))
     }
 

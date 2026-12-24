@@ -102,7 +102,9 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
   (`KanbanApi`, `KanbanBoardAdmin`, `KanbanComposer`), Cron (`CronApi`, `CronBlueprint`, `CronPins`), Pulse (`PulseApi`), Groups/rooms
   + files + invites (`GroupsApi`, `RoomFiles`, `RoomInvites`), Artifacts (`ArtifactsApi`), Workspace files (`WorkspaceFiles`, `WorkspaceDocument`,
   `WorkspacePaths`, `WorkspaceTextCache`), BotWork (`BotWorkApi`, `BotWorkStore`, `BotWorkDiskCache`), SkillHub (`SkillHub.kt`),
-  Connectors (`Connectors.kt`), Capabilities/plugins (`Capabilities.kt`, `NotifierPluginCapabilities`), Profile/model config
+  Connectors (`Connectors.kt`), hosted apps (`HostedApps.kt`: `HostedAppsApi` over the `connectors.*` JSON-RPCs, bound to the dashboard it was
+  made for; `ui/HostedAppsViewModel.kt` runs a sign-in and gives up one left unfinished; `ui/HostedAppLogo.kt` loads logos with a client of
+  its own that carries no sign-in), Capabilities/plugins (`Capabilities.kt`, `NotifierPluginCapabilities`), Profile/model config
   (`ProfileConfigApi`, `ModelDefaults`, `ModelExtras`, `ProviderSettingsApi`), `NeedsYou` (`NeedsYou.kt`: `NeedsYouApi`/`NeedsYouStore` over
   `GET /api/plugins/conduit_push/waiting`), scheduled-job Inbox (`HermesInbox.kt` pure state machine/decoders and app-scoped
   `HermesInboxStore.kt` over profile-scoped `inbox.list` / `inbox.read` JSON-RPCs plus `gateway.ready` `change_events` and

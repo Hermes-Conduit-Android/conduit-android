@@ -122,7 +122,9 @@ class HostedAppsViewModel(
         change(slug) { revision ->
             api.setDisabledTools(slug, disabled.sorted(), revision ?: return@change)
             val policy = api.policy()
-            _state.update { it.copy(snapshot = it.snapshot?.copy(policy = policy)) }
+            // A read still on its way may bring the rules from before this change.
+            reads++
+            _state.update { it.copy(snapshot = it.snapshot?.copy(policy = policy, rulesFailed = false), loading = false) }
         }
     }
 

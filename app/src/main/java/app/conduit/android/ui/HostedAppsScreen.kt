@@ -84,7 +84,7 @@ internal fun LazyListScope.hostedAppsSection(state: HostedAppsState, query: Stri
     }
     val shown = connectorsTabApps(snapshot.apps, query)
     if (!snapshot.available || (query.isNotBlank() && shown.isEmpty())) return
-    item(key = "apps-title") { SectionTitle(tr("Apps")) }
+    item(key = "apps-title") { CapabilitySectionTitle(tr("Apps")) }
     items(shown, key = { "app-" + it.slug }) { app -> HostedAppRow(app) { onOpen(app.slug) } }
     if (query.isBlank()) {
         item(key = "apps-browse") {
@@ -182,11 +182,11 @@ private fun HostedAppsDirectory(
         item(key = "search") { ExtraSearchBar(query, tr("Search apps"), onQuery) }
         state.error?.let { item(key = "error") { RetryNotice(it, state.loading, onRetry) } }
         if (picks.isNotEmpty()) {
-            item(key = "suggested") { SectionTitle(tr("Suggested")) }
+            item(key = "suggested") { CapabilitySectionTitle(tr("Suggested")) }
             items(picks, key = { "suggested-" + it.slug }) { app -> HostedAppRow(app) { onOpen(app.slug) } }
         }
         groups.forEach { (category, members) ->
-            item(key = "category-$category") { SectionTitle(category) }
+            item(key = "category-$category") { CapabilitySectionTitle(category) }
             items(members, key = { "app-" + it.slug }) { app -> HostedAppRow(app) { onOpen(app.slug) } }
         }
         when {
@@ -217,8 +217,9 @@ private fun HostedAppPage(slug: String, model: HostedAppsViewModel, state: Hoste
     val app = state.snapshot?.app(slug)
     var tools by remember { mutableStateOf<Result<List<HostedAppTool>>?>(null) }
     var toolsTry by remember { mutableIntStateOf(0) }
-    var naming by remember { mutableStateOf<AccountNaming?>(null) }
-    var disconnecting by remember { mutableStateOf<HostedAppAccount?>(null) }
+    // By id, so a rotation keeps the dialog; empty names a new account.
+    var naming by rememberSaveable { mutableStateOf<String?>(null) }
+    var disconnecting by rememberSaveable { mutableStateOf<String?>(null) }
 
     LaunchedEffect(app?.connected, toolsTry) {
         if (app?.connected != true || tools?.isSuccess == true) return@LaunchedEffect
@@ -254,34 +255,35 @@ private fun HostedAppPage(slug: String, model: HostedAppsViewModel, state: Hoste
         item(key = "header") { AppHeader(app) }
         item(key = "connection") { ConnectionSection(app, model, state, connected, canAct) }
         if (!app.connected) return@SettingsSubpageScaffold
-        item(key = "accounts") { SectionTitle(tr("Accounts")) }
+        item(key = "accounts") { CapabilitySectionTitle(tr("Accounts")) }
         items(app.accounts, key = { "account-" + it.id }) { account ->
             AccountRow(
                 account, several = app.accounts.size > 1, enabled = canAct,
-                onRename = { naming = AccountNaming(account) },
+                onRename = { naming = account.id },
                 onSignIn = { model.signIn(slug, repairing = account.id) },
-                onDisconnect = { disconnecting = account },
+                onDisconnect = { disconnecting = account.id },
             )
         }
         item(key = "add-account") {
             // Without the rules nobody can tell whether the organization turned the app off.
             ConduitAccentButton(
-                tr("Add Another Account"), { naming = AccountNaming(null) }, style = AccentButtonStyle.TONAL,
+                tr("Add Another Account"), { naming = "" }, style = AccentButtonStyle.TONAL,
                 enabled = canAct && state.snapshot?.rulesFailed != true,
             )
         }
-        item(key = "tools") { SectionTitle(tr("Tools")) }
+        item(key = "tools") { CapabilitySectionTitle(tr("Tools")) }
         toolRows(app, tools, state, canAct, onRetry = { toolsTry++ }, onChange = { model.setDisabledTools(slug, it) })
     }
 
-    naming?.let { (account) ->
+    naming?.let { id ->
+        val account = if (id.isEmpty()) null else app?.accounts?.firstOrNull { it.id == id } ?: return@let
         AccountNameDialog(app?.title.orEmpty(), account, app?.accounts.orEmpty(), onDismiss = { naming = null }) { name ->
             if (account != null) return@AccountNameDialog model.rename(account, name)
             model.signIn(slug, alias = name)
             null
         }
     }
-    disconnecting?.let { account ->
+    app?.accounts?.firstOrNull { it.id == disconnecting }?.let { account ->
         ConfirmationDialog(
             title = tr("Disconnect this account?"),
             message = trf("Hermes signs out of “%s” and can't use it until you connect it again.", account.name),
@@ -295,9 +297,6 @@ private fun HostedAppPage(slug: String, model: HostedAppsViewModel, state: Hoste
         )
     }
 }
-
-/** The account being named; null names a new one. */
-private data class AccountNaming(val account: HostedAppAccount?)
 
 @Composable
 private fun AppHeader(app: HostedApp) {

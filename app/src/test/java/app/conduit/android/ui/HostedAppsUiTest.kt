@@ -7,6 +7,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -29,7 +30,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = Application::class, qualifiers = "w360dp-h900dp")
+@Config(sdk = [35], application = Application::class, qualifiers = "w320dp-h900dp")
 class HostedAppsUiTest {
     @get:Rule
     val composeRule = createComposeRule()
@@ -105,6 +106,22 @@ class HostedAppsUiTest {
         composeRule.onNodeWithText("Sign In").performClick()
         composeRule.waitForIdle()
         assertTrue(hermes.asked("connectors.connect").single().toString().contains(""""alias":"work-2""""))
+    }
+
+    @Test
+    fun `a rotation keeps the app's page and the account being named`() {
+        val connection = FakeConnection().apply { hostedApps = hermes.api }
+        val tester = StateRestorationTester(composeRule)
+        tester.setContent { ConduitTheme { HostedAppsScreen(rememberHostedApps(connection)!!, connected = true, onBack = {}) } }
+        composeRule.waitForIdle()
+        composeRule.onAllNodesWithText("Gmail").onFirst().performClick()
+        composeRule.onNodeWithContentDescription("Actions for work").performClick()
+        composeRule.onNodeWithText("Rename Account").performClick()
+        composeRule.onNode(hasSetTextAction()).performTextInput("x")
+        tester.emulateSavedInstanceStateRestore()
+        composeRule.onNodeWithText("Rename Account").assertExists()
+        composeRule.onNodeWithText("Cancel").performClick()
+        composeRule.onNodeWithText("Add Another Account").assertExists()
     }
 
     @Test

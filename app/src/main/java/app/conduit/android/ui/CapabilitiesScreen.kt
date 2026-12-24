@@ -52,6 +52,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -111,9 +112,6 @@ private enum class CapabilityTab(
     val title: String get() = tr(titleEn)
 }
 
-/** Browse Apps, or one app's page. */
-private data class OpenApps(val slug: String?)
-
 /**
  * Capabilities hub screen:
  * `ConduitTopBar("Capabilities")`, frosted search bar with cross-tab match count pills,
@@ -124,10 +122,11 @@ private data class OpenApps(val slug: String?)
 fun CapabilitiesScreen(connection: ConduitConnection, onBack: () -> Unit) {
     var showHub by remember { mutableStateOf(false) }
     var reload by remember { mutableIntStateOf(0) }
-    var tab by remember { mutableStateOf(CapabilityTab.SKILLS) }
-    var query by remember { mutableStateOf("") }
+    var tab by rememberSaveable { mutableStateOf(CapabilityTab.SKILLS) }
+    var query by rememberSaveable { mutableStateOf("") }
     val apps = rememberHostedApps(connection)
-    var openApps by remember { mutableStateOf<OpenApps?>(null) }
+    // Browse Apps (empty) or one app's page (its slug). Saved like the page's own state, so a rotation keeps both.
+    var openApps by rememberSaveable { mutableStateOf<String?>(null) }
     if (showHub) {
         ConduitBackdrop {
             SkillHubScreen(connection, onBack = { showHub = false }, onChanged = { reload += 1 })
@@ -137,7 +136,7 @@ fun CapabilitiesScreen(connection: ConduitConnection, onBack: () -> Unit) {
     val opened = openApps
     if (apps != null && opened != null) {
         val socket by connection.state.collectAsStateWithLifecycle()
-        HostedAppsScreen(apps, connected = socket == SocketState.Open, onBack = { openApps = null }, app = opened.slug)
+        HostedAppsScreen(apps, connected = socket == SocketState.Open, onBack = { openApps = null }, app = opened.ifEmpty { null })
         return
     }
 
@@ -351,7 +350,7 @@ fun CapabilitiesScreen(connection: ConduitConnection, onBack: () -> Unit) {
                     Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                         when {
                             tab == CapabilityTab.CONNECTORS -> ConnectorsTab(
-                                connection, trimmedQuery, appsState, onOpenApps = { openApps = OpenApps(it) },
+                                connection, trimmedQuery, appsState, onOpenApps = { openApps = it.orEmpty() },
                             )
                             tab == CapabilityTab.PLUGINS -> PluginsTab(connection, trimmedQuery)
                             loadError != null -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {

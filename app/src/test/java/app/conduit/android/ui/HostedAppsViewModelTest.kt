@@ -2,6 +2,7 @@ package app.conduit.android.ui
 
 import app.conduit.android.data.FakeApps
 import app.conduit.android.net.RpcSocketClosedException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -16,6 +17,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -167,6 +169,22 @@ class HostedAppsViewModelTest {
         assertNull(model.state.value.signingIn)
         assertEquals("No browser is available to sign in with.", model.state.value.notes["slack"])
         assertEquals(1, hermes.asked("connection.respond").size)
+    }
+
+    @Test
+    fun `a read begun before a switch doesn't bring the old rules back`() = test { model ->
+        val old = CompletableDeferred<Unit>()
+        hermes.hold = { method -> if (method == "connectors.accounts") old.await() }
+        model.reload()
+        runCurrent()
+        model.setDisabledTools("gmail", setOf("GMAIL_SEND"))
+        hermes.answers["connectors.policy.get"] = { FakeApps.policy(member = """"mode":"unrestricted","tools":{"gmail":["GMAIL_SEND"]}""") }
+        advanceUntilIdle()
+        assertEquals(listOf("GMAIL_SEND"), model.state.value.snapshot!!.app("gmail").disabledTools)
+        old.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(listOf("GMAIL_SEND"), model.state.value.snapshot!!.app("gmail").disabledTools)
+        assertFalse(model.state.value.loading)
     }
 
     @Test

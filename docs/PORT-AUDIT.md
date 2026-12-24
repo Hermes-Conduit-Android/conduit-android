@@ -66,7 +66,7 @@ This revision updates the 2026-12-09 audit (master `466893f`); it does not super
 **Connectors (Skills & tools)**
 
 - **Connector editor and OAuth sign-in.** There is no connector editor page, no in-app OAuth sign-in, no Add Server by hand, and no saved keys. An OAuth connector tells the user to finish signing in from the Hermes dashboard. See `ui/CapabilityExtras.kt:510-511` and `:732`.
-- **Hosted Apps directory.** There is no Apps page or Browse Apps, so a chat's connect card that suggests apps only lists them, and app rows show an icon instead of the app's logo. The voice screens don't draw connect cards (`ui/ConnectionCard.kt`).
+- **Hosted apps: kept list and voice.** The Apps section, Browse Apps and an app's page are built (`data/HostedApps.kt`, `ui/HostedAppsScreen.kt`), but Android reads the list each time instead of opening on a kept copy, and the voice screens don't draw connect cards (`ui/ConnectionCard.kt`).
 
 **Groups and rooms**
 

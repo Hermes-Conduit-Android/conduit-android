@@ -170,7 +170,7 @@ private fun Pill(text: String) {
 }
 
 @Composable
-internal fun SectionTitle(text: String) {
+internal fun CapabilitySectionTitle(text: String) {
     Text(text, color = ConduitColors.TextSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp, start = 4.dp))
 }
 
@@ -288,7 +288,7 @@ private fun SkillHubBrowse(connection: ConduitConnection, onBack: () -> Unit, on
                             )
                         }
                         found != null -> {
-                            item { SectionTitle(tr("Results")) }
+                            item { CapabilitySectionTitle(tr("Results")) }
                             items(found.results, key = { it.identifier }) { skill -> HubRowView(skill, snapshot, installed) { onOpen(skill) } }
                             timedOutNote(found, snapshot)?.let { note -> item { Footnote(note) } }
                         }
@@ -303,7 +303,7 @@ private fun SkillHubBrowse(connection: ConduitConnection, onBack: () -> Unit, on
                 }
                 snapshot != null -> {
                     if (snapshot.featured.isNotEmpty()) {
-                        item { SectionTitle(tr("Featured")) }
+                        item { CapabilitySectionTitle(tr("Featured")) }
                         items(snapshot.featured, key = { it.identifier }) { skill -> HubRowView(skill, snapshot, installed) { onOpen(skill) } }
                         item { Footnote(tr("Popular skills from the Hermes Index. Hermes scans each skill before it installs.")) }
                     } else {
@@ -449,7 +449,7 @@ private fun HubSkillDetailScreen(connection: ConduitConnection, skill: HubSkill,
             )
         }
 
-        SectionTitle(tr("Security Scan"))
+        CapabilitySectionTitle(tr("Security Scan"))
         Column(
             Modifier.fillMaxWidth().background(ConduitColors.overlay(0.05f), RoundedCornerShape(16.dp)).padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -485,7 +485,7 @@ private fun HubSkillDetailScreen(connection: ConduitConnection, skill: HubSkill,
             }
         }
 
-        SectionTitle("SKILL.md")
+        CapabilitySectionTitle("SKILL.md")
         Column(
             Modifier.fillMaxWidth().background(ConduitColors.overlay(0.05f), RoundedCornerShape(16.dp)).padding(14.dp),
         ) {
@@ -573,7 +573,7 @@ internal fun ConnectorsTab(connection: ConduitConnection, query: String, apps: H
                 val states = list.associate { it.name to ConnectorState.of(it, probes[it.name], probing[it.name] == true) }
                 val groups = ConnectorsParse.groups(list, catalog, states, query)
                 actionError?.let { msg -> item { Text(msg, color = ConduitColors.Attention, fontSize = 13.sp) } }
-                if (groups.connected.isNotEmpty()) item { SectionTitle(tr("Connected")) }
+                if (groups.connected.isNotEmpty()) item { CapabilitySectionTitle(tr("Connected")) }
                 items(groups.connected, key = { "c-" + it.name }) { server ->
                     ConnectorRow(server, states[server.name], onSwitch = { on ->
                         actionError = null
@@ -591,7 +591,7 @@ internal fun ConnectorsTab(connection: ConduitConnection, query: String, apps: H
                         }
                     }, onRetest = { scope.launch { probe(server.name) } }, onRemove = { removing = server })
                 }
-                if (groups.available.isNotEmpty()) item { SectionTitle(tr("Available")) }
+                if (groups.available.isNotEmpty()) item { CapabilitySectionTitle(tr("Available")) }
                 items(groups.available, key = { "a-" + it.name }) { entry ->
                     ExtraRow(
                         title = entry.name,
@@ -608,7 +608,7 @@ internal fun ConnectorsTab(connection: ConduitConnection, query: String, apps: H
                         },
                     )
                 }
-                if (groups.off.isNotEmpty()) item { SectionTitle(tr("Turned off")) }
+                if (groups.off.isNotEmpty()) item { CapabilitySectionTitle(tr("Turned off")) }
                 items(groups.off, key = { "o-" + it.name }) { server ->
                     ConnectorRow(server, ConnectorState.Off, onSwitch = { on ->
                         actionError = null
@@ -837,7 +837,7 @@ internal fun PluginsTab(connection: ConduitConnection, query: String) {
                 if (!canChange) item { Footnote(tr("Hermes installs plugins for the host's default profile. Switch to it to change them.")) }
                 if (needsRestart) item { Footnote(tr("Restart Hermes' gateway for this change to take effect.")) }
                 notice?.let { msg -> item { Text(msg, color = ConduitColors.Attention, fontSize = 13.sp) } }
-                if (installed.isNotEmpty()) item { SectionTitle(tr("Installed")) }
+                if (installed.isNotEmpty()) item { CapabilitySectionTitle(tr("Installed")) }
                 itemsIndexed(installed, key = { index, plugin -> installedPluginKey(index, plugin) }) { _, plugin ->
                     PluginRow(
                         plugin = plugin,
@@ -858,7 +858,7 @@ internal fun PluginsTab(connection: ConduitConnection, query: String) {
                         onRemove = { removing = plugin },
                     )
                 }
-                if (available.isNotEmpty()) item { SectionTitle(tr("Available")) }
+                if (available.isNotEmpty()) item { CapabilitySectionTitle(tr("Available")) }
                 itemsIndexed(available, key = { index, entry -> availablePluginKey(index, entry) }) { _, entry ->
                     ExtraRow(
                         title = entry.displayName,
