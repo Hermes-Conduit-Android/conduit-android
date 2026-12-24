@@ -2065,6 +2065,7 @@
     <string name="l_cf765512cc6d" formatted="false">"Envoi…"</string>
     <string name="l_cf9b77061f7b" formatted="false">"Ouvrir"</string>
     <string name="l_cfc853bf81c3" formatted="false">"Une personne liée vous a invité dans un salon."</string>
+    <string name="l_cfcde694072f" formatted="false">"Conduit a joint le serveur, mais celui-ci a refusé cet appareil. Si un proxy, un pare-feu ou une liste d’accès n’autorise que certains réseaux, connectez-vous depuis l’un d’eux, comme votre VPN, Tailscale ou le Wi-Fi de la maison."</string>
     <string name="l_cfea419c3b4e" formatted="false">"Appliquer"</string>
     <string name="l_cfece1a3ac07" formatted="false">"Aucun travail pour l’instant"</string>
     <string name="l_d0065f31c822" formatted="false">"Ces questions ne sont plus actives : Hermes a cessé d'attendre et a continué."</string>

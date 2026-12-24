@@ -2065,6 +2065,7 @@
     <string name="l_cf765512cc6d" formatted="false">"Enviando…"</string>
     <string name="l_cf9b77061f7b" formatted="false">"Abrir"</string>
     <string name="l_cfc853bf81c3" formatted="false">"Alguém vinculado a você convidou você para uma sala."</string>
+    <string name="l_cfcde694072f" formatted="false">"O Conduit alcançou o servidor, mas ele recusou este dispositivo. Se um proxy, firewall ou lista de acesso só permite algumas redes, conecte-se a partir de uma permitida, como sua VPN, o Tailscale ou o Wi-Fi de casa."</string>
     <string name="l_cfea419c3b4e" formatted="false">"Aplicar"</string>
     <string name="l_cfece1a3ac07" formatted="false">"Nenhum trabalho ainda"</string>
     <string name="l_d0065f31c822" formatted="false">"Estas perguntas não estão mais ativas — o tempo delas esgotou e o Hermes continuou."</string>

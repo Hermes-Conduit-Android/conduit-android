@@ -1347,6 +1347,41 @@ class ConnectionTest {
     }
 
     @Test
+    fun `a proxy that refuses the lookup keeps the saved sign-in and is tried again`() = runBlocking<Unit> {
+        server.enqueue(MockResponse().setResponseCode(403)) // the proxy, before any password is sent
+        server.enqueue(MockResponse().setBody("""{"providers":[{"name":"basic","supports_password":true}]}""")) // providers
+        server.enqueue(MockResponse().setResponseCode(200).addHeader("Set-Cookie", "hermes_session=abc; Path=/")) // login
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"ticket":"T1"}""")) // ticket
+        enqueueWs(FakeServer(respond = autoRespond()))
+        val conn = connection(delays = { 10 })
+
+        conn.resumeSaved(Credentials(baseUrl = baseUrl(), mode = AuthMode.Password("u", "p"), profile = "default"))
+
+        withTimeout(5_000) {
+            conn.state.first { it == SocketState.Open }
+            conn.lastError.first { it == null }
+        }
+    }
+
+    @Test
+    fun `a proxy that starts to refuse everything doesn't end a signed-in session`() = runBlocking<Unit> {
+        server.enqueue(MockResponse().setBody("""{"providers":[{"name":"basic","supports_password":true}]}""")) // providers
+        server.enqueue(MockResponse().setResponseCode(200).addHeader("Set-Cookie", "hermes_session=abc; Path=/")) // login
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"ticket":"T1"}""")) // ticket
+        val firstWs = FakeServer(respond = autoRespond())
+        enqueueWs(firstWs)
+        val conn = connection(delays = { 10 })
+        conn.signIn(Credentials(baseUrl = baseUrl(), mode = AuthMode.Password("u", "p"), profile = "default"))
+
+        // ws-ticket, login and the re-probe of the providers, which no password was sent to
+        repeat(3) { server.enqueue(MockResponse().setResponseCode(403)) }
+        firstWs.closeServerSocket()
+
+        assertEquals(AuthError.AccessDenied, withTimeout(5_000) { conn.lastError.first { it != null } })
+        conn.signOut()
+    }
+
+    @Test
     fun `no loopback token during reconnect stops loop and sets lastError`() = runBlocking {
         // sign in with null mode (loopback token scrape)
         server.enqueue(MockResponse().setResponseCode(200).setBody("""window.__HERMES_SESSION_TOKEN__="tok1";""")) // initial scrape

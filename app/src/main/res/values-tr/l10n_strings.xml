@@ -2033,6 +2033,7 @@
     <string name="l_cf765512cc6d" formatted="false">"Gönderiliyor…"</string>
     <string name="l_cf9b77061f7b" formatted="false">"Aç"</string>
     <string name="l_cfc853bf81c3" formatted="false">"Bağlantı kurduğunuz biri sizi bir odaya davet etti."</string>
+    <string name="l_cfcde694072f" formatted="false">"Conduit sunucuya ulaştı ancak sunucu bu cihazı reddetti. Bir proxy, güvenlik duvarı veya erişim listesi yalnızca bazı ağlara izin veriyorsa VPN'iniz, Tailscale ya da ev Wi-Fi'ınız gibi izin verilen bir ağdan bağlanın."</string>
     <string name="l_cfea419c3b4e" formatted="false">"Uygula"</string>
     <string name="l_cfece1a3ac07" formatted="false">"Henüz iş yok"</string>
     <string name="l_d0065f31c822" formatted="false">"Bu sorular artık etkin değil — Hermes süreyi doldurdu ve devam etti."</string>

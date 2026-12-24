@@ -2097,6 +2097,7 @@
     <string name="l_cf765512cc6d" formatted="false">"Отправка…"</string>
     <string name="l_cf9b77061f7b" formatted="false">"Открыть"</string>
     <string name="l_cfc853bf81c3" formatted="false">"Связанный с вами человек пригласил вас в комнату."</string>
+    <string name="l_cfcde694072f" formatted="false">"Conduit связался с сервером, но тот отклонил это устройство. Если прокси, брандмауэр или список доступа пропускает только некоторые сети, подключитесь из разрешённой, например через VPN, Tailscale или домашний Wi-Fi."</string>
     <string name="l_cfea419c3b4e" formatted="false">"Применить"</string>
     <string name="l_cfece1a3ac07" formatted="false">"Пока нет работы"</string>
     <string name="l_d0065f31c822" formatted="false">"Эти вопросы больше не активны — время ожидания истекло, и Hermes продолжил работу."</string>

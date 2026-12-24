@@ -2065,6 +2065,7 @@
     <string name="l_cf765512cc6d" formatted="false">"Invio…"</string>
     <string name="l_cf9b77061f7b" formatted="false">"Apri"</string>
     <string name="l_cfc853bf81c3" formatted="false">"Una persona collegata ti ha invitato in una stanza."</string>
+    <string name="l_cfcde694072f" formatted="false">"Conduit ha raggiunto il server, ma questo ha rifiutato il dispositivo. Se un proxy, un firewall o una lista di accesso ammette solo alcune reti, connettiti da una consentita, come la tua VPN, Tailscale o il Wi-Fi di casa."</string>
     <string name="l_cfea419c3b4e" formatted="false">"Applica"</string>
     <string name="l_cfece1a3ac07" formatted="false">"Ancora nessun lavoro"</string>
     <string name="l_d0065f31c822" formatted="false">"Queste domande non sono più attive: il tempo è scaduto e Hermes ha continuato."</string>
