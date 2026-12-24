@@ -2012,6 +2012,7 @@
     <string name="l_cf765512cc6d" formatted="false">"보내는 중…"</string>
     <string name="l_cf9b77061f7b" formatted="false">"열기"</string>
     <string name="l_cfc853bf81c3" formatted="false">"연결된 사람이 나를 방에 초대했어요."</string>
+    <string name="l_cfcde694072f" formatted="false">"Conduit가 서버에 연결했지만 서버가 이 기기를 거부했습니다. 프록시, 방화벽 또는 접근 목록이 일부 네트워크만 허용한다면 VPN, Tailscale 또는 집 Wi-Fi처럼 허용된 네트워크에서 연결하세요."</string>
     <string name="l_cfea419c3b4e" formatted="false">"적용"</string>
     <string name="l_cfece1a3ac07" formatted="false">"아직 작업이 없습니다"</string>
     <string name="l_d0065f31c822" formatted="false">"이 질문들은 더 이상 활성 상태가 아니에요 — Hermes가 시간 초과 처리하고 계속 진행했어요."</string>

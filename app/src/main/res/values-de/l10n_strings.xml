@@ -2044,6 +2044,7 @@
     <string name="l_cf765512cc6d" formatted="false">"Wird gesendet …"</string>
     <string name="l_cf9b77061f7b" formatted="false">"Öffnen"</string>
     <string name="l_cfc853bf81c3" formatted="false">"Eine mit dir verknüpfte Person hat dich in einen Raum eingeladen."</string>
+    <string name="l_cfcde694072f" formatted="false">"Conduit hat den Server erreicht, aber er hat dieses Gerät abgewiesen. Wenn ein Proxy, eine Firewall oder eine Zugriffsliste nur bestimmte Netzwerke zulässt, verbinde dich über ein erlaubtes, etwa dein VPN, Tailscale oder dein WLAN zu Hause."</string>
     <string name="l_cfea419c3b4e" formatted="false">"Übernehmen"</string>
     <string name="l_cfece1a3ac07" formatted="false">"Noch keine Arbeit"</string>
     <string name="l_d0065f31c822" formatted="false">"Diese Fragen sind nicht mehr aktiv – Hermes hat das Zeitlimit erreicht und weitergemacht."</string>

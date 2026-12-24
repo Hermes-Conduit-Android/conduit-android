@@ -2012,6 +2012,7 @@
     <string name="l_cf765512cc6d" formatted="false">"送信中…"</string>
     <string name="l_cf9b77061f7b" formatted="false">"開く"</string>
     <string name="l_cfc853bf81c3" formatted="false">"リンクしている相手からグループに招待されました。"</string>
+    <string name="l_cfcde694072f" formatted="false">"Conduit はサーバーに到達しましたが、このデバイスは拒否されました。プロキシ、ファイアウォール、アクセスリストが一部のネットワークしか許可していない場合は、VPN、Tailscale、自宅の Wi-Fi など、許可されたネットワークから接続してください。"</string>
     <string name="l_cfea419c3b4e" formatted="false">"適用"</string>
     <string name="l_cfece1a3ac07" formatted="false">"まだ作業はありません"</string>
     <string name="l_d0065f31c822" formatted="false">"これらの質問は無効になりました。Hermesがタイムアウトにして処理を続行しました。"</string>

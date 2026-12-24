@@ -2754,6 +2754,7 @@
     <string name="l_cf765512cc6d" formatted="false">"Sending…"</string>
     <string name="l_cf9b77061f7b" formatted="false">"Open"</string>
     <string name="l_cfc853bf81c3" formatted="false">"Someone you've linked with invited you to a room."</string>
+    <string name="l_cfcde694072f" formatted="false">"Conduit reached the server, but it refused this device. If a proxy, firewall or access list only lets in some networks, connect from one it allows, such as your VPN, Tailscale or home Wi-Fi."</string>
     <string name="l_cfea419c3b4e" formatted="false">"Apply"</string>
     <string name="l_cfece1a3ac07" formatted="false">"No work yet"</string>
     <string name="l_cffe5f3e726e" formatted="false">"After pairing with a push relay, run these on your Hermes host to verify delivery:"</string>

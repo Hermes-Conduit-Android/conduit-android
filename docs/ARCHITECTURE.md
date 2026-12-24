@@ -278,7 +278,8 @@ One active dashboard + profile at a time (`Connection` in `data/Connection.kt`; 
   encrypted on-device; a saved sign-in may require the biometric lock (`data/AppLock.kt`).
 - **Extra headers** for any other reverse proxy live in `CustomHeaderStore` (`net/CustomHeaders.kt`): by exact HTTPS origin, in the
   encrypted file `conduit_headers`, kept on Sign Out and dropped by `DashboardRegistry.onDashboardRemoved` unless another saved dashboard
-  has the same origin. `CustomHeadersInterceptor` puts them on every request of the shared client to that origin, the socket upgrades
+  has the same origin. The screens open that file off the main thread (`savedExtraHeaders`); a request that comes first opens it
+  itself or waits. `CustomHeadersInterceptor` puts them on every request of the shared client to that origin, the socket upgrades
   included, and never replaces a header the request already has. It runs after `CloudflareAccessInterceptor`, so the Access token wins.
   `RelayClient` takes the interceptor off its copy of the client. OkHttp and WebView both keep such headers on a redirect to another
   origin, so `DashboardAuth`, `DashboardHttp` and `RpcSocket` follow redirects only within the origin (`SameOriginRedirectInterceptor`),
@@ -286,6 +287,8 @@ One active dashboard + profile at a time (`Connection` in `data/Connection.kt`; 
   without them. A native browser sign-in needs `Authorization` for its own bearer: when an extra header takes that name and Hermes offers
   its session token, `SignInViewModel` asks for the token instead. A socket upgrade answered 401 or 403 fails with
   `SocketSignInRefusedException`, which the token form shows as a refused token, naming the proxy too when it takes `Authorization`.
+  A 401 or 403 while looking the dashboard up (`/api/status`, `/api/auth/providers`) is `AuthError.AccessDenied`, not a wrong password:
+  no sign-in was sent, so something in front of Hermes refused it. The reconnect loop keeps trying on it.
 - **TLS trust** is Android's alone, for OkHttp, the socket and the WebViews: `res/xml/network_security_config.xml` lists the system's
   certificates and the ones the user installed, and permits cleartext. No code accepts a certificate Android refuses.
   `readServerCertificate` (`data/ServerCertificate.kt`, behind `ui/ServerCertificateScreen.kt`) reads the chain a server presents through a

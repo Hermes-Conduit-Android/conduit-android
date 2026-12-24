@@ -2108,6 +2108,7 @@
     <string name="l_cf765512cc6d" formatted="false">"Wysyłanie…"</string>
     <string name="l_cf9b77061f7b" formatted="false">"Otwórz"</string>
     <string name="l_cfc853bf81c3" formatted="false">"Osoba połączona z Tobą zaprosiła Cię do pokoju."</string>
+    <string name="l_cfcde694072f" formatted="false">"Conduit dotarł do serwera, ale ten odrzucił to urządzenie. Jeśli proxy, zapora lub lista dostępu wpuszcza tylko niektóre sieci, połącz się z dozwolonej, na przykład przez VPN, Tailscale lub domowe Wi-Fi."</string>
     <string name="l_cfea419c3b4e" formatted="false">"Zastosuj"</string>
     <string name="l_cfece1a3ac07" formatted="false">"Brak pracy"</string>
     <string name="l_d0065f31c822" formatted="false">"Te pytania nie są już aktywne — czas na odpowiedź minął i Hermes kontynuował."</string>

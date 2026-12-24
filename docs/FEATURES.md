@@ -141,6 +141,8 @@ headers** on the sign-in screen, or later under **Settings > Connection**
   token instead when Hermes offers it (`HERMES_DASHBOARD_SESSION_TOKEN`).
   If that token is refused, the message names the proxy as well, since either
   may have refused it.
+- If the proxy refuses the very first request, for example because the header
+  is missing or wrong, Conduit says that the server refused this device.
 - Values are hidden until you show them, stored encrypted on this device and
   left out of backups. **Sign Out** keeps them; **Remove** forgets them unless
   another saved dashboard is on the same server.

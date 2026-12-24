@@ -2658,6 +2658,7 @@
     <string name="l_cf765512cc6d" formatted="false">"傳送中…"</string>
     <string name="l_cf9b77061f7b" formatted="false">"打開"</string>
     <string name="l_cfc853bf81c3" formatted="false">"與你連結的人邀請你加入一個群組。"</string>
+    <string name="l_cfcde694072f" formatted="false">"Conduit 已連到伺服器，但伺服器拒絕了這台裝置。如果代理伺服器、防火牆或存取清單只允許部分網路，請從允許的網路連線，例如你的 VPN、Tailscale 或家裡的 Wi-Fi。"</string>
     <string name="l_cfea419c3b4e" formatted="false">"套用"</string>
     <string name="l_cfece1a3ac07" formatted="false">"還沒有工作"</string>
     <string name="l_cffe5f3e726e" formatted="false">"與推播中繼器配對後，請在你的 Hermes 主機上執行這些步驟來驗證送達："</string>
