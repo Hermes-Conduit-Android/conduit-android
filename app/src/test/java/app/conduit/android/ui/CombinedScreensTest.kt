@@ -261,14 +261,23 @@ class CombinedScreensTest {
 
     @Test fun `Pulse's own chat isn't listed`() = runBlocking {
         Dispatchers.setMain(Dispatchers.Default.limitedParallelism(1))   // a real answer, on real time
+        val asked = CountDownLatch(1)
         val server = MockWebServer()
-        server.enqueue(MockResponse().setBody("""{"cards":[],"home_chat_id":"w1","profile":"default"}"""))
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                asked.await(5, TimeUnit.SECONDS)
+                return MockResponse().setBody("""{"cards":[],"home_chat_id":"w1","profile":"default"}""")
+            }
+        }
         server.start()
         try {
             val pulse = PulseApi(DashboardHttp(server.url("/").toString().trimEnd('/'), AuthMode.Token("t"), OkHttpClient()))
             workAnswers(object : ConduitConnection by workLink { override fun pulseApi() = pulse })
             val vm = chats()
-            withTimeout(5_000) { vm.state.first { state -> state.chats.map { it.session.id } == listOf("h1", "h2") } }
+            suspend fun lists(vararg ids: String) = withTimeout(5_000) { vm.state.first { state -> state.chats.map { it.session.id } == ids.toList() } }
+            lists("h1", "w1", "h2")
+            asked.countDown()   // only now does Hermes say which chat is Pulse's
+            lists("h1", "h2")
             Unit
         } finally {
             server.shutdown()

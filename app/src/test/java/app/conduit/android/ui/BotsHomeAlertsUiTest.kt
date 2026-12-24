@@ -339,6 +339,7 @@ class BotsHomeAlertsUiTest {
         // This dashboard has a bot of the same name, with a wait and a critical report of its own.
         waiting.apply(listOf(wait("w1", "This dashboard's")), "atlas")
         host.report(host.feed(1, "Home monitoring", "atlas"), 1, "Disk almost full", "atlas", severity = FeedSeverity.CRITICAL)
+        runBlocking { feeds.refresh() }
         kept.needsYou.apply(listOf(wait("w2", "Which day suits?", title = "Van hire")), "atlas", "work")
         try {
             val bots = BotsViewModel(here, needsYouStore = waiting, group = MutableStateFlow(group), botsOf = { BotsViewModel(there, needsYouStore = it.needsYou) })
