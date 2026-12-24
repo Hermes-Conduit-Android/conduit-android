@@ -303,7 +303,8 @@ bot chats. The index reserves up to two slots for bots (one on a three-slot
 launcher) so high chat volume does not crowd them out, updates on a
 2-second debounce as pins, titles, bot rosters, sign-ins, or dashboards
 change, and removes stale entries when chats are deleted or archived or the
-dashboard/sign-in changes. When the active saved sign-in requires
+dashboard/sign-in changes. Chats from sources that **Show in Chats** hides are
+left out, unless they are pinned. When the active saved sign-in requires
 biometrics (App Lock), chat indexing is skipped and any previously indexed
 chat shortcuts are cleared so chat titles do not appear on the launcher.
 Indexed chats publish as long-lived dynamic shortcuts bound to the
@@ -1103,10 +1104,10 @@ Two rows can show under Ask, and neither is there when it has nothing to say:
 **Chats** lists up to
 three chats to pick up again, whatever filter the Chats tab has: pinned chats
 in their order (a pinned scheduled run too), then the newest ones not marked
-Done. A tap opens the chat, and **Show All** opens the Chats tab. The section
-shows only while Chats is on that bot's profile and has a chat to list. Done
-marks come from Hermes, so a chat marked Done can show there until the
-connection is up.
+Done. Chats from sources that Show in Chats hides are left out. A tap opens the
+chat, and **Show All** opens the Chats tab. The section shows only while Chats
+is on that bot's profile and has a chat to list. Done marks come from Hermes,
+so a chat marked Done can show there until the connection is up.
 
 While Chats shows and the page is at least 600dp wide inside its margins, as on
 an unfolded foldable, the page has two sides: the portrait, last reply and Ask
@@ -1156,7 +1157,8 @@ list has a heading for each category:
   **Manage Categories…** lists every category, also those without a heading (of
   pinned, archived or another profile's chats).
 - Filing a pinned chat unpins it, and a notice says so. Scheduled runs can't be
-  filed. A search or a filter lists by day, without headings.
+  filed. A search or a filter lists by day, without headings; a choice under
+  **Sources** alone keeps them.
 
 A category exists while a chat is in it. Names, order and filings are shared
 with Conduit on your other devices through the Conduit plugin's preferences on
@@ -1167,6 +1169,36 @@ the same chat, the phone that syncs last wins. Without the plugin, or offline,
 they stay on this phone and go with the next sync. Which headings are folded
 stays on each device. The host keeps at most 16 KB of filings (some 400 chats);
 past that they stay on this phone.
+
+### Chats from other apps: Sources and Show in Chats
+
+Once a profile has chats from another app (Telegram, Discord, Slack and the
+other platforms Hermes connects to, or the API and webhooks), the Chats
+filter menu has a **Sources** part:
+
+- **Sources** lists the chats of one or more sources alone. It adds to the
+  other choice, so **In progress** with **Telegram** lists the open Telegram
+  chats. **All** clears it. The choice isn't kept when the app closes.
+- **Show in Chats** has every source ticked. An unticked one leaves the list,
+  its unread dots, the chats on Bots Home and the launcher shortcuts. Its
+  pinned chats stay, a search still finds the others, and picking it under
+  **Sources** lists them.
+
+While sources are hidden, the filter button has a crossed-out eye and the
+menu says which one, or how many. A list with nothing else to show says so and
+offers **Show all sources**.
+
+What is hidden is kept for each dashboard and profile. With a Conduit plugin
+that has the `conduit-prefs` capability it is shared with the person's other
+Android devices, and with iPhones and iPads that have **Sync across devices**
+on. A device takes the host's choice on its first sync; after that the later
+change wins. A source that only a newer Conduit knows stays hidden there,
+whatever is changed here.
+
+A chat handed off to a platform counts as that platform's. Chats started in
+Conduit, Hermes Desktop, the dashboard or a terminal are **Chat**, which can't
+be hidden, and scheduled runs stay under **Scheduled**. A platform this version
+doesn't know is under **Other**.
 
 ### BotWork: workstreams beside the Bot Chat
 
