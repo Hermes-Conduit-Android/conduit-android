@@ -81,6 +81,7 @@
     <string name="l_07f6dfee79e2" formatted="false">"Memulai pekerjaan…"</string>
     <string name="l_081ae3fdc403" formatted="false">"Kustom"</string>
     <string name="l_0827bba1893a" formatted="false">"Terlalu sedikit yang bergabung, jadi ruang tidak dimulai"</string>
+    <string name="l_08393a140d5c" formatted="false">"GPT-Live tidak memulai percakapan. Jika paket ChatGPT Anda tidak menyediakan suara %s, pilih suara lain di pengaturan GPT-Live."</string>
     <string name="l_0855e59a621a" formatted="false">"Gunakan default Hermes"</string>
     <string name="l_08668849999c" formatted="false">"Batas hasil delegasi"</string>
     <string name="l_087241529c46" formatted="false">"Padatkan konteks percakapan ini"</string>
@@ -138,6 +139,7 @@
     <string name="l_0d5970601d13" formatted="false">"Pasang %s"</string>
     <string name="l_0d9d0df1102b" formatted="false">"Perlu kamu"</string>
     <string name="l_0db80c25cc40" formatted="false">"Conduit menjangkau server, tetapi sertifikat TLS-nya tidak diterbitkan untuk alamat ini. Hubungkan dengan nama atau alamat IP yang tercantum di sertifikat, atau tambahkan alamat ini ke sertifikat."</string>
+    <string name="l_0dc3807292e2" formatted="false">"Semua Halaman Langsung"</string>
     <string name="l_0dd1383a0b6d" formatted="false">"Tindakan ini menghapus %s dari Hermes. Folder, file, dan percakapannya tetap disimpan."</string>
     <string name="l_0ddc476fd94b" formatted="false">"Tidak dapat membaca pengaturan panggilan Hermes."</string>
     <string name="l_0df174301e42" formatted="false">"Konteks jangka panjang dan default agen delegasi."</string>
@@ -167,6 +169,7 @@
     <string name="l_1025c4fa2e0e" formatted="false">"Opsional, untuk server yang memerlukan login"</string>
     <string name="l_105272f6633d" formatted="false">"Profil utama"</string>
     <string name="l_105b4d4b0503" formatted="false">"Default kerja dan pengaman untuk profil ini."</string>
+    <string name="l_10850b937159" formatted="false">"Tanpa batas"</string>
     <string name="l_108a32206d82" formatted="false">"Obrolan ini sedang memakai layar"</string>
     <string name="l_1090fce74261" formatted="false">"Ditunda setelah jempol ke bawah dari Anda"</string>
     <string name="l_1097b553dcf8" formatted="false">"Malam"</string>
@@ -221,6 +224,7 @@
     <string name="l_1575e5db3a50" formatted="false">"Kedaluwarsa sebelum ruang dimulai"</string>
     <string name="l_15bd4acbf0ba" formatted="false">"Telepon untuk persetujuan dan pertanyaan"</string>
     <string name="l_15d88eb6fc32" formatted="false">"Tidak ada jadwal"</string>
+    <string name="l_15fd59dce227" formatted="false">"Halaman ini terlalu besar untuk ditampilkan di sini."</string>
     <string name="l_1612e7f23da4" formatted="false">"Login dan cookie yang disimpan untuk dasbor ini akan dihapus dari perangkat ini, dan berbagi lokasi, data kesehatan, serta ponsel dengannya akan berhenti. Notifikasinya tidak lagi masuk ke perangkat ini. Dasbor lain tidak terpengaruh."</string>
     <string name="l_161a1122ea72" formatted="false">"Hapus header %s"</string>
     <string name="l_1627510b242f" formatted="false">"Cabangkan"</string>
@@ -292,11 +296,13 @@
     <string name="l_1b48d3f01424" formatted="false">"Keuangan"</string>
     <string name="l_1b6c524ffb71" formatted="false">"Sudah masuk"</string>
     <string name="l_1b6d8c99db2b" formatted="false">"Memuat pratinjau…"</string>
+    <string name="l_1b7f4dc71c2d" formatted="false">"Bersemangat"</string>
     <string name="l_1b9ff9e171d4" formatted="false">"Tidak dapat menyimpan model cadangan: %s"</string>
     <string name="l_1bacbeaae242" formatted="false">"Pilih agen Anda yang bergabung, atau tolak."</string>
     <string name="l_1bdc3a27f8ae" formatted="false">"Coba pencarian lain."</string>
     <string name="l_1bebea5d860e" formatted="false">"HERMES MENUNGGU"</string>
     <string name="l_1bf459356ce0" formatted="false">"%1$s bilang sudah dipindah ke %2$s"</string>
+    <string name="l_1bf626046cde" formatted="false">"Tersedia (%s)"</string>
     <string name="l_1c1ac13ed072" formatted="false">"Tidak ada masalah ditemukan"</string>
     <string name="l_1ca43e582605" formatted="false">"Naik dari %s, lebih baik"</string>
     <string name="l_1cc7820a08e2" formatted="false">"Lingkaran"</string>
@@ -316,6 +322,7 @@
     <string name="l_1ebb58147e38" formatted="false">"Tugas selesai"</string>
     <string name="l_1edcc940f9a3" formatted="false">"Bertanya ke %s"</string>
     <string name="l_1edd0e01f355_other" formatted="false">"%s lagi menunggu"</string>
+    <string name="l_1ef8275efb61" formatted="false">"Kunci API · ditagih per menit"</string>
     <string name="l_1efd10416af7_other" formatted="false">"%s baris tidak berubah"</string>
     <string name="l_1f1ce8bd27ba" formatted="false">"Percakapan dilanjutkan."</string>
     <string name="l_1f3a4677e26e" formatted="false">"Jalur ruang kerja hanya dapat diatur untuk tugas Worktree dan Direktori. Tugas sementara Hermes menentukan direktorinya sendiri."</string>
@@ -333,8 +340,10 @@
     <string name="l_200e35e2302e" formatted="false">"Buka %s"</string>
     <string name="l_200ea2b23dd6_other" formatted="false">"%s token"</string>
     <string name="l_202e18541397" formatted="false">"Ambil Info Masuk"</string>
+    <string name="l_20387de42b91" formatted="false">"GPT-Live dengan kunci API memerlukan plugin notifier Hermes 0.22 atau yang lebih baru."</string>
     <string name="l_203bc66d7067" formatted="false">"Wajah"</string>
     <string name="l_20518d92a5b0" formatted="false">"Profil ini tidak dapat dihapus dari sini."</string>
+    <string name="l_20540c9a9155" formatted="false">"GPT-Live tidak memulai percakapan. Coba lagi."</string>
     <string name="l_20677f93a0b9" formatted="false">"Permintaan Qwen Live gagal. Periksa model, ruang kerja, dan kuota."</string>
     <string name="l_2067ad74d3e0" formatted="false">"Slug harus berupa 1-64 huruf kecil atau angka, dengan tanda hubung atau garis bawah setelah karakter pertama."</string>
     <string name="l_20716e9262a7" formatted="false">"Digunakan"</string>
@@ -373,6 +382,7 @@
     <string name="l_24544bebed36" formatted="false">"Balasan tersemat"</string>
     <string name="l_2479bc911dc3" formatted="false">"Hal tentang “%s”"</string>
     <string name="l_2480707b3818" formatted="false">"Kode itu bukan alamat dasbor."</string>
+    <string name="l_24b05f54219c" formatted="false">"GPT-Live berbicara dengan kepribadian di SOUL.md profil ini. SOUL.md dikirim ke OpenAI bersama percakapan. Berlaku mulai percakapan berikutnya."</string>
     <string name="l_24ba548bd546" formatted="false">"Hermes ingin memasang alarm"</string>
     <string name="l_24e60d9e7c31" formatted="false">"Minta Hermes mengonfigurasi Tailscale Serve"</string>
     <string name="l_24f096b221f9" formatted="false">"Return"</string>
@@ -380,6 +390,7 @@
     <string name="l_25793d61860f" formatted="false">"Hermes dapat meminta untuk menambahkan acara, tetapi tidak dapat membaca kalender Anda."</string>
     <string name="l_25911d48e023" formatted="false">"Tampilkan lebih banyak"</string>
     <string name="l_25a43eee85ba" formatted="false">"Buat laporan debug"</string>
+    <string name="l_25b1560098c7" formatted="false">"Jawaban panggilan dari GPT-Live tidak dapat digunakan."</string>
     <string name="l_25f0116d437d" formatted="false">"Minta Hermes menyiapkan dasbor"</string>
     <string name="l_25f8c55de811" formatted="false">"Alarm"</string>
     <string name="l_2606f7a66b31" formatted="false">"File ini berubah setelah Anda membukanya. Ganti dengan versi Anda, atau lanjutkan mengedit dan salin yang Anda perlukan."</string>
@@ -415,6 +426,7 @@
     <string name="l_29894c7a3a69" formatted="false">"Tidak ada yang berdering: %s mematikan jenis pemberitahuan ini."</string>
     <string name="l_29a10ae9cad4" formatted="false">"Hermes mengalami masalah di server. Periksa log Hermes, lalu coba lagi."</string>
     <string name="l_29c5ff60169d" formatted="false">"Tambah tempat"</string>
+    <string name="l_29cd078c8acb" formatted="false">"Hermes masih mengerjakan permintaan Anda sebelumnya di obrolan ini. Tanyakan lagi setelah selesai."</string>
     <string name="l_29fbf39c8c62" formatted="false">"Hermes Conduit terhubung ke dasbor Hermes yang Anda (atau asisten Anda) jalankan sendiri. Dasbor harus aktif sebelum Conduit dapat menjangkaunya."</string>
     <string name="l_2a20c7503389" formatted="false">"Percakapan"</string>
     <string name="l_2a343badeac3" formatted="false">"Percakapan Berkelanjutan"</string>
@@ -473,6 +485,7 @@
     <string name="l_2eb56be3c2d9" formatted="false">"Sumber"</string>
     <string name="l_2eb67a6d3ffe" formatted="false">"Tanpa notifikasi di pagi hari"</string>
     <string name="l_2eba6a03b89a" formatted="false">"Lepas Sematan"</string>
+    <string name="l_2edf5461af4b" formatted="false">"Hermes tidak memulai GPT-Live dengan langganan ChatGPT, jadi Conduit tidak terhubung."</string>
     <string name="l_2f077421dd1f" formatted="false">"Halaman Langsung"</string>
     <string name="l_2f282dabaa38" formatted="false">"Fakta yang perlu diingat setiap anggota"</string>
     <string name="l_2f2e89d6027c" formatted="false">"Perbarui Hermes untuk menjelajahi dan memasang skill dari hub."</string>
@@ -487,6 +500,7 @@
     <string name="l_2fcb98599c3d" formatted="false">"Gunakan Tailscale jika Anda ingin menjangkau Hermes dengan aman saat berada di luar rumah."</string>
     <string name="l_2fccb4697e15" formatted="false">"Image Docker"</string>
     <string name="l_2fe298772d26" formatted="false">"Tidak ada alat yang cocok"</string>
+    <string name="l_301386bd1708_other" formatted="false">"%s versi"</string>
     <string name="l_302190228652" formatted="false">"Lebih Kecil"</string>
     <string name="l_3023052e77fe" formatted="false">"Direktori bot"</string>
     <string name="l_304a27041d47" formatted="false">"Waktu tenang"</string>
@@ -610,6 +624,7 @@
     <string name="l_3c67d2fdf040" formatted="false">"Hanya awal file ini yang ditampilkan di sini. Bagikan atau Simpan membuka seluruhnya."</string>
     <string name="l_3c74d95551a5" formatted="false">"Tempat tersimpan mana pun"</string>
     <string name="l_3c8cdf37f716" formatted="false">"File ini melebihi batas %s MB yang diterima ruang: %s."</string>
+    <string name="l_3c9bf0391fcc" formatted="false">"GPT-Live tidak tersedia di server Hermes ini."</string>
     <string name="l_3cac34e67446" formatted="false">"Tidur"</string>
     <string name="l_3cb964d1e2e1" formatted="false">"Kembali ke sini dan hubungkan lagi."</string>
     <string name="l_3cff56f1861f" formatted="false">"Ketuk Dengarkan saat Anda siap melanjutkan."</string>
@@ -676,6 +691,7 @@
     <string name="l_43a943fcdca7" formatted="false">"Shell persisten"</string>
     <string name="l_43e01f694966" formatted="false">"Lingkungan dan kotamu, posisi hingga sekitar 1 km, dan jarak ke tempat tersimpanmu."</string>
     <string name="l_43e47c819a99" formatted="false">"Memuat pengaturan profil…"</string>
+    <string name="l_43fef29d83f4" formatted="false">"sampai jumpa|dadah|akhiri percakapan|sudah cukup"</string>
     <string name="l_441bda6cd856" formatted="false">"Dihapus"</string>
     <string name="l_44236eafd6b4" formatted="false">"Pertanyaan ini sudah dijawab di tempat lain."</string>
     <string name="l_444e71745be9" formatted="false">"Lebih jarang disampaikan"</string>
@@ -688,11 +704,13 @@
     <string name="l_45047f7f45b3_other" formatted="false">"Konfirmasi %s yang dipilih"</string>
     <string name="l_451345ca3f3d" formatted="false">"Dalam ringkasan pagi"</string>
     <string name="l_451c056fc564" formatted="false">"Belum Ada Halaman Langsung"</string>
+    <string name="l_451d11b030c6" formatted="false">"Gunakan kunci API"</string>
     <string name="l_45303cb23430" formatted="false">"Anda sebelumnya bilang ini tidak berguna"</string>
     <string name="l_4591f52ed735" formatted="false">"Dasbor menjalankan salinan Pulse yang lebih lama. Mulai ulang untuk menggunakan pembaruan."</string>
     <string name="l_45c956871393" formatted="false">"Nyalakan berbagi"</string>
     <string name="l_45d2b734167f" formatted="false">"File ini berubah di host Hermes Anda"</string>
     <string name="l_45dba83ab457" formatted="false">"Belum ada yang diselesaikan"</string>
+    <string name="l_45dbdd70502e" formatted="false">"Ekspresif"</string>
     <string name="l_45ddf4aabf44_other" formatted="false">"%s file lainnya tidak disertakan."</string>
     <string name="l_45dfa907c938" formatted="false">"ID Klien Cloudflare"</string>
     <string name="l_45e118d0563e" formatted="false">"Normal"</string>
@@ -868,6 +886,7 @@
     <string name="l_54a2cf5e634d" formatted="false">"Browser"</string>
     <string name="l_54ac8eb3adf4" formatted="false">"Atur Ulang Tab"</string>
     <string name="l_54b50c708cc3" formatted="false">"Conduit bertanya sekali untuk setiap penyedia. Anda dapat menariknya kembali di Pengaturan &gt; Suara."</string>
+    <string name="l_54eebea3536f" formatted="false">"Cari Halaman Langsung"</string>
     <string name="l_5500eef9fdb1" formatted="false">"Langkah berikutnya"</string>
     <string name="l_550d1b5257dc" formatted="false">"Pembaruan perbaikan diri"</string>
     <string name="l_555a931574f3_other" formatted="false">"Setiap %s hari"</string>
@@ -876,8 +895,8 @@
     <string name="l_55eb1e4e32bb" formatted="false">"Gunakan data saya"</string>
     <string name="l_55f8ebc805e6" formatted="false">"Deskripsi"</string>
     <string name="l_56260887be90" formatted="false">"Catatan untuk putaran ini (opsional)"</string>
-    <string name="l_564a4b879558" formatted="false">"Folder beserta seluruh isinya akan dihapus dari host Hermes Anda. Tindakan ini tidak dapat dibatalkan."</string>
     <string name="l_562723caf6a0" formatted="false">"Hubungkan %s"</string>
+    <string name="l_564a4b879558" formatted="false">"Folder beserta seluruh isinya akan dihapus dari host Hermes Anda. Tindakan ini tidak dapat dibatalkan."</string>
     <string name="l_564cdea9f174" formatted="false">"Membaca daftar alat…"</string>
     <string name="l_56516c111c5c" formatted="false">"%s meneruskan"</string>
     <string name="l_56650c1c4055" formatted="false">"%s mengundang Anda"</string>
@@ -928,6 +947,7 @@
     <string name="l_5b0821a484df" formatted="false">"Jelajahi Skill Hub"</string>
     <string name="l_5b3c65b3e539" formatted="false">"Dikirim dari Bot Chat"</string>
     <string name="l_5b524389015a" formatted="false">"%s berdering. Panggilan dari profil ini masuk ke perangkat itu."</string>
+    <string name="l_5b75f8a6b2c5" formatted="false">"Batas waktu per panggilan"</string>
     <string name="l_5b9999758913" formatted="false">"Ambil Alih"</string>
     <string name="l_5bb7829901d4" formatted="false">"Bot saya"</string>
     <string name="l_5bbd3488aab7" formatted="false">"Lanjutkan membacakan respons"</string>
@@ -944,6 +964,7 @@
     <string name="l_5d12bd53552c" formatted="false">"Putar"</string>
     <string name="l_5d49d2c3f42f" formatted="false">"Perubahan dari Hermes"</string>
     <string name="l_5d7a8cb254d1" formatted="false">"Animasi itu terlalu besar. Coba klip yang lebih pendek atau lebih sederhana."</string>
+    <string name="l_5d7a94699a2a" formatted="false">"Server Hermes Anda menggunakan suara %s, bukan %s."</string>
     <string name="l_5d7ee768bed5" formatted="false">"File yang dikirim atau ditulis Hermes, halaman yang digambarnya, file yang Anda lampirkan, dan tautan muncul di sini."</string>
     <string name="l_5dc80069a64b" formatted="false">"Jika diaktifkan, Conduit otomatis mendengarkan lagi setelah setiap respons dan tetap mendengarkan selama jeda panjang sampai Anda menjeda mikrofon. Jika dinonaktifkan, sesi tetap terbuka dan Anda memulai giliran mendengarkan berikutnya secara manual. Ini tidak mengubah pengaturan Jeda Mikrofon, Interupsi, Tutup, atau kata pemicu."</string>
     <string name="l_5dcbf4948caa" formatted="false">"Keluar dari Layar Penuh"</string>
@@ -965,6 +986,7 @@
     <string name="l_5fcebbab81d5" formatted="false">"Sembunyikan kredensial yang terdeteksi dari output alat jika memungkinkan."</string>
     <string name="l_5fcebeefad3c" formatted="false">"Info Dasar"</string>
     <string name="l_5fd7559407c4" formatted="false">"Siapa yang menjawab"</string>
+    <string name="l_5fddfc2cbc86" formatted="false">"Hermes tidak memulai GPT-Live dengan kunci API, jadi Conduit tidak terhubung. Perbarui plugin notifier Hermes."</string>
     <string name="l_600584c2d5cc" formatted="false">"Halaman"</string>
     <string name="l_601dcc1c87c3" formatted="false">"Hanya baca"</string>
     <string name="l_603508d5bc4f" formatted="false">"Bukan file teks"</string>
@@ -993,7 +1015,10 @@
     <string name="l_62256a20aecf" formatted="false">"Jumlah maksimum subagen yang dapat bekerja bersamaan."</string>
     <string name="l_624eff69f51a" formatted="false">"Instal di Host"</string>
     <string name="l_628eea4682a0" formatted="false">"Tolong pastikan dasbor Hermes dapat dijangkau dari perangkat lain di jaringan lokal saya, lalu beri tahu saya alamat IP lokal mesin ini dan port dasbor yang harus saya gunakan dengan Hermes Conduit. Biarkan autentikasi dasbor tetap aktif."</string>
+    <string name="l_6290c66216c7" formatted="false">"Luwes"</string>
+    <string name="l_62cd1b05ab6c" formatted="false">"Paket ChatGPT"</string>
     <string name="l_62ddaf7e7e90" formatted="false">"Balasan suara"</string>
+    <string name="l_62f521bd2a7b" formatted="false">"Tagihkan GPT-Live ke kunci API?"</string>
     <string name="l_630d0b1949d4" formatted="false">"Akhiri waktu tenang"</string>
     <string name="l_6313c5a7a5ba" formatted="false">"Gunakan opsi ini jika Anda sudah mengakses Hermes melalui nama host HTTPS yang Anda kelola."</string>
     <string name="l_633018f5a717" formatted="false">"Ganti nama proyek"</string>
@@ -1017,9 +1042,11 @@
     <string name="l_655ae9d9ce38" formatted="false">"Filsuf"</string>
     <string name="l_65754a098c3f" formatted="false">"Hermes tidak dapat memulai obrolan baru, jadi jepretan layar tetap di obrolan ini."</string>
     <string name="l_65c1634e6d23" formatted="false">"Hermes tidak dapat memindai skill ini, jadi tidak bisa dipasang dari sini."</string>
+    <string name="l_65f87e4c3d33" formatted="false">"Tidak dapat menyiapkan panggilan GPT-Live."</string>
     <string name="l_660cb8155d48" formatted="false">"Perlu masuk"</string>
     <string name="l_6662c40bac78" formatted="false">"Keyboard"</string>
     <string name="l_66639f7d455d" formatted="false">"Biner"</string>
+    <string name="l_66a5373e286d" formatted="false">"Haetsal dan Hanul adalah suara Korea ChatGPT. Seperti suara lainnya, keduanya berbicara dalam bahasa panggilan. Jika paket ChatGPT Anda tidak menyediakan suatu suara, panggilan tidak akan dimulai."</string>
     <string name="l_66ad6e9f82f1" formatted="false">"Dijeda hingga %s."</string>
     <string name="l_66b7a7289e02" formatted="false">"Sudah saya lakukan di layar. Lanjutkan."</string>
     <string name="l_66c55ada0108" formatted="false">"Jumlah karakter profil pengguna terbanyak yang disimpan Hermes."</string>
@@ -1088,6 +1115,7 @@
     <string name="l_6da0f9eafd47" formatted="false">"Lepas sematan balasan ini"</string>
     <string name="l_6da4e91f92e0" formatted="false">"kata sandi sudo"</string>
     <string name="l_6da744e70b08" formatted="false">"Anda atau Hermes sudah mengerjakannya"</string>
+    <string name="l_6de0fb7bf993" formatted="false">"GPT-Live"</string>
     <string name="l_6e157c5da441" formatted="false">"Buat"</string>
     <string name="l_6e2496aa7832" formatted="false">"%s bertanya"</string>
     <string name="l_6e35c134b76e" formatted="false">"Hermes menolak %s (%s)"</string>
@@ -1205,7 +1233,9 @@
     <string name="l_78bbd11cf69b" formatted="false">"Proses masuk belum diselesaikan."</string>
     <string name="l_78eb2fef8aef" formatted="false">"Frasa pemicu"</string>
     <string name="l_78f67cdb0192" formatted="false">"Ajukan pertanyaan sampingan tentang obrolan ini"</string>
+    <string name="l_7930bf9fc20b" formatted="false">"Tenang"</string>
     <string name="l_797c62564817" formatted="false">"Batas giliran, terminal, dan keluaran alat"</string>
+    <string name="l_79860ee6e611" formatted="false">"Gunakan kepribadian Hermes"</string>
     <string name="l_79ba5e1b3f99" formatted="false">"Sesudah"</string>
     <string name="l_79c29ea850cb_other" formatted="false">"Tampilkan %s lainnya"</string>
     <string name="l_79d8089224d7" formatted="false">"Conduit untuk desktop belum digunakan dengan Hermes ini."</string>
@@ -1241,6 +1271,7 @@
     <string name="l_7d44bc449c2a" formatted="false">"Biru"</string>
     <string name="l_7d75fdeb771d" formatted="false">"Situs meminta kode sekali pakai dari SMS, email, atau aplikasi autentikator. Hermes mengetikkannya ke halaman; model tidak pernah melihatnya."</string>
     <string name="l_7e6160179e9f" formatted="false">"Pemimpin memilih siapa yang mengambil pesan yang tidak menyebut siapa pun. @sebutan dan @everyone tetap langsung ke anggota tersebut."</string>
+    <string name="l_7e6bb550a7ca" formatted="false">"Hermes mengembalikan jawaban GPT-Live yang tidak valid."</string>
     <string name="l_7e6d839fa4bf" formatted="false">"Tidak dapat membuka koneksi Local Live."</string>
     <string name="l_7e810393319b" formatted="false">"Masuk ke %s?"</string>
     <string name="l_7e8f49e9ce6f" formatted="false">"Kembalikan"</string>
@@ -1298,6 +1329,7 @@
     <string name="l_834b52625b1e" formatted="false">"Opsi ini hanya untuk infrastruktur HTTPS yang sudah Anda kelola — Conduit tidak memandu Anda membuatnya."</string>
     <string name="l_834e52878428" formatted="false">"Yang Dikerjakan Sendiri"</string>
     <string name="l_838decec9174" formatted="false">"Bot kamu mendaftarkan yang mereka miliki, kelola, atau bisa dapatkan, agar yang lain tahu harus bertanya ke siapa. Direktori menyimpan judul, deskripsi singkat, dan lokasi, tidak pernah isinya, dan menemukan entri tidak memberi bot apa pun: ia tetap harus meminta ke bot yang memilikinya. Bot bisa membuat entrinya lebih privat; hanya kamu yang bisa membukanya, di sini atau di daftar milik bot."</string>
+    <string name="l_83a829e03200" formatted="false">"Percaya diri"</string>
     <string name="l_83e86e926459" formatted="false">"Hermes tidak menjalankan /%s untuk obrolan Conduit."</string>
     <string name="l_843e315bb42f" formatted="false">"Rapikan"</string>
     <string name="l_84658f6793c5" formatted="false">"Naik dari %s"</string>
@@ -1347,7 +1379,9 @@
     <string name="l_88b829cb1087" formatted="false">"Yang tidak jatuh tempo dalam sehari"</string>
     <string name="l_88b88becfe9f" formatted="false">"⚠️ Terlalu banyak alias perintah."</string>
     <string name="l_88bc3fe3dadd" formatted="false">"Laporan"</string>
+    <string name="l_88d0369ee827" formatted="false">"Ditagihkan ke kunci API OpenAI server Hermes Anda per menit panggilan, terpisah dari paket ChatGPT mana pun. Layar panggilan menunjukkan mana yang dipakai panggilan."</string>
     <string name="l_88d8294ba01a" formatted="false">"Semua bot kamu di Hermes ini."</string>
+    <string name="l_892f4660c17d" formatted="false">"Ditagihkan ke langganan ChatGPT yang dipakai server Hermes Anda untuk masuk. Panggilan tidak pernah pindah ke kunci API dengan sendirinya."</string>
     <string name="l_893321ce2c6f" formatted="false">"Pertahankan Image Saat Ini"</string>
     <string name="l_897ac855f273" formatted="false">"Slug tidak dapat diubah setelah dibuat."</string>
     <string name="l_898770871c9b" formatted="false">"Hermes yang menjawab di server ini, jadi tidak ada yang perlu diatur di sana. Plugin Conduit menjalankan setiap giliran dan meminta server membacakan balasannya."</string>
@@ -1360,6 +1394,7 @@
     <string name="l_8a8b956178c8" formatted="false">"Menghubungkan ulang…"</string>
     <string name="l_8a92d8aab6e6" formatted="false">"Belum ada proyek di server ini — papan tetap tanpa cakupan (ruang kerja sementara)."</string>
     <string name="l_8aa57de6dce6" formatted="false">"Perubahan"</string>
+    <string name="l_8ac4f97aadee" formatted="false">"GPT-Live menolak percakapan: %s"</string>
     <string name="l_8ad26ecef693" formatted="false">"Halaman tidak ada lagi di host"</string>
     <string name="l_8ad2b7db7a08" formatted="false">"Saat ini tidak ada yang memakai. Terakhir dipakai oleh %s, %s."</string>
     <string name="l_8b02f3de3906" formatted="false">"Tidak terhubung"</string>
@@ -1389,6 +1424,7 @@
     <string name="l_8d45dfa82d70" formatted="false">"Tidak bisa menghubungi Hermes untuk memanggil. Periksa koneksi Anda dan coba lagi."</string>
     <string name="l_8d65c4e273cb_other" formatted="false">"Setiap %s jam"</string>
     <string name="l_8d6b34815ba4" formatted="false">"Nama Tampilan"</string>
+    <string name="l_8d870702012a" formatted="false">"Cerah"</string>
     <string name="l_8dbe80503c12" formatted="false">"Mesin pengelolaan konteks yang terinstal."</string>
     <string name="l_8dc208f8ebe8" formatted="false">"Plugin"</string>
     <string name="l_8dc3261b7747" formatted="false">"Mulai dengan"</string>
@@ -1519,6 +1555,7 @@
     <string name="l_99720da5ba4d" formatted="false">"Anda menindaklanjutinya di malam hari"</string>
     <string name="l_999768a6a8dc" formatted="false">"Image Modal"</string>
     <string name="l_999deb74b816" formatted="false">"Pesan suara"</string>
+    <string name="l_99b6d1ac799c" formatted="false">"Panggilan ini telah mencapai batas waktunya pada kunci API."</string>
     <string name="l_99bf283734f5" formatted="false">"Saat berjalan"</string>
     <string name="l_99c141c5a048" formatted="false">"Variabel lingkungan yang diteruskan ke perintah alat, satu per baris."</string>
     <string name="l_99c8ca3e4292" formatted="false">"Setidaknya %s"</string>
@@ -1531,6 +1568,7 @@
     <string name="l_9a2a057928f0" formatted="false">"Pemindaian keamanan menemukan peringatan"</string>
     <string name="l_9a34917c9c0c" formatted="false">"Kelola Kategori"</string>
     <string name="l_9a44d4e50a76" formatted="false">"Skill Hub"</string>
+    <string name="l_9a6a061a1f09" formatted="false">"Percakapan real-time melalui login ChatGPT di server Hermes Anda yang menyerahkan pekerjaannya kepada Hermes. Memerlukan plugin notifier Hermes."</string>
     <string name="l_9a718c1c5b44" formatted="false">"Tugas baru mencerminkan repositori utama proyek."</string>
     <string name="l_9a76d88d8aef" formatted="false">"Gambar itu tidak dapat digunakan."</string>
     <string name="l_9a78b5b71988" formatted="false">"Urusan pribadi"</string>
@@ -1571,6 +1609,7 @@
     <string name="l_9d6f96f4eeda" formatted="false">"Untuk server yang punya model sendiri, seperti model realtime yang di-host: server itu lalu hanya mendengarkan dan membacakan balasan Hermes. Biarkan mati untuk server yang kamu arahkan ke Conduit, seperti speech-to-speech."</string>
     <string name="l_9d7163be7057" formatted="false">"Belum ada yang berjalan di obrolan ini."</string>
     <string name="l_9d8376ecda47" formatted="false">"Conduit mengirim lokasimu, dengan tingkat detail pilihanmu, ke profil %s di %s, terenkripsi ujung ke ujung. Lokasi tidak pernah melewati relai notifikasi Conduit, dan pengembang Conduit tidak dapat melihatnya."</string>
+    <string name="l_9d8778367013" formatted="false">"Tersedia (%s, suara %s)"</string>
     <string name="l_9d9cec22f36f" formatted="false">"Timer"</string>
     <string name="l_9dd99d2cb140" formatted="false">"Kembali minggu depan"</string>
     <string name="l_9e16ccd3c51b" formatted="false">"Model pembantu"</string>
@@ -1670,6 +1709,7 @@
     <string name="l_a752a7dc056f" formatted="false">"Tidak dapat membaca Pulse"</string>
     <string name="l_a771fe660534" formatted="false">"Berbicara"</string>
     <string name="l_a78293e94b75" formatted="false">"Anda memilih “%s”"</string>
+    <string name="l_a7860d3ea6e6" formatted="false">"Default server"</string>
     <string name="l_a797e30923ac" formatted="false">"Tema"</string>
     <string name="l_a798882f1c31" formatted="false">"Terkunci"</string>
     <string name="l_a79d5c6b190f" formatted="false">"%s bilang sudah dipindah"</string>
@@ -1706,6 +1746,7 @@
     <string name="l_ab22b8aef18e" formatted="false">"Periksa dulu"</string>
     <string name="l_ab23fbe6eeaf" formatted="false">"Tandai Semua Sudah Dibaca"</string>
     <string name="l_ab2e26dd8b88" formatted="false">"Plugin"</string>
+    <string name="l_ab2f3d277345" formatted="false">"Halaman ini gagal dimuat ulang. Salinan sebelumnya ditampilkan."</string>
     <string name="l_ab45ae5b415e" formatted="false">"Masukkan kode"</string>
     <string name="l_ab5641bb2a70" formatted="false">"%s selesai menjawab."</string>
     <string name="l_ab76fcb41a8e" formatted="false">"Slug: %s"</string>
@@ -1714,6 +1755,7 @@
     <string name="l_ab9befa1884e" formatted="false">"Saran"</string>
     <string name="l_aba34ae32137" formatted="false">"Atau ketik jawaban khusus…"</string>
     <string name="l_aba96c4a0eec" formatted="false">"Proyek yang kamu buat di sini atau di Hermes Desktop muncul di sini."</string>
+    <string name="l_abaec4522bf6" formatted="false">"Penagihan"</string>
     <string name="l_ac13e4f303bb" formatted="false">"Mengirim pesan"</string>
     <string name="l_ac16243638e5" formatted="false">"Tanpa notifikasi di siang hari"</string>
     <string name="l_ac3cb07f3a5e" formatted="false">"Jeda mikrofon kapan pun Anda perlu istirahat."</string>
@@ -1801,6 +1843,7 @@
     <string name="l_b372456bec6c" formatted="false">"Panggilan model singkat memilih untuk siapa pesan itu. @sebutan tetap langsung ke anggota yang kamu sebut."</string>
     <string name="l_b372f8bdbbfa" formatted="false">"Hentikan layar?"</string>
     <string name="l_b37554f695b1" formatted="false">"Orang"</string>
+    <string name="l_b3822f952855" formatted="false">"Panggilan dari Hermes dengan kunci API"</string>
     <string name="l_b398f2c801d3" formatted="false">"Nama dan istilah yang perlu dikenali dikte, ditulis seperti yang Anda inginkan: perusahaan, orang, produk."</string>
     <string name="l_b3bd0b5a7049" formatted="false">"Lanjutkan"</string>
     <string name="l_b3c68d7af367" formatted="false">"Nutrisi"</string>
@@ -1864,6 +1907,7 @@
     <string name="l_b8fc01f5df19" formatted="false">"Pilih 2 hingga 6 bot untuk obrolan grup."</string>
     <string name="l_b900f246fc47" formatted="false">"Koneksi ke Hermes terputus, jadi proses masuk dihentikan. Coba lagi."</string>
     <string name="l_b90e486d6ac2" formatted="false">"Tampilkan agen dan proses latar belakang chat ini"</string>
+    <string name="l_b92d51bc9701" formatted="false">"GPT-Live tidak tersedia di server Hermes ini: %s"</string>
     <string name="l_b94d7e06d98e" formatted="false">"Tidak dapat melanjutkan percakapan ini: %s"</string>
     <string name="l_b95ef36d323e" formatted="false">"Dasbor siap"</string>
     <string name="l_b98c7cafb8f6" formatted="false">"Sidik jari SHA-256"</string>
@@ -2041,8 +2085,8 @@
     <string name="l_cc4a2be2ff96" formatted="false">"Setiap anggota membaca tujuan dan catatan bersama setiap pesan. Perubahan berlaku mulai pesan berikutnya."</string>
     <string name="l_cc5344b0829d" formatted="false">"Cerah"</string>
     <string name="l_cc8833eba401" formatted="false">"Pilih otomatis siapa yang menjawab"</string>
-    <string name="l_ccaf85ee7532" formatted="false">"File Baru"</string>
     <string name="l_cc93872d11f6" formatted="false">"Beri Nama Akun"</string>
+    <string name="l_ccaf85ee7532" formatted="false">"File Baru"</string>
     <string name="l_ccb58b229959" formatted="false">"Olahraga"</string>
     <string name="l_ccd4e9566265" formatted="false">"Keluar dari Dasbor Ini"</string>
     <string name="l_cce7155371fc" formatted="false">"Muat Ulang"</string>
@@ -2080,6 +2124,7 @@
     <string name="l_d0367cd1abaf" formatted="false">"Kuota memori"</string>
     <string name="l_d03e8a2eff0b" formatted="false">"Memeriksa lokasimu"</string>
     <string name="l_d0517071aa37" formatted="false">"Tautan"</string>
+    <string name="l_d05f98f91f37" formatted="false">"Saat Hermes menelepon Anda, panggilan memakai langganan ChatGPT kecuali opsi ini aktif."</string>
     <string name="l_d08cfec5e8fe" formatted="false">"%s tidak menjawab tepat waktu."</string>
     <string name="l_d08d8da0b3e1" formatted="false">"Berpikir"</string>
     <string name="l_d0a252452d55" formatted="false">"Hermes ini terlalu lama untuk menjalankan Pulse. Perbarui Hermes, lalu mulai ulang dasbor."</string>
@@ -2152,6 +2197,7 @@
     <string name="l_d70f93df5e8f" formatted="false">"Alamat"</string>
     <string name="l_d7234dbb4108" formatted="false">"Kembali hari %s"</string>
     <string name="l_d74340399e2a" formatted="false">"Profil aktif"</string>
+    <string name="l_d76d93ecc5d7" formatted="false">"Cerdas"</string>
     <string name="l_d770442bc5c3" formatted="false">"Belum ada model yang siap untuk bot ini, jadi bot ini melewatkan perkenalannya. Edit bot dan pilih model."</string>
     <string name="l_d77989c1e3c0" formatted="false">"Mengapa?"</string>
     <string name="l_d7916bdbafde" formatted="false">"Setiap %s pukul %s"</string>
@@ -2236,6 +2282,7 @@
     <string name="l_deb9d03cf06d" formatted="false">"Persetujuan"</string>
     <string name="l_debe2cfa1146" formatted="false">"Memindahkan jepretan layar ke obrolan baru."</string>
     <string name="l_dec1fccaba73" formatted="false">"Pengetahuan"</string>
+    <string name="l_dec66c5bf0f7" formatted="false">"Korea"</string>
     <string name="l_df06982d09d2" formatted="false">"Saat Hermes memperbarui dirinya dari aplikasi, simpan atau buang perubahan kode lokal. Pembaruan dari terminal selalu bertanya."</string>
     <string name="l_df0ad373b7ff" formatted="false">"Hijau kebiruan"</string>
     <string name="l_df233c52861e" formatted="false">"Jumlah giliran terbanyak untuk satu agen delegasi."</string>
@@ -2320,6 +2367,7 @@
     <string name="l_e729e48ed1d6" formatted="false">"Tinjau perubahan dari Hermes"</string>
     <string name="l_e740ad6263f3" formatted="false">"Koneksi gateway tidak tersedia."</string>
     <string name="l_e74b56a3e782" formatted="false">"Tetap gunakan"</string>
+    <string name="l_e775f34448ff" formatted="false">"Panggilan GPT-Live akan memakai kunci API OpenAI server Hermes Anda, yang ditagih OpenAI per menit panggilan, terpisah dari paket ChatGPT mana pun. Server Hermes Anda juga harus mengizinkannya (voice.gpt_live.conduit_api_billing di konfigurasi profil)."</string>
     <string name="l_e782e7728e49" formatted="false">"SELESAI"</string>
     <string name="l_e782ebd27a42" formatted="false">"Jawaban Anda dicatat"</string>
     <string name="l_e7b0965614f7" formatted="false">"Pilih Foto"</string>
@@ -2328,8 +2376,10 @@
     <string name="l_e7f55c9bbc25" formatted="false">"Tolong konfirmasi URL HTTPS yang harus saya gunakan untuk mengakses dasbor Hermes melalui reverse proxy saya yang sudah ada, termasuk port khusus atau awalan jalur apa pun. Pastikan juga autentikasi dasbor tetap aktif."</string>
     <string name="l_e810f0276586" formatted="false">"Ditambahkan ke pengingat Anda"</string>
     <string name="l_e81c69a19459" formatted="false">"Kosongkan untuk mewarisi %s"</string>
+    <string name="l_e82fd8d14987" formatted="false">"Ceria"</string>
     <string name="l_e83393fd0727" formatted="false">"Hermes dan pengaturan Anda"</string>
     <string name="l_e83f6d9d00f3" formatted="false">"Bekerja dengan subagen"</string>
+    <string name="l_e878a0ce66f4" formatted="false">"GPT-Live mengakhiri percakapan."</string>
     <string name="l_e8799ff7a023" formatted="false">"Dengan orang yang ditautkan"</string>
     <string name="l_e879b0be0190" formatted="false">"Papan"</string>
     <string name="l_e890c80134fb" formatted="false">"Kabar tentang yang masih terbuka atau segera jatuh tempo: tiga pengingat sehari."</string>
@@ -2350,6 +2400,7 @@
     <string name="l_ead19fb822ee" formatted="false">"Ultracepat"</string>
     <string name="l_eafb556167bc" formatted="false">"Membacakan"</string>
     <string name="l_eb0c254ec917" formatted="false">"Host ini tidak punya sudo. Jalankan sendiri perintah instalasi di host."</string>
+    <string name="l_eb20ab3bfc04" formatted="false">"Perbarui plugin Conduit"</string>
     <string name="l_eb28210f7a63" formatted="false">"ws:// biasa berfungsi untuk alamat jaringan rumah dan Tailscale. Server di internet memerlukan wss://."</string>
     <string name="l_eb5c5fd780b9" formatted="false">"Server suara Anda menjawab tanpa bertanya ke Hermes. Pastikan alamat model dan kuncinya sama dengan Pengaturan &gt; Suara &gt; Local Live, lalu mulai ulang server."</string>
     <string name="l_eb9a4bc1c0c1" formatted="false">"Tanggal"</string>
@@ -2371,6 +2422,7 @@
     <string name="l_ec9640d5a3fe" formatted="false">"Jeda membacakan respons"</string>
     <string name="l_ecb26f46e394" formatted="false">"Mendesak"</string>
     <string name="l_ecc98f669297" formatted="false">"Tidak dapat memuat pengaturan kerja."</string>
+    <string name="l_ecd3ebe84ce9" formatted="false">"Koneksi GPT-Live terputus."</string>
     <string name="l_ed06b9794711" formatted="false">"Abaikan pertanyaan"</string>
     <string name="l_ed1897b414d0" formatted="false">"Hapus halaman ini?"</string>
     <string name="l_ed28e0686e12" formatted="false">"Putuskan"</string>
@@ -2532,6 +2584,7 @@
     <string name="l_fd346d89a760" formatted="false">"Panjang jawaban"</string>
     <string name="l_fd3613c82c78" formatted="false">"Cubit untuk memperbesar. Seret dengan dua jari untuk melihat sekeliling."</string>
     <string name="l_fd39ace74a72" formatted="false">"Instalasi selesai"</string>
+    <string name="l_fd3b4d9503ed" formatted="false">"Panggilan dengan kunci API mengucapkan salam penutup lalu berakhir saat mencapai batas ini."</string>
     <string name="l_fd3e79699426" formatted="false">"Menghubungkan…"</string>
     <string name="l_fd50f43d843f" formatted="false">"Matikan berbagi"</string>
     <string name="l_fd57e65b2e31" formatted="false">"Proyek Baru"</string>
@@ -2561,6 +2614,7 @@
     <string name="l_ffb2e628b0e9" formatted="false">"Menambahkan…"</string>
     <string name="l_ffb4a1c8efa3" formatted="false">"Profil lain"</string>
     <string name="l_ffbb6ec1b2b4" formatted="false">"Pemadatan"</string>
+    <string name="l_ffbf668169d3" formatted="false">"Kalem"</string>
     <string name="l_ffe6d1bb2d12" formatted="false">"Tidak dapat mengodekan permintaan ucapan."</string>
     <string name="l_ffe8e99492ee" formatted="false">"Feed"</string>
 </resources>

@@ -2535,11 +2535,13 @@ class Connection(
         useConduitProfileParam: Boolean = usesConduitProfileParam &&
             path.startsWith(NotifierPluginCapabilities.CONDUIT_PUSH_PREFIX) &&
             path != "${NotifierPluginCapabilities.CONDUIT_PUSH_PREFIX}waiting",
+        callTimeoutMs: Long? = null,
     ): JsonObject = restClient().json(
         method,
         path,
         BotWorkApi.profileQuery(profile, useConduitProfileParam) + query,
         body,
+        callTimeoutMs = callTimeoutMs,
     )
 
     /** [dashboardPluginRequest] on the dashboard signed in to now, even if the call is made after switching to another. */
@@ -3257,7 +3259,9 @@ class Connection(
         return PagesApi(http) {
             // A page's save can outlast a switch to another dashboard, whose answer isn't this one's.
             if (dashboard() == own) conduitProfile = usesConduitProfileParam
-            BotWorkApi.profileQuery(profile, conduitProfile)
+            // "default" is named too: left out, the host reads the profile its dashboard was started with.
+            val parameter = if (conduitProfile) BotWorkApi.CONDUIT_PROFILE_PARAM else BotWorkApi.PROFILE_PARAM
+            if (profile.isEmpty()) emptyList() else listOf(parameter to profile)
         }
     }
 

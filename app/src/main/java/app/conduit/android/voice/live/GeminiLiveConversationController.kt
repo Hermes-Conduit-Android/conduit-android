@@ -277,7 +277,7 @@ class GeminiLiveConversationController(
     private fun isBusyWithHermes() = askJob?.isActive == true
 
     /** Notifies an active live call quietly (`turnComplete = false`) when a screenshot arrives or is removed mid-call. */
-    fun notePendingPicture(notice: String) {
+    override fun notePendingPicture(notice: String) {
         if (!isActive || ending) return
         notices += QueuedNotice(notice, turnComplete = false)
         flushNotices()
