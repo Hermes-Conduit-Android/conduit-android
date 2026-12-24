@@ -191,7 +191,7 @@ fun PictureViewer(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 ViewerTextButton(text = tr("Done"), onClick = onClose)
-                Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(modifier = Modifier.weight(1f).padding(horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
                         text = tr(current.title),
                         color = Color.White,
