@@ -32,7 +32,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -1302,36 +1301,29 @@ private fun RoomMessage(
                     )
             }
             Column(userBubbleMod.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                SelectionContainer {
-                    Column {
-                        if (row.scheduled) {
-                            DisableSelection {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                    modifier = Modifier.padding(bottom = 3.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Schedule,
-                                        contentDescription = null,
-                                        tint = ConduitColors.Scheduled,
-                                        modifier = Modifier.size(12.dp),
-                                    )
-                                    Text(tr("Scheduled job"), color = ConduitColors.Scheduled, style = MaterialTheme.typography.labelSmall)
-                                }
-                            }
-                        }
-                        MarkdownContent(
-                            content = row.text,
-                            mentionMembers = members,
-                            mentionColor = if (row.scheduled) ConduitColors.Accent else ConduitColors.OnUserBubble,
-                            usesAccentSurface = true,
-                            textColor = if (row.scheduled) ConduitColors.TextPrimary else ConduitColors.OnUserBubble,
-                            selectable = false,
-                            messageKey = "$roomKey:${row.key}",
+                if (row.scheduled) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.padding(bottom = 3.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Schedule,
+                            contentDescription = null,
+                            tint = ConduitColors.Scheduled,
+                            modifier = Modifier.size(12.dp),
                         )
+                        Text(tr("Scheduled job"), color = ConduitColors.Scheduled, style = MaterialTheme.typography.labelSmall)
                     }
                 }
+                MarkdownContent(
+                    content = row.text,
+                    mentionMembers = members,
+                    mentionColor = if (row.scheduled) ConduitColors.Accent else ConduitColors.OnUserBubble,
+                    usesAccentSurface = true,
+                    textColor = if (row.scheduled) ConduitColors.TextPrimary else ConduitColors.OnUserBubble,
+                    messageKey = "$roomKey:${row.key}",
+                )
             }
             RoomMessageActionTrigger(rowKey = row.key, text = row.text)
         }
@@ -1368,21 +1360,18 @@ private fun RoomMessage(
                         RoomMessageActionTrigger(rowKey = row.key, text = row.text)
                     }
                     ConduitSettingsCard(cornerRadius = ConduitRadius.GlassSurface) {
-                        SelectionContainer {
-                            MarkdownContent(
-                                content = row.text,
-                                mentionMembers = members,
-                                mentionColor = ConduitColors.Accent,
-                                textColor = ConduitColors.TextPrimary,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                selectable = false,
-                                messageKey = "$roomKey:${row.key}",
-                                // Only this user's own bots may offer apps; a peer's bot is someone else's
-                                // agent, and an author missing from the roster can't be shown to be ours.
-                                allowMiniApps = member != null && !member.isPeer,
-                                miniAppProfile = bot?.name ?: member?.profile,
-                            )
-                        }
+                        MarkdownContent(
+                            content = row.text,
+                            mentionMembers = members,
+                            mentionColor = ConduitColors.Accent,
+                            textColor = ConduitColors.TextPrimary,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            messageKey = "$roomKey:${row.key}",
+                            // Only this user's own bots may offer apps; a peer's bot is someone else's
+                            // agent, and an author missing from the roster can't be shown to be ours.
+                            allowMiniApps = member != null && !member.isPeer,
+                            miniAppProfile = bot?.name ?: member?.profile,
+                        )
                     }
                 }
             }

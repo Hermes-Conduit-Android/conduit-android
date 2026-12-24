@@ -1292,7 +1292,10 @@ also reachable from the chat menu and Bots tab) lets you:
 Replies render natively in Compose: Markdown blocks (headings, lists,
 tables, blockquotes, task lists, syntax-highlighted code) via the
 `ui/render/` parsers, plus rich cards (media, diffs, reviews, places,
-status) dispatched by type. Two kinds of content render in a sandboxed
+status) dispatched by type. A selection can run across a message's blocks.
+It takes the words on screen, not buttons, cards, list numbers or what is
+still behind **Show more**. A quote also has its own Copy button, which copies
+the whole quote as plain text. Two kinds of content render in a sandboxed
 WebView instead, using only bundled assets:
 
 - **Math and diagrams.** KaTeX 0.19.1 draws `$…$`, `$$…$$`, `\(…\)`, and
