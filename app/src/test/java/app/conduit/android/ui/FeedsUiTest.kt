@@ -36,6 +36,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.test.core.app.ApplicationProvider
 import app.conduit.android.data.FakeFeedsHost
 import app.conduit.android.data.FeedLink
+import app.conduit.android.data.Feed
 import app.conduit.android.data.FeedLists
 import app.conduit.android.data.FeedOrder
 import app.conduit.android.data.FeedOrders
@@ -167,14 +168,20 @@ class FeedsUiTest {
     }
 
     @Test fun theInboxShowsTheArrangedOrderAndOffersReorderOnlyWhenThereIsSomethingToArrange() {
-        host.feed(1, "Alpha")
-        val one = loaded()
-        var state by mutableStateOf(one)
-        show { FeedsMailbox(state, null, null, {}, {}, {}, {}, { _, _ -> }, onBack = null) }
+        val alpha = host.feed(1, "Alpha")
+        var state by mutableStateOf(loaded())
+        var order by mutableStateOf(FeedOrder())
+        show { FeedsMailbox(state, null, null, {}, {}, {}, {}, { _, _ -> }, onBack = null, order = order) }
         compose.onNodeWithContentDescription("Reorder").assertDoesNotExist()
-        host.feed(2, "Beta")
+        val beta = host.feed(2, "Beta")
         state = loaded()
         compose.onNodeWithContentDescription("Reorder").assertIsDisplayed()
+
+        fun top(feed: Feed) = compose.onNodeWithTag("inbox.feed.default|${feed.id}").fetchSemanticsNode().positionInRoot.y
+        assertTrue(top(alpha) < top(beta))
+        order = FeedOrder().insideMoved(FeedOrder.LOOSE, listOf("default|${beta.id}", "default|${alpha.id}"))
+        compose.waitForIdle()
+        assertTrue(top(beta) < top(alpha))
     }
 
     @Test fun aSourceThatFailsIsNamedAndHidesNothingElse() {

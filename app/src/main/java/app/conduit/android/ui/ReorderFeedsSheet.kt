@@ -95,47 +95,49 @@ internal fun ReorderFeedsContent(
     }
 
     BackHandler(enabled = folder != null) { opened = null }
-    // A scroll position for each level, so a folder opens at its top.
-    key(folder?.first?.lowercase()) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .verticalScroll(rememberScrollState())
-                .padding(bottom = 24.dp),
+    // The top level keeps its place while a folder is open, and a folder opens at its top.
+    val top = rememberScrollState()
+    val within = key(opened) { rememberScrollState() }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .verticalScroll(if (folder == null) top else within)
+            .padding(bottom = 24.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = ConduitSpacing.ScreenHorizontal, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = ConduitSpacing.ScreenHorizontal, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (folder != null) {
-                    ConduitCapsuleIconButton(Icons.AutoMirrored.Rounded.ArrowBack, tr("Back"), { opened = null })
-                }
-                Text(
-                    folder?.first ?: tr("Reorder"),
-                    color = ConduitColors.TextPrimary,
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.semantics { heading() },
-                )
-            }
-
             if (folder != null) {
-                FeedCard(folder.second, looks) { shown -> put(order.insideMoved(folder.first.lowercase(), shown)) }
-                return@Column
+                ConduitCapsuleIconButton(Icons.AutoMirrored.Rounded.ArrowBack, tr("Back"), { opened = null })
             }
+            Text(
+                folder?.first ?: tr("Reorder"),
+                color = ConduitColors.TextPrimary,
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.semantics { heading() },
+            )
+        }
 
-            if (sections.pinned.isNotEmpty()) {
-                ConduitSectionHeader(tr("Pinned"))
-                FeedCard(sections.pinned, looks) { put(order.pinnedMoved(it)) }
-            }
-            if (sections.groups.isNotEmpty()) {
-                ConduitSectionHeader(tr("Folders"))
-                val names = sections.groups.map { it.first.lowercase() }
-                ListCard {
-                    sections.groups.forEachIndexed { index, (name, _) ->
+        if (folder != null) {
+            FeedCard(folder.second, looks) { shown -> put(order.insideMoved(folder.first.lowercase(), shown)) }
+            return@Column
+        }
+
+        if (sections.pinned.isNotEmpty()) {
+            ConduitSectionHeader(tr("Pinned"))
+            FeedCard(sections.pinned, looks) { put(order.pinnedMoved(it)) }
+        }
+        if (sections.groups.isNotEmpty()) {
+            ConduitSectionHeader(tr("Folders"))
+            val names = sections.groups.map { it.first.lowercase() }
+            ListCard {
+                sections.groups.forEachIndexed { index, (name, _) ->
+                    key(names[index]) {
                         if (index > 0) ConduitHairlineDivider()
                         ReorderRow(
                             name = name,
@@ -149,16 +151,16 @@ internal fun ReorderFeedsContent(
                     }
                 }
             }
-            if (sections.loose.isNotEmpty()) {
-                ConduitSectionHeader(tr("Feeds"))
-                FeedCard(sections.loose, looks) { put(order.insideMoved(FeedOrder.LOOSE, it)) }
-            }
-            if (!order.isAutomatic) {
-                TextButton(
-                    onClick = { put(FeedOrder()) },
-                    modifier = Modifier.padding(horizontal = ConduitSpacing.ScreenHorizontal, vertical = 8.dp),
-                ) { Text(tr("Reset to automatic order"), color = ConduitColors.Accent) }
-            }
+        }
+        if (sections.loose.isNotEmpty()) {
+            ConduitSectionHeader(tr("Feeds"))
+            FeedCard(sections.loose, looks) { put(order.insideMoved(FeedOrder.LOOSE, it)) }
+        }
+        if (!order.isAutomatic) {
+            TextButton(
+                onClick = { put(FeedOrder()) },
+                modifier = Modifier.padding(horizontal = ConduitSpacing.ScreenHorizontal, vertical = 8.dp),
+            ) { Text(tr("Reset to automatic order"), color = ConduitColors.Accent) }
         }
     }
 }
@@ -175,17 +177,19 @@ private fun FeedCard(rows: List<FeedRow>, looks: FeedLooks, onMoved: (List<Strin
     val keys = rows.map { it.key }
     ListCard {
         rows.forEachIndexed { index, row ->
-            if (index > 0) ConduitHairlineDivider()
-            ReorderRow(
-                name = row.feed.name,
-                // Two profiles may each have a "Backups": say whose, as the Inbox does.
-                detail = row.source.label,
-                index = index,
-                keys = keys,
-                onMoved = onMoved,
-                modifier = Modifier.testTag("reorder.feed.${row.key}"),
-                mark = { FeedMarkCircle(looks.of(row.feed), size = 32.dp) },
-            )
+            key(row.key) {
+                if (index > 0) ConduitHairlineDivider()
+                ReorderRow(
+                    name = row.feed.name,
+                    // Two profiles may each have a "Backups": say whose, as the Inbox does.
+                    detail = row.source.label,
+                    index = index,
+                    keys = keys,
+                    onMoved = onMoved,
+                    modifier = Modifier.testTag("reorder.feed.${row.key}"),
+                    mark = { FeedMarkCircle(looks.of(row.feed), size = 32.dp) },
+                )
+            }
         }
     }
 }
@@ -233,8 +237,9 @@ private fun ReorderRow(
                 Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, Modifier.size(20.dp), tint = ConduitColors.TextSecondary)
             }
         }
-        MoveArrow(up = true, label = "${tr("Move up")}: $name", enabled = index > 0) { onMoved(swapped(index - 1)) }
-        MoveArrow(up = false, label = "${tr("Move down")}: $name", enabled = index < keys.lastIndex) { onMoved(swapped(index + 1)) }
+        val spoken = listOfNotNull(name, detail).joinToString(", ")
+        MoveArrow(up = true, label = "${tr("Move up")}: $spoken", enabled = index > 0) { onMoved(swapped(index - 1)) }
+        MoveArrow(up = false, label = "${tr("Move down")}: $spoken", enabled = index < keys.lastIndex) { onMoved(swapped(index + 1)) }
     }
 }
 
