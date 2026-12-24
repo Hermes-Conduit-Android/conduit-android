@@ -1621,7 +1621,10 @@ private fun SystemMessage(text: String, modifier: Modifier = Modifier) {
     )
 }
 
-/** A finished scheduled report: job name, time and a preview that opens to the full Markdown. */
+/**
+ * A finished scheduled report: job name, time and a preview that opens to the full Markdown. One the
+ * bot acted on has its reply right below, so folded it is a single line (iOS `CronReportCard`).
+ */
 @Composable
 private fun ScheduledReportCard(
     message: ChatMessage,
@@ -1636,25 +1639,70 @@ private fun ScheduledReportCard(
 ) {
     val device by ChatDeviceSettings.values.collectAsStateWithLifecycle()
     var expandedOverride by rememberSaveable(message.id) { mutableStateOf<Boolean?>(null) }
-    val expanded = expandedOverride ?: device.openReportsInFull
+    val empty = report.body.isEmpty()
+    val expanded = !empty && (expandedOverride ?: device.openReportsInFull)
     val expansionState = if (expanded) tr("Expanded") else tr("Collapsed")
+    val time = message.timestamp?.let { formatMessageTime(it) }
     @Composable
     fun scaled(style: TextStyle) = style.copy(
         fontFamily = device.fontStyle.fontFamily(),
         fontSize = style.fontSize * device.textSize.scale,
     )
+    val icon = @Composable {
+        Icon(
+            imageVector = Icons.Rounded.Schedule,
+            contentDescription = null,
+            tint = ConduitColors.Scheduled,
+            modifier = Modifier.size(16.dp),
+        )
+    }
+    if (report.acted && !expanded) {
+        ConduitChatCard(modifier = modifier.fillMaxWidth()) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(enabled = !empty, role = SemanticsRole.Button) { expandedOverride = true }
+                    .semantics { if (!empty) stateDescription = expansionState }
+                    .defaultMinSize(minHeight = 48.dp)
+                    .padding(horizontal = 14.dp),
+            ) {
+                icon()
+                Text(
+                    text = report.name,
+                    style = scaled(MaterialTheme.typography.titleSmall),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                if (time != null) {
+                    Text(
+                        text = time,
+                        style = scaled(MaterialTheme.typography.bodySmall),
+                        color = ConduitColors.TextSecondary,
+                        maxLines = 1,
+                    )
+                }
+                if (!empty) {
+                    Icon(
+                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = null,
+                        tint = ConduitColors.TextTertiary,
+                        modifier = Modifier.size(17.dp),
+                    )
+                }
+            }
+        }
+        return
+    }
     ConduitChatCard(modifier = modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 4.dp)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Schedule,
-                    contentDescription = null,
-                    tint = ConduitColors.Scheduled,
-                    modifier = Modifier.size(16.dp),
-                )
+                icon()
                 Text(
                     text = report.name,
                     style = scaled(MaterialTheme.typography.titleSmall),
@@ -1662,9 +1710,8 @@ private fun ScheduledReportCard(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            val time = message.timestamp?.let { " · " + formatMessageTime(it) }.orEmpty()
             Text(
-                text = tr("Scheduled job report") + time,
+                text = listOfNotNull(tr("Scheduled job report"), time).joinToString(" · "),
                 style = scaled(MaterialTheme.typography.bodySmall),
                 color = ConduitColors.TextSecondary,
                 modifier = Modifier.padding(bottom = 6.dp),

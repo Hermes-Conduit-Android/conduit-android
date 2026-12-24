@@ -1,22 +1,37 @@
 package app.conduit.android.data
 
-/** A completed "Just show it" note. Scheduler prompts and turns asking the bot to act stay separate. */
-internal data class ScheduledReport(val name: String, val body: String) {
+/**
+ * A finished job's report in its Bot Chat (iOS `CronBotChatReport`). [acted] is one Hermes handed the
+ * bot as a turn, so its reply follows. [body] names each delivered file.
+ */
+internal data class ScheduledReport(
+    val name: String,
+    val body: String,
+    val acted: Boolean = false,
+) {
     val preview get() = MarkdownPlainText.forSpeech(body).lineSequence().take(6).joinToString("\n")
     val quote get() = "$name\n$body"
 }
 
+/** Scheduler prompts and ordinary notices are not reports. */
 internal fun scheduledReport(kind: String?, text: String): ScheduledReport? {
     if (kind != "internal_notification") return null
     val normalized = text.replace("\r\n", "\n")
-    val header = normalized.substringBefore('\n')
-    val prefix = "[Cron job \""
-    val suffix = "\" report: shown in the chat, no reply asked for]"
-    if (!header.startsWith(prefix) || !header.endsWith(suffix)) return null
-    val name = header.removePrefix(prefix).removeSuffix(suffix).trim()
+    val (name, acted) = scheduledReportHeader(normalized.substringBefore('\n')) ?: return null
     val body = normalized.substringAfter('\n', "").trim()
-    if (name.isBlank() || body.isBlank()) return null
-    return ScheduledReport(name, reportFileNames(body))
+    if (body.isEmpty() && !acted) return null
+    return ScheduledReport(name, reportFileNames(body), acted)
+}
+
+/** Hermes' wrapper on a report it hands the bot. The line has to end as the wrapper does, so a quote or `]` inside is kept. */
+private val actedHeader = Regex("""\[Cronjob "(.*?)" output(?: [—-].*)?]""")
+private val shownHeader = Regex("""\[Cron job "(.+)" report: shown in the chat, no reply asked for]""")
+
+/** The job a report's first line names, and whether the bot was asked to act on it; null for any other line. */
+internal fun scheduledReportHeader(line: String): Pair<String, Boolean>? {
+    val acted = actedHeader.matchEntire(line)
+    val name = (acted ?: shownHeader.matchEntire(line))?.groupValues?.get(1)?.trim()
+    return if (name.isNullOrEmpty()) null else name to (acted != null)
 }
 
 private val reportReference = Regex("""^(?:(?:[-*+]|[0-9]{1,9}[.)])\s+)?(?:@image:|@file:|MEDIA:(?=\s*[`"'/~]|\s*[A-Za-z]:[/\\]))\s*(.+)$""")

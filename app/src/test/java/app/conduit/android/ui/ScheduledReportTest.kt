@@ -2,6 +2,7 @@ package app.conduit.android.ui
 
 import app.conduit.android.data.*
 import app.conduit.android.proto.Parse
+import app.conduit.android.proto.Role
 import kotlinx.serialization.json.*
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -61,5 +62,54 @@ class ScheduledReportTest {
         )) assertEquals(line, scheduledReport("internal_notification", note.substringBefore('\r') + "\n" + line)?.body)
         val files = "```x```\n@file:`/demo/report #3?.pdf`"
         assertEquals("```x```\n`report #3?.pdf`", scheduledReport("internal_notification", note.substringBefore('\r') + "\n" + files)?.body)
+    }
+
+    /** The first lines iOS `testAReportTheBotActsOnReadsAsTheTurnsTrigger` reads, and those it refuses. */
+    @Test fun aReportTheBotActsOnIsRecognised() {
+        fun parse(text: String) = scheduledReport("internal_notification", text)
+        val wrapper = "scheduled job, not the user. Review it, act on anything that needs action, and summarize for the chat."
+        assertEquals(
+            ScheduledReport("Proposals", "id: 1\nchoices: 2", acted = true),
+            parse("[Cronjob \"Proposals\" output — $wrapper]\r\n\r\nid: 1\r\nchoices: 2"),
+        )
+        for (name in listOf("Feed \"Rex\" at noon", "Daily \"output\" check")) {
+            assertEquals(name, parse("[Cronjob \"$name\" output — $wrapper]\n\nDone")?.name)
+        }
+        val quoting = "[Cronjob \"Deploys\" output — Check \"git status\" output, summarize [briefly].]\n\nclean"
+        assertEquals(ScheduledReport("Deploys", "clean", acted = true), parse(quoting))
+        assertEquals(ScheduledReport("Plain", "ok", acted = true), parse("[Cronjob \"Plain\" output]\nok"))
+        assertEquals(ScheduledReport("Plain", "", acted = true), parse("[Cronjob \"Plain\" output]"))
+        for (line in listOf(
+            "[Cronjob \"\" output — $wrapper]\n\nx",
+            "[Cronjob \"x\" outputs]\nx",
+            "[Cronjob \"x\" output — scheduled job,\nnot the user.]\n\nx",
+            "[Cronjob \"x\" output — $wrapper] Review it.\n\nx",
+            "[Cronjob \"x\" output] ok",
+        )) assertNull(line, parse(line))
+        assertEquals(false, parse(note)?.acted)
+    }
+
+    @Test fun aReportTheBotActsOnStaysAboveItsReplyWhateverTheSetting() {
+        val turn = "[Cronjob \"Stock check\" output — scheduled job.]\r\n\r\nTwo items low."
+        val rows = Parse.transcript(buildJsonArray {
+            for (kind in listOf("internal_notification", "cron_job", null)) {
+                addJsonObject {
+                    put("role", "user")
+                    put("content", turn)
+                    kind?.let { put("display_kind", it) }
+                }
+                addJsonObject { put("role", "assistant"); put("content", "Shall I reorder?") }
+            }
+        })
+        assertEquals(6, rows.size)
+        for ((row, reply) in rows.chunked(2)) {
+            assertEquals("internal_notification", row.displayKind)
+            assertEquals(true, scheduledReport(row.displayKind, row.text)?.acted)
+            assertEquals("Shall I reorder?", reply.text)
+        }
+        assertEquals(rows, ChatCronReports.visibleMessages(rows, false))
+        // Words after the wrapper are a person quoting it, as on iOS.
+        val quoted = Parse.transcript(buildJsonArray { addJsonObject { put("role", "user"); put("content", "[Cronjob \"x\" output] what is this?") } })
+        assertEquals(Role.User, quoted.single().role)
     }
 }

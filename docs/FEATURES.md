@@ -882,11 +882,18 @@ The **Tasks** tab is split into **Kanban** and **Scheduled Jobs**.
 ### Scheduled job reports in a Bot Chat
 
 A finished report that a scheduled job shows in its Bot Chat is a card: the
-job's name, the time and a six-line preview. **Show all** opens the full
-Markdown, **Show less** folds it, and **Quote** puts the job name and report
-in the composer. **Settings > Chat > Open reports in full** starts every
-report open (off by default). Files a run delivered are listed by name. The
-speaker reads the report with Read Aloud, folded or open, and only on a tap.
+job's name, the time and a six-line preview. **Show all**
+opens the full Markdown and **Show less** folds it. **Settings > Chat > Open
+reports in full** starts every report open (off by default).
+
+A report the bot acts on is the same card, folded to one line (the job's name
+and the time) above the bot's reply. Tap it to open it. It always shows, as its
+reply would otherwise have no visible cause.
+
+- **Quote** puts the job name and report in the composer.
+- The speaker reads the report with Read Aloud, folded or open, and only on a
+  tap.
+- Files a run delivered are listed by name.
 
 ### Scheduled-job Inbox
 

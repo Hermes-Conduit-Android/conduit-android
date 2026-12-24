@@ -45,4 +45,23 @@ class ScheduledReportUiTest {
             ChatDeviceSettings.update(app) { saved }
         }
     }
+
+    private fun report(text: String) = ChatMessage("r", Role.System, text, displayKind = "internal_notification")
+
+    @Test fun reportTheBotActsOnIsOneLineThatOpens() {
+        val message = report("[Cronjob \"Stock check\" output — scheduled job, not the user.]\n\nTwo items low.")
+        compose.setContent { MaterialTheme { MessageItem(message) } }
+        compose.onNodeWithText("[Cronjob", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Two items low.").assertDoesNotExist()
+        compose.onNodeWithText("Show all").assertDoesNotExist()
+        compose.onNodeWithText("Stock check").performClick()
+        compose.onNodeWithText("Two items low.").assertExists()
+        compose.onNodeWithText("Show less").performClick()
+        compose.onNodeWithText("Two items low.").assertDoesNotExist()
+    }
+
+    @Test fun reportTheBotActsOnWithNoWordsDoesNotOpen() {
+        compose.setContent { MaterialTheme { MessageItem(report("[Cronjob \"Stock check\" output]")) } }
+        compose.onNodeWithText("Stock check").assertIsNotEnabled()
+    }
 }
