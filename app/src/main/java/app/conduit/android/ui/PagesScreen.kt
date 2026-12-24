@@ -159,8 +159,10 @@ internal fun ConduitPageBlock(id: String, version: Int?, modifier: Modifier = Mo
                 id = id,
                 page = open,
                 onPage = {
-                    viewed = it
-                    if (it.version == version) page = it
+                    if (viewed != null) {
+                        viewed = it
+                        if (it.version == version) page = it
+                    }
                 },
                 onClose = {
                     viewed = null
@@ -187,8 +189,8 @@ private class PageRead(val version: Int?, val picked: Boolean = false)
 
 /**
  * A page full screen (iOS `PageViewerSheet`): pick another version, read it again, share its HTML, or list
- * every page. [onPage] hears each page read here, for the caller to hand back as [page]; a read that fails
- * keeps the one before, unless the host no longer has it.
+ * every page. [onPage] hears each page read here, for the caller to hand back as [page], once even after
+ * [onClose]; a read that fails keeps the one before, unless the host no longer has it.
  */
 @Composable
 internal fun PageViewer(
@@ -212,12 +214,15 @@ internal fun PageViewer(
         failure = null
         shareFailed = false
         try {
-            onPage(api.open(id, wanted.version, editIfCurrent = wanted.picked))
+            val answer = api.open(id, wanted.version, editIfCurrent = wanted.picked)
+            // A tap since then asked for something else, and this read is only cancelled with the next frame.
+            if (read !== wanted) return@LaunchedEffect
+            onPage(answer)
             read = null
         } catch (e: CancellationException) {
             throw e
         } catch (t: Throwable) {
-            failure = t
+            if (read === wanted) failure = t
         }
     }
     val failed = failure
@@ -485,7 +490,7 @@ internal fun PagesScreen(stores: suspend () -> List<PageStore>, onBack: () -> Un
     }
 
     open?.let { (row, page) ->
-        PageViewer(row.store.api, row.page.id, page, onPage = { open = row to it }, onClose = { open = null })
+        PageViewer(row.store.api, row.page.id, page, onPage = { if (open != null) open = row to it }, onClose = { open = null })
     }
 
     deleting?.let { row ->

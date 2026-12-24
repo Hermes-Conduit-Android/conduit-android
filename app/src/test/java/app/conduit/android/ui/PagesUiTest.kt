@@ -4,6 +4,8 @@ import android.app.Application
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasScrollToNodeAction
@@ -16,6 +18,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import app.conduit.android.data.PageStore
@@ -26,6 +29,7 @@ import app.conduit.android.proto.BotProfile
 import app.conduit.android.proto.BotRosterSnapshot
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
@@ -52,6 +56,8 @@ class PagesUiTest {
     private val server = MockWebServer()
     private val requests = CopyOnWriteArrayList<String>()
     private val answers = mutableMapOf<String, MockResponse>()
+    /** Holds back the answer to the second read of version 2, the viewer's own, until it is counted down. */
+    private var secondRead = CountDownLatch(0)
     private lateinit var api: PagesApi
     private val stores = suspend { listOf(PageStore(api)) }
 
@@ -62,6 +68,7 @@ class PagesUiTest {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val call = "${request.method} ${request.path!!.removePrefix(PagesApi.PATH)}"
                 requests += call
+                if (call.endsWith("/html?v=2") && reads(2) == 2) secondRead.await(30, TimeUnit.SECONDS)
                 return answers[call] ?: MockResponse().setResponseCode(404).setBody("{}")
             }
         }
@@ -69,7 +76,10 @@ class PagesUiTest {
         api = PagesApi(DashboardHttp(server.url("/").toString(), AuthMode.Token("t"), OkHttpClient())) { emptyList() }
     }
 
-    @After fun tearDown() = server.shutdown()
+    @After fun tearDown() {
+        secondRead.countDown()
+        server.shutdown()
+    }
 
     private fun waitFor(text: String) = composeRule.waitUntil(10_000) {
         composeRule.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
@@ -206,6 +216,49 @@ class PagesUiTest {
         }
         composeRule.onNodeWithText("Done").performClick()
         composeRule.waitUntil(10_000) { reads(2) == 4 }
+    }
+
+    /** Taps [node] and lets the held read answer before the next frame, which is what cancels that read. */
+    private fun tapAsTheReadAnswers(node: SemanticsNodeInteraction) {
+        node.assertExists()
+        composeRule.mainClock.autoAdvance = false
+        node.performSemanticsAction(SemanticsActions.OnClick)
+        secondRead.countDown()
+        repeat(20) {
+            Thread.sleep(50)
+            composeRule.mainClock.scheduler.runCurrent()
+        }
+        composeRule.mainClock.autoAdvance = true
+        composeRule.waitForIdle()
+    }
+
+    @Test fun `a version picked just before an older read answers is still read`() {
+        secondRead = CountDownLatch(1)
+        openReply("::page{id=\"habit-1a2b3c\" v=\"2\"}")
+        composeRule.waitUntil(10_000) { reads(2) == 2 }
+        composeRule.onNodeWithContentDescription("Version").performClick()
+        tapAsTheReadAnswers(composeRule.onNodeWithText("Version 2 · Current"))
+        composeRule.waitUntil(10_000) { reads(2) == 3 }
+        composeRule.waitUntil(10_000) {
+            composeRule.onAllNodesWithText("read-only", substring = true).fetchSemanticsNodes().isEmpty()
+        }
+    }
+
+    @Test fun `Done closes a reply's page although a read answers right after it`() {
+        secondRead = CountDownLatch(1)
+        openReply("::page{id=\"habit-1a2b3c\"}")
+        composeRule.waitUntil(10_000) { reads(2) == 2 }
+        tapAsTheReadAnswers(composeRule.onNodeWithText("Done"))
+        composeRule.onNodeWithText("Done").assertDoesNotExist()
+    }
+
+    @Test fun `Done closes the list's page although a reload answers right after it`() {
+        secondRead = CountDownLatch(1)
+        openHabits()
+        more("Reload")
+        composeRule.waitUntil(10_000) { reads(2) == 2 }
+        tapAsTheReadAnswers(composeRule.onNodeWithText("Done"))
+        composeRule.onNodeWithText("Done").assertDoesNotExist()
     }
 
     @Test fun `All Live Pages doesn't come back by itself after the phone turns`() {
