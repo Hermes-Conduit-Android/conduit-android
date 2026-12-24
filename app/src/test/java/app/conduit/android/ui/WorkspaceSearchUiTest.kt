@@ -6,15 +6,23 @@ import androidx.activity.ComponentDialog
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import app.conduit.android.data.Credentials
 import app.conduit.android.data.NotifierPluginCapabilities
@@ -22,7 +30,6 @@ import app.conduit.android.data.WorkspaceTextCache
 import app.conduit.android.net.AuthMode
 import app.conduit.android.net.SocketState
 import app.conduit.android.proto.ProjectSummary
-import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -69,7 +76,7 @@ class WorkspaceSearchUiTest {
     private fun waitForNo(text: String) =
         compose.waitUntil(10_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isEmpty() }
 
-    private val field get() = compose.onNodeWithContentDescription("Search names and inside files")
+    private val field get() = compose.onNodeWithText("Search names and inside files")
 
     private fun search(words: String) = field.performTextReplacement(words)
 
@@ -295,13 +302,14 @@ class WorkspaceSearchUiTest {
         compose.onNodeWithContentDescription("Line 1: new needle").performClick()
         compose.waitUntil(10_000) { compose.onAllNodesWithText("new needle").fetchSemanticsNodes().size == 2 }
         closeViewer()
+        // The tree would take a copy without a date for current: the one with a date stays.
+        assertEquals("old needle", cache.loadAny("default", "/w/needle.txt")?.text)
         host.files.clear()
         compose.onNodeWithContentDescription("Line 1: new needle").performClick()
         waitFor("That file is no longer there")
         closeViewer()
         compose.onAllNodesWithText("needle.txt").onFirst().performClick()
         waitFor("That file is no longer there")
-        runBlocking { assertTrue(cache.loadAny("default", "/w/needle.txt") != null) }
     }
 
     @Test
@@ -351,4 +359,161 @@ class WorkspaceSearchUiTest {
         compose.onNodeWithText("Move").performClick()
         compose.waitUntil(10_000) { compose.onAllNodesWithText("Search finds the rest.", substring = true).fetchSemanticsNodes().size == 2 }
     }
+
+    @Test
+    fun `the field keeps its name next to what is typed`() {
+        host.put("/w/a.txt", "one")
+        show("a.txt")
+        search("one")
+        val node = field.fetchSemanticsNode().config
+        assertEquals("one", node[SemanticsProperties.EditableText].text)
+        assertEquals(listOf("Search names and inside files"), node[SemanticsProperties.Text].map { it.text })
+        assertTrue("it would be read in place of the words", SemanticsProperties.ContentDescription !in node)
+    }
+
+    /** A tree and a Recently Changed longer than the screen, with "hit 20" in the middle of the tree. */
+    private fun showLong(words: String) {
+        host.folders += (10..40).map { "/w/hit $it" } + (10..40).flatMap { listOf("/w/a$it", "/w/z$it") }
+        (10..21).forEach { host.put("/w/a10/r$it.txt", "one") }
+        host.recent += (10..21).map { "/w/a10/r$it.txt" }
+        show("Recently Changed")
+        compose.onNodeWithText("Recently Changed").performClick()
+        waitFor("r10.txt")
+        search(words)
+        waitFor("Names")
+    }
+
+    @Test
+    @Config(qualifiers = "w400dp-h500dp")
+    fun `a folder found scrolls into view past a long Recently Changed`() {
+        showLong("hit 20")
+        compose.onAllNodesWithText("hit 20").onLast().performClick()
+        waitForNo("Names")
+        compose.waitForIdle()
+        // The first is the breadcrumb.
+        compose.onAllNodesWithText("hit 20")[1].assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "w400dp-h500dp")
+    fun `Back from a folder found returns to the same place in the results`() {
+        showLong("hit")
+        compose.onNodeWithText("hit 20").performScrollTo()
+        val before = compose.onNodeWithText("hit 20").getBoundsInRoot()
+        compose.onNodeWithText("hit 20").performClick()
+        waitForNo("Names")
+        back()
+        compose.onNodeWithText("hit 20").assertIsDisplayed()
+        assertEquals(before, compose.onNodeWithText("hit 20").getBoundsInRoot())
+    }
+
+    @Test
+    fun `a folder the tree can't list keeps the search and says so`() {
+        host.folders += "/w/far"
+        host.unlisted += "/w/far"
+        host.put("/w/a.txt", "one")
+        show("a.txt")
+        search("far")
+        waitFor("Names")
+        compose.onAllNodesWithText("far").onLast().performClick()
+        waitFor("This folder couldn't load")
+        compose.onNodeWithText("Search finds the rest.", substring = true).assertExists()
+        compose.onNodeWithText("Names").assertExists()
+    }
+
+    @Test
+    fun `a folder made since the tree was read opens in it`() {
+        host.put("/w/a.txt", "one")
+        show("a.txt")
+        host.folders += "/w/new"
+        search("new")
+        waitFor("Names")
+        compose.onAllNodesWithText("new").onLast().performClick()
+        waitForNo("Names")
+        // The first is the breadcrumb.
+        compose.onAllNodesWithText("new")[1].assertIsDisplayed()
+        compose.onNodeWithText("a.txt").assertExists()
+        back()
+        compose.onNodeWithText("Names").assertExists()
+        assertEquals("Back shows what was found", 1, host.searches.size)
+    }
+
+    private fun editsWithoutAnotherSearch() {
+        host.put("/w/a.txt", "needle")
+        show("a.txt")
+        search("needle")
+        waitFor("Inside Files")
+        val reads = host.gets.count { it == "recent" }
+        compose.onNodeWithContentDescription("Line 1: needle").performClick()
+        waitForDescription("Edit")
+        compose.onNodeWithContentDescription("Edit").performClick()
+        waitFor("Save")
+        compose.onNodeWithText("Cancel").performClick()
+        waitFor("Done")
+        closeViewer()
+        compose.mainClock.advanceTimeBy(2_000)
+        compose.waitForIdle()
+        assertEquals(1, host.searches.size)
+        assertEquals(reads, host.gets.count { it == "recent" })
+    }
+
+    @Test
+    fun `Edit on a result doesn't search again`() = editsWithoutAnotherSearch()
+
+    @Test
+    fun `Edit on an SSH result, which has no date, doesn't search again`() {
+        host.ssh = true
+        editsWithoutAnotherSearch()
+    }
+
+    @Test
+    fun `a save from a line comes back to it`() {
+        host.put("/w/a.md", (1..400).joinToString("\n") { if (it == 300) "**needle**" else "line $it" })
+        show("a.md")
+        search("needle")
+        waitFor("Inside Files")
+        compose.onNodeWithContentDescription("Line 300: **needle**").performClick()
+        waitForDescription("Edit")
+        compose.onNodeWithContentDescription("Edit").performClick()
+        waitFor("Save")
+        compose.onNode(hasSetTextAction() and hasContentDescription("a.md")).performTextInput("new ")
+        compose.onNodeWithText("Save").performClick()
+        compose.waitUntil(10_000) {
+            compose.waitForIdle()
+            compose.onAllNodesWithText("Cancel").fetchSemanticsNodes().isEmpty()
+        }
+        assertEquals(listOf("save"), host.actions())
+        waitFor("line 299")
+        // In the viewer, and in the result behind it.
+        compose.onAllNodesWithText("300").assertCountEquals(2)
+    }
+
+    @Test
+    fun `a line is counted as the host's search counts it`() {
+        host.put("/w/a.txt", "one\u000Ctwo\u2028three\nneedle")
+        show("a.txt")
+        search("needle")
+        waitFor("Inside Files")
+        compose.onNodeWithContentDescription("Line 4: needle").performClick()
+        waitFor("three")
+        compose.onAllNodesWithText("4").onLast().assertIsDisplayed()
+        closeViewer()
+        host.ssh = true
+        compose.onNodeWithContentDescription("Refresh").performClick()
+        waitForSearches(2)
+        waitForDescription("Line 2: needle")
+        compose.onNodeWithContentDescription("Line 2: needle").performClick()
+        waitFor("three")
+        compose.onNodeWithText("4").assertDoesNotExist()
+        waitForDescription("Edit")
+        compose.onNodeWithContentDescription("Edit").performClick()
+        waitFor("Save")
+        compose.onNode(hasSetTextAction() and hasContentDescription("a.txt")).performTextInput("new ")
+        compose.onNodeWithText("Save").performClick()
+        waitFor("new one")
+        compose.onNodeWithText("4").assertDoesNotExist()
+    }
+
+    private fun waitForDescription(text: String) =
+        compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription(text).fetchSemanticsNodes().isNotEmpty() }
 }

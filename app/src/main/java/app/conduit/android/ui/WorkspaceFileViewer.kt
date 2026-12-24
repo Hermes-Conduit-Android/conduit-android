@@ -84,6 +84,7 @@ internal fun WorkspaceFileViewer(
     preparingEdit: Boolean = false,
     fromSearch: Boolean = false,
     line: Int? = null,
+    pythonLines: Boolean = false,
 ) {
     val context = LocalContext.current
     var preview by remember(entry.path) { mutableStateOf<WorkspaceFilePreview?>(null) }
@@ -123,7 +124,8 @@ internal fun WorkspaceFileViewer(
         error = null
         try {
             val fetched = client.readText(entry.path, profile)
-            if (store != null && !fetched.binary) {
+            // Kept without a date, it would later pass for any version of the file.
+            if (store != null && !fetched.binary && (!fromSearch || entry.modified != null)) {
                 withContext(Dispatchers.IO) {
                     store.store(profile, entry.path, fetched, entry.size, entry.modified)
                 }
@@ -263,7 +265,7 @@ internal fun WorkspaceFileViewer(
                             MarkdownContent(content = shown.text)
                         }
                     } else {
-                        WorkspaceCodeText(text = shown.text, line = line, modifier = Modifier.weight(1f))
+                        WorkspaceCodeText(shown.text, line, pythonLines, modifier = Modifier.weight(1f))
                     }
                     if (shown.truncated) {
                         Text(
@@ -304,10 +306,13 @@ private fun WorkspaceMetadata(entry: WorkspaceEntry, preview: WorkspaceFilePrevi
 /** The lines shown above the one a search found. */
 private const val LINES_ABOVE = 3
 
+/** Where Python's `str.splitlines` ends a line. */
+private val PYTHON_LINE_END = Regex("\r\n|[\n\r\u000B\u000C\u001C-\u001E\u0085\u2028\u2029]")
+
 /** A text file's lines, numbered, from just above [line], which is marked (iOS `WorkspaceCodeText`). */
 @Composable
-private fun WorkspaceCodeText(text: String, line: Int?, modifier: Modifier = Modifier) {
-    val lines = remember(text) { text.split("\n") }
+private fun WorkspaceCodeText(text: String, line: Int?, pythonLines: Boolean, modifier: Modifier = Modifier) {
+    val lines = remember(text, pythonLines) { if (pythonLines) text.split(PYTHON_LINE_END) else text.split("\n") }
     LazyColumn(
         modifier = modifier.fillMaxWidth(),
         state = rememberLazyListState(((line ?: 1) - 1 - LINES_ABOVE).coerceAtLeast(0)),

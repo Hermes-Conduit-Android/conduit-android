@@ -155,7 +155,7 @@ fun WorkspaceScreen(
     var query by rememberSaveable(dashboard, profile) { mutableStateOf("") }
     /** The search to go back to, while the tree shows a folder it found. */
     var leftQuery by rememberSaveable(dashboard, profile) { mutableStateOf<String?>(null) }
-    var leftAt by rememberSaveable { mutableIntStateOf(0) }
+    var leftAt by rememberSaveable { mutableStateOf(0 to 0) }
     /** The root picked by hand: a rotation makes the controller anew, and the search is for this one. */
     var pickedRoot by rememberSaveable(dashboard, profile) { mutableStateOf<String?>(null) }
     val words = query.trim()
@@ -242,12 +242,14 @@ fun WorkspaceScreen(
                 controller.root != root || query.trim() != words -> Unit
                 shown -> {
                     leftQuery = query
-                    leftAt = list.firstVisibleItemIndex
+                    leftAt = list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset
                     query = ""
+                    // Its row is only there to scroll to once the tree's card is on screen.
+                    list.requestScrollToItem(PAST_TREE)
                     focusedFolder = folder
                     revealed = folder
                 }
-                else -> edits.say(tr("This folder couldn't load"), controller.error.orEmpty())
+                else -> edits.say(tr("This folder couldn't load"), controller.error ?: tr(CUT_FOLDERS))
             }
         }
     }
@@ -281,7 +283,7 @@ fun WorkspaceScreen(
     val back = {
         if (leavesSearch) {
             query = leftQuery.orEmpty()
-            if (leftQuery != null) list.requestScrollToItem(leftAt)
+            if (leftQuery != null) list.requestScrollToItem(leftAt.first, leftAt.second)
             leftQuery = null
         } else {
             onBack()
@@ -553,6 +555,7 @@ fun WorkspaceScreen(
             preparingEdit = edits.preparing,
             fromSearch = viewing.fromSearch,
             line = viewing.line,
+            pythonLines = viewing.pythonLines,
         )
     }
     WorkspaceEditDialogs(edits)
@@ -567,6 +570,9 @@ fun WorkspaceScreen(
         )
     }
 }
+
+/** More items than the tree's list has, so it ends on its card. */
+private const val PAST_TREE = 9
 
 /** iOS lets typing settle for as long. */
 private const val SEARCH_PAUSE_MS = 350L
@@ -701,7 +707,10 @@ private class WorkspaceController(
         if (root == scope) found = WorkspaceFound(scope, words, asked, result, failure)
     }
 
-    /** Opens [folder] and the ones above it in the tree; false when one couldn't be read (iOS `reveal`). */
+    /**
+     * Opens [folder] and the ones above it in the tree (iOS `reveal`). False when one couldn't be read,
+     * or when the tree doesn't list it even when read again.
+     */
     suspend fun reveal(folder: String): Boolean {
         val top = WorkspacePaths.normalized(realRoot ?: return false)
         val way = generateSequence(folder, WorkspacePaths::parent).takeWhile { it != top && WorkspacePaths.isIn(it, top) }
@@ -709,7 +718,10 @@ private class WorkspaceController(
             if (entries[path] == null && !load(path)) return false
             expanded = expanded + path
         }
-        return true
+        fun isListed() = rows().any { it.first.path == folder }
+        // The search may know of folders made since the tree was read.
+        if (!isListed()) (way + listOfNotNull(root)).forEach { load(it) }
+        return isListed()
     }
 
     /** Forgets the folders no listing leads to any more, and the rows of closed ones, which are read again on opening. */

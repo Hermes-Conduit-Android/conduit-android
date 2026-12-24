@@ -1031,7 +1031,7 @@ name and inside files. It asks once typing settles. **Names** lists files and
 folders with the tree's own menu; **Inside Files** lists up to five lines of
 each file, and a line opens the file there, Markdown as its source. A folder
 opens in the tree, and Back returns to the search, then clears it, then leaves.
-A file opened from a search is always read from the host, so one that went
+A text file opened from a search is always read from the host, so one that went
 since says so instead of showing an older copy. After a change or Refresh the
 search runs again, and it survives rotation. The host looks for 8 seconds, at
 files up to 2 MB, and gives at most 200 of each kind; Conduit says when it
@@ -1057,7 +1057,7 @@ When the host plugin serves the folder, you can also change it:
   the entry already is. A name that is taken there is refused, never
   replaced. The host lists at most 2000 items of a folder; the sheet and the
   tree say when there are more. A folder past that limit can be found by a
-  search, but not shown in the tree.
+  search, but not shown in the tree: opening it says so and keeps the search.
 - **Duplicate** makes a copy beside the entry ("notes copy.md"). When the
   plugin reports `workspace-copy`, **Copy** remembers one file or folder, and
   a folder's menu or **+** then offers **Paste** under the same root. A paste

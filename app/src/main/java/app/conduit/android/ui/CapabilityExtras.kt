@@ -43,6 +43,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
@@ -1011,14 +1012,19 @@ internal fun ExtraSearchBar(query: String, hint: String, onQuery: (String) -> Un
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.weight(1f).padding(end = if (query.isEmpty()) 14.dp else 0.dp).padding(vertical = 12.dp)) {
-            if (query.isEmpty()) Text(hint, color = ConduitColors.TextSecondary, fontSize = 15.sp)
             BasicTextField(
                 value = query,
                 onValueChange = onQuery,
                 singleLine = true,
                 textStyle = TextStyle(color = ConduitColors.TextPrimary, fontSize = 15.sp),
                 cursorBrush = SolidColor(ConduitColors.Accent),
-                modifier = Modifier.fillMaxWidth().semantics { contentDescription = hint },
+                modifier = Modifier.fillMaxWidth(),
+                decorationBox = { field ->
+                    // Stays unseen under what is typed, as the field's name for TalkBack.
+                    val color = if (query.isEmpty()) ConduitColors.TextSecondary else Color.Transparent
+                    Text(hint, color = color, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    field()
+                },
             )
         }
         if (query.isNotEmpty()) {

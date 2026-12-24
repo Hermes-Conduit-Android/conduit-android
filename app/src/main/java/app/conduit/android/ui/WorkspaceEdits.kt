@@ -92,6 +92,8 @@ data class WorkspaceViewing(
     val fromSearch: Boolean = false,
     /** The line to show first, counted from 1. */
     val line: Int? = null,
+    /** The host's own search counts lines as Python does. One over SSH, whose matches have no date, only at "\n". */
+    val pythonLines: Boolean = line != null && entry.modified != null,
 )
 
 /** An entry to paste, with the target it was copied from. */
@@ -327,7 +329,7 @@ class WorkspaceEditsViewModel(
             val saved = open.save(replacing) ?: return@launch catchUp(open.target, open.entry, open.latest)
             forget(open.target, saved)
             // Another file may have been opened meanwhile.
-            if (viewing?.entry?.path == saved.path) viewing = WorkspaceViewing(saved, open.target)
+            if (viewing?.entry?.path == saved.path) viewing = viewing?.copy(entry = saved, target = open.target)
             change = WorkspaceChange(open.target.root, succeeded = true)
             // Words typed during the save stay open as a draft of their own.
             if (editor === open && !open.hasChanges) editor = null
@@ -353,6 +355,8 @@ class WorkspaceEditsViewModel(
         val shown = viewing
         if (shown?.entry?.path != now.path || shown.entry == now) return
         viewing = shown.copy(entry = now, target = target)
+        // A search's row lacks a size, and over SSH a date: that alone is no change.
+        if (shown.entry.run { copy(size = size ?: now.size, modified = modified ?: now.modified) } == now) return
         change = WorkspaceChange(target.root, succeeded = true, found = true)
     }
 
