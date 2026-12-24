@@ -3,7 +3,6 @@ package app.conduit.android.ui
 import app.conduit.android.computer.ComputerHost
 import app.conduit.android.computer.ComputerLink
 import app.conduit.android.computer.ComputerPairing
-import app.conduit.android.data.MiniAppParse
 import app.conduit.android.net.DashboardUrl
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -11,6 +10,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
+import java.text.BreakIterator
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicLong
 
 /**
@@ -96,7 +97,7 @@ data class ConnectLink(
                 }
                 if (scheme != "http" && scheme != "https") return Scan.Unreadable
                 val url = trimmed.toHttpUrlOrNull() ?: return Scan.Unreadable
-                if (!isCleanAddress(url) || (scheme == "http" && SignInViewModel.insecureWarning(trimmed))) {
+                if (!isCleanAddress(url) || (scheme == "http" && !DashboardUrl.isOnlyOnHermesComputer(trimmed) && SignInViewModel.insecureWarning(trimmed))) {
                     return Scan.Unreadable
                 }
                 return Scan.Address(trimmed)
@@ -123,32 +124,17 @@ data class ConnectLink(
                 }
             }
             val collapsed = cleaned.toString().trim().split(WHITESPACE).filter { it.isNotEmpty() }.joinToString(" ")
+            val graphemes = BreakIterator.getCharacterInstance(Locale.ROOT).apply { setText(collapsed) }
             var end = 0
             var clusters = 0
-            while (end < collapsed.length && clusters < MAX_NAME_LENGTH) {
-                end = nextGraphemeEnd(collapsed, end)
+            while (clusters < MAX_NAME_LENGTH) {
+                val next = graphemes.next()
+                if (next == BreakIterator.DONE) break
+                end = next
                 clusters++
             }
             return collapsed.substring(0, end).trim { it.isWhitespace() || it.code == ZWJ }.ifEmpty { null }
         }
-
-        /** UAX #29-aware cluster boundary: joins across ZWJ only for emoji sequences (GB11), not ordinary letters. */
-        private fun nextGraphemeEnd(text: String, start: Int): Int {
-            val rawEnd = MiniAppParse.clusterEnd(text, start)
-            var searchFrom = start
-            var prevPictographic = isEmojiPictographic(text.codePointAt(start))
-            while (true) {
-                val zwjIdx = text.indexOf(ZWJ.toChar(), searchFrom)
-                if (zwjIdx < 0 || zwjIdx >= rawEnd) return rawEnd
-                val afterZwj = if (zwjIdx + 1 < rawEnd) text.codePointAt(zwjIdx + 1) else -1
-                if (!prevPictographic || afterZwj < 0 || !isEmojiPictographic(afterZwj)) return zwjIdx + 1
-                prevPictographic = true
-                searchFrom = zwjIdx + 1 + Character.charCount(afterZwj)
-            }
-        }
-
-        private fun isEmojiPictographic(cp: Int): Boolean =
-            cp in 0x1F000..0x1FAFF || cp in 0x2600..0x27BF || cp in 0x2300..0x23FF || cp == 0x203C || cp == 0x2049 || cp == 0x3030 || cp == 0x303D || cp == 0x3297 || cp == 0x3299
 
         private fun isCleanAddress(url: okhttp3.HttpUrl) =
             url.username.isEmpty() && url.password.isEmpty() && url.query == null && url.fragment == null

@@ -37,7 +37,8 @@ internal data class ConnectLinkTarget(
 
 /** Resolves a sign-in code's display name and saved status against [savedDashboards] (iOS `ConnectLinkSheet`). */
 internal fun resolveConnectLinkTarget(link: ConnectLink, savedDashboards: List<SavedDashboardEntry>): ConnectLinkTarget {
-    val saved = savedDashboards.firstOrNull { runCatching { DashboardUrl.normalize(it.baseUrl) }.getOrNull() == link.url }
+    val key = DashboardRegistry.key(link.url)
+    val saved = savedDashboards.firstOrNull { DashboardRegistry.key(it.baseUrl) == key }
     val codeName = link.name?.takeIf {
         saved == null && savedDashboards.none { d -> DashboardRegistry.foldLabel(d.displayName) == DashboardRegistry.foldLabel(it) }
     }

@@ -62,6 +62,16 @@ class ConnectLinkSheetTest {
         assertEquals("home.example", matched.displayHost)
         assertNull(matched.codeName)
 
+        // Matches DashboardRegistry.key case-insensitively on path as well.
+        val pathEntry = SavedDashboardEntry("3", "https://home.example/Dash", name = "Path")
+        val pathMatched = resolveConnectLinkTarget(
+            ConnectLink("https://home.example/dash", "eric", "pw", null, name = "Other"),
+            listOf(pathEntry),
+        )
+        assertEquals(pathEntry, pathMatched.savedDashboard)
+        assertEquals("Path", pathMatched.displayName)
+        assertNull(pathMatched.codeName)
+
         // Different scheme is a distinct registry endpoint: must not inherit Saved badge or hide http://.
         val differentScheme = resolveConnectLinkTarget(
             ConnectLink("http://home.example", "eric", "pw", null, name = "Home"),

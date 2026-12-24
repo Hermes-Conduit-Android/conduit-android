@@ -1286,6 +1286,7 @@ class SignInViewModelTest {
         assertFalse(vm.state.value.signedIn)
         assertNull(conn.lastCredentials)
         assertNull(CloudflareAccessHolder.current)
+        assertEquals(listOf("", "", "", "", "", ""), with(vm.state.value) { listOf(url, username, password, token, cfClientId, cfClientSecret) })
     }
 
     @Test

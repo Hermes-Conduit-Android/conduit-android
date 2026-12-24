@@ -242,6 +242,12 @@ class DashboardRegistry(
     }
 
     companion object {
+        internal fun key(baseUrl: String): String = try {
+            DashboardUrl.normalize(baseUrl.trim()).trimEnd('/').lowercase()
+        } catch (e: IllegalArgumentException) {
+            baseUrl.trim().trimEnd('/').lowercase()
+        }
+
         internal fun foldLabel(text: String): String =
             java.text.Normalizer.normalize(text.trim(), java.text.Normalizer.Form.NFD)
                 .filter { Character.getType(it) != Character.NON_SPACING_MARK.toInt() }
@@ -276,12 +282,6 @@ class DashboardRegistry(
 
     /** Whether biometric unlock guards any saved sign-in. */
     @Synchronized fun anyRequiresBiometric(): Boolean = state.dashboards.any { it.signedIn && it.requireBiometric }
-
-    private fun key(baseUrl: String): String = try {
-        DashboardUrl.normalize(baseUrl.trim()).trimEnd('/').lowercase()
-    } catch (e: IllegalArgumentException) {
-        baseUrl.trim().trimEnd('/').lowercase()
-    }
 }
 
 /**

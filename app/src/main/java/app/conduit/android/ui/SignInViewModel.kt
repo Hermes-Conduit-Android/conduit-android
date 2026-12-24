@@ -1116,11 +1116,17 @@ class SignInViewModel(
         }
     }
 
-    /** Stops an attempt under way, for a caller that leaves this form but not its screen. */
+    /** Stops an attempt under way and clears held secrets, for a caller that leaves this form but not its screen. */
     fun abandon() {
         viewModelScope.coroutineContext.cancelChildren()
         clearPendingInsecure()
-        _state.update { it.copy(busy = false) }
+        _state.update {
+            it.copy(
+                url = "", username = "", password = "", token = "",
+                cfClientId = "", cfClientSecret = "", cfCookieHeader = "", cfCookieOrigin = "",
+                busy = false,
+            )
+        }
         restoreCloudflareAccess()
     }
 

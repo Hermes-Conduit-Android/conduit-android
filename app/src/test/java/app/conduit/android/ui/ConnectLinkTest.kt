@@ -91,6 +91,8 @@ class ConnectLinkTest {
         assertEquals("a".repeat(39) + emoji, ConnectLink.displayName("a".repeat(39) + emoji + "\u200Dc"))
         val family = "\uD83D\uDC68\u200D\uD83D\uDC69\u200D\uD83D\uDC67\u200D\uD83D\uDC66"
         assertEquals(family.repeat(ConnectLink.MAX_NAME_LENGTH), ConnectLink.displayName(family.repeat(50)))
+        val extendedPictographic = "\u00A9\uFE0F\u200D\uD83D\uDD25"
+        assertEquals("a".repeat(39) + extendedPictographic, ConnectLink.displayName("a".repeat(39) + extendedPictographic))
     }
 
     @Test
@@ -143,6 +145,9 @@ class ConnectLinkTest {
 
         val lanScan = ConnectLink.scan("http://192.168.1.28:9119")
         assertEquals(ConnectLink.Scan.Address("http://192.168.1.28:9119"), lanScan)
+
+        assertEquals(ConnectLink.Scan.Address("http://0.0.0.0:9119"), ConnectLink.scan("http://0.0.0.0:9119"))
+        assertEquals(ConnectLink.Scan.Address("http://app.localhost:9119"), ConnectLink.scan("http://app.localhost:9119"))
 
         val httpsScan = ConnectLink.scan("https://hermes.example/dash")
         assertEquals(ConnectLink.Scan.Address("https://hermes.example/dash"), httpsScan)
