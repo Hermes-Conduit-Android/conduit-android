@@ -35,6 +35,7 @@ import app.conduit.android.data.EncryptedRegistryStorage
 import app.conduit.android.data.FeedSource
 import app.conduit.android.data.FeedsStore
 import app.conduit.android.data.HermesInboxStore
+import app.conduit.android.data.HiddenChatSources
 import app.conduit.android.data.KeptCredentialStore
 import app.conduit.android.data.KeptDashboard
 import app.conduit.android.data.ModelPickerPrefs
@@ -680,6 +681,7 @@ class ConduitApp : Application() {
             shortcutInbox.forgetDashboard(removed.id)
             phoneSyncController.forgetDashboard(removed.id)
             ModelPickerPrefs.forgetDashboard(this, removed.id)
+            HiddenChatSources.forgetDashboard(HiddenChatSources.prefs(this), removed.id)
             CustomHeaderStore.shared.forget(removed.baseUrl, remaining = dashboardRegistry.dashboards().map { it.baseUrl })
             chatCategories.forgetDashboard(removed.id)
             FeedOrders.forgetDashboard(this, removed.id)

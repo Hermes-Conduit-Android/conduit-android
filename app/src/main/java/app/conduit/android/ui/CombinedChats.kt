@@ -19,7 +19,9 @@ import app.conduit.android.data.CombinedDashboard
 import app.conduit.android.data.DashboardMark
 import app.conduit.android.data.PulseFeedPage
 import app.conduit.android.data.SessionManagement
+import app.conduit.android.data.SessionSource
 import app.conduit.android.data.SessionsFilter
+import app.conduit.android.data.chatSource
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
 import app.conduit.android.net.SocketState
@@ -65,12 +67,21 @@ data class CombinedChatsState(
     val loaded: Boolean = false,
     val error: String? = null,
 ) {
-    /** The chats a filter and search leave: each once, or all of [dashboardId]'s when one is picked. */
+    /** The sources the filter menu offers in All. */
+    val listedSources: Set<SessionSource> get() = chats.mapTo(HashSet()) { it.session.chatSource }
+
+    /**
+     * The chats a filter and search leave: each once, or all of [dashboardId]'s when one is picked. Chosen [sources]
+     * list their chats alone; else each chat follows what Show in Chats leaves out on its own dashboard and profile
+     * ([hiddenOf]), except a pinned one or one searched for (iOS `chatListHides`).
+     */
     internal fun shown(
         filter: SessionsFilter,
         local: LocalChatFilter,
         query: String,
         dashboardId: String? = null,
+        sources: Set<SessionSource> = emptySet(),
+        hiddenOf: (CombinedChat) -> Set<SessionSource> = { emptySet() },
     ): List<CombinedChat> = when (dashboardId) {
         null -> chats
         else -> (chats + copies).filter { it.mark.dashboardId == dashboardId }.sortedByDescending { it.session.updatedAt ?: 0.0 }
@@ -88,7 +99,9 @@ data class CombinedChatsState(
             LocalChatFilter.Pinned -> session.pinned
             LocalChatFilter.Unread -> session.unread == true
         }
-        progressOk && localOk && (
+        val sourceOk = if (sources.isNotEmpty()) session.chatSource in sources
+        else session.pinned || query.isNotBlank() || session.chatSource !in hiddenOf(chat)
+        progressOk && localOk && sourceOk && (
             query.isBlank() || listOf(session.title, session.preview.orEmpty(), chat.profile, chat.mark.name)
                 .any { it.contains(query, ignoreCase = true) }
             )

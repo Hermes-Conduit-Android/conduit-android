@@ -18,6 +18,7 @@ import app.conduit.android.data.InMemoryRegistryStorage
 import app.conduit.android.data.KeptCredentialStore
 import app.conduit.android.data.KeptDashboard
 import app.conduit.android.data.PulseApi
+import app.conduit.android.data.SessionSource
 import app.conduit.android.data.SessionsFilter
 import app.conduit.android.net.AuthMode
 import app.conduit.android.net.DashboardHttp
@@ -113,6 +114,22 @@ class CombinedScreensTest {
         assertEquals("atlas", vm.state.value.chats.last().profile)
         val work = vm.state.value.shown(SessionsFilter.All, LocalChatFilter.None, "", dashboardId = "work")
         assertEquals(listOf("w1"), work.map { it.session.id })
+    }
+
+    @Test fun `each chat follows the hidden sources of its own dashboard, unless its source is chosen`() = runTest(dispatcher) {
+        val vm = chats()
+        fun telegram(id: String, at: Double, pinned: Boolean = false) = chat(id, at, pinned).copy(source = "telegram")
+        homeLink.profileChatsResult = mapOf("default" to listOf(chat("h1", 40.0), telegram("h2", 30.0), telegram("h3", 20.0, pinned = true)))
+        workLink.profileChatsResult = mapOf("default" to listOf(telegram("w1", 10.0)))
+        advanceUntilIdle()
+        fun shown(query: String = "", vararg sources: SessionSource) =
+            vm.state.value.shown(SessionsFilter.All, LocalChatFilter.None, query, sources = sources.toSet()) { chat ->
+                if (chat.mark.dashboardId == "home") setOf(SessionSource.Telegram) else emptySet()
+            }.map { it.session.id }
+        assertEquals(listOf("h1", "h3", "w1"), shown())
+        assertEquals("a search finds a hidden one", listOf("h2"), shown("Chat h2"))
+        assertEquals(listOf("h2", "h3", "w1"), shown("", SessionSource.Telegram))
+        assertEquals(setOf(SessionSource.Chat, SessionSource.Telegram), vm.state.value.listedSources)
     }
 
     @Test fun `a dashboard that stops answering keeps what it showed`() = runTest(dispatcher) {

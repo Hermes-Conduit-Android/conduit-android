@@ -94,6 +94,27 @@ class ReadAloudControllerTest {
         }
     }
 
+    @Test fun `a speaker taken over from the assistant reads another dashboard's reply through its own Hermes`() {
+        val app = RuntimeEnvironment.getApplication()
+        val here = mutableListOf<String>()
+        val there = mutableListOf<String>()
+        val assistant = ReplySpeaker(app) { hermes(here, onFinish = { kotlinx.coroutines.awaitCancellation() }) }
+        val controller = controller(app, mutableListOf(), mutableListOf())
+        try {
+            assistant.speak("From the assistant", VoiceSpeechOutput.Hermes, rate = 1f) {}
+            assertTrue(controller.adopt("m1", "From the assistant", assistant))
+            ShadowLooper.idleMainLooper()
+            controller.stop()
+            here.clear()
+            controller.toggle("m2", "From there", from = hermes(there))
+            ShadowLooper.idleMainLooper()
+            assertEquals(listOf("From there"), there)
+            assertEquals(emptyList<String>(), here)
+        } finally {
+            controller.release()
+        }
+    }
+
     @Test fun `streaming reply appends text deltas and finishes once`() {
         val app = RuntimeEnvironment.getApplication()
         val appended = mutableListOf<String>()
@@ -335,6 +356,64 @@ class ReadAloudControllerTest {
         } finally {
             gate.complete(true)
             controller.release()
+        }
+    }
+
+    @Test fun `adopt transfers live playback with controls wake hold and stop`() {
+        val app = RuntimeEnvironment.getApplication()
+        val appended = mutableListOf<String>(); val events = mutableListOf<String>()
+        val prevGate = kotlinx.coroutines.CompletableDeferred<Boolean>()
+        val gate = kotlinx.coroutines.CompletableDeferred<Boolean>()
+        val controller = controller(app, appended, mutableListOf(), onFinish = { prevGate.await() }).apply {
+            pauseWake = { onReady -> events += "pause"; onReady() }
+            resumeWake = { events += "resume" }
+        }
+        var cancelled = false
+        fun speaker(finish: suspend () -> Boolean) = ReplySpeaker(app) {
+            object : VoiceBackend {
+                override suspend fun transcribe(dataUrl: String) = ""
+                override suspend fun speak(text: String) = byteArrayOf()
+                override suspend fun openSpeechStream(
+                    output: VoiceSpeechOutput, fallsBackToOnDevice: Boolean, onStart: (Int) -> Unit,
+                    onPcm16: (ByteArray, Int) -> Unit, onEncodedAudio: suspend (ByteArray) -> Unit,
+                    openOnDevice: () -> VoiceSpeechStream, hasStartedPlayback: (() -> Boolean)?, onDiscardPendingAudio: () -> Boolean,
+                ) = object : VoiceSpeechStream {
+                    override suspend fun append(text: String) {}
+                    override suspend fun finish(): Boolean = finish()
+                    override fun cancel() { cancelled = true }
+                }
+            }
+        }
+        val idle = ReplySpeaker(app) { null }
+        val first = speaker { gate.await() }
+        val second = speaker { kotlinx.coroutines.CompletableDeferred<Boolean>().await() }
+        try {
+            controller.toggle("m-prev", "Previous."); ShadowLooper.idleMainLooper()
+            assertFalse(controller.adopt("m-idle", "Unused", idle)); assertTrue(controller.isActive("m-prev"))
+
+            var oldEnded = false
+            first.speak("Assistant reply.", VoiceSpeechOutput.Hermes, rate = 1.25f) { oldEnded = true }
+            ShadowLooper.idleMainLooper()
+            assertTrue(controller.adopt("m-assist", "Assistant reply.", first))
+            assertFalse(oldEnded); assertFalse(cancelled); assertTrue(controller.isActive("m-assist"))
+            assertEquals("Assistant reply.", controller.nowReading?.title)
+            assertEquals(ReadAloudSpeed.closest(1.25f), controller.speed)
+            assertEquals("pause", events.last())
+
+            controller.readReplyUpdate("m-auto", "Ignored", complete = false)
+            assertTrue(controller.isActive("m-assist")); assertEquals(listOf("Previous."), appended)
+            controller.changeSpeed(ReadAloudSpeed.closest(1.5f)); assertEquals(1.5f, first.rate, 0.001f)
+
+            gate.complete(true); ShadowLooper.idleMainLooper()
+            assertEquals(ReadAloudController.State.Idle, controller.state); assertEquals("resume", events.last())
+
+            second.speak("Long reply.", VoiceSpeechOutput.Hermes, rate = 1f) {}; ShadowLooper.idleMainLooper()
+            assertTrue(controller.adopt("m-stop", "Long reply.", second)); assertFalse(cancelled)
+            controller.stop(); ShadowLooper.idleMainLooper()
+            assertTrue(cancelled); assertFalse(second.isSpeaking); assertEquals("resume", events.last())
+        } finally {
+            prevGate.complete(true); gate.complete(true)
+            idle.shutdown(); first.shutdown(); second.shutdown(); controller.release()
         }
     }
 }

@@ -28,6 +28,7 @@ import app.conduit.android.data.CombinedDashboard
 import app.conduit.android.data.Credentials
 import app.conduit.android.data.DashboardMark
 import app.conduit.android.data.InMemoryCredentialStore
+import app.conduit.android.data.SessionSource
 import app.conduit.android.net.AuthMode
 import app.conduit.android.proto.SessionSummary
 import java.io.IOException
@@ -79,17 +80,21 @@ class ChatCategoriesUiTest {
     @After fun tearDown() = scope.coroutineContext[Job]!!.cancel()
 
     /** A chat last active [days] ago (0: just now). */
-    private fun chat(id: String, days: Int, pinned: Boolean = false, unread: Boolean = false) = SessionSummary(
+    private fun chat(
+        id: String, days: Int, pinned: Boolean = false, unread: Boolean = false, source: String = "gui",
+    ) = SessionSummary(
         id = id, title = "Chat $id", preview = null, updatedAt = System.currentTimeMillis() / 1000.0 - days * 86_400,
-        profile = "default", archived = false, pinned = pinned, unread = unread,
+        profile = "default", archived = false, pinned = pinned, unread = unread, source = source,
     )
 
     private fun file(name: String, vararg ids: String) = ids.forEach { store.file(setOf(it), it, "default", name) }
 
-    private fun show(vararg rows: SessionSummary, search: String = "", all: AllChats? = null) {
+    private fun show(
+        vararg rows: SessionSummary, search: String = "", sources: Set<SessionSource> = emptySet(), all: AllChats? = null,
+    ) {
         connection.sessionsResult = rows.toList()
         connection.saved = credentials.load()
-        val viewModel = SessionsViewModel(connection, credentials, categoryStore = store)
+        val viewModel = SessionsViewModel(connection, credentials, categoryStore = store).apply { setSources(sources) }
         compose.setContent {
             MaterialTheme {
                 val state by viewModel.state.collectAsState()
@@ -115,6 +120,8 @@ class ChatCategoriesUiTest {
                     onOpenProfiles = {},
                     onOpenDashboards = {},
                     onSelectFilter = { _, _ -> },
+                    onSelectSources = {},
+                    onHideSources = {},
                     onToggleSearch = {},
                     onSearchChange = {},
                     onOpenNeedsYou = {},
@@ -188,6 +195,17 @@ class ChatCategoriesUiTest {
         show(chat("a", 1), chat("b", 1), search = "chat A")
         assertOrder("Yesterday", "Chat a")
         compose.onAllNodesWithContentDescription("Work, Category options").assertCountEquals(0)
+    }
+
+    /** iOS keeps the list's sections for a source, unlike for its other filters. */
+    @Test fun `a chosen source keeps the headings`() {
+        file("Work", "mine", "tele")
+        show(
+            chat("mine", 1), chat("tele", 1, source = "telegram"), chat("loose", 1, source = "telegram"),
+            sources = setOf(SessionSource.Telegram),
+        )
+        assertOrder("Work", "Chat tele", "Yesterday", "Chat loose")
+        assertGone("Chat mine")
     }
 
     @Test fun `a long category shows its newest five, and marks what it hides`() {
@@ -284,5 +302,21 @@ class ChatCategoriesUiTest {
         compose.onNodeWithText("Chat c1", useUnmergedTree = true).performTouchInput { longClick() }
         compose.onNodeWithText("Archive").assertExists()
         compose.onNodeWithText("Category").assertDoesNotExist()
+    }
+
+    @Test fun `All lists the chosen source's chats and leaves Show in Chats to each profile's list`() {
+        connection.profilesResult = listOf("default")
+        connection.profileChatsResult = mapOf("default" to listOf(chat("own", 0), chat("tele", 0, source = "telegram")))
+        val home = DashboardMark("home", "Home", "H", 0)
+        val list = CombinedChatsViewModel(MutableStateFlow(listOf(CombinedDashboard(home, connection))))
+        show(
+            sources = setOf(SessionSource.Telegram),
+            all = AllChats(list, listOf(home), faceOf = { null }, onOpen = {}, onRename = {}, onDelete = {}),
+        )
+        compose.onNodeWithText("Chat tele", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("Chat own", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithContentDescription("Filter chats", useUnmergedTree = true).performClick()
+        compose.onNodeWithText("Sources").assertExists()
+        compose.onNodeWithText("Show in Chats").assertDoesNotExist()
     }
 }

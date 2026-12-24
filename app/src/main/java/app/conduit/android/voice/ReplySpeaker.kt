@@ -37,7 +37,8 @@ import kotlin.coroutines.resumeWithException
  */
 class ReplySpeaker(
     context: Context,
-    private val backend: () -> VoiceBackend?,
+    /** Asked at the start of each reply; [ReadAloudController] sets its own on a speaker it takes over. */
+    internal var backend: () -> VoiceBackend?,
     private val audioUsage: Int = AudioAttributes.USAGE_MEDIA,
 ) {
     constructor(context: Context, backend: () -> VoiceBackend?) : this(context, backend, AudioAttributes.USAGE_MEDIA)
@@ -337,6 +338,13 @@ class ReplySpeaker(
     fun stop() {
         if (!isSpeaking && current == null && player == null && pcm == null && deviceStream == null) return
         stopInternal()
+    }
+
+    /** Swaps callbacks without stopping audio; returns whether sound started, or null if idle. */
+    fun transferCallbacks(onStart: () -> Unit, onEnd: (Outcome) -> Unit): Boolean? = synchronized(playerLock) {
+        if (!isSpeaking) return null
+        this.onStart = onStart; this.onEnd = onEnd
+        startedSpeaking || pcm?.hasPlaybackStarted() == true
     }
 
     fun shutdown() {
