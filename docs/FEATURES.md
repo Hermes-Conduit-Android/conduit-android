@@ -1477,6 +1477,14 @@ has no live STT, that profile stops trying until the app restarts and
 uploads are used instead; a mere transport blip only sends that one
 utterance to the upload.
 
+**Settings > Voice > Dictation & voice messages > Listens with** chooses the
+Hermes speech recognizer (`stt.provider`) for the active bot or, with
+**All bots**, for every bot at once. Choices come from each bot's Hermes
+schema, including user-defined command providers such as `qwen3`. A bot
+that does not offer the chosen recognizer is skipped and named, so it stays
+able to transcribe. The picker is dimmed and disabled while neither
+dictation nor voice messages use Hermes.
+
 ### Calls from Hermes (incoming only)
 
 Hermes can ring your phone like a real call. Conduit registers one
