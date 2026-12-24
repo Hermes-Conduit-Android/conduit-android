@@ -865,6 +865,7 @@
     <string name="l_5837eea18d69" formatted="false">"現在マイクを使用できません。"</string>
     <string name="l_584fc827a51f" formatted="false">"サンドボックスは%sで動作しています。画面には%sが必要です。切り替えてもファイルは残り、中にインストールしたパッケージは使うときに戻ります。"</string>
     <string name="l_5853af6a915c" formatted="false">"先読みでは取り上げられませんでした"</string>
+    <string name="l_5876266fb23f" formatted="false">"音声認識"</string>
     <string name="l_58bd096fdfee" formatted="false">"無効になりました"</string>
     <string name="l_58d7f4e6160c" formatted="false">"HermesのマシンにTailscaleがインストールされています。"</string>
     <string name="l_58f6fd2d0f70" formatted="false">"Hermesが考えています"</string>
@@ -2401,6 +2402,7 @@
     <string name="l_fabcacd2a76a" formatted="false">"タブレット"</string>
     <string name="l_facfb88e8b43" formatted="false">"すべて削除"</string>
     <string name="l_fad0554cb2ea" formatted="false">"ワークツリー"</string>
+    <string name="l_fae60b308a6d" formatted="false">"Nousサブスクリプション"</string>
     <string name="l_fb06270f7c21" formatted="false">"ページ"</string>
     <string name="l_fb28ea16c3e3" formatted="false">"スケジュール済みジョブがありません"</string>
     <string name="l_fb710f5e7493" formatted="false">"これについて話す"</string>
