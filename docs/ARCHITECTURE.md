@@ -100,7 +100,7 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
   keep encrypted saved sign-ins for multiple dashboards; `AppLock` (`data/AppLock.kt`) is the one-unlock-per-launch biometric gate a saved sign-in
   can require. Feature APIs/stores sit beside `Connection` and are reached through it or through `ConduitApp` wiring: Kanban
   (`KanbanApi`, `KanbanBoardAdmin`, `KanbanComposer`), Cron (`CronApi`, `CronBlueprint`, `CronPins`), Pulse (`PulseApi`), Groups/rooms
-  + files + invites (`GroupsApi`, `RoomFiles`, `RoomInvites`), Artifacts (`ArtifactsApi`), read-only Workspace files (`WorkspaceFiles`,
+  + files + invites (`GroupsApi`, `RoomFiles`, `RoomInvites`), Artifacts (`ArtifactsApi`), Workspace files (`WorkspaceFiles`, `WorkspaceDocument`,
   `WorkspacePaths`, `WorkspaceTextCache`), BotWork (`BotWorkApi`, `BotWorkStore`, `BotWorkDiskCache`), SkillHub (`SkillHub.kt`),
   Connectors (`Connectors.kt`), Capabilities/plugins (`Capabilities.kt`, `NotifierPluginCapabilities`), Profile/model config
   (`ProfileConfigApi`, `ModelDefaults`, `ModelExtras`, `ProviderSettingsApi`), `NeedsYou` (`NeedsYou.kt`: `NeedsYouApi`/`NeedsYouStore` over
@@ -109,6 +109,8 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
   `sessions.changed` coalescing), Inbox feeds (`Feeds.kt` models without sender tokens, list rules and `FeedsApi` over
   `/api/plugins/conduit_push/feeds`; app-scoped `FeedsStore.kt` reads every profile's feeds, binds each request to the
   dashboard it was opened on, and broadcasts read marks; `FeedIcons.kt` suggests each feed's icon and keeps chosen ones on the phone),
+  chat categories (`ChatCategories.kt` is the synced value, its merge and the Chats list's split; app-scoped `ChatCategoriesStore.kt` keeps a copy per
+  dashboard and the copy last agreed on per profile, and merges over `/api/plugins/conduit_push/conduit-prefs`),
   Let Hermes change settings (`AgentSettings.kt` model and per-request decision; app-scoped, main-thread `AgentSettingsSync.kt` exchanges the
   list, answers and requests in one `PUT /api/plugins/conduit_push/conduit-settings` and holds what waits for the user or can be undone.
   The list itself is `voice/VoiceAgentSettings.kt`: to offer another setting, add an entry that writes through the setter its page uses, small
@@ -197,13 +199,14 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
   live-voice `ask_thread` instructions).
 - **`update/`**. Self-update from GitHub Releases: `AppUpdateController` coordinates checks (Stable/Pre-release channels), cached APK
   downloads (`UpdateCache`, `UpdateNotifier`), Data Saver/Wi-Fi-only constraints; `GitHubReleaseClient` fetches over an HTTPS-only
-  host allowlist, honors ETags, and verifies SHA-256 before `ApkInstaller` runs.
+  host allowlist, honors ETags, and verifies SHA-256 before `ApkInstaller` runs. `ConduitApp` only triggers `onAppOpened()` and allows
+  automatic install prompts (`canPromptForUpdates()`) while `MainActivity` is open and unlocked without `AssistantActivity` overlaid.
 - **`ui/`**. Compose UI: `AppNav` (navigation host, routes above; calls `resolveWidgetLaunch` in `ui/WidgetLaunchRouting.kt` to
   switch a widget/shortcut link's saved dashboard and profile, including profile-scoped Talk links that match iOS's profile
   parameter on the voice intent, respecting saved credentials and the biometric lock), screens
   (`ChatScreen`, `BotsScreen`, `ProjectsScreen`, `SessionsScreen`, `PulseScreen`, `InboxScreen`, `FeedsMailbox`, `FeedReportsScreen`, `FeedReportScreen`, `FeedSettingsScreen`, `TasksScreen`, `WorkspaceScreen`,
   `ArtifactsScreen`, `ShortcutInboxScreen`, settings, sign-in, pairing), ViewModels (`ChatViewModel`, `BotsViewModel`,
-  `SignInViewModel`, …), `MarkdownContent`, `LockScreen`, and `ConduitTheme` (`ConduitTheme` lives **directly in `ui/`** at
+  `SignInViewModel`, `WorkspaceEditsViewModel` for the Folder screen's drafts and changes, …), `MarkdownContent`, `LockScreen`, and `ConduitTheme` (`ConduitTheme` lives **directly in `ui/`** at
   `ui/ConduitTheme.kt`, not in `ui/theme/`).
 - **`ui/cards/`**. Views for `proto` rich cards, dispatched by the exhaustive `when` over `RichCard` in `CardFrame.kt` (that `when`
   in `RichCardView` is the source of truth for kinds): board, callout, composed, contact, diff, info, map/place/places, media, review,
@@ -278,7 +281,8 @@ One active dashboard + profile at a time (`Connection` in `data/Connection.kt`; 
   encrypted on-device; a saved sign-in may require the biometric lock (`data/AppLock.kt`).
 - **Extra headers** for any other reverse proxy live in `CustomHeaderStore` (`net/CustomHeaders.kt`): by exact HTTPS origin, in the
   encrypted file `conduit_headers`, kept on Sign Out and dropped by `DashboardRegistry.onDashboardRemoved` unless another saved dashboard
-  has the same origin. `CustomHeadersInterceptor` puts them on every request of the shared client to that origin, the socket upgrades
+  has the same origin. The screens open that file off the main thread (`savedExtraHeaders`); a request that comes first opens it
+  itself or waits. `CustomHeadersInterceptor` puts them on every request of the shared client to that origin, the socket upgrades
   included, and never replaces a header the request already has. It runs after `CloudflareAccessInterceptor`, so the Access token wins.
   `RelayClient` takes the interceptor off its copy of the client. OkHttp and WebView both keep such headers on a redirect to another
   origin, so `DashboardAuth`, `DashboardHttp` and `RpcSocket` follow redirects only within the origin (`SameOriginRedirectInterceptor`),
@@ -286,6 +290,8 @@ One active dashboard + profile at a time (`Connection` in `data/Connection.kt`; 
   without them. A native browser sign-in needs `Authorization` for its own bearer: when an extra header takes that name and Hermes offers
   its session token, `SignInViewModel` asks for the token instead. A socket upgrade answered 401 or 403 fails with
   `SocketSignInRefusedException`, which the token form shows as a refused token, naming the proxy too when it takes `Authorization`.
+  A 401 or 403 while looking the dashboard up (`/api/status`, `/api/auth/providers`) is `AuthError.AccessDenied`, not a wrong password:
+  no sign-in was sent, so something in front of Hermes refused it. The reconnect loop keeps trying on it.
 - **TLS trust** is Android's alone, for OkHttp, the socket and the WebViews: `res/xml/network_security_config.xml` lists the system's
   certificates and the ones the user installed, and permits cleartext. No code accepts a certificate Android refuses.
   `readServerCertificate` (`data/ServerCertificate.kt`, behind `ui/ServerCertificateScreen.kt`) reads the chain a server presents through a
@@ -427,6 +433,11 @@ phone (`ConduitApp`).
   `QwenLiveProtocol.kt`) sharing one Gemini-shaped session (`voice/live/GeminiLiveSession.kt` +
   `GeminiLiveConversationController.kt`); each provider has a `LiveWire` adapter translating its wire to and from the shared frames
   (Gemini native; `QwenLiveAdapter` for DashScope; `GrokLiveAdapter` for the host-relayed xAI socket).
+- **Provider consent** (`voice/VoicePrefs.kt` `liveConsent`, `ui/LiveVoiceConsentViews.kt`): the controller refuses to start for a
+  provider the user hasn't allowed, before it asks the host for a credential, and the call screen shows the question in place of the call.
+- **Photos on a call** (`ui/CallCamera.kt`): `addCallPhoto` stages the photo as the chat's pending picture (`ScreenQuestionStore`, kind
+  `PHOTO`), then `GeminiLiveConversationController.sharePhoto` sends Gemini or Qwen a `LiveVoicePhotoFrame` copy as `realtimeInput.video`
+  (Qwen's adapter makes it `input_image_buffer.append`) and queues a quiet note saying whether the model saw it.
 - **Local Live** (`voice/live/LocalLiveProtocol.kt`, via host relay to the user's own speech server): runs its own session
   (`LocalLiveSession`/`LocalLiveTurnRunner`) and is not a `DirectLiveProvider` (no provider token or Gemini-shaped wire).
 - **Speech recognition & wake** (`voice/SpeechRecognizers.kt`, `voice/DictationFormatter.kt`, `voice/AndroidDictationDriver.kt`, `voice/VoiceListener.kt`, `voice/PcmRecorder.kt`, `voice/WakeController.kt`): `SpeechRecognizers.makerPlan` prefers the system default (when it is not Conduit's own proxy) and fast explicit installed recognizers (e.g., Google App) ahead of `createOnDeviceSpeechRecognizer` (`AiAiSpeechRecognitionService`) and fallback services (`com.google.android.as`, `com.google.android.tts`). `SpeechRecognizers.buildIntent` passes

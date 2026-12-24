@@ -40,15 +40,21 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
     var refreshPluginCapabilitiesCalls = 0
     var botWorkApiResult: BotWorkApi? = null
     var needsYouApiResult: NeedsYouApi? = null
+    var activeSessionsResult: kotlinx.serialization.json.JsonElement? = null
 
     override suspend fun refreshPluginCapabilities(): NotifierPluginCapabilities {
         refreshPluginCapabilitiesCalls++
         return pluginCapabilities.value
     }
 
+    var workspaceApiResult: app.conduit.android.data.WorkspaceApi? = null
+
+    override fun workspaceApi(): app.conduit.android.data.WorkspaceApi? = workspaceApiResult
+
     override fun botWorkApi(): BotWorkApi? = botWorkApiResult
 
     override fun needsYouApi(): NeedsYouApi? = needsYouApiResult
+    override suspend fun activeSessions(profile: String) = activeSessionsResult
 
     var lastCredentials: Credentials? = null
     override val dashboardProfile = MutableStateFlow<String?>(null)
