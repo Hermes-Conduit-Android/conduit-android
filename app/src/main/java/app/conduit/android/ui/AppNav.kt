@@ -981,6 +981,7 @@ fun AppNav(
                                 },
                                 profile = { connection.savedCredentials()?.profile ?: "default" },
                             ),
+                            categoryStore = app.chatCategories,
                         )
                     }
                 },
@@ -1090,7 +1091,7 @@ fun AppNav(
             val vm: ProjectsViewModel = viewModel(
                 key = "projects",
                 factory = viewModelFactory {
-                    initializer { ProjectsViewModel(connection, app.credentialStore, app.botWorkStore) }
+                    initializer { ProjectsViewModel(connection, app.credentialStore, app.botWorkStore, app.chatCategories) }
                 },
             )
             ProjectsScreen(
@@ -1187,6 +1188,7 @@ fun AppNav(
                         screenQuestions = app.screenQuestions,
                         dashboardIdProvider = { app.dashboardRegistry.activeId() },
                         hermesInboxStore = app.hermesInboxStore,
+                        categoryStore = app.chatCategories,
                     )
                 },
             )
@@ -1221,6 +1223,7 @@ fun AppNav(
                         screenQuestions = app.screenQuestions,
                         dashboardIdProvider = { app.dashboardRegistry.activeId() },
                         hermesInboxStore = app.hermesInboxStore,
+                        categoryStore = app.chatCategories,
                     )
                 },
             )
@@ -1249,6 +1252,7 @@ fun AppNav(
                         screenQuestions = app.screenQuestions,
                         dashboardIdProvider = { app.dashboardRegistry.activeId() },
                         hermesInboxStore = app.hermesInboxStore,
+                        categoryStore = app.chatCategories,
                     )
                 },
             )
@@ -1290,6 +1294,7 @@ fun AppNav(
                         screenQuestions = app.screenQuestions,
                         dashboardIdProvider = { app.dashboardRegistry.activeId() },
                         hermesInboxStore = app.hermesInboxStore,
+                        categoryStore = app.chatCategories,
                     )
                 },
             )
@@ -1394,6 +1399,7 @@ fun AppNav(
                             dashboardIdProvider = { app.activeWorkDashboardScope() },
                             servesBotWorkstreamsProvider = { connection.servesBotWorkstreams },
                             onBotsIndexed = { bots -> app.chatShortcuts.updateBots(bots) },
+                            onBotDeleted = app.chatCategories::forgetProfile,
                         )
                     }
                 },

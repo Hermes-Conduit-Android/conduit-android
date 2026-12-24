@@ -14,11 +14,18 @@ import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 
 /** The live providers that share one conversation controller and session (iOS `DirectLiveProvider`). */
-enum class DirectLiveProvider(val key: String, val displayName: String) {
-    Gemini("gemini", "Gemini Live"),
-    Qwen("qwen", "Qwen Live"),
+enum class DirectLiveProvider(
+    val key: String,
+    val displayName: String,
+    /** Who hears the call: the user allows each company once (iOS `LiveVoiceModeName.company`). */
+    val company: String,
+    /** Whether the model sees a photo itself; xAI documents no picture input. */
+    val takesPhotos: Boolean,
+) {
+    Gemini("gemini", "Gemini Live", "Google", takesPhotos = true),
+    Qwen("qwen", "Qwen Live", "Alibaba Cloud", takesPhotos = true),
     /** Runs through the Hermes host's relay to xAI: the phone never holds xAI's credential. */
-    Grok("grok", "Grok Live");
+    Grok("grok", "Grok Live", "xAI", takesPhotos = false);
 
     /** The conduit_push plugin's route prefix for this provider. */
     val routePrefix: String get() = "/api/plugins/conduit_push/$key-live"
@@ -53,11 +60,12 @@ interface LiveWire {
  * One adapter per connection: it holds the response state of that socket.
  * Pure: no sockets, no audio.
  *
- * Not ported: the still-photo input, and the call trace of turn detection
- * (iOS `LiveTurnTrace`).
+ * Not ported: the call trace of turn detection (iOS `LiveTurnTrace`).
  */
 class QwenLiveAdapter(voice: String? = null) : LiveWire {
     private val voice: String = voice?.trim()?.takeIf { it.isNotEmpty() } ?: DEFAULT_VOICE
+    /** Qwen takes a picture only after some audio: its image buffer is committed with the audio buffer. */
+    private var hasSentAudio = false
     private var activeResponse = false
     private var wantsResponse = false
     private val pendingTools = mutableSetOf<String>()
@@ -65,8 +73,11 @@ class QwenLiveAdapter(voice: String? = null) : LiveWire {
     private val deliveredTools = mutableSetOf<String>()
 
     /** One microphone chunk as Qwen's append frame. */
-    override fun audio(pcm16: ByteArray): JsonObject = event("input_audio_buffer.append") {
-        put("audio", java.util.Base64.getEncoder().encodeToString(pcm16))
+    override fun audio(pcm16: ByteArray): JsonObject {
+        hasSentAudio = true
+        return event("input_audio_buffer.append") {
+            put("audio", java.util.Base64.getEncoder().encodeToString(pcm16))
+        }
     }
 
     /** A Gemini-shaped client frame as the Qwen frames that carry it, in order. */
@@ -80,7 +91,12 @@ class QwenLiveAdapter(voice: String? = null) : LiveWire {
             setup != null -> out += sessionUpdate(setup, voice)
             input != null -> {
                 ((input["audio"] as? JsonObject)?.get("data") as? JsonPrimitive)?.contentOrNull?.let { data ->
+                    hasSentAudio = true
                     out += event("input_audio_buffer.append") { put("audio", data) }
+                }
+                ((input["video"] as? JsonObject)?.get("data") as? JsonPrimitive)?.contentOrNull?.let { image ->
+                    if (!hasSentAudio) out += audio(ByteArray(3_200))
+                    out += event("input_image_buffer.append") { put("image", image) }
                 }
                 if ((input["audioStreamEnd"] as? JsonPrimitive)?.contentOrNull == "true") {
                     // End a muted utterance through VAD, without a second commit.

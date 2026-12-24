@@ -17,8 +17,7 @@ Restored 2026-12-13 from the pre-rewrite TODO (`git show 024dcb49d099065e47f542d
 ### Voice (Plan 4)
 
 - **Live-call tools beyond `ask_thread` and `end_conversation`.** Jobs (`start_job`, `list_jobs`, `interrupt_job`, ask first), `show_on_screen`, approvals and questions by voice, `find_chat` / `open_chat` / `read_chat`, `recall_memory`, and the Hermes web search tool.
-- **Photos on a call.** Mid-call still-photo input is not ported.
-- **Provider consent screen.** Each live provider's consent flow and keys are not ported as an iOS-style consent screen.
+- **Call photo texts without a translation.** "Photos you take during a call go to %s too." (the consent question and Settings > Voice, for Gemini and Qwen) and "Switch camera" show in English in every language, as iOS has neither. The generated [report](L10N-untranslated.md) doesn't list missing `tr()` texts.
 - **Live style settings.** Voice picker, tone, greeting, and extra instructions for live calls.
 - **Call saves and the call bar.** Saving calls as chats and the in-call bar are not ported.
 - **Keep listening when locked.** Wake-phrase listening while the phone is locked / Conduit is off screen is not ported; listening is in-app while Conduit is on screen.
@@ -62,4 +61,5 @@ Restored 2026-12-13 from the pre-rewrite TODO (`git show 024dcb49d099065e47f542d
 - **Light-mode colour checks.** Many hardcoded `Color.White` / `Color(0xFF…)` values remain (mostly chat bubbles and cards). Check Light mode screen by screen, especially `ReviewCard` and `InfoCardViews`.
 - **Off-cable Tailscale test.** Install Tailscale on the phone (same account), scan the `tools/conduit-pair` QR, and sign in to the dashboard over Tailscale with no cable attached.
 - **Link-cut phone test.** Re-run on the current build: Reconnecting banner shows, the chat does not jump to the top, and Stop stays available while Hermes writes.
+- **Photos on a call phone checks.** The microphone stays live while the call's Camera is open, photos are upright from both cameras in portrait and landscape, and Gemini Live and Qwen Live answer about a photo from their own copy.
 - **Live voice phone checks.** Host plugin routes answer as iOS reads them (Gemini / Qwen / Grok), first-audio latency, echo on the speaker (`AcousticEchoCanceler` ignored on some phones — use headphones), a long call across a GoAway reconnect, push-to-talk slide-off cancel, and whether the plugin's `/api/audio/transcribe` takes `data_url` + `mime_type` as iOS sends it.
