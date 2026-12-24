@@ -368,6 +368,20 @@ class ConduitApp : Application() {
         )
     }
 
+    /** GPT-Live's host routes for [profile], whose ChatGPT sign-in or API key on the host starts and pays for each call. */
+    fun gptLiveClient(profile: () -> String): app.conduit.android.voice.live.GptLiveClient =
+        app.conduit.android.voice.live.GptLiveClient(
+            request = DashboardRequest { method, path, profile, query, body ->
+                val timeout = if (path == app.conduit.android.voice.live.GptLiveClient.SESSION_PATH) {
+                    app.conduit.android.voice.live.GptLiveClient.SESSION_TIMEOUT_MS
+                } else {
+                    app.conduit.android.voice.live.GptLiveClient.STATUS_TIMEOUT_MS
+                }
+                connection.dashboardPluginRequest(method, path, profile, query, body, callTimeoutMs = timeout)
+            },
+            profile = profile,
+        )
+
     /** The token client for a live provider. */
     fun liveTokens(provider: app.conduit.android.voice.live.DirectLiveProvider) = when (provider) {
         app.conduit.android.voice.live.DirectLiveProvider.Gemini -> geminiLiveTokens
