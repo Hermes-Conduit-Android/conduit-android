@@ -71,6 +71,10 @@ object ScreenQuestionPolicy {
     /** Too long after the press to open the mic or send: the screenshot then waits beside the keyboard. */
     fun isLate(request: ScreenQuestionRequest, nowMs: Long): Boolean = nowMs - request.enqueuedAtMs >= LAUNCH_WINDOW_MS
 
+    /** What the composer holds once [question] joins it: below an unsent draft, never in its place. */
+    fun besideDraft(draft: String, question: String): String =
+        if (draft.isBlank() || draft.trim() == question.trim()) question else "${draft.trimEnd()}\n\n$question"
+
     /** True when an open chat exists and Conduit left foreground within [RECENT_CHAT_WINDOW_MS]. */
     fun continuesOpenChat(lastLeftForegroundAtMs: Long?, enqueuedAtMs: Long, hasOpenChat: Boolean): Boolean =
         hasOpenChat && lastLeftForegroundAtMs != null && enqueuedAtMs - lastLeftForegroundAtMs <= RECENT_CHAT_WINDOW_MS

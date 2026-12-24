@@ -153,6 +153,15 @@ class ScreenQuestionPolicyTest {
         )
     }
 
+    /** A screenshot attached after a reconnect must not cost the words waiting in that chat's composer. */
+    @Test
+    fun aQuestionJoinsAnUnsentDraftInsteadOfReplacingIt() {
+        assertEquals("What is this?", ScreenQuestionPolicy.besideDraft("", "What is this?"))
+        assertEquals("What is this?", ScreenQuestionPolicy.besideDraft(" \n", "What is this?"))
+        assertEquals("Half a thought\n\nWhat is this?", ScreenQuestionPolicy.besideDraft("Half a thought\n", "What is this?"))
+        assertEquals("What is this?", ScreenQuestionPolicy.besideDraft("What is this?", "What is this?"))
+    }
+
     @Test
     fun untrustedExternalNeverAutoSendsOrAutoOpensMic() {
         val (att, _) = stagedAttachment("external.png")

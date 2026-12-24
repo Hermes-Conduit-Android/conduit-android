@@ -435,7 +435,7 @@ minutes of leaving Conduit (or after 5 seconds on screen, or during an active
 voice call) and opens a fresh chat otherwise. While Hermes can't be reached or
 Conduit waits for its unlock, the screenshot is kept (a banner says so if
 Hermes stays away); after 30 seconds it no longer opens voice or sends a
-question, but waits in the composer. In both the composer and the voice sheet
+question, but waits in the composer, below any draft there. In both the composer and the voice sheet
 (`Asking about this screenshot`), you can remove the screenshot (deleting the
 staged file) or tap **New Chat** to move it — along with any typed draft or
 active voice session — into a fresh chat; live voice models are instructed to

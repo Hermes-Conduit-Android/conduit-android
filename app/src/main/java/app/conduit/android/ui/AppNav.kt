@@ -621,6 +621,7 @@ fun AppNav(
 
     // Ask Hermes About Screen: routes an incoming or parked screenshot once signed in and connected.
     suspend fun routeScreenQuestion(request: ScreenQuestionRequest, resumingParked: Boolean) {
+        screenshotNotice = null // It was about an earlier screenshot, or about this one's wait.
         fun toast(msg: String) = Toast.makeText(app, msg, Toast.LENGTH_SHORT).show()
         val activeDashboardId = app.dashboardRegistry.activeId()
         fun isStillValid(): Boolean = app.screenQuestions.canRetainInFlight(
@@ -718,11 +719,13 @@ fun AppNav(
             attached = true
             val question = request.question?.trim()?.takeIf { it.isNotEmpty() }
             val voiceActiveNow = VoiceLaunch.active
+            // Asked again here: Hermes may have taken longer than the launch window to start the chat.
+            val waitsInComposer = resumingParked || ScreenQuestionPolicy.isLate(request, System.currentTimeMillis())
             when {
                 question != null -> {
                     val autoSend = ScreenQuestionPolicy.shouldAutoSendQuestion(
                         request = request,
-                        resumingParked = resumingParked,
+                        resumingParked = waitsInComposer,
                         chatBusy = chatBusy,
                         isSlashCommand = Parse.parseSlashCommand(question) != null,
                     )
@@ -738,7 +741,7 @@ fun AppNav(
                 inCurrentChat && voiceActiveNow -> Unit
                 ScreenQuestionPolicy.shouldStartVoice(
                     request = request,
-                    resumingParked = resumingParked,
+                    resumingParked = waitsInComposer,
                     chatBusy = chatBusy,
                     voiceActive = voiceActiveNow,
                     hasActiveCall = hasActiveCall(),
