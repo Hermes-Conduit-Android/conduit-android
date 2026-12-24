@@ -1643,6 +1643,7 @@ private fun ScheduledReportCard(
     val expanded = !empty && (expandedOverride ?: device.openReportsInFull)
     val expansionState = if (expanded) tr("Expanded") else tr("Collapsed")
     val time = message.timestamp?.let { formatMessageTime(it) }
+    val selected = remember { SelectedQuote() }
     val context = LocalContext.current
     @Composable
     fun scaled(style: TextStyle) = style.copy(
@@ -1718,7 +1719,7 @@ private fun ScheduledReportCard(
                 modifier = Modifier.padding(bottom = 6.dp),
             )
             if (expanded) {
-                QuotableSelection(onQuote) {
+                QuotableSelection(onQuote, selected) {
                     MarkdownContent(
                         content = report.shown,
                         imageLoader = imageLoader,
@@ -1745,7 +1746,7 @@ private fun ScheduledReportCard(
                 ) {
                     Text(tr(if (expanded) "Show less" else "Show all"))
                 }
-                TextButton(onClick = { onQuote(report.quote) }) { Text(tr("Quote")) }
+                TextButton(onClick = { if (!selected.quote()) onQuote(report.quote) }) { Text(tr("Quote")) }
                 CopyButton(tr("Copy")) { copyMessageText(context, report.body) }
                 if (player != null) {
                     ReadAloudButton(player.faceOf(message.id)) {

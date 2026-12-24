@@ -101,6 +101,20 @@ class QuotableSelectionTest {
         assertEquals("before", clip())
     }
 
+    @Test fun theCardsQuoteTakesTheSelectionAndOtherwiseTheWholeReport() {
+        val message = ChatMessage("r", Role.System, "[Cronjob \"Forecast\" output]\n\nRain today\n\nWind tomorrow", displayKind = "internal_notification")
+        show { MaterialTheme { MessageItem(message, onQuote = { quotes += it }) } }
+        compose.onNodeWithText("Forecast").performClick()
+        compose.onNodeWithText("Rain today").performTouchInput { longClick(centerLeft + Offset(1f, 0f)) }
+        compose.waitUntil { menu.isNotEmpty() }
+        compose.onNodeWithText("Quote").performClick()
+        assertEquals(listOf("Rain"), quotes)
+        assertEquals("before", clip())
+        compose.onNodeWithText("Quote").performClick()
+        assertEquals(2, quotes.size)
+        assertEquals(true, "Rain today" in quotes[1] && "Wind tomorrow" in quotes[1])
+    }
+
     @Test fun nothingSelectedOffersNoQuote() {
         show()
         assertEquals(false, "Quote" in openMenu(select = false))
