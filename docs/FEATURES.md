@@ -219,7 +219,8 @@ holds up to five tabs. Where a dashboard has no Inbox, its tab stays out. The
 choice is kept on this device. Unlike iOS it isn't synced, there is no Places
 tab, and Live Pages, Studio and Code can't be tabs. The Inbox tab's dot is
 amber (your accent colour) for unread reports and red while a critical one is
-unread; screen readers say which.
+unread; screen readers say which. A feed set to **Critical only** (see Inbox
+feeds) lights it with its critical reports alone.
 
 ## Entry surfaces: deep links, share sheet, shortcuts, widget, QR
 
@@ -950,6 +951,14 @@ scheduled jobs' list.
   **Icon** in the feed's settings changes it, on this phone only. Red is kept
   for critical: a feed with an unread critical report has a red count and an
   icon beside its latest report.
+- **Inbox dot:** Each feed's settings choose what lights the dot: **All reports**
+  (the default) or **Critical only**, for a feed you only check now and then. Its
+  ordinary reports wait, unread and in **All unread** and search as before; an
+  unread critical one lights the dot until it is read. Its count is grey, not the
+  accent colour, and so is **All unread**'s when nothing in it lights the dot.
+  Scheduled jobs light the dot as before, and notifications and **Muted** are
+  unchanged. The choice is kept on this phone for each dashboard, profile and
+  feed, not synced. iOS doesn't have it.
 - **Reports:** Newest first, one card per day, 50 at a time. A row has the
   title, the body's first line without its Markdown marks, and the time; unread
   ones are bold with a dot, and only a warning or critical report has a severity
