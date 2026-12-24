@@ -2504,6 +2504,7 @@
     <string name="l_b7f766f4cdc7" formatted="false">"Sign in with the account your Cloudflare Access policy allows."</string>
     <string name="l_b7fcc14eaf84" formatted="false">"Done, Carry On"</string>
     <string name="l_b8004e353250" formatted="false">"Could not load plugins: %s"</string>
+    <string name="l_b826e3401c95" formatted="false">"Conduit couldn't reach Hermes. Your screenshot is kept and will be attached to a chat when Hermes is back."</string>
     <string name="l_b83031b76e0a" formatted="false">"· passed"</string>
     <string name="l_b8499d467d11" formatted="false">"Voice call"</string>
     <string name="l_b871b58dad5e" formatted="false">"Summarizes a long chat so it still fits the model's context."</string>
@@ -3368,6 +3369,7 @@
     <string name="l_f98f1e90a700" formatted="false">"Conduit couldn't read that image. Ask Hermes About Screen needs a screenshot or another image."</string>
     <string name="l_f9a0ebd4c8a8" formatted="false">"No Sessions"</string>
     <string name="l_f9a4440fa3c1" formatted="false">"Connect anyway"</string>
+    <string name="l_f9af7bdd58b8" formatted="false">"Conduit couldn't take the screenshot. Try again."</string>
     <string name="l_f9b1f400d23f" formatted="false">"Private place"</string>
     <string name="l_f9cf0fb32204" formatted="false">"Ask Hermes to confirm your HTTPS address"</string>
     <string name="l_f9d504bc5c82" formatted="false">"Files, pages and links from this chat show up here once Hermes has saved it."</string>

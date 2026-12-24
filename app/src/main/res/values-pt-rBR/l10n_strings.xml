@@ -1906,6 +1906,7 @@
     <string name="l_b7ba994b98a0" formatted="false">"Descartar"</string>
     <string name="l_b7caebb3a0d2" formatted="false">"Sem foto"</string>
     <string name="l_b7fcc14eaf84" formatted="false">"Feito, continue"</string>
+    <string name="l_b826e3401c95" formatted="false">"O Conduit não conseguiu acessar o Hermes. Sua captura de tela foi guardada e será anexada a um chat quando o Hermes voltar."</string>
     <string name="l_b83031b76e0a" formatted="false">"· passou a vez"</string>
     <string name="l_b8499d467d11" formatted="false">"Chamada de voz"</string>
     <string name="l_b871b58dad5e" formatted="false">"Resume um chat longo para que ainda caiba no contexto do modelo."</string>
