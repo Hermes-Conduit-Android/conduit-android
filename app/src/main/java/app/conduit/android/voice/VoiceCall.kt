@@ -47,6 +47,9 @@ interface VoiceCall {
     fun close()
     fun release()
 
+    /** Tells a live model quietly that a picture came to the call's chat, or was removed. */
+    fun notePendingPicture(notice: String) {}
+
     /** The hold button went down. */
     fun beginPushToTalk() {}
     /** The hold button came up; [send] false is sliding away to cancel. */

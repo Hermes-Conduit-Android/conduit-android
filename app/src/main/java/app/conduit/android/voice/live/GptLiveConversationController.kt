@@ -107,11 +107,14 @@ class GptLiveConversationController(
     private var heardOpen = false
     private var repliedOpen = false
 
+    /** The ids seen on this call: one that comes again must not take new words with it. */
+    private val delegations = mutableSetOf<String>()
+
     /**
-     * A delegation that came before the words it is about, which must begin by [until]. [echo] is set when nobody was
-     * heard to begin: then only a turn that says the same is the one meant (iOS `waitForWords`).
+     * A delegation that came before the words it is about, which must begin by [until]. Only the speech that had begun
+     * by then may say it in [anyWords]; any other turn has to say the same [words] (iOS `waitForWords`).
      */
-    private class Early(val delegation: Delegation, val echo: String?, val until: Long)
+    private class Early(val delegation: Delegation, val words: String, var anyWords: Boolean, val until: Long)
     private var early: Early? = null
 
     /**
@@ -174,7 +177,8 @@ class GptLiveConversationController(
     }
 
     private fun openSession() {
-        // Anew for each session: a picture may have come or gone since the last one.
+        // Anew for each session: a picture may have come or gone since the last one. That makes a note about it old.
+        notices.removeAll { it.channel == GptLiveProtocol.Channel.Commentary }
         briefing = GptLiveInstructions.briefing(
             personality = persona,
             answerLength = LiveAnswerLength.of(prefs.liveAnswerLength),
@@ -291,6 +295,7 @@ class GptLiveConversationController(
         if (!isActive) return
         when (event) {
             GptLiveProtocol.ServerEvent.SpeechStarted -> {
+                early?.anyWords = false
                 speechStartedAt = now()
                 lastUserSpeechAt = now()
                 handledUntil = NEVER
@@ -298,7 +303,7 @@ class GptLiveConversationController(
             is GptLiveProtocol.ServerEvent.InputTranscript -> hear(event.text)
             is GptLiveProtocol.ServerEvent.OutputTranscript -> say(event.text)
             is GptLiveProtocol.ServerEvent.TurnDone -> if (event.isUser) userFinished(event.transcript.trim()) else modelFinished(event.transcript.trim())
-            is GptLiveProtocol.ServerEvent.Delegation -> take(Delegation(event.id, session), event.text)
+            is GptLiveProtocol.ServerEvent.Delegation -> if (delegations.add(event.id)) take(Delegation(event.id, session), event.text)
             else -> Unit
         }
     }
@@ -333,13 +338,13 @@ class GptLiveConversationController(
     }
 
     private fun userFinished(transcript: String) {
-        // Before the empty turn of a noise is left out: it began the speech, too.
+        // The empty turn of a noise ends the speech and the wait, too.
         speechStartedAt = NEVER
-        val line = userLine ?: if (transcript.isEmpty()) return else {
-            // A turn can arrive whole, with no pieces before it.
-            hear(transcript)
-            userLine ?: return
-        }
+        // A turn can arrive whole, with no pieces before it.
+        if (userLine == null && transcript.isNotEmpty()) hear(transcript)
+        val waiting = early
+        early = null
+        val line = userLine ?: return
         userLine = null
         if (transcript.isNotEmpty()) line.text = transcript
         if (repeatsOpening((freshLines() + line).distinct())) {
@@ -351,8 +356,7 @@ class GptLiveConversationController(
             requestEnd()
             return
         }
-        early?.takeIf { it.echo == null || it.echo == wordsOf(line.text) }?.let { take(it.delegation, "") }
-        early = null
+        if (waiting != null && (waiting.anyWords || waiting.words == wordsOf(line.text))) take(waiting.delegation, "")
     }
 
     private fun modelFinished(transcript: String) {
@@ -400,7 +404,7 @@ class GptLiveConversationController(
         if (request.isEmpty() || isSettling) {
             val hasBegun = now() - speechStartedAt <= EARLY_WINDOW_MS
             val isWaiting = !isSettling && (hasBegun || text.isNotBlank()) && early.let { it == null || now() > it.until }
-            if (isWaiting) early = Early(delegation, wordsOf(text).takeUnless { hasBegun }, now() + EARLY_WINDOW_MS)
+            if (isWaiting) early = Early(delegation, wordsOf(text), anyWords = hasBegun, now() + EARLY_WINDOW_MS)
             session?.append(
                 if (isWaiting) GptLiveInstructions.WAITING_FOR_INPUT else GptLiveInstructions.NO_NEW_INPUT,
                 GptLiveProtocol.Channel.Commentary,
@@ -408,6 +412,7 @@ class GptLiveConversationController(
             )
             return
         }
+        early = null
         openingText = request.takeIf { isOpening }
         if (isOpening) {
             openingUntil = now() + EARLY_WINDOW_MS
@@ -510,8 +515,7 @@ class GptLiveConversationController(
         return if (picked.isEmpty()) "" else GptLiveInstructions.CONTEXT_MARKER + picked.joinToString("")
     }
 
-    /** Tells an active call that a picture arrived in its chat, or was removed. */
-    fun notePendingPicture(notice: String) {
+    override fun notePendingPicture(notice: String) {
         if (isActive && endRequestedAt == null) notices += Notice(notice, GptLiveProtocol.Channel.Commentary)
     }
 
@@ -597,6 +601,7 @@ class GptLiveConversationController(
         isActive = false
         hangUp()
         lines.clear()
+        delegations.clear()
         openingText = null
         notices.clear()
         note = ""
@@ -617,6 +622,7 @@ class GptLiveConversationController(
         userLine = null
         modelLine = null
         early = null
+        speechStartedAt = NEVER
         untold.clear()
         rejoinAttempt = null
         endRequestedAt = null

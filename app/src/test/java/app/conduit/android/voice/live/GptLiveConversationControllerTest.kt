@@ -473,6 +473,74 @@ class GptLiveConversationControllerTest {
         }
     }
 
+    /** iOS `testGPTLivePhoneAndWatchEarlyEvidenceExpiresWithItsTurn`: a request waits for one speech, not for the next. */
+    @Test fun aRequestThatWaitsTakesNoLaterTurn() {
+        host.answerFrameless()
+        // Somebody else begins, a noise ends the turn, or another delegation takes the words.
+        val between = listOf<(TestScope) -> Unit>(
+            { speechStarted() },
+            { framelessTurn("") },
+            {
+                frameless("""{"type":"input_transcript.added","item":{"text":"Check the mail"}}""")
+                framelessDelegation("d2", "")
+                chat.reply("Nothing new.")
+                it.advanceTimeBy(500)
+                framelessTurn("Check the mail")
+            },
+        )
+        for ((order, event) in between.withIndex()) call {
+            chat.sent.clear()
+            chat.updates.value = emptyList<ChatMessage>() to false
+            peer.started()
+            speechStarted()
+            framelessDelegation("d1", "")
+            event(this)
+            advanceTimeBy(1_000)
+            framelessTurn("Room talk.")
+            assertEquals("$order", if (order == 2) listOf("Check the mail") else emptyList<String>(), requests())
+        }
+    }
+
+    @Test fun aRequestStillWaitsForItsOwnWordsWhenTheUserBeginsAgain() {
+        host.answerFrameless()
+        call {
+            peer.started()
+            speechStarted()
+            framelessDelegation("d1", "send Bob the report")
+            speechStarted()
+            framelessTurn("Send Bob the report.")
+            assertEquals(listOf("Send Bob the report."), chat.sent)
+        }
+    }
+
+    @Test fun aRequestThatComesAgainTakesNoNewWords() {
+        host.answerFrameless()
+        call {
+            peer.started()
+            framelessTurn("Check the mail.")
+            framelessDelegation("d1", "check the mail")
+            chat.reply("Nothing new.")
+            advanceTimeBy(20_000)
+            framelessTurn("Nice weather today.")
+            framelessDelegation("d1", "check the mail")
+            assertEquals(listOf("Check the mail."), requests())
+        }
+    }
+
+    @Test fun tryingAgainForgetsTheSpeechOfTheOldCall() {
+        host.answerFrameless()
+        call {
+            peer.started()
+            speechStarted()
+            peer.listener.onMicrophoneFailed()
+            call.listen()
+            peer.started()
+            advanceTimeBy(6_000)
+            framelessDelegation("d1", "check the mail")
+            assertEquals(listOf("check the mail"), chat.sent)
+        }
+    }
+
     @Test fun aNoiseBeforeTheOpeningDoesNotHoldItBack() {
         host.answerFrameless()
         call {
@@ -561,6 +629,17 @@ class GptLiveConversationControllerTest {
         picture = SharedPictureKind.SCREENSHOT
         peer.listener.onDisconnected()
         assertTrue(briefing().contains("shared a screenshot"))
+
+        // A note that waited for silence is in the new briefing already.
+        peer.started()
+        peer.user("look at this")
+        picture = SharedPictureKind.PHOTO
+        call.notePendingPicture(GptLiveInstructions.pictureNotice(SharedPictureKind.PHOTO))
+        peer.listener.onDisconnected()
+        peer.started()
+        advanceTimeBy(20_000)
+        assertTrue(briefing().contains("took a photo"))
+        assertFalse(peer.appended("session.thinking.append").any { "took a photo" in it })
     }
 
     @Test fun aLongCallRejoinsWithOnlyItsNewestTurns() = call {

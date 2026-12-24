@@ -356,10 +356,7 @@ fun VoiceConversationSheet(
     val discardScreenshot: () -> Unit = {
         val kind = pendingScreenshot?.kind ?: SharedPictureKind.SCREENSHOT
         lastNotifiedScreenshotUri = null
-        when (controller) {
-            is GeminiLiveConversationController -> controller.notePendingPicture(GeminiLiveInstructions.pictureRemovedNotice(kind))
-            is GptLiveConversationController -> controller.notePendingPicture(GeminiLiveInstructions.pictureRemovedNotice(kind))
-        }
+        controller.notePendingPicture(GeminiLiveInstructions.pictureRemovedNotice(kind))
         onDiscardScreenshot?.invoke()
     }
     val moveScreenshotToNewChat: (() -> Unit)? = onMoveScreenshotToNewChat?.let { move -> { controller.close(); move() } }
