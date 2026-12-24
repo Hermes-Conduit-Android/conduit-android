@@ -1354,8 +1354,12 @@ WebView instead, using only bundled assets:
   conversation, or leaving the app pauses it, and it waits for you to press
   Play again. Play is off while you dictate. Scrolling its message off the
   screen or rotating the phone stops the clip and deletes its copy. Leaving
-  the chat cancels the download. Cards appear in chats, the Work side pane, and scheduled reports; group rooms and the assistant sheet
-  still show the tag as text, as do tags in code, quotes, and tables. In a
+  the chat cancels the download. Cards appear in chats, the Work side pane,
+  scheduled reports, and group rooms. In a room, a file is read from the
+  profile of the bot that sent it. Tags from a bot on another gateway, or from
+  one no longer in the room, stay text, because the file may be on another
+  host. Rooms don't draw a bot's pictures and videos yet. The assistant sheet
+  still shows the tag as text, as do tags in code, quotes, and tables. In a
   scheduled report, a tag alone on its line shows only the file's name.
   Downloaded copies older than three days are deleted when the app starts.
 - **Card buttons and follow-ups.** A card's buttons sit under it: open and copy
