@@ -389,7 +389,8 @@ class AssistantActivity : FragmentActivity() {
                     .appendQueryParameter("profile", profile).build().toString()
             else -> "conduit://new"
         }
-        if (!startVoiceCall) handoffSpeakingToReadAloud(chat)
+        // With new words on their way the old reply is over, so it ends here instead.
+        if (!startVoiceCall && !sendingPrompt) handoffSpeakingToReadAloud(chat)
         stopVoiceForDismiss()
         if (startVoiceCall) VoiceLaunch.request(profile = profile, dashboardId = app?.dashboardRegistry?.activeId(), sessionId = targetSessionId)
         runCatching {

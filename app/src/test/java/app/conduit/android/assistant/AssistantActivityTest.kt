@@ -383,6 +383,14 @@ class AssistantActivityTest {
                 a.openInConduit(); idle()
                 assertEquals(listOf(Triple("m2", "Typed reply", liveSpeaker)), adopted); assertTrue(a.isFinishing)
             }
+
+            adopted.clear()
+            withActivity("token-sending-no-handoff") { a ->
+                val old = AssistantSpeech(FakeSpeaker(liveSpeaker))
+                a.activeSpeech = old; old.speak("Old reply", useHermes = true, rate = 1f); old.pause()
+                a.sendingPrompt = true; a.openInConduit(); idle()
+                assertTrue("a newer question is on its way", adopted.isEmpty()); assertFalse(old.isHeld)
+            }
         } finally { liveSpeaker.shutdown(); dictation.release() }
     }
 }

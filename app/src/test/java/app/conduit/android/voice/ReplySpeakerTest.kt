@@ -409,4 +409,41 @@ class ReplySpeakerTest {
             ShadowMediaPlayer.resetStaticState()
         }
     }
+
+    @Test fun `pausing or resuming while encoded audio loads waits for the player to be ready`() {
+        lateinit var player: android.media.MediaPlayer
+        lateinit var shadow: ShadowMediaPlayer
+        ShadowMediaPlayer.setMediaInfoProvider { ShadowMediaPlayer.MediaInfo(10_000, -1) } // Ready only when told.
+        ShadowMediaPlayer.setCreateListener { mp, s -> player = mp; shadow = s; s.setInvalidStateBehavior(ShadowMediaPlayer.InvalidStateBehavior.EMULATE) }
+        val speaker = ReplySpeaker(RuntimeEnvironment.getApplication()) {
+            object : VoiceBackend {
+                override suspend fun transcribe(dataUrl: String) = ""
+                override suspend fun speak(text: String) = byteArrayOf(1, 2, 3, 4)
+                override suspend fun openSpeechStream(
+                    output: VoiceSpeechOutput, fallsBackToOnDevice: Boolean, onStart: (Int) -> Unit,
+                    onPcm16: (ByteArray, Int) -> Unit, onEncodedAudio: suspend (ByteArray) -> Unit,
+                    openOnDevice: () -> VoiceSpeechStream, hasStartedPlayback: (() -> Boolean)?, onDiscardPendingAudio: () -> Boolean,
+                ) = object : VoiceSpeechStream {
+                    override suspend fun append(text: String) {}
+                    override suspend fun finish(): Boolean { onEncodedAudio(byteArrayOf(1, 2, 3, 4)); return false }
+                    override fun cancel() {}
+                }
+            }
+        }
+        fun idle() = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        try {
+            var started = 0; var outcome: Outcome? = null
+            speaker.speak("Hold on.", VoiceSpeechOutput.Hermes, rate = 1f, onStart = { started++ }, onEnd = { outcome = it }); idle()
+            speaker.pause(); speaker.resume(); speaker.pause(); idle()
+            assertEquals(null, outcome); assertTrue(speaker.isSpeaking); assertEquals(0, started)
+
+            shadow.setState(ShadowMediaPlayer.State.PREPARED); shadow.invokePreparedListener(); idle()
+            assertFalse(player.isPlaying); assertEquals(0, started)
+            speaker.resume(); idle()
+            assertTrue(player.isPlaying); assertEquals(1, started); assertEquals(null, outcome)
+        } finally {
+            speaker.shutdown()
+            ShadowMediaPlayer.resetStaticState()
+        }
+    }
 }
