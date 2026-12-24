@@ -106,7 +106,11 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
   `HermesInboxStore.kt` over profile-scoped `inbox.list` / `inbox.read` JSON-RPCs plus `gateway.ready` `change_events` and
   `sessions.changed` coalescing), Inbox feeds (`Feeds.kt` models without sender tokens, list rules and `FeedsApi` over
   `/api/plugins/conduit_push/feeds`; app-scoped `FeedsStore.kt` reads every profile's feeds, binds each request to the
-  dashboard it was opened on, and broadcasts read marks; `FeedIcons.kt` suggests each feed's icon and keeps chosen ones on the phone), plus `HermesVoiceApi` (`VoiceBackend`), `SpeechServerApi`, and `HermesCallsApi`.
+  dashboard it was opened on, and broadcasts read marks; `FeedIcons.kt` suggests each feed's icon and keeps chosen ones on the phone),
+  Let Hermes change settings (`AgentSettings.kt` model and per-request decision; app-scoped, main-thread `AgentSettingsSync.kt` exchanges the
+  list, answers and requests in one `PUT /api/plugins/conduit_push/conduit-settings` and holds what waits for the user or can be undone.
+  The list itself is `voice/VoiceAgentSettings.kt`: to offer another setting, add an entry that writes through the setter its page uses, small
+  only if a wrong value costs nothing. `ui/AgentSettingsUi.kt` draws the banners, review sheet and choice), plus `HermesVoiceApi` (`VoiceBackend`), `SpeechServerApi`, and `HermesCallsApi`.
 - **`proto/`**. Wire-to-model parsers: `Parse` (`proto/Parse.kt`) turns dashboard JSON into session/message/bot/project models,
   `StreamEvent` (`proto/StreamEvent.kt`) is the parsed gateway event stream, and `Cards` (`proto/Cards.kt`, with `BoardCards.kt`,
   `ComposedCards.kt`, `DiffCards.kt`, `InfoCards.kt`, `MediaCards.kt`, `ReviewCards.kt`) normalizes `conduit_show` rich cards
@@ -177,7 +181,7 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
   (one-shot Quick Settings tile opening New Chat), `PendingVoiceLaunch` (the one-slot, 30-second-expiring pending voice mailbox with
   profile/dashboard ids, backing `VoiceLaunch`), `ShareIntentReader` (share-sheet files copied into a composer draft), deep-link
   parsers/buses (`ConduitBotLink` = `conduit://bot/<profile>`, `ConduitSessionLink` = `conduit://session/<id>?profile=…`,
-  `WidgetLaunchLink` = `conduit://widget/v1/<action>…`, plus `conduit://new` and `conduit://connect…` handled in `MainActivity`),
+  `WidgetLaunchLink` = `conduit://widget/v1/<action>…`, `VoiceSettingsLinkBus` = `conduit://settings/voice`, only from a chat, plus `conduit://new` and `conduit://connect…` handled in `MainActivity`),
   and the Log to Hermes inbox (`ShortcutInbox.kt`: `ShortcutInboxStorage`, `ShortcutBroadcastAuth`, `ShortcutEvent`, the
   OTP/magic-link filter, `ShortcutInboxCrypto` over `SealingScheme`, the encrypted queue and key store,
   `ShortcutInboxLocalState`, `ShortcutInboxGate`, `ShortcutInboxSender`, `ShortcutInboxBrowser`;
@@ -513,7 +517,7 @@ plus the translucent `AssistantActivity` (`ACTION_ASSIST`/`ACTION_VOICE_COMMAND`
   when phone sync accepts changes and no phone prompt is visible, pausing while prompts are shown and keeping committed native mutations plus receipt recording cancellation-safe in `PhoneSyncEngine.applyNow`) and chat `ApprovalCard` inline inside a bounded scrollable stage above the pinned orb or keyboard composer; `AssistantConfirmation.kt`
   matches unambiguous spoken or typed confirm/deny phrases (including card-specific verbs and explicit approval scopes, without mapping generic affirmatives to persistent grants or guessing between simultaneous cards), binds keyboard confirmation drafts to the card visible when typing began (via `nextDraftConfirmationKey` / `matchAssistantConfirmation`, while keeping **Stop** available alongside **Send** during busy turns), and binds approval answers to the rendered `Approval` identity via `ChatViewModel.answerApproval(expected, choice)` (returning `Boolean` so stale or replaced cards trigger retry feedback instead of silent consumption or leaking into chat). Unrelated speech while busy queues through `chat.queue(...)` without burning silence retries, and `AssistantDictationController.setConfirmationKey` wakes the mic during blocked turns, restarts capture on card-to-card transitions, preserves active `Listening`/`Transcribing` captures on blank replies, and keeps the active `VoiceTurnWatcher` alive (unless manually muted). Swiping up
   deep-links `conduit://session/<id>?profile=<profile>` (or `conduit://new?profile=<profile>` when an empty chat uses a non-active profile, else `conduit://new`, without switching shared credentials); tapping **Live** adds a `VoiceLaunch.request`
-  handoff into `VoiceConversationSheet` (all five voice modes), dismissing Keyguard first on the lock screen. Opt-in screen text
+  handoff into `VoiceConversationSheet` (all six voice modes), dismissing Keyguard first on the lock screen. Opt-in screen text
   wraps prompts via `ScreenContextPromptBuilder`; opt-in screenshots are copied safely from RAM, JPEG-compressed (quality 85,
   1920 px long edge) into `AttachmentStaging` only on submit, and await `ChatViewModel.awaitOpen()` before upload. While started,
   `AssistantActivity` tracks the chat's session IDs, registers an overlay claim in `VisibleChat` and `ChatOnScreenSync`, clears
