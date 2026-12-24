@@ -6,6 +6,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -41,10 +42,16 @@ class HostedAppsViewModelTest {
     fun tearDown() = Dispatchers.resetMain()
 
     private fun test(body: suspend TestScope.(HostedAppsViewModel) -> Unit) = runTest(dispatcher) {
-        val model = HostedAppsViewModel(hermes.api, CoroutineScope(dispatcher), now = { currentTime })
+        val signIns = CoroutineScope(dispatcher)
+        val model = HostedAppsViewModel(hermes.api, signIns, now = { currentTime })
         model.reload()
         advanceUntilIdle()
-        body(model)
+        try {
+            body(model)
+        } finally {
+            // One still asking Hermes would keep the test clock busy for good.
+            signIns.cancel()
+        }
     }
 
     /** Hermes lists the account a Slack sign-in made, beside Gmail's; the page has read only Gmail's until it asks again. */
@@ -123,7 +130,6 @@ class HostedAppsViewModelTest {
         runCurrent()
         val order = hermes.calls.map { it.first }.filter { it in setOf("connectors.connect", "connection.respond", "connectors.accounts.remove") }
         assertEquals(listOf("connectors.connect", "connection.respond", "connectors.accounts.remove", "connectors.connect"), order)
-        model.stopSignIn()
     }
 
     @Test
@@ -227,7 +233,6 @@ class HostedAppsViewModelTest {
         wait(2_100)
         assertEquals("gmail", model.state.value.signingIn)
         assertEquals(page, model.state.value.page)
-        model.stopSignIn()
     }
 
     @Test
