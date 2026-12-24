@@ -299,7 +299,7 @@ private fun ItemCard(item: VaultItem, sources: List<VaultSource>, enabled: Boole
                 }
                 Text(
                     itemDetails(item, sources), color = ConduitColors.TextSecondary,
-                    style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodySmall, maxLines = 4, overflow = TextOverflow.Ellipsis,
                 )
             }
             if (item.isEditable) RowAction(Icons.Rounded.Edit, trf("Edit %s", item.label), enabled, onEdit)
