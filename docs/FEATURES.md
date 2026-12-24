@@ -1457,7 +1457,9 @@ chat uses the same choice):
   and **Use Hermes personality**, which is off until you turn it on because
   it sends the profile's SOUL.md to OpenAI. What needs Hermes goes to the
   chat the call is attached to, one request at a time, and the reply is told
-  to you when nobody is speaking. When Hermes needs your approval or an
+  to you when nobody is speaking. Nothing goes there before you have said
+  something on the call, so a photo waiting in the chat stays until you ask.
+  When Hermes needs your approval or an
   answer, the call tells you to open the chat. Say goodbye to end the call; a
   call left alone in the background ends after five minutes of silence. That
   doesn't apply to one Hermes placed that you answered as a phone call,
