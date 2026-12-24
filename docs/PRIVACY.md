@@ -21,6 +21,7 @@ or crash-reporting service.
   handles data is outside this app's control. Addresses starting with `https://`
   are encrypted in transit; the app also allows `http://` for private networks
   and warns you when an `http://` address is not on a private network.
+- **Voice settings Hermes can change.** If your server's Conduit plugin supports it, the app sends the current values of the settings listed under Let Hermes change settings in [FEATURES.md](FEATURES.md), with your phone's model name, so Hermes can explain and change them.
 - **Models and providers.** Anything you send is passed on by your Hermes server to the model providers it is configured to use, under their policies.
 - **Speech.** Dictation uses your phone's own speech recognition service (which
   may be provided by Google or another vendor under their policy) or, if you pick it, your Hermes server. Read Aloud uses your phone's text-to-speech or your Hermes server. If you set Conduit as your default digital assistant, its recognition service delegates to another installed speech recognizer rather than recording on its own; microphone access is still only used when you start a voice conversation.

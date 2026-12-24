@@ -85,6 +85,8 @@ import app.conduit.android.data.EdgeSpeakingVoices
 import app.conduit.android.data.SpeakingVoiceModel
 import app.conduit.android.data.SpeechServerStatus
 import app.conduit.android.data.SpeechServerTestResult
+import app.conduit.android.data.SpeechToTextModel
+import app.conduit.android.data.speechToTextName
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
 import app.conduit.android.net.dashboardErrorMessage
@@ -127,7 +129,9 @@ fun VoiceSettingsScreen(onBack: () -> Unit, profile: String? = null) {
     val context = LocalContext.current
     val app = context.applicationContext as ConduitApp
     val prefs = app.voicePrefs
-    var readReplies by remember { mutableStateOf(prefs.readRepliesAloud) }
+    // Hermes may change these while the page is open.
+    val agentRevision by app.agentSettings.revision.collectAsStateWithLifecycle()
+    var readReplies by remember(agentRevision) { mutableStateOf(prefs.readRepliesAloud) }
     var speed by remember { mutableStateOf(prefs.readAloudSpeed) }
     var speechOutput by remember { mutableStateOf(prefs.speechOutput) }
     val hermesVoice = speechOutput == VoiceSpeechOutput.Hermes
@@ -136,15 +140,17 @@ fun VoiceSettingsScreen(onBack: () -> Unit, profile: String? = null) {
         prefs.speechOutput = picked
         app.voiceBackend.resetSpeechFallback()
     }
-    var continuous by remember { mutableStateOf(prefs.continuousConversation) }
+    var continuous by remember(agentRevision) { mutableStateOf(prefs.continuousConversation) }
     var awake by remember { mutableStateOf(prefs.keepScreenAwake) }
     var orb by remember { mutableStateOf(prefs.animateCallOrb) }
-    var mode by remember { mutableStateOf(prefs.voiceMode) }
-    var pushToTalk by remember { mutableStateOf(prefs.pushToTalk) }
-    var turnPause by remember { mutableStateOf(prefs.turnPause) }
-    var answerLength by remember { mutableStateOf(LiveAnswerLength.of(prefs.liveAnswerLength)) }
+    var mode by remember(agentRevision) { mutableStateOf(prefs.voiceMode) }
+    var pushToTalk by remember(agentRevision) { mutableStateOf(prefs.pushToTalk) }
+    var turnPause by remember(agentRevision) { mutableStateOf(prefs.turnPause) }
+    var answerLength by remember(agentRevision) { mutableStateOf(LiveAnswerLength.of(prefs.liveAnswerLength)) }
     var openScreenQuestion by rememberSaveable { mutableStateOf(false) }
     var openAssistant by rememberSaveable { mutableStateOf(false) }
+    val pluginCapabilities by app.connection.pluginCapabilities.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { app.agentSettings.sync() }
 
     if (openAssistant) {
         BackHandler { openAssistant = false }
@@ -182,6 +188,20 @@ fun VoiceSettingsScreen(onBack: () -> Unit, profile: String? = null) {
     }
     val speakingVoiceState by speakingVoiceModel.state.collectAsStateWithLifecycle()
     LaunchedEffect(speakingVoiceModel) { speakingVoiceModel.load() }
+    val speechToTextModel = remember(speakingProfile) {
+        SpeechToTextModel(
+            scope = app.appScope,
+            backend = app.connection.speechToTextBackend(),
+            initialProfile = speakingProfile,
+            loadProfiles = {
+                SessionsViewModel.orderProfiles(
+                    app.connection.profiles(),
+                    fallback = listOf(speakingProfile),
+                )
+            },
+        )
+    }
+    LaunchedEffect(speechToTextModel) { speechToTextModel.load() }
     // A preview never outlives this screen or a switch to "This phone":
     // both stop its synth/playback instead of leaving orphan audio.
     LaunchedEffect(speechOutput) { if (!hermesVoice) speakingVoiceModel.stopPreview() }
@@ -509,12 +529,19 @@ fun VoiceSettingsScreen(onBack: () -> Unit, profile: String? = null) {
             WakePhraseSection(app)
         }
 
-        // 8. Dictation & voice messages
-        item(key = "dictation") {
-            DictationSection(app)
+        // 8. Let Hermes change settings
+        if (pluginCapabilities.servesConduitSettings) {
+            item(key = "agent-settings") {
+                AgentSettingsModeSection(app.agentSettings)
+            }
         }
 
-        // 9. Ask Hermes About Screen
+        // 9. Dictation & voice messages
+        item(key = "dictation") {
+            DictationSection(app, speechToTextModel)
+        }
+
+        // 10. Ask Hermes About Screen
         item(key = "screen-question") {
             ConduitSectionHeader(title = tr("Ask Hermes About Screen"), horizontalPadding = 0.dp)
             ConduitSettingsCard(modifier = Modifier.fillMaxWidth()) {
@@ -528,7 +555,7 @@ fun VoiceSettingsScreen(onBack: () -> Unit, profile: String? = null) {
             }
         }
 
-        // 10. Digital assistant
+        // 11. Digital assistant
         item(key = "digital-assistant") {
             ConduitSectionHeader(title = tr("Digital assistant"), horizontalPadding = 0.dp)
             ConduitSettingsCard(modifier = Modifier.fillMaxWidth()) {
@@ -714,6 +741,84 @@ private fun VoiceIconLabel(
     }
 }
 
+/**
+ * The bot chips shared by the speaking voice and speech-to-text pickers.
+ * Chips, not a segmented bar: five long bot names would squeeze and clip
+ * there; chips wrap instead (the ApprovalCard FlowRow pattern). [includeAllBots]
+ * puts "All bots" first for the speech-to-text picker, where null selects every bot.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun BotChipFlowRow(
+    bots: List<String>,
+    selected: String?,
+    enabled: Boolean,
+    includeAllBots: Boolean,
+    onSelect: (String?) -> Unit,
+) {
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (includeAllBots) {
+            BotChip(
+                label = tr("All bots"),
+                isSelected = selected == null,
+                enabled = enabled,
+                onClick = { onSelect(null) },
+            )
+        }
+        bots.forEach { bot ->
+            BotChip(
+                label = profileDisplayName(bot),
+                isSelected = bot == selected,
+                enabled = enabled,
+                onClick = { onSelect(bot) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun BotChip(
+    label: String,
+    isSelected: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val view = LocalView.current
+    val chipShape = RoundedCornerShape(18.dp)
+    Box(
+        modifier = Modifier
+            .heightIn(min = 48.dp)
+            .clip(chipShape)
+            .background(if (isSelected) ConduitColors.Accent.copy(alpha = 0.22f) else ConduitColors.CardFill, chipShape)
+            .border(
+                0.5.dp,
+                if (isSelected) ConduitColors.Accent.copy(alpha = 0.45f) else ConduitColors.CardStroke,
+                chipShape,
+            )
+            .clickable(role = Role.Tab, enabled = enabled) {
+                if (!isSelected) {
+                    Haptics.tap(view)
+                    onClick()
+                }
+            }
+            .semantics { this.selected = isSelected }
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            color = if (isSelected) ConduitColors.Accent else ConduitColors.TextSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
 /** The heading naming the bot whose voice the list below sets. */
 private fun speakingVoiceTargetTitle(profile: String): String =
     if (profile.isBlank() || profile.equals("default", ignoreCase = true)) {
@@ -766,47 +871,13 @@ private fun SpeakingVoicePicker(
                 Footnote(tr("This applies when Hermes speaks replies. Choose Hermes above to change this voice."))
             }
             if (state.profiles.size > 1) {
-                // Chips, not a segmented bar: five long bot names would
-                // squeeze and clip there; chips wrap instead (the
-                // ApprovalCard FlowRow pattern).
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    state.profiles.forEach { bot ->
-                        val isSelected = bot == selectedProfile
-                        val chipShape = RoundedCornerShape(18.dp)
-                        Box(
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .clip(chipShape)
-                                .background(if (isSelected) ConduitColors.Accent.copy(alpha = 0.22f) else ConduitColors.CardFill, chipShape)
-                                .border(
-                                    0.5.dp,
-                                    if (isSelected) ConduitColors.Accent.copy(alpha = 0.45f) else ConduitColors.CardStroke,
-                                    chipShape,
-                                )
-                                .clickable(role = Role.Tab, enabled = hermesVoice) {
-                                    if (!isSelected) {
-                                        Haptics.tap(view)
-                                        onSelectProfile(bot)
-                                    }
-                                }
-                                .semantics { this.selected = isSelected }
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = profileDisplayName(bot),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = if (isSelected) ConduitColors.Accent else ConduitColors.TextSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                }
+                BotChipFlowRow(
+                    bots = state.profiles,
+                    selected = selectedProfile,
+                    enabled = hermesVoice,
+                    includeAllBots = false,
+                    onSelect = { profile -> if (profile != null) onSelectProfile(profile) },
+                )
             }
             Text(
                 text = speakingVoiceTargetTitle(selectedProfile),
@@ -984,6 +1055,200 @@ private fun SpeakingVoicePicker(
     }
 }
 
+/**
+ * "Listens with": the Hermes speech recognizer (`stt.provider`) per bot, or
+ * for every bot at once ("All bots"). When neither dictation nor voice
+ * messages use Hermes the picker stays visible but dimmed and disabled.
+ */
+@Composable
+private fun SpeechToTextPicker(
+    state: SpeechToTextModel.State,
+    enabled: Boolean,
+    onSelectProfile: (String?) -> Unit,
+    onPick: (String) -> Unit,
+    onRetry: () -> Unit,
+) {
+    val view = LocalView.current
+    val botNames = { bots: List<String> -> bots.joinToString(", ") { profileDisplayName(it) } }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .alpha(if (enabled) 1f else 0.45f),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = tr("Listens with"),
+                style = MaterialTheme.typography.titleSmall,
+                color = ConduitColors.TextPrimary,
+            )
+            Footnote(tr("The speech to text your Hermes uses when Engine or Voice message is set to Hermes."))
+            if (!enabled) {
+                Footnote(tr("Choose Hermes above to change this."))
+            }
+            if (state.profiles.size > 1) {
+                BotChipFlowRow(
+                    bots = state.profiles,
+                    selected = state.selectedProfile,
+                    enabled = enabled,
+                    includeAllBots = true,
+                    onSelect = onSelectProfile,
+                )
+            }
+            when {
+                state.loading -> Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = ConduitColors.Accent,
+                    )
+                    Text(
+                        text = tr("Checking with Hermes…"),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ConduitColors.TextPrimary,
+                    )
+                }
+                state.byProfile.isEmpty() -> {
+                    SettingsNoticeBanner(
+                        message = tr("Couldn't load the speech to text from Hermes. Check the connection and try again."),
+                    )
+                    ConduitAccentButton(
+                        label = tr("Check"),
+                        icon = Icons.Rounded.Refresh,
+                        style = AccentButtonStyle.TONAL,
+                        enabled = enabled,
+                        onClick = onRetry,
+                    )
+                }
+                else -> {
+                    if (state.loadFailed.isNotEmpty()) {
+                        SettingsNoticeBanner(
+                            message = trf(
+                                "Couldn't load the speech to text for %s. Check the connection and try again.",
+                                botNames(state.profiles.filter { it in state.loadFailed }),
+                            ),
+                        )
+                        ConduitAccentButton(
+                            label = tr("Check"),
+                            icon = Icons.Rounded.Refresh,
+                            style = AccentButtonStyle.TONAL,
+                            enabled = enabled && state.savingProvider == null,
+                            onClick = onRetry,
+                        )
+                    }
+                    if (state.saveFailed.isNotEmpty()) {
+                        SettingsNoticeBanner(
+                            message = trf(
+                                "Couldn't save the speech to text for %s. The previous choice is still in use.",
+                                botNames(state.saveFailed),
+                            ),
+                            isError = true,
+                        )
+                    }
+                    if (state.unavailable.isNotEmpty()) {
+                        SettingsNoticeBanner(
+                            message = trf(
+                                "Not set up on Hermes for %s, so nothing changed there.",
+                                botNames(state.unavailable),
+                            ),
+                        )
+                    }
+                    if (state.selectedProfile == null && state.mixed) {
+                        Footnote(tr("Your bots use different ones. Picking one sets it for all of them."))
+                    }
+                    val selectedConfig = state.selectedProfile?.let { state.byProfile[it] }
+                    if (selectedConfig != null && selectedConfig.provider == null) {
+                        Footnote(tr("Hermes picks one itself for this bot until you choose."))
+                    }
+                    if (state.selectedProfile == null && state.allLoaded && !state.mixed && state.selectedProvider == null) {
+                        Footnote(tr("Hermes picks one itself until you choose."))
+                    }
+                    if (state.savingProvider != null) {
+                        Footnote(tr("Saving…"))
+                    }
+                }
+            }
+        }
+        if (!state.loading && state.byProfile.isNotEmpty()) {
+            val options = state.options
+            val selected = state.selectedProvider
+            val saving = state.savingProvider
+            val rowsEnabled = enabled && saving == null
+            options.forEachIndexed { index, provider ->
+                val isSelected = selected == provider
+                val isSaving = saving == provider
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clickable(role = Role.RadioButton, enabled = rowsEnabled) {
+                            if (!isSelected) {
+                                Haptics.tap(view)
+                                onPick(provider)
+                            }
+                        }
+                        .background(if (isSelected) ConduitColors.Accent.copy(alpha = 0.08f) else Color.Transparent)
+                        .padding(vertical = 12.dp)
+                        .semantics { this.selected = isSelected },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (isSelected) ConduitColors.Accent.copy(alpha = 0.18f) else ConduitColors.CardFill,
+                            )
+                            .then(
+                                if (isSelected) {
+                                    Modifier.border(0.75.dp, ConduitColors.Accent.copy(alpha = 0.45f), CircleShape)
+                                } else {
+                                    Modifier
+                                },
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.GraphicEq,
+                            contentDescription = null,
+                            tint = if (isSelected) ConduitColors.Accent else ConduitColors.TextSecondary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                    Text(
+                        text = tr(speechToTextName(provider)),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = ConduitColors.TextPrimary,
+                        modifier = Modifier.weight(1f),
+                    )
+                    when {
+                        isSaving -> CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = ConduitColors.Accent,
+                        )
+                        isSelected -> Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = tr("Selected"),
+                            tint = ConduitColors.Accent,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+                if (index < options.lastIndex) {
+                    ConduitHairlineDivider(insetStart = 0.dp, insetEnd = 0.dp)
+                }
+            }
+        }
+    }
+}
+
 /** Wake phrase section: listening while Conduit is open, for phrases of two words or more. */
 @Composable
 private fun WakePhraseSection(app: ConduitApp) {
@@ -1078,14 +1343,17 @@ private fun WakePhraseSection(app: ConduitApp) {
     }
 }
 
-/** Dictation & voice messages card: engine segmented bars and custom word list. */
+/** Dictation & voice messages card: engine segmented bars, speech-to-text picker, and custom word list. */
 @Composable
-private fun DictationSection(app: ConduitApp) {
+private fun DictationSection(app: ConduitApp, speechToTextModel: SpeechToTextModel) {
     val context = LocalContext.current
     val prefs = app.voicePrefs
     var engine by remember { mutableStateOf(prefs.dictationEngine) }
     var voiceMessageChoice by remember { mutableStateOf(prefs.voiceMessageEngineChoice) }
     var words by remember { mutableStateOf(DictationCustomWords.load(context)) }
+    val speechToTextState by speechToTextModel.state.collectAsStateWithLifecycle()
+    val voiceMessageEngine = DictationEngine.forVoiceMessage(voiceMessageChoice?.key, engine)
+    val hermesListens = engine == DictationEngine.Hermes || voiceMessageEngine == DictationEngine.Hermes
 
     Column(modifier = Modifier.fillMaxWidth()) {
         ConduitSectionHeader(title = tr("Dictation & voice messages"), horizontalPadding = 0.dp)
@@ -1113,6 +1381,14 @@ private fun DictationSection(app: ConduitApp) {
                         },
                     )
                 }
+                ConduitHairlineDivider(insetStart = 0.dp, insetEnd = 0.dp)
+                SpeechToTextPicker(
+                    state = speechToTextState,
+                    enabled = hermesListens,
+                    onSelectProfile = speechToTextModel::select,
+                    onPick = speechToTextModel::pick,
+                    onRetry = speechToTextModel::retry,
+                )
                 ConduitHairlineDivider(insetStart = 0.dp, insetEnd = 0.dp)
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     VoiceIconLabel(
