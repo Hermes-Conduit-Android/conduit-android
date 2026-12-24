@@ -928,7 +928,7 @@ private fun WorkspaceTreeRow(
             Box {
                 Box(
                     modifier = Modifier
-                        .size(44.dp)
+                        .size(48.dp)
                         .clip(CircleShape)
                         .clickable(role = Role.Button) { menu = questions() }
                         .semantics { contentDescription = tr("More") + ", " + entry.name },

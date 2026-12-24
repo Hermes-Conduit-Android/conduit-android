@@ -339,6 +339,13 @@ class ReplySpeaker(
         stopInternal()
     }
 
+    /** Swaps callbacks without stopping audio; returns whether sound started, or null if idle. */
+    fun transferCallbacks(onStart: () -> Unit, onEnd: (Outcome) -> Unit): Boolean? = synchronized(playerLock) {
+        if (!isSpeaking) return null
+        this.onStart = onStart; this.onEnd = onEnd
+        startedSpeaking || pcm?.hasPlaybackStarted() == true
+    }
+
     fun shutdown() {
         stop()
         tts?.shutdown(); tts = null; ttsReady = false; ttsWaiting.clear()

@@ -124,7 +124,7 @@ class DashboardHttpException(
     }
 }
 
-/** [body] for one sending. OkHttp repeats a request after a 408, a lost connection or a 503, the last even when one-shot. */
+/** [body] for one sending: OkHttp would repeat it after a 408, a 503 or a lost connection. */
 private class SentOnceBody(private val body: RequestBody) : RequestBody() {
     private val sent = AtomicBoolean(false)
     override fun contentType() = body.contentType()
