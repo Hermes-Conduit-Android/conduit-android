@@ -42,10 +42,10 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.autofill.AutofillManager
 import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -58,6 +58,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.SecureFlagPolicy
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.conduit.android.data.CredentialVault
 import app.conduit.android.data.VaultItem
 import app.conduit.android.data.VaultItemDraft
@@ -104,6 +107,8 @@ private fun VaultPage(vault: CredentialVault, reconnected: Flow<Unit>, profileNa
     var snapshot by remember { mutableStateOf(vault.kept()) }
     var error by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
+    // What went wrong with a change, and the item or manager it was for.
+    var problem by remember { mutableStateOf<Pair<String, String>?>(null) }
     // Counts the reads, so one a later read overtook never lands.
     var reads by remember { mutableIntStateOf(0) }
     var adding by remember { mutableStateOf(false) }
@@ -113,40 +118,54 @@ private fun VaultPage(vault: CredentialVault, reconnected: Flow<Unit>, profileNa
     // A source or item a call is out for, whose controls wait; a manager being switched shows its new state.
     val busy = remember { mutableStateMapOf<String, Boolean?>() }
 
-    suspend fun reload() {
+    /** Whether the list shown is now the one this read. */
+    suspend fun reload(): Boolean {
         val read = ++reads
         loading = true
         try {
             val answer = vault.load()
-            if (read == reads) {
-                snapshot = answer
-                error = null
-            }
+            if (read != reads) return false
+            snapshot = answer
+            error = null
+            return true
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             // A read that fails keeps what's shown.
             if (read == reads) error = dashboardErrorMessage(e)
+            return false
         } finally {
             if (read == reads) loading = false
         }
     }
 
-    /** Runs a change, then reads the vault again. A change that failed still says so over that read. */
+    /** Shows a change Hermes took, even if the read that follows fails; [id]'s controls wait for that read. */
+    fun changed(id: String? = null) {
+        vault.kept()?.let { snapshot = it }
+        id?.let { busy[it] = null }
+        scope.launch {
+            reload()
+            id?.let(busy::remove)
+        }
+    }
+
+    /** Runs a change to an item or manager, then reads the vault again. What went wrong shows beside it. */
     fun run(id: String, switchingTo: Boolean? = null, change: suspend () -> Unit, after: () -> String? = { null }) {
         if (id in busy) return
         busy[id] = switchingTo
+        problem = null
         scope.launch {
             val failed = try {
                 change()
+                vault.kept()?.let { snapshot = it }
                 null
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 dashboardErrorMessage(e)
             }
-            reload()
-            (failed ?: after())?.let { error = it }
+            val read = reload()
+            (failed ?: if (read) after() else null)?.let { problem = id to it }
             busy.remove(id)
         }
     }
@@ -181,7 +200,9 @@ private fun VaultPage(vault: CredentialVault, reconnected: Flow<Unit>, profileNa
                 }
             }
             items(shown.items) { item ->
-                ItemCard(item, shown.sources, enabled = item.id !in busy, onEdit = { editing = item }, onRemove = { removing = item })
+                WithProblem(problem, item.id) {
+                    ItemCard(item, shown.sources, enabled = item.id !in busy, onEdit = { editing = item }, onRemove = { removing = item })
+                }
             }
             item(key = "add") {
                 ConduitAccentButton(tr("Add a login, card or address"), { adding = true }, style = AccentButtonStyle.TONAL, icon = Icons.Rounded.Add)
@@ -193,28 +214,34 @@ private fun VaultPage(vault: CredentialVault, reconnected: Flow<Unit>, profileNa
                 }
             }
             items(shown.managers) { source ->
-                ManagerCard(
-                    source,
-                    checked = busy[source.name] ?: source.enabled,
-                    enabled = source.name !in busy,
-                    onEnabled = { on -> run(source.name, switchingTo = on, change = { vault.setEnabled(source.name, on) }) },
-                    onUnlock = { unlocking = source },
-                    onLock = {
-                        run(source.name, change = { vault.lock(source.name) }) {
-                            // One signed in with a token has no session to forget.
-                            trf("Hermes still has %s unlocked. It may be signed in with a token, which Lock doesn't remove.", source.displayName)
-                                .takeIf { snapshot.stillUnlocked(source.name) }
-                        }
-                    },
-                )
+                WithProblem(problem, source.name) {
+                    ManagerCard(
+                        source,
+                        checked = busy[source.name] ?: source.enabled,
+                        enabled = source.name !in busy,
+                        onEnabled = { on -> run(source.name, switchingTo = on, change = { vault.setEnabled(source.name, on) }) },
+                        onUnlock = { unlocking = source },
+                        onLock = {
+                            run(source.name, change = { vault.lock(source.name) }) {
+                                // One signed in with a token has no session to forget.
+                                trf("Hermes still has %s unlocked. It may be signed in with a token, which Lock doesn't remove.", source.displayName)
+                                    .takeIf { snapshot.stillUnlocked(source.name) }
+                            }
+                        },
+                    )
+                }
             }
         }
     }
 
     if (adding) {
         VaultItemSheet(item = null, onDismiss = { adding = false }) { request ->
-            vault.add(request)
-            reload()
+            try {
+                vault.add(request)
+            } finally {
+                // Also after a failure: Hermes may have saved it and its answer got lost.
+                changed()
+            }
         }
     }
     editing?.let { item ->
@@ -223,14 +250,14 @@ private fun VaultPage(vault: CredentialVault, reconnected: Flow<Unit>, profileNa
                 vault.edit(item, request)
             } finally {
                 // Also after a refusal: it may have changed or gone since it was listed.
-                scope.launch { reload() }
+                changed(item.id)
             }
         }
     }
     unlocking?.let { source ->
         VaultUnlockSheet(source, onDismiss = { unlocking = null }) { password ->
             vault.unlock(source.name, password)
-            reload()
+            changed(source.name)
         }
     }
     removing?.let { item ->
@@ -280,6 +307,14 @@ private fun ItemCard(item: VaultItem, sources: List<VaultSource>, enabled: Boole
         }
     }
 }
+
+/** [content], and under it what went wrong with a change to [id]. */
+@Composable
+private fun WithProblem(problem: Pair<String, String>?, id: String, content: @Composable () -> Unit) =
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        content()
+        problem?.takeIf { it.first == id }?.let { SettingsNoticeBanner(it.second, isError = true) }
+    }
 
 @Composable
 private fun RowAction(icon: ImageVector, label: String, enabled: Boolean, onClick: () -> Unit) {
@@ -361,20 +396,34 @@ private fun SecretSheet(
     val scope = rememberCoroutineScope()
     var working by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    val currentWorking by rememberUpdatedState(working)
+    var autofill by remember { mutableStateOf<AutofillManager?>(null) }
+
+    // Before the fields go: Compose tells the phone's autofill a login was entered as they leave, and the phone
+    // would offer to save it.
+    fun close() {
+        autofill?.cancel()
+        onDismiss()
+    }
 
     ModalBottomSheet(
-        onDismissRequest = { if (!working) onDismiss() },
+        onDismissRequest = { if (!working) close() },
         sheetState = rememberModalBottomSheetState(
             skipPartiallyExpanded = true,
-            confirmValueChange = { it != SheetValue.Hidden || !currentWorking },
+            confirmValueChange = { it != SheetValue.Hidden || !working },
         ),
         containerColor = ConduitColors.Background,
         properties = ModalBottomSheetProperties(securePolicy = SecureFlagPolicy.SecureOn),
     ) {
-        // The sheet has its own window, so its own autofill session: the phone never offers to save what was typed.
-        val autofill = LocalAutofillManager.current
-        DisposableEffect(Unit) { onDispose { autofill?.cancel() } }
+        // The sheet has its own window, so its own autofill.
+        val manager = LocalAutofillManager.current
+        val lifecycle = LocalLifecycleOwner.current.lifecycle
+        DisposableEffect(manager, lifecycle) {
+            autofill = manager
+            // Turning or folding the phone takes the sheet down with the activity.
+            val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_DESTROY) manager?.cancel() }
+            lifecycle.addObserver(observer)
+            onDispose { lifecycle.removeObserver(observer) }
+        }
 
         fun send() {
             if (working || !canSubmit) return
@@ -383,7 +432,7 @@ private fun SecretSheet(
             scope.launch {
                 try {
                     submit()
-                    onDismiss()
+                    close()
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -394,7 +443,7 @@ private fun SecretSheet(
             }
         }
 
-        ConduitSheetHeader(title, onDismiss = { if (!working) onDismiss() })
+        ConduitSheetHeader(title, onDismiss = { if (!working) close() })
         Column(
             Modifier
                 .weight(1f, fill = false)
@@ -458,7 +507,16 @@ private fun VaultItemSheet(item: VaultItem?, onDismiss: () -> Unit, save: suspen
         )
 
         if (item == null) {
-            SettingsSegmentedBar(VaultKind.entries, draft.kind, { it.title }, { draft = draft.copy(kind = it) }, enabled = !working)
+            val autofill = LocalAutofillManager.current
+            SettingsSegmentedBar(
+                VaultKind.entries, draft.kind, { it.title },
+                {
+                    // The login's fields leave, as in SecretSheet's close.
+                    autofill?.cancel()
+                    draft = draft.copy(kind = it)
+                },
+                enabled = !working,
+            )
         }
         ConduitSectionHeader(tr("Name and site"), horizontalPadding = 0.dp)
         Field(tr("Label, like GitHub work account"), draft.label) { draft = draft.copy(label = it) }
@@ -466,7 +524,6 @@ private fun VaultItemSheet(item: VaultItem?, onDismiss: () -> Unit, save: suspen
             if (draft.kind == VaultKind.Login) tr("Site, like github.com") else tr("Site (optional)"),
             draft.origin, KeyboardType.Uri,
         ) { draft = draft.copy(origin = it) }
-        Note(tr("Saved encrypted on the Hermes computer. Conduit keeps none of it and never shows it again."))
         if (item != null) Note(tr("Hermes never sends back what it keeps secret, so those fields are empty. Leave one blank to keep what is saved."))
 
         ConduitSectionHeader(draft.kind.title, horizontalPadding = 0.dp)
@@ -503,5 +560,7 @@ private fun VaultItemSheet(item: VaultItem?, onDismiss: () -> Unit, save: suspen
                 Field(tr("Country"), draft.country) { draft = draft.copy(country = it) }
             }
         }
+        // Under the secret fields: the label, site and login name above do show in the list.
+        Note(tr("Saved encrypted on the Hermes computer. Conduit keeps none of it and never shows it again."))
     }
 }

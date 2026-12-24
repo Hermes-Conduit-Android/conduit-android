@@ -254,9 +254,11 @@ class CredentialVaultTest {
             refusal { vault.edit(VaultItem("a1", "login", "Work"), login.request()) },
         )
         answer = { throw RpcSocketClosedException("socket closed") }
-        assertEquals("That was interrupted before it finished. Try again.", refusal { vault.add(login.request()) })
+        assertEquals("That was interrupted before it finished. Try again.", refusal { vault.remove("a1") })
+        assertEquals("Hermes may have saved this. Check the list before you try again.", refusal { vault.add(login.request()) })
         answer = { withTimeout(1) { CompletableDeferred<JsonElement>().await() } }
-        assertEquals("Hermes didn't answer.", refusal { vault.add(login.request()) })
+        assertEquals("Hermes didn't answer.", refusal { vault.unlock("keywarden", "open sesame") })
+        assertEquals("Hermes may have saved this. Check the list before you try again.", refusal { vault.add(login.request()) })
         inUse = false
         sent.clear()
         assertEquals("Connect to Hermes to see its saved logins.", refusal { vault.unlock("keywarden", "open sesame") })

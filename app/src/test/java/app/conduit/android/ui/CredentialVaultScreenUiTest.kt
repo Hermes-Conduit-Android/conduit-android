@@ -4,8 +4,14 @@ import android.app.Application
 import android.app.Dialog
 import android.os.Parcel
 import android.view.WindowManager.LayoutParams.FLAG_SECURE
+import android.view.autofill.AutofillManager
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.autofill.ContentDataType
 import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -25,9 +31,12 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.lifecycle.Lifecycle
 import app.conduit.android.data.AppStrings
 import app.conduit.android.data.CredentialVault
+import app.conduit.android.data.KeptVaults
 import app.conduit.android.net.RpcError
+import app.conduit.android.net.RpcSocketClosedException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.serialization.json.Json
@@ -40,18 +49,38 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import org.robolectric.shadows.ShadowAutofillManager
 import org.robolectric.shadows.ShadowDialog
 
 /** Settings > Passwords & logins on a made-up Hermes. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = Application::class, qualifiers = "w400dp-h1600dp")
+@Config(sdk = [35], application = Application::class, qualifiers = "w400dp-h1600dp", shadows = [CredentialVaultScreenUiTest.RecordingAutofill::class])
 class CredentialVaultScreenUiTest {
+    @get:Rule val folder = TemporaryFolder()
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     @Before @After fun resetStrings() { AppStrings.resolver = null }
+
+    /** What the phone's autofill is told: `commit` offers to save what was typed, unless `cancel` came first. */
+    @Implements(AutofillManager::class)
+    class RecordingAutofill : ShadowAutofillManager() {
+        @Implementation fun commit() { told += "commit" }
+        @Implementation fun cancel() { told += "cancel" }
+
+        companion object { val told = mutableListOf<String>() }
+    }
+
+    private fun assertNeverOffered(leaving: String) {
+        compose.waitForIdle()
+        assertEquals(leaving, "cancel", RecordingAutofill.told.firstOrNull())
+        RecordingAutofill.told.clear()
+    }
 
     private var items = """{"id":"a1","kind":"login","label":"Example shop","identifier":"sam@example.com","revision":3,"backend":"local"},
         {"id":"p1","kind":"passkey","label":"Odd one","backend":"local"},
@@ -59,7 +88,7 @@ class CredentialVaultScreenUiTest {
         {"id":"x1","kind":"login","label":"From a plugin","backend":"plugin-x"}"""
     private var unlocked = true
     private val sent = mutableListOf<Pair<String, JsonObject>>()
-    private var refuse: Pair<String, RpcError>? = null
+    private var refuse: Pair<String, Exception>? = null
     private var hold: CompletableDeferred<Unit>? = null
 
     private suspend fun answer(method: String, params: JsonObject): JsonElement {
@@ -78,11 +107,15 @@ class CredentialVaultScreenUiTest {
         )
     }
 
-    private fun show() = compose.setContent {
-        MaterialTheme(typography = ConduitTypography) {
-            CredentialVaultScreen(CredentialVault("https://hermes.example", "default", null, { true }) { m, p, _ -> answer(m, p) }, MutableSharedFlow(), "Atlas", onBack = {})
-        }
-    }
+    private val kept by lazy { KeptVaults(folder.root) }
+
+    private fun show() = compose.setContent { MaterialTheme(typography = ConduitTypography) { Page("default") } }
+
+    @Composable
+    private fun Page(profile: String) = CredentialVaultScreen(
+        remember(profile) { CredentialVault("https://hermes.example", profile, kept, { true }) { method, params, _ -> answer(method, params) } },
+        MutableSharedFlow(), "Atlas", onBack = {},
+    )
 
     private fun field(label: String) = compose.onNode(hasSetTextAction() and hasText(label))
     private fun type(label: String, text: String) = field(label).performScrollTo().performTextInput(text)
@@ -169,8 +202,64 @@ class CredentialVaultScreenUiTest {
                 assertFalse(typed, String(saved, Charsets.ISO_8859_1).contains(String(typed.toByteArray(charset), Charsets.ISO_8859_1)))
             }
         }
-        compose.activityRule.scenario.recreate()
-        compose.onAllNodesWithText("hunter2").assertCountEquals(0)
+    }
+
+    @Test
+    fun `the phone never offers to save what was typed`() {
+        show()
+        fillLogin()
+        RecordingAutofill.told.clear()
+        compose.onNodeWithText("Payment card").performScrollTo().performClick()
+        assertNeverOffered("Changing the kind")
+        compose.onNodeWithText("Login").performClick()
+        type("Password", "hunter2")
+        RecordingAutofill.told.clear()
+        compose.onNodeWithContentDescription("Close Add to vault").performClick()
+        assertNeverOffered("Closing the form")
+        fillLogin()
+        RecordingAutofill.told.clear()
+        save()
+        assertNeverOffered("Saving")
+        fillLogin()
+        RecordingAutofill.told.clear()
+        compose.activityRule.scenario.moveToState(Lifecycle.State.DESTROYED)
+        assertEquals("Turning the phone", "cancel", RecordingAutofill.told.firstOrNull())
+    }
+
+    @Test
+    fun `an add whose answer got lost warns that it may be saved`() {
+        refuse = "vault.add" to RpcSocketClosedException("socket closed")
+        show()
+        fillLogin()
+        items += """,{"id":"n1","kind":"login","label":"example.com","backend":"local"}"""
+        save()
+        compose.onNodeWithText("Hermes may have saved this. Check the list before you try again.").assertExists()
+        compose.onNodeWithContentDescription("Remove example.com").assertExists()
+    }
+
+    @Test
+    fun `a change is not called refused because the read after it failed`() {
+        show()
+        refuse = "vault.sources" to RpcError(5095, "The vault is busy.", null)
+        compose.onNodeWithText("Lock").performClick()
+        compose.onNodeWithText("The vault is busy.").assertExists()
+        compose.onNodeWithText("It may be signed in with a token", substring = true).assertDoesNotExist()
+        fillLogin()
+        save()
+        compose.onNodeWithText("Add to vault").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Remove example.com").assertExists()
+    }
+
+    @Test
+    fun `another profile's page opens with no form from the last one`() {
+        var profile by mutableStateOf("default")
+        compose.setContent { MaterialTheme(typography = ConduitTypography) { Page(profile) } }
+        fillLogin()
+        profile = "work"
+        compose.onNodeWithText("Add to vault").assertDoesNotExist()
+        openAdd()
+        compose.onAllNodesWithText("example.com").assertCountEquals(0)
+        assertTrue(sent.isEmpty())
     }
 
     @Test

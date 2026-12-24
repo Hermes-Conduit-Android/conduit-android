@@ -368,6 +368,8 @@ class CredentialVault(
             request.origin?.let { put("origin", it) }
             put("secret", request.secretJson())
         },
+        // Sent again, it would be saved twice.
+        unanswered = "Hermes may have saved this. Check the list before you try again.",
     ) { answer -> (answer as? JsonObject)?.text("id")?.let { adding(it, request) } ?: this }
 
     /**
@@ -413,9 +415,10 @@ class CredentialVault(
         params: JsonObject,
         timeoutMs: Long = 30_000,
         unsupported: String = UNSUPPORTED,
+        unanswered: String? = null,
         change: VaultSnapshot.(JsonElement) -> VaultSnapshot,
     ) = withContext(NonCancellable) {
-        val answer = ask(method, params, timeoutMs, unsupported)
+        val answer = ask(method, params, timeoutMs, unsupported, unanswered)
         kept?.change(dashboard, profile) { it.change(answer) }
         Unit
     }
@@ -425,16 +428,17 @@ class CredentialVault(
         params: JsonObject = JsonObject(emptyMap()),
         timeoutMs: Long = 30_000,
         unsupported: String = UNSUPPORTED,
+        unanswered: String? = null,
     ): JsonElement = try {
         if (!isInUse()) throw CredentialVaultException(tr(NOT_CONNECTED))
         call(method, params, timeoutMs)
     } catch (e: RpcError) {
         throw if (e.code == METHOD_NOT_FOUND) CredentialVaultException(tr(unsupported)) else e
     } catch (e: RpcSocketClosedException) {
-        throw CredentialVaultException(tr("That was interrupted before it finished. Try again."))
+        throw CredentialVaultException(tr(unanswered ?: "That was interrupted before it finished. Try again."))
     } catch (e: TimeoutCancellationException) {
         // Not a cancellation of the caller, which would end its work with no word.
-        throw CredentialVaultException(tr("Hermes didn't answer."))
+        throw CredentialVaultException(tr(unanswered ?: "Hermes didn't answer."))
     }
 
     private fun VaultItemRequest.secretJson() = JsonObject(secret.mapValues { JsonPrimitive(it.value) })
