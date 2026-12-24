@@ -786,7 +786,8 @@ class ReplySpeaker(
                     p.setOnPreparedListener { mp ->
                         if (gen != generation || !continuation.isActive) return@setOnPreparedListener
                         runCatching { mp.playbackParams = mp.playbackParams.setSpeed(rate) }
-                        if (isPaused) return@setOnPreparedListener
+                        // Being given a speed starts a prepared player: keep a paused one quiet.
+                        if (isPaused) { runCatching { mp.pause() }; return@setOnPreparedListener }
                         try {
                             mp.start()
                             started(gen)

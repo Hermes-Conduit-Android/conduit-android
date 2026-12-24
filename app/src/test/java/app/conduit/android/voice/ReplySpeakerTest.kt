@@ -73,6 +73,27 @@ class ReplySpeakerTest {
         }
     }
 
+    @Test fun `pausing before one-shot audio is ready keeps it quiet until resumed`() {
+        lateinit var shadow: ShadowMediaPlayer
+        ShadowMediaPlayer.setMediaInfoProvider { ShadowMediaPlayer.MediaInfo(10_000, 100) }
+        ShadowMediaPlayer.setCreateListener { _, s -> shadow = s }
+        val speaker = ReplySpeaker(RuntimeEnvironment.getApplication()) {
+            object : VoiceBackend {
+                override suspend fun transcribe(dataUrl: String) = ""
+                override suspend fun speak(text: String) = byteArrayOf(1, 2, 3, 4)
+            }
+        }
+        try {
+            speaker.speak("Hello.", VoiceSpeechOutput.Hermes, rate = 1.5f) {}
+            speaker.pause(); ShadowLooper.idleMainLooper(1, java.util.concurrent.TimeUnit.SECONDS)
+            assertFalse(shadow.isReallyPlaying)
+            speaker.resume(); assertTrue(shadow.isReallyPlaying)
+        } finally {
+            speaker.shutdown()
+            ShadowMediaPlayer.resetStaticState()
+        }
+    }
+
     @Test fun `streaming filters media tags and actions instead of speaking them`() {
         val app = RuntimeEnvironment.getApplication()
         lateinit var shadow: ShadowMediaPlayer

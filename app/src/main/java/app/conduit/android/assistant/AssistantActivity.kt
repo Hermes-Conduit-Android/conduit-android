@@ -87,7 +87,7 @@ class AssistantActivity : FragmentActivity() {
     private var receiverRegistered = false
     private var launchId = UUID.randomUUID().toString()
     @Volatile internal var activeDictation: AssistantDictationController? = null
-    @Volatile internal var activeTypedSpeech: (((String, String, ReplySpeaker) -> Boolean) -> Boolean)? = null
+    @Volatile internal var activeSpeech: AssistantSpeech? = null
 
     private val screenOffReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) { if (intent?.action == Intent.ACTION_SCREEN_OFF) closeOverlay() }
@@ -161,7 +161,7 @@ class AssistantActivity : FragmentActivity() {
             receiverRegistered = false
         }
         activeDictation = null
-        activeTypedSpeech = null
+        activeSpeech = null
         if (isFinishing) contextStore?.clear()
         super.onDestroy()
     }
@@ -286,7 +286,7 @@ class AssistantActivity : FragmentActivity() {
 
     internal fun sendPrompt(question: String, attachScreenText: Boolean, attachScreenshot: Boolean, onSent: () -> Unit, spoken: Boolean = false, onError: () -> Unit = {}) {
         val current = session ?: return
-        if (loadingConversation || sendingPrompt) return
+        if (loadingConversation || sendingPrompt) { onError(); return }
         val snapshot = contextStore?.forToken(token); val screen = snapshot?.screen; val text = question.trim()
         val useText = attachScreenText && screen?.hasContent == true && !lockScreenMode
         val useShot = attachScreenshot && snapshot?.screenshot != null && !lockScreenMode
@@ -403,10 +403,10 @@ class AssistantActivity : FragmentActivity() {
         val id = chat?.state?.value?.messages
             ?.lastOrNull { it.role == Role.Assistant && it.clarify == null && it.text.isNotBlank() }
             ?.id?.ifBlank { null } ?: "assistant-reply"
-        if (activeDictation?.handoffSpeaking { text, sp -> adopt(id, text, sp) } != true) activeTypedSpeech?.invoke(adopt)
+        activeSpeech?.handoff { messageId, text, speaker -> adopt(messageId ?: id, text, speaker) }
     }
 
-    internal fun stopVoiceForDismiss() { activeDictation?.close(); setVoiceActive(false) }
+    internal fun stopVoiceForDismiss() { activeDictation?.close(); activeSpeech?.stop(); setVoiceActive(false) }
     internal fun closeOverlay() { if (!isFinishing) { clearVisibleChat(); stopVoiceForDismiss(); contextStore?.clear(); finish(); syncKeepScreenOn() } }
 
     private fun syncKeepScreenOn() =

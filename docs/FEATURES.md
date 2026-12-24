@@ -1501,16 +1501,27 @@ releases that hold.
   user bubbles and full-width markdown replies) as Hermes responds and reads its
   reply aloud via `ReplySpeaker` (using your Voice settings output and speed).
   The microphone auto-mutes while Hermes speaks and auto-unmutes when Hermes
-  finishes (tapping the mic button toggles manual mute or interrupts speech).
+  finishes (tapping the mic button toggles manual mute).
   Dictation releases the microphone when the overlay leaves the foreground and
   resumes listening when it returns. Swipe up on the overlay (or tap the **Swipe up to open in Conduit** hint) to
-  open the conversation in Conduit (if the assistant is currently speaking,
-  playback continues uninterrupted in Conduit's Read Aloud player bar with
+  open the conversation in Conduit (a reply being read aloud carries on, playing
+  or paused, in Conduit's Read Aloud player bar with
   pause, resume, speed, and stop controls), or tap **Live** to open a live voice call in
   that conversation inside Conduit (preserving all five voice modes: `Classic`,
   `GeminiLive`, `QwenLive`, `GrokLive`, `LocalLive`). Keyboard view uses the
   same unbounded gradient and conversation stream with an inline working orb and
-  a **Speak replies** toggle.
+  a **Speak replies** toggle (off by default; turning it off also stops the
+  reply being read).
+- **Pause and resume a spoken reply.** Tap the orb to pause Hermes and tap again
+  to resume; a paused orb dims and shows a play symbol. While a reply is playing
+  or paused the mic button says **Talk**: it pauses the reply and listens (the
+  button turns blue and says **Listening**), and tapping it again, silence,
+  background noise, or a microphone error goes back to paused. Tapping the orb
+  while listening resumes the reply. Opening or closing the keyboard never
+  interrupts a reply: a small pause control sits above the text box, and going
+  back to voice leaves the mic off while a reply is playing or paused. The reply
+  ends when you send something new, by voice or text, or leave the overlay;
+  answering a confirmation card does not end it.
 - **Ask about the screen (opt-in per turn).** When **Offer screen context** is
   on, both the voice and keyboard views show **Screenshot** and **Screen text**
   buttons above the chat for content delivered by the system assist framework

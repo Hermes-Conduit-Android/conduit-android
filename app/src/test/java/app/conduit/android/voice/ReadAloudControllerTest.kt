@@ -334,6 +334,7 @@ class ReadAloudControllerTest {
         val idle = ReplySpeaker(app) { null }
         val first = speaker { gate.await() }
         val second = speaker { kotlinx.coroutines.CompletableDeferred<Boolean>().await() }
+        val third = speaker { kotlinx.coroutines.CompletableDeferred<Boolean>().await() }
         try {
             controller.toggle("m-prev", "Previous."); ShadowLooper.idleMainLooper()
             assertFalse(controller.adopt("m-idle", "Unused", idle)); assertTrue(controller.isActive("m-prev"))
@@ -358,9 +359,15 @@ class ReadAloudControllerTest {
             assertTrue(controller.adopt("m-stop", "Long reply.", second)); assertFalse(cancelled)
             controller.stop(); ShadowLooper.idleMainLooper()
             assertTrue(cancelled); assertFalse(second.isSpeaking); assertEquals("resume", events.last())
+
+            // Paused in the overlay before its first sound, it arrives paused and can still be resumed.
+            third.speak("Held reply.", VoiceSpeechOutput.Hermes, rate = 1f) {}; third.pause(); ShadowLooper.idleMainLooper()
+            assertTrue(controller.adopt("m-held", "Held reply.", third))
+            assertEquals(ReadAloudController.State.Playing("m-held"), controller.state); assertTrue(controller.isPaused)
+            controller.togglePause(); assertFalse(controller.isPaused); assertFalse(third.isPaused)
         } finally {
             prevGate.complete(true); gate.complete(true)
-            idle.shutdown(); first.shutdown(); second.shutdown(); controller.release()
+            idle.shutdown(); first.shutdown(); second.shutdown(); third.shutdown(); controller.release()
         }
     }
 }
