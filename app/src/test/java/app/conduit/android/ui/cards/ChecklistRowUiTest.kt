@@ -21,9 +21,12 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /** A folded phone, where an item takes several lines. */
 @RunWith(RobolectricTestRunner::class)
+// Real text layout, so a long item wraps as it does on a phone.
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], application = Application::class, qualifiers = "w386dp-h1600dp-xhdpi")
 class ChecklistRowUiTest {
     @get:Rule val compose = createComposeRule()
@@ -50,6 +53,7 @@ class ChecklistRowUiTest {
             "while the lift is being repaired next week"
         show(item, fontScale = 2f)
 
+        compose.onNodeWithText(item).assertHeightIsAtLeast(100.dp)
         // The upper left of the circle, which a fully round row left outside itself.
         compose.onNodeWithText(item).performTouchInput { click(Offset(4.dp.toPx(), 12.dp.toPx())) }
 
