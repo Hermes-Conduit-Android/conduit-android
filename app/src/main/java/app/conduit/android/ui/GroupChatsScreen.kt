@@ -1284,14 +1284,6 @@ private fun rosterBot(member: GroupMember?, roster: List<BotProfile>): BotProfil
         ?: roster.firstOrNull { it.displayLabel == label }
 }
 
-private fun memberOf(row: GroupRow.Member, members: List<GroupMember>): GroupMember? {
-    val id = row.event.actor.id.trim()
-    if (id.isEmpty()) return null
-    // Ids first: a peer's id can be the profile of one of our own bots, whose files it must not read.
-    return members.firstOrNull { it.memberId.equals(id, true) }
-        ?: members.filter { it.profile.equals(id, true) }.singleOrNull()
-}
-
 @Composable
 private fun RoomMessage(
     row: GroupRow,
@@ -1356,7 +1348,7 @@ private fun RoomMessage(
             RoomMessageActionTrigger(rowKey = row.key, text = row.text)
         }
         is GroupRow.Member -> {
-            val member = memberOf(row, members)
+            val member = row.event.actor.memberIn(members)
             val bot = rosterBot(member, roster)
             // Another gateway's bot names files on its own host, so its tags stay text (iOS `GroupRoomTurns.localProfile`).
             // Only an id proves the sender: a peer that left may be named like one of our profiles.

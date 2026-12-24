@@ -7,11 +7,13 @@ import androidx.activity.result.ActivityResultRegistry
 import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalTextToolbar
 import androidx.compose.ui.platform.TextToolbar
 import androidx.compose.ui.platform.TextToolbarStatus
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasTextExactly
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithText
@@ -111,7 +113,10 @@ class GroupRoomFilesTest {
 
     @Test
     fun aLongPressSavesIt() {
-        composeRule.onNodeWithText("Invoices all 3.pdf").performTouchInput { longClick() }
+        composeRule.onNodeWithText("Invoices all 3.pdf").performTouchInput {
+            // On the file's name: a press in the middle of the card never starts a selection.
+            longClick(Offset(width * 0.25f, height * 0.2f))
+        }
         assertFalse("the bubble's text was selected too", selectionMenuShown)
         composeRule.onNodeWithText("Save to Files").performClick()
         composeRule.waitForIdle()
@@ -123,6 +128,7 @@ class GroupRoomFilesTest {
         composeRule.onNodeWithText("MEDIA:/srv/peer.pdf", substring = true).assertIsDisplayed()
         // Its id is the profile of a bot of ours.
         composeRule.onNodeWithText("MEDIA:/srv/twin.pdf", substring = true).assertIsDisplayed()
+        composeRule.onNode(hasTextExactly("Twin")).assertIsDisplayed()
         composeRule.onNodeWithText("MEDIA:/srv/left.pdf", substring = true).assertIsDisplayed()
         // One that left, named like the profile of a bot still here.
         composeRule.onNodeWithText("MEDIA:/srv/vera.pdf", substring = true).assertIsDisplayed()
