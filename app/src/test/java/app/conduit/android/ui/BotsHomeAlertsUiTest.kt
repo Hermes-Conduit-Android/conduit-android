@@ -103,6 +103,7 @@ class BotsHomeAlertsUiTest {
                     botWorkStore = work,
                     needsYouStore = waiting,
                     onOpenWait = { calls += "wait ${it.waitId}" },
+                    onOpenNeedsYouChat = { id, _ -> calls += "asking $id" },
                     onOpenWaiting = { calls += "all for $it" },
                     feeds = feeds,
                     onOpenReport = { dashboard, row -> calls += "report ${row.report.title} on $dashboard" },
@@ -238,6 +239,58 @@ class BotsHomeAlertsUiTest {
         compose.runOnIdle { waiting.apply(emptyList(), "atlas") }
         compose.waitForIdle()
         node("Which day?").assertDoesNotExist()
+    }
+
+    /** `session.active_list` with one waiting row per title, oldest first, under ids c1, c2... */
+    private fun waitingRows(vararg titles: String) {
+        val rows = titles.mapIndexed { i, title ->
+            """{"id": "live$i", "session_key": "c${i + 1}", "status": "waiting", "title": "$title", "source": "tui"}"""
+        }
+        connection.activeSessionsResult = Json.parseToJsonElement("""{"sessions": [${rows.joinToString()}]}""")
+    }
+
+    @Test fun `a wait known by its count alone names its chat`() {
+        waitingRows("Kitchen quotes")
+        show()
+        node("Needs you · Kitchen quotes").assertExists()
+        node("Waiting for your input or approval").performClick()
+        assertEquals(listOf("asking c1"), calls)
+    }
+
+    @Test fun `a counted wait in an untitled chat keeps the plain words`() {
+        waitingRows("")
+        show()
+        node("Waiting for your input or approval").assertExists()
+        node("Needs you").assertExists()
+    }
+
+    @Test fun `two counted waits name the chat that a tap opens`() {
+        waitingRows("Paint colour", "Kitchen quotes")
+        show()
+        node("Needs you · Kitchen quotes · 1 more waiting").assertExists()
+        node("Waiting for your input or approval").performClick()
+        assertEquals(listOf("asking c2"), calls)
+    }
+
+    @Test fun `a row naming a workstream takes no chat's title`() {
+        work.setSnapshot(
+            BotWorkSnapshot(
+                profile = "atlas",
+                policy = "lookups",
+                needsYouCount = 1,
+                items = listOf(BotWorkItem(ref = "W1", status = "needs_you", title = "Comparing flights")),
+            ),
+        )
+        waitingRows("Kitchen quotes")
+        show()
+        node("Needs you · 1 more waiting").assertExists()
+    }
+
+    @Test fun `with a question from the work waiting, no chat is named`() {
+        work.setSnapshot(BotWorkSnapshot(profile = "atlas", policy = "lookups", needsYouCount = 1))
+        waitingRows("Kitchen quotes")
+        show()
+        node("Needs you · 1 more waiting").assertExists()
     }
 
     @Test fun `waits the host doesn't list are still counted`() {

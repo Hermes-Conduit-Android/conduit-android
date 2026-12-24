@@ -77,6 +77,8 @@ data class BotsUiState(
     val moving: Map<String, ByteArray> = emptyMap(),
     /** What each bot is doing now, by profile name; a bot with no entry is idle. */
     val statuses: Map<String, BotPortraitStatus> = emptyMap(),
+    /** The title of the chat each bot waits in, by profile name; no entry when the live registry names none. */
+    val waitingChatTitles: Map<String, String> = emptyMap(),
     /** What a bot last said in its Bot Chat, by that chat's id. */
     val lastReplies: Map<String, BotLastReply> = emptyMap(),
     /** A sentence about the last management action (Made a copy, Could not update...). */
@@ -313,6 +315,7 @@ class BotsViewModel(
         val servesWork = servesBotWorkstreamsProvider()
         val waits = needsYouStore?.items?.value.orEmpty()
         val nextStatuses = LinkedHashMap<String, BotPortraitStatus>()
+        val nextTitles = LinkedHashMap<String, String>()
         for (name in bots) {
             val snapshot = if (servesWork) workSnapshot(name) else null
             val chats = BotsWorkstreamsLogic.botLiveChats(
@@ -321,6 +324,11 @@ class BotsViewModel(
                 needsYouItems = waits,
                 leavingOut = snapshot?.sessionIds.orEmpty(),
             )
+            // While work waits, a tap opens the overview instead (chatWaitThePillOpens), so no chat is named.
+            if (snapshot?.isOn != true || snapshot.needsYouCount == 0) {
+                BotsWorkstreamsLogic.waitingRow(liveChatRows[name], snapshot?.sessionIds.orEmpty())
+                    ?.title?.takeIf { it.isNotEmpty() }?.let { nextTitles[name] = it }
+            }
             val talkingIn = BotLiveStatus.talkingRoomNames(name, roomsCache, talking.ids)
             val status = if (snapshot == null && chats == null && talkingIn.isEmpty()) {
                 null
@@ -332,7 +340,8 @@ class BotsViewModel(
             }
         }
         _state.update { st ->
-            if (st.statuses == nextStatuses) st else st.copy(statuses = nextStatuses)
+            if (st.statuses == nextStatuses && st.waitingChatTitles == nextTitles) st
+            else st.copy(statuses = nextStatuses, waitingChatTitles = nextTitles)
         }
     }
 
@@ -986,19 +995,25 @@ object BotsWorkstreamsLogic {
                 item.sessionIds.none { it in leavingOut }
         }?.let { return it }
 
-        val rows = liveRows ?: return null
-        if (rows.isEmpty() || !rows.all { it.profileScoped }) return null
-        val waitingRow = rows.lastOrNull { row ->
-            val openId = row.storedId.ifEmpty { row.runtimeId }
-            row.status == "waiting" && openId.isNotEmpty() && row.ids.none { it in leavingOut }
-        } ?: return null
-        val openId = waitingRow.storedId.ifEmpty { waitingRow.runtimeId }
+        val row = waitingRow(liveRows, leavingOut) ?: return null
+        val openId = row.storedId.ifEmpty { row.runtimeId }
         return NeedsYouItem(
             waitId = "registry:$openId",
             profile = profile,
             kind = NeedsYouKind.APPROVAL,
             sessionIds = listOf(openId),
         )
+    }
+
+    /**
+     * The `session.active_list` row of the chat [newestBotChatWait] opens when the waiting list has
+     * none; null when no row waits, or the rows can't be told to be one profile's.
+     */
+    fun waitingRow(liveRows: List<BotLiveStatus.Row>?, leavingOut: Set<String> = emptySet()): BotLiveStatus.Row? {
+        if (liveRows == null || !liveRows.all { it.profileScoped }) return null
+        return liveRows.lastOrNull { row ->
+            row.status == "waiting" && row.ids.isNotEmpty() && row.ids.none { it in leavingOut }
+        }
     }
 
     /**

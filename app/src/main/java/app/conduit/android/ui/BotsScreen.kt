@@ -881,6 +881,7 @@ fun BotsScreen(
                                     soloWaits(
                                         bot = state.shown.first(),
                                         status = state.statuses[soloBot],
+                                        waitingChatTitle = state.waitingChatTitles[soloBot],
                                         store = effectiveNeedsYouStore,
                                         workUi = workUi,
                                         onOpenItem = onOpenWait,
@@ -2767,6 +2768,7 @@ private class SoloBotAlert(
 private fun soloWaits(
     bot: BotProfile,
     status: BotPortraitStatus?,
+    waitingChatTitle: String?,
     store: NeedsYouStore?,
     workUi: BotsHomeWorkUi,
     onOpenItem: (NeedsYouItem) -> Unit,
@@ -2776,11 +2778,13 @@ private fun soloWaits(
     val items by (store?.items ?: none).collectAsStateWithLifecycle()
     val waits = BotsWorkstreamsLogic.waits(bot.name, items, status) ?: return null
     val newest = waits.newest
+    val waitingWork = if (newest == null) workUi.snapshots[bot.name]?.items?.firstOrNull { it.needsYou }?.shownTitle else null
     val title = when {
         newest != null -> BotWorkTextRender.plainPreview(newest.summary).ifBlank { newest.kindLine }
-        else -> workUi.snapshots[bot.name]?.items?.firstOrNull { it.needsYou }?.shownTitle ?: tr("Waiting for your input or approval")
+        else -> waitingWork ?: tr("Waiting for your input or approval")
     }
-    val where = newest?.title.orEmpty()
+    // Known by its count alone, the chat's title says where, unless the row already names a workstream.
+    val where = if (newest != null) newest.title else waitingChatTitle?.takeIf { waitingWork == null }.orEmpty()
     return SoloBotAlert(
         icon = if (newest?.kind == NeedsYouKind.APPROVAL) Icons.Rounded.Shield else Icons.AutoMirrored.Rounded.Help,
         tint = ConduitColors.Attention,
