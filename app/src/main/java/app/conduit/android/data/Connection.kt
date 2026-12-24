@@ -3198,7 +3198,7 @@ class Connection(
         val dashboard = normalizeDashboardScope((credentials ?: store.load())?.baseUrl).ifEmpty { return null }
         val owner = profile?.trim()?.ifEmpty { null } ?: profileName()
         return HostedAppsApi("$dashboard|$owner") { method, params ->
-            val generation = openSocketGeneration(dashboard) ?: throw HostedAppsException(tr("Connect to Hermes to manage its apps."))
+            val generation = openSocketGeneration(dashboard) ?: throw IOException(tr("Connect to Hermes to manage its apps."))
             val named = if (owner == DEFAULT_PROFILE) params else JsonObject(params + ("profile" to JsonPrimitive(owner)))
             socket.call(method, named, timeoutMs = CONNECTION_ANSWER_TIMEOUT_MS, scoped = false, expectedGeneration = generation)
         }

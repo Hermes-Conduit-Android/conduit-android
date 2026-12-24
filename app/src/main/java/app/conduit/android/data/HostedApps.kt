@@ -100,6 +100,7 @@ data class HostedAppTool(
 /** A sign-in Hermes runs for one app (`connectors.connect`, `connectors.operation.status`). */
 data class HostedAppOperation(
     val id: String,
+    val slug: String,
     val settled: Boolean,
     /** `pending`, `initiated` (waits on the browser), `connected`, `skipped`, `failed`, `expired` or `not_connected`. */
     val state: String,
@@ -242,11 +243,12 @@ object HostedApps {
         )
     }
 
-    fun operation(answer: JsonObject): HostedAppOperation? {
-        // The Apps page signs in to one app at a time.
-        val target = answer.rows("targets")?.firstOrNull() ?: JsonObject(emptyMap())
+    /** [slug]'s part of a sign-in. Hermes may answer with a chat's connect card still open, which can hold other apps too. */
+    fun operation(answer: JsonObject, slug: String): HostedAppOperation? {
+        val target = answer.rows("targets")?.firstOrNull { it.text("name") == slug } ?: JsonObject(emptyMap())
         return HostedAppOperation(
             id = answer.text("op_id") ?: return null,
+            slug = slug,
             settled = answer.flag("settled") ?: false,
             state = target.text("state") ?: "pending",
             connectUrl = target.text("connect_url")?.takeIf { it.toHttpUrlOrNull() != null },
@@ -284,9 +286,6 @@ object HostedApps {
     }
 }
 
-/** A call that didn't reach Hermes or got no answer; [message] says so on screen. */
-class HostedAppsException(message: String) : IOException(message)
-
 /**
  * The apps Hermes reaches through Nous Portal (`connectors.*`, iOS `HermesClient` "Hosted apps"), for one profile's own
  * account. Hermes and the Portal hold every sign-in; only names, states and rules come to the phone.
@@ -305,7 +304,7 @@ class HostedAppsApi(val scope: String, private val rpc: suspend (method: String,
         }
         if (list.flag("available") != true) return@coroutineScope HostedAppsSnapshot(available = false)
         val catalog = async { rows("connectors.catalog", "connectors").mapNotNull(HostedApps::entry) }
-        val accounts = async { rows("connectors.accounts", "accounts").mapNotNull(HostedApps::account) }
+        val accounts = async { accounts() }
         var rulesFailed = false
         val policy = try {
             policy()
@@ -319,6 +318,8 @@ class HostedAppsApi(val scope: String, private val rpc: suspend (method: String,
         }
         HostedAppsSnapshot(true, catalog.await(), list.rows("connectors").orEmpty().mapNotNull(HostedApps::status), accounts.await(), policy, rulesFailed)
     }
+
+    private suspend fun accounts() = rows("connectors.accounts", "accounts").mapNotNull(HostedApps::account)
 
     suspend fun tools(slug: String, refresh: Boolean): List<HostedAppTool> =
         rows("connectors.tools", "tools") { put("slug", slug); put("refresh", refresh) }.mapNotNull(HostedApps::tool)
@@ -339,39 +340,37 @@ class HostedAppsApi(val scope: String, private val rpc: suspend (method: String,
     }
 
     /** Starts a sign-in: a new account, named [alias] beside others, or the account [repairing] again. */
-    suspend fun connect(slug: String, alias: String?, repairing: String?): HostedAppOperation = operation("connectors.connect") {
+    suspend fun connect(slug: String, alias: String?, repairing: String?): HostedAppOperation = operation("connectors.connect", slug) {
         putJsonArray("connectors") { add(slug) }
         put("reconnect", repairing != null)
         if (repairing != null) put("connection_id", repairing) else if (alias != null) put("alias", alias)
     }
 
-    suspend fun operation(id: String): HostedAppOperation = operation("connectors.operation.status") { put("op_id", id) }
+    /** How far a sign-in got. */
+    suspend fun status(operation: HostedAppOperation): HostedAppOperation =
+        operation("connectors.operation.status", operation.slug) { put("op_id", operation.id) }
+            .let { it.copy(accountId = it.accountId ?: operation.accountId) }
 
     /** Back from the sign-in page: Hermes looks at the account now, not at its next look. */
     suspend fun wake(id: String) {
         call("connectors.operation.wake") { account(); put("op_id", id) }
     }
 
-    /**
-     * Gives up a sign-in, as Hermes Desktop's Stop waiting does: Hermes stops waiting, and the account it started goes.
-     * How far it got is read first: a finished account stays, and so does [repairing], the one that was there before.
-     */
-    suspend fun stop(operation: HostedAppOperation, repairing: String?) {
-        val fresh = try {
-            operation(operation.id)
-        } catch (_: RpcError) {
-            null
-        }
+    /** Hermes stops waiting for a sign-in, as after Hermes Desktop's Stop waiting. */
+    suspend fun stop(id: String) {
         call("connection.respond") {
             account()
-            put("op_id", operation.id)
+            put("op_id", id)
             putJsonObject("result") {
                 putJsonArray("targets") {}
                 put("settled_by", "continue")
             }
         }
-        if (fresh == null || fresh.connected) return
-        (fresh.accountId ?: operation.accountId)?.takeIf { it != repairing }?.let { removeAccount(it) }
+    }
+
+    /** Removes an account whose sign-in was given up, unless it finished after all. */
+    suspend fun removeUnfinished(id: String) {
+        if (accounts().any { it.id == id && it.status != "active" }) removeAccount(id)
     }
 
     suspend fun renameAccount(id: String, name: String): HostedAppAccount =
@@ -388,8 +387,8 @@ class HostedAppsApi(val scope: String, private val rpc: suspend (method: String,
         }
     }
 
-    private suspend fun operation(method: String, params: JsonObjectBuilder.() -> Unit): HostedAppOperation =
-        HostedApps.operation(call(method) { account(); params() }) ?: unreadable()
+    private suspend fun operation(method: String, slug: String, params: JsonObjectBuilder.() -> Unit): HostedAppOperation =
+        HostedApps.operation(call(method) { account(); params() }, slug) ?: unreadable()
 
     private suspend fun rows(method: String, key: String, params: JsonObjectBuilder.() -> Unit = {}): List<JsonObject> =
         call(method, params).rows(key) ?: unreadable()
@@ -399,12 +398,12 @@ class HostedAppsApi(val scope: String, private val rpc: suspend (method: String,
     private suspend fun call(method: String, params: JsonObjectBuilder.() -> Unit = {}): JsonObject = try {
         rpc(method, buildJsonObject(params)) as? JsonObject ?: unreadable()
     } catch (_: TimeoutCancellationException) {
-        throw HostedAppsException(tr("Hermes didn't answer."))
+        throw IOException(tr("Hermes didn't answer."))
     } catch (_: RpcSocketClosedException) {
-        throw HostedAppsException(tr("That was interrupted before it finished. Try again."))
+        throw IOException(tr("That was interrupted before it finished. Try again."))
     }
 
-    private fun unreadable(): Nothing = throw HostedAppsException(tr("The dashboard answered unexpectedly. Try again."))
+    private fun unreadable(): Nothing = throw IOException(tr("The dashboard answered unexpectedly. Try again."))
 
     companion object {
         const val METHOD_NOT_FOUND = -32601

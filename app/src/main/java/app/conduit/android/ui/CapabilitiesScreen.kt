@@ -125,6 +125,7 @@ fun CapabilitiesScreen(connection: ConduitConnection, onBack: () -> Unit) {
     var tab by rememberSaveable { mutableStateOf(CapabilityTab.SKILLS) }
     var query by rememberSaveable { mutableStateOf("") }
     val apps = rememberHostedApps(connection)
+    val connectorsTab = remember { ConnectorsTabState() }
     // Browse Apps (empty) or one app's page (its slug). Saved like the page's own state, so a rotation keeps both.
     var openApps by rememberSaveable { mutableStateOf<String?>(null) }
     if (showHub) {
@@ -350,7 +351,8 @@ fun CapabilitiesScreen(connection: ConduitConnection, onBack: () -> Unit) {
                     Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                         when {
                             tab == CapabilityTab.CONNECTORS -> ConnectorsTab(
-                                connection, trimmedQuery, appsState, onOpenApps = { openApps = it.orEmpty() },
+                                connection, connectorsTab, trimmedQuery, appsState,
+                                onRetryApps = { apps?.reload() }, onOpenApps = { openApps = it.orEmpty() },
                             )
                             tab == CapabilityTab.PLUGINS -> PluginsTab(connection, trimmedQuery)
                             loadError != null -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {

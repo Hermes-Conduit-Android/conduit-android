@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
@@ -44,6 +45,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -171,7 +173,7 @@ private fun Pill(text: String) {
 
 @Composable
 internal fun CapabilitySectionTitle(text: String) {
-    Text(text, color = ConduitColors.TextSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp, start = 4.dp))
+    Text(text, color = ConduitColors.TextSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp, start = 4.dp).semantics { heading() })
 }
 
 @Composable
@@ -508,6 +510,14 @@ private fun severityLabel(severity: String): String = when (severity) {
 
 // ---------------------------------------------------------------- Connectors
 
+/** What the Connectors tab has read. Kept while an app's page covers it, since each test starts a server on the host. */
+internal class ConnectorsTabState {
+    var servers by mutableStateOf<List<ConnectorServer>?>(null)
+    var catalog by mutableStateOf<List<ConnectorCatalogEntry>>(emptyList())
+    val probes = mutableStateMapOf<String, ConnectorProbe>()
+    val list = LazyListState()
+}
+
 /**
  * Settings > Skills & tools > Connectors, after iOS `CapabilityConnectorsTab`:
  * the profile's MCP servers (Connected, tested on open; Turned off), and the
@@ -516,14 +526,21 @@ private fun severityLabel(severity: String): String = when (severity) {
  * editor, OAuth sign-in, Add Server by hand, saved keys.
  */
 @Composable
-internal fun ConnectorsTab(connection: ConduitConnection, query: String, apps: HostedAppsState, onOpenApps: (String?) -> Unit) {
+internal fun ConnectorsTab(
+    connection: ConduitConnection,
+    kept: ConnectorsTabState,
+    query: String,
+    apps: HostedAppsState,
+    onRetryApps: () -> Unit,
+    onOpenApps: (String?) -> Unit,
+) {
     val scope = rememberCoroutineScope()
-    var servers by remember { mutableStateOf<List<ConnectorServer>?>(null) }
-    var catalog by remember { mutableStateOf<List<ConnectorCatalogEntry>>(emptyList()) }
+    var servers by kept::servers
+    var catalog by kept::catalog
     var error by remember { mutableStateOf<String?>(null) }
     var actionError by remember { mutableStateOf<String?>(null) }
     var reload by remember { mutableStateOf(0) }
-    val probes = remember { mutableStateMapOf<String, ConnectorProbe>() }
+    val probes = kept.probes
     val probing = remember { mutableStateMapOf<String, Boolean>() }
     var installing by remember { mutableStateOf<ConnectorCatalogEntry?>(null) }
     var removing by remember { mutableStateOf<ConnectorServer?>(null) }
@@ -559,8 +576,8 @@ internal fun ConnectorsTab(connection: ConduitConnection, query: String, apps: H
     }
 
     val list = servers
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
-        hostedAppsSection(apps, query, onOpenApps)
+    LazyColumn(state = kept.list, verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
+        hostedAppsSection(apps, query, onRetryApps, onOpenApps)
         when {
             list == null && error != null -> item {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {

@@ -34,6 +34,7 @@ class HostedAppsViewModelTest {
         Dispatchers.setMain(dispatcher)
         hermes.answers["connectors.connect"] = { FakeApps.operation("initiated", page) }
         hermes.answers["connectors.operation.status"] = { FakeApps.operation("initiated", page, account = "new") }
+        slackAccount("pending")
     }
 
     @After
@@ -46,9 +47,14 @@ class HostedAppsViewModelTest {
         body(model)
     }
 
-    private fun slackConnected() {
-        hermes.answers["connectors.accounts"] = { """{"accounts":[${FakeApps.account("new", app = "slack")}]}""" }
+    /** Hermes lists the account a Slack sign-in made, beside Gmail's; the page has read only Gmail's until it asks again. */
+    private fun slackAccount(status: String) {
+        val gmail = FakeApps.account("a1", alias = "work")
+        val slack = FakeApps.account("new", app = "slack", status = status)
+        hermes.answers["connectors.accounts"] = { if (hermes.asked("connectors.connect").isEmpty()) """{"accounts":[$gmail]}""" else """{"accounts":[$gmail,$slack]}""" }
     }
+
+    private fun slackConnected() = slackAccount("active")
 
     private fun TestScope.wait(ms: Long) {
         advanceTimeBy(ms)
@@ -91,14 +97,17 @@ class HostedAppsViewModelTest {
 
     @Test
     fun `giving up never removes the account being signed in again, nor one that just finished`() = test { model ->
-        hermes.answers["connectors.operation.status"] = { FakeApps.operation("initiated", page, account = "a1") }
+        hermes.answers["connectors.connect"] = { FakeApps.operation("initiated", page, account = "a1", app = "gmail") }
+        hermes.answers["connectors.operation.status"] = { FakeApps.operation("initiated", page, account = "a1", app = "gmail") }
         model.signIn("gmail", repairing = "a1")
         wait(2_100)
         model.stopSignIn()
         advanceUntilIdle()
+        hermes.answers["connectors.connect"] = { FakeApps.operation("initiated", page, account = "new") }
+        hermes.answers["connectors.operation.status"] = { FakeApps.operation("initiated", page, account = "new") }
         model.signIn("slack")
         wait(2_100)
-        hermes.answers["connectors.operation.status"] = { FakeApps.operation("connected", account = "new", settled = true) }
+        slackConnected()
         model.stopSignIn()
         advanceUntilIdle()
         assertEquals(2, hermes.asked("connection.respond").size)
@@ -185,6 +194,122 @@ class HostedAppsViewModelTest {
         advanceUntilIdle()
         assertEquals(listOf("GMAIL_SEND"), model.state.value.snapshot!!.app("gmail").disabledTools)
         assertFalse(model.state.value.loading)
+    }
+
+    @Test
+    fun `a chat's sign-in for several apps is read for the app asked for`() = test { model ->
+        val gmail = """{"name":"gmail","state":"initiated","connect_url":"https://portal.example.com/gmail","connection_id":"g1"},"""
+        hermes.answers["connectors.connect"] = { FakeApps.operation("initiated", page, account = "new", others = gmail) }
+        hermes.answers["connectors.operation.status"] = { FakeApps.operation("initiated", page, account = "new", others = gmail) }
+        model.signIn("slack")
+        runCurrent()
+        assertEquals(page, model.state.value.page)
+        model.stopSignIn()
+        advanceUntilIdle()
+        assertEquals("""[{"connection_id":"new"}]""", hermes.asked("connectors.accounts.remove").toString())
+    }
+
+    @Test
+    fun `a stopped sign-in that fails late leaves the next one alone`() = test { model ->
+        val slow = CompletableDeferred<Unit>()
+        hermes.hold = { method -> if (method == "connectors.connect" && hermes.asked(method).size == 1) slow.await() }
+        hermes.answers["connectors.connect"] = { params ->
+            if ("slack" in params.toString()) throw FakeApps.refusal("CONNECTOR_REQUEST_FAILED")
+            FakeApps.operation("initiated", page, app = "gmail")
+        }
+        hermes.answers["connectors.operation.status"] = { FakeApps.operation("initiated", page, app = "gmail") }
+        model.signIn("slack")
+        runCurrent()
+        model.stopSignIn()
+        model.signIn("gmail", alias = "home")
+        runCurrent()
+        slow.complete(Unit)
+        wait(2_100)
+        assertEquals("gmail", model.state.value.signingIn)
+        assertEquals(page, model.state.value.page)
+        model.stopSignIn()
+    }
+
+    @Test
+    fun `a try stopped while it waits for the last one never starts`() = test { model ->
+        model.signIn("slack")
+        wait(2_100)
+        repeat(2) {
+            model.stopSignIn()
+            model.signIn("slack")
+        }
+        model.stopSignIn()
+        advanceUntilIdle()
+        assertEquals(1, hermes.asked("connectors.connect").size)
+    }
+
+    @Test
+    fun `leaving during the last read still shows the new account`() = test { model ->
+        model.signIn("slack")
+        runCurrent()
+        val slow = CompletableDeferred<Unit>()
+        hermes.hold = { method -> if (method == "connectors.list") slow.await() }
+        hermes.answers["connectors.operation.status"] = { FakeApps.operation("connected", account = "new", settled = true) }
+        slackConnected()
+        wait(2_100)
+        model.stopSignIn()
+        slow.complete(Unit)
+        advanceUntilIdle()
+        assertTrue(model.state.value.snapshot!!.app("slack").connected)
+        assertFalse(model.state.value.loading)
+    }
+
+    @Test
+    fun `a connection that drops while giving up still takes the started account away`() = test { model ->
+        model.signIn("slack")
+        wait(2_100)
+        var dropped = false
+        hermes.answers["connectors.accounts.remove"] = {
+            if (!dropped) {
+                dropped = true
+                throw RpcSocketClosedException("closed")
+            }
+            "{}"
+        }
+        // Hermes forgets a sign-in it was told to stop.
+        hermes.answers["connection.respond"] = {
+            hermes.answers["connectors.operation.status"] = { throw FakeApps.refusal("UNKNOWN_OPERATION", code = 4004) }
+            "{}"
+        }
+        model.stopSignIn()
+        advanceUntilIdle()
+        assertEquals(2, hermes.asked("connectors.accounts.remove").size)
+    }
+
+    @Test
+    fun `a connection lost after the browser closed doesn't use up the last wait`() = test { model ->
+        model.signIn("slack")
+        runCurrent()
+        model.pageOpened(true)
+        model.setVisible(false)
+        hermes.answers["connectors.operation.status"] = { throw RpcSocketClosedException("closed") }
+        model.setVisible(true)
+        wait(30_000)
+        assertEquals("slack", model.state.value.signingIn)
+        hermes.answers["connectors.operation.status"] = { FakeApps.operation("connected", account = "new", settled = true) }
+        slackConnected()
+        advanceUntilIdle()
+        assertEquals("Connected. Hermes can use it in new chats.", model.state.value.notes["slack"])
+    }
+
+    @Test
+    fun `a new name isn't undone by a read begun before it`() = test { model ->
+        val old = CompletableDeferred<Unit>()
+        hermes.hold = { method -> if (method == "connectors.policy.get" && !old.isCompleted) old.await() }
+        model.reload()
+        runCurrent()
+        val renamed = FakeApps.account("a1", alias = "home")
+        hermes.answers["connectors.accounts.rename"] = { renamed }
+        hermes.answers["connectors.accounts"] = { """{"accounts":[$renamed]}""" }
+        assertNull(model.rename(model.state.value.snapshot!!.accounts.single(), "home"))
+        old.complete(Unit)
+        advanceUntilIdle()
+        assertEquals("home", model.state.value.snapshot!!.accounts.single().name)
     }
 
     @Test

@@ -34,11 +34,11 @@ import java.io.IOException
 
 /** An app's logo on a white tile, which vendors draw them for, or its first letter while none is there. */
 @Composable
-internal fun HostedAppLogo(title: String, url: String?, size: Dp, modifier: Modifier = Modifier) {
+internal fun HostedAppLogo(title: String, url: String?, size: Dp) {
     val context = LocalContext.current
     var loaded by remember(url) { mutableStateOf(false) }
     Box(
-        modifier.size(size).clip(RoundedCornerShape(size * 0.24f))
+        Modifier.size(size).clip(RoundedCornerShape(size * 0.24f))
             .background(if (loaded) Color.White else ConduitColors.SurfaceVariant)
             .clearAndSetSemantics {},
         contentAlignment = Alignment.Center,

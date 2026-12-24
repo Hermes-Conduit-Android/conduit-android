@@ -17,6 +17,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
+import app.conduit.android.data.ConnectorServer
 import app.conduit.android.data.FakeApps
 import app.conduit.android.data.HostedApp
 import app.conduit.android.data.HostedAppState
@@ -28,6 +29,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.io.IOException
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class, qualifiers = "w320dp-h900dp")
@@ -43,10 +45,13 @@ class HostedAppsUiTest {
         }
     }
 
+    private lateinit var model: HostedAppsViewModel
+
     private fun show(app: String? = null, suggested: List<String> = emptyList()) {
         val connection = FakeConnection().apply { hostedApps = hermes.api }
         composeRule.setContent {
-            ConduitTheme { HostedAppsScreen(rememberHostedApps(connection)!!, connected = true, onBack = {}, app = app, suggested = suggested) }
+            model = rememberHostedApps(connection)!!
+            ConduitTheme { HostedAppsScreen(model, connected = true, onBack = {}, app = app, suggested = suggested) }
         }
         composeRule.waitForIdle()
     }
@@ -106,6 +111,50 @@ class HostedAppsUiTest {
         composeRule.onNodeWithText("Sign In").performClick()
         composeRule.waitForIdle()
         assertTrue(hermes.asked("connectors.connect").single().toString().contains(""""alias":"work-2""""))
+    }
+
+    @Test
+    fun `a new account isn't signed in once the rules can't be read`() {
+        show(app = "gmail")
+        composeRule.onNodeWithText("Add Another Account").performClick()
+        composeRule.onNode(hasSetTextAction()).performTextInput("home")
+        hermes.answers["connectors.policy.get"] = { throw FakeApps.refusal("TIMEOUT") }
+        composeRule.runOnUiThread { model.reload() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Sign In").performClick()
+        composeRule.onNode(hasText("it can't tell yet whether Gmail is allowed", substring = true)).assertExists()
+        assertTrue(hermes.asked("connectors.connect").isEmpty())
+    }
+
+    @Test
+    fun `an app's page doesn't have the tab test its servers again`() {
+        val connection = FakeConnection().apply {
+            hostedApps = hermes.api
+            connectors = listOf(ConnectorServer("files", "stdio", null, "files-mcp", emptyList(), null, enabled = true, plugin = null))
+        }
+        composeRule.setContent { ConduitTheme { CapabilitiesScreen(connection, onBack = {}) } }
+        composeRule.onNodeWithText("Connectors").performClick()
+        composeRule.waitForIdle()
+        assertEquals(listOf("files"), connection.connectorTests)
+        composeRule.onNodeWithText("Gmail").performClick()
+        composeRule.onNodeWithText("Accounts").assertExists()
+        composeRule.onNodeWithContentDescription("Back").performClick()
+        composeRule.onNodeWithText("Browse Apps").assertExists()
+        composeRule.waitForIdle()
+        assertEquals(listOf("files"), connection.connectorTests)
+    }
+
+    @Test
+    fun `apps that couldn't be read can be asked for again on the tab`() {
+        val list = hermes.answers.getValue("connectors.list")
+        hermes.answers["connectors.list"] = { throw IOException("Hermes didn't answer.") }
+        val connection = FakeConnection().apply { hostedApps = hermes.api }
+        composeRule.setContent { ConduitTheme { CapabilitiesScreen(connection, onBack = {}) } }
+        composeRule.onNodeWithText("Connectors").performClick()
+        composeRule.onNodeWithText("Apps").assertExists()
+        hermes.answers["connectors.list"] = list
+        composeRule.onNodeWithText("Try Again").performClick()
+        composeRule.onNodeWithText("Gmail").assertExists()
     }
 
     @Test

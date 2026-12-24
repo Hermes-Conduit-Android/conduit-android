@@ -57,8 +57,8 @@ internal class FakeApps {
         fun policy(member: String = """"mode":"unrestricted"""", others: String = "") =
             """{"layers":[$others{"kind":"member","revision":"r1","body":{$member}}]}"""
 
-        fun operation(state: String, url: String? = null, account: String? = null, settled: Boolean = false) =
-            """{"op_id":"op1","settled":$settled,"targets":[{"name":"slack","state":"$state","connect_url":${url?.let { "\"$it\"" }},
+        fun operation(state: String, url: String? = null, account: String? = null, settled: Boolean = false, app: String = "slack", others: String = "") =
+            """{"op_id":"op1","settled":$settled,"targets":[$others{"name":"$app","state":"$state","connect_url":${url?.let { "\"$it\"" }},
                 "connection_id":${account?.let { "\"$it\"" }}}]}"""
 
         fun refusal(reason: String, code: Int = 4000) = RpcError(code, reason, buildJsonObject { put("reason", reason) })
@@ -163,7 +163,7 @@ class HostedAppsTest {
 
     @Test
     fun `only a web address is a sign-in page`() {
-        fun url(value: String) = HostedApps.operation(Json.parseToJsonElement(FakeApps.operation("initiated", value)).jsonObject)!!.connectUrl
+        fun url(value: String) = HostedApps.operation(Json.parseToJsonElement(FakeApps.operation("initiated", value)).jsonObject, "slack")!!.connectUrl
         assertEquals("https://portal.example.com/c", url("https://portal.example.com/c"))
         assertNull(url("intent://scan/#Intent;end"))
     }

@@ -34,7 +34,9 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -86,7 +88,7 @@ class HostedAppsViewModel(
         viewModelScope.launch { refresh() }
     }
 
-    /** Reads the apps again; false when that failed or a newer read took over. */
+    /** Reads the apps again; false when that failed. */
     private suspend fun refresh(): Boolean {
         val read = ++reads
         _state.update { it.copy(loading = true) }
@@ -97,7 +99,8 @@ class HostedAppsViewModel(
         } catch (e: Exception) {
             Result.failure(e)
         }
-        if (read != reads) return false
+        // A newer read took over: its answer counts.
+        if (read != reads) return _state.first { !it.loading }.error == null
         _state.update {
             it.copy(
                 snapshot = result.getOrDefault(it.snapshot), loading = false,
@@ -122,23 +125,26 @@ class HostedAppsViewModel(
         change(slug) { revision ->
             api.setDisabledTools(slug, disabled.sorted(), revision ?: return@change)
             val policy = api.policy()
-            // A read still on its way may bring the rules from before this change.
-            reads++
-            _state.update { it.copy(snapshot = it.snapshot?.copy(policy = policy, rulesFailed = false), loading = false) }
+            show { it.copy(policy = policy, rulesFailed = false) }
         }
     }
 
     fun disconnect(account: HostedAppAccount) = change(account.slug) {
         api.removeAccount(account.id)
+        show { apps -> apps.copy(accounts = apps.accounts.filter { it.id != account.id }) }
         refresh()
+    }
+
+    /** Shows what Hermes just confirmed. A read still on its way may not have it yet, so that one starts again. */
+    private fun show(change: (HostedAppsSnapshot) -> HostedAppsSnapshot) {
+        _state.update { it.copy(snapshot = it.snapshot?.let(change)) }
+        if (_state.value.loading) reload()
     }
 
     /** Names an account; the reason when Hermes didn't. */
     suspend fun rename(account: HostedAppAccount, name: String): String? = try {
         val renamed = api.renameAccount(account.id, name)
-        _state.update { state ->
-            state.copy(snapshot = state.snapshot?.let { apps -> apps.copy(accounts = apps.accounts.map { if (it.id == account.id) renamed else it }) })
-        }
+        show { apps -> apps.copy(accounts = apps.accounts.map { if (it.id == account.id) renamed else it }) }
         null
     } catch (e: CancellationException) {
         throw e
@@ -178,20 +184,23 @@ class HostedAppsViewModel(
         returned = false
         val key = "${api.scope}|$slug"
         val previous = signIns[key]
+        val had = accounts(slug).mapTo(mutableSetOf()) { it.id }
         // Undispatched, so a try cancelled at once still waits for the one before it.
         val job = signInScope.launch(Dispatchers.Main.immediate, CoroutineStart.UNDISPATCHED) {
             // Hermes hands a matching start the sign-in still open, which would be the one being given up.
             withContext(NonCancellable) { previous?.join() }
+            coroutineContext.ensureActive()
             var open: HostedAppOperation? = null
             try {
                 val note = connect(slug, alias, repairing) { open = it }
+                // Stopped meanwhile, the state may be a newer sign-in's.
+                coroutineContext.ensureActive()
                 _state.update { it.copy(signingIn = null, page = null) }
                 note(slug, note)
             } finally {
-                open?.let { operation ->
-                    withContext(NonCancellable) { giveUp(operation, repairing) }
-                    reload()
-                }
+                val left = open
+                if (left != null) withContext(NonCancellable) { giveUp(left, had) }
+                if (left != null || !isActive) reload()
             }
         }
         signIn = job
@@ -229,9 +238,9 @@ class HostedAppsViewModel(
         var operation = try {
             // Left while Hermes starts it, the sign-in is still given up once it has an id.
             withContext(NonCancellable) { api.connect(slug, alias, repairing).also(onOpen) }
-        } catch (e: IOException) {
-            return dashboardErrorMessage(e)
-        } catch (e: RpcError) {
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
             return dashboardErrorMessage(e)
         }
         coroutineContext.ensureActive()
@@ -251,7 +260,7 @@ class HostedAppsViewModel(
                     api.wake(operation.id)
                     toldHermes = now()
                 }
-                operation = api.operation(operation.id).let { it.copy(accountId = it.accountId ?: operation.accountId) }
+                operation = api.status(operation)
                 onOpen(operation)
                 downSince = null
             } catch (e: RpcError) {
@@ -263,6 +272,7 @@ class HostedAppsViewModel(
                 return if (done) connectedNote() else tr("The sign-in didn't finish. Try again.")
             } catch (e: IOException) {
                 // The sign-in lives on Hermes, so a dropped connection waits. Android drops it while the browser is in front.
+                toldHermes = null
                 if (!visible) downSince = null
                 val since = downSince ?: now()
                 downSince = since
@@ -276,21 +286,32 @@ class HostedAppsViewModel(
 
     private fun connectedNote() = tr("Connected. Hermes can use it in new chats.")
 
-    private fun activeAccounts(slug: String): Set<String> =
-        _state.value.snapshot?.accounts.orEmpty().filter { it.slug == slug && it.status == "active" }.mapTo(mutableSetOf()) { it.id }
+    private fun accounts(slug: String) = _state.value.snapshot?.accounts.orEmpty().filter { it.slug == slug }
 
-    /** Tells Hermes to stop waiting, asking again while the connection is down. Hermes itself gives up after ten minutes. */
-    private suspend fun giveUp(operation: HostedAppOperation, repairing: String?) {
+    private fun activeAccounts(slug: String): Set<String> = accounts(slug).filter { it.status == "active" }.mapTo(mutableSetOf()) { it.id }
+
+    /**
+     * Hermes stops waiting, and the account this sign-in started goes; those the app [had] before stay.
+     * Hermes itself gives up after ten minutes.
+     */
+    private suspend fun giveUp(operation: HostedAppOperation, had: Set<String>) {
         withTimeoutOrNull(GIVE_UP_MS) {
-            while (true) {
-                try {
-                    return@withTimeoutOrNull api.stop(operation, repairing)
-                } catch (_: RpcError) {
-                    // Hermes answered: the sign-in is over there already.
-                    return@withTimeoutOrNull
-                } catch (_: IOException) {
-                    delay(POLL_MS)
-                }
+            var started = operation.accountId
+            untilAnswered { started = api.status(operation).accountId }
+            untilAnswered { api.stop(operation.id) }
+            started?.takeIf { it !in had }?.let { untilAnswered { api.removeUnfinished(it) } }
+        }
+    }
+
+    /** Asks again while the connection is down. A refusal is an answer: the sign-in is over there already. */
+    private suspend fun untilAnswered(ask: suspend () -> Unit) {
+        while (true) {
+            try {
+                return ask()
+            } catch (_: RpcError) {
+                return
+            } catch (_: IOException) {
+                delay(POLL_MS)
             }
         }
     }

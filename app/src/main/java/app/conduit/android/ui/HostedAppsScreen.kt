@@ -32,6 +32,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -76,10 +79,12 @@ internal fun connectorsTabApps(apps: List<HostedApp>, query: String): List<Hoste
  * The Connectors tab's Apps section (iOS `HostedAppsSection`): the person's apps and Browse Apps.
  * Nothing on a Hermes without hosted apps. [onOpen] gets an app's slug, or null for Browse Apps.
  */
-internal fun LazyListScope.hostedAppsSection(state: HostedAppsState, query: String, onOpen: (String?) -> Unit) {
+internal fun LazyListScope.hostedAppsSection(state: HostedAppsState, query: String, onRetry: () -> Unit, onOpen: (String?) -> Unit) {
     val snapshot = state.snapshot
     if (snapshot == null) {
-        state.error?.let { item(key = "apps-error") { SettingsNoticeBanner(message = it, isError = true) } }
+        val error = state.error ?: return
+        item(key = "apps-title") { CapabilitySectionTitle(tr("Apps")) }
+        item(key = "apps-error") { RetryNotice(error, state.loading, onRetry) }
         return
     }
     val shown = connectorsTabApps(snapshot.apps, query)
@@ -148,7 +153,7 @@ internal fun HostedAppsScreen(
     BackHandler(onBack = back)
     val open = picked ?: app
     if (open == null) {
-        HostedAppsDirectory(state, query, { query = it }, suggested, listState, onRetry = model::reload, onOpen = { picked = it }, onBack = back)
+        HostedAppsDirectory(state, connected, query, { query = it }, suggested, listState, onRetry = model::reload, onOpen = { picked = it }, onBack = back)
     } else {
         HostedAppPage(open, model, state, connected, back)
     }
@@ -157,6 +162,7 @@ internal fun HostedAppsScreen(
 @Composable
 private fun HostedAppsDirectory(
     state: HostedAppsState,
+    connected: Boolean,
     query: String,
     onQuery: (String) -> Unit,
     suggested: List<String>,
@@ -168,7 +174,7 @@ private fun HostedAppsDirectory(
     val apps = remember(state.snapshot, query) { state.snapshot?.apps.orEmpty().filter { it.matches(query) } }
     val picks = suggested.mapNotNull { slug -> apps.firstOrNull { it.slug == slug } }
     val groups = remember(apps) {
-        apps.sortedBy { it.title.lowercase() }.groupBy { categoryTitle(it.category) }.toSortedMap(String.CASE_INSENSITIVE_ORDER)
+        apps.sortedBy { it.title.lowercase() }.groupBy { categoryTitle(it.category) }.toList().sortedBy { it.first.lowercase() }
     }
     SettingsSubpageScaffold(title = tr("Apps"), onBack = onBack, listState = listState) {
         item(key = "about") {
@@ -198,10 +204,15 @@ private fun HostedAppsDirectory(
                     description = if (query.isBlank()) "" else trf("Nothing matches “%s”.", query.trim()),
                 )
             }
-            state.error == null -> item(key = "loading") { CapabilityLoadingRow() }
+            state.error == null -> item(key = "loading") { AppsWait(connected) }
         }
     }
 }
+
+/** Nothing is read before Hermes is connected. */
+@Composable
+private fun AppsWait(connected: Boolean) =
+    if (connected) CapabilityLoadingRow() else Footnote(tr("Connect to Hermes to manage its apps."))
 
 @Composable
 private fun RetryNotice(message: String, loading: Boolean, onRetry: () -> Unit) =
@@ -248,7 +259,7 @@ private fun HostedAppPage(slug: String, model: HostedAppsViewModel, state: Hoste
     SettingsSubpageScaffold(title = app?.title ?: ConnectionActivity.title(slug), onBack = onBack) {
         if (app == null) {
             item(key = "wait") {
-                state.error?.let { RetryNotice(it, state.loading, model::reload) } ?: CapabilityLoadingRow()
+                state.error?.let { RetryNotice(it, state.loading, model::reload) } ?: AppsWait(connected)
             }
             return@SettingsSubpageScaffold
         }
@@ -279,6 +290,7 @@ private fun HostedAppPage(slug: String, model: HostedAppsViewModel, state: Hoste
         val account = if (id.isEmpty()) null else app?.accounts?.firstOrNull { it.id == id } ?: return@let
         AccountNameDialog(app?.title.orEmpty(), account, app?.accounts.orEmpty(), onDismiss = { naming = null }) { name ->
             if (account != null) return@AccountNameDialog model.rename(account, name)
+            if (state.snapshot?.rulesFailed == true) return@AccountNameDialog rulesUnread(app?.title.orEmpty())
             model.signIn(slug, alias = name)
             null
         }
@@ -352,12 +364,12 @@ private fun ConnectionSection(app: HostedApp, model: HostedAppsViewModel, state:
                 if (app.connected || app.state == HostedAppState.OffByOrganization) {
                     tr("Hermes couldn't read the rules just now, so these switches can't change.")
                 } else {
-                    trf("Hermes couldn't read your organization's rules just now, so it can't tell yet whether %s is allowed.", app.title)
+                    rulesUnread(app.title)
                 },
                 state.loading, model::reload,
             )
         }
-        state.notes[app.slug]?.let { SettingsNoticeBanner(it) }
+        state.notes[app.slug]?.let { SettingsNoticeBanner(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
         if (!connected) {
             Footnote(tr("Connect to Hermes to change this app."))
         } else {
@@ -454,6 +466,9 @@ private fun LazyListScope.toolRows(
         }
     }
 }
+
+private fun rulesUnread(title: String) =
+    trf("Hermes couldn't read your organization's rules just now, so it can't tell yet whether %s is allowed.", title)
 
 /** Names a new account before its sign-in, or renames one. [onSave] gives the reason when the name wasn't taken. */
 @Composable
