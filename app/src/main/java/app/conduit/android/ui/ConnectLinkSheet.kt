@@ -1,5 +1,6 @@
 package app.conduit.android.ui
 
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -18,13 +19,12 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.conduit.android.data.DashboardRegistry
 import app.conduit.android.data.SavedDashboardEntry
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
 import app.conduit.android.net.DashboardUrl
 import app.conduit.android.ui.theme.*
-import java.text.Normalizer
-import java.util.Locale
 
 internal data class ConnectLinkTarget(
     val savedDashboard: SavedDashboardEntry?,
@@ -37,15 +37,15 @@ internal data class ConnectLinkTarget(
 
 /** Resolves a sign-in code's display name and saved status against [savedDashboards] (iOS `ConnectLinkSheet`). */
 internal fun resolveConnectLinkTarget(link: ConnectLink, savedDashboards: List<SavedDashboardEntry>): ConnectLinkTarget {
-    fun withoutScheme(u: String) = runCatching { DashboardUrl.normalize(u) }.getOrDefault(u.trim()).substringAfter("://").lowercase(Locale.ROOT)
-    fun fold(s: String) = Normalizer.normalize(s.trim(), Normalizer.Form.NFD).filter { Character.getType(it) != Character.NON_SPACING_MARK.toInt() }.lowercase(Locale.ROOT)
     val saved = savedDashboards.firstOrNull { runCatching { DashboardUrl.normalize(it.baseUrl) }.getOrNull() == link.url }
-        ?: savedDashboards.firstOrNull { withoutScheme(it.baseUrl) == withoutScheme(link.url) }
-    val codeName = link.name?.takeIf { saved == null && savedDashboards.none { d -> fold(d.displayName) == fold(it) } }
+    val codeName = link.name?.takeIf {
+        saved == null && savedDashboards.none { d -> DashboardRegistry.foldLabel(d.displayName) == DashboardRegistry.foldLabel(it) }
+    }
+    val hostText = if (link.url.startsWith("http://", ignoreCase = true)) link.url else DashboardUrl.displayHost(link.url)
     return ConnectLinkTarget(
         savedDashboard = saved, address = link.url, codeName = codeName,
         displayName = saved?.displayName ?: codeName ?: SavedDashboardEntry.hostOf(link.url),
-        displayHost = DashboardUrl.displayHost(link.url),
+        displayHost = hostText,
         isOnlyOnHermesComputer = DashboardUrl.isOnlyOnHermesComputer(link.url),
     )
 }
@@ -59,14 +59,24 @@ fun ConnectLinkSheet(
     onApplyCodeName: (baseUrl: String, name: String) -> Unit,
     onSignedIn: () -> Unit,
     onCancel: () -> Unit,
+    attempt: Long = 0L,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val view = LocalView.current
-    val target = remember(link) { resolveConnectLinkTarget(link, savedDashboards) }
-    var seeded by rememberSaveable(link.url, link.username, link.password, link.token, link.name) { mutableStateOf(false) }
-    var certificateAddress by rememberSaveable { mutableStateOf<String?>(null) }
+    val hostActivity = LocalActivity.current
+    val target = remember(attempt, link, savedDashboards) { resolveConnectLinkTarget(link, savedDashboards) }
+    var seeded by rememberSaveable(attempt, link.url, link.username, link.password, link.token, link.name) { mutableStateOf(false) }
+    var certificateAddress by rememberSaveable(attempt) { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(link) {
+    DisposableEffect(viewModel) {
+        onDispose {
+            if (hostActivity?.isChangingConfigurations != true && !viewModel.state.value.signedIn) {
+                viewModel.abandon()
+            }
+        }
+    }
+
+    LaunchedEffect(attempt, link) {
         if (!seeded) {
             seeded = true
             viewModel.applyConnectLink(link)

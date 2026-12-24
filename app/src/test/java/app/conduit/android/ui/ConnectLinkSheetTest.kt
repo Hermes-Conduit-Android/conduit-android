@@ -2,6 +2,7 @@ package app.conduit.android.ui
 
 import android.app.Application
 import android.os.Looper
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -13,8 +14,12 @@ import app.conduit.android.data.SavedDashboardEntry
 import app.conduit.android.net.AuthError
 import app.conduit.android.net.AuthMode
 import app.conduit.android.net.DashboardSignInDecision
+import app.conduit.android.net.SocketSignInRefusedException
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -44,17 +49,27 @@ class ConnectLinkSheetTest {
     ) = SignInViewModelTest.FakeAuthSource(authRequired = authRequired, decision = decision)
 
     @Test
-    fun `target resolution keeps saved dashboard name and blocks duplicate code names`() {
+    fun `target resolution matches exact endpoint, keeps saved name, shows http scheme, and blocks duplicate code names`() {
         val home = SavedDashboardEntry("1", "https://home.example", name = "Home")
         val cafe = SavedDashboardEntry("2", "https://cafe.example", name = "Café")
 
         val matched = resolveConnectLinkTarget(
-            ConnectLink("http://home.example", "eric", "pw", null, name = "Fake"),
+            ConnectLink("https://home.example", "eric", "pw", null, name = "Fake"),
             listOf(home, cafe),
         )
         assertEquals(home, matched.savedDashboard)
         assertEquals("Home", matched.displayName)
+        assertEquals("home.example", matched.displayHost)
         assertNull(matched.codeName)
+
+        // Different scheme is a distinct registry endpoint: must not inherit Saved badge or hide http://.
+        val differentScheme = resolveConnectLinkTarget(
+            ConnectLink("http://home.example", "eric", "pw", null, name = "Home"),
+            listOf(home, cafe),
+        )
+        assertNull(differentScheme.savedDashboard)
+        assertNull(differentScheme.codeName)
+        assertEquals("http://home.example", differentScheme.displayHost)
 
         val duplicate = resolveConnectLinkTarget(
             ConnectLink("https://evil.example", "eric", "pw", null, name = "cafe"),
@@ -72,6 +87,18 @@ class ConnectLinkSheetTest {
         assertEquals("Kitchen Mac", fresh.codeName)
         assertEquals("Kitchen Mac", fresh.displayName)
         assertEquals("192.168.1.20:9119", fresh.displayHost)
+    }
+
+    @Test
+    fun `renameIfUnique re-checks the live registry for diacritic collisions`() {
+        val registry = DashboardRegistry(InMemoryRegistryStorage())
+        registry.upsert(Credentials("https://one.example", AuthMode.Token("a")))
+        registry.renameIfUnique("https://one.example", "Café")
+        assertEquals("Café", registry.find("https://one.example")?.name)
+
+        registry.upsert(Credentials("https://two.example", AuthMode.Token("b")))
+        registry.renameIfUnique("https://two.example", "cafe")
+        assertEquals("", registry.find("https://two.example")?.name)
     }
 
     @Test
@@ -137,9 +164,9 @@ class ConnectLinkSheetTest {
     }
 
     @Test
-    fun `rejected password from code moves to password form with error`() {
+    fun `rejected password from PasswordOrBrowser code moves to password form preserving browser option`() {
         val conn = FakeConnection(signInError = AuthError.BadCredentials)
-        val vm = SignInViewModel(conn, auth(decision = DashboardSignInDecision.Password), startEmptyForNewDashboard = true)
+        val vm = SignInViewModel(conn, auth(decision = DashboardSignInDecision.PasswordOrBrowser(provider = "oidc")), startEmptyForNewDashboard = true)
         val link = ConnectLink("https://dash.example", "eric", "wrong", null)
 
         composeRule.setContent {
@@ -158,7 +185,36 @@ class ConnectLinkSheetTest {
         composeRule.onNodeWithText("Sign in").performClick()
         waitUntil { vm.state.value.step == SignInStep.Password }
         assertEquals(1, conn.signInCalls)
+        assertTrue(vm.state.value.browserOffer)
+        assertEquals("oidc", vm.state.value.browserProvider)
         composeRule.onNodeWithText("Password sign-in").assertExists()
+        composeRule.onNodeWithText("Sign in with browser").assertExists()
+    }
+
+    @Test
+    fun `refused WebSocket session token opens token form with refusal message`() {
+        val conn = FakeConnection(signInError = SocketSignInRefusedException(RuntimeException("HTTP 401")))
+        val vm = SignInViewModel(conn, auth(decision = DashboardSignInDecision.SessionTokenOnly), startEmptyForNewDashboard = true)
+        val link = ConnectLink("https://dash.example", null, null, "bad-token")
+
+        composeRule.setContent {
+            ConduitTheme {
+                ConnectLinkSheet(
+                    link = link,
+                    viewModel = vm,
+                    savedDashboards = emptyList(),
+                    onApplyCodeName = { _, _ -> },
+                    onSignedIn = {},
+                    onCancel = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Sign in").performClick()
+        waitUntil { vm.state.value.step == SignInStep.Token }
+        assertEquals(1, conn.signInCalls)
+        assertTrue(vm.state.value.error?.isNotBlank() == true)
+        composeRule.onNodeWithText("Use token").assertExists()
     }
 
     @Test
@@ -213,5 +269,46 @@ class ConnectLinkSheetTest {
         composeRule.onNodeWithText("Sign in").performClick()
         waitUntil { signedIn == 1 }
         assertEquals(AuthMode.Token("tok-123"), conn.lastCredentials?.mode)
+    }
+
+    @Test
+    fun `replacing an in-flight sheet abandons the old attempt and seeds an identical redelivered link`() {
+        val gate = CompletableDeferred<Unit>()
+        val conn1 = FakeConnection().apply { signInGate = gate }
+        val conn2 = FakeConnection()
+        val vm1 = SignInViewModel(conn1, auth(decision = DashboardSignInDecision.Password), startEmptyForNewDashboard = true)
+        val vm2 = SignInViewModel(conn2, auth(decision = DashboardSignInDecision.Password), startEmptyForNewDashboard = true)
+        val link = ConnectLink("https://dash.example", "eric", "pw", null)
+        val active = mutableStateOf(1L to vm1)
+        var signedIn = 0
+
+        composeRule.setContent {
+            ConduitTheme {
+                val (attempt, vm) = active.value
+                ConnectLinkSheet(
+                    link = link,
+                    viewModel = vm,
+                    savedDashboards = emptyList(),
+                    onApplyCodeName = { _, _ -> },
+                    onSignedIn = { signedIn++ },
+                    onCancel = {},
+                    attempt = attempt,
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Sign in").performClick()
+        waitUntil { conn1.signInCalls == 1 }
+
+        active.value = 2L to vm2
+        waitUntil { vm2.state.value.url == link.url }
+        gate.complete(Unit)
+        composeRule.waitForIdle()
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertFalse(vm1.state.value.signedIn)
+        assertNull(conn1.lastCredentials)
+        assertEquals(0, signedIn)
+        assertEquals("eric", vm2.state.value.username)
     }
 }

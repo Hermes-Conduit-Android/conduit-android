@@ -150,6 +150,7 @@
     <string name="l_0a11d16ba760" formatted="false">"SENDING"</string>
     <string name="l_0a13ff090ad0" formatted="false">"New conversation in %s"</string>
     <string name="l_0a19cf658fc6" formatted="false">"MCP sampling"</string>
+    <string name="l_0a3095066baa" formatted="false">"Last reply"</string>
     <string name="l_0a710f8725aa" formatted="false">"The options couldn't be loaded."</string>
     <string name="l_0a7568411fe1" formatted="false">"Connect to Hermes to browse its files."</string>
     <string name="l_0a7888cfba31" formatted="false">"Dismiss All"</string>

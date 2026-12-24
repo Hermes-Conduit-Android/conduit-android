@@ -126,11 +126,24 @@ data class ConnectLink(
             var end = 0
             var clusters = 0
             while (end < collapsed.length && clusters < MAX_NAME_LENGTH) {
-                end = MiniAppParse.clusterEnd(collapsed, end)
+                end = nextGraphemeEnd(collapsed, end)
                 clusters++
             }
             return collapsed.substring(0, end).trim { it.isWhitespace() || it.code == ZWJ }.ifEmpty { null }
         }
+
+        /** UAX #29-aware cluster boundary: joins across ZWJ only for emoji sequences (GB11), not ordinary letters. */
+        private fun nextGraphemeEnd(text: String, start: Int): Int {
+            val rawEnd = MiniAppParse.clusterEnd(text, start)
+            val zwjIdx = text.indexOf(ZWJ.toChar(), start)
+            if (zwjIdx < 0 || zwjIdx >= rawEnd) return rawEnd
+            val first = text.codePointAt(start)
+            val afterZwj = if (zwjIdx + 1 < text.length) text.codePointAt(zwjIdx + 1) else -1
+            return if (isEmojiPictographic(first) && afterZwj >= 0 && isEmojiPictographic(afterZwj)) rawEnd else zwjIdx + 1
+        }
+
+        private fun isEmojiPictographic(cp: Int): Boolean =
+            cp in 0x1F000..0x1FAFF || cp in 0x2600..0x27BF || cp in 0x2300..0x23FF || cp == 0x203C || cp == 0x2049 || cp == 0x3030 || cp == 0x303D || cp == 0x3297 || cp == 0x3299
 
         private fun isCleanAddress(url: okhttp3.HttpUrl) =
             url.username.isEmpty() && url.password.isEmpty() && url.query == null && url.fragment == null
@@ -157,18 +170,22 @@ data class ConnectLink(
 
 /** Process-wide holder for a pending connect link delivered via an intent or scanner. */
 object ConnectLinkBus {
+    /** One connect-link arrival with a unique [id], so redelivering an identical link still emits. */
+    data class Arrival(val id: Long, val link: ConnectLink)
+
+    private val _arrival = MutableStateFlow<Arrival?>(null)
+    val arrival: StateFlow<Arrival?> = _arrival.asStateFlow()
     private val _pending = MutableStateFlow<ConnectLink?>(null)
     val pending: StateFlow<ConnectLink?> = _pending.asStateFlow()
     private val seq = AtomicLong(0)
 
-    /** Monotonic id bumped on every [set], so each arrival gets a fresh sheet state. */
-    @Volatile var sequence: Long = 0L
-        private set
-
     fun set(link: ConnectLink) {
-        sequence = seq.incrementAndGet()
+        _arrival.value = Arrival(seq.incrementAndGet(), link)
         _pending.value = link
     }
 
-    fun consume() { _pending.value = null }
+    fun consume() {
+        _arrival.value = null
+        _pending.value = null
+    }
 }

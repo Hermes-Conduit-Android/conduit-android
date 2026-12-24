@@ -112,7 +112,7 @@ class ComputerSignInViewModel(
 
     fun signedIn() {
         val host = _state.value.signingIn ?: return
-        newName?.let { name -> registry.find(host.url)?.let { registry.rename(it.id, name) } }
+        newName?.let { registry.renameIfUnique(host.url, it) }
         _state.update { it.copy(signingIn = null, signedIn = it.signedIn + host.url) }
     }
 }

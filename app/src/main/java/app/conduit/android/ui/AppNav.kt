@@ -165,7 +165,8 @@ fun AppNav(
     }
 
     val currentRoute by nav.currentBackStackEntryAsState()
-    val pendingLink by ConnectLinkBus.pending.collectAsStateWithLifecycle()
+    val pendingArrival by ConnectLinkBus.arrival.collectAsStateWithLifecycle()
+    var computerSigningIn by remember { mutableStateOf(false) }
 
     // A notification's tap opens the chat it names, once the app is signed in
     // (iOS routes a push's target to its conversation).
@@ -914,6 +915,10 @@ fun AppNav(
             }
 
             if (computerHost != null) {
+                DisposableEffect(Unit) {
+                    computerSigningIn = true
+                    onDispose { computerSigningIn = false }
+                }
                 val computerLink = remember(computerState.attempt) { ConnectLink.of(computerHost) }
                 val computerVm: SignInViewModel = viewModel(key = "signin-${computerState.attempt}", factory = signInVmFactory(app, connection, startEmpty = true))
                 ConnectLinkSheet(
@@ -923,6 +928,7 @@ fun AppNav(
                     onApplyCodeName = { _, _ -> },
                     onSignedIn = { computer.signedIn() },
                     onCancel = { computer.cancelSignIn() },
+                    attempt = computerState.attempt.toLong(),
                 )
                 return@composable
             }
@@ -1603,21 +1609,24 @@ fun AppNav(
         }
         // A sign-in code (scanned on the sign-in screen or opened as a conduit://connect link)
         // asks here above both the sign-in screen and the signed-in app (iOS RootView.sheetAboveAll).
-        pendingLink?.let { link ->
-            val seq = ConnectLinkBus.sequence
-            val connectVm: SignInViewModel = viewModel(key = "connect-link-$seq", factory = signInVmFactory(app, connection, startEmpty = true))
-            ConnectLinkSheet(
-                link = link,
-                viewModel = connectVm,
-                savedDashboards = remember(seq) { app.dashboardRegistry.dashboards() },
-                onApplyCodeName = { baseUrl, name -> app.dashboardRegistry.find(baseUrl)?.let { app.dashboardRegistry.rename(it.id, name) } },
-                onSignedIn = {
-                    ConnectLinkBus.consume()
-                    app.chatShortcuts.refresh()
-                    nav.navigate(ROUTE_SESSIONS) { popUpTo(0); launchSingleTop = true }
-                },
-                onCancel = { ConnectLinkBus.consume() },
-            )
+        // Waits while a desktop dashboard owns the sign-in sheet, and abandons any superseded attempt.
+        if (!computerSigningIn) {
+            pendingArrival?.let { arrival ->
+                val connectVm: SignInViewModel = viewModel(key = "connect-link-${arrival.id}", factory = signInVmFactory(app, connection, startEmpty = true))
+                ConnectLinkSheet(
+                    link = arrival.link,
+                    viewModel = connectVm,
+                    savedDashboards = remember(arrival.id) { app.dashboardRegistry.dashboards() },
+                    onApplyCodeName = { baseUrl, name -> app.dashboardRegistry.renameIfUnique(baseUrl, name) },
+                    onSignedIn = {
+                        ConnectLinkBus.consume()
+                        app.chatShortcuts.refresh()
+                        nav.navigate(ROUTE_SESSIONS) { popUpTo(0); launchSingleTop = true }
+                    },
+                    onCancel = { ConnectLinkBus.consume() },
+                    attempt = arrival.id,
+                )
+            }
         }
     }
 }

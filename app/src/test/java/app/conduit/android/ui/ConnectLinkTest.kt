@@ -85,6 +85,23 @@ class ConnectLinkTest {
         val flag = "\uD83C\uDDE8\uD83C\uDDE6"
         val cut = ConnectLink.displayName(flag.repeat(50))
         assertEquals(flag.repeat(ConnectLink.MAX_NAME_LENGTH), cut)
+        // UAX #29: ZWJ between ordinary letters does not merge them into one grapheme cluster.
+        assertEquals("a".repeat(39) + "b", ConnectLink.displayName("a".repeat(39) + "b\u200Dc"))
+    }
+
+    @Test
+    fun `ConnectLinkBus publishes a distinct arrival id when an identical link is redelivered`() {
+        val link = ConnectLink("https://dash.example", "eric", "pw", null)
+        ConnectLinkBus.set(link)
+        val first = ConnectLinkBus.arrival.value!!
+        ConnectLinkBus.set(link)
+        val second = ConnectLinkBus.arrival.value!!
+        assertEquals(link, first.link)
+        assertEquals(link, second.link)
+        assertTrue(second.id > first.id)
+        ConnectLinkBus.consume()
+        assertNull(ConnectLinkBus.arrival.value)
+        assertNull(ConnectLinkBus.pending.value)
     }
 
     @Test

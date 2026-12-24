@@ -144,6 +144,7 @@
     <string name="l_0a11d16ba760" formatted="false">"正在发送"</string>
     <string name="l_0a13ff090ad0" formatted="false">"在 %s 中新建对话"</string>
     <string name="l_0a19cf658fc6" formatted="false">"MCP 采样"</string>
+    <string name="l_0a3095066baa" formatted="false">"最后回复"</string>
     <string name="l_0a710f8725aa" formatted="false">"无法载入选项。"</string>
     <string name="l_0a7568411fe1" formatted="false">"请先连接到 Hermes 才能浏览其文件。"</string>
     <string name="l_0a7888cfba31" formatted="false">"全部忽略"</string>

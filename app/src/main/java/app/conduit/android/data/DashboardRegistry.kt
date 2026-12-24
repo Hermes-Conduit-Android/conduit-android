@@ -231,6 +231,23 @@ class DashboardRegistry(
         commit(state.copy(dashboards = state.dashboards.map { if (it.id == id) it.copy(name = name.trim()) else it }))
     }
 
+    /** Names the dashboard at [baseUrl] when unnamed and no other saved dashboard shares [name] (case/diacritic-insensitively). */
+    @Synchronized fun renameIfUnique(baseUrl: String, name: String) {
+        val clean = name.trim().ifEmpty { return }
+        val target = find(baseUrl) ?: return
+        if (target.name.isNotBlank()) return
+        val folded = foldLabel(clean)
+        if (state.dashboards.any { it.id != target.id && foldLabel(it.displayName) == folded }) return
+        rename(target.id, clean)
+    }
+
+    companion object {
+        internal fun foldLabel(text: String): String =
+            java.text.Normalizer.normalize(text.trim(), java.text.Normalizer.Form.NFD)
+                .filter { Character.getType(it) != Character.NON_SPACING_MARK.toInt() }
+                .lowercase(java.util.Locale.ROOT)
+    }
+
     /** Chooses the active dashboard (a switch, set at intent as iOS does). */
     @Synchronized fun setActive(id: String?) {
         if (id != null && state.dashboards.none { it.id == id }) return

@@ -315,18 +315,24 @@ class SignInViewModel(
                     edgeJustHarvested = false
                     when (val decision = authSource.discovery(baseUrl)) {
                         DashboardSignInDecision.Password, is DashboardSignInDecision.PasswordOrBrowser -> {
+                            val provider = (decision as? DashboardSignInDecision.PasswordOrBrowser)?.provider
+                            val offersBrowser = decision is DashboardSignInDecision.PasswordOrBrowser
                             if (s.username.isNotBlank() && s.password.isNotBlank()) {
+                                _state.update {
+                                    it.copy(
+                                        browserOffer = offersBrowser, browserProvider = provider,
+                                        browserLegacy = false, browserEdge = false, edgeBrowserUrl = null,
+                                    )
+                                }
                                 connect(
                                     baseUrl, AuthMode.Password(user = s.username, pass = s.password),
                                     s.cfClientId, s.cfClientSecret, fallbackStepOnBadCredentials = SignInStep.Password,
                                 )
                             } else {
-                                val provider = (decision as? DashboardSignInDecision.PasswordOrBrowser)?.provider
                                 _state.update {
                                     it.copy(
                                         step = SignInStep.Password, busy = false,
-                                        browserOffer = decision is DashboardSignInDecision.PasswordOrBrowser,
-                                        browserProvider = provider,
+                                        browserOffer = offersBrowser, browserProvider = provider,
                                         browserLegacy = false, browserEdge = false, edgeBrowserUrl = null,
                                     )
                                 }
@@ -1070,12 +1076,14 @@ class SignInViewModel(
             throw e
         } catch (t: Throwable) {
             restoreCloudflareAccess()
-            val message = if (mode is AuthMode.Token && t is SocketSignInRefusedException) {
+            val tokenRefused = mode is AuthMode.Token && t is SocketSignInRefusedException
+            val message = if (tokenRefused) {
                 refusedTokenMessage(behindProxy = CustomHeaderStore.shared.sendsAuthorization(baseUrl))
             } else {
                 messageFor(AuthError.NotHermes)
             }
-            _state.update { it.copy(busy = false, error = message, signedIn = false, signedInWithPassword = false) }
+            val nextStep = fallbackStepOnBadCredentials?.takeIf { tokenRefused }
+            _state.update { it.copy(step = nextStep ?: it.step, busy = false, error = message, signedIn = false, signedInWithPassword = false) }
         }
     }
 
@@ -1111,6 +1119,8 @@ class SignInViewModel(
     /** Stops an attempt under way, for a caller that leaves this form but not its screen. */
     fun abandon() {
         viewModelScope.coroutineContext.cancelChildren()
+        clearPendingInsecure()
+        _state.update { it.copy(busy = false) }
         restoreCloudflareAccess()
     }
 
