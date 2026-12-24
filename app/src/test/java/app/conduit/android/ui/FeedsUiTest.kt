@@ -193,7 +193,7 @@ class FeedsUiTest {
 
     /** Folders of so many feeds each, then a loose feed, in a sheet's content that keeps what is saved. */
     private inner class Foldered(vararg sizes: Pair<String, Int>, height: Dp? = null) {
-        var rows: List<FeedRow>
+        var rows by mutableStateOf(emptyList<FeedRow>())
         var order by mutableStateOf(FeedOrder())
         var saves = 0
 
@@ -336,6 +336,42 @@ class FeedsUiTest {
             assertTrue(list.shows("Zed 1"))
             assertEquals(name, before, list.top(name), 2f)
         }
+    }
+
+    @Test fun aListThatChangesMidDragEndsItAtOnce() {
+        val list = Foldered("Art" to 3, "Money" to 2, "Work" to 2)
+        list.open("Art")
+        fun y(text: String) = compose.onNodeWithText(text).fetchSemanticsNode().positionInRoot.y
+        val heading = y("Folders")
+        val arrived = list.rows.last().let { it.copy(feed = it.feed.copy(id = "f_new", name = "New", group = "Zoo")) }
+        // Work has the open folder's place made good above it, and Art, open itself, below.
+        for (name in listOf("Work", "Art")) {
+            val below = y("Feeds") - list.top("Work")
+            list.pull(name, -30f)
+            assertFalse(list.shows("Art 1"))
+            list.rows = if (name == "Work") list.rows + arrived else list.rows - arrived
+            compose.waitForIdle()
+            // The finger is still down.
+            assertTrue(list.shows("Art 1"))
+            assertEquals(name, heading, y("Folders"), 1f)
+            val row = list.top("Money") - list.top("Art 3")
+            val added = if (name == "Work") row else -row
+            assertEquals(name, below + added, y("Feeds") - list.top("Work"), 1f)
+            list.letGo(name)
+            assertTrue(list.shows("Art 1"))
+            assertEquals(0, list.saves)
+        }
+    }
+
+    @Test fun aRemovedDashboardTakesItsOrderWithIt() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        FeedOrders.init(app)
+        FeedOrders.save(app, "home", FeedOrder(pinned = listOf("a")))
+        FeedOrders.save(app, "work", FeedOrder(pinned = listOf("b")))
+        FeedOrders.forgetDashboard(app, "home")
+        assertEquals(null, FeedOrders.saved.value["home"])
+        FeedOrders.init(app)
+        assertEquals(setOf("work"), FeedOrders.saved.value.keys)
     }
 
     @Test fun aCancelledDragWithNothingOpenPutsThePlaceBack() {

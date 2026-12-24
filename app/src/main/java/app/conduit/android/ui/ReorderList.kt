@@ -19,6 +19,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -175,6 +176,13 @@ internal fun ReorderList(
     val show by rememberUpdatedState<(List<String>) -> Unit>({ dropped = it })
 
     val held = state.held?.takeIf { state.list == shown }
+    // A list that changes underneath ends the drag there and then, not when the finger lifts.
+    if (state.held != null && held == null) {
+        SideEffect {
+            state.held = null
+            onDragEnd(false)
+        }
+    }
     val heights = state.heightsOf(shown)
     val from = held?.let { shown.indexOf(it) } ?: -1
     val dy = if (from < 0) 0f else ReorderDrag.clamp(heights, from, state.dy)

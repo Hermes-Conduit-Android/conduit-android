@@ -89,6 +89,9 @@ object FeedOrders {
         }
     }
 
+    /** A removed dashboard takes its order with it. */
+    fun forgetDashboard(context: Context, dashboardId: String) = save(context, dashboardId, FeedOrder())
+
     private fun prefs(context: Context): SharedPreferences =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 }

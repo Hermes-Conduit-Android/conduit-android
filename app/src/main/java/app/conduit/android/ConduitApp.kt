@@ -630,6 +630,7 @@ class ConduitApp : Application() {
             ModelPickerPrefs.forgetDashboard(this, removed.id)
             CustomHeaderStore.shared.forget(removed.baseUrl, remaining = dashboardRegistry.dashboards().map { it.baseUrl })
             chatCategories.forgetDashboard(removed.id)
+            FeedOrders.forgetDashboard(this, removed.id)
         }
         chatCategories = ChatCategoriesStore(
             storage = DeviceChatCategoriesStorage(this),
