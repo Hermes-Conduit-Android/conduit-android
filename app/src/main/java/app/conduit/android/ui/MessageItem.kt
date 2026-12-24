@@ -1719,7 +1719,7 @@ private fun ScheduledReportCard(
             )
             if (expanded) {
                 MarkdownContent(
-                    content = report.body,
+                    content = report.shown,
                     imageLoader = imageLoader,
                     resolvePicture = resolvePicture,
                     pictureBaseUrl = pictureBaseUrl,

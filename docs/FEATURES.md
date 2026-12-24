@@ -894,7 +894,9 @@ reply would otherwise have no visible cause.
 - **Copy** copies the report as plain text.
 - The speaker reads the report with Read Aloud, folded or open, and only on a
   tap.
-- Files a run delivered are listed by name.
+- An open report draws the pictures the run delivered; tap one to see it full
+  screen. Other files, a picture that can't load, and pictures in the folded
+  preview are listed by name.
 - A list with long items has a little more space between them.
 
 ### Scheduled-job Inbox
@@ -1383,7 +1385,7 @@ WebView instead, using only bundled assets:
   one no longer in the room, stay text, because the file may be on another
   host. Rooms don't draw a bot's pictures and videos yet. The assistant sheet
   still shows the tag as text, as do tags in code, quotes, and tables. In a
-  scheduled report, a tag alone on its line shows only the file's name.
+  scheduled report, a tag alone on its line is a picture or only the file's name.
   Downloaded copies older than three days are deleted when the app starts.
 - **Card buttons and follow-ups.** A card's buttons sit under it: open and copy
   work anywhere; send and tap work in the chat while Hermes is free and the

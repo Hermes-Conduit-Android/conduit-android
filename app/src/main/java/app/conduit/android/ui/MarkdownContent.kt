@@ -1474,7 +1474,9 @@ private fun ReplyPictureImage(
             else -> ReplyPictures.resolve(trimmed, baseUrl = null)
         }
     }
-    if (url == null) {
+    var failed by remember(url) { mutableStateOf(false) }
+    // A report names a picture it can't load, as it names its other files.
+    if (url == null || failed && LocalInReport.current && alt.isNotBlank()) {
         // A data URL past the bounds is never drawn as its base64 wall.
         if (trimmed.startsWith("data:", ignoreCase = true)) return
         if (alt.isNotBlank()) {
@@ -1518,7 +1520,6 @@ private fun ReplyPictureImage(
         }
         return
     }
-    var failed by remember(url) { mutableStateOf(false) }
     if (failed) {
         // A load failure names the picture instead of a blank box that
         // opens a blank viewer (the sent-picture chips already say so).

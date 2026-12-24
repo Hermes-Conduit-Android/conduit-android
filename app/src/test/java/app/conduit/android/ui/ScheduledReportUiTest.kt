@@ -3,12 +3,19 @@ package app.conduit.android.ui
 import android.app.Application
 import android.content.ClipboardManager
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.text.TextLayoutResult
 import app.conduit.android.data.ChatDeviceSettings
 import app.conduit.android.proto.ChatMessage
 import app.conduit.android.proto.Role
+import coil3.ColorImage
+import coil3.ImageLoader
+import coil3.Uri
+import coil3.decode.DataSource
+import coil3.fetch.Fetcher
+import coil3.fetch.ImageFetchResult
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -81,6 +88,35 @@ class ScheduledReportUiTest {
         compose.onNodeWithContentDescription("Copy").performClick()
         val clipboard = RuntimeEnvironment.getApplication().getSystemService(ClipboardManager::class.java)
         assertEquals("Today\nWalk\nplot.png", clipboard.primaryClip?.getItemAt(0)?.text.toString())
+    }
+
+    @Test fun pictureOpensFromTheOpenReport() {
+        var opened = ""
+        val asked = mutableListOf<String>()
+        val message = report("[Cron job \"Daily\" report: shown in the chat, no reply asked for]\n\n@image:/demo/plot.png")
+        val loader = ImageLoader.Builder(RuntimeEnvironment.getApplication()).components {
+            add(Fetcher.Factory<Uri> { _, _, _ -> Fetcher { ImageFetchResult(ColorImage(width = 40, height = 40), false, DataSource.MEMORY) } })
+        }.build()
+        compose.setContent {
+            MaterialTheme { MessageItem(message, imageLoader = loader, resolvePicture = { it.also(asked::add) }, onOpenPicture = { opened = it }) }
+        }
+        compose.onNodeWithText("plot.png").assertExists()
+        assertEquals(emptyList<String>(), asked)
+        compose.onNodeWithText("Show all").performClick()
+        compose.onNodeWithContentDescription("plot.png").performSemanticsAction(SemanticsActions.OnClick)
+        assertEquals("/demo/plot.png", opened)
+    }
+
+    @Test fun pictureThatCannotLoadShowsItsName() {
+        val message = report("[Cron job \"Daily\" report: shown in the chat, no reply asked for]\n\n@image:/demo/plot.png")
+        val loader = ImageLoader.Builder(RuntimeEnvironment.getApplication()).components {
+            add(Fetcher.Factory<Uri> { _, _, _ -> Fetcher { error("gone") } })
+        }.build()
+        compose.setContent { MaterialTheme { MessageItem(message, imageLoader = loader) } }
+        compose.onNodeWithText("Show all").performClick()
+        compose.waitUntil { compose.onAllNodesWithText("plot.png").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Image unavailable").assertDoesNotExist()
+        compose.onNodeWithText("/demo", substring = true).assertDoesNotExist()
     }
 
     /** Where the second item of a two-item list starts, below the first. */

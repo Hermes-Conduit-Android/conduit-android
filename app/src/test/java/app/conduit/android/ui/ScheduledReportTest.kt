@@ -112,4 +112,23 @@ class ScheduledReportTest {
         val quoted = Parse.transcript(buildJsonArray { addJsonObject { put("role", "user"); put("content", "[Cronjob \"x\" output] what is this?") } })
         assertEquals(Role.User, quoted.single().role)
     }
+
+    @Test fun deliveredPicturesAreDrawnOnlyInTheOpenReport() {
+        val files = "- @image:`/demo/week plan.png`\nMEDIA:/demo/b.jpg\n@file:/demo/a.pdf\n@image:~/c.png\nMEDIA:/demo/clip.mp4\nSee @image:/demo/d.png now"
+        val report = scheduledReport("internal_notification", note.substringBefore('\r') + "\n" + files)!!
+        assertEquals(
+            "![week plan.png](</demo/week plan.png>)\n![b.jpg](</demo/b.jpg>)\n`a.pdf`\n`c.png`\n`clip.mp4`\nSee @image:/demo/d.png now",
+            report.shown,
+        )
+        assertEquals("week plan.png\nb.jpg\na.pdf\nc.png\nclip.mp4\nSee @image:/demo/d.png now", report.preview)
+        val example = "```\n@image:/demo/a.png\n```"
+        assertEquals(example, scheduledReport("internal_notification", note.substringBefore('\r') + "\n" + example)?.shown)
+    }
+
+    @Test fun theFoldedPreviewNamesPicturesWhereverTheirTagIs() {
+        val lines = "MEDIA:/demo/week plan.png\nSunny: MEDIA:/demo/a.png\n![Rain](MEDIA:/demo/b.png)\nMEDIA:/demo/c.png MEDIA:C:\\demo\\d.png"
+        val report = scheduledReport("internal_notification", note.substringBefore('\r') + "\n" + lines)!!
+        assertEquals("week plan.png\nSunny: a.png\nRain\nc.png d.png", report.preview)
+        assertEquals(lines, report.shown)
+    }
 }
