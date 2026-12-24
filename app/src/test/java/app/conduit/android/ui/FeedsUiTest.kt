@@ -2,6 +2,7 @@ package app.conduit.android.ui
 
 import android.app.Application
 import android.os.Looper
+import androidx.activity.ComponentDialog
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -21,12 +22,17 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -52,6 +58,7 @@ import app.conduit.android.data.FeedLink
 import app.conduit.android.data.FeedLists
 import app.conduit.android.data.FeedOrder
 import app.conduit.android.data.FeedOrders
+import app.conduit.android.data.FeedRow
 import app.conduit.android.data.FeedSeverity
 import app.conduit.android.data.FeedSource
 import app.conduit.android.data.FeedsState
@@ -77,6 +84,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowDialog
 
 /** The Inbox feed pages over an in-memory host. */
 @RunWith(RobolectricTestRunner::class)
@@ -172,7 +180,6 @@ class FeedsUiTest {
         compose.onNodeWithContentDescription("API server").performClick()
         compose.onNodeWithText("Move down").performClick()
         assertEquals("default|${api.id}", order.inside.getValue("code").last())
-        compose.onNodeWithContentDescription("Back").performClick()
 
         // What a restart reads is what was arranged.
         FeedOrders.init(app)
@@ -182,6 +189,255 @@ class FeedsUiTest {
         assertTrue(order.isAutomatic)
         FeedOrders.init(app)
         assertTrue(FeedOrders.saved.value.isEmpty())
+    }
+
+    /** Folders of so many feeds each, then a loose feed, in a sheet's content that keeps what is saved. */
+    private inner class Foldered(vararg sizes: Pair<String, Int>, height: Dp? = null) {
+        var rows: List<FeedRow>
+        var order by mutableStateOf(FeedOrder())
+        var saves = 0
+
+        init {
+            var n = 0
+            sizes.forEach { (folder, count) -> repeat(count) { host.feed(++n, "$folder ${it + 1}") { feed -> feed.copy(group = folder) } } }
+            host.feed(++n, "Loose")
+            rows = loaded().rows
+            show {
+                Box(height?.let { Modifier.height(it) } ?: Modifier) {
+                    ReorderFeedsContent(FeedLists.sections(rows, order), rememberFeedLooks(rows), order) {
+                        order = it
+                        saves++
+                    }
+                }
+            }
+        }
+
+        fun handle(name: String) = compose.onNodeWithContentDescription(name)
+
+        fun top(name: String) = handle(name).fetchSemanticsNode().positionInRoot.y
+
+        fun open(folder: String) {
+            compose.onNodeWithText(folder).performScrollTo().performClick()
+            compose.waitForIdle()
+        }
+
+        fun shows(name: String) = compose.onAllNodesWithContentDescription(name).fetchSemanticsNodes().isNotEmpty()
+
+        fun folders() = FeedLists.sections(rows, order).groups.map { it.first }
+
+        /** A finger on [name]'s handle, moved [by] px in small steps and not lifted. */
+        fun pull(name: String, by: Float) {
+            handle(name).performTouchInput {
+                down(center)
+                repeat(10) { moveBy(Offset(0f, by / 10)) }
+            }
+            compose.waitForIdle()
+        }
+
+        fun letGo(name: String) {
+            handle(name).performTouchInput { up() }
+            compose.waitForIdle()
+        }
+    }
+
+    private fun state(described: String) = SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, described)
+
+    @Test fun aFolderOpensInPlaceOneAtATimeAndItsHandleDoesNotOpenIt() {
+        val list = Foldered("Code" to 2, "Money" to 1)
+        compose.onNodeWithText("Drag to reorder. Tap a folder to arrange its feeds.").assertIsDisplayed()
+        compose.onNodeWithText("Code").assertTextContains("2")
+        assertFalse(list.shows("Code 1"))
+        compose.onNodeWithText("Code").assert(state("Collapsed")).performClick()
+        compose.onNodeWithText("Code").assert(state("Expanded"))
+        assertTrue(list.top("Code") < list.top("Code 1") && list.top("Code 2") < list.top("Money"))
+        list.handle("Money").performClick()
+        compose.onNodeWithText("Move to top").assertIsDisplayed()
+        assertTrue(list.shows("Code 1"))
+        assertFalse(list.shows("Money 1"))
+        compose.onNodeWithText("Move to top").performClick()
+        compose.waitForIdle()
+        assertEquals(listOf("Money", "Code"), list.folders())
+        // Another folder closes this one; a folder of one has nothing to order.
+        list.open("Money")
+        assertFalse(list.shows("Code 1"))
+        compose.onNodeWithText("Money 1").assertIsDisplayed()
+        assertFalse(list.shows("Money 1"))
+        list.open("Money")
+        compose.onNodeWithText("Money 1").assertDoesNotExist()
+    }
+
+    @Test fun aSingleFolderOpensAndHasNoHandle() {
+        val list = Foldered("Code" to 2)
+        assertFalse(list.shows("Code"))
+        list.open("Code")
+        assertTrue(list.shows("Code 2"))
+    }
+
+    @Test fun draggingAnOpenFolderClosesItUnderTheFinger() {
+        val list = Foldered("Code" to 3, "Money" to 2, "Work" to 2)
+        list.open("Code")
+        val before = list.top("Code")
+        val step = list.top("Money") - list.top("Code 3")
+        list.pull("Code", step * 0.4f)
+        assertFalse(list.shows("Code 1"))
+        assertEquals(before + step * 0.4f, list.top("Code"), 2f)
+        list.letGo("Code")
+        // A drop, even where it began, leaves every folder closed.
+        assertFalse(list.shows("Code 1"))
+        assertEquals(listOf("Code", "Money", "Work"), list.folders())
+    }
+
+    @Test fun aFolderDraggedPastAnOpenOneStaysUnderTheFingerAndReachesBothEnds() {
+        val list = Foldered("Art" to 12, "Money" to 2, "Work" to 2, height = 500.dp)
+        list.open("Art")
+        list.handle("Work").performScrollTo()
+        compose.waitForIdle()
+        // Scrolled well down, with the open folder's feeds above what is being dragged.
+        val before = list.top("Work")
+        val row = list.top("Work") - list.top("Money")
+        list.pull("Work", -30f)
+        assertFalse(list.shows("Art 1"))
+        assertEquals(before - 30f, list.top("Work"), 2f)
+        list.handle("Work").performTouchInput { repeat(20) { moveBy(Offset(0f, -row / 8)) } }
+        compose.waitForIdle()
+        list.letGo("Work")
+        assertEquals(listOf("Work", "Art", "Money"), list.folders())
+        assertFalse(list.shows("Art 1"))
+        // And back to the last place, with the folder that is open now below.
+        list.open("Money")
+        list.handle("Work").performScrollTo()
+        compose.waitForIdle()
+        val top = list.top("Work")
+        list.pull("Work", 30f)
+        assertFalse(list.shows("Money 1"))
+        assertEquals(top + 30f, list.top("Work"), 2f)
+        list.handle("Work").performTouchInput { repeat(20) { moveBy(Offset(0f, row / 6)) } }
+        compose.waitForIdle()
+        list.letGo("Work")
+        assertEquals(listOf("Art", "Money", "Work"), list.folders())
+    }
+
+    @Test fun aFolderOpenAtOrBelowTheDraggedRowClosesWithoutMovingIt() {
+        val list = Foldered(
+            "Art" to 1, "Bank" to 1, "Cars" to 1, "Dogs" to 1, "Eggs" to 1, "Fish" to 1, "Zed" to 6,
+            height = 500.dp,
+        )
+        list.open("Zed")
+        list.handle("Zed 6").performScrollTo()
+        compose.waitForIdle()
+        // Scrolled further than the list is long once Zed's feeds are gone.
+        for (name in listOf("Fish", "Zed")) {
+            val before = list.top(name)
+            list.pull(name, -30f)
+            assertFalse(list.shows("Zed 1"))
+            assertEquals(name, before - 30f, list.top(name), 2f)
+            list.handle(name).performTouchInput { cancel() }
+            compose.waitForIdle()
+            assertTrue(list.shows("Zed 1"))
+            assertEquals(name, before, list.top(name), 2f)
+        }
+    }
+
+    @Test fun aCancelledDragWithNothingOpenPutsThePlaceBack() {
+        val list = Foldered(
+            "Art" to 1, "Bank" to 1, "Cars" to 1, "Dogs" to 1, "Eggs" to 1, "Fish" to 1, "Gym" to 1, "Home" to 1,
+            height = 300.dp,
+        )
+        list.handle("Home").performScrollTo()
+        compose.waitForIdle()
+        val before = list.top("Home")
+        // To the top edge, where the list scrolls under the finger.
+        compose.mainClock.autoAdvance = false
+        list.handle("Home").performTouchInput {
+            down(center)
+            repeat(10) { moveBy(Offset(0f, -before / 10)) }
+        }
+        repeat(60) { compose.mainClock.advanceTimeByFrame() }
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        assertTrue(list.top("Art") > 0f)
+        list.handle("Home").performTouchInput { cancel() }
+        compose.waitForIdle()
+        assertEquals(before, list.top("Home"), 2f)
+    }
+
+    @Test fun backClosesTheOpenFolderAndThenTheSheet() {
+        var dismissed = 0
+        host.feed(1, "Website") { it.copy(group = "Code") }
+        val rows = loaded().rows
+        show {
+            ReorderFeedsSheet(FeedLists.sections(rows), rememberFeedLooks(rows), FeedOrder(), {}) { dismissed++ }
+        }
+        compose.onNodeWithText("Code").performClick()
+        compose.onNodeWithText("Website").assertIsDisplayed()
+        fun back() {
+            compose.runOnUiThread { (ShadowDialog.getLatestDialog() as ComponentDialog).onBackPressedDispatcher.onBackPressed() }
+            compose.waitForIdle()
+        }
+        back()
+        compose.onNodeWithText("Website").assertDoesNotExist()
+        compose.onNodeWithText("Code").assertIsDisplayed()
+        assertEquals(0, dismissed)
+        back()
+        assertEquals(1, dismissed)
+    }
+
+    @Test fun aCancelledFolderDragPutsBackTheOpenFolderAndThePlace() {
+        val list = Foldered("Art" to 12, "Money" to 2, "Work" to 2, height = 500.dp)
+        list.open("Art")
+        list.handle("Work").performScrollTo()
+        compose.waitForIdle()
+        val before = list.top("Work")
+        list.pull("Work", -40f)
+        list.handle("Work").performTouchInput { cancel() }
+        compose.waitForIdle()
+        assertTrue(list.shows("Art 12"))
+        assertEquals(before, list.top("Work"), 2f)
+        assertEquals(0, list.saves)
+    }
+
+    @Test fun aFeedDraggedInItsFolderStopsAtItsEndsAndMovesNothingElse() {
+        val list = Foldered("Code" to 3, "Money" to 2)
+        list.open("Code")
+        val money = list.top("Money")
+        list.pull("Code 1", 2000f)
+        assertEquals(money, list.top("Money"), 1f)
+        list.letGo("Code 1")
+        assertEquals(listOf("Code 2", "Code 3", "Code 1"), FeedLists.sections(list.rows, list.order).groups.first().second.map { it.feed.name })
+        assertEquals(listOf("Code", "Money"), list.folders())
+        assertTrue(list.shows("Code 1"))
+    }
+
+    @Test fun openingAFolderBelowAnOpenOneKeepsItWhereItWas() {
+        val list = Foldered(
+            "Art" to 4, "Bank" to 1, "Cars" to 1, "Dogs" to 1, "Eggs" to 1, "Fish" to 1, "Money" to 2,
+            height = 400.dp,
+        )
+        list.open("Art")
+        compose.onNodeWithText("Money").performScrollTo()
+        compose.waitForIdle()
+        val before = list.top("Money")
+        compose.onNodeWithText("Money").performClick()
+        compose.waitForIdle()
+        assertFalse(list.shows("Art 1"))
+        assertTrue(list.shows("Money 1"))
+        assertEquals(before, list.top("Money"), 2f)
+    }
+
+    @Test fun theOpenFolderAndThePlaceOutliveAFold() {
+        val restoration = StateRestorationTester(compose)
+        repeat(12) { host.feed(it + 1, "Art ${it + 1}") { feed -> feed.copy(group = "Art") } }
+        val rows = loaded().rows
+        restoration.setContent {
+            MaterialTheme { Box(Modifier.height(500.dp)) { ReorderFeedsContent(FeedLists.sections(rows), rememberFeedLooks(rows), FeedOrder()) {} } }
+        }
+        compose.onNodeWithText("Art").performClick()
+        compose.onNodeWithContentDescription("Art 9").performScrollTo()
+        compose.waitForIdle()
+        val before = compose.onNodeWithContentDescription("Art 9").fetchSemanticsNode().positionInRoot.y
+        restoration.emulateSavedInstanceStateRestore()
+        compose.waitForIdle()
+        assertEquals(before, compose.onNodeWithContentDescription("Art 9").fetchSemanticsNode().positionInRoot.y, 2f)
     }
 
     /** The loose feeds Alpha, Bravo, Charlie, ... in a sheet's content that keeps what is saved. */

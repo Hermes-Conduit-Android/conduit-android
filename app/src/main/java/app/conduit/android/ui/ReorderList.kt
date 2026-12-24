@@ -149,12 +149,19 @@ internal class ReorderRowHandle(
  * A short list put in order by dragging each row's handle. [row] draws one entry, with a
  * [ReorderHandle] when it is given one; a list of one has nothing to order. [onMoved] gets the
  * whole list once, when the row is dropped or moved from the handle's menu.
+ *
+ * [below] draws what an entry holds under its row. It travels with the row but isn't measured, so
+ * the caller closes it in [onDragStart] and the rows are dragged by their own heights alone.
+ * [onDragEnd] says whether the row was dropped, rather than the drag being given up.
  */
 @Composable
 internal fun ReorderList(
     keys: List<String>,
     viewport: ReorderViewport,
     onMoved: (List<String>) -> Unit,
+    onDragStart: (key: String) -> Unit = {},
+    onDragEnd: (dropped: Boolean) -> Unit = {},
+    below: @Composable (key: String) -> Unit = {},
     row: @Composable (key: String, index: Int, handle: ReorderRowHandle?) -> Unit,
 ) {
     val view = LocalView.current
@@ -232,6 +239,7 @@ internal fun ReorderList(
                                 state.began = fingerY
                                 state.held = rowKey
                                 Haptics.longPress(view)
+                                onDragStart(rowKey)
                             }
                         },
                         drag = { total ->
@@ -244,14 +252,21 @@ internal fun ReorderList(
                             if (state.held == rowKey) {
                                 state.held = null
                                 val at = current.indexOf(rowKey)
-                                if (state.list == current && at >= 0) {
+                                val unchanged = state.list == current && at >= 0
+                                if (unchanged) {
                                     val sizes = state.heightsOf(current)
                                     Haptics.selection(view)
                                     commit(at, ReorderDrag.target(sizes, at, ReorderDrag.clamp(sizes, at, state.dy)))
                                 }
+                                onDragEnd(unchanged)
                             }
                         },
-                        cancel = { if (state.held == rowKey) state.held = null },
+                        cancel = {
+                            if (state.held == rowKey) {
+                                state.held = null
+                                onDragEnd(false)
+                            }
+                        },
                         moveTo = { next ->
                             val at = current.indexOf(rowKey)
                             if (at >= 0) {
@@ -261,9 +276,8 @@ internal fun ReorderList(
                         },
                     )
                 }
-                Box(
+                Column(
                     Modifier
-                        .onSizeChanged { state.heights[rowKey] = it.height.toFloat() }
                         .zIndex(if (lifted) 1f else 0f)
                         .graphicsLayer {
                             // With nothing held the rows are where the order puts them: an offset still
@@ -278,7 +292,8 @@ internal fun ReorderList(
                         // Solid, and lighter than the card, so the rows passing under it don't show through.
                         .then(if (lifted) Modifier.background(ConduitColors.ComposerSurface).background(ConduitColors.overlay(0.08f)) else Modifier),
                 ) {
-                    row(rowKey, index, handle)
+                    Box(Modifier.onSizeChanged { state.heights[rowKey] = it.height.toFloat() }) { row(rowKey, index, handle) }
+                    below(rowKey)
                 }
             }
         }

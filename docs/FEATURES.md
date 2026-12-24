@@ -890,7 +890,9 @@ scheduled jobs' list.
 - **Your own order:** **Reorder**, beside **New Feed**, puts pinned feeds,
   folders (your groups), the feeds inside each folder and the feeds in none in
   the order you want: drag a row by its handle, or tap the handle for Move to
-  top, up, down and bottom. A list you arranged keeps that order, unread or
+  top, up, down and bottom. Tap a folder to open it in place and arrange its
+  feeds; one folder is open at a time, and dragging a folder closes it. A feed
+  stays inside its folder. A list you arranged keeps that order, unread or
   not; the others stay unread first, then by name, with folders A to Z. New
   feeds and folders come after the arranged ones. Folders are matched by name,
   so one under a new name is a new folder. **Reset to automatic order** undoes
