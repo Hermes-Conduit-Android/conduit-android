@@ -174,7 +174,9 @@ minutes. The sign-ins are sealed on the device that sends them and pass
 through the mailbox the code names, which can't read them. Both screens show
 the same four words to compare. A code whose mailbox isn't `https` is
 refused, and a Cloudflare Access service token goes along only for a
-dashboard on `https`, in both directions.
+dashboard on `https`, in both directions. Pair a Computer also sends that
+dashboard's extra headers (above), so the computer gets past the same proxy;
+Sign In from Your Computer doesn't take any.
 
 - **Pair a Computer** (**Settings > Connection** or **Settings > Conduit for
   desktop**) sends the phone's sign-ins to the computer. Choose **Pair with
@@ -204,6 +206,18 @@ with biometrics or your device credential. One unlock per launch covers
 every saved dashboard and holds while the app keeps running, even after a
 long spell in the background; the next cold launch asks again. The lock
 screen also offers Sign Out, which ends the saved sign-in it was guarding.
+
+## Tabs
+
+The bottom bar starts as Bots, Chats, Tasks and Settings. **Settings >
+Appearance > Edit Tabs** reorders them, hides the ones you don't use, and adds
+Pulse, Artifacts or Inbox as tabs. Conduit opens on the first tab, and Back
+from another tab returns to it. Chats and Settings can't be hidden, and the bar
+holds up to five tabs. Where a dashboard has no Inbox, its tab stays out. The
+choice is kept on this device. Unlike iOS it isn't synced, there is no Places
+tab, and Live Pages, Studio and Code can't be tabs. The Inbox tab's dot is
+amber (your accent colour) for unread reports and red while a critical one is
+unread; screen readers say which.
 
 ## Entry surfaces: deep links, share sheet, shortcuts, widget, QR
 
@@ -1030,17 +1044,29 @@ phone is hot, and out of view; the portraits also stop under an open overview.
 ### Bots Home with one bot
 
 With one bot showing in the grid layout and no categories (other bots may be
-hidden), Bots Home is that bot's own page: its portrait, an Ask field, its last
-reply and up to three rows of its open work. What you type in **Ask** is sent in
+hidden), Bots Home is that bot's own page: its portrait, its last reply, an Ask
+field, what needs you, a few chats and its open work. What you type in **Ask** is sent in
 the bot's chat, which opens, and leaves that chat's own draft alone. While a turn
 is running it goes as the next one. If you leave Bots Home before the chat is
 found, nothing is sent and the words stay in the field; if you leave the chat
 while it is still opening, they are sent in the background. A slash command waits in the chat's composer
 instead. If the chat can't be looked up, or there is no connection, nothing is
-sent and the words stay in the field. **Last reply** is the newest thing the bot
+sent and the words stay in the field. The **last reply**, beside the portrait, is the newest thing the bot
 itself said in that chat, read from its history: scheduled reports, tool steps
 and your own messages are passed over. It shows once connected, and not at all
-when there is no reply. Under them, **Chats** lists up to
+when there is no reply. On a phone it also makes way while a row below needs you.
+
+Two rows can show under Ask, and neither is there when it has nothing to say:
+
+- **Needs you:** the newest question or approval the bot is waiting on, with its
+  chat's name. A tap opens that chat, room or workstream. With several waiting,
+  the row counts the rest and opens the list of them, or the one it names when
+  an older plugin only counts the others. The portrait keeps its
+  ring and leaves the count to the row.
+- **Critical:** the bot's newest unread critical report from an Inbox feed that
+  isn't muted. A tap opens the report. Everything else stays behind the Inbox dot.
+
+**Chats** lists up to
 three chats to pick up again, whatever filter the Chats tab has: pinned chats
 in their order (a pinned scheduled run too), then the newest ones not marked
 Done. A tap opens the chat, and **Show All** opens the Chats tab. The section
@@ -1049,11 +1075,16 @@ marks come from Hermes, so a chat marked Done can show there until the
 connection is up.
 
 While Chats shows and the page is at least 600dp wide inside its margins, as on
-an unfolded foldable, the bot's work and chats sit beside its portrait instead
-of under it. Large text keeps one column.
+an unfolded foldable, the page has two sides: the portrait, last reply and Ask
+on one, and what needs you, chats and work on the other. Large text keeps one
+column.
 
-The Chats section and the two columns are Android only: iOS shows the bot's
-work there and not its chats.
+**Work** comes after the chats, up to three rows of it. In one column it folds
+into a line with how much is active and the first one's name; a tap opens it.
+With no chats to show, or on a wide screen, it is open.
+
+The two rows, the Chats section, folded work and the two columns are Android
+only: iOS shows the bot's work there and not its chats.
 
 ### Bots before the connection is up
 
@@ -1073,6 +1104,35 @@ A cold launch shows the profile's last saved chat list, with its Pinned
 section, until Hermes sends the live one. If Hermes answers with an error, the
 saved list and pins stay on screen and the error shows. The next successful load
 replaces them, so a chat unpinned on another device leaves Pinned then.
+
+### Chat categories
+
+Touch and hold a chat (or open its ⋯ menu) and pick **Category** to file it
+under a name of your own, such as Work or Home. Once a chat is filed, the Chats
+list has a heading for each category:
+
+- Pinned comes first, then every chat active today, filed or not, then the
+  headings with their older chats, then the older chats in no category by day.
+  A filed chat active today, or found by a search or a filter, shows its
+  category's name. One in Pinned doesn't, as on iOS.
+- A heading lists its newest five chats until **Show more**, and folds. What it
+  hides still shows: a dot for an unread chat, a count for chats waiting for
+  you.
+- Its ⋯ menu renames, moves or deletes it. Deleting a category keeps its chats.
+  **Manage Categories…** lists every category, also those without a heading (of
+  pinned, archived or another profile's chats).
+- Filing a pinned chat unpins it, and a notice says so. Scheduled runs can't be
+  filed. A search or a filter lists by day, without headings.
+
+A category exists while a chat is in it. Names, order and filings are shared
+with Conduit on your other devices through the Conduit plugin's preferences on
+your Hermes host (key `chats.categories`). They sync on signing in, on
+connecting, on a profile switch, on a pull to refresh and a second after a
+change here. Changes made on two devices are merged chat by chat; if both moved
+the same chat, the phone that syncs last wins. Without the plugin, or offline,
+they stay on this phone and go with the next sync. Which headings are folded
+stays on each device. The host keeps at most 16 KB of filings (some 400 chats);
+past that they stay on this phone.
 
 ### BotWork: workstreams beside the Bot Chat
 
@@ -1275,6 +1335,27 @@ chat uses the same choice):
   speaks, with no provider token or provider wire of its own. Local
   Live's agent mode (Live > Local on iOS) is **not ported**.
 
+Before the first call with Gemini Live, Qwen Live or Grok Live, the call
+screen asks whether your voice may go to Google, Alibaba Cloud or xAI. For
+Gemini and Qwen it also says that photos taken on the call go there.
+Nothing is sent, and the microphone stays off, until you tap **Allow**; **Not
+Now** ends the call. Each provider asks once per phone, calls from Hermes
+included. **Take back** under the provider in **Settings > Voice** makes the
+next call ask again. Classic and Local Live never ask, as no live provider
+hears those calls.
+
+**Camera** in the row of call buttons, in every voice mode, takes a photo
+without leaving the call, so the microphone keeps listening. After **Use**
+the photo waits on the call's chat, shown as *Asking about this photo*, and
+goes to Hermes with your next request. Gemini Live and Qwen Live are also
+sent a small copy at once and can answer about it themselves; the other modes
+leave questions about it to Hermes. So does Qwen Live on a Token Plan, which
+takes no photos: the photo goes only to Hermes. Remove it from the banner to keep it out
+of the next request (Gemini or Qwen has already seen it). Phones without a
+camera don't show the button. If camera access is off, the call says so and
+offers **Open Settings**. The screen keeps its orientation until the call
+closes, because turning it would end the call.
+
 The voice sheet's orb (`LiquidOrb`) shows the conversation state: calm at
 rest, cool blue while listening, connecting, or thinking, and fast bright
 gold while speaking, honoring reduced-motion settings. Under it, Classic says
@@ -1469,6 +1550,14 @@ has no live STT, that profile stops trying until the app restarts and
 uploads are used instead; a mere transport blip only sends that one
 utterance to the upload.
 
+**Settings > Voice > Dictation & voice messages > Listens with** chooses the
+Hermes speech recognizer (`stt.provider`) for the active bot or, with
+**All bots**, for every bot at once. Choices come from each bot's Hermes
+schema, including user-defined command providers such as `qwen3`. A bot
+that does not offer the chosen recognizer is skipped and named, so it stays
+able to transcribe. The picker is dimmed and disabled while neither
+dictation nor voice messages use Hermes.
+
 ### Calls from Hermes (incoming only)
 
 Hermes can ring your phone like a real call. Conduit registers one
@@ -1517,7 +1606,6 @@ shortcuts to Android's own call-delivery settings.
 - **Outgoing Telecom calls.** Conduit never places outgoing Telecom calls;
   the Settings test call is a ring the host sends you, not a call you
   place. Call a Bot starts an in-app voice conversation without one.
-- **Mid-call photos.** The still-photo input during a call is not ported.
 - **Live-call tools beyond the two above.** Jobs (`start_job`,
   `list_jobs`, `interrupt_job`), `show_on_screen`, approvals and questions
   by voice, find/open/read chat, memory recall, and a Hermes web-search

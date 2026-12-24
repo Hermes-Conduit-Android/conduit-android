@@ -17,10 +17,13 @@ import app.conduit.android.data.BotWorkDiskCache
 import app.conduit.android.data.BotWorkManageAction
 import app.conduit.android.data.BotWorkStore
 import app.conduit.android.data.ChatCache
+import app.conduit.android.data.ChatCategoriesScope
+import app.conduit.android.data.ChatCategoriesStore
 import app.conduit.android.data.Connection
 import app.conduit.android.data.AppLock
 import app.conduit.android.data.CredentialStore
 import app.conduit.android.data.ChatDeviceSettings
+import app.conduit.android.data.DeviceChatCategoriesStorage
 import app.conduit.android.data.CronPins
 import app.conduit.android.data.FeedIcons
 import app.conduit.android.data.FeedOrders
@@ -49,6 +52,7 @@ import app.conduit.android.launch.ChatIndexContext
 import app.conduit.android.launch.ChatShortcutIndexer
 import app.conduit.android.launch.ScreenQuestionStore
 import app.conduit.android.launch.ThingLookupBus
+import app.conduit.android.net.BoundDestinationChangedException
 import app.conduit.android.net.CloudflareAccessHolder
 import app.conduit.android.net.CloudflareAccessInterceptor
 import app.conduit.android.net.CustomHeaderStore
@@ -239,6 +243,10 @@ class ConduitApp : Application() {
 
     /** App-scoped store for the Inbox feeds the notifier plugin keeps, over every profile. */
     lateinit var feedsStore: FeedsStore
+        private set
+
+    /** App-scoped chat categories of the open dashboard, shared with the person's other devices. */
+    lateinit var chatCategories: ChatCategoriesStore
         private set
 
     @Volatile
@@ -621,7 +629,37 @@ class ConduitApp : Application() {
             phoneSyncController.forgetDashboard(removed.id)
             ModelPickerPrefs.forgetDashboard(this, removed.id)
             CustomHeaderStore.shared.forget(removed.baseUrl, remaining = dashboardRegistry.dashboards().map { it.baseUrl })
+            chatCategories.forgetDashboard(removed.id)
         }
+        chatCategories = ChatCategoriesStore(
+            storage = DeviceChatCategoriesStorage(this),
+            scope = appScope,
+            activeScope = {
+                dashboardRegistry.active()?.let { entry ->
+                    ChatCategoriesScope(entry.id, connection.savedCredentials()?.profile ?: entry.profile)
+                }
+            },
+            request = { scope, method, body ->
+                val dashboard = dashboardRegistry.active()?.takeIf { it.signedIn && it.id == scope.dashboardId }
+                    ?: throw BoundDestinationChangedException()
+                // Until the plugin says how it takes a profile, a request could reach another one's copy.
+                if (connection.pluginCapabilities.value.state == NotifierPluginCapabilities.State.Unknown) {
+                    withTimeoutOrNull(CHAT_CATEGORIES_REQUEST_TIMEOUT_MS) { connection.refreshPluginCapabilities() }
+                }
+                if (connection.pluginCapabilities.value.state == NotifierPluginCapabilities.State.Unknown) {
+                    throw IOException("plugin capabilities unknown")
+                }
+                val client = connection.pinnedPluginClient(
+                    dashboard.baseUrl,
+                    scope.profile,
+                    CHAT_CATEGORIES_REQUEST_TIMEOUT_MS,
+                    connection.usesConduitProfileParam,
+                ) ?: throw BoundDestinationChangedException()
+                client.request(method, ChatCategoriesStore.PATH, scope.profile, emptyList(), body)
+            },
+            installationId = { InstallationId.of(this) },
+            deviceName = android.os.Build.MODEL.orEmpty(),
+        )
 
         // The offline copy lives in the app's files directory, where the
         // system cannot reclaim it; a copy an older build left in the
@@ -1030,7 +1068,13 @@ class ConduitApp : Application() {
             syncHealthSchedule()
             syncDirectNotificationRuntime()
             primeBotRosterIfNeeded(currentDashboardScope)
-            if (connection.state.value == SocketState.Open) outboxDrainController.drainNow()
+            chatCategories.onDashboardChanged()
+            // Signing in connects before it gets here and never reports a reconnect,
+            // so what waits for a connection runs now; otherwise `reconnected` runs it.
+            if (connection.state.value == SocketState.Open) {
+                outboxDrainController.drainNow()
+                chatCategories.refresh()
+            }
         }
         connection.onDashboardChanged = {
             lastKnownBotProfiles = emptyList()
@@ -1064,6 +1108,7 @@ class ConduitApp : Application() {
             hermesInboxStore.onProfileChanged(profile)
             agentSettings.sync()
             feedsStore.onSourcesChanged()
+            chatCategories.refresh()
             voiceBackend.onDestinationChanged()
             stopReadAloudOnMain()
             healthController.onDestinationChanged()
@@ -1178,6 +1223,7 @@ class ConduitApp : Application() {
                 outboxDrainController.drainNow()
                 shortcutInbox.drainShortcutInbox()
                 phoneSyncController.onConnected()
+                chatCategories.refresh()
                 liveTurnController.recheckActiveProfiles()
                 primeBotRosterIfNeeded(currentDashboardScope)
             }
@@ -1421,6 +1467,7 @@ class ConduitApp : Application() {
     private companion object {
         const val SHORTCUT_INBOX_REQUEST_TIMEOUT_MS = 20_000L
         const val FEEDS_REQUEST_TIMEOUT_MS = 20_000L
+        const val CHAT_CATEGORIES_REQUEST_TIMEOUT_MS = 20_000L
         const val AGENT_SETTINGS_REQUEST_TIMEOUT_MS = 20_000L
     }
 }
