@@ -335,14 +335,27 @@ private fun AssistantReadyContent(activity: AssistantActivity, reduceMotion: Boo
     var draftConfirmationKey by remember(chat) { mutableStateOf<Any?>(null) }
     var speakTyped by remember { mutableStateOf(prefs.speakTypedReplies) }
     val typedSpeaker = remember(chat, app, mode) { if (mode == AssistantMode.Keyboard) ReplySpeaker(context) { app.voiceBackend } else null }
+    var typedReply by remember(typedSpeaker) { mutableStateOf<Pair<String, String>?>(null) }
+    var typedDetached by remember(typedSpeaker) { mutableStateOf(false) }
     DisposableEffect(typedSpeaker) {
-        onDispose { typedSpeaker?.shutdown() }
+        val handoff: (((String, String, ReplySpeaker) -> Boolean) -> Boolean)? = typedSpeaker?.let { sp ->
+            { adopt ->
+                val current = typedReply
+                if (typedDetached || current == null || !adopt(current.first, current.second, sp)) false
+                else { typedDetached = true; typedReply = null; true }
+            }
+        }
+        activity.activeTypedSpeech = handoff
+        onDispose {
+            if (activity.activeTypedSpeech === handoff) activity.activeTypedSpeech = null
+            if (!typedDetached) typedSpeaker?.shutdown()
+        }
     }
     val lastAssistant = state.messages.lastOrNull { it.role == MessageRole.Assistant && it.clarify == null && it.text.isNotBlank() }
     var priorReplyId by remember(chat, mode) { mutableStateOf<String?>(null) }
     LaunchedEffect(typedSpeaker, lastAssistant?.id, state.busy, state.streaming, speakTyped) {
         val speaker = typedSpeaker ?: return@LaunchedEffect
-        if (!speakTyped) {
+        if (!speakTyped || typedDetached) {
             priorReplyId = null
             return@LaunchedEffect
         }
@@ -351,7 +364,11 @@ private fun AssistantReadyContent(activity: AssistantActivity, reduceMotion: Boo
         if (state.busy || state.streaming || message.id == marker) return@LaunchedEffect
         priorReplyId = null
         app.readAloud.stop()
-        speaker.speak(text = message.text, useHermes = app.voicePrefs.speaksWithHermes, rate = app.voicePrefs.readAloudSpeed.rate, onEnd = {})
+        val current = message.id to message.text
+        typedReply = current
+        speaker.speak(text = message.text, useHermes = app.voicePrefs.speaksWithHermes, rate = app.voicePrefs.readAloudSpeed.rate, onEnd = {
+            if (!typedDetached && typedReply === current) typedReply = null
+        })
     }
 
     val headerTitle = profileDisplayName(session.profile, rosterByName)
@@ -395,7 +412,7 @@ private fun AssistantReadyContent(activity: AssistantActivity, reduceMotion: Boo
             onToggleSpeakTyped = {
                 speakTyped = !speakTyped
                 prefs.speakTypedReplies = speakTyped
-                if (!speakTyped) typedSpeaker?.stop()
+                if (!speakTyped) { typedReply = null; if (!typedDetached) typedSpeaker?.stop() }
             },
             onSubmitTyped = {
                 val q = draft.trim()

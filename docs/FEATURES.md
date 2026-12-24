@@ -1501,7 +1501,9 @@ releases that hold.
   finishes (tapping the mic button toggles manual mute or interrupts speech).
   Dictation releases the microphone when the overlay leaves the foreground and
   resumes listening when it returns. Swipe up on the overlay (or tap the **Swipe up to open in Conduit** hint) to
-  open the conversation in Conduit, or tap **Live** to open a live voice call in
+  open the conversation in Conduit (if the assistant is currently speaking,
+  playback continues uninterrupted in Conduit's Read Aloud player bar with
+  pause, resume, speed, and stop controls), or tap **Live** to open a live voice call in
   that conversation inside Conduit (preserving all five voice modes: `Classic`,
   `GeminiLive`, `QwenLive`, `GrokLive`, `LocalLive`). Keyboard view uses the
   same unbounded gradient and conversation stream with an inline working orb and
