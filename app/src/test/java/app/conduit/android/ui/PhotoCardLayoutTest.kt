@@ -50,7 +50,7 @@ class PhotoCardLayoutTest {
         assertTrue("${whole.height} is too small", whole.height >= smallest)
     }
 
-    private fun check(bodyMaxHeight: Dp, reason: String) {
+    private fun show(bodyMaxHeight: Dp, reason: String) {
         val photo = Bitmap.createBitmap(900, 1600, Bitmap.Config.ARGB_8888).asImageBitmap()
         val change = PhoneChange(
             id = "ch_1", kind = PhoneChange.Kind.SEND_PHOTO, photoId = "ph_1", reason = reason,
@@ -62,10 +62,18 @@ class PhotoCardLayoutTest {
             }
         }
         composeRule.onNodeWithText("Lisbon, Portugal", substring = true).assertWhole(12.dp)
-        composeRule.onNodeWithText(reason).assertWhole(12.dp)
         composeRule.onNodeWithContentDescription("The photo Hermes asks for").assertWhole(95.dp)
         composeRule.onNodeWithText("Send").assertWhole(12.dp)
     }
+
+    private fun check(bodyMaxHeight: Dp, reason: String) {
+        show(bodyMaxHeight, reason)
+        composeRule.onNodeWithText(reason).assertWhole(12.dp)
+    }
+
+    /** Send must not be there to tap while the photo is out of view. */
+    @Test fun `line breaks in the reason don't push the photo out of view`() = show(280.dp, "a\n".repeat(100))
+    @Test @Config(qualifiers = "w640dp-h360dp-xhdpi", fontScale = 1.6f) fun `nor on a phone held sideways, large text`() = show(200.dp, "a\n".repeat(100))
 
     @Test fun `over the app`() = check(280.dp, usual)
     @Test fun `on the assistant sheet`() = check(200.dp, usual)

@@ -66,7 +66,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.conduit.android.data.tr
@@ -433,18 +432,18 @@ fun PhoneChangeCard(
 }
 
 /**
- * When and where the photo was taken and why Hermes asks, always whole, since that's what the user decides
- * on. The photo gets what they leave of [maxHeight] (less on a low screen), and never less than 96dp.
+ * When and where the photo was taken and why Hermes asks, whole wherever they fit, since that's what the user
+ * decides on. The photo gets what they leave of [maxHeight] (less on a low screen), and never less than 96dp:
+ * words too long for that scroll by themselves, so a photo that can be sent is always in view.
  */
 @Composable
 private fun PhotoRequestBody(detail: String, reason: String?, maxHeight: Dp, limitsPhoto: Boolean, photo: @Composable () -> Unit) {
     val screen = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
     Layout(
-        // Scrolls only where even the smallest photo doesn't fit, so the buttons stay on the screen.
-        modifier = Modifier.fillMaxWidth().heightIn(max = screen * 0.6f).verticalScroll(rememberScrollState()),
+        modifier = Modifier.fillMaxWidth(),
         contents = listOf(
             {
-                Column(Modifier.padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(Modifier.padding(bottom = 8.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     if (detail.isNotEmpty()) Text(detail, style = MaterialTheme.typography.bodyMedium, color = ConduitColors.TextPrimary)
                     if (!reason.isNullOrBlank()) Text(reason, style = MaterialTheme.typography.bodySmall, color = ConduitColors.TextSecondary)
                 }
@@ -452,10 +451,13 @@ private fun PhotoRequestBody(detail: String, reason: String?, maxHeight: Dp, lim
             { Box { photo() } },
         ),
     ) { (words, picture), constraints ->
-        val top = words.single().measure(constraints.copy(minHeight = 0))
-        val room = minOf(maxHeight, screen * 0.45f).roundToPx() - top.height
+        val most = (screen * 0.6f).roundToPx() // So the buttons stay on the screen.
+        val smallest = 96.dp.roundToPx()
         // Only the photo itself is made smaller: "Try again" keeps its size.
-        val below = picture.single().measure(constraints.copy(minHeight = 0, maxHeight = if (limitsPhoto) maxOf(room, 96.dp.roundToPx()) else Constraints.Infinity))
+        val notice = if (limitsPhoto) null else picture.single().measure(constraints.copy(minHeight = 0, maxHeight = most))
+        val top = words.single().measure(constraints.copy(minHeight = 0, maxHeight = maxOf(most - (notice?.height ?: smallest), 0)))
+        val room = minOf(maxHeight, screen * 0.45f).roundToPx() - top.height
+        val below = notice ?: picture.single().measure(constraints.copy(minHeight = 0, maxHeight = maxOf(room, smallest)))
         layout(constraints.maxWidth, top.height + below.height) {
             top.placeRelative(0, 0)
             below.placeRelative(0, top.height)
