@@ -352,4 +352,40 @@ class ReplySpeakerTest {
             speaker.shutdown()
         }
     }
+
+    @Test fun `transferCallbacks hands active playback to a new owner without stopping it`() {
+        val app = RuntimeEnvironment.getApplication()
+        var oldStarted = 0; var newStarted = 0; var oldOutcome: Outcome? = null; var newOutcome: Outcome? = null; var cancelled = false
+        lateinit var shadow: ShadowMediaPlayer
+        ShadowMediaPlayer.setMediaInfoProvider { ShadowMediaPlayer.MediaInfo(10_000, 100) }
+        ShadowMediaPlayer.setCreateListener { _, s -> shadow = s }
+        val speaker = ReplySpeaker(app) {
+            object : VoiceBackend {
+                override suspend fun transcribe(dataUrl: String) = ""
+                override suspend fun speak(text: String) = byteArrayOf(1, 2, 3, 4)
+                override suspend fun openSpeechStream(
+                    output: VoiceSpeechOutput, fallsBackToOnDevice: Boolean, onStart: (Int) -> Unit,
+                    onPcm16: (ByteArray, Int) -> Unit, onEncodedAudio: suspend (ByteArray) -> Unit,
+                    openOnDevice: () -> VoiceSpeechStream, hasStartedPlayback: (() -> Boolean)?, onDiscardPendingAudio: () -> Boolean,
+                ) = object : VoiceSpeechStream {
+                    override suspend fun append(text: String) {}
+                    override suspend fun finish(): Boolean { onEncodedAudio(byteArrayOf(1, 2, 3, 4)); return false }
+                    override fun cancel() { cancelled = true }
+                }
+            }
+        }
+        try {
+            assertEquals(null, speaker.transferCallbacks(onStart = { newStarted++ }, onEnd = { newOutcome = it }))
+            speaker.speak("Keep talking.", VoiceSpeechOutput.Hermes, rate = 1f, onStart = { oldStarted++ }, onEnd = { oldOutcome = it })
+            shadow.invokePreparedListener()
+            assertEquals(true, speaker.transferCallbacks(onStart = { newStarted++ }, onEnd = { newOutcome = it }))
+            assertTrue(speaker.isSpeaking); assertFalse(cancelled)
+            shadow.invokeCompletionListener()
+            assertEquals(1, oldStarted); assertEquals(null, oldOutcome); assertEquals(0, newStarted)
+            assertEquals(Outcome.Finished, newOutcome); assertFalse(speaker.isSpeaking)
+        } finally {
+            speaker.shutdown()
+            ShadowMediaPlayer.resetStaticState()
+        }
+    }
 }

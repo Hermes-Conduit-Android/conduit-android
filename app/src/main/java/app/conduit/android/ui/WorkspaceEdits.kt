@@ -143,10 +143,12 @@ class WorkspaceEditsViewModel(
                     if (asked.isDirectory) {
                         api.makeFolder(root, asked.folder, name, profile)
                     } else {
-                        api.makeFile(root, asked.folder, name, profile)?.let {
-                            view(it, asked.target)
-                            edit()
-                        }
+                        val made = api.makeFile(root, asked.folder, name, profile)
+                            ?: WorkspaceEntry(name, asked.folder.trimEnd('/') + "/" + name, isDirectory = false)
+                        // A copy of an earlier file there would pass for this one.
+                        forget(asked.target, made)
+                        view(made, asked.target)
+                        edit()
                     }
                 }
             }
@@ -174,10 +176,8 @@ class WorkspaceEditsViewModel(
                 failure = t
             }
             val refused = failure != null && isWorkspaceRefusal(failure)
-            if (gone != null && !refused) {
-                if (viewing?.entry?.path?.let { WorkspacePaths.isIn(it, gone.path) } == true) closeViewer()
-                forget(asked.target, gone)
-            }
+            val taken = gone?.takeIf { !refused }
+            if (taken != null && viewing?.entry?.path?.let { WorkspacePaths.isIn(it, taken.path) } == true) closeViewer()
             when {
                 failure == null -> dialog = null
                 refused && asked !is WorkspaceDialog.Delete -> dialogError = workspaceChangeMessage(failure)
@@ -189,6 +189,8 @@ class WorkspaceEditsViewModel(
             }
             change = WorkspaceChange(asked.target.root, succeeded = failure == null)
             busy = false
+            // Last: a folder's copies are looked for in the whole cache.
+            taken?.let { forget(asked.target, it) }
         }
     }
 

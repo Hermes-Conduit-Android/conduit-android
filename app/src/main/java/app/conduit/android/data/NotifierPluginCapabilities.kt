@@ -116,6 +116,10 @@ data class NotifierPluginCapabilities(
     val servesConduitSettings: Boolean
         get() = reports(CAPABILITY_CONDUIT_SETTINGS)
 
+    /** `conduit-prefs`: preferences the person's devices share, one set for each profile. */
+    val servesSyncedPreferences: Boolean
+        get() = reports(CAPABILITY_SYNCED_PREFERENCES)
+
     /** Query parameter name for dashboard-hosted plugin routes (`conduit_profile` vs `profile`). */
     val dashboardProfileParameter: String
         get() = if (usesConduitProfileParam) BotWorkApi.CONDUIT_PROFILE_PARAM else BotWorkApi.PROFILE_PARAM
@@ -133,6 +137,7 @@ data class NotifierPluginCapabilities(
         const val CAPABILITY_WORK_CALL_ENDED = BotWorkApi.CAPABILITY_CALL_ENDED
         const val CAPABILITY_SHORTCUT_INBOX = "shortcut-inbox"
         const val CAPABILITY_FEEDS = "feeds"
+        const val CAPABILITY_SYNCED_PREFERENCES = "conduit-prefs"
         const val CAPABILITY_PHONE_SYNC = "phone-sync"
         const val CAPABILITY_PHONE_ALARMS = "phone-alarms"
         const val CAPABILITY_PHONE_CONTACTS = "phone-contacts"

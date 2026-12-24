@@ -417,7 +417,7 @@ class WorkspaceEditsTest {
     }
 
     @Test
-    fun `a save that finishes late leaves the next file open`() {
+    fun `a save that finishes late leaves the next file and its draft open`() {
         val editor = open()
         host.put("/w/b.txt", "bee")
         val next = WorkspaceEntry("b.txt", "/w/b.txt", isDirectory = false, size = 3, modified = host.files["/w/b.txt"]!!.modified)
@@ -431,12 +431,38 @@ class WorkspaceEditsTest {
             edits.view(next, target)
             edits.edit()
             waitUntil("the next editor opens") { edits.editor != null }
+            edits.editor!!.type("bee, drafted")
         }
         waitUntil("the save finishes") { edits.change != null && !edits.preparing }
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals("two", hosted())
         assertEquals("b.txt", edits.viewing!!.entry.name)
         assertEquals("b.txt", edits.editor!!.entry.name)
+        assertEquals("bee, drafted", edits.editor!!.text.text.toString())
+        assertTrue(edits.editor!!.hasChanges)
+    }
+
+    @Test
+    fun `a new file opens even when the host doesn't describe it`() {
+        host.onPost = { _, apply -> apply(); answer("""{"ok":true}""") }
+        cache.store("default", "/w/new.md", preview)
+        confirm(WorkspaceDialog.Create(target, "/w", isDirectory = false), "new.md")
+        assertNull(cache.loadAny("default", "/w/new.md"))
+        waitUntil("the editor opens") { edits.editor != null }
+        assertEquals("/w/new.md", edits.editor!!.entry.path)
+    }
+
+    @Test
+    fun `deleting a folder doesn't wait for its cached copies`() {
+        host.folders += "/w/src"
+        cache.store("default", "/w/src/a.txt", preview)
+        // Another read holds the cache.
+        synchronized(cache) {
+            confirm(WorkspaceDialog.Delete(target, WorkspaceEntry("src", "/w/src", isDirectory = true)))
+            assertNull(edits.dialog)
+            assertTrue(edits.change!!.succeeded)
+        }
+        waitUntil("the copies go") { cache.loadAny("default", "/w/src/a.txt") == null }
     }
 
     @Test

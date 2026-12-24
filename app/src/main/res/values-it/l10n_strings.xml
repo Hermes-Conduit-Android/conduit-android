@@ -163,6 +163,7 @@
     <string name="l_0f53911eaa4e" formatted="false">"Lo sapevo già"</string>
     <string name="l_0f6afd173e88" formatted="false">"Completa i dettagli di una nuova attività Kanban."</string>
     <string name="l_0f729c8a388f" formatted="false">"Full immersion e stato dell'iPhone"</string>
+    <string name="l_0f90fc62a582" formatted="false">"Mostra in Chat"</string>
     <string name="l_10038ecb1efc" formatted="false">"Tutto tranne le schede, le mappe, le notifiche, i ricordi e le sue domande per te va in background, così la sua chat del bot è sempre libera per parlare."</string>
     <string name="l_101f5a419317" formatted="false">"Il monitor viene eseguito prima, e il bot solo quando il suo output cambia."</string>
     <string name="l_1020f7cd1339" formatted="false">"Nuova foto scelta"</string>
@@ -179,6 +180,7 @@
     <string name="l_10eeedd1ae22" formatted="false">"È venuto fuori nella mia chat “%1$s” (sessione %2$s). Guarda lì se ti serve altro di quello che è stato detto."</string>
     <string name="l_10f19ca8e968" formatted="false">"Conduit non è riuscito a confermare quella chat su Hermes, quindi non è stato inviato nulla. Riprova."</string>
     <string name="l_114f63780c16" formatted="false">"In sospeso (non verrà eseguita)"</string>
+    <string name="l_1153a58d5762" formatted="false">"Le chat qui sono nascoste in Filtro &gt; Fonti &gt; Mostra in Chat. Rimetti la spunta per mostrarle."</string>
     <string name="l_117d69e9358a" formatted="false">"Hermes vuole aggiungere un evento"</string>
     <string name="l_117df3eb57c3" formatted="false">"Scrivi a %s…"</string>
     <string name="l_11817d484e51" formatted="false">"Hermes installa i plugin per il profilo predefinito dell'host. Passa a quel profilo per modificarli."</string>
@@ -475,6 +477,7 @@
     <string name="l_2e6e1054179a" formatted="false">"Questo Hermes non ha modelli ausiliari da impostare."</string>
     <string name="l_2e80cb89b697" formatted="false">"Il ragionamento non è stato salvato."</string>
     <string name="l_2e8a57cc5c47" formatted="false">"Sito web"</string>
+    <string name="l_2eb56be3c2d9" formatted="false">"Fonti"</string>
     <string name="l_2eb67a6d3ffe" formatted="false">"Nessuna notifica al mattino"</string>
     <string name="l_2eba6a03b89a" formatted="false">"Non fissare"</string>
     <string name="l_2f077421dd1f" formatted="false">"Pagina live"</string>
@@ -598,6 +601,7 @@
     <string name="l_3ab0d73100de" formatted="false">"Aggiornamento…"</string>
     <string name="l_3ab0feb707a1" formatted="false">"Le stesse chat e gli stessi bot su Windows, Mac o Linux. Una volta installato, abbinalo dalle Impostazioni in pochi secondi."</string>
     <string name="l_3ab70534d0b7" formatted="false">"Hermes sta parlando"</string>
+    <string name="l_3ac2826f1733" formatted="false">"Webhook"</string>
     <string name="l_3ac4be0003a4" formatted="false">"Continua il lavoro sicuro"</string>
     <string name="l_3acfb188fd91" formatted="false">"Impossibile salvare il modello ausiliario: %s"</string>
     <string name="l_3ad0e3698278" formatted="false">"Consenti"</string>
@@ -1138,6 +1142,7 @@
     <string name="l_70f8bb9a8a53" formatted="false">"Casa"</string>
     <string name="l_710ea31c1844" formatted="false">"Delega"</string>
     <string name="l_7121a7a21079" formatted="false">"Eliminare la conversazione?"</string>
+    <string name="l_7124cac63f51" formatted="false">"Cron"</string>
     <string name="l_7139e91de654" formatted="false">"Il tuo server vocale ha rifiutato la chiamata: %s"</string>
     <string name="l_7143b3c206b7" formatted="false">"Ricerca aggiornamenti nell’hub…"</string>
     <string name="l_7165203eda3e" formatted="false">"Secondi in cui una domanda di Hermes attende la tua risposta prima che Hermes prosegua senza. 0 significa nessun limite."</string>
@@ -1937,6 +1942,7 @@
     <string name="l_c0c9a525e903" formatted="false">"Impossibile leggere lo schermo"</string>
     <string name="l_c0e579cb59ac" formatted="false">"Report di job pianificato"</string>
     <string name="l_c0e67bf7e15e" formatted="false">"Promemoria di seguito"</string>
+    <string name="l_c0f75daaffbe" formatted="false">"Nessuna chat da mostrare"</string>
     <string name="l_c10384d15e44" formatted="false">"Pulse ha segnalato questo: %s\n\nA che punto è adesso?"</string>
     <string name="l_c10e240d6ee6" formatted="false">"Condividi con gli altri profili di questo host"</string>
     <string name="l_c131e8726b86" formatted="false">"Stessa rete di Hermes"</string>
@@ -2158,6 +2164,7 @@
     <string name="l_d6afa8f12c23" formatted="false">"Cerca su skills.sh, GitHub, ClawHub e le altre fonti di Hermes."</string>
     <string name="l_d6b15c609236" formatted="false">"Motore del contesto"</string>
     <string name="l_d6d8324e1a87" formatted="false">"È venuto fuori in un'altra mia chat (sessione %s). Guarda lì se ti serve altro di quello che è stato detto."</string>
+    <string name="l_d6d90612adfe" formatted="false">"Chat di %s nascoste"</string>
     <string name="l_d70be9c32802" formatted="false">"La scorciatoia si è interrotta con un errore."</string>
     <string name="l_d70f93df5e8f" formatted="false">"Indirizzo"</string>
     <string name="l_d7234dbb4108" formatted="false">"Torna %s"</string>
@@ -2304,6 +2311,7 @@
     <string name="l_e45714907316" formatted="false">"Non ora"</string>
     <string name="l_e466a281d2be" formatted="false">"Un profilo nuovo parte con le skill incluse e gli strumenti predefiniti di Hermes. Modifica il bot in seguito per cambiarli."</string>
     <string name="l_e468861bf786" formatted="false">"Aggiornamento delle skill dell'hub non riuscito: %s"</string>
+    <string name="l_e4728d1733fc" formatted="false">"Mostra tutte le fonti"</string>
     <string name="l_e47658bc69c6" formatted="false">"Riconnettiti a Hermes per modificare questa conversazione."</string>
     <string name="l_e49000cd16ad" formatted="false">"Nessuna anteprima"</string>
     <string name="l_e49578edcffe" formatted="false">"Colore di accento"</string>
@@ -2351,6 +2359,9 @@
     <string name="l_e9fad003b2ad" formatted="false">"Rimuovere la dashboard?"</string>
     <string name="l_ea3d46e45f32" formatted="false">"Pronto ad ascoltare"</string>
     <string name="l_ea757c97489c" formatted="false">"Impostazioni del dispositivo"</string>
+    <string name="l_eaaaa5062f44_many" formatted="false">"%s di fonti nascoste"</string>
+    <string name="l_eaaaa5062f44_one" formatted="false">"%s fonte nascosta"</string>
+    <string name="l_eaaaa5062f44_other" formatted="false">"%s fonti nascoste"</string>
     <string name="l_eac4e4a48928" formatted="false">"Hermes non ha avviato l'installazione."</string>
     <string name="l_eac92ee93f10" formatted="false">"Il certificato deve indicare esattamente l’indirizzo inserito, come nome host o indirizzo IP nel suo Subject Alternative Name."</string>
     <string name="l_ead19fb822ee" formatted="false">"Ultraveloce"</string>

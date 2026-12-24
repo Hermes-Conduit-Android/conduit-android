@@ -159,6 +159,7 @@
     <string name="l_0f53911eaa4e" formatted="false">"이미 알고 있었음"</string>
     <string name="l_0f6afd173e88" formatted="false">"새 Kanban 작업의 세부 정보를 채웁니다."</string>
     <string name="l_0f729c8a388f" formatted="false">"집중 모드 및 iPhone 상태"</string>
+    <string name="l_0f90fc62a582" formatted="false">"채팅에 표시"</string>
     <string name="l_10038ecb1efc" formatted="false">"카드, 지도, 알림, 기억, 사용자에게 하는 질문을 뺀 모든 일은 백그라운드에서 실행되므로 봇 채팅은 언제나 대화할 수 있습니다."</string>
     <string name="l_101f5a419317" formatted="false">"모니터가 먼저 실행되고, 출력이 바뀔 때만 봇이 실행됩니다."</string>
     <string name="l_1020f7cd1339" formatted="false">"새 사진 선택됨"</string>
@@ -175,6 +176,7 @@
     <string name="l_10eeedd1ae22" formatted="false">"이건 제 채팅 “%1$s”에서 나온 거예요 (세션 %2$s). 오간 이야기가 더 필요하면 그쪽을 찾아보세요."</string>
     <string name="l_10f19ca8e968" formatted="false">"Conduit이 Hermes에서 해당 채팅을 확인하지 못해 아무것도 보내지 않았습니다. 다시 시도하세요."</string>
     <string name="l_114f63780c16" formatted="false">"보류(실행 안 함)"</string>
+    <string name="l_1153a58d5762" formatted="false">"이곳의 채팅은 필터 &gt; 소스 &gt; 채팅에 표시에서 숨겨져 있습니다. 다시 선택하면 표시됩니다."</string>
     <string name="l_117d69e9358a" formatted="false">"Hermes가 이벤트를 추가하려고 해요"</string>
     <string name="l_117df3eb57c3" formatted="false">"%s에게 메시지…"</string>
     <string name="l_11817d484e51" formatted="false">"Hermes는 호스트의 기본 프로필에 플러그인을 설치합니다. 변경하려면 기본 프로필로 전환하세요."</string>
@@ -459,6 +461,7 @@
     <string name="l_2e6e1054179a" formatted="false">"이 Hermes에는 설정할 보조 모델이 없습니다."</string>
     <string name="l_2e80cb89b697" formatted="false">"추론 수준이 저장되지 않았습니다."</string>
     <string name="l_2e8a57cc5c47" formatted="false">"웹사이트"</string>
+    <string name="l_2eb56be3c2d9" formatted="false">"소스"</string>
     <string name="l_2eb67a6d3ffe" formatted="false">"아침에는 알림 없음"</string>
     <string name="l_2eba6a03b89a" formatted="false">"고정 해제"</string>
     <string name="l_2f077421dd1f" formatted="false">"라이브 페이지"</string>
@@ -576,6 +579,7 @@
     <string name="l_3ab0d73100de" formatted="false">"업데이트 중…"</string>
     <string name="l_3ab0feb707a1" formatted="false">"Windows, Mac, Linux에서 같은 채팅과 봇을 사용하세요. 설치한 후 설정에서 몇 초 만에 페어링할 수 있습니다."</string>
     <string name="l_3ab70534d0b7" formatted="false">"Hermes가 말하는 중"</string>
+    <string name="l_3ac2826f1733" formatted="false">"웹훅"</string>
     <string name="l_3ac4be0003a4" formatted="false">"안전한 작업은 계속"</string>
     <string name="l_3acfb188fd91" formatted="false">"보조 모델을 저장할 수 없습니다: %s"</string>
     <string name="l_3ad0e3698278" formatted="false">"허용"</string>
@@ -1100,6 +1104,7 @@
     <string name="l_70f8bb9a8a53" formatted="false">"집"</string>
     <string name="l_710ea31c1844" formatted="false">"위임"</string>
     <string name="l_7121a7a21079" formatted="false">"대화를 삭제할까요?"</string>
+    <string name="l_7124cac63f51" formatted="false">"크론"</string>
     <string name="l_7139e91de654" formatted="false">"음성 서버가 통화를 거부했습니다: %s"</string>
     <string name="l_7143b3c206b7" formatted="false">"허브에서 업데이트 확인 중…"</string>
     <string name="l_7165203eda3e" formatted="false">"Hermes의 질문이 답을 기다리는 시간(초)입니다. 지나면 Hermes는 답 없이 계속합니다. 0은 제한 없음입니다."</string>
@@ -1875,6 +1880,7 @@
     <string name="l_c0c9a525e903" formatted="false">"화면을 읽을 수 없음"</string>
     <string name="l_c0e579cb59ac" formatted="false">"예약 작업 보고서"</string>
     <string name="l_c0e67bf7e15e" formatted="false">"후속 확인"</string>
+    <string name="l_c0f75daaffbe" formatted="false">"표시할 채팅 없음"</string>
     <string name="l_c10384d15e44" formatted="false">"Pulse가 알려 준 소식: %s\n\n지금 상황이 어때?"</string>
     <string name="l_c10e240d6ee6" formatted="false">"이 호스트의 다른 프로필과 공유"</string>
     <string name="l_c131e8726b86" formatted="false">"Hermes와 같은 네트워크"</string>
@@ -2092,6 +2098,7 @@
     <string name="l_d6afa8f12c23" formatted="false">"skills.sh, GitHub, ClawHub 등 Hermes의 소스를 검색합니다."</string>
     <string name="l_d6b15c609236" formatted="false">"컨텍스트 엔진"</string>
     <string name="l_d6d8324e1a87" formatted="false">"이건 제 다른 채팅에서 나온 거예요 (세션 %s). 오간 이야기가 더 필요하면 그쪽을 찾아보세요."</string>
+    <string name="l_d6d90612adfe" formatted="false">"%s 채팅 숨김"</string>
     <string name="l_d70be9c32802" formatted="false">"단축어가 오류로 중단되었습니다."</string>
     <string name="l_d70f93df5e8f" formatted="false">"주소"</string>
     <string name="l_d7234dbb4108" formatted="false">"%s에 돌아옵니다"</string>
@@ -2236,6 +2243,7 @@
     <string name="l_e45714907316" formatted="false">"나중에"</string>
     <string name="l_e466a281d2be" formatted="false">"새 프로필은 Hermes 기본 제공 스킬과 기본 도구로 시작합니다. 바꾸려면 나중에 봇을 편집하세요."</string>
     <string name="l_e468861bf786" formatted="false">"허브 스킬 업데이트 실패: %s"</string>
+    <string name="l_e4728d1733fc" formatted="false">"모든 소스 보기"</string>
     <string name="l_e47658bc69c6" formatted="false">"이 대화를 변경하려면 Hermes에 다시 연결하세요."</string>
     <string name="l_e49000cd16ad" formatted="false">"미리보기 없음"</string>
     <string name="l_e49578edcffe" formatted="false">"강조 색상"</string>
@@ -2283,6 +2291,7 @@
     <string name="l_e9fad003b2ad" formatted="false">"대시보드를 제거할까요?"</string>
     <string name="l_ea3d46e45f32" formatted="false">"들을 준비 완료"</string>
     <string name="l_ea757c97489c" formatted="false">"기기 설정"</string>
+    <string name="l_eaaaa5062f44_other" formatted="false">"소스 %s개 숨김"</string>
     <string name="l_eac4e4a48928" formatted="false">"Hermes가 설치를 시작하지 않았습니다."</string>
     <string name="l_eac92ee93f10" formatted="false">"인증서에는 입력한 주소가 Subject Alternative Name의 호스트 이름이나 IP 주소로 정확히 포함되어야 합니다."</string>
     <string name="l_ead19fb822ee" formatted="false">"초고속"</string>
