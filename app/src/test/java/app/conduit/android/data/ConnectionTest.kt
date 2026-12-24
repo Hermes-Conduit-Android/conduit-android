@@ -4588,23 +4588,23 @@ class ConnectionTest {
         )
         suspend fun failure() = runCatching { cronOutput("j1") }.exceptionOrNull()?.message
         answerCron("${run("08-00-00")},${run("07-00-00")}", documents)
-        assertEquals("The job's last run failed", failure())
+        assertEquals("The job's last run failed. Check it in Scheduled Jobs.", failure())
         answerCron("${run("09-00-00")},${run("08-00-00")},${run("07-00-00")}", documents)
         assertEquals("73.2", cronOutput("j1"))
         answerCron(run("09-00-00"), documents)
-        assertEquals("The job's last runs said nothing", failure())
+        assertEquals("The job's last runs said nothing. Check it in Scheduled Jobs.", failure())
         // Hermes' own verdict: a script that never got to write a document, and an agent run.
         answerCron("""{"id":"cron_output:j1:exec:0","source":"cron_output","title":"FAILED · no such script"},${run("07-00-00")}""", documents)
-        assertEquals("The job's last run failed", failure())
+        assertEquals("The job's last run failed. Check it in Scheduled Jobs.", failure())
         answerCron("""{"id":"s1","source":"cron","execution_outcome":{"status":"failed"}},${run("07-00-00")}""", documents)
-        assertEquals("The job's last run failed", failure())
+        assertEquals("The job's last run failed. Check it in Scheduled Jobs.", failure())
     }
 
     @Test
     fun `a widget says why its job has nothing to show`() = runBlocking {
         answerCron(runs = "")
-        assertEquals("No runs yet", runCatching { cronOutput("j1") }.exceptionOrNull()?.message)
-        assertEquals("No cron job named \"typo\"", runCatching { cronOutput("typo") }.exceptionOrNull()?.message)
+        assertEquals("The job hasn't run yet. Run it in Scheduled Jobs.", runCatching { cronOutput("j1") }.exceptionOrNull()?.message)
+        assertEquals("No scheduled job is named “typo”. Open the widget to change it.", runCatching { cronOutput("typo") }.exceptionOrNull()?.message)
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest) =
                 if (request.path?.startsWith("/api/ws") == true) MockResponse().withWebSocketUpgrade(FakeServer(respond = autoRespond()))

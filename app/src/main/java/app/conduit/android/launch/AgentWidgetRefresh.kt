@@ -242,7 +242,7 @@ object AgentWidgetRefresh {
         }
         record.spec.binding?.let { binding ->
             val asked = (binding as? AgentWidgetBinding.Prompt)?.let { it.copy(prompt = AgentWidgetLogic.dataPrompt(record.spec, it.prompt)) }
-            read(asked ?: binding) { out.data = AgentWidgetParse.data(it) ?: throw IOException(tr("The answer wasn't the JSON this widget reads")) }
+            read(asked ?: binding) { out.data = AgentWidgetParse.data(it) ?: throw IOException(tr("The answer didn't fit this widget. Refresh to try again.")) }
         }
         for (block in record.spec.blocks) {
             val binding = when (block) {
@@ -262,7 +262,7 @@ object AgentWidgetRefresh {
                 if (!AgentWidgetStore.reserveCall(context, record.id, record.nonce)) throw IOException(tr("Daily limit reached"))
                 AgentWidgetPrompt.runFull(
                     app, binding.prompt, record.profile, record.shown.title, record.dashboardId, hidden = true,
-                ) { owned(app, record) } ?: throw IOException(tr("The agent didn't answer in time."))
+                ) { owned(app, record) } ?: throw IOException(tr("The agent didn't answer in time. Refresh to try again."))
             }
             is AgentWidgetBinding.Cron ->
                 app.dashboardRegistry.entry(record.dashboardId)?.baseUrl
@@ -277,18 +277,18 @@ object AgentWidgetRefresh {
         val api = connection.cronApi()
         val jobs = api.jobs(profile)
         val match = jobs.firstOrNull { it.id == job } ?: jobs.firstOrNull { it.name?.trim().equals(job.trim(), ignoreCase = true) }
-            ?: throw IOException(trf("No cron job named \"%s\"", job))
-        val runs = api.runs(match.id, profile).filterNot { it.isActive }.ifEmpty { throw IOException(tr("No runs yet")) }
+            ?: throw IOException(trf("No scheduled job is named “%s”. Open the widget to change it.", job))
+        val runs = api.runs(match.id, profile).filterNot { it.isActive }.ifEmpty { throw IOException(tr("The job hasn't run yet. Run it in Scheduled Jobs.")) }
         val home = if (runs.any { !it.opensChat }) api.profileHome(profile) else ""
         return runs.firstNotNullOfOrNull { run ->
             val document = if (run.opensChat) null else api.scriptDocument(run, home, profile)
             if (run.failed || document?.let(CronParse::scriptFailed) == true) {
-                if (run === runs.first()) throw IOException(tr("The job's last run failed"))
+                if (run === runs.first()) throw IOException(tr("The job's last run failed. Check it in Scheduled Jobs."))
                 return@firstNotNullOfOrNull null
             }
             val said = if (run.opensChat) AgentWidgetPrompt.lastReply(connection, run.id, profile, baseUrl) else document?.let(CronParse::scriptOutput)
             said?.let(SilenceMarkers::shown)?.ifBlank { null }
-        } ?: throw IOException(tr("The job's last runs said nothing"))
+        } ?: throw IOException(tr("The job's last runs said nothing. Check it in Scheduled Jobs."))
     }
 
     private suspend fun pulseValue(app: ConduitApp): String? {

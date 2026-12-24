@@ -40,7 +40,7 @@ class CronApi(
             .filterIsInstance<JsonObject>()
             .firstOrNull { profilesMatch(it.string("name"), profile.ifBlank { "default" }) }
             ?.string("path")?.trimEnd('/', '\\')?.ifEmpty { null }
-            ?: throw IOException(tr("Hermes didn't say where the job's output is"))
+            ?: throw IOException(tr("Hermes didn't say where the job's output is. Refresh to try again."))
 
     /**
      * The document Hermes keeps of a script-only run, `<home>/cron/output/<job>/<time>.md`,
