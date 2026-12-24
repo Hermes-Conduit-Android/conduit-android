@@ -198,6 +198,7 @@
     <string name="l_12fa9bfe625f" formatted="false">"Tidak lagi ada di host"</string>
     <string name="l_130cd7fe3334" formatted="false">"Klasik"</string>
     <string name="l_134635e9a2a6" formatted="false">"Buka Pengaturan"</string>
+    <string name="l_135f43bec2db" formatted="false">"Cari nama dan isi file"</string>
     <string name="l_1360785dad8f" formatted="false">"Tidak dapat memperbarui status baca."</string>
     <string name="l_1381dda8fa96" formatted="false">"Mendesak"</string>
     <string name="l_138e6f651929" formatted="false">"%s tidak akan mengirim pesan atau menghentikannya. Anda masih bisa."</string>
@@ -344,6 +345,7 @@
     <string name="l_2067ad74d3e0" formatted="false">"Slug harus berupa 1-64 huruf kecil atau angka, dengan tanda hubung atau garis bawah setelah karakter pertama."</string>
     <string name="l_207330c5b99d" formatted="false">"Dijeda: masuk lagi ke dasbor ini. Lokasi dikirim lagi setelah kamu membuka Conduit."</string>
     <string name="l_207f8ed67257" formatted="false">"Jika Anda menolak atau melewatkan panggilan, Hermes akan tahu saat Anda menulis lagi di obrolan itu."</string>
+    <string name="l_208d0a01b5be" formatted="false">"Tidak dapat mencari di folder ini"</string>
     <string name="l_20c0143ac2ee" formatted="false">"Grok Live tidak tersedia di server Hermes ini."</string>
     <string name="l_20c7c5522fc2" formatted="false">"Siap"</string>
     <string name="l_20ccbc66c1be" formatted="false">"Kreatif"</string>
@@ -380,6 +382,7 @@
     <string name="l_24ba548bd546" formatted="false">"Hermes ingin memasang alarm"</string>
     <string name="l_24e60d9e7c31" formatted="false">"Minta Hermes mengonfigurasi Tailscale Serve"</string>
     <string name="l_24f096b221f9" formatted="false">"Return"</string>
+    <string name="l_251b7c20598c" formatted="false">"Beberapa folder di sini berisi lebih banyak dari yang ditampilkan Conduit. Pencarian menemukan sisanya."</string>
     <string name="l_252c2cefded7" formatted="false">"Atur ulang urutan chat yang disematkan"</string>
     <string name="l_25793d61860f" formatted="false">"Hermes dapat meminta untuk menambahkan acara, tetapi tidak dapat membaca kalender Anda."</string>
     <string name="l_25911d48e023" formatted="false">"Tampilkan lebih banyak"</string>
@@ -678,6 +681,7 @@
     <string name="l_4277659c74a1" formatted="false">"Hermes dan Pulse tidak dapat membacanya lagi. Otomatisasi Anda tetap mencatat peristiwa baru."</string>
     <string name="l_42b8cf9a7958" formatted="false">"Kelola Kategori…"</string>
     <string name="l_42bfbac9bcd2" formatted="false">"Obrolan dibisukan"</string>
+    <string name="l_430f0bf7fffd" formatted="false">"Tidak ada yang cocok di folder ini."</string>
     <string name="l_43182644bba4" formatted="false">"Yang diperhatikan tentang %s"</string>
     <string name="l_4321629840a1" formatted="false">"Ditandai selesai"</string>
     <string name="l_434dddc1ba0e" formatted="false">"Turun dari %s, lebih baik"</string>
@@ -1006,6 +1010,7 @@
     <string name="l_624eff69f51a" formatted="false">"Instal di Host"</string>
     <string name="l_628eea4682a0" formatted="false">"Tolong pastikan dasbor Hermes dapat dijangkau dari perangkat lain di jaringan lokal saya, lalu beri tahu saya alamat IP lokal mesin ini dan port dasbor yang harus saya gunakan dengan Hermes Conduit. Biarkan autentikasi dasbor tetap aktif."</string>
     <string name="l_6290c66216c7" formatted="false">"Luwes"</string>
+    <string name="l_629f6aa6f17c" formatted="false">"Baris %s: %s"</string>
     <string name="l_62cd1b05ab6c" formatted="false">"Paket ChatGPT"</string>
     <string name="l_62ddaf7e7e90" formatted="false">"Balasan suara"</string>
     <string name="l_62f521bd2a7b" formatted="false">"Tagihkan GPT-Live ke kunci API?"</string>
@@ -1865,6 +1870,7 @@
     <string name="l_b6a01386da83" formatted="false">"Tidak dapat ditambahkan"</string>
     <string name="l_b6ab930408a8" formatted="false">"Belum ada. Beri nilai kartu Pulse dan apa yang dipelajarinya akan muncul di sini."</string>
     <string name="l_b6af315d7b7b" formatted="false">"Menggunakan rumah pintar Anda"</string>
+    <string name="l_b6b4d0fa2062" formatted="false">"Perbarui Plugin Conduit di host Hermes Anda untuk mencari di folder ini serta membuat, memindahkan, atau menghapus file di sini. Pengaturan › Plugin Conduit dapat memperbaruinya."</string>
     <string name="l_b6bd42e4e730" formatted="false">"Berlangsung"</string>
     <string name="l_b6e985f3d2f8" formatted="false">"Jumlah baris terbanyak yang dibaca Hermes dari file sekaligus."</string>
     <string name="l_b7132a7ae678" formatted="false">"Ketik di layar"</string>
@@ -2413,6 +2419,7 @@
     <string name="l_ed3dc45ada47" formatted="false">"Nama kategori"</string>
     <string name="l_ed577018a6e0" formatted="false">"Yang membantu"</string>
     <string name="l_ed7acbbe5b24" formatted="false">"Feed ini sudah tidak ada di host-nya."</string>
+    <string name="l_ed7bcd65fe83" formatted="false">"Di Dalam File"</string>
     <string name="l_ed89630c4cb5" formatted="false">"Conduit mengirim data kesehatan yang Anda pilih ke profil %1$s di %2$s, terenkripsi end-to-end. Data tidak pernah melewati relai pemberitahuan Conduit, dan developer Conduit tidak dapat melihatnya."</string>
     <string name="l_ed9b6e3eb7af" formatted="false">"Setelah Mulai Ulang"</string>
     <string name="l_eda498e89212_other" formatted="false">"Tampilkan semua %s baris"</string>
@@ -2505,6 +2512,7 @@
     <string name="l_f6fe6e00647d" formatted="false">"Batas giliran"</string>
     <string name="l_f7810b2678d7" formatted="false">"Tidak relevan"</string>
     <string name="l_f7866a2e4153" formatted="false">"Pulse mengingatkan saya: %s\n\nMari selesaikan sekarang."</string>
+    <string name="l_f7e1c7528abc" formatted="false">"Menampilkan kecocokan pertama. Cari sesuatu yang lebih spesifik untuk menemukan sisanya."</string>
     <string name="l_f7f1997c6cd1" formatted="false">"Sesi"</string>
     <string name="l_f83cc9942f62" formatted="false">"Bisukan mikrofon"</string>
     <string name="l_f8492cc1deac" formatted="false">"Masuk"</string>

@@ -62,7 +62,7 @@ This revision updates the 2026-12-09 audit (master `466893f`); it does not super
 
 **Workspace folder**
 
-- **The rest of iOS' file actions.** New Folder, New File, text editing, Rename, Move, Duplicate, Copy/Paste, Upload and Delete are built (`ui/WorkspaceEdits.kt`, `ui/WorkspaceUpload.kt`, `ui/WorkspaceEditorScreen.kt`). Missing: dragging an entry onto a folder to move it, search, file tabs, syntax colours, the Markdown toolbar, hidden configuration values, and editing from Artifacts or chat cards. On purpose, an upload stops at a failure that isn't about one file, where iOS tries the rest, and Replace It sends the date of the version it replaces, where iOS sends none.
+- **The rest of iOS' file actions.** New Folder, New File, text editing, Rename, Move, Duplicate, Copy/Paste, Upload, Delete and search are built (`ui/WorkspaceEdits.kt`, `ui/WorkspaceUpload.kt`, `ui/WorkspaceSearch.kt`, `ui/WorkspaceEditorScreen.kt`). Missing: dragging an entry onto a folder to move it, what to do when only this profile has the plugin off, file tabs, syntax colours, the Markdown toolbar, hidden configuration values, and editing from Artifacts or chat cards. On purpose, an upload stops at a failure that isn't about one file, where iOS tries the rest, and Replace It sends the date of the version it replaces, where iOS sends none. Back returns from a folder found to its search, which iOS clears, and a search is asked again while the host is busy with others.
 
 **Connectors (Skills & tools)**
 

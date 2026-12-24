@@ -137,6 +137,9 @@ data class NotifierPluginCapabilities(
         const val CAPABILITY_WORK_CALL_ENDED = BotWorkApi.CAPABILITY_CALL_ENDED
         const val CAPABILITY_SHORTCUT_INBOX = "shortcut-inbox"
         const val CAPABILITY_FEEDS = "feeds"
+
+        /** The Folder's own routes: its listings, search and changes. */
+        const val CAPABILITY_WORKSPACE_FILES = "workspace-files"
         const val CAPABILITY_SYNCED_PREFERENCES = "conduit-prefs"
         const val CAPABILITY_PHONE_SYNC = "phone-sync"
         const val CAPABILITY_PHONE_ALARMS = "phone-alarms"

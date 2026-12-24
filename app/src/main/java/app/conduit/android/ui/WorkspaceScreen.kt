@@ -2,6 +2,7 @@ package app.conduit.android.ui
 
 import android.content.Context
 import android.text.format.Formatter
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -25,6 +26,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -52,10 +56,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -82,10 +89,13 @@ import app.conduit.android.data.PickedFile
 import app.conduit.android.data.WorkspaceApi
 import app.conduit.android.data.WorkspaceFileKind
 import app.conduit.android.data.WorkspacePaths
-import app.conduit.android.data.WorkspaceTextCache
 import app.conduit.android.data.WorkspaceRootOption
+import app.conduit.android.data.WorkspaceSearchResult
+import app.conduit.android.data.WorkspaceTextCache
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
+import app.conduit.android.data.workspaceChangeMessage
+import app.conduit.android.net.DashboardHttpException
 import app.conduit.android.net.dashboardErrorMessage
 import app.conduit.android.proto.ProjectSummary
 import app.conduit.android.proto.WorkspaceEntry
@@ -105,6 +115,7 @@ import app.conduit.android.ui.theme.ConduitTopBar
 import app.conduit.android.ui.theme.conduitSoftEdgeFade
 import coil3.ImageLoader
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -140,7 +151,25 @@ fun WorkspaceScreen(
     val context = LocalContext.current
     val view = LocalView.current
 
-    LaunchedEffect(controller, initialPath) { controller.start(initialPath) }
+    // Another dashboard or profile starts without a search.
+    var query by rememberSaveable(dashboard, profile) { mutableStateOf("") }
+    /** The search to go back to, while the tree shows a folder it found. */
+    var leftQuery by rememberSaveable(dashboard, profile) { mutableStateOf<String?>(null) }
+    var leftAt by rememberSaveable { mutableIntStateOf(0) }
+    /** The root picked by hand: a rotation makes the controller anew, and the search is for this one. */
+    var pickedRoot by rememberSaveable(dashboard, profile) { mutableStateOf<String?>(null) }
+    val words = query.trim()
+    val showsSearch = controller.canChange && words.isNotEmpty()
+    val found = controller.found?.takeIf { it.root == controller.root && it.words == words }
+    val searching = showsSearch && found?.round != controller.round
+
+    LaunchedEffect(controller, initialPath) { controller.start(initialPath, pickedRoot) }
+    // A new word, folder or round ends the search before it.
+    LaunchedEffect(controller, controller.root, controller.round, words, showsSearch) {
+        if (!searching) return@LaunchedEffect
+        delay(SEARCH_PAUSE_MS)
+        controller.search(words)
+    }
     LaunchedEffect(controller, edits.change) {
         val change = edits.change ?: return@LaunchedEffect
         edits.changeSeen()
@@ -151,6 +180,9 @@ fun WorkspaceScreen(
     var gallery by remember { mutableStateOf<GalleryRequest?>(null) }
     var showsRecent by remember { mutableStateOf(false) }
     var focusedFolder by remember { mutableStateOf<String?>(null) }
+    /** The folder a search found, until its row has scrolled into view. */
+    var revealed by remember { mutableStateOf<String?>(null) }
+    val list = rememberLazyListState()
     val target = remember(controller, controller.root, controller.realRoot, controller.canChange) {
         controller.root?.takeIf { controller.canChange }?.let { root ->
             api?.let { WorkspaceTarget(it, dashboard, profile, root, controller.realRoot ?: root) }
@@ -200,33 +232,69 @@ fun WorkspaceScreen(
             .build()
     }
 
-    fun open(entry: WorkspaceEntry) {
+    /** Leaves the search for the tree, with [folder] open in it. */
+    fun reveal(folder: String) {
+        val root = controller.root
+        scope.launch {
+            val shown = controller.reveal(folder)
+            when {
+                // Another folder or search came first.
+                controller.root != root || query.trim() != words -> Unit
+                shown -> {
+                    leftQuery = query
+                    leftAt = list.firstVisibleItemIndex
+                    query = ""
+                    focusedFolder = folder
+                    revealed = folder
+                }
+                else -> edits.say(tr("This folder couldn't load"), controller.error.orEmpty())
+            }
+        }
+    }
+
+    fun open(entry: WorkspaceEntry, line: Int? = null) {
+        if (entry.isDirectory && showsSearch) return reveal(entry.path)
         if (entry.isDirectory) {
             focusedFolder = entry.path
             scope.launch { controller.toggle(entry) }
             return
         }
-        if (WorkspaceFileKind.forName(entry.name) == WorkspaceFileKind.Picture) {
+        // A line found in an SVG shows its source.
+        if (line == null && WorkspaceFileKind.forName(entry.name) == WorkspaceFileKind.Picture) {
             val listed = if (images.any { it.path == entry.path }) images else listOf(entry)
             gallery = GalleryRequest(
                 pictures = listed.map { Picture(it.path, it.name) },
                 index = listed.indexOfFirst { it.path == entry.path }.coerceAtLeast(0),
             )
         } else {
-            edits.view(entry, target?.takeIf { it.canChange(entry) })
+            edits.view(entry, target?.takeIf { it.canChange(entry) }, fromSearch = showsSearch, line = line)
         }
     }
 
     val root = controller.roots.firstOrNull { it.path == controller.root }
     val rows = controller.rows()
-    val breadcrumbPath = focusedFolder?.takeIf { it in controller.expanded } ?: controller.realRoot
+    // A search is for the whole root.
+    val breadcrumbPath = focusedFolder?.takeIf { !showsSearch && it in controller.expanded } ?: controller.realRoot
+
+    // Back goes from a folder found to its search, then out of the search, then out of the screen.
+    val leavesSearch = controller.canChange && (leftQuery != null || query.isNotEmpty())
+    val back = {
+        if (leavesSearch) {
+            query = leftQuery.orEmpty()
+            if (leftQuery != null) list.requestScrollToItem(leftAt)
+            leftQuery = null
+        } else {
+            onBack()
+        }
+    }
+    BackHandler(enabled = leavesSearch, onBack = back)
 
     ConduitBackdrop {
         Column(modifier = Modifier.fillMaxSize().navigationBarsPadding()) {
             ConduitTopBar(
                 title = tr("Workspace"),
                 subtitle = root?.title ?: root?.path,
-                onBack = onBack,
+                onBack = back,
                 actions = {
                     ConduitControlCapsule {
                         if (target != null && breadcrumbPath != null &&
@@ -292,6 +360,8 @@ fun WorkspaceScreen(
                                 .clickable(role = Role.Tab) {
                                     Haptics.tap(view)
                                     focusedFolder = null
+                                    pickedRoot = option.path
+                                    leftQuery = null
                                     scope.launch { controller.open(option.path) }
                                 }
                                 .semantics { selected = isSelected }
@@ -340,7 +410,7 @@ fun WorkspaceScreen(
                     actionLabel = controller.error?.let { tr("Try Again") },
                     actionIcon = Icons.Rounded.Refresh,
                     onAction = controller.error?.let {
-                        { scope.launch { controller.start(initialPath) } }
+                        { scope.launch { controller.start(initialPath, pickedRoot) } }
                     },
                 )
                 controller.error != null && controller.root?.let { controller.entries[it] } == null -> ConduitEmptyState(
@@ -356,6 +426,7 @@ fun WorkspaceScreen(
                         .weight(1f)
                         .fillMaxWidth()
                         .conduitSoftEdgeFade(top = 8.dp, bottom = 16.dp),
+                    state = list,
                     contentPadding = PaddingValues(
                         start = ConduitSpacing.ScreenHorizontal,
                         end = ConduitSpacing.ScreenHorizontal,
@@ -364,6 +435,29 @@ fun WorkspaceScreen(
                     ),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    if (controller.canChange) {
+                        item(key = "search") {
+                            ExtraSearchBar(query, tr("Search names and inside files")) {
+                                query = it
+                                leftQuery = null
+                            }
+                        }
+                    } else if (!plugin.mayServe(NotifierPluginCapabilities.CAPABILITY_WORKSPACE_FILES)) {
+                        item(key = "update") {
+                            WorkspaceNote(tr("Update the Conduit plugin on your Hermes host to search this folder and make, move or delete files here. Settings › Conduit plugin can update it."))
+                        }
+                    }
+                    if (showsSearch) {
+                        workspaceResults(
+                            found = found,
+                            searching = searching,
+                            location = controller::relativeLocation,
+                            names = { WorkspaceEntryCard(it, controller, ::actions) { entry -> open(entry) } },
+                            onOpen = ::open,
+                            onRetry = controller::searchAgain,
+                        )
+                        return@LazyColumn
+                    }
                     if (controller.recent.isNotEmpty()) {
                         val recentItems = controller.recent.take(12)
                         item(key = "recent-header") {
@@ -377,27 +471,7 @@ fun WorkspaceScreen(
                         }
                         if (showsRecent) {
                             item(key = "recent-card") {
-                                ConduitSettingsCard(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    cornerRadius = ConduitRadius.SettingsCard,
-                                ) {
-                                    Column(modifier = Modifier.fillMaxWidth()) {
-                                        recentItems.forEachIndexed { idx, entry ->
-                                            if (idx > 0) ConduitHairlineDivider(insetStart = 48.dp, insetEnd = 14.dp)
-                                            key(entry.path) {
-                                                WorkspaceTreeRow(
-                                                    entry = entry,
-                                                    depth = 0,
-                                                    expanded = false,
-                                                    loading = false,
-                                                    detail = controller.relativeLocation(entry),
-                                                    actions = actions(entry),
-                                                    onClick = { open(entry) },
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
+                                WorkspaceEntryCard(recentItems, controller, ::actions) { open(it) }
                             }
                         }
                     }
@@ -449,6 +523,7 @@ fun WorkspaceScreen(
                                                 detail = controller.detail(entry, context),
                                                 actions = actions(entry),
                                                 onClick = { open(entry) },
+                                                onShown = { revealed = null }.takeIf { revealed == entry.path },
                                             )
                                         }
                                     }
@@ -456,6 +531,7 @@ fun WorkspaceScreen(
                             }
                         }
                     }
+                    if (controller.isCut) item(key = "cut") { WorkspaceNote(tr(CUT_FOLDERS)) }
                 }
             }
         }
@@ -475,6 +551,8 @@ fun WorkspaceScreen(
             cache = cache,
             onEdit = if (viewing.target != null) edits::edit else null,
             preparingEdit = edits.preparing,
+            fromSearch = viewing.fromSearch,
+            line = viewing.line,
         )
     }
     WorkspaceEditDialogs(edits)
@@ -489,6 +567,13 @@ fun WorkspaceScreen(
         )
     }
 }
+
+/** iOS lets typing settle for as long. */
+private const val SEARCH_PAUSE_MS = 350L
+
+/** A busy host is asked this many times more: a local search ends there after 8 s. */
+private const val BUSY_RETRIES = 5
+private const val BUSY_WAIT_MS = 2_000L
 
 private data class GalleryRequest(val pictures: List<Picture>, val index: Int)
 
@@ -519,10 +604,21 @@ private class WorkspaceController(
     /** The host's plugin listed this root, so it can change it too. */
     var canChange by mutableStateOf(false)
         private set
+    /** The folders that hold more than the host lists. */
+    private var cut by mutableStateOf<Set<String>>(emptySet())
+    val isCut: Boolean get() = cut.any { it == root || it in expanded }
+    /** The last search that ended. */
+    var found by mutableStateOf<WorkspaceFound?>(null)
+        private set
+    /** Goes up when the folder may have changed, so a search from an earlier round is asked again. */
+    var round by mutableIntStateOf(0)
+        private set
 
-    suspend fun start(initialPath: String?) {
+    /** Opens [picked], when it still is one of the roots, else the first. */
+    suspend fun start(initialPath: String?, picked: String?) {
         if (roots.isEmpty()) roots = loadRoots(initialPath)
-        roots.firstOrNull()?.let { if (root == null) open(it.path) }
+        val first = roots.firstOrNull { it.path == picked } ?: roots.firstOrNull()
+        first?.let { if (root == null) open(it.path) }
     }
 
     private suspend fun loadRoots(initialPath: String?): List<WorkspaceRootOption> {
@@ -555,6 +651,7 @@ private class WorkspaceController(
         error = null
         recent = emptyList()
         canChange = false
+        found = null
         load(path)
         loadRecent()
     }
@@ -570,7 +667,49 @@ private class WorkspaceController(
                 dropGone()
             }
         }
-        if (root == scope) loadRecent()
+        if (root == scope) {
+            searchAgain()
+            loadRecent()
+        }
+    }
+
+    fun searchAgain() {
+        round++
+    }
+
+    /**
+     * Searches the root for [words]. The plugin turns a third search away while two run, and one Conduit
+     * gave up on still runs there, so a busy host is asked again.
+     */
+    suspend fun search(words: String) {
+        val api = api ?: return
+        val scope = root ?: return
+        val asked = round
+        var retries = BUSY_RETRIES
+        var result: WorkspaceSearchResult? = null
+        var failure: String? = null
+        while (result == null && failure == null) {
+            try {
+                result = api.search(scope, words, profile)
+            } catch (t: CancellationException) {
+                throw t
+            } catch (t: Throwable) {
+                if ((t as? DashboardHttpException)?.status == 503 && retries-- > 0) delay(BUSY_WAIT_MS)
+                else failure = workspaceChangeMessage(t)
+            }
+        }
+        if (root == scope) found = WorkspaceFound(scope, words, asked, result, failure)
+    }
+
+    /** Opens [folder] and the ones above it in the tree; false when one couldn't be read (iOS `reveal`). */
+    suspend fun reveal(folder: String): Boolean {
+        val top = WorkspacePaths.normalized(realRoot ?: return false)
+        val way = generateSequence(folder, WorkspacePaths::parent).takeWhile { it != top && WorkspacePaths.isIn(it, top) }
+        way.toList().asReversed().forEach { path ->
+            if (entries[path] == null && !load(path)) return false
+            expanded = expanded + path
+        }
+        return true
     }
 
     /** Forgets the folders no listing leads to any more, and the rows of closed ones, which are read again on opening. */
@@ -632,7 +771,7 @@ private class WorkspaceController(
     }
 
     fun relativeLocation(entry: WorkspaceEntry): String {
-        val scope = root ?: return entry.path
+        val scope = realRoot ?: return entry.path
         val place = WorkspacePaths.relative(entry.path, scope) ?: entry.path
         val parts = listOf(place, entry.modified?.let { WorkspacePaths.dateText(it) } ?: "").filter { it.isNotEmpty() }
         return parts.joinToString(" · ")
@@ -657,6 +796,7 @@ private class WorkspaceController(
                 realRoot = listing.path
             }
             entries = entries + (folder to listing.entries)
+            cut = if (listing.truncated) cut + folder else cut - folder
             error = null
             return true
         } catch (t: CancellationException) {
@@ -895,7 +1035,38 @@ private class WorkspaceRowAction(
     val run: () -> Unit,
 )
 
-/** Opens on a tap. A long press or the ⋯ button offers [actions], when there are any. */
+/** Entries from all over the root, each with its place in it. */
+@Composable
+private fun WorkspaceEntryCard(
+    entries: List<WorkspaceEntry>,
+    controller: WorkspaceController,
+    actions: (WorkspaceEntry) -> List<WorkspaceRowAction>,
+    onOpen: (WorkspaceEntry) -> Unit,
+) {
+    ConduitSettingsCard(modifier = Modifier.fillMaxWidth(), cornerRadius = ConduitRadius.SettingsCard) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            entries.forEachIndexed { idx, entry ->
+                if (idx > 0) ConduitHairlineDivider(insetStart = 48.dp, insetEnd = 14.dp)
+                key(entry.path) {
+                    WorkspaceTreeRow(
+                        entry = entry,
+                        depth = 0,
+                        expanded = false,
+                        loading = controller.loading.contains(entry.path),
+                        detail = controller.relativeLocation(entry),
+                        actions = actions(entry),
+                        onClick = { onOpen(entry) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Opens on a tap. A long press or the ⋯ button offers [actions], when there are any.
+ * With [onShown] it scrolls into view, then calls it.
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun WorkspaceTreeRow(
@@ -906,7 +1077,15 @@ private fun WorkspaceTreeRow(
     detail: String,
     actions: List<WorkspaceRowAction>,
     onClick: () -> Unit,
+    onShown: (() -> Unit)? = null,
 ) {
+    val place = remember { BringIntoViewRequester() }
+    if (onShown != null) LaunchedEffect(Unit) {
+        // Its place is known once it has been laid out.
+        withFrameNanos {}
+        place.bringIntoView()
+        onShown()
+    }
     val (icon, tint) = workspaceEntryIcon(entry, expanded)
     val view = LocalView.current
     // Kept as they were when the menu opened, so a refresh under it can't point them at another file.
@@ -917,6 +1096,7 @@ private fun WorkspaceTreeRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .bringIntoViewRequester(place)
             .heightIn(min = 48.dp)
             .combinedClickable(
                 role = Role.Button,

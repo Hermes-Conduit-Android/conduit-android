@@ -18,6 +18,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -164,6 +165,9 @@ class WorkspaceEditsUiTest {
         compose.onNodeWithText(action).performClick()
     }
 
+    /** The editor's text; the search behind it is a field too. */
+    private val editor = hasSetTextAction() and hasContentDescription("a.txt")
+
     private fun openEditor() {
         compose.onNodeWithText("a.txt").performClick()
         compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription("Edit").fetchSemanticsNodes().isNotEmpty() }
@@ -199,7 +203,7 @@ class WorkspaceEditsUiTest {
         host.put("/w/a.txt", "one")
         show()
         openEditor()
-        compose.onNode(hasSetTextAction()).performTextInput("new ")
+        compose.onNode(editor).performTextInput("new ")
         compose.runOnUiThread { (ShadowDialog.getLatestDialog() as ComponentDialog).onBackPressedDispatcher.onBackPressed() }
         waitForText("Discard unsaved changes?")
         compose.onNodeWithText("Keep Editing").performClick()
@@ -431,7 +435,7 @@ class WorkspaceEditsUiTest {
         host.put("/w/a.txt", "hello")
         show()
         openEditor()
-        compose.onNode(hasSetTextAction()).performTextInput("mine ")
+        compose.onNode(editor).performTextInput("mine ")
         host.put("/w/a.txt", "hello\nfrom the host")
         compose.onNodeWithText("Save").performClick()
         waitForText("Replace It")
@@ -463,7 +467,7 @@ class WorkspaceEditsUiTest {
         host.put("/w/a.txt", "one")
         show()
         openEditor()
-        compose.onNode(hasSetTextAction()).performTextInput("draft ")
+        compose.onNode(editor).performTextInput("draft ")
         compose.activityRule.scenario.recreate()
         show(waitFor = "draft ")
         compose.onNodeWithText("Save").performClick()

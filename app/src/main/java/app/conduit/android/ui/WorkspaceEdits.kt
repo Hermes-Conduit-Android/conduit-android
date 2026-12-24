@@ -85,7 +85,14 @@ sealed interface WorkspaceDialog {
 }
 
 /** The file in the viewer; without a [target] it can only be read. */
-class WorkspaceViewing(val entry: WorkspaceEntry, val target: WorkspaceTarget?)
+data class WorkspaceViewing(
+    val entry: WorkspaceEntry,
+    val target: WorkspaceTarget?,
+    /** Opened from a search, whose row may be out of date: only the host's own answer shows. */
+    val fromSearch: Boolean = false,
+    /** The line to show first, counted from 1. */
+    val line: Int? = null,
+)
 
 /** An entry to paste, with the target it was copied from. */
 private class WorkspaceCopied(val entry: WorkspaceEntry, val target: WorkspaceTarget)
@@ -156,8 +163,12 @@ class WorkspaceEditsViewModel(
         change = null
     }
 
-    fun view(entry: WorkspaceEntry, target: WorkspaceTarget?) {
-        viewing = WorkspaceViewing(entry, target)
+    fun view(entry: WorkspaceEntry, target: WorkspaceTarget?, fromSearch: Boolean = false, line: Int? = null) {
+        viewing = WorkspaceViewing(entry, target, fromSearch, line)
+    }
+
+    fun say(title: String, message: String) {
+        notice = WorkspaceNotice(title, message)
     }
 
     fun closeViewer() {
@@ -339,9 +350,9 @@ class WorkspaceEditsViewModel(
         val now = entry.copy(size = host.bytes.size.toLong(), modified = host.modified)
         val copy = withContext(Dispatchers.IO) { cache?.load(target.profile, now.path, now.size, now.modified) }
         if (copy != null && !copy.truncated && copy.text != String(host.bytes)) forget(target, now)
-        val shown = viewing?.entry
-        if (shown?.path != now.path || shown == now) return
-        viewing = WorkspaceViewing(now, target)
+        val shown = viewing
+        if (shown?.entry?.path != now.path || shown.entry == now) return
+        viewing = shown.copy(entry = now, target = target)
         change = WorkspaceChange(target.root, succeeded = true, found = true)
     }
 
