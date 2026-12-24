@@ -220,7 +220,8 @@ class ReadAloudController(
         isPaused = incoming.isPaused
         speed = ReadAloudSpeed.closest(incoming.rate)
         nowReading = NowReading(messageId, SpokenText.title(content))
-        state = if (started) State.Playing(messageId) else State.Preparing(messageId)
+        // Paused before its first sound, it must still be resumable from the player.
+        state = if (started || isPaused) State.Playing(messageId) else State.Preparing(messageId)
         pauseWake {}
         return true
     }
