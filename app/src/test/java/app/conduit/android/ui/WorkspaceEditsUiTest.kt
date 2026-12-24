@@ -16,12 +16,14 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import app.conduit.android.data.Credentials
+import app.conduit.android.data.WorkspaceTextCache
 import app.conduit.android.net.AuthMode
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -35,6 +37,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 @Config(sdk = [35], application = Application::class, qualifiers = "w400dp-h1400dp")
 class WorkspaceEditsUiTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    @get:Rule val temp = TemporaryFolder()
 
     private val host = FakeWorkspaceHost()
     private val connection = FakeConnection().apply {
@@ -44,9 +47,11 @@ class WorkspaceEditsUiTest {
 
     @After fun tearDown() = host.close()
 
+    private val cache by lazy { WorkspaceTextCache(temp.root) }
+
     private fun show(waitFor: String = "a.txt", root: String = "/w") {
         compose.activity.runOnUiThread {
-            compose.activity.setContent { MaterialTheme { WorkspaceScreen(connection, "default", root, onBack = {}) } }
+            compose.activity.setContent { MaterialTheme { WorkspaceScreen(connection, "default", root, onBack = {}, cache = cache) } }
         }
         waitForText(waitFor)
     }
@@ -188,6 +193,42 @@ class WorkspaceEditsUiTest {
         waitForText("a.txt")
         // The row and the breadcrumb's end, which is where + makes things.
         compose.onAllNodesWithText("src").assertCountEquals(2)
+    }
+
+    /** The viewer and the row behind it both say [size]. */
+    private fun waitForSize(size: String) =
+        compose.waitUntil(10_000) { compose.onAllNodesWithText(size, substring = true).fetchSemanticsNodes().size == 2 }
+
+    @Test
+    fun `discarding after a conflict shows the host's text in the viewer and the list`() {
+        host.put("/w/a.txt", "hello")
+        show()
+        openEditor()
+        compose.onNode(hasSetTextAction()).performTextInput("mine ")
+        host.put("/w/a.txt", "hello\nfrom the host")
+        compose.onNodeWithText("Save").performClick()
+        waitForText("Replace It")
+        compose.onNodeWithText("Keep Editing").performClick()
+        compose.onNodeWithText("Cancel").performClick()
+        waitForText("Discard Draft")
+        compose.onNodeWithText("Discard Draft").performClick()
+        waitForText("from the host")
+        waitForSize("19 B")
+        assertTrue(host.posts.isEmpty())
+    }
+
+    @Test
+    fun `leaving the editor unchanged shows the text it read`() {
+        host.put("/w/a.txt", "hello")
+        show()
+        compose.onNodeWithText("a.txt").performClick()
+        waitForText("hello")
+        host.put("/w/a.txt", "hello\nfrom the host")
+        compose.onNodeWithContentDescription("Edit").performClick()
+        waitForText("Save")
+        compose.onNodeWithText("Cancel").performClick()
+        waitForText("from the host")
+        waitForSize("19 B")
     }
 
     @Test

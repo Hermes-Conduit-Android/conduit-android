@@ -78,6 +78,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import app.conduit.android.data.WorkspaceApi
 import app.conduit.android.data.WorkspaceFileKind
 import app.conduit.android.data.WorkspacePaths
+import app.conduit.android.data.WorkspaceTextCache
 import app.conduit.android.data.WorkspaceRootOption
 import app.conduit.android.data.tr
 import app.conduit.android.net.dashboardErrorMessage
@@ -114,6 +115,7 @@ fun WorkspaceScreen(
     initialPath: String?,
     onBack: () -> Unit,
     onOpenArtifacts: (() -> Unit)? = null,
+    cache: WorkspaceTextCache? = (LocalContext.current.applicationContext as? app.conduit.android.ConduitApp)?.workspaceTextCache,
 ) {
     // The connection object outlives a dashboard switch, so the dashboard is a key of its own.
     // Reading it decrypts the sign-in, so only a socket change, which every switch brings, reads it again.
@@ -121,7 +123,6 @@ fun WorkspaceScreen(
     val dashboard = remember(connection, socketState) { connection.savedCredentials()?.baseUrl }
     val api = remember(connection, dashboard) { connection.workspaceApi() }
     val controller = remember(api, profile) { WorkspaceController(connection, api, profile) }
-    val cache = (LocalContext.current.applicationContext as? app.conduit.android.ConduitApp)?.workspaceTextCache
     val edits: WorkspaceEditsViewModel = viewModel(
         key = "workspace-edits|$dashboard|$profile",
         factory = viewModelFactory {
@@ -136,7 +137,7 @@ fun WorkspaceScreen(
     LaunchedEffect(controller, edits.change) {
         val change = edits.change ?: return@LaunchedEffect
         edits.changeSeen()
-        if (change.succeeded) Haptics.success(view) else Haptics.error(view)
+        if (!change.found) if (change.succeeded) Haptics.success(view) else Haptics.error(view)
         if (change.root == controller.root) scope.launch { controller.refresh() }
     }
 

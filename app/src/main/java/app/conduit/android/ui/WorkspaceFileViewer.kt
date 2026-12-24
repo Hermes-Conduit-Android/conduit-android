@@ -84,7 +84,7 @@ internal fun WorkspaceFileViewer(
     var loading by remember(entry.path) { mutableStateOf(true) }
     var reload by remember(entry.path) { mutableIntStateOf(0) }
 
-    LaunchedEffect(entry.path, profile, reload) {
+    LaunchedEffect(entry, profile, reload) {
         val store = cache
         // A validated hit renders from disk without asking the host;
         // Refresh (reload > 0) always re-reads.

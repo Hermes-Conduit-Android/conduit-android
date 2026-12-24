@@ -89,7 +89,7 @@ internal class FakeWorkspaceHost : Dispatcher() {
             action == "recent" -> answer("""{"ok":true,"entries":[]}""")
             action == "list" -> answer("""{"ok":true,"path":"$path","entries":[${rows(path)}]}""")
             action == "stat" -> files[path]?.let { answer("""{"path":"$path","size":${it.text.length},"stamp":"s"}""") }
-            action == "read-text" -> files[path]?.let { answer("""{"path":"$path","text":${JsonPrimitive(it.text)}}""") }
+            action == "read-text" -> files[path]?.let { answer("""{"path":"$path","byteSize":${it.text.toByteArray().size},"text":${JsonPrimitive(it.text)}}""") }
             else -> files[path]?.let {
                 answer("""{"dataUrl":"data:text/plain;base64,${Base64.getEncoder().encodeToString(it.text.toByteArray())}"}""")
             }

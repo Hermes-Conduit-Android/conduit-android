@@ -161,6 +161,61 @@ class WorkspaceEditsTest {
         assertTrue(host.posts.isEmpty())
     }
 
+    /** The copy the viewer would show for its row, without asking the host. */
+    private fun shownCopy() = edits.viewing!!.entry.let { cache.load("default", it.path, it.size, it.modified)?.text }
+
+    @Test
+    fun `a version found by the editor dates the viewer and keeps the old copy for offline`() {
+        val editor = open("old")
+        val first = host.files[note.path]!!
+        assertEquals(first.modified, edits.viewing!!.entry.modified!!, 0.0)
+        cache.store("default", note.path, preview, 3, first.modified)
+        assertEquals("old", shownCopy())
+        editor.type("mine")
+        host.put(note.path, "theirs")
+        save(editor)
+        assertNotNull(editor.conflict)
+        assertEquals(6L, edits.viewing!!.entry.size)
+        assertEquals(host.files[note.path]!!.modified, edits.viewing!!.entry.modified!!, 0.0)
+        assertEquals("/w", edits.change!!.root)
+        assertNull(shownCopy())
+        assertEquals("old", cache.loadAny("default", note.path)!!.text)
+    }
+
+    @Test
+    fun `a failed read after a save doesn't take the viewer back`() {
+        val editor = open()
+        editor.type("two")
+        host.onPost = { _, apply -> apply().also { editor.type("three") } }
+        save(editor)
+        val saved = edits.viewing!!.entry
+        assertEquals(host.files[note.path]!!.modified, saved.modified!!, 0.0)
+        host.readsFail = true
+        save(editor)
+        assertNotNull(editor.error)
+        assertEquals(saved, edits.viewing!!.entry)
+    }
+
+    @Test
+    fun `an old copy under the same size and date is dropped, a true one is kept`() {
+        open("new")
+        val file = host.files[note.path]!!
+        val row = edits.viewing!!.entry
+        edits.closeEditor()
+        fun reopen() {
+            edits.view(row, target)
+            edits.edit()
+            waitUntil("the editor opens") { edits.editor != null && !edits.preparing }
+            edits.closeEditor()
+        }
+        cache.store("default", note.path, preview.copy(text = "new", byteSize = 3), 3, file.modified)
+        reopen()
+        assertEquals("new", shownCopy())
+        cache.store("default", note.path, preview.copy(byteSize = 3), 3, file.modified)
+        reopen()
+        assertNull(shownCopy())
+    }
+
     @Test
     fun `a file is dated before its bytes are read`() {
         open()

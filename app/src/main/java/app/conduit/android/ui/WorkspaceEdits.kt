@@ -71,8 +71,8 @@ class WorkspaceViewing(val entry: WorkspaceEntry, val target: WorkspaceTarget?)
 
 class WorkspaceNotice(val title: String, val message: String)
 
-/** Something under [root] changed, or may have, so its open folders are read again. */
-class WorkspaceChange(val root: String, val succeeded: Boolean)
+/** Something under [root] changed, or may have, so its open folders are read again. [found]: not by the user. */
+class WorkspaceChange(val root: String, val succeeded: Boolean, val found: Boolean = false)
 
 /**
  * The Folder screen's changes for one dashboard and profile. They live here
@@ -202,8 +202,11 @@ class WorkspaceEditsViewModel(
             try {
                 val host = target.read(shown.entry, WorkspaceDocument.MAX_BYTES) ?: throw WorkspaceFailure(fileGone())
                 val document = WorkspaceDocument.decode(host.bytes)
-                    ?: throw WorkspaceFailure(tr("Only plain UTF-8 text with one kind of line ending can be edited here."))
-                editor = WorkspaceEditor(target, shown.entry, document, host)
+                editor = document?.let { WorkspaceEditor(target, shown.entry, it, host) }
+                catchUp(target, shown.entry, host)
+                if (document == null) {
+                    throw WorkspaceFailure(tr("Only plain UTF-8 text with one kind of line ending can be edited here."))
+                }
             } catch (t: CancellationException) {
                 throw t
             } catch (t: Throwable) {
@@ -217,7 +220,7 @@ class WorkspaceEditsViewModel(
     fun save(replacing: Boolean = false) {
         val open = editor ?: return
         viewModelScope.launch {
-            val saved = open.save(replacing) ?: return@launch
+            val saved = open.save(replacing) ?: return@launch catchUp(open.target, open.entry, open.latest)
             forget(open.target, saved)
             viewing = WorkspaceViewing(saved, open.target)
             change = WorkspaceChange(open.target.root, succeeded = true)
@@ -231,6 +234,21 @@ class WorkspaceEditsViewModel(
         val open = editor ?: return
         if (open.saving) return
         if (open.hasChanges && !discarding) open.confirmsDiscard = true else editor = null
+    }
+
+    /**
+     * Gives the viewer and the folder the size and date of [host], just read by
+     * the editor, so the viewer doesn't take its older copy for current. That
+     * copy stays for offline, unless it passes for [host] with another text.
+     */
+    private suspend fun catchUp(target: WorkspaceTarget, entry: WorkspaceEntry, host: HostFile) {
+        val now = entry.copy(size = host.bytes.size.toLong(), modified = host.modified)
+        val copy = withContext(Dispatchers.IO) { cache?.load(target.profile, now.path, now.size, now.modified) }
+        if (copy != null && !copy.truncated && copy.text != String(host.bytes)) forget(target, now)
+        val shown = viewing?.entry
+        if (shown?.path != now.path || shown == now) return
+        viewing = WorkspaceViewing(now, target)
+        change = WorkspaceChange(target.root, succeeded = true, found = true)
     }
 
     /** Drops the cached text of [entry]. The cache isn't split by dashboard, so another one's is left alone. */
@@ -255,6 +273,10 @@ internal class WorkspaceEditor(
     private var base: HostFile,
 ) {
     val text = TextFieldState(document.text, TextRange.Zero)
+
+    /** The host's file as last read, whether or not the draft builds on it. */
+    var latest = base
+        private set
 
     /** The text the host holds, or null once the user chose to replace someone else's. */
     private var savedText by mutableStateOf<String?>(document.text)
@@ -294,6 +316,7 @@ internal class WorkspaceEditor(
             // Dates on an SSH host are whole seconds, so the text itself is compared before it is replaced.
             base = look(sent, notSaved()) ?: return null
             if (!base.bytes.contentEquals(sent)) base = send(content, sent) ?: return null
+            latest = base
             savedText = typed
             entry.copy(size = sent.size.toLong(), modified = base.modified)
         } finally {
@@ -339,6 +362,7 @@ internal class WorkspaceEditor(
             error = unread
             return null
         }
+        if (host != null) latest = host
         when {
             host == null -> error = fileGone()
             host.bytes.contentEquals(sent) || host.bytes.contentEquals(base.bytes) -> return host
