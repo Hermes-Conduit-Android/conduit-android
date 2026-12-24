@@ -3298,9 +3298,9 @@ class Connection(
             openSocketGeneration(dashboard)?.takeIf { credentials?.profile == profile }
         }
         return CredentialVault(dashboard, profile, kept, isInUse = { generation() != null }) { method, params, timeoutMs ->
-            val scoped = if (profile == DEFAULT_PROFILE) params else JsonObject(params + ("profile" to JsonPrimitive(profile)))
+            // "default" is named too: left out, Hermes uses the profile its dashboard was started with.
             socket.call(
-                method, scoped, timeoutMs, scoped = false,
+                method, JsonObject(params + ("profile" to JsonPrimitive(profile))), timeoutMs, scoped = false,
                 expectedGeneration = generation() ?: throw RpcSocketClosedException("connection changed"),
             )
         }

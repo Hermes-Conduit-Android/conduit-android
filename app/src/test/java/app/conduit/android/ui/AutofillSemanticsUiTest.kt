@@ -14,6 +14,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.autofill.ContentDataType
 import androidx.compose.ui.autofill.ContentType
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -24,7 +25,10 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.text.AnnotatedString
 import androidx.test.core.app.ApplicationProvider
 import app.conduit.android.data.AppStrings
@@ -184,6 +188,13 @@ class AutofillSemanticsUiTest {
         copyAll()
         assertEquals("before", copied())
         selectAll()
+        field.performSemanticsAction(SemanticsActions.CutText)
+        field.performKeyInput {
+            withKeyDown(Key.CtrlLeft) { pressKey(Key.X) }
+            pressKey(Key.Cut)
+        }
+        field.assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("•".repeat(11))))
+        selectAll()
         assertTrue("The menu came up", TextContextMenuKeys.PasteKey in offered)
         assertFalse(TextContextMenuKeys.CopyKey in offered || TextContextMenuKeys.CutKey in offered)
 
@@ -192,6 +203,8 @@ class AutofillSemanticsUiTest {
         assertEquals("open sesame", copied())
         selectAll()
         assertTrue(TextContextMenuKeys.CopyKey in offered)
+        field.performKeyInput { pressKey(Key.Cut) }
+        field.assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("")))
     }
 
     @Test

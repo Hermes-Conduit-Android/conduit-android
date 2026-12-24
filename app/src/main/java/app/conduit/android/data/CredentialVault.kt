@@ -303,10 +303,11 @@ class CredentialVaultException(message: String) : Exception(message)
  * ([ChatCache]) and wiped with them.
  */
 class KeptVaults(private val root: File?) {
-    private val changes = AtomicInteger()
+    private val marks = AtomicInteger()
+    private val newest = mutableMapOf<File, Int>()
 
-    /** Taken before a read, for [save]: a read asked before a change never puts the old list back. */
-    val mark: Int get() = changes.get()
+    /** Taken before a read, for [save]: one asked before a change, or before a read already saved, never puts its older list back. */
+    fun mark(): Int = marks.incrementAndGet()
 
     @Synchronized
     fun load(dashboard: String, profile: String): VaultSnapshot? {
@@ -316,18 +317,23 @@ class KeptVaults(private val root: File?) {
 
     @Synchronized
     fun save(dashboard: String, profile: String, snapshot: VaultSnapshot, since: Int) {
-        if (since == changes.get()) write(dashboard, profile, snapshot)
+        val file = file(dashboard, profile) ?: return
+        if (since < (newest[file] ?: 0)) return
+        newest[file] = since
+        write(file, snapshot)
     }
 
     /** Changes the kept list once Hermes took the change it shows. */
     @Synchronized
     fun change(dashboard: String, profile: String, edit: (VaultSnapshot) -> VaultSnapshot) {
-        changes.incrementAndGet()
-        load(dashboard, profile)?.let { write(dashboard, profile, edit(it)) }
+        val file = file(dashboard, profile) ?: return
+        newest[file] = mark()
+        load(dashboard, profile)?.let { write(file, edit(it)) }
     }
 
-    private fun write(dashboard: String, profile: String, snapshot: VaultSnapshot) {
-        file(dashboard, profile)?.let { ChatCache.writeAtomically(it, json.encodeToString(VaultSnapshot.serializer(), snapshot)) }
+    private fun write(file: File, snapshot: VaultSnapshot) {
+        // No list is better than one from before.
+        if (!ChatCache.writeAtomically(file, json.encodeToString(VaultSnapshot.serializer(), snapshot))) file.delete()
     }
 
     /** In the folder [ChatCache.wipeDashboard] clears, which ignores case; two dashboards whose paths differ only in case keep a file each. */
@@ -357,7 +363,7 @@ class CredentialVault(
     fun kept(): VaultSnapshot? = kept?.load(dashboard, profile)
 
     suspend fun load(): VaultSnapshot {
-        val mark = kept?.mark ?: 0
+        val mark = kept?.mark() ?: 0
         // Sources first: an unlocked manager's items come with the list.
         val sources = ask("vault.sources").rows("sources", VaultSource::parse)
         val items = ask("vault.list", timeoutMs = 45_000).rows("items", VaultItem::parse)
@@ -414,7 +420,7 @@ class CredentialVault(
 
     /**
      * Sends a change, and once Hermes took it changes the list kept for this dashboard and profile, the one
-     * open by then or not. Leaving the page doesn't cut that short.
+     * open by then or not. Leaving the page doesn't cut that short. Returns the change, for the list on screen.
      */
     private suspend fun write(
         method: String,
@@ -423,10 +429,11 @@ class CredentialVault(
         unsupported: String = UNSUPPORTED,
         unanswered: String? = null,
         change: VaultSnapshot.(JsonElement) -> VaultSnapshot,
-    ) = withContext(NonCancellable) {
+    ): (VaultSnapshot) -> VaultSnapshot = withContext(NonCancellable) {
         val answer = ask(method, params, timeoutMs, unsupported, unanswered)
-        kept?.change(dashboard, profile) { it.change(answer) }
-        Unit
+        val taken = { list: VaultSnapshot -> list.change(answer) }
+        kept?.change(dashboard, profile, taken)
+        taken
     }
 
     private suspend fun ask(

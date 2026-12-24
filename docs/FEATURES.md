@@ -1341,7 +1341,7 @@ use: the logins, payment cards and postal addresses Hermes can fill in for you.
   recent apps picture. Turning or folding the phone closes an open form and
   clears it. The login form takes the login name and password from your
   autofill app; the master password, cards and addresses don't use autofill.
-  You can paste into a hidden field, but copy from it only while it is shown.
+  You can paste into a hidden field, but copy or cut only while it is shown.
 - **When a change is refused**, for example because the item was changed
   somewhere else first, nothing you typed is added to the list. The form stays
   open with what Hermes said, and the list is read again. If that read fails, the

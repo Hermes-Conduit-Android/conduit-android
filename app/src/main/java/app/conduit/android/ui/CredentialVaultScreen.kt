@@ -147,9 +147,13 @@ private fun VaultPage(vault: CredentialVault, reconnected: Flow<Unit>, profileNa
         if (problem?.first == id) problem = null
     }
 
-    /** Shows a change Hermes took, even if the read that follows fails; [id]'s controls wait for that read. */
-    fun changed(id: String? = null) {
-        vault.kept()?.let { snapshot = it }
+    /** Shows a change Hermes took, even if the phone can't keep it or the read that follows fails. */
+    fun show(change: (VaultSnapshot) -> VaultSnapshot) {
+        snapshot = snapshot?.let(change)
+    }
+
+    /** Reads the list again after a form was sent; [id]'s controls wait for it. */
+    fun readAgain(id: String? = null) {
         id?.let { busy[it] = null }
         scope.launch {
             reload()
@@ -158,15 +162,14 @@ private fun VaultPage(vault: CredentialVault, reconnected: Flow<Unit>, profileNa
     }
 
     /** Runs a change to an item or manager, then reads the vault again. What went wrong shows beside it. */
-    fun run(id: String, switchingTo: Boolean? = null, change: suspend () -> Unit, after: () -> String? = { null }) {
+    fun run(id: String, switchingTo: Boolean? = null, change: suspend () -> (VaultSnapshot) -> VaultSnapshot, after: () -> String? = { null }) {
         if (id in busy) return
         busy[id] = switchingTo
         problem = null
         lockUnchecked = null
         scope.launch {
             val failed = try {
-                change()
-                vault.kept()?.let { snapshot = it }
+                show(change())
                 null
             } catch (e: CancellationException) {
                 throw e
@@ -233,7 +236,7 @@ private fun VaultPage(vault: CredentialVault, reconnected: Flow<Unit>, profileNa
                         onEnabled = { on -> run(source.name, switchingTo = on, change = { vault.setEnabled(source.name, on) }) },
                         onUnlock = { unlocking = source },
                         onLock = {
-                            run(source.name, change = { vault.lock(source.name); lockUnchecked = source.name }) {
+                            run(source.name, change = { vault.lock(source.name).also { lockUnchecked = source.name } }) {
                                 // One signed in with a token has no session to forget.
                                 trf("Hermes still has %s unlocked. It may be signed in with a token, which Lock doesn't remove.", source.displayName)
                                     .takeIf { snapshot.stillUnlocked(source.name) }
@@ -248,29 +251,32 @@ private fun VaultPage(vault: CredentialVault, reconnected: Flow<Unit>, profileNa
     if (adding) {
         VaultItemSheet(item = null, onDismiss = { adding = false }) { request ->
             try {
-                vault.add(request)
+                show(vault.add(request))
             } finally {
                 // Also after a failure: Hermes may have saved it and its answer got lost.
-                changed()
+                readAgain()
             }
         }
     }
     editing?.let { item ->
         VaultItemSheet(item, onDismiss = { editing = null }) { request ->
             try {
-                vault.edit(item, request)
+                show(vault.edit(item, request))
                 solved(item.id)
             } finally {
                 // Also after a refusal: it may have changed or gone since it was listed.
-                changed(item.id)
+                readAgain(item.id)
             }
         }
     }
     unlocking?.let { source ->
         VaultUnlockSheet(source, onDismiss = { unlocking = null }) { password ->
-            vault.unlock(source.name, password)
-            solved(source.name)
-            changed(source.name)
+            try {
+                show(vault.unlock(source.name, password))
+                solved(source.name)
+            } finally {
+                readAgain(source.name)
+            }
         }
     }
     removing?.let { item ->

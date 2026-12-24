@@ -3789,7 +3789,7 @@ class ConnectionTest {
         assertTrue(runCatching { conn.credentialVault(baseUrl(), "work", null).unlock("keywarden", "made up") }.isFailure)
         assertEquals(1, vaultCalls().size)
         conn.credentialVault(baseUrl(), "default", null).lock("keywarden")
-        assertEquals("""{"name":"keywarden"}""", vaultCalls().last()["params"].toString())
+        assertEquals("""{"name":"keywarden","profile":"default"}""", vaultCalls().last()["params"].toString())
     }
 
     @Test

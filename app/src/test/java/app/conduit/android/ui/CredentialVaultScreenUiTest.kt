@@ -264,6 +264,19 @@ class CredentialVaultScreenUiTest {
     }
 
     @Test
+    fun `a refused unlock keeps the form and reads the list again`() {
+        unlocked = false
+        show()
+        compose.onNodeWithText("Unlock").performClick()
+        refuse = "vault.unlock" to RpcError(5095, "Wrong master password.", null, "vault.unlock")
+        type("Master password", "made up")
+        items = items.replace("sam@example.com", "alex@example.com")
+        compose.onNode(hasText("Unlock") and hasAnyAncestor(isDialog())).performClick()
+        compose.onNodeWithText("Wrong master password.").assertExists()
+        compose.onNodeWithText("Login · alex@example.com").assertExists()
+    }
+
+    @Test
     fun `a manager only shows as locked once the list says so`() {
         show()
         refuse = "vault.list" to RpcError(5095, "The vault is busy.", null)

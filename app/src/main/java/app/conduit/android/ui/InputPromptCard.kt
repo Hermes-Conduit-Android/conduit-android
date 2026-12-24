@@ -55,12 +55,18 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.platform.LocalAutofillManager
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.semantics.contentDataType
 import androidx.compose.ui.semantics.contentType
+import androidx.compose.ui.semantics.cutText
 import androidx.compose.ui.semantics.isSensitiveData
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -293,7 +299,10 @@ internal fun PromptField(
                 .then(if (!masked) Modifier else Modifier.semantics {
                     isSensitiveData = true
                     if (autofillContentType == null) contentType = NotForAutofill
+                    // Compose would delete what it cuts, with nothing copied.
+                    if (hidden) cutText { true }
                 })
+                .onPreviewKeyEvent { hidden && it.isCut }
                 .filterTextContextMenuComponents { !hidden || (it.key != TextContextMenuKeys.CopyKey && it.key != TextContextMenuKeys.CutKey) }
                 .fillMaxWidth(),
         )
@@ -308,6 +317,9 @@ internal fun PromptField(
  */
 internal val NotForAutofill = ContentType("notApplicable")
 private object UntaggedMask : VisualTransformation by PasswordVisualTransformation()
+
+private val KeyEvent.isCut: Boolean
+    get() = key == Key.Cut || (key == Key.X && isCtrlPressed)
 
 /** Under a hidden secret, which can be pasted into but not copied: Compose only stops that for [PasswordVisualTransformation] itself. */
 private class PasteOnly(private val clipboard: Clipboard) : Clipboard by clipboard {

@@ -228,6 +228,31 @@ class CredentialVaultTest {
     }
 
     @Test
+    fun `a read a later one overtook doesn't replace its list`() = runBlocking {
+        val first = answer
+        val slow = CompletableDeferred<Unit>()
+        answer = { method -> if (method == "vault.list") { slow.await(); json("""{"items":[]}""") } else first(method) }
+        val read = launch(start = CoroutineStart.UNDISPATCHED) { vault.load() }
+        yield()
+        answer = first
+        val newer = vault.load()
+        slow.complete(Unit)
+        read.join()
+        assertEquals(newer, vault.kept())
+    }
+
+    @Test
+    fun `a change the phone can't keep is still returned, and the list from before it goes`() = runBlocking {
+        val before = vault.load()
+        val file = folder.root.walkTopDown().single(File::isFile)
+        // In the way of the file it writes first.
+        File(file.path + ".tmp/blocked").mkdirs()
+        val change = vault.edit(before.items[0], login.request())
+        assertEquals(listOf("github.com" to true, "Bank" to false), change(before).items.map { it.label to it.awaitsList })
+        assertNull(vault.kept())
+    }
+
+    @Test
     fun `leaving the page doesn't lose a change Hermes took`() = runBlocking {
         vault.load()
         val took = CompletableDeferred<JsonElement>()
@@ -271,10 +296,10 @@ class CredentialVaultTest {
     @Test
     fun `dashboards whose paths differ in case keep their own list, and a wipe takes both`() = runBlocking {
         val cache = ChatCache(folder.root)
-        cache.vaults.save("https://hermes.example/Team", "default", vault.load(), cache.vaults.mark)
+        cache.vaults.save("https://hermes.example/Team", "default", vault.load(), cache.vaults.mark())
         assertNull(cache.vaults.load("https://hermes.example/team", "default"))
         assertTrue("A host has no case", cache.vaults.load("https://Hermes.Example/Team/", "default") != null)
-        cache.vaults.save("https://hermes.example/team", "default", vault.load(), cache.vaults.mark)
+        cache.vaults.save("https://hermes.example/team", "default", vault.load(), cache.vaults.mark())
         // Conduit's list of saved dashboards has these two as one.
         cache.wipeDashboard("https://hermes.example/team")
         assertNull(cache.vaults.load("https://hermes.example/Team", "default"))
@@ -285,7 +310,7 @@ class CredentialVaultTest {
     fun `wiping the saved chats takes the kept lists too`() = runBlocking {
         val cache = ChatCache(folder.root)
         val snapshot = vault.load()
-        cache.vaults.save(dashboard, "work", snapshot, cache.vaults.mark)
+        cache.vaults.save(dashboard, "work", snapshot, cache.vaults.mark())
         cache.wipeDashboard("$dashboard/")
         assertNull(cache.vaults.load(dashboard, "default"))
         assertNull(cache.vaults.load(dashboard, "work"))
