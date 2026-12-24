@@ -85,8 +85,12 @@ class ConnectLinkTest {
         val flag = "\uD83C\uDDE8\uD83C\uDDE6"
         val cut = ConnectLink.displayName(flag.repeat(50))
         assertEquals(flag.repeat(ConnectLink.MAX_NAME_LENGTH), cut)
-        // UAX #29: ZWJ between ordinary letters does not merge them into one grapheme cluster.
+        // UAX #29: ZWJ between ordinary letters (or trailing an emoji sequence) does not merge letters into a cluster.
         assertEquals("a".repeat(39) + "b", ConnectLink.displayName("a".repeat(39) + "b\u200Dc"))
+        val emoji = "\uD83D\uDC68\u200D\uD83D\uDCBB"
+        assertEquals("a".repeat(39) + emoji, ConnectLink.displayName("a".repeat(39) + emoji + "\u200Dc"))
+        val family = "\uD83D\uDC68\u200D\uD83D\uDC69\u200D\uD83D\uDC67\u200D\uD83D\uDC66"
+        assertEquals(family.repeat(ConnectLink.MAX_NAME_LENGTH), ConnectLink.displayName(family.repeat(50)))
     }
 
     @Test

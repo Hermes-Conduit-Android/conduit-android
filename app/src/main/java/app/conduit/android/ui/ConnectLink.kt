@@ -135,11 +135,16 @@ data class ConnectLink(
         /** UAX #29-aware cluster boundary: joins across ZWJ only for emoji sequences (GB11), not ordinary letters. */
         private fun nextGraphemeEnd(text: String, start: Int): Int {
             val rawEnd = MiniAppParse.clusterEnd(text, start)
-            val zwjIdx = text.indexOf(ZWJ.toChar(), start)
-            if (zwjIdx < 0 || zwjIdx >= rawEnd) return rawEnd
-            val first = text.codePointAt(start)
-            val afterZwj = if (zwjIdx + 1 < text.length) text.codePointAt(zwjIdx + 1) else -1
-            return if (isEmojiPictographic(first) && afterZwj >= 0 && isEmojiPictographic(afterZwj)) rawEnd else zwjIdx + 1
+            var searchFrom = start
+            var prevPictographic = isEmojiPictographic(text.codePointAt(start))
+            while (true) {
+                val zwjIdx = text.indexOf(ZWJ.toChar(), searchFrom)
+                if (zwjIdx < 0 || zwjIdx >= rawEnd) return rawEnd
+                val afterZwj = if (zwjIdx + 1 < rawEnd) text.codePointAt(zwjIdx + 1) else -1
+                if (!prevPictographic || afterZwj < 0 || !isEmojiPictographic(afterZwj)) return zwjIdx + 1
+                prevPictographic = true
+                searchFrom = zwjIdx + 1 + Character.charCount(afterZwj)
+            }
         }
 
         private fun isEmojiPictographic(cp: Int): Boolean =
