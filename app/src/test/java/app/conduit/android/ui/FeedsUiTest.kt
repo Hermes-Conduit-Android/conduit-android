@@ -7,11 +7,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -29,8 +33,12 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import androidx.test.core.app.ApplicationProvider
 import app.conduit.android.data.FakeFeedsHost
 import app.conduit.android.data.FeedLink
+import app.conduit.android.data.FeedLists
+import app.conduit.android.data.FeedOrder
+import app.conduit.android.data.FeedOrders
 import app.conduit.android.data.FeedSeverity
 import app.conduit.android.data.FeedSource
 import app.conduit.android.data.FeedsState
@@ -124,6 +132,49 @@ class FeedsUiTest {
         compose.onNodeWithText("Scheduled jobs").performClick()
         compose.onNodeWithTag("inbox.feed.default|${backups.id}").performClick()
         assertEquals(listOf(FeedRoutes.SCHEDULED, "inbox/reports?dashboard=home&profile=default&feed=${backups.id}"), opened)
+    }
+
+    @Test fun theInboxIsArrangedKeptOnThePhoneAndPutBack() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val api = host.feed(1, "API server") { it.copy(group = "Code") }
+        host.feed(2, "Website") { it.copy(group = "Code") }
+        host.feed(3, "Bills") { it.copy(group = "Money") }
+        val rows = loaded().rows
+        var order by mutableStateOf(FeedOrder())
+        show {
+            ReorderFeedsContent(FeedLists.sections(rows, order), rememberFeedLooks(rows), order) {
+                order = it
+                FeedOrders.save(app, "home", it)
+            }
+        }
+        compose.onNodeWithText("Reset to automatic order").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Move up: Code").assertIsNotEnabled()
+        compose.onNodeWithContentDescription("Move up: Money").performClick()
+        assertEquals(listOf("money", "code"), order.folders)
+        compose.onNodeWithText("Code").performClick()
+        compose.onNodeWithContentDescription("Move down: API server").performClick()
+        assertEquals("default|${api.id}", order.inside.getValue("code").last())
+        compose.onNodeWithContentDescription("Back").performClick()
+
+        // What a restart reads is what was arranged.
+        FeedOrders.init(app)
+        assertEquals(order, FeedOrders.saved.value["home"])
+
+        compose.onNodeWithText("Reset to automatic order").performClick()
+        assertTrue(order.isAutomatic)
+        FeedOrders.init(app)
+        assertTrue(FeedOrders.saved.value.isEmpty())
+    }
+
+    @Test fun theInboxShowsTheArrangedOrderAndOffersReorderOnlyWhenThereIsSomethingToArrange() {
+        host.feed(1, "Alpha")
+        val one = loaded()
+        var state by mutableStateOf(one)
+        show { FeedsMailbox(state, null, null, {}, {}, {}, {}, { _, _ -> }, onBack = null) }
+        compose.onNodeWithContentDescription("Reorder").assertDoesNotExist()
+        host.feed(2, "Beta")
+        state = loaded()
+        compose.onNodeWithContentDescription("Reorder").assertIsDisplayed()
     }
 
     @Test fun aSourceThatFailsIsNamedAndHidesNothingElse() {
