@@ -136,6 +136,8 @@ class ChatCategoriesUiTest {
                     },
                     onRefresh = {},
                     onClearError = {},
+                    offersDesktop = false,
+                    onRetireDesktopOffer = {},
                 )
                 ChatCategoryPrompts(
                     prompt = prompt,

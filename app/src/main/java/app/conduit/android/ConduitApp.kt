@@ -1067,7 +1067,12 @@ class ConduitApp : Application() {
             syncDirectNotificationRuntime()
             primeBotRosterIfNeeded(currentDashboardScope)
             chatCategories.onDashboardChanged()
-            if (connection.state.value == SocketState.Open) outboxDrainController.drainNow()
+            // Signing in connects before it gets here and never reports a reconnect,
+            // so what waits for a connection runs now; otherwise `reconnected` runs it.
+            if (connection.state.value == SocketState.Open) {
+                outboxDrainController.drainNow()
+                chatCategories.refresh()
+            }
         }
         connection.onDashboardChanged = {
             lastKnownBotProfiles = emptyList()

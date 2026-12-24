@@ -1,11 +1,14 @@
 package app.conduit.android.ui
 
+import app.conduit.android.data.BotManager
+import app.conduit.android.data.BotProfilesApi
 import app.conduit.android.data.ChatCategoriesScope
 import app.conduit.android.data.ChatCategoriesStorage
 import app.conduit.android.data.ChatCategoriesStore
 import app.conduit.android.data.Credentials
 import app.conduit.android.data.InMemoryCredentialStore
 import app.conduit.android.net.AuthMode
+import app.conduit.android.proto.BotProfile
 import app.conduit.android.proto.SessionSummary
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
@@ -16,6 +19,9 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -45,7 +51,9 @@ class ChatCategoriesViewModelTest {
         saved = credentials.load()
     }
 
-    private fun TestScope.categories() = ChatCategoriesStore(
+    private fun TestScope.categories(
+        request: suspend () -> JsonObject = { throw IOException("offline") },
+    ) = ChatCategoriesStore(
         storage = object : ChatCategoriesStorage {
             val values = HashMap<String, String?>()
             override fun read(key: String) = values[key]
@@ -53,7 +61,7 @@ class ChatCategoriesViewModelTest {
         },
         scope = backgroundScope,
         activeScope = { ChatCategoriesScope("d1", "default") },
-        request = { _, _, _ -> throw IOException("offline") },
+        request = { _, _, _ -> request() },
         installationId = { "install-1" },
         deviceName = "Pixel",
     )
@@ -129,5 +137,56 @@ class ChatCategoriesViewModelTest {
         vm.delete()
         advanceUntilIdle()
         assertTrue(store.categories.value.chats.isEmpty())
+    }
+
+    @Test fun `a pull to refresh takes what another device filed`() = runTest(dispatcher) {
+        var filed = """{"values":{}}"""
+        val store = categories { Json.parseToJsonElement(filed).jsonObject }
+        val vm = SessionsViewModel(connection(row("a")), credentials, categoryStore = store)
+        advanceUntilIdle()
+        assertTrue(store.categories.value.isEmpty)
+
+        filed = """{"values":{"chats.categories":{"value":{"order":["Work"],"chats":{"default":{"a":"Work"}}}}}}"""
+        vm.refresh()
+        advanceUntilIdle()
+        assertEquals("Work", vm.state.value.categoryOf(row("a")))
+    }
+
+    @Test fun `a chat deleted on a project's page leaves its heading, one that couldn't be stays`() = runTest(dispatcher) {
+        val conn = connection()
+        val store = categories()
+        store.file(setOf("root"), "root", "default", "Work")
+        store.file(setOf("b"), "b", "default", "Home")
+        val vm = ProjectsViewModel(conn, credentials, categoryStore = store)
+        conn.deleteError = IOException("no")
+        assertFalse(vm.deleteSession(row("b")))
+        conn.deleteError = null
+        assertTrue(vm.deleteSession(row("a", root = "root")))
+        assertEquals(listOf("Home"), store.categories.value.names)
+    }
+
+    @Test fun `a deleted bot takes its chats out of their headings, one that couldn't be deleted keeps them`() = runTest(dispatcher) {
+        var refuse = true
+        val manager = BotManager(
+            BotProfilesApi(
+                rpc = { _, _, _ -> JsonObject(emptyMap()) },
+                deleteProfile = { if (refuse) throw IOException("no") },
+            ),
+        )
+        val conn = object : ConduitConnection by connection() {
+            override fun botManager() = manager
+        }
+        val store = categories()
+        store.file(setOf("a"), "a", "atlas", "Work")
+        store.file(setOf("b"), "b", "default", "Home")
+        val vm = BotsViewModel(conn, onBotDeleted = store::forgetProfile)
+        vm.delete(BotProfile("atlas"))
+        advanceUntilIdle()
+        assertEquals(setOf("Work", "Home"), store.categories.value.names.toSet())
+
+        refuse = false
+        vm.delete(BotProfile("atlas"))
+        advanceUntilIdle()
+        assertEquals(listOf("Home"), store.categories.value.names)
     }
 }

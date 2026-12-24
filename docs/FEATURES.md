@@ -1070,7 +1070,8 @@ list has a heading for each category:
 
 - Pinned comes first, then every chat active today, filed or not, then the
   headings with their older chats, then the older chats in no category by day.
-  A filed chat listed outside its heading shows its category's name.
+  A filed chat active today, or found by a search or a filter, shows its
+  category's name. One in Pinned doesn't, as on iOS.
 - A heading lists its newest five chats until **Show more**, and folds. What it
   hides still shows: a dot for an unread chat, a count for chats waiting for
   you.
@@ -1082,13 +1083,13 @@ list has a heading for each category:
 
 A category exists while a chat is in it. Names, order and filings are shared
 with Conduit on your other devices through the Conduit plugin's preferences on
-your Hermes host (key `chats.categories`). They sync on connecting, on a profile
-switch, on a pull to refresh and a second after a change here. Changes made on
-two devices are merged chat by chat; if both moved the same chat, the phone that
-syncs last wins. Without the plugin, or offline, they stay on this phone and go
-with the next sync. Which headings are folded stays on each device. The host
-keeps at most 16 KB of filings (some 400 chats); past that they stay on this
-phone.
+your Hermes host (key `chats.categories`). They sync on signing in, on
+connecting, on a profile switch, on a pull to refresh and a second after a
+change here. Changes made on two devices are merged chat by chat; if both moved
+the same chat, the phone that syncs last wins. Without the plugin, or offline,
+they stay on this phone and go with the next sync. Which headings are folded
+stays on each device. The host keeps at most 16 KB of filings (some 400 chats);
+past that they stay on this phone.
 
 ### BotWork: workstreams beside the Bot Chat
 

@@ -43,6 +43,8 @@ Saved Chats**, sign out of a dashboard to remove its credentials, or uninstall
 the app to remove everything. **Extra headers** you set for a reverse proxy
 are stored encrypted too, but signing out keeps them: they are deleted when
 you remove the dashboard, unless another saved dashboard is on the same server.
+**Chat categories**, their names and which chats are in them, also stay on the
+phone after you sign out and are deleted when you remove the dashboard.
 
 ## Notifications
 
