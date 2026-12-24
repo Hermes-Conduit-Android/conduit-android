@@ -17,11 +17,13 @@ import androidx.compose.foundation.text.contextmenu.provider.TextContextMenuProv
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -31,14 +33,21 @@ import androidx.compose.ui.test.center
 import androidx.compose.ui.test.centerRight
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import app.conduit.android.data.AppStrings
+import app.conduit.android.data.ChatDeviceSettings
+import app.conduit.android.proto.ChatMessage
+import app.conduit.android.proto.Role
+import app.conduit.android.ui.cards.replyContext
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -160,6 +169,55 @@ class MarkdownSelectionTest {
         composeRule.onNodeWithContentDescription("Copied").assertExists()
         composeRule.mainClock.advanceTimeBy(2_000)
         composeRule.onNodeWithContentDescription("Copy quote").assertExists()
+    }
+
+    @Test
+    fun theQuotesButtonKeepsCodeInAQuoteInsideIt() {
+        show { MarkdownContent("> > ```text\n> > **literal**\n> > ```") }
+        // The outer quote's button comes after its content, the inner quote included.
+        composeRule.onAllNodesWithContentDescription("Copy quote").onLast().performClick()
+        assertEquals("**literal**", clipboard())
+    }
+
+    /** Copies the last quote of a reply that shows its first 15 lines. */
+    private fun copyFromCollapsedReply(text: String) {
+        val saved = ChatDeviceSettings.values.value
+        try {
+            ChatDeviceSettings.update(app) { it.copy(collapseLongReplies = true, longReplyLines = 15) }
+            show {
+                val host = LocalContext.current
+                CompositionLocalProvider(LocalContext provides remember(host) { replyContext(host) }) {
+                    Column(Modifier.verticalScroll(rememberScrollState())) { MessageItem(ChatMessage("a", Role.Assistant, text)) }
+                }
+            }
+            composeRule.onNodeWithText("Show more").assertExists()
+            composeRule.onNodeWithText("line 16", substring = true).assertDoesNotExist()
+            composeRule.onNodeWithContentDescription("Copy quote").performScrollTo().performClick()
+        } finally {
+            ChatDeviceSettings.update(app) { saved }
+        }
+    }
+
+    @Test
+    fun aQuoteCutByACollapsedReplyIsCopiedWhole() {
+        val lines = (1..40).map { "line $it" }
+        copyFromCollapsedReply(lines.joinToString("\n") { "> $it" } + "\n\nAfter")
+        assertEquals(lines.joinToString("\n"), clipboard())
+    }
+
+    @Test
+    fun aCollapsedReplysCompleteQuoteStaysAsItIs() {
+        copyFromCollapsedReply("> Quoted\n\n" + (3..40).joinToString("\n") { "line $it" } + "\n> Other")
+        assertEquals("Quoted", clipboard())
+    }
+
+    @Test
+    fun aFoldsWordsAreSelectedWithoutItsHeader() {
+        show { MarkdownContent("Top\n\n<details><summary>Header</summary>\n\nInside\n\n</details>\n\nEnd") }
+        composeRule.onNodeWithText("Header").performClick()
+        dragSelect("Top", "End")
+        tapInMenu(TextContextMenuKeys.CopyKey)
+        assertEquals("Top\nInside\nEnd", clipboard())
     }
 
     private fun SemanticsNodeInteraction.top() = fetchSemanticsNode().boundsInRoot.top

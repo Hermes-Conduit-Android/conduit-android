@@ -1295,7 +1295,8 @@ tables, blockquotes, task lists, syntax-highlighted code) via the
 status) dispatched by type. A selection can run across a message's blocks.
 It takes the words on screen, not buttons, cards, list numbers or what is
 still behind **Show more**. A quote also has its own Copy button, which copies
-the whole quote as plain text. Two kinds of content render in a sandboxed
+the whole quote as plain text, also when a collapsed long reply shows only its
+start. Two kinds of content render in a sandboxed
 WebView instead, using only bundled assets:
 
 - **Math and diagrams.** KaTeX 0.19.1 draws `$…$`, `$$…$$`, `\(…\)`, and

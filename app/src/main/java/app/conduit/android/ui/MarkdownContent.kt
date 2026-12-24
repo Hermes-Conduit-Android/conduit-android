@@ -282,6 +282,8 @@ fun MarkdownContent(
     miniAppProfile: String? = null,
     /** True only for an agent's words in the chat: a file its `MEDIA:` tag names becomes a card. */
     allowFileCards: Boolean = false,
+    /** What follows [content] in a collapsed reply; a quote cut there is still copied whole. */
+    cutOff: String = "",
 ) {
     val files = LocalReplyFiles.current.takeIf { allowFileCards }
     val segments = remember(content, files != null, isComplete) {
@@ -319,6 +321,7 @@ fun MarkdownContent(
                             widgetKey = messageKey?.let { "$it:$index" },
                             allowMiniApps = allowMiniApps,
                             miniAppProfile = miniAppProfile,
+                            cutOff = if (index == segments.lastIndex) cutOff else "",
                         )
                     }
                     // Cards, players and pages show controls, not the message's words.
@@ -381,6 +384,7 @@ private fun RenderSegment(
     widgetKey: String? = null,
     allowMiniApps: Boolean = false,
     miniAppProfile: String? = null,
+    cutOff: String = "",
 ) {
     // Settings › Chat's text size and font, read here so a message redraws
     // the moment either moves (a CompositionLocal would need ChatScreen).
@@ -417,7 +421,7 @@ private fun RenderSegment(
 
     when (seg) {
         is TextSegment -> {
-            val blocks = remember(seg.text) { MarkdownDocumentParser.parse(seg.text) }
+            val blocks = remember(seg.text, cutOff) { MarkdownDocumentParser.parse(seg.text, cutOff) }
             RenderMarkdownBlocks(
                 blocks = blocks,
                 bodyStyle = bodyStyle,
@@ -1042,7 +1046,7 @@ private fun ConduitBlockQuoteCard(
                 Text(text = block.rawText, style = quoteStyle)
             }
         }
-        if (block.rawText.isNotEmpty()) CopyQuoteButton(block.rawText, if (usesAccentSurface) quoteColor else ConduitColors.TextTertiary)
+        if (block.wholeText.isNotEmpty()) CopyQuoteButton(block.wholeText, if (usesAccentSurface) quoteColor else ConduitColors.TextTertiary)
     }
 }
 
@@ -1288,11 +1292,13 @@ private fun ConduitDetailsBlock(
                 tint = accent,
                 modifier = Modifier.size(18.dp).rotate(rotation),
             )
-            Text(
-                text = block.summary.ifBlank { tr("Details") },
-                style = bodyStyle.copy(fontWeight = FontWeight.SemiBold),
-                modifier = Modifier.weight(1f),
-            )
+            DisableSelection {
+                Text(
+                    text = block.summary.ifBlank { tr("Details") },
+                    style = bodyStyle.copy(fontWeight = FontWeight.SemiBold),
+                    modifier = Modifier.weight(1f),
+                )
+            }
         }
         if (expanded && block.blocks.isNotEmpty()) {
             HorizontalDivider(thickness = 0.5.dp, color = dividerColor)
