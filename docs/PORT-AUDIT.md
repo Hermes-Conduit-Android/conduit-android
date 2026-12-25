@@ -48,6 +48,7 @@ This revision updates the 2026-12-09 audit (master `466893f`); it does not super
 **Voice**
 
 - **GPT-Live extras.** `VoiceMode.GptLive` is ported over WebRTC (`voice/live/GptLive*.kt`), with work handed to the chat the call is attached to. Missing from iOS' version: background jobs with corrections and read-backs, approvals and questions by voice, finding chats, web lookups, Hermes' memory, a spoken greeting, tone and extra instructions, and holding the call while another app has the audio.
+- **GPT-Live's own opening request (left out on purpose).** iOS sends a request GPT-Live makes before anybody has spoken, in the model's words (`LiveDelegationAdmission.take(opening:)`). Android sends nothing until the user has said something on the call, because a photo or file waiting in the chat would go along. GPT-Live is told to wait and to delegate what the user then asks for (`GptLiveConversationController.take`).
 - **Live-call tools.** A live call offers only `ask_thread` and `end_conversation`. Missing: jobs (`start_job`, `list_jobs`, `interrupt_job`), `show_on_screen`, approvals and questions by voice, find/open/read chat, recall memory, and the Hermes web search tool. See `voice/live/GeminiLiveInstructions.kt:40-43`.
 - **Listens with: provider keys and models setup.** Android covers the Hermes recognizer per bot, plus **All bots**. iOS's Listens with page also edits provider keys and models; those are still not ported.
 
@@ -67,7 +68,7 @@ This revision updates the 2026-12-09 audit (master `466893f`); it does not super
 **Connectors (Skills & tools)**
 
 - **Connector editor and OAuth sign-in.** There is no connector editor page, no in-app OAuth sign-in, no Add Server by hand, and no saved keys. An OAuth connector tells the user to finish signing in from the Hermes dashboard. See `ui/CapabilityExtras.kt:510-511` and `:732`.
-- **Hosted Apps directory.** There is no Apps page or Browse Apps, so a chat's connect card that suggests apps only lists them, and app rows show an icon instead of the app's logo. The voice screens don't draw connect cards (`ui/ConnectionCard.kt`).
+- **Hosted apps: kept list and voice.** The Apps section, Browse Apps and an app's page are built (`data/HostedApps.kt`, `ui/HostedAppsScreen.kt`), but Android reads the list each time instead of opening on a kept copy, and the voice screens don't draw connect cards (`ui/ConnectionCard.kt`).
 
 **Groups and rooms**
 

@@ -367,14 +367,38 @@ class GptLiveConversationControllerTest {
         }
     }
 
-    @Test fun aFramelessRequestBeforeAnyWordsUsesItsText() {
+    /** iOS sends such an opening (`LiveDelegationAdmission.take(opening:)`). */
+    @Test fun aRequestBeforeTheUserHasSpokenIsNotSent() {
         host.answerFrameless()
-        call {
+        for (waiting in listOf(null, SharedPictureKind.PHOTO, SharedPictureKind.SCREENSHOT)) call {
+            picture = waiting
             peer.started()
-            framelessDelegation("d1", "check the mail")
-            assertEquals(listOf("check the mail"), chat.sent)
+            framelessDelegation("d1", "describe the photo")
+            assertTrue(toldThatNothingWasSaid())
+            // Neither when the model tries again, nor after its own words.
+            frameless("""{"type":"turn.done","turn":{"role":"assistant","transcript":"I'll look at it."}}""")
+            framelessDelegation("d2", "describe the photo")
+            advanceTimeBy(20_000)
+            framelessDelegation("d3", "")
+            assertTrue(toldThatNothingWasSaid())
+            assertEquals(emptyList<String>(), chat.sent)
+            assertEquals(VoiceState.Listening, call.state)
         }
     }
+
+    @Test fun aGaRequestBeforeTheUserHasSpokenIsNotSent() = call {
+        peer.started()
+        peer.delegation("d1")
+        advanceTimeBy(10_000)
+        assertTrue(GptLiveInstructions.NOTHING_SAID_YET in peer.appended("session.thinking.append"))
+        assertEquals(emptyList<String>(), chat.sent)
+        peer.user("check my mail")
+        peer.delegation("d2")
+        advanceTimeBy(1_000)
+        assertEquals(listOf("check my mail"), requests())
+    }
+
+    private fun toldThatNothingWasSaid() = GptLiveInstructions.NOTHING_SAID_YET in peer.sent.last().toString()
 
     private fun framelessTurn(words: String) = frameless("""{"type":"turn.done","turn":{"role":"user","transcript":"$words"}}""")
 
@@ -383,17 +407,21 @@ class GptLiveConversationControllerTest {
 
     @Test fun aFramelessRequestAheadOfItsTranscriptIsSentOnce() {
         host.answerFrameless()
-        for (hasSpeechEvent in listOf(true, false)) for (gap in listOf(0L, 1_500L, 4_000L)) call {
+        for (hasSpeechEvent in listOf(true, false)) for (gap in listOf(0L, 1_500L, 4_000L)) for (greets in setOf(!hasSpeechEvent, false)) call {
             chat.sent.clear()
             chat.updates.value = emptyList<ChatMessage>() to false
             peer.started()
             if (hasSpeechEvent) frameless("""{"type":"input_audio_buffer.speech_started"}""")
             framelessDelegation("d1", "send Bob the report")
-            // Somebody has begun to speak: the words themselves are on their way.
-            assertEquals(if (hasSpeechEvent) 0 else 1, chat.sent.size)
+            // The words themselves are on their way.
+            assertEquals(0, chat.sent.size)
             advanceTimeBy(gap)
-            if (!hasSpeechEvent) framelessTurn("Hermes, please.")
+            val greeting = if (greets) "Hermes, please. " else ""
+            if (greeting.isNotEmpty()) framelessTurn(greeting)
             framelessTurn("Send Bob the report.")
+            assertEquals(listOf(greeting + "Send Bob the report."), requests())
+            // The model was told to wait for the user, and may delegate it again.
+            framelessDelegation("again", "send Bob the report")
             advanceTimeBy(1_000)
             assertEquals(1, chat.sent.size)
             chat.reply("Sent.")
@@ -463,13 +491,11 @@ class GptLiveConversationControllerTest {
             chat.updates.value = emptyList<ChatMessage>() to false
             peer.started()
             framelessDelegation("d1", "check the weather")
-            advanceTimeBy(1_000)
-            chat.reply("Sunny.")
-            advanceTimeBy(9_000)
+            advanceTimeBy(10_000)
             if (hasSpeechEvent) speechStarted()
             framelessTurn("Check the weather in Paris for tomorrow, please.")
             framelessDelegation("d2", "check the weather in Paris for tomorrow")
-            assertEquals(listOf("check the weather", "Check the weather in Paris for tomorrow, please."), requests())
+            assertEquals(listOf("Check the weather in Paris for tomorrow, please."), requests())
         }
     }
 
@@ -537,44 +563,141 @@ class GptLiveConversationControllerTest {
             peer.started()
             advanceTimeBy(6_000)
             framelessDelegation("d1", "check the mail")
-            assertEquals(listOf("check the mail"), chat.sent)
+            assertTrue(toldThatNothingWasSaid())
+            framelessTurn("Check the mail.")
+            assertEquals(listOf("Check the mail."), chat.sent)
         }
     }
 
-    @Test fun aNoiseBeforeTheOpeningDoesNotHoldItBack() {
+    @Test fun aNewCallStartsFromNothing() {
         host.answerFrameless()
         call {
             peer.started()
-            speechStarted()
-            framelessTurn("")
-            advanceTimeBy(10_000)
+            framelessTurn("Nice weather today.")
+            call.close()
+            call.start()
+            peer.started()
             framelessDelegation("d1", "check the mail")
-            assertEquals(listOf("check the mail"), chat.sent)
+            assertTrue(toldThatNothingWasSaid())
+            advanceTimeBy(10_000)
+            assertEquals(emptyList<String>(), chat.sent)
         }
     }
 
-    @Test fun aFramelessOpeningIsNotSentAgainInOtherWordsOrByTheModel() {
+    /** The wait for a request's last words, which are no request of their own, ends with its call. */
+    @Test fun aNewCallTakesItsFirstWordsForItself() = call {
+        peer.started()
+        peer.user("check my mail")
+        peer.delegation("d1")
+        advanceTimeBy(1_000)
+        chat.reply("Nothing new.")
+        call.close()
+        call.start()
+        peer.started()
+        peer.user("what is the time")
+        peer.delegation("d1")
+        advanceTimeBy(1_000)
+        assertEquals(listOf("check my mail", "what is the time"), requests())
+    }
+
+    @Test fun wordsSaidBeforeALostConnectionStillCount() {
+        host.answerFrameless()
+        for (saidBefore in listOf(true, false)) call {
+            chat.sent.clear()
+            chat.updates.value = emptyList<ChatMessage>() to false
+            peer.started()
+            if (saidBefore) framelessTurn("Check the mail.") else framelessDelegation("d1", "check the mail")
+            peer.listener.onDisconnected()
+            peer.started()
+            framelessDelegation("d2", "check the mail")
+            advanceTimeBy(10_000)
+            assertEquals(if (saidBefore) listOf("Check the mail.") else emptyList<String>(), requests())
+            assertEquals(!saidBefore, toldThatNothingWasSaid())
+        }
+    }
+
+    @Test fun aNoiseIsNotTheUserSpeaking() {
+        host.answerFrameless()
+        // Speech that never got words, an empty turn, and one written down as punctuation; before the request and after.
+        for (noise in listOf(null, "", "...")) for (isFirst in listOf(true, false)) call {
+            chat.sent.clear()
+            chat.updates.value = emptyList<ChatMessage>() to false
+            peer.started()
+            speechStarted()
+            if (isFirst) noise?.let(::framelessTurn)
+            framelessDelegation("d1", "check the mail")
+            if (!isFirst) noise?.let(::framelessTurn)
+            advanceTimeBy(10_000)
+            framelessDelegation("d2", "")
+            assertTrue("$noise", toldThatNothingWasSaid())
+            assertEquals("$noise", emptyList<String>(), chat.sent)
+
+            framelessTurn("Check the mail.")
+            framelessDelegation("d3", "check the mail")
+            assertEquals("$noise", listOf("Check the mail."), chat.sent)
+        }
+    }
+
+    @Test fun aCallFromHermesOpensAndWaitsForTheUser() {
+        host.answerFrameless()
+        call(isCallFromHermes = true) {
+            peer.started()
+            assertEquals(VoiceState.Listening, call.state)
+            frameless("""{"type":"turn.done","turn":{"role":"assistant","transcript":"Hi, it's Hermes."}}""")
+            assertEquals("Hi, it's Hermes.", call.lastReply)
+            framelessDelegation("d1", "check the deploy")
+            advanceTimeBy(10_000)
+            assertEquals(emptyList<String>(), chat.sent)
+            framelessTurn("Did the deploy finish?")
+            framelessDelegation("d2", "did the deploy finish")
+            assertEquals(listOf("Did the deploy finish?"), requests())
+            assertTrue(chat.sent.single().contains("Assistant: Hi, it's Hermes."))
+        }
+    }
+
+    @Test fun anOpeningDoesNotStandInTheWayOfTheFirstRequest() {
+        host.answerFrameless()
+        for (hasSpeechEvent in listOf(true, false)) for (opening in listOf("describe the photo", "")) call {
+            chat.sent.clear()
+            chat.updates.value = emptyList<ChatMessage>() to false
+            peer.started()
+            // Somebody coughs while the model opens the call.
+            if (opening.isEmpty()) speechStarted()
+            framelessDelegation("d1", opening)
+            speechStarted()
+            framelessTurn("")
+            advanceTimeBy(1_000)
+            if (hasSpeechEvent) speechStarted()
+            framelessDelegation("d2", "check my mail")
+            framelessTurn("Check my mail.")
+            assertEquals(listOf("Check my mail."), chat.sent)
+        }
+    }
+
+    @Test fun aRequestInOtherWordsThanTheOpeningsIsSentOnce() {
         host.answerFrameless()
         call {
             peer.started()
             framelessDelegation("d1", "send Bob the report")
             advanceTimeBy(1_000)
             framelessTurn("Could Bob get the report?")
+            framelessDelegation("d2", "send Bob the report")
             chat.reply("Sent.")
             advanceTimeBy(20_000)
-            framelessDelegation("d2", "send Bob the report")
+            framelessDelegation("d3", "send Bob the report")
             assertEquals(1, chat.sent.size)
             framelessTurn("What is the weather?")
-            framelessDelegation("d3", "weather")
-            assertEquals(listOf("send Bob the report", "What is the weather?"), requests())
+            framelessDelegation("d4", "weather")
+            assertEquals(listOf("Could Bob get the report?", "What is the weather?"), requests())
         }
     }
 
-    @Test fun nothingSaidOrWrittenByTheModelRunsASlashCommand() {
+    @Test fun nothingSaidRunsASlashCommand() {
         host.answerFrameless()
         call {
             peer.started()
-            framelessDelegation("d1", " //reset now")
+            framelessTurn(" //reset now")
+            framelessDelegation("d1", "reset now")
             assertEquals(listOf("reset now"), chat.sent)
         }
     }

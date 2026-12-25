@@ -117,12 +117,6 @@ class GptLiveConversationController(
     private class Early(val delegation: Delegation, val words: String, var anyWords: Boolean, val until: Long)
     private var early: Early? = null
 
-    /**
-     * The first request, when it went out by the text the model wrote: words that say it by [openingUntil] are the
-     * same request, and later ones a new one.
-     */
-    private var openingText: String? = null
-    private var openingUntil = NEVER
     private var speechStartedAt = NEVER
     private var lastUserSpeechAt = NEVER
     private var lastModelSpeechAt = NEVER
@@ -344,15 +338,12 @@ class GptLiveConversationController(
         // A turn can arrive whole, with no pieces before it.
         if (userLine == null && transcript.isNotEmpty()) hear(transcript)
         val waiting = early
-        early = null
+        // One that names its words may find them in the next turn: "Hermes, please." can come first.
+        early = waiting?.takeIf { !it.anyWords }
         val line = userLine ?: return
         userLine = null
-        if (transcript.isNotEmpty()) line.text = transcript
-        if (repeatsOpening((freshLines() + line).distinct())) {
-            freshLines().forEach { it.handled = true }
-            openingText = null
-        }
-        if (endRequestedAt != null || line.handled) return
+        if (hasWords(transcript)) line.text = transcript
+        if (endRequestedAt != null || line.handled || !hasWords(line.text)) return
         if (VoiceSpokenCommands.asksToEndCall(line.text)) {
             requestEnd()
             return
@@ -378,52 +369,49 @@ class GptLiveConversationController(
 
     // --- work for Hermes ---
 
-    private fun freshLines() = lines.filter { it.isUser && !it.handled }
+    private fun freshLines() = lines.filter { it.isUser && !it.handled && hasWords(it.text) }
 
-    /** Whether [said] is the request that already went out as [openingText], case and punctuation aside. */
-    private fun repeatsOpening(said: List<Line>): Boolean {
-        val sent = openingText?.takeIf { now() <= openingUntil }?.let(::wordsOf) ?: return false
-        return wordsOf(said.joinToString(" ") { it.text }).contains(sent)
-    }
+    private fun freshWords() = freshLines().joinToString(" ") { it.text.trim() }
+
+    /** A noise can be written down as punctuation alone. */
+    private fun hasWords(text: String) = wordsOf(text).isNotBlank()
 
     private fun wordsOf(text: String) = text.lowercase().split(NOT_IN_WORDS).filter { it.isNotEmpty() }.joinToString(" ", " ", " ")
 
     /**
      * Passes a delegation on. The request is what the user said since the last one: the GA events carry no text, and
-     * the frameless ones may carry only its last piece. Without new words there is no request, but a call may open
-     * with one before anybody was heard to speak (iOS `opening`): that goes out by its text.
+     * the frameless ones may carry only its last piece. Without new words there is no request, whatever the model
+     * wrote. iOS lets it open a call with one of its own (`opening`); here nothing goes out before the user has spoken,
+     * because a picture waiting in the chat would go along.
      */
     private fun take(delegation: Delegation, text: String) {
         if (endRequestedAt != null) return
-        val words = freshLines().joinToString(" ") { it.text.trim() }
+        val words = freshWords()
         if (VoiceSpokenCommands.isEndCallMarker(text) || VoiceSpokenCommands.asksToEndCall(words)) {
             requestEnd()
             return
         }
-        val isOpening = words.isEmpty() && openingText == null && speechStartedAt == NEVER && lines.none(Line::isUser)
-        val request = if (isOpening) text.trim() else words
-        if (request.isEmpty() || isSettling) {
+        if (words.isEmpty() || isSettling) {
             val hasBegun = now() - speechStartedAt <= EARLY_WINDOW_MS
-            val isWaiting = !isSettling && (hasBegun || text.isNotBlank()) && early.let { it == null || now() > it.until }
+            // One that still looks for its own words, such as the model's opening, makes way for the next.
+            val isFree = early.let { it == null || !it.anyWords || now() > it.until }
+            val isWaiting = !isSettling && (hasBegun || text.isNotBlank()) && isFree
             if (isWaiting) early = Early(delegation, wordsOf(text), anyWords = hasBegun, now() + EARLY_WINDOW_MS)
-            session?.append(
-                if (isWaiting) GptLiveInstructions.WAITING_FOR_INPUT else GptLiveInstructions.NO_NEW_INPUT,
-                GptLiveProtocol.Channel.Commentary,
-                delegation.id,
-            )
+            val hasSpoken = lines.any { it.isUser && hasWords(it.text) }
+            val answer = when {
+                isWaiting && (hasSpoken || speechStartedAt != NEVER) -> GptLiveInstructions.WAITING_FOR_INPUT
+                hasSpoken -> GptLiveInstructions.NO_NEW_INPUT
+                else -> GptLiveInstructions.NOTHING_SAID_YET
+            }
+            session?.append(answer, GptLiveProtocol.Channel.Commentary, delegation.id)
             return
         }
         early = null
-        openingText = request.takeIf { isOpening }
-        if (isOpening) {
-            openingUntil = now() + EARLY_WINDOW_MS
-            handledUntil = now() + GptLiveProtocol.TAIL_WINDOW_MS
-        }
         if (askJob?.isActive == true) {
             refuse(delegation)
             return
         }
-        askJob = scope.launch { ask(delegation, request) }
+        askJob = scope.launch { ask(delegation) }
         if (state != VoiceState.Speaking) rest()
     }
 
@@ -439,14 +427,14 @@ class GptLiveConversationController(
         }
     }
 
-    private suspend fun ask(delegation: Delegation, taken: String) {
+    private suspend fun ask(delegation: Delegation) {
         settle()
         if (endRequestedAt != null) return
         if (chat.updates.first().second) {
             refuse(delegation)
             return
         }
-        val request = freshLines().joinToString(" ") { it.text.trim() }.ifEmpty { taken }
+        val request = freshWords()
         val recent = recentConversation()
         lines.forEach { if (it.isUser) it.handled = true }
         speechStartedAt = NEVER
@@ -461,7 +449,7 @@ class GptLiveConversationController(
             }
         }
         try {
-            // What was said, or what the model wrote, is never a slash command.
+            // What was said is never a slash command.
             answer(delegation, request.trimStart { it == '/' || it.isWhitespace() } + recent)
         } finally {
             waiting.cancel()
@@ -503,7 +491,7 @@ class GptLiveConversationController(
     /** The last few lines before the request, for what it refers to; empty when it opened the conversation. */
     private fun recentConversation(): String {
         val fresh = freshLines()
-        val earlier = lines.takeWhile { it !== fresh.lastOrNull() }.filter { it !in fresh }
+        val earlier = lines.takeWhile { it !== fresh.lastOrNull() }.filter { it !in fresh && hasWords(it.text) }
         val picked = ArrayDeque<String>()
         var size = 0
         for (line in earlier.takeLast(CONTEXT_LINES).asReversed()) {
@@ -603,7 +591,7 @@ class GptLiveConversationController(
         hangUp()
         lines.clear()
         delegations.clear()
-        openingText = null
+        handledUntil = NEVER
         notices.clear()
         note = ""
         state = VoiceState.Idle
@@ -644,7 +632,7 @@ class GptLiveConversationController(
         /** iOS `maximumReconnectAttempts`, after the first new session. */
         const val MAX_REJOIN_ATTEMPTS = 3
 
-        /** iOS `LiveDelegationAdmission`: how long a delegation waits for its words, and an opening for its own. */
+        /** iOS `LiveDelegationAdmission`: how long a delegation waits for its words. */
         const val EARLY_WINDOW_MS = 5_000L
 
         /** The last words of a request have come when none did for this long. */

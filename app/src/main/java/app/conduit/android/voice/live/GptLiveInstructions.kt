@@ -69,6 +69,7 @@ When the user says goodbye to you, even at the end of a longer sentence (not a g
 
     const val WORKING_IN_CHAT = "This is being worked on in the chat. The reply will follow on this delegation; don't guess it."
     const val NO_NEW_INPUT = "No new user input. Do not repeat a previous request or claim a new send."
+    const val NOTHING_SAID_YET = "Nothing was sent: the user hasn't said anything on this call yet. Wait until they speak, then delegate what they ask for. Don't respond to this note."
     const val WAITING_FOR_INPUT = "No new request sent yet. Wait for the final words. If no send is confirmed, ask the user to repeat; do not retry yourself."
 
     const val WAITING_FOR_USER = "The request waits for the user's approval or an answer. They can give it in this chat in Conduit, and then the work goes on."

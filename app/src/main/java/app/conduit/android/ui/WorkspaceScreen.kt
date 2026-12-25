@@ -97,7 +97,6 @@ import app.conduit.android.data.trf
 import app.conduit.android.data.workspaceChangeMessage
 import app.conduit.android.net.DashboardHttpException
 import app.conduit.android.net.dashboardErrorMessage
-import app.conduit.android.proto.ProjectSummary
 import app.conduit.android.proto.WorkspaceEntry
 import app.conduit.android.ui.theme.ConduitBackdrop
 import app.conduit.android.ui.theme.ConduitCapsuleIconButton
@@ -115,6 +114,7 @@ import app.conduit.android.ui.theme.ConduitTopBar
 import app.conduit.android.ui.theme.conduitSoftEdgeFade
 import coil3.ImageLoader
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
@@ -405,6 +405,16 @@ fun WorkspaceScreen(
             }
 
             when {
+                controller.root == null && controller.starting -> Box(
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 160.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(22.dp),
+                        color = ConduitColors.Accent,
+                        strokeWidth = 2.dp,
+                    )
+                }
                 controller.root == null -> ConduitEmptyState(
                     icon = Icons.Rounded.FolderOpen,
                     title = tr("No Folder Yet"),
@@ -620,32 +630,59 @@ private class WorkspaceController(
     var round by mutableIntStateOf(0)
         private set
 
-    /** Opens [picked], when it still is one of the roots, else the first. */
+    private var projectsRead = false
+    private var starts by mutableIntStateOf(0)
+    /** The folders to show aren't known yet. */
+    val starting get() = starts > 0
+
+    /**
+     * Opens [picked], the folder the person chose, when it still is one of the roots, else the first. Runs
+     * again when the chat's folder becomes known, which cancels the run before it, reads and all.
+     */
     suspend fun start(initialPath: String?, picked: String?) {
-        if (roots.isEmpty()) roots = loadRoots(initialPath)
-        val first = roots.firstOrNull { it.path == picked } ?: roots.firstOrNull()
-        first?.let { if (root == null) open(it.path) }
+        starts++
+        try {
+            val chat = initialPath?.trim()?.takeIf { it.isNotEmpty() }
+            if (chat != null) {
+                roots = listOf(WorkspaceRootOption(chat, tr("This chat's folder"), isChat = true)) +
+                    roots.filterNot { it.isChat || samePath(it.path, chat) }
+            }
+            coroutineScope {
+                // The chat's folder doesn't need the projects, which may take long or fail.
+                val known = if (picked == null) roots.isNotEmpty() else roots.any { it.path == picked }
+                val opening = if (known) launch { openFirst(picked) } else null
+                if (!projectsRead) readProjects()
+                if (opening == null) openFirst(picked)
+            }
+        } finally {
+            starts--
+        }
     }
 
-    private suspend fun loadRoots(initialPath: String?): List<WorkspaceRootOption> {
-        val options = ArrayList<WorkspaceRootOption>()
-        val chat = initialPath?.trim()?.takeIf { it.isNotEmpty() }
-        if (chat != null) options += WorkspaceRootOption(chat, tr("This chat's folder"), isChat = true)
-        val projects: List<ProjectSummary> = try {
+    private suspend fun readProjects() {
+        val projects = try {
             connection.projects(profile)
         } catch (t: CancellationException) {
             throw t
         } catch (t: Throwable) {
-            if (options.isEmpty()) error = message(t)
-            emptyList()
+            if (roots.isEmpty()) error = message(t)
+            return
         }
+        projectsRead = true
+        if (root == null) error = null
         projects.forEach { project ->
             val path = project.primaryPath?.trim().orEmpty()
-            if (path.isEmpty()) return@forEach
-            val seen = options.any { WorkspacePaths.normalized(it.path) == WorkspacePaths.normalized(path) }
-            if (!seen) options += WorkspaceRootOption(path, project.title)
+            if (path.isNotEmpty() && roots.none { samePath(it.path, path) }) roots = roots + WorkspaceRootOption(path, project.title)
         }
-        return options
+    }
+
+    private fun samePath(a: String, b: String) = WorkspacePaths.normalized(a) == WorkspacePaths.normalized(b)
+
+    /** The first folder, unless the person is already in another; one whose read was cancelled is read again. */
+    private suspend fun openFirst(picked: String?) {
+        val current = root?.takeIf { it == picked || expanded.isNotEmpty() }
+        val first = roots.firstOrNull { it.path == picked } ?: roots.firstOrNull()
+        (current ?: first?.path)?.let { open(it) }
     }
 
     suspend fun open(path: String) {

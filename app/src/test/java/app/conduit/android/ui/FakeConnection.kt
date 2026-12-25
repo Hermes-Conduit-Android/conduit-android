@@ -59,6 +59,17 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
     override fun needsYouApi(): NeedsYouApi? = needsYouApiResult
     override suspend fun activeSessions(profile: String) = activeSessionsResult
 
+    var hostedApps: app.conduit.android.data.HostedAppsApi? = null
+    override fun hostedAppsApi(profile: String?) = hostedApps
+
+    var connectors = emptyList<app.conduit.android.data.ConnectorServer>()
+    override suspend fun connectorServers() = connectors
+    val connectorTests = mutableListOf<String>()
+    override suspend fun testConnector(name: String): app.conduit.android.data.ConnectorProbe {
+        connectorTests += name
+        return app.conduit.android.data.ConnectorProbe(true, null, emptyList())
+    }
+
     var lastCredentials: Credentials? = null
     override val dashboardProfile = MutableStateFlow<String?>(null)
     var saved: Credentials? = null
@@ -550,6 +561,7 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
     // projects (plan 2, task 2.7 slice B)
     var projectsResult: List<ProjectSummary> = emptyList()
     var projectsError: Throwable? = null
+    var projectsGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
     val projectsCalls = mutableListOf<String?>()
     var projectSessionsResult: ProjectSessionDetail? = null
     var projectSessionsError: Throwable? = null
@@ -626,6 +638,7 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
 
     override suspend fun projects(profile: String?): List<ProjectSummary> {
         projectsCalls += profile
+        projectsGate?.await()
         projectsError?.let { throw it }
         return projectsResult
     }
