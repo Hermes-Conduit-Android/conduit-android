@@ -524,7 +524,7 @@ fun AppNav(
         // with the workstream's and Back would no longer return to it.
         openSessionLink(
             pending,
-            onScreenStored = chatOnScreen(currentRoute, at.far?.id),
+            onScreenStored = chatOnScreen(currentRoute, at.far?.id, pending.link.profile),
             botWorkStore = at.botWork,
             onAlreadyOnScreen = { link -> dispatchAlreadyOnScreenVoiceLaunch(link, at.id) },
         ) { nav.navigate(at.route(it)) }
@@ -541,9 +541,10 @@ fun AppNav(
         val resolved = resolveLinkedBotChat(at.link, pending.link.profile)
         if (resolved != null) {
             val (botChatId, resolvedProfile) = resolved
-            // Its dashboard may have gone while the chat was looked up.
-            if (botChatId != chatOnScreen(currentRoute, at.far?.id) && openDashboard(app, pending.dashboard) != null) {
-                nav.navigate(at.route(ChatStoredRoute.build(botChatId, resolvedProfile)))
+            // Its dashboard may have gone, or come on screen, while the chat was looked up.
+            val now = openDashboard(app, pending.dashboard)
+            if (now != null && botChatId != chatOnScreen(currentRoute, now.far?.id, resolvedProfile)) {
+                nav.navigate(now.route(ChatStoredRoute.build(botChatId, resolvedProfile)))
             }
         }
         BotLinkBus.consume(pending)
@@ -1681,18 +1682,33 @@ private class OpenDashboard(private val app: ConduitApp, val far: KeptDashboard?
 
 /** The dashboard on screen for null, else the combined one [id]; null when that isn't connected any more. */
 private fun openDashboard(app: ConduitApp, id: String?): OpenDashboard? =
-    if (id == null) OpenDashboard(app) else app.combinedDashboards.kept(id)?.let { OpenDashboard(app, it) }
+    if (id == null || id == app.dashboardRegistry.activeId()) OpenDashboard(app)
+    else app.combinedDashboards.kept(id)?.let { OpenDashboard(app, it) }
 
-private fun chatOnScreen(entry: NavBackStackEntry?, farId: String?): String? = chatOnScreen(
+private fun chatOnScreen(entry: NavBackStackEntry?, farId: String?, profile: String?): String? = chatOnScreen(
     route = entry?.destination?.route,
     stored = entry?.arguments?.getString(ARG_STORED),
     dashboard = entry?.arguments?.getString(ARG_DASHBOARD),
     farId = farId,
+    openProfile = entry?.arguments?.getString(ARG_PROFILE),
+    profile = profile,
 )
 
-/** The stored id of the chat on screen, unless it is on another dashboard than [farId] (null: the active one). */
-internal fun chatOnScreen(route: String?, stored: String?, dashboard: String?, farId: String?): String? =
-    stored.takeIf { route?.removePrefix(FAR_PATTERN) == ROUTE_CHAT_STORED && dashboard == farId }
+/**
+ * The stored id of the chat on screen, unless it is on another dashboard than [farId] (null: the active one)
+ * or in another profile than [profile]. A route or link that names no profile counts as the same one.
+ */
+internal fun chatOnScreen(
+    route: String?,
+    stored: String?,
+    dashboard: String?,
+    farId: String?,
+    openProfile: String? = null,
+    profile: String? = null,
+): String? = stored.takeIf {
+    route?.removePrefix(FAR_PATTERN) == ROUTE_CHAT_STORED && dashboard == farId &&
+        (openProfile.isNullOrBlank() || profile.isNullOrBlank() || openProfile == profile)
+}
 
 /**
  * A screen that also opens in place for another combined dashboard, under [FAR_PATTERN] (iOS 2.5):

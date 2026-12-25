@@ -343,8 +343,11 @@ class RegistryCredentialStore(
         registry.upsert(c)
     }
 
-    /** The registry holds the renewal already. */
-    override fun saveTakenOver(c: Credentials) = inner.save(c)
+    /** The registry holds the renewal already, unless a switch saved the retired sign-in over it meanwhile. */
+    override fun saveTakenOver(from: AuthMode?, c: Credentials) {
+        inner.save(c)
+        registry.find(c.baseUrl)?.let { registry.renewSignIn(it.id, from, c, late = true) }
+    }
 
     override fun load(): Credentials? = inner.load()
 

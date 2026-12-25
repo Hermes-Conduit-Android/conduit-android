@@ -287,6 +287,42 @@ class CombinedDashboardsTest {
         assertEquals("and the retired grant never goes back over it", "next", r.grant())
     }
 
+    @Test fun `a token renewed just before a switch saves the retired one is put back everywhere`() {
+        val inner = InMemoryCredentialStore()
+        val r = renewedAfter { r, connection, store ->
+            connection.release()
+            store.released = true
+            val primary = RegistryCredentialStore(inner, r)
+            val onScreen = Connection(primary, OkHttpClient(), scope, access = CloudflareAccessCell())
+            onScreen.networkChanged(available = false)
+            val retired = r.entry("id1")!!.credentials()!!
+            r.onRenewedLate = { _, from, renewed ->
+                onScreen.resumeSaved(retired)
+                onScreen.adoptRenewal(from, renewed)
+            }
+        }
+        assertEquals("next", (inner.load()!!.mode as AuthMode.Bearer).refreshToken)
+        assertEquals("a switch back reads the renewed grant too", "next", r.grant())
+    }
+
+    @Test fun `a token renewed after biometric unlock was turned on leaves it on`() {
+        val inner = InMemoryCredentialStore()
+        val r = renewedAfter { r, connection, store ->
+            connection.release()
+            store.released = true
+            val primary = RegistryCredentialStore(inner, r)
+            val onScreen = Connection(primary, OkHttpClient(), scope, access = CloudflareAccessCell())
+            r.onRenewedLate = { _, from, renewed -> onScreen.adoptRenewal(from, renewed) }
+            onScreen.networkChanged(available = false)
+            onScreen.resumeSaved(r.entry("id1")!!.credentials()!!)
+            // Settings saves it past the connection (`SessionsViewModel.setRequireBiometric`).
+            primary.save(primary.load()!!.copy(requireBiometric = true))
+        }
+        assertEquals("next", (inner.load()!!.mode as AuthMode.Bearer).refreshToken)
+        assertTrue("the next launch asks for the unlock", inner.load()!!.requireBiometric)
+        assertTrue(r.entry("id1")!!.requireBiometric)
+    }
+
     @Test fun `a token renewed while its dashboard is being left doesn't sign it out`() {
         val r = renewedAfter { r, connection, store ->
             connection.release()

@@ -724,16 +724,17 @@ class Connection(
                 return@synchronized
             }
             if (current.mode != from || current.baseUrl != renewed.baseUrl) return@synchronized
-            val updated = current.copy(mode = renewed.mode)
+            // The unlock setting is saved past this connection: its own copy may be the older one.
+            val updated = current.copy(mode = renewed.mode, requireBiometric = renewed.requireBiometric)
             rest = null
             configApi = null
             after = if (!signedIn && !manualClose && signInsUnderWay == 0 && terminalAuthFailedCredentials == current) {
                 // The renewed grant replaces the one that failed: clear the failure and connect again.
-                resumeSavedLocked(updated, store::saveTakenOver)
+                resumeSavedLocked(updated) { store.saveTakenOver(from, it) }
             } else {
                 // Saved too: a restart before the next renewal would load the retired grant over it.
                 credentials = updated
-                store.saveTakenOver(updated)
+                store.saveTakenOver(from, updated)
                 null
             }
         }

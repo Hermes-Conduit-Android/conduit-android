@@ -62,8 +62,8 @@ interface CredentialStore {
     /** [c] renews the sign-in [from], by a request that outlived its connection. Only a kept dashboard's store takes it. */
     fun saveLate(from: AuthMode?, c: Credentials) = Unit
 
-    /** [c] took over a sign-in renewed late: saved without making its dashboard the active one again. */
-    fun saveTakenOver(c: Credentials) = save(c)
+    /** [c] took over the late renewal of [from]: saved without making its dashboard the active one again. */
+    fun saveTakenOver(from: AuthMode?, c: Credentials) = save(c)
 
     /**
      * Ends the saved sign-in (Sign Out), keeping its address and username:

@@ -153,6 +153,16 @@ class SessionLinkRouteTest {
     }
 
     @Test
+    fun aChatOfTheSameIdInAnotherProfileIsNotTheOneOnScreen() {
+        val far = "far/{dashboard}/${ChatStoredRoute.PATTERN}"
+        fun open(openProfile: String?, profile: String?) = chatOnScreen(far, id, "work", "work", openProfile, profile)
+        assertNull(open("atlas", "mira"))
+        assertEquals(id, open("atlas", "atlas"))
+        assertEquals("a link without a profile", id, open("atlas", null))
+        assertEquals("a chat opened without one", id, open(null, "mira"))
+    }
+
+    @Test
     fun alreadyOnScreenVoiceLaunchLeavesRequestPendingUntilDestinationSubscribes() = runBlocking {
         val link = ConduitSessionLink(id, "work", dashboard = "dash-1")
         VoiceLaunch.request(profile = "work", dashboardId = "dash-1", sessionId = id)
