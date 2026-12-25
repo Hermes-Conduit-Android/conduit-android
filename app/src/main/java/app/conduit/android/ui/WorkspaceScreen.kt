@@ -101,6 +101,8 @@ import app.conduit.android.ui.theme.conduitSoftEdgeFade
 import coil3.ImageLoader
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
 /**
@@ -492,8 +494,8 @@ private class WorkspaceController(
     var canChange by mutableStateOf(false)
         private set
 
-    /** The person chose [root], so the chat's folder doesn't replace it. */
-    private var picked = false
+    /** The folder the person chose, which the chat's doesn't replace. */
+    private var picked: String? = null
     private var starts by mutableIntStateOf(0)
     /** The folders to show aren't known yet. */
     val starting get() = starts > 0
@@ -521,9 +523,9 @@ private class WorkspaceController(
         if (projectRoots != null) return
         val projects = try {
             connection.projects(profile)
-        } catch (t: CancellationException) {
-            throw t
         } catch (t: Throwable) {
+            // Hermes not answering in time is a CancellationException too: only this screen's own ends here.
+            currentCoroutineContext().ensureActive()
             if (roots.isEmpty()) error = message(t)
             return
         }
@@ -535,12 +537,12 @@ private class WorkspaceController(
 
     /** The first folder, unless the person is already in another; one whose read was cancelled is read again. */
     private suspend fun openFirst() {
-        val current = root?.takeIf { open -> (picked || expanded.isNotEmpty()) && roots.any { it.path == open } }
+        val current = root?.takeIf { open -> (open == picked || expanded.isNotEmpty()) && roots.any { it.path == open } }
         (current ?: roots.firstOrNull()?.path)?.let { open(it) }
     }
 
     suspend fun pick(path: String) {
-        picked = true
+        picked = path
         open(path)
     }
 
