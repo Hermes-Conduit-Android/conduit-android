@@ -167,6 +167,7 @@ import app.conduit.android.data.CategorizedChats
 import app.conduit.android.data.ChatCategories
 import app.conduit.android.data.ChatListSections
 import app.conduit.android.data.ChatMutes
+import app.conduit.android.data.FeedDots
 import app.conduit.android.data.FeedsState
 import app.conduit.android.data.HermesInboxState
 import app.conduit.android.data.HermesInboxStore
@@ -390,7 +391,8 @@ fun SessionsScreen(
     val feedsStore = remember(appInstance) { appInstance?.let { app -> runCatching { app.feedsStore }.getOrNull() } }
     val feedsState by (feedsStore?.state ?: EMPTY_FEEDS_STATE_FLOW).collectAsStateWithLifecycle()
     val inboxAvailable = inboxState.available || pluginCaps.servesFeeds
-    val inboxUnread = inboxState.unreadCount + feedsState.unread
+    val criticalOnlyFeeds by FeedDots.criticalOnly.collectAsStateWithLifecycle()
+    val inboxUnread = feedsState.dotUnread(criticalOnlyFeeds, scheduled = inboxState.unreadCount)
     val inboxUnsupported = inboxState.unsupported && !pluginCaps.servesFeeds &&
         pluginCaps.state != NotifierPluginCapabilities.State.Unknown
     val unavailableTabs = if (inboxUnsupported) setOf(V2Tab.INBOX) else emptySet()

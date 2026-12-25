@@ -38,6 +38,20 @@ data class FeedsState(
     val unread: Int get() = rows.filterNot { it.feed.muted }.sumOf { it.feed.unread }
     val hasCriticalUnread: Boolean get() = rows.any { !it.feed.muted && it.feed.criticalUnread > 0 }
 
+    /** [row]'s name among the choices [FeedDots] keeps. */
+    fun dotKey(row: FeedRow): String = "$dashboardId|${row.key}"
+
+    /** Whether only [row]'s critical reports light the Inbox dot, [saved] being the phone's choices. */
+    fun isCriticalOnly(row: FeedRow, saved: Set<String>): Boolean = dotKey(row) in saved
+
+    /**
+     * What lights the Inbox dot: the [scheduled] runs to read, and [unread] less the ordinary reports
+     * of the [criticalOnly] feeds.
+     */
+    fun dotUnread(criticalOnly: Set<String>, scheduled: Int = 0): Int = scheduled +
+        rows.filterNot { it.feed.muted }
+            .sumOf { if (isCriticalOnly(it, criticalOnly)) it.feed.criticalUnread else it.feed.unread }
+
     /** The Inbox is a mailbox once a feed exists or a profile couldn't be read; until then, the scheduled runs. */
     val showsMailbox: Boolean
         get() = supported && (rows.isNotEmpty() || failed.isNotEmpty())

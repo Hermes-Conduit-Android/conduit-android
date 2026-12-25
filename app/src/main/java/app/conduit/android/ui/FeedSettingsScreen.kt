@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Lan
 import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.MarkEmailUnread
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.Numbers
@@ -74,6 +75,8 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.conduit.android.data.Feed
+import app.conduit.android.data.FeedDot
+import app.conduit.android.data.FeedDots
 import app.conduit.android.data.FeedIcon
 import app.conduit.android.data.FeedIcons
 import app.conduit.android.data.FeedListener
@@ -81,6 +84,7 @@ import app.conduit.android.data.FeedLook
 import app.conduit.android.data.FeedPush
 import app.conduit.android.data.FeedRow
 import app.conduit.android.data.FeedsApi
+import app.conduit.android.data.FeedsState
 import app.conduit.android.data.FeedsStore
 import app.conduit.android.data.feedErrorText
 import app.conduit.android.data.feedTestCommand
@@ -199,13 +203,18 @@ internal fun FeedSettingsScreen(
         val listener = feeds.listeners[profile]
         val folders = feeds.rows.map { it.feed.group }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() }.sorted()
         fun save(change: JsonObject) = changes.change<Feed> { update(profile, feedId, change) }
-        item(key = "feed") { FeedSection(row.feed, rememberFeedLooks(feeds.rows).of(row.feed), folders, !state.busy, ::save) }
+        val dotKey = feeds.dotKey(row)
+        item(key = "feed") { FeedSection(feeds, row, rememberFeedLooks(feeds.rows).of(row.feed), folders, !state.busy, ::save) }
         section("sending", tr("Sending reports")) { SendingSection(row, listener, dashboardUrl, !state.busy, changes) }
         if (listener != null) section("listener", tr("Listener")) {
             ListenerSection(listener, !state.busy) { changes.saveListener(profile, it) }
         }
         item(key = "danger") { DangerSection(!state.busy, { keep -> changes.change<Feed> { rotate(profile, feedId, keep) } }) {
-            changes.change({ _: Unit -> FeedIcons.choose(context, feedId, null); onDeleted() }) { delete(profile, feedId) }
+            changes.change({ _: Unit ->
+                FeedIcons.choose(context, feedId, null)
+                FeedDots.choose(context, dotKey, null)
+                onDeleted()
+            }) { delete(profile, feedId) }
         } }
     }
 }
@@ -222,7 +231,15 @@ private fun LazyListScope.section(key: String, title: String, content: @Composab
 }
 
 @Composable
-private fun FeedSection(feed: Feed, look: FeedLook, folders: List<String>, enabled: Boolean, save: (JsonObject) -> Unit) = Column {
+private fun FeedSection(
+    feeds: FeedsState,
+    row: FeedRow,
+    look: FeedLook,
+    folders: List<String>,
+    enabled: Boolean,
+    save: (JsonObject) -> Unit,
+) = Column {
+    val feed = row.feed
     ConduitSettingsCard(Modifier.fillMaxWidth()) {
         Column {
             EditRow(tr("Name"), Icons.Rounded.Edit, feed.name, feed.name, enabled) { save(buildJsonObject { put("name", it) }) }
@@ -244,6 +261,8 @@ private fun FeedSection(feed: Feed, look: FeedLook, folders: List<String>, enabl
                 icon = Icons.Rounded.NotificationsOff, enabled = enabled,
                 subtitle = tr("A muted feed sends no notifications and stays out of All unread."),
             )
+            ConduitHairlineDivider()
+            DotRow(feeds, row)
             ConduitHairlineDivider()
             PushRow(feed.push, enabled) { save(buildJsonObject { put("push", it.wire) }) }
             ConduitHairlineDivider()
@@ -549,6 +568,18 @@ private fun IconRow(feed: Feed, look: FeedLook) {
     }
 }
 
+/** Whether ordinary reports light the Inbox dot. This phone's own, like [IconRow]. */
+@Composable
+private fun DotRow(feeds: FeedsState, row: FeedRow) {
+    val context = LocalContext.current
+    val saved by FeedDots.criticalOnly.collectAsStateWithLifecycle()
+    val dot = if (feeds.isCriticalOnly(row, saved)) FeedDot.CRITICAL else FeedDot.ALL
+    ChoiceRow(
+        tr("Inbox dot"), Icons.Rounded.MarkEmailUnread, dot.wire, FeedDot.entries.map { it.wire to it.title },
+        enabled = true, subtitle = tr("Critical only leaves ordinary reports waiting without lighting the dot."),
+    ) { picked -> FeedDots.choose(context, feeds.dotKey(row), FeedDot.entries.first { it.wire == picked }) }
+}
+
 @Composable
 private fun PushRow(push: FeedPush, enabled: Boolean, onPick: (FeedPush) -> Unit) = ChoiceRow(
     tr("Notifications"), Icons.Rounded.Notifications, push.wire, FeedPush.entries.map { it.wire to it.title }, enabled,
@@ -561,12 +592,16 @@ private fun ChoiceRow(
     value: String,
     choices: List<Pair<String, String>>,
     enabled: Boolean,
+    subtitle: String? = null,
     onPick: (String) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
     Box {
         SettingsBadgeRow(
             title, icon, { open = true },
+            subtitle = subtitle,
+            // The chosen value narrows the row: let the line under the title wrap in full.
+            subtitleMaxLines = Int.MAX_VALUE,
             trailingValue = choices.firstOrNull { it.first == value }?.second ?: value,
             enabled = enabled,
         )
