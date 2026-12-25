@@ -48,7 +48,10 @@ class ReadAloudController(
     var speed: ReadAloudSpeed by mutableStateOf(prefs.readAloudSpeed)
         private set
 
-    private var speaker = ReplySpeaker(context, backend)
+    /** The Hermes speaking the current reading, for a chat of another combined dashboard; null is [backend]'s. */
+    private var source: VoiceBackend? = null
+    private val voice = { source ?: backend() }
+    private var speaker = ReplySpeaker(context, voice)
     private var activeStream: ReplySpeaker.Stream? = null
     private var activeSerial = 0L
 
@@ -77,11 +80,12 @@ class ReadAloudController(
      * The speaker button: stops this message when it owns the playback, else
      * takes over from whatever plays. A reply with nothing to say (blank, or
      * only `MEDIA:` tags) does nothing, so tapping it never kills a reading
-     * in progress.
+     * in progress. [from] is the Hermes of a chat that isn't on the dashboard on screen: its words go nowhere else.
      */
-    fun toggle(messageId: String, content: String) = toggle(messageId, content, retryHermes = true)
+    fun toggle(messageId: String, content: String, from: VoiceBackend? = null) =
+        toggle(messageId, content, from, retryHermes = true)
 
-    private fun toggle(messageId: String, content: String, retryHermes: Boolean) {
+    private fun toggle(messageId: String, content: String, from: VoiceBackend?, retryHermes: Boolean) {
         if (isActive(messageId)) {
             stop()
             return
@@ -96,21 +100,21 @@ class ReadAloudController(
             autoStoppedId = autoId
             clearAuto()
         }
-        if (retryHermes) backend()?.resetSpeechFallback()
-        start(messageId, readable)
+        if (retryHermes) (from ?: backend())?.resetSpeechFallback()
+        start(messageId, readable, from)
     }
 
     /** A reply that finished in the open chat, read when Read replies aloud is on. */
-    fun readFinishedReply(messageId: String, content: String) {
+    fun readFinishedReply(messageId: String, content: String, from: VoiceBackend? = null) {
         if (!prefs.readRepliesAloud || isActive(messageId) || state is State.Preparing || state is State.Playing) return
-        toggle(messageId, content, retryHermes = false)
+        toggle(messageId, content, from, retryHermes = false)
     }
 
     /**
      * One update of a reply as it streams (Read replies aloud): first words
      * open the stream, later words are appended, and [complete] finishes it.
      */
-    fun readReplyUpdate(messageId: String, content: String, complete: Boolean) {
+    fun readReplyUpdate(messageId: String, content: String, complete: Boolean, from: VoiceBackend? = null) {
         if (!prefs.readRepliesAloud) return
         if (autoStoppedId != null && autoStoppedId != messageId) autoStoppedId = null
         if (autoStoppedId == messageId) return
@@ -124,13 +128,13 @@ class ReadAloudController(
             if (readable.isBlank()) return
             if (microphoneIsHeld()) return
             if (complete) {
-                readFinishedReply(messageId, content)
+                readFinishedReply(messageId, content, from)
                 return
             }
             autoId = messageId
             autoForwarded = content
             autoDone = false
-            start(messageId, content, finish = false)
+            start(messageId, content, from, finish = false)
             return
         }
         if (content.startsWith(autoForwarded)) {
@@ -189,10 +193,11 @@ class ReadAloudController(
         resumeWake()
     }
 
-    private fun start(messageId: String, content: String, finish: Boolean = true) {
+    private fun start(messageId: String, content: String, from: VoiceBackend?, finish: Boolean = true) {
         // Before [pauseWake]: the clip releases the same hold on wake listening.
         InlineAudio.pause()
         speaker.stop()
+        source = from
         activeStream = null
         isPaused = false
         speed = ReadAloudSpeed.closest(prefs.readAloudSpeed.rate)
@@ -217,6 +222,9 @@ class ReadAloudController(
         if (autoId != null) { autoStoppedId = autoId; clearAuto() }
         activeSerial = serial; activeStream = null
         if (speaker !== incoming) { val prev = speaker; speaker = incoming; prev.shutdown() }
+        // It reads later replies too, each through its own chat's Hermes.
+        source = null
+        incoming.backend = voice
         isPaused = incoming.isPaused
         speed = ReadAloudSpeed.closest(incoming.rate)
         nowReading = NowReading(messageId, SpokenText.title(content))

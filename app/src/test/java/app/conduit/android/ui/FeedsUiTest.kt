@@ -54,6 +54,8 @@ import androidx.navigation.compose.rememberNavController
 import androidx.test.core.app.ApplicationProvider
 import app.conduit.android.data.FakeFeedsHost
 import app.conduit.android.data.Feed
+import app.conduit.android.data.FeedDot
+import app.conduit.android.data.FeedDots
 import app.conduit.android.data.FeedLink
 import app.conduit.android.data.FeedLists
 import app.conduit.android.data.FeedOrder
@@ -153,6 +155,30 @@ class FeedsUiTest {
         compose.onNodeWithText("Scheduled jobs").performClick()
         compose.onNodeWithTag("inbox.feed.default|${backups.id}").performClick()
         assertEquals(listOf(FeedRoutes.SCHEDULED, "inbox/reports?dashboard=home&profile=default&feed=${backups.id}"), opened)
+    }
+
+    @Test fun onlyAGreyCountSaysItIsNotLightingTheDot() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        FeedDots.init(app)
+        val news = host.feed(1, "News")
+        repeat(2) { host.report(news, it, "Headlines") }
+        val bills = host.feed(2, "Bills")
+        repeat(3) { host.report(bills, 10 + it, "Due") }
+        val alarms = host.feed(3, "Alarms")
+        repeat(3) { host.report(alarms, 20 + it, "Test") }
+        host.report(alarms, 30, "Smoke", severity = FeedSeverity.CRITICAL)
+        val all = loaded()
+        all.rows.filter { it.feed.name != "Bills" }.forEach { FeedDots.choose(app, all.dotKey(it), FeedDot.CRITICAL) }
+        var state by mutableStateOf(all)
+        show { FeedsMailbox(state, null, null, {}, {}, {}, {}, { _, _ -> }, onBack = null) }
+        // Grey, amber, red, and All unread while something in it lights the dot.
+        compose.onNodeWithContentDescription("2 unread, not lighting the Inbox dot").assertIsDisplayed()
+        compose.onNodeWithContentDescription("3 unread").assertIsDisplayed()
+        compose.onNodeWithContentDescription("4 unread").assertIsDisplayed()
+        compose.onNodeWithContentDescription("9 unread").assertIsDisplayed()
+        // With the quiet feed alone, All unread is grey too.
+        state = all.copy(rows = all.rows.filter { it.feed.name == "News" })
+        compose.onAllNodesWithContentDescription("2 unread, not lighting the Inbox dot").assertCountEquals(2)
     }
 
     @Test fun theInboxIsArrangedKeptOnThePhoneAndPutBack() {

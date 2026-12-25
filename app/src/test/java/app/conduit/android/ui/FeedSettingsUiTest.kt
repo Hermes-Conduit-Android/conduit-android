@@ -27,6 +27,7 @@ import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
 import app.conduit.android.data.FakeFeedsHost
+import app.conduit.android.data.FeedDots
 import app.conduit.android.data.FeedIcons
 import app.conduit.android.data.FeedIcon
 import app.conduit.android.data.FeedListener
@@ -133,6 +134,28 @@ class FeedSettingsUiTest {
         FeedIcons.init(app)
         assertTrue(FeedIcons.chosen.value.isEmpty())
         assertTrue(host.calls.none { it.method != "GET" })
+    }
+
+    @Test fun theInboxDotChoiceIsThisPhonesOwnAndGoesWithTheFeed() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        FeedDots.init(app)
+        host.report(host.feed(1, "Backups"), 1, "Done")
+        settings()
+        reveal("Inbox dot")
+        compose.onNodeWithText("Critical only leaves ordinary reports waiting without lighting the dot.").assertExists()
+        tap("All reports")
+        tap("Critical only")
+        FeedDots.init(app)
+        assertEquals(setOf("home|default|${FakeFeedsHost.feedId(1)}"), FeedDots.criticalOnly.value)
+        assertEquals(0, store.state.value.dotUnread(FeedDots.criticalOnly.value))
+        // Nothing went to the host, so nothing was marked read.
+        assertTrue(host.calls.none { it.method != "GET" })
+        assertEquals(1, store.state.value.unread)
+        tap("Delete Feed…")
+        tap("Delete")
+        assertTrue(deleted)
+        FeedDots.init(app)
+        assertTrue(FeedDots.criticalOnly.value.isEmpty())
     }
 
     @Test fun aChangeSendsOnlyWhatItChanges() {

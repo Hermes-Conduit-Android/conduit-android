@@ -76,6 +76,18 @@ interface VoiceBackend {
     fun onDestinationChanged() { resetSpeechFallback() }
 }
 
+/** Hermes' speech to text and text to speech on [connection]'s dashboard. */
+fun hermesVoice(connection: Connection): VoiceBackend = HermesVoiceApi(
+    request = DashboardRequest { method, path, profile, query, body ->
+        connection.dashboardPluginRequest(method, path, profile, query, body)
+    },
+    profile = { connection.savedCredentials()?.profile ?: "default" },
+    openSocket = { path, profile, extraQuery, pingIntervalMs, requireSecure, listener ->
+        connection.openAudioSocket(path, profile, extraQuery, pingIntervalMs, requireSecure, listener)
+    },
+    dashboardScope = { connection.savedCredentials()?.baseUrl?.trim()?.trimEnd('/')?.lowercase().orEmpty() },
+)
+
 /** Buffers socket frames until the stream that consumes them is built, in arrival order. */
 private class FrameGate<T> {
     private val lock = Any()

@@ -139,13 +139,14 @@ internal fun FilterMenuItem(
 
 /**
  * The filter menu's Sources, once the profile has chats from another app (iOS `sourceFilters`): any
- * number of them can be listed alone, so the menu stays open, and Show in Chats comes last.
+ * number of them can be listed alone, so the menu stays open, and Show in Chats comes last. That is one
+ * profile's choice, so Chats > All, with every profile's chats, doesn't offer it ([onShowInChats] null).
  */
 @Composable
 internal fun ChatSourceFilters(
     state: SessionsUiState,
     onSelect: (Set<SessionSource>) -> Unit,
-    onShowInChats: () -> Unit,
+    onShowInChats: (() -> Unit)?,
 ) {
     if (state.hideableSources.isEmpty() && state.sources.isEmpty()) return
     HorizontalDivider(thickness = 0.5.dp, color = ConduitColors.Divider)
@@ -164,7 +165,7 @@ internal fun ChatSourceFilters(
             onClick = { onSelect(if (chosen) state.sources - source else state.sources + source) },
         )
     }
-    DropdownMenuItem(
+    if (onShowInChats != null) DropdownMenuItem(
         text = {
             Column {
                 Text(tr("Show in Chats"), color = ConduitColors.TextPrimary)

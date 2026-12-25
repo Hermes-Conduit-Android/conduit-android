@@ -67,7 +67,8 @@ data class HostedAppsState(
  * every two seconds how far it got, and one that is left unfinished is given up, so no half-made account stays behind.
  */
 class HostedAppsViewModel(
-    private val api: HostedAppsApi,
+    /** Replaced when a combined dashboard comes back on a new connection, so a sign-in under way goes on there. */
+    internal var api: HostedAppsApi,
     /** Outlives the page, so leaving it still gives the sign-in up. */
     private val signInScope: CoroutineScope,
     private val now: () -> Long = SystemClock::elapsedRealtime,
@@ -340,6 +341,9 @@ internal fun rememberHostedApps(connection: ConduitConnection, profile: String? 
         key = "hosted-apps|${api.scope}",
         factory = viewModelFactory { initializer { HostedAppsViewModel(api, app?.appScope ?: MainScope()) } },
     )
-    LaunchedEffect(model, socket) { if (socket == SocketState.Open) model.reload() }
+    LaunchedEffect(model, api, socket) {
+        model.api = api
+        if (socket == SocketState.Open) model.reload()
+    }
     return model
 }

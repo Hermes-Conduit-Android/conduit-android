@@ -10,13 +10,13 @@
         android:id="@+id/agent_button_label"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="@drawable/widget_button_background"
+        android:background="@drawable/widget_agent_button_background"
         android:ellipsize="end"
         android:gravity="center"
         android:maxLines="1"
         android:paddingTop="9dp"
         android:paddingBottom="9dp"
-        android:textColor="@android:color/white"
+        android:textColor="@color/widget_agent_text"
         android:textSize="14sp"
         android:textStyle="bold" />
 
@@ -27,6 +27,6 @@
         android:layout_marginTop="4dp"
         android:ellipsize="end"
         android:maxLines="3"
-        android:textColor="#CCFFFFFF"
+        android:textColor="@color/widget_agent_text_secondary"
         android:textSize="12sp" />
 </LinearLayout>

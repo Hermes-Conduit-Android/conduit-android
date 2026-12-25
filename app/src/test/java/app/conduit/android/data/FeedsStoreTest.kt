@@ -61,6 +61,22 @@ class FeedsStoreTest {
         assertFalse(store.state.value.hasCriticalUnread)
     }
 
+    @Test fun readingTheCriticalReportDarkensACriticalOnlyFeedsDot() = runStoreTest {
+        val feed = host.feed(1, "News")
+        host.report(feed, 1, "Headlines")
+        host.report(feed, 2, "Storm warning", severity = FeedSeverity.CRITICAL)
+        val store = store()
+        store.refresh()
+        val state = store.state.value
+        val quiet = setOf(state.dotKey(state.rows.single()))
+        assertEquals(1, state.dotUnread(quiet))
+        val critical = FeedReportRow("default", host.reports.getValue("default").last())
+        assertTrue(store.mark("home", critical, read = true))
+        advanceTimeBy(1_000)
+        assertEquals(0, store.state.value.dotUnread(quiet))
+        assertEquals(1, store.state.value.unread)
+    }
+
     @Test fun theNewestUnreadCriticalReportShowsUntilItIsRead() = runStoreTest {
         val feed = host.feed(1, "Home monitoring")
         host.report(host.feed(2, "Noise") { it.copy(muted = true) }, 9, "Muted", severity = FeedSeverity.CRITICAL)

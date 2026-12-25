@@ -249,6 +249,17 @@ class AssistantDictationControllerTest {
         controller.release()
     }
 
+    @Test fun `a reply that fails before any sound says why and frees the mic`() {
+        val chat = FakeChatPort(); val listener = FakeListener(); val speaker = FakeSpeaker().apply { startsAtOnce = false }
+        val speech = AssistantSpeech(speaker); val controller = buildController(chat, listener, speaker, speech = speech)
+        driveToSpeaking(chat, listener, controller); assertEquals(AssistantSpeech.State.Preparing, speech.state)
+
+        speaker.finish(ReplySpeaker.Outcome.Failed("Connection lost"))
+        assertEquals(AssistantDictationPhase.Failed("Connection lost"), controller.phase); assertFalse(speech.isHeld)
+        speaker.startSound(); assertFalse(speech.isHeld) // Late sound from the failed reply changes nothing.
+        controller.toggleMic(); assertEquals(AssistantDictationPhase.Listening, controller.phase)
+    }
+
     @Test fun `onSendFailed cancels watcher and returns to Idle without duplicate sends`() {
         val chat = FakeChatPort(); val listener = FakeListener(); val speaker = FakeSpeaker()
         val controller = buildController(chat, listener, speaker)

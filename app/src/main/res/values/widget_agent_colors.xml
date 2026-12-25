@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Agent-built widgets before Android 12: always dark, with the default
+     amber accent. values-v31 and values-night-v31 follow the wallpaper. -->
+<resources>
+    <color name="widget_agent_surface">#FF1C1B22</color>
+    <color name="widget_agent_text">#FFFFFFFF</color>
+    <color name="widget_agent_text_secondary">#B3FFFFFF</color>
+    <color name="widget_agent_accent">#FFE0AA47</color>
+    <color name="widget_agent_fill">#33FFFFFF</color>
+    <color name="widget_agent_good">#FF61CD80</color>
+    <color name="widget_agent_bad">#FFFF453A</color>
+</resources>

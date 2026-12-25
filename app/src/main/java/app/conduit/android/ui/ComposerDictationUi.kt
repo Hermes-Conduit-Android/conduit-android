@@ -71,7 +71,9 @@ fun rememberComposerDictation(
 ): ComposerDictationController {
     val context = LocalContext.current
     val app = context.applicationContext as? app.conduit.android.ConduitApp
-    val service = remember { ComposerDictationService(context) { app?.voiceBackend } }
+    // What is said goes to the chat's own dashboard, when Hermes transcribes.
+    val far = LocalFarDashboard.current
+    val service = remember(far) { ComposerDictationService(context) { if (far != null) far.voice else app?.voiceBackend } }
     val sessionHolder = remember(service) { DraftSessionHolder() }
     val latestText = rememberUpdatedState(text)
     val latestChange = rememberUpdatedState(onTextChange)

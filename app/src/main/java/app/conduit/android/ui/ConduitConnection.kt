@@ -5,8 +5,10 @@ import app.conduit.android.data.BusyInputMode
 import app.conduit.android.data.ChatIds
 import app.conduit.android.data.Connection
 import app.conduit.android.data.ConnectionStatus
+import app.conduit.android.data.CredentialVault
 import app.conduit.android.data.Credentials
 import app.conduit.android.data.HermesInboxListResponse
+import app.conduit.android.data.KeptVaults
 import app.conduit.android.data.ModelSwitchOutcome
 import app.conduit.android.data.NeedsYouApi
 import app.conduit.android.data.NotifierPluginCapabilities
@@ -109,6 +111,12 @@ interface ConduitConnection {
 
     suspend fun sessions(): List<SessionSummary>
     suspend fun profiles(): List<String>
+
+    /** The newest [limit] chats of any profile here (Chats > All). */
+    suspend fun profileChats(profile: String, limit: Int): List<SessionSummary> = emptyList()
+
+    /** Renames a chat of [profile], which need not be the profile this connection runs as. */
+    suspend fun renameProfileChat(sessionId: String, title: String, profile: String): String = renameSession(sessionId, title)
 
     /** `profiles.list` as the bot roster; null when this connection has none. */
     suspend fun botRoster(): BotRosterSnapshot? = null
@@ -403,6 +411,9 @@ interface ConduitConnection {
     /** Hosted Group Chat calls; null when there is no connection. */
     fun groupsApi(): app.conduit.android.data.GroupsApi? = null
 
+    /** Settings > Passwords & logins: [profile]'s credential vault on [dashboard], with the lists [kept] on this phone. */
+    fun credentialVault(dashboard: String, profile: String, kept: KeptVaults?): CredentialVault? = null
+
     /** The `display.*` calls of a bot's screen; null when there is no connection. */
     fun botScreenApi(): app.conduit.android.data.BotScreenApi? = null
 
@@ -528,6 +539,9 @@ class ConnectionAdapter(val inner: Connection) : ConduitConnection {
 
     override suspend fun sessions(): List<SessionSummary> = inner.sessions()
     override suspend fun profiles(): List<String> = inner.profiles()
+    override suspend fun profileChats(profile: String, limit: Int): List<SessionSummary> = inner.profileChats(profile, limit)
+    override suspend fun renameProfileChat(sessionId: String, title: String, profile: String): String =
+        inner.renameSession(sessionId, title, profile)
     override suspend fun botRoster(): BotRosterSnapshot? = inner.botRoster()
     override suspend fun findBotChatSession(profile: String): List<BotChatLookupRow>? =
         inner.findBotChatSession(profile)
@@ -720,6 +734,8 @@ class ConnectionAdapter(val inner: Connection) : ConduitConnection {
         try { inner.pagesApi(profile) } catch (e: IllegalStateException) { null }
 
     override fun groupsApi(): app.conduit.android.data.GroupsApi? = inner.groupsApi()
+
+    override fun credentialVault(dashboard: String, profile: String, kept: KeptVaults?) = inner.credentialVault(dashboard, profile, kept)
 
     override fun botScreenApi(): app.conduit.android.data.BotScreenApi = inner.botScreenApi()
 

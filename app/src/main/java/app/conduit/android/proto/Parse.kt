@@ -11,6 +11,7 @@ import app.conduit.android.data.AttachmentText
 import app.conduit.android.data.SessionAuthority
 import app.conduit.android.data.SessionSource
 import app.conduit.android.data.SplitPrompt
+import app.conduit.android.data.scheduledReportHeader
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import app.conduit.android.data.tr
@@ -642,22 +643,7 @@ object Parse {
             val admission = (metadata["completion_admission"] as? JsonPrimitive)?.contentOrNull
             if (!admission.isNullOrEmpty()) return true
         }
-        return isCronReport(text.trim())
-    }
-
-    private val CRON_TURN_WRAPPER = Regex("""^\[Cronjob "(.*?)" output(?: [—-].*)?\]""")
-
-    /** Whether [text] opens as the plugin's cron report header or wrapper (iOS `CronBotChatReport.parse`). */
-    private fun isCronReport(text: String): Boolean {
-        val normalized = text.replace("\r\n", "\n")
-        val firstLine = normalized.substringBefore("\n")
-        if (firstLine.startsWith("[Cronjob \"")) {
-            val job = CRON_TURN_WRAPPER.find(firstLine)?.groupValues?.get(1)?.trim().orEmpty()
-            return job.isNotEmpty()
-        }
-        val prefix = "[Cron job \""
-        val suffix = "\" report: shown in the chat, no reply asked for]"
-        return firstLine.endsWith(suffix) && firstLine.length > prefix.length + suffix.length
+        return scheduledReportHeader(text.trim().substringBefore('\n').removeSuffix("\r")) != null
     }
 
     /** Hermes' one-line title on a row's `display_metadata.display_text` (iOS `timelineDisplayText`). */

@@ -1,14 +1,25 @@
 package app.conduit.android.voice
 
 import android.app.Application
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import app.conduit.android.data.BotWorkStore
+import app.conduit.android.data.Connection
+import app.conduit.android.data.DashboardRegistry
+import app.conduit.android.data.InMemoryRegistryStorage
+import app.conduit.android.data.KeptCredentialStore
+import app.conduit.android.data.KeptDashboard
 import app.conduit.android.data.VoiceBackend
 import app.conduit.android.proto.ChatMessage
 import app.conduit.android.proto.Role
+import app.conduit.android.ui.LocalFarDashboard
 import app.conduit.android.ui.MessageItem
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -43,22 +54,75 @@ class ReadAloudControllerTest {
         val prefs = VoicePrefs(app)
         prefs.readRepliesAloud = true
         prefs.speechOutput = VoiceSpeechOutput.Hermes
-        return ReadAloudController(app, prefs) {
-            object : VoiceBackend {
-                override suspend fun transcribe(dataUrl: String) = ""
-                override suspend fun speak(text: String) = byteArrayOf()
-                override fun resetSpeechFallback() = onResetFallback()
-                override suspend fun openSpeechStream(
-                    output: VoiceSpeechOutput,
-                    fallsBackToOnDevice: Boolean,
-                    onStart: (Int) -> Unit,
-                    onPcm16: (ByteArray, Int) -> Unit,
-                    onEncodedAudio: suspend (ByteArray) -> Unit,
-                    openOnDevice: () -> VoiceSpeechStream,
-                    hasStartedPlayback: (() -> Boolean)?,
-                    onDiscardPendingAudio: () -> Boolean,
-                ) = RecordingStream(appended, finishes, onFinish)
-            }
+        val hermes = hermes(appended, finishes, onFinish, onResetFallback)
+        return ReadAloudController(app, prefs) { hermes }
+    }
+
+    private fun hermes(
+        appended: MutableList<String>,
+        finishes: MutableList<Boolean> = mutableListOf(),
+        onFinish: suspend () -> Boolean = { true },
+        onResetFallback: () -> Unit = {},
+    ) = object : VoiceBackend {
+        override suspend fun transcribe(dataUrl: String) = ""
+        override suspend fun speak(text: String) = byteArrayOf()
+        override fun resetSpeechFallback() = onResetFallback()
+        override suspend fun openSpeechStream(
+            output: VoiceSpeechOutput,
+            fallsBackToOnDevice: Boolean,
+            onStart: (Int) -> Unit,
+            onPcm16: (ByteArray, Int) -> Unit,
+            onEncodedAudio: suspend (ByteArray) -> Unit,
+            openOnDevice: () -> VoiceSpeechStream,
+            hasStartedPlayback: (() -> Boolean)?,
+            onDiscardPendingAudio: () -> Boolean,
+        ) = RecordingStream(appended, finishes, onFinish)
+    }
+
+    @Test fun `another combined dashboard's reply is spoken by its own Hermes alone`() {
+        val app = RuntimeEnvironment.getApplication()
+        val here = mutableListOf<String>()
+        val there = mutableListOf<String>()
+        val controller = controller(app, here, mutableListOf())
+        val far = hermes(there)
+        try {
+            controller.toggle("m1", "Tapped", from = far)
+            ShadowLooper.idleMainLooper()
+            controller.stop()
+            controller.readReplyUpdate("m2", "Streamed", complete = false, from = far)
+            ShadowLooper.idleMainLooper()
+            controller.readReplyUpdate("m2", "Streamed on", complete = true, from = far)
+            ShadowLooper.idleMainLooper()
+            assertEquals(listOf("Tapped", "Streamed", " on"), there)
+            assertEquals(emptyList<String>(), here)
+
+            controller.stop()
+            controller.toggle("m3", "Back here")
+            ShadowLooper.idleMainLooper()
+            assertEquals(listOf("Back here"), here)
+        } finally {
+            controller.release()
+        }
+    }
+
+    @Test fun `a speaker taken over from the assistant reads another dashboard's reply through its own Hermes`() {
+        val app = RuntimeEnvironment.getApplication()
+        val here = mutableListOf<String>()
+        val there = mutableListOf<String>()
+        val assistant = ReplySpeaker(app) { hermes(here, onFinish = { kotlinx.coroutines.awaitCancellation() }) }
+        val controller = controller(app, mutableListOf(), mutableListOf())
+        try {
+            assistant.speak("From the assistant", VoiceSpeechOutput.Hermes, rate = 1f) {}
+            assertTrue(controller.adopt("m1", "From the assistant", assistant))
+            ShadowLooper.idleMainLooper()
+            controller.stop()
+            here.clear()
+            controller.toggle("m2", "From there", from = hermes(there))
+            ShadowLooper.idleMainLooper()
+            assertEquals(listOf("From there"), there)
+            assertEquals(emptyList<String>(), here)
+        } finally {
+            controller.release()
         }
     }
 
@@ -394,6 +458,29 @@ class ScheduledReportSpeechTest {
             assertEquals(1, finishes.size)
         } finally {
             controller.release()
+        }
+    }
+
+    @Test fun `another combined dashboard's report is never read by the one on screen`() {
+        val app = RuntimeEnvironment.getApplication()
+        val here = mutableListOf<String>()
+        val controller = ReadAloudControllerTest().controller(app, here, mutableListOf())
+        val scope = CoroutineScope(Dispatchers.Default)
+        val store = KeptCredentialStore(DashboardRegistry(InMemoryRegistryStorage()), "work")
+        val far = KeptDashboard("work", "https://work.example", Connection(store, OkHttpClient(), scope), BotWorkStore(), store, scope)
+        try {
+            val note = "[Cron job \"Weekly\" report: shown in the chat, no reply asked for]\n\nThree sessions."
+            val message = ChatMessage("weekly", Role.System, note, displayKind = "internal_notification")
+            compose.setContent {
+                CompositionLocalProvider(LocalFarDashboard provides far) { MessageItem(message, reportPlayer = controller) }
+            }
+            compose.onNodeWithContentDescription("Read response aloud").performClick()
+            ShadowLooper.idleMainLooper()
+            assertEquals("weekly", controller.nowReading?.messageId)
+            assertEquals(emptyList<String>(), here)
+        } finally {
+            controller.release()
+            far.release()
         }
     }
 }

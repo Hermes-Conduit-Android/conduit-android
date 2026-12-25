@@ -5,6 +5,7 @@ import app.conduit.android.net.DashboardHttp
 import app.conduit.android.net.DashboardHttpException
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import okhttp3.OkHttpClient
@@ -172,5 +173,26 @@ class CronApiTest {
         // A health read that fails counts as no.
         server.enqueue(MockResponse().setResponseCode(500).setBody("""{"detail":"boom"}"""))
         assertFalse(api().supportsAdvancedRun())
+    }
+
+    @Test
+    fun `a script run's output is read from the document in its profile's home`() = runBlocking {
+        server.enqueue(MockResponse().setBody("""{"profiles":[{"name":"default","path":"/home/me/.hermes"},{"name":"work","path":"/home/me/.hermes/profiles/work"}]}"""))
+        server.enqueue(MockResponse().setBody("""{"text":"# Cron Job: w\n\n**Mode:** no_agent (script)\n\n---\n\n73.2\n","binary":false}"""))
+        val run = CronParse.run(Json.parseToJsonElement("""{"id":"cron_output:j1:2026-12-23_07-00-17","source":"cron_output"}"""))!!
+        assertEquals("73.2", api().run { scriptDocument(run, profileHome("work"), "work") }?.let(CronParse::scriptOutput))
+        assertEquals("/api/profiles", server.takeRequest().path)
+        assertEquals(
+            "/home/me/.hermes/profiles/work/cron/output/j1/2026-12-23_07-00-17.md",
+            server.takeRequest().requestUrl?.queryParameter("path"),
+        )
+    }
+
+    @Test
+    fun `a script run without a document is not looked for`() = runBlocking {
+        for (id in listOf("cron_output:j1:latest", "cron_output:j1:exec:3", "cron_output:../x:2026-12-23_07-00-17")) {
+            assertNull(api().scriptDocument(CronParse.run(Json.parseToJsonElement("""{"id":"$id"}"""))!!, "/home/me/.hermes", "work"))
+        }
+        assertEquals(0, server.requestCount)
     }
 }

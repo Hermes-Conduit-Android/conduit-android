@@ -121,20 +121,25 @@ object PushTapBus {
  */
 object ChatReplyHandoff {
     private val lock = Any()
-    private val _pending = MutableStateFlow<Map<String, String>>(emptyMap())
 
-    /** The words still waiting, by chat (its stored id). */
-    val pending: StateFlow<Map<String, String>> = _pending.asStateFlow()
+    /** A chat by its saved dashboard and its stored id there. */
+    data class Chat(val dashboardId: String?, val sessionId: String)
 
-    fun put(sessionId: String, text: String) {
+    private val _pending = MutableStateFlow<Map<Chat, String>>(emptyMap())
+
+    /** The words still waiting, by chat. */
+    val pending: StateFlow<Map<Chat, String>> = _pending.asStateFlow()
+
+    fun put(dashboardId: String?, sessionId: String, text: String) {
         if (sessionId.isBlank() || text.isBlank()) return
-        synchronized(lock) { _pending.value = _pending.value + (sessionId to text) }
+        synchronized(lock) { _pending.value = _pending.value + (Chat(dashboardId, sessionId) to text) }
     }
 
-    /** Takes the words held for [sessionId], or null when there are none. */
-    fun take(sessionId: String): String? = synchronized(lock) {
-        val text = _pending.value[sessionId] ?: return null
-        _pending.value = _pending.value - sessionId
+    /** Takes the words held for [sessionId] on [dashboardId], or null when there are none. */
+    fun take(dashboardId: String?, sessionId: String): String? = synchronized(lock) {
+        val chat = Chat(dashboardId, sessionId)
+        val text = _pending.value[chat] ?: return null
+        _pending.value = _pending.value - chat
         text
     }
 }

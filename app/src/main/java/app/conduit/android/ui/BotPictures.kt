@@ -153,7 +153,9 @@ internal fun rememberBotPictures(
     store: BotPictureStore? = null,
 ): BotPictureCache {
     val latest = rememberUpdatedState(read)
-    val cache = remember(store) { BotPictureCache({ name -> latest.value(name) }, store) }
+    // The saved pictures are the dashboard on screen's, by bot name alone.
+    val saved = store.takeIf { LocalFarDashboard.current == null }
+    val cache = remember(saved) { BotPictureCache({ name -> latest.value(name) }, saved) }
     DisposableEffect(cache) { onDispose { cache.close() } }
     return cache
 }

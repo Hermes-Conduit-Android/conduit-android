@@ -134,7 +134,10 @@ class AssistantSheetUiTest {
         composeRule.onNodeWithContentDescription("Open live call in Conduit").assertIsDisplayed().performClick()
         assertEquals(1, liveClicks)
 
-        phase = AssistantDictationPhase.Speaking; speech = AssistantSpeech.State.Playing
+        phase = AssistantDictationPhase.Speaking; speech = AssistantSpeech.State.Preparing
+        composeRule.onNodeWithText(PREPARING_TO_SPEAK).assertIsDisplayed().assert(polite.not())
+        composeRule.onNodeWithContentDescription("Pause reading response").assertIsDisplayed()
+        speech = AssistantSpeech.State.Playing
         composeRule.onNodeWithText("Speaking · Tap to pause").assertIsDisplayed().assert(polite.not())
         composeRule.onNodeWithContentDescription("Talk").assertIsDisplayed().performClick(); assertEquals(2, micToggles)
         composeRule.onNodeWithContentDescription("Pause reading response").assertIsDisplayed().performClick(); assertEquals(1, speechToggles)
@@ -185,6 +188,8 @@ class AssistantSheetUiTest {
         assertEquals(1, voiceClicks)
 
         composeRule.onNodeWithContentDescription("Pause reading response").assertDoesNotExist()
+        speech = AssistantSpeech.State.Preparing
+        composeRule.onNodeWithText(PREPARING_TO_SPEAK).assertIsDisplayed()
         speech = AssistantSpeech.State.Playing
         composeRule.onNodeWithText("Speaking · Tap to pause").assertIsDisplayed().performTouchInput { click() }
         composeRule.onNodeWithContentDescription("Pause reading response").assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp).performClick()
@@ -602,6 +607,24 @@ class AssistantSheetUiTest {
         composeRule.onNodeWithText("Not now").assertIsDisplayed()
         composeRule.onNodeWithText("Start").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("Send").assertIsDisplayed()
+    }
+
+    @Test fun `the stage calls the bot by its name, or Hermes when it has none`() {
+        var name by mutableStateOf("Luna")
+        val timer = PhoneChangePrompt(change = PhoneChange(id = "t", kind = PhoneChange.Kind.SET_TIMER, fields = PhoneChangeFields(seconds = 300)))
+        setOverlay {
+            AssistantReadyStage(
+                AssistantStageState(
+                    headerTitle = name, lockScreenMode = true, reduceMotion = true,
+                    dictationPhase = AssistantDictationPhase.Thinking, phoneChangeBatch = listOf(timer),
+                ),
+            )
+        }
+        listOf("Luna", " ").forEach {
+            name = it; val shown = it.trim().ifEmpty { "Hermes" }
+            composeRule.onNodeWithText("$shown is thinking").assertIsDisplayed()
+            composeRule.onNodeWithText("$shown is waiting for your approval or input.").assertIsDisplayed()
+        }
     }
 
     @Test fun `lock screen hides inline confirmation cards and offers Open in Conduit`() {

@@ -164,8 +164,45 @@ hues beyond that. Tapping a dashboard switches to it; long-press renames it;
   store, so you can sign in again later.
 - **Remove** deletes the entry from the list entirely and clears the WebView
   cookie store.
-- The merged multi-dashboard view (one combined feed across dashboards) is
-  **not built yet**. The badges above exist; there is no combined screen.
+
+#### Combine Dashboards
+
+**Settings > Saved Dashboards > Combine Dashboards** has a switch per saved
+dashboard. With two or more switched on, and one of them on screen, the others
+stay connected beside it, up to four in all. Each has a connection, sign-in,
+Cloudflare token, extra headers and retry loop of its own, so one that is
+offline, slow or needs a new sign-in holds no other up. Its row says how it is
+doing: *Connected in the background*, *Connecting…*, *Can't connect. Trying
+again.* or *Sign In required*.
+
+- **Bots Home** lists every combined dashboard's bots in one order, each with
+  its dashboard's letter and color. That order is kept on this phone; the
+  order each Hermes keeps for its own bots doesn't change.
+- **Chats > All** lists the 50 newest chats of every profile on every combined
+  dashboard. Pinning, Done, renaming, archiving and deleting go to the chat's
+  own dashboard and profile. Picking a profile, or the Scheduled filter, goes
+  back to one profile's list. **Sources** in the filter covers every
+  dashboard's chats, and each chat follows **Show in Chats** as set on this
+  phone for its own dashboard and profile.
+- **Needs you** adds the other dashboards' waits, **Artifacts** lists every
+  dashboard's with a chip for each, and **Pulse** and **Tasks** have a chip per
+  dashboard. Pulse's chips count its new cards.
+- A chat, group room, bot or Pulse card of another dashboard **opens in
+  place**, over that dashboard's own connection, without switching to it. When
+  Hermes reads replies aloud or transcribes there, or Browse Apps is opened
+  from a chat, it is that dashboard's.
+- When the only bot is on another dashboard, its page (see Bots Home) shows
+  that dashboard's last reply, waits and work.
+- What belongs to the dashboard on screen stays with it: calls and Talk,
+  Pulse's settings and what it adds to the calendar or reminders, location and
+  phone sharing, widgets, the Inbox, chat categories, new chats and
+  notification taps. Folder
+  shows its files alone too, except from a chat that is open in place.
+
+The other connections open when Conduit does, after the one on screen, and
+close 30 seconds after Conduit leaves the screen. Nothing connects behind the
+app lock. A dashboard's connection also closes when it signs out, is removed,
+is switched off here or comes on screen.
 
 ### Conduit for desktop: Pair a Computer and Sign In from Your Computer
 
@@ -219,7 +256,8 @@ holds up to five tabs. Where a dashboard has no Inbox, its tab stays out. The
 choice is kept on this device. Unlike iOS it isn't synced, there is no Places
 tab, and Live Pages, Studio and Code can't be tabs. The Inbox tab's dot is
 amber (your accent colour) for unread reports and red while a critical one is
-unread; screen readers say which.
+unread; screen readers say which. A feed set to **Critical only** (see Inbox
+feeds) lights it with its critical reports alone.
 
 ## Entry surfaces: deep links, share sheet, shortcuts, widget, QR
 
@@ -372,15 +410,64 @@ minutes (JobScheduler), and runs its buttons without opening the app.
 }
 ```
 
-Blocks: `text`, `list`, `counter`, `button`, `input` (opens the widget's
-page to type to the agent). Bindings: `prompt` (one-shot session to the
-agent), `cron` (latest run of a Hermes job), `pulse` (top Pulse card),
+Blocks: `text`, `list` (`"bullets": false` for plain lines), `stat`,
+`progress`, `chart`, `counter`, `button`, `input` (opens the widget's page to
+type to the agent). Bindings: `prompt` (one-shot session to the agent),
+`cron` (what the job's latest run said: a script's output, or the agent's
+final reply; runs that said nothing are skipped; a script's output can't be
+read from a profile whose workspace is on another machine over SSH), `pulse`
+(top Pulse card),
 `url` (an http/https URL listed on the card before you add it; fetched
-without dashboard credentials or redirects, first 4 KB only), `local`.
+without dashboard credentials or redirects, first 16 KB only), `local`.
 Actions: `prompt` (with optional `confirm` for a second tap), `refresh`,
 `open`.
 
-Each widget has a page (tap its title on the widget, or **Open** on the chat
+One answer can fill the whole widget. Give the widget itself a `prompt`,
+`cron` or `url` binding that answers with a JSON object, and write `$.path`
+wherever a text or number belongs: the title, a text, list, stat, progress or
+chart block, or an item of an array. Paths can go deeper: `$.days[0].steps`. A cron
+job that only runs a script is the cheapest source, because no refresh calls
+the agent. `data` holds the values to show until the first refresh, so the
+chat card is a true preview.
+
+```conduit-widget
+{
+  "title": "Weight",
+  "show_title": false,
+  "refresh_minutes": 60,
+  "binding": {"kind": "cron", "job": "weight-widget"},
+  "data": {"trend": 73.2, "change": -0.8, "progress": 0.6, "to_go": "3.2 kg to go",
+           "scale": [75.1, 74.2, null, 73.3], "smooth": [74.8, 74.4, 73.9, 73.2],
+           "workout": ["Run 6 x 3 min", "Stretch"]},
+  "blocks": [
+    {"type": "stat", "label": "Trend", "value": "$.trend", "unit": "kg",
+     "delta": "$.change", "delta_good": "down", "caption": "since 1 Dec"},
+    {"type": "progress", "value": "$.progress", "start_label": "78",
+     "end_label": "70 kg", "caption": "$.to_go"},
+    {"type": "chart", "goal": 72,
+     "series": [{"points": "$.scale", "style": "dots"}, {"points": "$.smooth", "style": "line"}]},
+    {"type": "list", "label": "Today", "bullets": false, "items": "$.workout"}
+  ]
+}
+```
+
+- `stat`: `value`, and optionally `label`, `unit`, `caption`, and `delta`, a
+  change such as `-0.8` or `▼ 0.8`, drawn as ▼ 0.8. `delta_good` (`up` or `down`)
+  says which direction is green; without it the change has no colour.
+- `progress`: `value` from 0 to 1, and optionally `label`, `start_label`,
+  `end_label` and `caption`.
+- `chart`: up to 3 `series` of up to 120 `points`, each a `line` or `dots`,
+  with an optional `label`, `goal` line and `caption`. `null` is a day without
+  a number. Series that differ in length end at the same, latest point.
+
+An answer only ever fills in values: a `$.path` in a button or a binding is
+not replaced. When a source fails, the widget keeps its last values and its
+footer says why. Refresh prompts run in hidden chats, so they don't fill the
+chat list. On Android 12 and later the widget takes its colours from the
+wallpaper and follows dark mode. A new widget is three cells tall; if its last
+blocks are cut off, make it taller.
+
+Each widget has a page (tap the widget anywhere but on a control, or **Open** on the chat
 card) with a preview, **Tell the agent what to change** (the agent replies
 with an updated spec, keeping the widget's `id`; the page shows the proposed
 widget and what it would do, and nothing changes until you tap **Apply
@@ -882,11 +969,24 @@ The **Tasks** tab is split into **Kanban** and **Scheduled Jobs**.
 ### Scheduled job reports in a Bot Chat
 
 A finished report that a scheduled job shows in its Bot Chat is a card: the
-job's name, the time and a six-line preview. **Show all** opens the full
-Markdown, **Show less** folds it, and **Quote** puts the job name and report
-in the composer. **Settings > Chat > Open reports in full** starts every
-report open (off by default). Files a run delivered are listed by name. The
-speaker reads the report with Read Aloud, folded or open, and only on a tap.
+job's name on up to two lines, the time and a six-line preview. **Show all**
+opens the full Markdown and **Show less** folds it. **Settings > Chat > Open
+reports in full** starts every report open (off by default).
+
+A report the bot acts on is the same card, folded to one line (the job's name
+and the time) above the bot's reply. Tap it to open it. It always shows, as its
+reply would otherwise have no visible cause.
+
+- **Quote** puts the job name and report in the composer. In an open report,
+  select a passage first, then tap **Quote** on the card or in the menu, to
+  quote only that.
+- **Copy** copies the report as plain text.
+- The speaker reads the report with Read Aloud, folded or open, and only on a
+  tap.
+- An open report draws the pictures the run delivered; tap one to see it full
+  screen. Other files, a picture that can't load, and pictures in the folded
+  preview are listed by name.
+- A list with long items has a little more space between them.
 
 ### Scheduled-job Inbox
 
@@ -950,6 +1050,15 @@ scheduled jobs' list.
   **Icon** in the feed's settings changes it, on this phone only. Red is kept
   for critical: a feed with an unread critical report has a red count and an
   icon beside its latest report.
+- **Inbox dot:** Each feed's settings choose what lights the dot: **All reports**
+  (the default) or **Critical only**, for a feed you only check now and then. Its
+  ordinary reports wait, unread and in **All unread** and search as before; an
+  unread critical one lights the dot until it is read. Its count is grey, not the
+  accent colour, and so is **All unread**'s when nothing in it lights the dot;
+  TalkBack says a grey count is not lighting the Inbox dot.
+  Scheduled jobs light the dot as before, and notifications and **Muted** are
+  unchanged. The choice is kept on this phone for each dashboard, profile and
+  feed, not synced. iOS doesn't have it.
 - **Reports:** Newest first, one card per day, 50 at a time. A row has the
   title, the body's first line without its Markdown marks, and the time; unread
   ones are bold with a dot, and only a warning or critical report has a severity
@@ -1086,8 +1195,10 @@ and doesn't send it again. An upload has no time limit, but two minutes without
 progress end it. It survives rotation and a screen opened on top. It ends,
 without a summary, when Android ends the app or the screen that holds the Folder
 closes: the Folder's own page, or the chat or Sessions when it was opened inside
-one of them. After a switch to another dashboard only the file being sent goes
-on, to the first one. A proxy in front of Hermes may take less than 25 MB. On an
+one of them. After a switch to another dashboard at most the file being sent goes
+on, to the first one, and the summary may not be seen. The plugin takes 240 file
+requests a minute for each profile and an upload uses two for each file, so a
+large pick of small files can end early, with the files left named. A proxy in front of Hermes may take less than 25 MB. On an
 SSH profile the host gives each file 25 seconds to reach the other machine, so a
 large one may end up unconfirmed. An unconfirmed file there may also be
 incomplete, because the plugin can leave a part of it when its connection to the
@@ -1370,6 +1481,37 @@ also reachable from the chat menu and Bots tab) lets you:
   **Not built**: plugin settings pages, the catalog detail page with
   screenshots, sign-in commands, and restarting the gateway from here.
 
+### Passwords & logins
+
+**Settings > Passwords & logins** shows the credential vault of the profile in
+use: the logins, payment cards and postal addresses Hermes can fill in for you.
+
+- **Items.** Each shows its kind, site or login name, and the password manager
+  it comes from. Hermes sends no password, card number or address back, so
+  Conduit never shows one. Items saved in Hermes' own vault can be edited and
+  removed; one of a kind this version doesn't know can be removed but not
+  edited. In an edit, leave a hidden field empty to keep what is saved. A
+  password manager's items, whatever their kind, are only listed here: change or
+  remove them in that manager.
+- **Password managers.** The list is the one Hermes sends, so a manager Hermes
+  adds later shows up without a new Conduit. Each can be turned on or off,
+  unlocked with its master password, and locked. If Hermes is signed in to a
+  manager with a token, Lock doesn't end that, and the page says so. A manager
+  shows as locked only once Hermes lists it that way.
+- **What you type** goes to Hermes once and is not kept on the phone. The add,
+  edit and unlock forms are left out of screenshots, screen recordings and the
+  recent apps picture. Turning or folding the phone closes an open form and
+  clears it. The login form takes the login name and password from your
+  autofill app; the master password, cards and addresses don't use autofill.
+  You can paste into a hidden field, but copy or cut only while it is shown.
+- **When a change is refused**, for example because the item was changed
+  somewhere else first, nothing you typed is added to the list. The form stays
+  open with what Hermes said, and the list is read again. If that read fails, the
+  last list stays, and an item you just saved can't be edited until the list is
+  read.
+- The last list (labels, sites and login names) is kept with the profile's saved
+  chats, so the page opens at once. A Hermes without a vault says to update.
+
 ### Rendering: Markdown, math, diagrams, and HTML previews
 
 Replies render natively in Compose: Markdown blocks (headings, lists,
@@ -1425,7 +1567,7 @@ WebView instead, using only bundled assets:
   one no longer in the room, stay text, because the file may be on another
   host. Rooms don't draw a bot's pictures and videos yet. The assistant sheet
   still shows the tag as text, as do tags in code, quotes, and tables. In a
-  scheduled report, a tag alone on its line shows only the file's name.
+  scheduled report, a tag alone on its line is a picture or only the file's name.
   Downloaded copies older than three days are deleted when the app starts.
 - **Card buttons and follow-ups.** A card's buttons sit under it: open and copy
   work anywhere; send and tap work in the chat while Hermes is free and the
@@ -1620,6 +1762,8 @@ releases that hold.
   reply aloud via `ReplySpeaker` (using your Voice settings output and speed).
   The microphone auto-mutes while Hermes speaks and auto-unmutes when Hermes
   finishes (tapping the mic button toggles manual mute).
+  The overlay says what the bot is doing by name ("Luna is thinking"), or calls
+  it Hermes if it has no name.
   Dictation releases the microphone when the overlay leaves the foreground and
   resumes listening when it returns. Swipe up on the overlay (or tap the **Swipe up to open in Conduit** hint) to
   open the conversation in Conduit (a reply being read aloud carries on, playing
@@ -1631,7 +1775,8 @@ releases that hold.
   a **Speak replies** toggle (off by default; turning it off also stops the
   reply being read).
 - **Pause and resume a spoken reply.** Tap the orb to pause Hermes and tap again
-  to resume; a paused orb dims and shows a play symbol. While a reply is playing
+  to resume; a paused orb dims and shows a play symbol. The status says
+  **Preparing to speak…** until the first sound. While a reply is playing
   or paused the mic button says **Talk**: it pauses the reply and listens (the
   button turns blue and says **Listening**), and tapping it again, silence,
   background noise, or a microphone error goes back to paused. Tapping the orb

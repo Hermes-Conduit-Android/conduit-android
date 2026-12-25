@@ -104,10 +104,13 @@ object AgentWidgetStore {
             ?.takeIf { it.dashboardId.equals(dashboardId, ignoreCase = true) }
         if (existing != null) {
             val updatedSpec = spec.copy(id = existing.id)
+            val newProfile = profile.ifBlank { "default" }
             val updated = existing.copy(
                 spec = updatedSpec,
-                profile = profile.ifBlank { "default" },
-                state = AgentWidgetLogic.carryState(existing.spec, updatedSpec, existing.state),
+                profile = newProfile,
+                state = AgentWidgetLogic.stateAfterSaving(existing, updatedSpec, newProfile),
+                // A refresh or a button prompt still running for another profile must not write into this one.
+                nonce = if (newProfile == existing.profile) existing.nonce else AgentWidgetLogic.newId(),
             )
             write(context, records.map { if (it.id == existing.id) updated else it })
             return updated
@@ -205,8 +208,8 @@ object AgentWidgetStore {
 
     /**
      * Arms "Tap again" for one exact action on one placement. The key holds
-     * the placement, widget, block and a hash of the prompt, separated by a
-     * character ids can't contain, so an edited prompt needs its own taps.
+     * the placement, widget, its nonce, block and a hash of the prompt, separated by
+     * a character ids can't contain, so an edited prompt or another profile needs its own taps.
      */
     @Synchronized
     fun armConfirm(context: Context, key: String, now: Long = System.currentTimeMillis()) {
@@ -229,8 +232,8 @@ object AgentWidgetStore {
         return armed
     }
 
-    fun confirmKey(appWidgetId: Int, widgetId: String, blockId: String, action: AgentWidgetAction.Prompt): String =
-        listOf(appWidgetId.toString(), widgetId, blockId, AgentWidgetLogic.actionKey(action)).joinToString(":")
+    fun confirmKey(appWidgetId: Int, record: AgentWidgetRecord, blockId: String, action: AgentWidgetAction.Prompt): String =
+        listOf(appWidgetId.toString(), record.id, record.nonce, blockId, AgentWidgetLogic.actionKey(action)).joinToString(":")
 
     private fun write(context: Context, records: List<AgentWidgetRecord>) {
         prefs(context).edit().putString(KEY_RECORDS, AgentWidgetCodec.encodeList(records)).apply()

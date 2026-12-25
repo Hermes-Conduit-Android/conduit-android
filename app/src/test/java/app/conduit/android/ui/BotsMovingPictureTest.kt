@@ -39,11 +39,23 @@ import app.conduit.android.data.AnimatedPictureTest.Companion.png
 import app.conduit.android.data.AnimatedPictureTest.Companion.solid
 import app.conduit.android.data.AppStrings
 import app.conduit.android.data.BotWorkStore
+import app.conduit.android.data.CombinedDashboard
+import app.conduit.android.data.Connection
+import app.conduit.android.data.DashboardMark
+import app.conduit.android.data.DashboardRegistry
+import app.conduit.android.data.InMemoryRegistryStorage
+import app.conduit.android.data.KeptCredentialStore
+import app.conduit.android.data.KeptDashboard
 import app.conduit.android.proto.BotProfile
 import app.conduit.android.proto.BotRosterSnapshot
 import app.conduit.android.ui.orbs.rememberDeviceMotionAllowed
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import okhttp3.OkHttpClient
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -94,6 +106,29 @@ class BotsMovingPictureTest {
     @Test fun `a portrait plays`() {
         show()
         compose.waitUntil(5_000) { playing() == 1 }
+    }
+
+    @Test fun `another combined dashboard's portrait plays its own picture`() {
+        val here = FakeConnection().apply { botRosterResult = BotRosterSnapshot(listOf(BotProfile("atlas"))) }
+        val scope = CoroutineScope(Dispatchers.Default)
+        val store = KeptCredentialStore(DashboardRegistry(InMemoryRegistryStorage()), "work")
+        val kept = KeptDashboard("work", "https://work.example", Connection(store, OkHttpClient(), scope), BotWorkStore(), store, scope)
+        val group = listOf(
+            CombinedDashboard(DashboardMark("home", "Home", "H", 0), here),
+            CombinedDashboard(DashboardMark("work", "Work", "W", 1), connection, kept),
+        )
+        try {
+            viewModel = BotsViewModel(here, group = MutableStateFlow(group), botsOf = { BotsViewModel(connection) })
+            compose.setContent {
+                MaterialTheme {
+                    BotsScreen(viewModel, onOpenChat = { _, _ -> }, connection = here, botWorkStore = BOT_WORK, group = group)
+                }
+            }
+            compose.waitUntil(5_000) { playing() == 1 }
+            assertEquals(emptyMap<String, ByteArray>(), viewModel.state.value.moving)
+        } finally {
+            scope.cancel()
+        }
     }
 
     @Test fun `nothing plays with animations off`() {
