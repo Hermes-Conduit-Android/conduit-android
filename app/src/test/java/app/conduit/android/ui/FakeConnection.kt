@@ -59,6 +59,17 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
     override fun needsYouApi(): NeedsYouApi? = needsYouApiResult
     override suspend fun activeSessions(profile: String) = activeSessionsResult
 
+    var hostedApps: app.conduit.android.data.HostedAppsApi? = null
+    override fun hostedAppsApi(profile: String?) = hostedApps
+
+    var connectors = emptyList<app.conduit.android.data.ConnectorServer>()
+    override suspend fun connectorServers() = connectors
+    val connectorTests = mutableListOf<String>()
+    override suspend fun testConnector(name: String): app.conduit.android.data.ConnectorProbe {
+        connectorTests += name
+        return app.conduit.android.data.ConnectorProbe(true, null, emptyList())
+    }
+
     var lastCredentials: Credentials? = null
     override val dashboardProfile = MutableStateFlow<String?>(null)
     var saved: Credentials? = null
@@ -240,6 +251,12 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
         return sessionsResult
     }
     override suspend fun profiles(): List<String> = profilesResult
+    /** Chats by profile for [profileChats]; [sessionsError] fails it too. */
+    var profileChatsResult: Map<String, List<SessionSummary>> = emptyMap()
+    override suspend fun profileChats(profile: String, limit: Int): List<SessionSummary> {
+        sessionsError?.let { throw it }
+        return profileChatsResult[profile].orEmpty().take(limit)
+    }
     override suspend fun botRoster(): app.conduit.android.proto.BotRosterSnapshot? =
         botRosterError?.let { throw it } ?: botRosterResult
     override suspend fun botAvatar(name: String): ByteArray? = botAvatars[name]

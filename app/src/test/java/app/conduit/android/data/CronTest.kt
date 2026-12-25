@@ -389,4 +389,19 @@ class CronTest {
         assertEquals("Home channel", CronDeliveryTarget.titleForDeliver("origin"))
         assertEquals("Inbox, telegram", CronDeliveryTarget.titleForDeliver("inbox,telegram"))
     }
+
+    @Test
+    fun `a script run's document gives what the script printed`() {
+        val header = "# Cron Job: weight\n\n**Job ID:** j1\n**Run Time:** 2026-12-23 07:00:17\n**Mode:** no_agent (script)\n"
+        assertEquals("{\"a\":1}\n\n---\n\nend", CronParse.scriptOutput("$header\n---\n\n{\"a\":1}\n\n---\n\nend\n"))
+        assertEquals("line", CronParse.scriptOutput("$header\n---\n\nline\n".replace("\n", "\r\n")))
+        val silent = "$header**Status:** silent (empty output)\n"
+        val failed = "$header**Status:** script failed\n\nboom\n"
+        assertNull(CronParse.scriptOutput(silent))
+        assertNull(CronParse.scriptOutput(failed))
+        assertTrue(CronParse.scriptFailed(failed))
+        // What a script prints never counts as Hermes' own verdict.
+        assertFalse(CronParse.scriptFailed("$header\n---\n\nx\n**Status:** script failed\n"))
+        assertFalse(CronParse.scriptFailed(silent))
+    }
 }

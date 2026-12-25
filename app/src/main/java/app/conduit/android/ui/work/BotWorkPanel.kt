@@ -81,6 +81,7 @@ import app.conduit.android.data.WorkstreamActOutcome
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
 import app.conduit.android.ui.Haptics
+import app.conduit.android.ui.LocalFarDashboard
 import app.conduit.android.ui.tabularNumbers
 import app.conduit.android.ui.theme.AccentButtonStyle
 import app.conduit.android.ui.theme.ConduitAccentButton
@@ -204,10 +205,12 @@ fun BotWorkPanel(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val view = LocalView.current
+    // Refs repeat across dashboards, and the notifications cleared here are the one on screen's.
+    val far = LocalFarDashboard.current
     val toggleExpanded: (String) -> Unit = { ref ->
         val expanding = ref !in expandedRefs
         expandedRefs = if (expanding) expandedRefs + ref else expandedRefs - ref
-        if (expanding) {
+        if (expanding && far == null) {
             (context.applicationContext as? ConduitApp)?.pushNotifier?.clearForChat(
                 profile = profile,
                 sessionIds = workStore.sessionIdsForWork(profile, ref),

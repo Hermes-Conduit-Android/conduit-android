@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.conduit.android.ConduitApp
+import app.conduit.android.ui.LocalFarDashboard
 import app.conduit.android.data.BotWorkAction
 import app.conduit.android.data.BotWorkItem
 import app.conduit.android.data.BotWorkStore
@@ -217,20 +218,21 @@ fun BotWorkBesidePane(
             VisibleChat.clearBeside(owner = paneOwner)
         }
     }
+    val far = LocalFarDashboard.current
     LaunchedEffect(paneStarted, chatIds, profile, item.ref, item.sessionId) {
         if (!paneStarted) return@LaunchedEffect
         val visibleIds = listOfNotNull(chatIds.live, chatIds.stored, item.sessionId)
             .map { it.trim() }
             .filter { it.isNotEmpty() }
             .distinct()
-        val app = context.applicationContext as? ConduitApp
+        val app = (context.applicationContext as? ConduitApp)?.takeIf { far == null }
         VisibleChat.showBeside(
             live = chatIds.live,
             stored = chatIds.stored.ifBlank { item.sessionId },
             profile = profile,
             extraSessionIds = visibleIds,
             workRef = item.ref,
-            dashboardId = app?.pushService?.signedInDashboardId(),
+            dashboardId = (context.applicationContext as? ConduitApp)?.pushIdOf(far),
             owner = paneOwner,
         )
         app?.pushNotifier?.clearForChat(
@@ -451,7 +453,7 @@ fun BotWorkBesidePane(
                 sending = true
                 chatState = ChatReducer.userSent(chatState, trimmed)
                 scope.launch {
-                    val app = context.applicationContext as? ConduitApp
+                    val app = (context.applicationContext as? ConduitApp)?.takeIf { far == null }
                     val sessionIds = setOf(targetId, chatIds.stored, item.sessionId).filter { it.isNotBlank() }.toSet()
                     try {
                         app?.liveTurnController?.turnSubmitting(sessionIds)

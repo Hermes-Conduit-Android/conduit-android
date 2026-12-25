@@ -60,6 +60,29 @@ class AgentWidgetCardUiTest {
         assertEquals(1, AgentWidgetStore.all(context).size)
     }
 
+    /** The card is drawn for the "default" profile here, as no one is signed in. */
+    @Test
+    fun aCardPreviewsOnlyItsOwnProfilesAnswer() {
+        val weight = AgentWidgetParse.parse(
+            """{"title":"$.name","binding":{"kind":"cron","job":"weight"},"data":{"name":"Weight","kg":"–"},"blocks":[
+                {"type":"stat","id":"kg","value":"$.kg"},
+                {"type":"text","id":"note","value":"No note","binding":{"kind":"pulse"}}]}""",
+        )!!
+        val saved = AgentWidgetStore.createOrUpdate(context, weight, "dash", "ada")
+        val answered = saved.state.copy(
+            data = AgentWidgetParse.data("""{"name":"Ada's weight","kg":"73.2"}"""),
+            values = mapOf("note" to "Ada's note"),
+        )
+        AgentWidgetStore.updateState(context, saved.id) { answered }
+        composeRule.setContent { AgentWidgetCard(weight, dashboardId = "dash") }
+        for (own in listOf("Weight", "–", "No note")) composeRule.onNodeWithText(own).assertIsDisplayed()
+        for (other in listOf("Ada's weight", "73.2", "Ada's note")) composeRule.onNodeWithText(other).assertDoesNotExist()
+        // Saved for the card's own profile, the same answer does show.
+        AgentWidgetStore.update(context, saved.id) { it.copy(profile = "default") }
+        composeRule.waitForIdle()
+        for (own in listOf("Ada's weight", "73.2", "Ada's note")) composeRule.onNodeWithText(own).assertIsDisplayed()
+    }
+
     @Test
     fun cardsInDifferentChatsSaveSeparateWidgets() {
         val steps = spec.copy(title = "Steps")

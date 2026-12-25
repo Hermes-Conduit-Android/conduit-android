@@ -24,7 +24,9 @@ import app.conduit.android.data.AppStrings
 import app.conduit.android.data.ChatCategoriesScope
 import app.conduit.android.data.ChatCategoriesStorage
 import app.conduit.android.data.ChatCategoriesStore
+import app.conduit.android.data.CombinedDashboard
 import app.conduit.android.data.Credentials
+import app.conduit.android.data.DashboardMark
 import app.conduit.android.data.InMemoryCredentialStore
 import app.conduit.android.data.SessionSource
 import app.conduit.android.net.AuthMode
@@ -32,6 +34,7 @@ import app.conduit.android.proto.SessionSummary
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -86,7 +89,9 @@ class ChatCategoriesUiTest {
 
     private fun file(name: String, vararg ids: String) = ids.forEach { store.file(setOf(it), it, "default", name) }
 
-    private fun show(vararg rows: SessionSummary, search: String = "", sources: Set<SessionSource> = emptySet()) {
+    private fun show(
+        vararg rows: SessionSummary, search: String = "", sources: Set<SessionSource> = emptySet(), all: AllChats? = null,
+    ) {
         connection.sessionsResult = rows.toList()
         connection.saved = credentials.load()
         val viewModel = SessionsViewModel(connection, credentials, categoryStore = store).apply { setSources(sources) }
@@ -110,6 +115,7 @@ class ChatCategoriesUiTest {
                     inboxAvailable = false,
                     inboxUnreadCount = 0,
                     collapsedSections = emptySet(),
+                    allChats = all,
                     onPickProfile = {},
                     onOpenProfiles = {},
                     onOpenDashboards = {},
@@ -285,5 +291,32 @@ class ChatCategoriesUiTest {
         text("Delete").performClick()
         text("No categories yet.").assertExists()
         assertTrue(store.categories.value.isEmpty)
+    }
+
+    @Test fun `Chats in the All list, which has no headings, offer no Category`() {
+        connection.profilesResult = listOf("default")
+        connection.profileChatsResult = mapOf("default" to listOf(chat("c1", 0)))
+        val home = DashboardMark("home", "Home", "H", 0)
+        val list = CombinedChatsViewModel(MutableStateFlow(listOf(CombinedDashboard(home, connection))))
+        show(all = AllChats(list, listOf(home), faceOf = { null }, onOpen = {}, onRename = {}, onDelete = {}))
+        compose.onNodeWithText("Chat c1", useUnmergedTree = true).performTouchInput { longClick() }
+        compose.onNodeWithText("Archive").assertExists()
+        compose.onNodeWithText("Category").assertDoesNotExist()
+    }
+
+    @Test fun `All lists the chosen source's chats and leaves Show in Chats to each profile's list`() {
+        connection.profilesResult = listOf("default")
+        connection.profileChatsResult = mapOf("default" to listOf(chat("own", 0), chat("tele", 0, source = "telegram")))
+        val home = DashboardMark("home", "Home", "H", 0)
+        val list = CombinedChatsViewModel(MutableStateFlow(listOf(CombinedDashboard(home, connection))))
+        show(
+            sources = setOf(SessionSource.Telegram),
+            all = AllChats(list, listOf(home), faceOf = { null }, onOpen = {}, onRename = {}, onDelete = {}),
+        )
+        compose.onNodeWithText("Chat tele", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("Chat own", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithContentDescription("Filter chats", useUnmergedTree = true).performClick()
+        compose.onNodeWithText("Sources").assertExists()
+        compose.onNodeWithText("Show in Chats").assertDoesNotExist()
     }
 }

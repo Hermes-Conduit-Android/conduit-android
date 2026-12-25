@@ -273,25 +273,22 @@ class AssistantActivityTest {
             override fun cancel() { cancelled++ }
             override fun destroy() = Unit
         }
-        val speaker = object : AssistantReplySpeaker {
-            override fun speak(text: String, useHermes: Boolean, rate: Float, onEnd: (ReplySpeaker.Outcome) -> Unit) = Unit
-            override fun stop() = Unit
-            override fun shutdown() = Unit
-        }
+        val speaker = FakeSpeaker(); val speech = AssistantSpeech(speaker)
+        speech.speak("Still talking", useHermes = true, rate = 1f)
         val chat = object : VoiceChatPort {
             override val updates = MutableStateFlow<Pair<List<ChatMessage>, Boolean>>(emptyList<ChatMessage>() to false)
             override fun send(text: String) = Unit
             override fun stop() = Unit
         }
         val dictation = AssistantDictationController(
-            chat, listener, speaker, { DictationEngine.Android }, { false }, { 1f }, dispatcher = Dispatchers.Unconfined,
+            chat, listener, speech, { DictationEngine.Android }, { false }, { 1f }, dispatcher = Dispatchers.Unconfined,
         )
         dictation.start()
         val controller = Robolectric.buildActivity(AssistantActivity::class.java, assistIntent("token-stop-mic")).setup()
         idle()
         try {
             val activity = controller.get()
-            activity.activeDictation = dictation
+            activity.activeDictation = dictation; activity.activeSpeech = speech
             activity.setVoiceActive(true)
             assertTrue(dictation.isActive)
 
@@ -300,8 +297,8 @@ class AssistantActivityTest {
 
             assertFalse(dictation.isActive)
             assertEquals(AssistantDictationPhase.Idle, dictation.phase)
-            assertEquals(1, cancelled)
-            activity.activeDictation = null
+            assertEquals(1, cancelled); assertEquals(1, speaker.stopCount); assertFalse(speech.isHeld)
+            activity.activeDictation = null; activity.activeSpeech = null
         } finally {
             controller.destroy()
             dictation.release()
@@ -355,54 +352,45 @@ class AssistantActivityTest {
                 }
             }
         }
-        val speakerAdapter = object : AssistantReplySpeaker {
-            var detached = false
-            override fun speak(text: String, useHermes: Boolean, rate: Float, onEnd: (ReplySpeaker.Outcome) -> Unit) =
-                liveSpeaker.speak(text = text, useHermes = useHermes, rate = rate, onEnd = onEnd)
-            override fun stop() { if (!detached) liveSpeaker.stop() }
-            override fun shutdown() { if (!detached) liveSpeaker.shutdown() }
-            override fun handoff(adopt: (ReplySpeaker) -> Boolean) = !detached && liveSpeaker.isSpeaking && adopt(liveSpeaker).also { if (it) detached = true }
-        }
-        var captured: ((VoiceListener.Result) -> Unit)? = null
+        val adopted = mutableListOf<Triple<String, String, ReplySpeaker>>()
+        AssistantActivityTestHooks.onAdoptSpeech = { id, text, sp -> adopted += Triple(id, text, sp); true }
+        val speech = AssistantSpeech(liveSpeaker.forAssistant()); val typed = AssistantSpeech(FakeSpeaker(liveSpeaker))
         val listener = object : AssistantDictationListener {
             override var onLevel: ((Float) -> Unit)? = null; override var onPartial: ((String) -> Unit)? = null
             override var onTranscribing: (() -> Unit)? = null; override var onReady: (() -> Unit)? = null
-            override fun listen(engine: DictationEngine, words: List<String>, onResult: (VoiceListener.Result) -> Unit) { captured = onResult }
+            override fun listen(engine: DictationEngine, words: List<String>, onResult: (VoiceListener.Result) -> Unit) = Unit
             override fun restoreAudioNow() = Unit; override fun cancel() = Unit; override fun destroy() = Unit
         }
         val updates = MutableStateFlow(emptyList<ChatMessage>() to false)
         val chatPort = object : VoiceChatPort { override val updates = updates; override fun send(text: String) = Unit; override fun stop() = Unit }
-        val dictation = AssistantDictationController(chatPort, listener, speakerAdapter, { DictationEngine.Android }, { true }, { 1f }, dispatcher = Dispatchers.Unconfined)
-        val adopted = mutableListOf<Triple<String, String, ReplySpeaker>>()
-        AssistantActivityTestHooks.onAdoptSpeech = { id, text, sp -> adopted += Triple(id, text, sp); true }
-        val typedSpeaker = ReplySpeaker(app) { null }
+        val dictation = AssistantDictationController(chatPort, listener, speech, { DictationEngine.Android }, { true }, { 1f }, dispatcher = Dispatchers.Unconfined)
         try {
-            dictation.start(); captured?.invoke(VoiceListener.Result.Words("Hello"))
-            val u = ChatMessage(id = "u1", role = Role.User, text = "Hello")
-            updates.value = listOf(u) to true
-            updates.value = listOf(u, ChatMessage(id = "a1", role = Role.Assistant, text = "Still talking!")) to false
-            idle()
-            withActivity("token-handoff") { a ->
-                a.activeDictation = dictation; a.openInConduit(); idle()
-                assertEquals(listOf(Triple("assistant-reply", "Still talking!", liveSpeaker)), adopted)
-                assertTrue(liveSpeaker.isSpeaking); assertFalse(dictation.isActive); assertTrue(a.isFinishing)
+            speech.speak("Still talking!", useHermes = true, rate = 1f); speech.pause(); idle()
+            withActivity("token-live-no-handoff") { a ->
+                a.activeSpeech = typed; typed.speak("Typed reply", useHermes = true, rate = 1f, messageId = "m2")
+                a.openLiveCallInConduit(); idle()
+                assertTrue(adopted.isEmpty()); assertFalse(typed.isHeld); assertTrue(a.isFinishing)
             }
-            dictation.release(); assertTrue(liveSpeaker.isSpeaking)
+            withActivity("token-handoff") { a ->
+                a.activeSpeech = speech; a.activeDictation = dictation; dictation.start(); a.openInConduit(); idle()
+                assertEquals(listOf(Triple("assistant-reply", "Still talking!", liveSpeaker)), adopted); assertFalse(dictation.isActive); assertTrue(a.isFinishing)
+            }
+            speech.shutdown(); assertTrue(liveSpeaker.isSpeaking); assertTrue(liveSpeaker.isPaused)
 
             adopted.clear()
-            var typedCalled = false
-            withActivity("token-live-no-handoff") { a ->
-                a.activeTypedSpeech = { adopt -> typedCalled = true; adopt("m2", "Typed reply", typedSpeaker) }
-                a.openLiveCallInConduit(); idle()
-                assertFalse(typedCalled); assertTrue(adopted.isEmpty()); assertTrue(a.isFinishing)
-            }
             withActivity("token-typed-handoff") { a ->
-                a.activeTypedSpeech = { adopt -> typedCalled = true; adopt("m2", "Typed reply", typedSpeaker) }
+                a.activeSpeech = typed; typed.speak("Typed reply", useHermes = true, rate = 1f, messageId = "m2")
                 a.openInConduit(); idle()
-                assertTrue(typedCalled); assertEquals(listOf(Triple("m2", "Typed reply", typedSpeaker)), adopted); assertTrue(a.isFinishing)
+                assertEquals(listOf(Triple("m2", "Typed reply", liveSpeaker)), adopted); assertTrue(a.isFinishing)
             }
-        } finally {
-            liveSpeaker.shutdown(); typedSpeaker.shutdown(); dictation.release()
-        }
+
+            adopted.clear()
+            withActivity("token-sending-no-handoff") { a ->
+                val old = AssistantSpeech(FakeSpeaker(liveSpeaker))
+                a.activeSpeech = old; old.speak("Old reply", useHermes = true, rate = 1f); old.pause()
+                a.sendingPrompt = true; a.openInConduit(); idle()
+                assertTrue("a newer question is on its way", adopted.isEmpty()); assertFalse(old.isHeld)
+            }
+        } finally { liveSpeaker.shutdown(); dictation.release() }
     }
 }

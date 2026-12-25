@@ -294,6 +294,8 @@ class WorkspaceEditsUiTest {
         compose.waitUntil(10_000) { compose.waitForIdle(); host.posts.size == 1 }
         compose.onNodeWithContentDescription("More, a.txt").performClick()
         listOf("Rename", "Move", "Duplicate", "Delete").forEach { compose.onNodeWithText(it).assertIsNotEnabled() }
+        compose.onNodeWithContentDescription("Add to Folder").performClick()
+        listOf("New Folder", "New File").forEach { compose.onNodeWithText(it).assertIsNotEnabled() }
         release.countDown()
         waitForText("a copy.txt")
         assertEquals(listOf("duplicate"), host.actions())

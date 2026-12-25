@@ -84,8 +84,10 @@ relative to `app/src/main/java/app/conduit/android/`.
   on Android `ConduitColors.TextTertiary` rises to `TextSecondary`
   under system increased contrast the same way. Never set body text
   in tertiary.
-- Android dynamic (wallpaper) color is **off**, always. Colors come from
-  `ConduitColors`, which reads `AppearanceSettings`.
+- Android dynamic (wallpaper) color is **off** in the app, always. Colors
+  come from `ConduitColors`, which reads `AppearanceSettings`. The one
+  exception sits outside the app: agent-built home-screen widgets on
+  Android 12+ (`values-v31/widget_agent_colors.xml`).
 
 ### Accent
 
@@ -458,7 +460,8 @@ are listed; iOS equivalents sit in the same roles.
   checkmark "Copied"; Android holds it for 1.5 s), syntax-highlighted
   monospace body on a recessed fill (near-black in dark, `#F3F5FB` in
   light, translucent black on accent), and a "Show more" footer for
-  previewed blocks. Oversized content slices behind "Show more"
+  previewed blocks. Quotes on Android have the same Copy as an icon in
+  the top corner. Oversized content slices behind "Show more"
   rather than stretching the column; Android also pages tables and
   caps cell length.
   Formulas and diagrams render in web content tinted to the text
@@ -582,6 +585,7 @@ in the same change.
 | Inline video | Media card opens an AVPlayer sheet; reply video is a file card fetched on open | Media3 player inline where the tile sits, in both contexts (host paths via the bounded gateway byte read) |
 | Destructive color | System red | `ConduitColors.Destructive` token |
 | Spacing tokens | Literals per file | `ConduitSpacing` / `ConduitRadius` objects |
+| Agent-built widgets | None | Home-screen widget in the wallpaper's colors on Android 12+, dark with the amber accent before |
 
 Platform adaptations that are **not** divergences: SF Symbols vs
 Material Rounded glyphs, Dynamic Type vs `sp`, Metal vs AGSL/Canvas

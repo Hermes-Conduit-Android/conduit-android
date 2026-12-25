@@ -42,6 +42,8 @@ data class ArtifactItem(
     val messageId: Int,
     /** Seconds since 1970, as the host sends `timestamp`. */
     val date: Double,
+    /** The combined dashboard it is on, where the page lists several. */
+    val dashboardId: String? = null,
 ) {
     /** The file to open: the original while the host has it (iOS' kept copy isn't ported). */
     val openPath: String? get() = if (exists) path else null
@@ -50,7 +52,7 @@ data class ArtifactItem(
     val canOpen: Boolean get() = (url != null && path == null) || openPath != null
 
     /** One path or URL is one artifact, listed at its newest mention. */
-    val id: String get() = path ?: url ?: "$messageId|$name"
+    val id: String get() = dashboardId?.let { "$it|" }.orEmpty() + (path ?: url ?: "$messageId|$name")
 
     val isVisual: Boolean get() = kind == ArtifactKind.Image || kind == ArtifactKind.Video
 }
@@ -227,6 +229,18 @@ object ArtifactParse {
     fun merge(items: List<ArtifactItem>, older: List<ArtifactItem>): List<ArtifactItem> {
         val seen = items.mapTo(HashSet()) { it.id }
         return items + older.filter { seen.add(it.id) }
+    }
+
+    /**
+     * Several dashboards' lists as one, newest first. While one has older pages left, nothing older
+     * than it has read shows yet, so its next page never lands above what is being read.
+     */
+    fun combine(lists: List<ArtifactPage>): List<ArtifactItem> {
+        lists.singleOrNull()?.let { return it.items }
+        val horizon = lists.filter { it.nextBefore != null }.mapNotNull { it.items.lastOrNull()?.date }.maxOrNull()
+        return lists.flatMap { it.items }
+            .filter { horizon == null || it.date >= horizon }
+            .sortedByDescending { it.date }
     }
 
     /** Items grouped by the calendar day they came from, newest first (iOS `ArtifactsClient.days`). */

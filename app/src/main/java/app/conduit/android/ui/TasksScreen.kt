@@ -248,6 +248,8 @@ private fun kanbanLaneStyle(rawStatus: String): KanbanLaneStyle = when (rawStatu
 fun TasksScreen(
     connection: ConduitConnection,
     hermesInboxStore: HermesInboxStore? = null,
+    /** The combined dashboards' chips, under the title. */
+    chips: @Composable () -> Unit = {},
 ) {
     val api = remember(connection) { connection.kanbanApi() }
     val boardSlugState = rememberSaveable { mutableStateOf<String?>(null) }
@@ -446,6 +448,8 @@ fun TasksScreen(
                 )
             }
         }
+
+        chips()
 
         // Full-width 48.dp sliding glass segmented switcher (Kanban / Scheduled Jobs)
         TasksWorkspaceSegmentedControl(
