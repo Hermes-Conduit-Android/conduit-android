@@ -465,8 +465,12 @@ private class WorkspaceController(
     private val api: WorkspaceApi?,
     private val profile: String,
 ) {
-    var roots by mutableStateOf<List<WorkspaceRootOption>>(emptyList())
-        private set
+    private var chatRoot by mutableStateOf<WorkspaceRootOption?>(null)
+    /** Null until Hermes answers. */
+    private var projectRoots by mutableStateOf<List<WorkspaceRootOption>?>(null)
+    /** The chat's folder, then the projects' others. */
+    val roots: List<WorkspaceRootOption>
+        get() = (listOfNotNull(chatRoot) + projectRoots.orEmpty()).distinctBy { WorkspacePaths.normalized(it.path) }
     var root by mutableStateOf<String?>(null)
         private set
     /** [root] as the host names it, which its rows' paths start with: the root may be a link or `~`. */
@@ -490,7 +494,6 @@ private class WorkspaceController(
 
     /** The person chose [root], so the chat's folder doesn't replace it. */
     private var picked = false
-    private var projectsRead = false
     private var starts by mutableIntStateOf(0)
     /** The folders to show aren't known yet. */
     val starting get() = starts > 0
@@ -499,15 +502,13 @@ private class WorkspaceController(
     suspend fun start(initialPath: String?) {
         starts++
         try {
-            val chat = initialPath?.trim()?.takeIf { it.isNotEmpty() }
-            if (chat != null) {
-                roots = listOf(WorkspaceRootOption(chat, tr("This chat's folder"), isChat = true)) +
-                    roots.filterNot { it.isChat || samePath(it.path, chat) }
+            initialPath?.trim()?.takeIf { it.isNotEmpty() }?.let {
+                chatRoot = WorkspaceRootOption(it, tr("This chat's folder"), isChat = true)
             }
             coroutineScope {
                 // The chat's folder doesn't need the projects, which may take long or fail.
                 val opening = if (roots.isNotEmpty()) launch { openFirst() } else null
-                if (!projectsRead) readProjects()
+                readProjects()
                 if (opening == null) openFirst()
             }
         } finally {
@@ -515,7 +516,9 @@ private class WorkspaceController(
         }
     }
 
+    /** Reads the projects unless they are known; a refresh asks again after a failure. */
     private suspend fun readProjects() {
+        if (projectRoots != null) return
         val projects = try {
             connection.projects(profile)
         } catch (t: CancellationException) {
@@ -524,19 +527,15 @@ private class WorkspaceController(
             if (roots.isEmpty()) error = message(t)
             return
         }
-        projectsRead = true
         if (root == null) error = null
-        projects.forEach { project ->
-            val path = project.primaryPath?.trim().orEmpty()
-            if (path.isNotEmpty() && roots.none { samePath(it.path, path) }) roots = roots + WorkspaceRootOption(path, project.title)
+        projectRoots = projects.mapNotNull { project ->
+            project.primaryPath?.trim()?.takeIf { it.isNotEmpty() }?.let { WorkspaceRootOption(it, project.title) }
         }
     }
 
-    private fun samePath(a: String, b: String) = WorkspacePaths.normalized(a) == WorkspacePaths.normalized(b)
-
     /** The first folder, unless the person is already in another; one whose read was cancelled is read again. */
     private suspend fun openFirst() {
-        val current = root?.takeIf { picked || expanded.isNotEmpty() }
+        val current = root?.takeIf { open -> (picked || expanded.isNotEmpty()) && roots.any { it.path == open } }
         (current ?: roots.firstOrNull()?.path)?.let { open(it) }
     }
 
@@ -570,6 +569,7 @@ private class WorkspaceController(
             }
         }
         if (root == scope) loadRecent()
+        readProjects()
     }
 
     /** Forgets the folders no listing leads to any more, and the rows of closed ones, which are read again on opening. */

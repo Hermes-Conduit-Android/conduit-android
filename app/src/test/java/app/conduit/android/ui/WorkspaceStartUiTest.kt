@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import app.conduit.android.data.Credentials
@@ -23,6 +24,7 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
@@ -99,6 +101,52 @@ class WorkspaceStartUiTest {
         compose.runOnUiThread { chatFolder = "/w" }
         waitFor("This chat's folder")
         compose.onNodeWithText("picked.txt").assertExists()
+    }
+
+    @Test
+    fun `a project in the chat's folder is listed once the chat moves to another`() {
+        show("/p")
+        waitFor("project.txt")
+        compose.onNodeWithText("Other").assertDoesNotExist()
+        compose.runOnUiThread { chatFolder = "/w" }
+        waitFor("chat.txt")
+        waitFor("Other")
+    }
+
+    @Test
+    fun `an open folder that is no longer one of the choices gives way to the chat's`() {
+        host.folders += "/v"
+        host.folders += "/v/sub"
+        host.put("/v/sub/inner.txt", "one")
+        show("/v")
+        waitFor("sub")
+        compose.onNodeWithText("sub").performClick()
+        waitFor("inner.txt")
+        compose.runOnUiThread { chatFolder = "/w" }
+        waitFor("chat.txt")
+        compose.onNodeWithText("inner.txt").assertDoesNotExist()
+    }
+
+    @Test
+    fun `projects that failed leave the chat's folder open, and Refresh asks for them again`() {
+        connection.projectsError = IOException("down")
+        show("/w")
+        waitFor("chat.txt")
+        compose.onNodeWithText("Other").assertDoesNotExist()
+        connection.projectsError = null
+        compose.onNodeWithContentDescription("Refresh").performClick()
+        waitFor("Other")
+        compose.onNodeWithText("chat.txt").assertExists()
+    }
+
+    @Test
+    fun `projects that failed with no chat folder can be tried again`() {
+        connection.projectsError = IOException("down")
+        show(null)
+        waitFor("No Folder Yet")
+        connection.projectsError = null
+        compose.onNodeWithText("Try Again").performClick()
+        waitFor("project.txt")
     }
 
     @Test
