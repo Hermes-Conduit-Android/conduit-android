@@ -163,6 +163,15 @@ class CombinedDashboardsTest {
         assertEquals("renewed", r.entry("id1")!!.token)
     }
 
+    @Test fun `a kept connection that drops its expired Access cookie clears the saved one`() {
+        val r = registry()
+        val signedIn = credentials("https://a.example").copy(cfCookieHeader = "CF_Authorization=expired")
+        r.upsert(signedIn)
+        assertEquals("CF_Authorization=expired", r.entry("id1")!!.cfCookieHeader)
+        KeptCredentialStore(r, "id1").save(signedIn.copy(cfCookieHeader = ""))
+        assertEquals("", r.entry("id1")!!.cfCookieHeader)
+    }
+
     /** A dashboard whose sign-in has run out, and whose answer to its renewal waits for [release]. */
     private class Renewal {
         val asked = CountDownLatch(1)
@@ -214,6 +223,23 @@ class CombinedDashboardsTest {
         }
         assertEquals("next", r.grant())
         assertEquals("next", (onScreen.savedCredentials()!!.mode as AuthMode.Bearer).refreshToken)
+    }
+
+    @Test fun `a kept connection that takes over a late renewal saves its own next one`() = runBlocking {
+        val renewal = Renewal().also { servers += it.server }
+        renewal.release.countDown()
+        val r = registry().apply { upsert(renewal.old) }
+        val letGo = KeptCredentialStore(r, "id1")
+        val kept = Connection(KeptCredentialStore(r, "id1"), OkHttpClient(), scope, access = CloudflareAccessCell())
+        r.onRenewedLate = { _, from, renewed -> kept.adoptRenewal(from, renewed) }
+        // Offline, or its reconnect would renew the old grant by itself.
+        kept.networkChanged(available = false)
+        kept.resumeSaved(renewal.old)
+        letGo.saveLate(renewal.old.mode, renewal.old.copy(mode = AuthMode.Bearer("late", "spent", 1L, "p", "u")))
+        assertEquals("spent", (kept.savedCredentials()!!.mode as AuthMode.Bearer).refreshToken)
+        // The grant it took over has run out too, so this request renews it.
+        withTimeout(5_000) { runCatching { kept.dashboardPluginRequest("GET", "/api/x", "default") } }
+        assertEquals("next", r.grant())
     }
 
     @Test fun `a token renewed while the dashboard comes on screen is saved for the next launch`() {

@@ -111,7 +111,7 @@ class KeptCredentialStore(private val registry: DashboardRegistry, private val i
     override fun load(): Credentials? = if (released) null else registry.entry(id)?.credentials()?.also { held = it.mode }
 
     override fun saveLate(from: AuthMode?, c: Credentials) {
-        val renewed = registry.renewSignIn(id, from, c) ?: return
+        val renewed = registry.renewSignIn(id, from, c, late = true) ?: return
         held = renewed.mode
         registry.onRenewedLate?.invoke(id, from, renewed)
     }
