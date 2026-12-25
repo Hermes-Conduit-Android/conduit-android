@@ -17,7 +17,6 @@ import app.conduit.android.proto.ChatMessage
 import app.conduit.android.proto.Role
 import app.conduit.android.ui.LocalFarDashboard
 import app.conduit.android.ui.MessageItem
-import app.conduit.android.ui.ReadAloudFace
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import okhttp3.OkHttpClient
@@ -116,15 +115,15 @@ class ReadAloudControllerTest {
         try {
             controller.toggle("5", "Here")
             ShadowLooper.idleMainLooper()
-            assertTrue(controller.isActive("5"))
+            assertTrue(controller.isActive("5", null))
             assertFalse(controller.isActive("5", far))
-            assertEquals(ReadAloudFace.Idle, controller.faceOf("5", far))
+            assertEquals(app.conduit.android.ui.ReadAloudFace.Idle, controller.faceOf("5", far))
 
             controller.toggle("5", "There", from = far)
             ShadowLooper.idleMainLooper()
             assertEquals("its own words, not a stop of the other", listOf("There"), there)
             assertTrue(controller.isActive("5", far))
-            assertFalse(controller.isActive("5"))
+            assertFalse(controller.isActive("5", null))
 
             controller.toggle("5", "There", from = far)
             assertFalse(controller.isActive("5", far))

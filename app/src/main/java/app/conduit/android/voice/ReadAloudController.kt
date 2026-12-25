@@ -70,12 +70,14 @@ class ReadAloudController(
     /** Releases the wake-listening pause once reading stops, finishes, or fails. */
     var resumeWake: () -> Unit = {}
 
-    /** Two dashboards can use one message id, so [from] has to match what [toggle] was given too. */
-    fun isActive(messageId: String, from: VoiceBackend? = null): Boolean = source === from && when (val s = state) {
+    fun isActive(messageId: String): Boolean = when (val s = state) {
         is State.Preparing -> s.messageId == messageId
         is State.Playing -> s.messageId == messageId
         else -> false
     }
+
+    /** Two dashboards can use one message id, so [from] has to match what [toggle] was given too. */
+    fun isActive(messageId: String, from: VoiceBackend?): Boolean = source === from && isActive(messageId)
 
     /**
      * The speaker button: stops this message when it owns the playback, else
