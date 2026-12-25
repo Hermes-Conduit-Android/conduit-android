@@ -18,7 +18,7 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
 | `push/` | Pairing, 3 push transports, notifications, E2E | `PushTransport.kt`, `PushNotifier.kt`, `NotificationE2E.kt`, `RelayClient.kt`, `TokenProof.kt` |
 | `voice/` | Classic voice loop, dictation, read-aloud, wake phrase, live transcription | `VoiceMode.kt`, `VoiceConversation.kt`, `HermesLiveTranscription.kt` |
 | `voice/live/` | Streaming live-voice provider wires | `GeminiLiveProtocol.kt`, `QwenLiveProtocol.kt`, `GrokLiveProtocol.kt`, `LocalLiveProtocol.kt` |
-| `assistant/` | Android default digital assistant (`VoiceInteractionService`), unbounded dictation overlay, screen context handoff, recognition proxy | `ConduitVoiceInteractionSession.kt` (also hosts `ConduitVoiceInteractionService` & `ConduitVoiceInteractionSessionService`), `ConduitRecognitionService.kt`, `AssistantActivity.kt`, `AssistantDictationController.kt`, `AssistantSpeech.kt`, `AssistantSheet.kt`, `LiveTranscriptText.kt`, `AssistantTriggerAnimation.kt`, `AssistantContextStore.kt`, `AssistantPrefs.kt`, `AssistantRole.kt` |
+| `assistant/` | Android default digital assistant (`VoiceInteractionService`), unbounded dictation overlay, screen context handoff, recognition proxy | `ConduitVoiceInteractionSession.kt` (also hosts `ConduitVoiceInteractionService` & `ConduitVoiceInteractionSessionService`), `ConduitRecognitionService.kt`, `AssistantActivity.kt`, `AssistantDictationController.kt`, `AssistantTurn.kt`, `AssistantSpeech.kt`, `AssistantSheet.kt`, `LiveTranscriptText.kt`, `AssistantTriggerAnimation.kt`, `AssistantContextStore.kt`, `AssistantPrefs.kt`, `AssistantRole.kt` |
 | `calls/` | Hermes calls as Android Telecom calls | `ConduitCallManager.kt`, `ConduitConnectionService.kt`, `IncomingCalls.kt`, `CallPlan.kt` |
 | `computer/` | Conduit for desktop: its codes, the sealed sign-in exchange, the one-time offer | `ComputerPairing.kt`, `ComputerMailbox.kt`, `DesktopOffer.kt`, `Bip39Words.kt` |
 | `location/` | Sealed location sharing, spots/geofences | `LocationController.kt`, `LocationCrypto.kt`, `SealedHostClient.kt` |
@@ -540,7 +540,8 @@ plus the translucent `AssistantActivity` (`ACTION_ASSIST`/`ACTION_VOICE_COMMAND`
   `VoiceListener` (auto-muting the mic while Hermes speaks and auto-unmuting on completion, and stopping
   capture while the activity is stopped). One `AssistantSpeech` per chat owns the `ReplySpeaker` for both voice and keyboard
   mode, so the reply it holds, playing or paused, outlives the dictation loop: it ends when it finishes, when new words are
-  sent, or when the overlay closes. When unlocked, `AssistantSheet.kt` also renders pending `PhoneChangeCard`,
+  sent, or when the overlay closes. `AssistantTurn` follows a sent turn to its whole reply for both modes, outside Compose, as
+  composition stops with the activity. When unlocked, `AssistantSheet.kt` also renders pending `PhoneChangeCard`,
   `PhoneAutoAddedBanner`, and `PhoneChangeErrorBanner` (awaiting a non-queuing `PhoneSyncController.checkPendingChanges()` on open, turn end, and while a turn is busy
   when phone sync accepts changes and no phone prompt is visible, pausing while prompts are shown and keeping committed native mutations plus receipt recording cancellation-safe in `PhoneSyncEngine.applyNow`) and chat `ApprovalCard` inline inside a bounded scrollable stage above the pinned orb or keyboard composer; `AssistantConfirmation.kt`
   matches unambiguous spoken or typed confirm/deny phrases (including card-specific verbs and explicit approval scopes, without mapping generic affirmatives to persistent grants or guessing between simultaneous cards), binds keyboard confirmation drafts to the card visible when typing began (via `nextDraftConfirmationKey` / `matchAssistantConfirmation`, while keeping **Stop** available alongside **Send** during busy turns), and binds approval answers to the rendered `Approval` identity via `ChatViewModel.answerApproval(expected, choice)` (returning `Boolean` so stale or replaced cards trigger retry feedback instead of silent consumption or leaking into chat). Unrelated speech while busy queues through `chat.queue(...)` without burning silence retries, and `AssistantDictationController.setConfirmationKey` wakes the mic during blocked turns, restarts capture on card-to-card transitions, preserves active `Listening`/`Transcribing` captures on blank replies, and keeps the active `VoiceTurnWatcher` alive (unless manually muted). Swiping up
@@ -554,6 +555,20 @@ plus the translucent `AssistantActivity` (`ACTION_ASSIST`/`ACTION_VOICE_COMMAND`
   on its window so the display does not dim or sleep automatically during voice or keyboard turns, clearing it when leaving
   `Ready`, stopping, or closing the overlay. Settings live in `ui/AssistantSettingsScreen.kt` (Settings > Voice > Digital assistant), which
   also surfaces Android's `assist_structure_enabled` / `assist_screenshot_enabled` toggles via `AssistantRole.systemScreenAccess`.
+
+- **Leaving with a reply.** `AssistantActivity.onStop` keeps the chat when a reply is held or on its way (never a lock-screen
+  chat): the activity goes to the back of the task stack instead of finishing, dictation refuses to listen (`leave`/`comeBack`),
+  the screen capture is dropped, and `voice/ReplyPlayback` learns the state. The same instance comes back, so nothing about the
+  chat is saved or handed around; if Android destroys it, the reply ends with it. Android files the assistant button's activity
+  in a task of its own type, so a plain start from elsewhere makes a second instance: that one brings the first forward
+  (`EXTRA_RETURN`) or closes it. `AssistantActivity.endMinimised` ends a chat out of sight on sign-out, dashboard or profile
+  change, App Lock and `VoiceLaunch.onCall`. The manifest handles size, fold and dark-mode changes, as a rebuild would end the
+  reply; `AppLanguageController.wrap` therefore overrides only the locale.
+- **Reply playback.** `voice/ReplyPlayback.kt` is the one owner in front of the assistant's reply and `ReadAloudController`:
+  audio focus (pause on loss, resume only after a short interruption), one voice at a time, and the state that
+  `voice/ReplyMediaService.kt` shows. That is a `mediaPlayback` foreground service with a platform `MediaSession`; it starts
+  while the overlay is still visible, stops itself when there is nothing to control or the chat waits for the person, and puts
+  only the bot's name (or "Read Aloud") in its metadata. If Android refuses it, the reply plays on without controls.
 
 ## Rendering, BotWork, and sealed phone data
 

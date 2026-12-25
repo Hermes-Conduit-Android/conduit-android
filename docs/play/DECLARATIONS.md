@@ -83,6 +83,17 @@ call with the screen locked → call UI appears → answer from lock screen
 → voice conversation]. If the calling-app exception is refused, remove
 the permission for v1 (calls then arrive as heads-up notifications).
 
+### Media playback foreground service (`FOREGROUND_SERVICE_MEDIA_PLAYBACK`)
+
+**Use:** speaking a reply the user asked for. When the user leaves the
+assistant or locks the phone while Hermes is answering, the answer is
+read aloud with Android's media controls (**Pause**, **Stop**). The
+service starts only after the user's own question or tap on Read Aloud,
+and it ends when the reply does, when the chat needs the user, or after
+ten minutes without an answer. It records nothing. **Demo video:** [FILL:
+ask the assistant a question → lock the phone → pause and stop the reply
+on the lock screen].
+
 ## 2. Data safety form
 
 The developer operates no server and collects nothing. Everything below

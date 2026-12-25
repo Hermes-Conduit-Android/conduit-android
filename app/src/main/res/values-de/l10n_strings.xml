@@ -335,6 +335,7 @@
     <string name="l_1bf459356ce0" formatted="false">"%1$s sagt, es ist nach %2$s umgezogen"</string>
     <string name="l_1bf626046cde" formatted="false">"Verfügbar (%s)"</string>
     <string name="l_1c1ac13ed072" formatted="false">"Keine Probleme gefunden"</string>
+    <string name="l_1c5b768c8e72" formatted="false">"Minimieren"</string>
     <string name="l_1ca43e582605" formatted="false">"Gestiegen von %s, besser"</string>
     <string name="l_1cc7820a08e2" formatted="false">"Kreis"</string>
     <string name="l_1ccb649bbad1" formatted="false">"Sitzungen erscheinen hier, sobald sie erstellt wurden."</string>

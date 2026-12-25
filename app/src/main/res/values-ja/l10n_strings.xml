@@ -331,6 +331,7 @@
     <string name="l_1bf459356ce0" formatted="false">"%1$s によると %2$s に移動しました"</string>
     <string name="l_1bf626046cde" formatted="false">"利用可能（%s）"</string>
     <string name="l_1c1ac13ed072" formatted="false">"問題は見つかりませんでした"</string>
+    <string name="l_1c5b768c8e72" formatted="false">"最小化"</string>
     <string name="l_1ca43e582605" formatted="false">"%sから上昇、改善"</string>
     <string name="l_1cc7820a08e2" formatted="false">"円"</string>
     <string name="l_1ccb649bbad1" formatted="false">"セッションを作成すると、ここに表示されます。"</string>

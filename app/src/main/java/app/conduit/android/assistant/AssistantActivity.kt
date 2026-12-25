@@ -1,11 +1,15 @@
 package app.conduit.android.assistant
 
+import android.app.ActivityManager
 import android.app.KeyguardManager
 import android.content.*
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -21,8 +25,11 @@ import app.conduit.android.net.runCatchingDashboard
 import app.conduit.android.proto.Role
 import app.conduit.android.push.VisibleChat
 import app.conduit.android.ui.*
+import app.conduit.android.voice.ReplyPlayback
 import app.conduit.android.voice.ReplySpeaker
+import app.conduit.android.voice.ReplyState
 import java.io.ByteArrayOutputStream
+import java.lang.ref.WeakReference
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.roundToInt
@@ -35,6 +42,9 @@ data class AssistantSession(val chat: ChatViewModel, val profile: String)
 
 private const val MAX_SCREENSHOT_EDGE = 1920
 private const val SCREENSHOT_QUALITY = 85
+/** How long an answer is waited for out of sight: one Hermes is working on, and one that never got going. */
+private const val BUSY_WAIT_MS = 10 * 60_000L
+private const val IDLE_WAIT_MS = 30_000L
 private val PROFILE_TOKEN = Regex("[A-Za-z0-9_.:-]{1,128}")
 
 /** Test seam; production leaves all hooks null and uses the real ConduitApp. */
@@ -55,7 +65,10 @@ internal object AssistantActivityTestHooks {
     }
 }
 
-/** Translucent assistant overlay enforcing sign-in, App Lock, and Keyguard policy over the shared chat stack. */
+/**
+ * Translucent assistant overlay enforcing sign-in, App Lock, and Keyguard policy over the shared chat stack.
+ * Left while a reply is held or on its way, it isn't closed but waits behind the other apps, and the reply carries on.
+ */
 class AssistantActivity : FragmentActivity() {
     private val app get() = application as? ConduitApp
     private val keyguard get() = getSystemService(KeyguardManager::class.java)
@@ -88,20 +101,51 @@ class AssistantActivity : FragmentActivity() {
     private var launchId = UUID.randomUUID().toString()
     @Volatile internal var activeDictation: AssistantDictationController? = null
     @Volatile internal var activeSpeech: AssistantSpeech? = null
+    @Volatile internal var activeTurn: AssistantTurn? = null
+
+    /** Waiting behind the other apps with a chat to come back to. */
+    internal var isAway = false; private set
+    private var awayJob: Job? = null
+    private var needsYou = false
+    /** Something is in front of it, though Android may not call it stopped yet. */
+    private var isBehind = false
+    private var asksToUnlock = false
+    /** Minimise faded the overlay out, so the way back fades it in. */
+    private var reopens = false
+    private var wakePaused = false
+    private val hasReply get() = activeSpeech?.isHeld == true || activeTurn?.isWaiting == true
+    private val keepsChat get() = hasReply && gate == AssistantGate.Ready && !lockScreenMode && session != null && !isFinishing
+
+    private val reply = object : ReplyPlayback.Source {
+        override val opens get() = Intent(applicationContext, AssistantActivity::class.java).setAction(Intent.ACTION_ASSIST)
+            .putExtra(EXTRA_RETURN, true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        override fun pause() { activeSpeech?.pause() }
+        override fun resume(byPerson: Boolean) {
+            val dictation = activeDictation
+            if (dictation?.isCapturing != true) activeSpeech?.resume() else if (byPerson) dictation.toggleSpeech()
+        }
+        // The wake phrase first: whoever takes over pauses it for themselves.
+        override fun stop() { pauseWake(false); activeSpeech?.stop(); activeTurn?.end() }
+    }
 
     private val screenOffReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context?, intent: Intent?) { if (intent?.action == Intent.ACTION_SCREEN_OFF) closeOverlay() }
+        override fun onReceive(context: Context?, intent: Intent?) { if (intent?.action == Intent.ACTION_SCREEN_OFF) screenGone() }
     }
 
     override fun attachBaseContext(newBase: Context) = super.attachBaseContext(AppLanguageController.wrap(newBase))
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Android gives the assistant button, Try and the media controls a task each. There is still only one assistant.
+        val older = live?.get()?.takeIf { !it.isFinishing && !it.isDestroyed }
+        if (older?.takeBack(intent) == true) { finish(); return }
+        live = WeakReference(this)
+        older?.closeOverlay()
         enableEdgeToEdge()
         token = savedInstanceState?.getString(EXTRA_TOKEN) ?: intent?.getStringExtra(EXTRA_TOKEN)
         launchId = savedInstanceState?.getString(EXTRA_LAUNCH_ID) ?: launchId
         setContent { ConduitTheme { AssistantOverlay(this) } }
-        lifecycleScope.launch { contextStore?.lockShown?.collect { closeOverlay() } }
+        lifecycleScope.launch { contextStore?.lockShown?.collect { screenGone() } }
         // Only a tap in the overlay itself: one in Conduit's own chats finds this activity paused.
         lifecycleScope.launch { VoiceSettingsLinkBus.pending.collect { if (it && lifecycle.currentState == Lifecycle.State.RESUMED) openVoiceSettings() } }
         receiverRegistered = runCatching {
@@ -114,8 +158,10 @@ class AssistantActivity : FragmentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (returnsToChat(intent)) return
+        reopens = false
         token = intent.getStringExtra(EXTRA_TOKEN)
-        if (token == null) contextStore?.clear()
+        if (token == null) clearContext()
         launchId = UUID.randomUUID().toString()
         launchGeneration++
         stopVoiceForDismiss()
@@ -131,6 +177,9 @@ class AssistantActivity : FragmentActivity() {
         outState.putString(EXTRA_LAUNCH_ID, launchId)
     }
 
+    /** In a task of its own: what is opened from the overlay must not go to the back with it. */
+    override fun startActivity(intent: Intent, options: Bundle?) = super.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), options)
+
     override fun onStart() {
         super.onStart()
         visibleChatStarted = true
@@ -141,10 +190,26 @@ class AssistantActivity : FragmentActivity() {
     override fun onResume() {
         super.onResume()
         app?.connection?.foregrounded()
+        isBehind = false
+        endAway()
+        if (asksToUnlock) askToUnlock()
+        if (reopens) { reopens = false; launchGeneration++ }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        // Still visible, so Android lets the media controls start for a reply on its way.
+        isBehind = true
+        syncReply()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        enableEdgeToEdge() // Light or dark bar icons.
     }
 
     override fun onStop() {
-        stopVoiceForDismiss()
+        if (keepsChat && !isChangingConfigurations) goAway() else stopVoiceForDismiss()
         visibleChatStarted = false
         clearVisibleChat()
         syncKeepScreenOn()
@@ -162,9 +227,114 @@ class AssistantActivity : FragmentActivity() {
         }
         activeDictation = null
         activeSpeech = null
-        if (isFinishing) contextStore?.clear()
+        activeTurn = null
+        if (isFinishing) clearContext()
+        if (live?.get() === this) live = null
         super.onDestroy()
     }
+
+    /** Leaves with the overlay faded out, if there is still a reply to keep. */
+    internal fun minimise() { reopens = true; if (!keepsChat || !moveTaskToBack(true)) closeOverlay() }
+
+    private fun screenGone() { if (!keepsChat || !moveTaskToBack(true)) closeOverlay() }
+
+    /** Out of sight with a reply that carries on: the microphone is off and what the screen showed is forgotten. */
+    private fun goAway() {
+        if (isAway) return
+        isAway = true
+        activeDictation?.leave()
+        setVoiceActive(false)
+        clearContext(); token = null
+        syncReply()
+        // So closing whatever covers it doesn't uncover it. The lock screen it is asking to open covers it only for now.
+        if (!asksToUnlock) moveTaskToBack(true)
+        val chat = session?.chat ?: return
+        awayJob = lifecycleScope.launch {
+            chat.state.map { it.busy to it.needsUser }.distinctUntilChanged().collectLatest { (busy, needsUser) ->
+                needsYou = needsUser
+                syncReply()
+                if (needsUser) return@collectLatest
+                delay(if (busy) BUSY_WAIT_MS else IDLE_WAIT_MS)
+                activeTurn?.end()
+            }
+        }
+    }
+
+    private fun endAway() {
+        isAway = false; needsYou = false
+        awayJob?.cancel(); awayJob = null
+        syncReply()
+    }
+
+    /** Tells the media controls what the reply is doing, and keeps the wake phrase from hearing it. */
+    internal fun syncReply() {
+        val speech = activeSpeech?.state ?: AssistantSpeech.State.None
+        val state = when (speech) {
+            AssistantSpeech.State.Preparing -> ReplyState.Preparing
+            AssistantSpeech.State.Playing -> ReplyState.Playing
+            AssistantSpeech.State.Paused -> ReplyState.Paused
+            AssistantSpeech.State.None -> when {
+                !isBehind || activeTurn?.isWaiting != true -> ReplyState.None
+                needsYou -> ReplyState.NeedsYou
+                else -> ReplyState.Thinking
+            }
+        }
+        app?.replies?.report(reply, botName(), state)
+        pauseWake(isAway && state.hasControls)
+    }
+
+    private fun pauseWake(paused: Boolean) {
+        val wake = app?.wake ?: return
+        if (paused) wake.pauseForReadAloud {} else if (wakePaused) wake.resumeFromReadAloud()
+        wakePaused = paused
+    }
+
+    private fun botName(): String {
+        val current = session ?: return tr("Digital assistant")
+        return profileDisplayName(current.profile, current.chat.botRoster.value.associateBy { it.name })
+    }
+
+    /** Only the newest assistant's capture is in the store, so an older one leaves it be. */
+    private fun clearContext() { if (live?.get() === this) contextStore?.clear() }
+
+    /**
+     * True when [intent] leads back to the chat already here, which then takes only the new screen.
+     * On the lock screen, where the assistant may be used without unlocking, it always starts fresh.
+     */
+    private fun returnsToChat(intent: Intent): Boolean {
+        if (!intent.getBooleanExtra(EXTRA_RETURN, false)) return false
+        if (gate != AssistantGate.Ready || lockScreenMode || session == null || isFinishing || isAppLocked()) return false
+        asksToUnlock = isKeyguardLocked()
+        token = intent.getStringExtra(EXTRA_TOKEN)
+        token?.let { contextStore?.extendSession(it) }
+        return true
+    }
+
+    /** [returnsToChat] for an assistant opened in another task: this one comes forward instead. */
+    private fun takeBack(intent: Intent?): Boolean {
+        if (intent == null || !returnsToChat(intent)) return false
+        bringForward()
+        return true
+    }
+
+    /** Only once in front: Android refuses it to a screen that isn't yet. */
+    private fun askToUnlock() {
+        asksToUnlock = isKeyguardLocked()
+        if (asksToUnlock) dismissKeyguardThen(onCancelled = { asksToUnlock = false; moveTaskToBack(true) }) { asksToUnlock = false }
+    }
+
+    /** A plain start wouldn't match the task Android made for the assistant, and would open a second one. */
+    @Suppress("DEPRECATION")
+    internal fun bringForward() {
+        val tasks = runCatching { getSystemService(ActivityManager::class.java).appTasks }.getOrDefault(emptyList())
+        tasks.firstOrNull { task ->
+            runCatching { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) task.taskInfo.taskId else task.taskInfo.id }.getOrNull() == taskId
+        }?.let { runCatching { it.moveToFront() } }
+    }
+
+    private fun isKeyguardLocked() = AssistantActivityTestHooks.keyguardLocked ?: (keyguard?.isKeyguardLocked == true)
+    private fun appLockEnabled() = AssistantActivityTestHooks.appLockEnabled ?: (savedCredentials()?.requireBiometric == true)
+    private fun isAppLocked() = AssistantActivityTestHooks.locked ?: (app?.appLock?.locked?.value == true || app?.appLock?.needsUnlock(savedCredentials()) == true)
 
     private fun savedCredentials() = app?.credentialStore?.load() ?: app?.connection?.savedCredentials()
     private fun activeProfile() = savedCredentials()?.profile?.trim()?.takeIf { it.isNotEmpty() } ?: "default"
@@ -172,9 +342,8 @@ class AssistantActivity : FragmentActivity() {
     @Suppress("DEPRECATION")
     private fun beginLaunch() {
         if (isFinishing) return
-        val locked = AssistantActivityTestHooks.keyguardLocked ?: (keyguard?.isKeyguardLocked == true)
-        val appLock = AssistantActivityTestHooks.appLockEnabled ?: (savedCredentials()?.requireBiometric == true)
-        lockScreenMode = locked && assistantPrefs.lockScreenAllowed(appLock)
+        val locked = isKeyguardLocked()
+        lockScreenMode = locked && assistantPrefs.lockScreenAllowed(appLockEnabled())
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) setShowWhenLocked(lockScreenMode)
         else if (lockScreenMode) window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
@@ -196,10 +365,9 @@ class AssistantActivity : FragmentActivity() {
     private fun proceedAfterGate() {
         if (isFinishing || isDestroyed) return
         val signedIn = AssistantActivityTestHooks.signedIn ?: (savedCredentials() != null)
-        val appLocked = AssistantActivityTestHooks.locked ?: (app?.appLock?.locked?.value == true || app?.appLock?.needsUnlock(savedCredentials()) == true)
         when {
             !signedIn -> { session = null; gate = AssistantGate.SignedOut }
-            appLocked -> { session = null; gate = AssistantGate.Locked }
+            isAppLocked() -> { session = null; gate = AssistantGate.Locked }
             else -> { gate = AssistantGate.Ready; token?.let { contextStore?.extendSession(it) }; prepareSession() }
         }
     }
@@ -407,8 +575,8 @@ class AssistantActivity : FragmentActivity() {
         activeSpeech?.handoff { messageId, text, speaker -> adopt(messageId ?: id, text, speaker) }
     }
 
-    internal fun stopVoiceForDismiss() { activeDictation?.close(); activeSpeech?.stop(); setVoiceActive(false) }
-    internal fun closeOverlay() { if (!isFinishing) { clearVisibleChat(); stopVoiceForDismiss(); contextStore?.clear(); finish(); syncKeepScreenOn() } }
+    internal fun stopVoiceForDismiss() { activeDictation?.close(); activeTurn?.end(); activeSpeech?.stop(); setVoiceActive(false); endAway() }
+    internal fun closeOverlay() { if (!isFinishing) { clearVisibleChat(); stopVoiceForDismiss(); clearContext(); finish(); syncKeepScreenOn() } }
 
     private fun syncKeepScreenOn() =
         if (visibleChatStarted && gate == AssistantGate.Ready && !isFinishing && !isDestroyed) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -457,6 +625,15 @@ class AssistantActivity : FragmentActivity() {
 
     companion object {
         const val EXTRA_TOKEN = "assistant_context_token"
+        /** Set by what leads back to a reply already here. */
+        const val EXTRA_RETURN = "assistant_return"
         private const val EXTRA_LAUNCH_ID = "assistant_launch_id"
+        private var live: WeakReference<AssistantActivity>? = null
+
+        /** Ends a chat waiting out of sight, on signing out, switching, App Lock and calls. One on screen sees to itself. */
+        fun endMinimised() {
+            val end = { live?.get()?.takeIf { it.isBehind }?.closeOverlay(); Unit }
+            if (Looper.myLooper() == Looper.getMainLooper()) end() else Handler(Looper.getMainLooper()).post(end)
+        }
     }
 }

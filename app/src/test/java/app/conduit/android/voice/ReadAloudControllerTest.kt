@@ -17,6 +17,7 @@ import app.conduit.android.proto.ChatMessage
 import app.conduit.android.proto.Role
 import app.conduit.android.ui.LocalFarDashboard
 import app.conduit.android.ui.MessageItem
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import okhttp3.OkHttpClient
@@ -123,6 +124,24 @@ class ReadAloudControllerTest {
             assertEquals(emptyList<String>(), here)
         } finally {
             controller.release()
+        }
+    }
+
+    @Test fun `the media controls can pause a reading before its first sound`() {
+        val app = RuntimeEnvironment.getApplication(); val end = CompletableDeferred<Boolean>()
+        val controller = controller(app, mutableListOf(), mutableListOf(), onFinish = { end.await() })
+        val replies = ReplyPlayback(app) {}; controller.replies = replies
+        try {
+            controller.toggle("m1", "A private answer"); ShadowLooper.idleMainLooper()
+            assertEquals(ReplyPlayback.Now("Read Aloud", ReplyState.Preparing), replies.now.value)
+            replies.pause()
+            assertEquals(ReplyState.Paused, replies.now.value.state); assertTrue(controller.isPaused)
+            replies.resume()
+            assertEquals(ReplyState.Playing, replies.now.value.state); assertFalse(controller.isPaused)
+            replies.stop()
+            assertEquals(ReplyPlayback.Now(), replies.now.value); assertEquals(ReadAloudController.State.Idle, controller.state)
+        } finally {
+            end.complete(true); controller.release()
         }
     }
 

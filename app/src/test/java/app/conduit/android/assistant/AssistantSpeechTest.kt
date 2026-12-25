@@ -86,6 +86,13 @@ class AssistantSpeechTest {
         assertEquals(listOf(0, 0, 0), listOf(speaker.resumeCount, speaker.stopCount, speaker.shutdownCount)); assertEquals(1, speaker.calls.size)
     }
 
+    @Test fun `whoever takes a reply over may stop the old owner without ending it`() {
+        val speaker = FakeSpeaker(handedOver = real); val speech = AssistantSpeech(speaker)
+        speech.speak("Here is your note.", useHermes = true, rate = 1f)
+        assertTrue(speech.handoff { _, _, _ -> speech.stop(); true })
+        assertEquals(0, speaker.stopCount)
+    }
+
     @Test fun `shutdown releases a speaker that was not handed over`() {
         val speaker = FakeSpeaker(); AssistantSpeech(speaker).shutdown(); assertEquals(1, speaker.shutdownCount)
     }

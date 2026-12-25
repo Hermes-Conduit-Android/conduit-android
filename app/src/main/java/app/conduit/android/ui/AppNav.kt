@@ -39,6 +39,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import app.conduit.android.ConduitApp
+import app.conduit.android.assistant.AssistantActivity
 import app.conduit.android.calls.AnsweredCall
 import app.conduit.android.calls.ConduitCallManager
 import app.conduit.android.computer.ComputerLink
@@ -1005,7 +1006,7 @@ fun AppNav(
                                 }
                             },
                             onChatListChanged = { rows, pinnedIds -> app.chatShortcuts.updateSessions(rows, pinnedIds) },
-                            onBiometricLockChanged = { app.chatShortcuts.refresh() },
+                            onBiometricLockChanged = { app.chatShortcuts.refresh(); AssistantActivity.endMinimised() },
                             mutesApi = ChatMutesApi(
                                 request = { method, path, body ->
                                     val profile = connection.savedCredentials()?.profile ?: "default"

@@ -26,6 +26,8 @@ interface VoiceChatPort {
     val updates: Flow<Pair<List<ChatMessage>, Boolean>>
     /** The running turn can't go on before the user approves or answers something in the chat. */
     val waitsForUser: Flow<Boolean> get() = flowOf(false)
+    /** Returns once the chat has its earlier messages, or can't get them. */
+    suspend fun awaitOpen() {}
     fun send(text: String)
     /** Interrupts the running turn. */
     fun stop()

@@ -40,20 +40,20 @@ internal class AssistantDictationController(
     private val onConfirmationWords: (Any?, String) -> AssistantConfirmationOutcome = { _, _ -> AssistantConfirmationOutcome.NotMatched },
     private val onBusyChatWords: (String) -> Unit = {},
     dispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
+    private val turn: AssistantTurn = AssistantTurn(chat, dispatcher),
 ) {
-    private val scope = CoroutineScope(SupervisorJob() + dispatcher)
-    private var watcherJob: Job? = null
-    private var turnGen = 0L
     private var captureGen = 0L
     private var silences = 0
     private var confirmationKey: Any? = null
     private var captureConfirmationKey: Any? = null
-    private val hasActiveTurn: Boolean get() = watcherJob?.isActive == true
-    private val isCapturing: Boolean get() = phase == AssistantDictationPhase.Listening || phase == AssistantDictationPhase.Transcribing
+    private val hasActiveTurn: Boolean get() = turn.isWaiting
+    internal val isCapturing: Boolean get() = phase == AssistantDictationPhase.Listening || phase == AssistantDictationPhase.Transcribing
 
     var phase by mutableStateOf<AssistantDictationPhase>(AssistantDictationPhase.Idle); private set
     var isManuallyMuted by mutableStateOf(false); private set
     var isActive by mutableStateOf(false); private set
+    /** Out of sight: the microphone stays off, while a reply held or on its way carries on. */
+    var isAway = false; private set
     var isListeningReady by mutableStateOf(false); private set
     var level by mutableFloatStateOf(0f); private set
     var liveTranscript by mutableStateOf(""); private set
@@ -74,6 +74,24 @@ internal class AssistantDictationController(
         if (isActive) return
         isActive = true; isManuallyMuted = false; silences = 0; speech.onEnd = ::speechEnded
         if (speech.isHeld) phase = AssistantDictationPhase.Speaking else listen()
+    }
+
+    /** The overlay goes out of sight. A paused reply stays paused. */
+    fun leave() {
+        if (!isActive || isAway) return
+        isAway = true
+        if (isCapturing) {
+            listener.cancel(); resetCapture()
+            if (speech.isHeld || hasActiveTurn) listener.restoreAudioNow()
+        }
+        rest()
+    }
+
+    /** Back in sight. It listens again if it [listens], unless a reply is held or on its way. */
+    fun comeBack(listens: Boolean) {
+        if (!isActive || !isAway) return
+        isAway = false; isManuallyMuted = false; silences = 0
+        if (!listens || speech.isHeld || (hasActiveTurn && confirmationKey == null)) rest() else listen()
     }
 
     /** Toggles manual mute. While a reply is held it is the Talk button: it pauses the reply to listen, and stops listening again. */
@@ -133,22 +151,21 @@ internal class AssistantDictationController(
 
     /** Called when outbound prompt staging/sending fails before reaching Hermes. */
     fun onSendFailed() {
-        cancelWatcher(); pendingUserText = ""
+        turn.end(); pendingUserText = ""
         if (phase == AssistantDictationPhase.Thinking) { resetCapture(); rest() }
     }
 
     /** Ends the voice loop. A held reply stays with [speech]. */
     fun close() {
         if (!isActive) return
-        isActive = false; speech.onEnd = null; cancelWatcher(); listener.cancel()
+        isActive = false; isAway = false; speech.onEnd = null; turn.end(); listener.cancel()
         if (speech.isHeld) listener.restoreAudioNow()
         resetCapture(); pendingUserText = ""; phase = AssistantDictationPhase.Idle
     }
 
-    fun release() { close(); listener.destroy(); scope.cancel() }
+    fun release() { close(); listener.destroy() }
 
     private fun resetCapture() { captureGen++; isListeningReady = false; level = 0f; liveTranscript = ""; captureConfirmationKey = null }
-    private fun cancelWatcher() { turnGen++; watcherJob?.cancel(); watcherJob = null }
 
     /** Where the loop waits with the mic off. */
     private fun rest() {
@@ -160,7 +177,7 @@ internal class AssistantDictationController(
     }
 
     private fun listen() {
-        if (!isActive || isManuallyMuted) return
+        if (!isActive || isAway || isManuallyMuted) return
         speech.pause(); resetCapture(); val gen = captureGen; captureConfirmationKey = confirmationKey; phase = AssistantDictationPhase.Listening
         listener.listen(dictationEngine(), words()) { result -> handleResult(gen, result) }
     }
@@ -210,23 +227,9 @@ internal class AssistantDictationController(
     }
 
     private fun submit(text: String) {
-        if (watcherJob?.isActive == true) return
-        val gen = ++turnGen
+        if (hasActiveTurn) return
         liveTranscript = ""; pendingUserText = text; phase = AssistantDictationPhase.Thinking
-        // Lazy, so a send that fails at once finds this job to cancel.
-        val job = scope.launch(start = CoroutineStart.LAZY) {
-            var before = 0; var watcher: VoiceTurnWatcher? = null
-            chat.updates.collect { (messages, busy) ->
-                if (gen != turnGen) return@collect
-                if (watcher == null) { before = messages.size; watcher = VoiceTurnWatcher(before); chat.send(text); return@collect }
-                if (messages.size > before) pendingUserText = ""
-                val reply = watcher.observe(messages, busy) as? VoiceTurnWatcher.Result.Reply ?: return@collect
-                if (gen != turnGen) return@collect
-                watcherJob?.cancel(); watcherJob = null; pendingUserText = ""
-                answered(reply.text)
-            }
-        }
-        watcherJob = job; job.start()
+        turn.start(send = { chat.send(text) }, onShown = { pendingUserText = "" }) { reply -> pendingUserText = ""; answered(reply) }
     }
 
     private fun answered(reply: String) {
@@ -250,7 +253,7 @@ internal class AssistantDictationController(
     }
 
     private fun afterSpeech() {
-        if (!isActive || isManuallyMuted) phase = AssistantDictationPhase.Idle else { silences = 0; listen() }
+        if (!isActive || isAway || isManuallyMuted) phase = AssistantDictationPhase.Idle else { silences = 0; listen() }
     }
 
     companion object {
@@ -258,7 +261,7 @@ internal class AssistantDictationController(
 
         fun create(
             context: Context, prefs: VoicePrefs, backend: () -> VoiceBackend?,
-            chat: VoiceChatPort, speech: AssistantSpeech, words: () -> List<String> = { emptyList() }, onBeforeSpeak: () -> Unit = {},
+            chat: VoiceChatPort, speech: AssistantSpeech, turn: AssistantTurn, words: () -> List<String> = { emptyList() }, onBeforeSpeak: () -> Unit = {},
             onConfirmationWords: (Any?, String) -> AssistantConfirmationOutcome = { _, _ -> AssistantConfirmationOutcome.NotMatched },
             onBusyChatWords: (String) -> Unit = {},
         ): AssistantDictationController {
@@ -281,7 +284,7 @@ internal class AssistantDictationController(
                 },
                 speech,
                 { prefs.voiceMessageEngine() }, { prefs.speaksWithHermes }, { prefs.readAloudSpeed.rate }, words, onBeforeSpeak,
-                onConfirmationWords, onBusyChatWords,
+                onConfirmationWords, onBusyChatWords, turn = turn,
             )
         }
     }
