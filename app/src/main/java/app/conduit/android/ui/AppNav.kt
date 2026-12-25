@@ -1609,25 +1609,25 @@ fun AppNav(
         }
         // A sign-in code (scanned on the sign-in screen or opened as a conduit://connect link)
         // asks here above both the sign-in screen and the signed-in app (iOS RootView.sheetAboveAll).
-        // Waits while a desktop dashboard owns the sign-in sheet, and abandons any superseded attempt.
-        if (!computerSigningIn) {
-            pendingArrival?.let { arrival ->
-                val connectVm: SignInViewModel = viewModel(key = "connect-link-${arrival.id}", factory = signInVmFactory(app, connection, startEmpty = true))
-                ConnectLinkSheet(
-                    link = arrival.link,
-                    viewModel = connectVm,
-                    savedDashboards = remember(arrival.id) { app.dashboardRegistry.dashboards() },
-                    onApplyCodeName = { baseUrl, name -> app.dashboardRegistry.renameIfUnique(baseUrl, name) },
-                    onSignedIn = {
-                        ConnectLinkBus.consume()
-                        app.chatShortcuts.refresh()
-                        nav.navigate(ROUTE_SESSIONS) { popUpTo(0); launchSingleTop = true }
-                    },
-                    onCancel = { ConnectLinkBus.consume() },
-                    attempt = arrival.id,
-                )
-            }
-        }
+        // Waits while a desktop dashboard owns the sheet, defers replacements while an attempt is
+        // in flight or completing, and abandons any superseded idle/failed attempt before swapping.
+        val connectLinkHost: ConnectLinkHostState = viewModel(key = "connect-link-host", factory = ConnectLinkHostState.Factory)
+        ConnectLinkOverlay(
+            pendingArrival = pendingArrival,
+            suppressed = computerSigningIn,
+            savedDashboards = { app.dashboardRegistry.dashboards() },
+            viewModelFor = { id ->
+                viewModel(key = "connect-link-$id", factory = signInVmFactory(app, connection, startEmpty = true))
+            },
+            onApplyCodeName = { baseUrl, name -> app.dashboardRegistry.renameIfUnique(baseUrl, name) },
+            onSignedIn = { arrivalId ->
+                ConnectLinkBus.consume(arrivalId)
+                app.chatShortcuts.refresh()
+                nav.navigate(ROUTE_SESSIONS) { popUpTo(0); launchSingleTop = true }
+            },
+            onCancel = { arrivalId -> ConnectLinkBus.consume(arrivalId) },
+            hostState = connectLinkHost,
+        )
     }
 }
 

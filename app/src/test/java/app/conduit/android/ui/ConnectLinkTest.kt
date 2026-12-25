@@ -105,7 +105,10 @@ class ConnectLinkTest {
         assertEquals(link, first.link)
         assertEquals(link, second.link)
         assertTrue(second.id > first.id)
-        ConnectLinkBus.consume()
+        // Consuming an older arrival id must not swallow a newer queued arrival.
+        ConnectLinkBus.consume(first.id)
+        assertEquals(second, ConnectLinkBus.arrival.value)
+        ConnectLinkBus.consume(second.id)
         assertNull(ConnectLinkBus.arrival.value)
         assertNull(ConnectLinkBus.pending.value)
     }

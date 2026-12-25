@@ -244,7 +244,7 @@ class DashboardRegistry(
     companion object {
         internal fun key(baseUrl: String): String = try {
             DashboardUrl.normalize(baseUrl.trim()).trimEnd('/').lowercase()
-        } catch (e: IllegalArgumentException) {
+        } catch (_: IllegalArgumentException) {
             baseUrl.trim().trimEnd('/').lowercase()
         }
 

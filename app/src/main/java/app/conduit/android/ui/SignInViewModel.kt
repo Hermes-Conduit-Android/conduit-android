@@ -88,6 +88,8 @@ data class SignInUiState(
     /** Cloudflare Access service token Client ID for this dashboard (iOS `LoginFlowModel.typedCloudflare`). */
     val cfClientId: String = "",
     val cfClientSecret: String = "",
+    /** The origin [cfClientId]/[cfClientSecret] belong to (blank when entered before any URL). */
+    val cfTokenOrigin: String = "",
     /** The password step also offers browser sign-in (discovery advertised a native provider). */
     val browserOffer: Boolean = false,
     /** The native provider discovery pinned (exactly one), or null for Hermes' own choice. */
@@ -114,6 +116,10 @@ data class SignInUiState(
     /** The error on screen is about the server's certificate: the HTTPS & certificates page can help. */
     val offersCertificateHelp: Boolean
         get() = ConnectionSetupTestFailure.entries.any { it.offersCertificateHelp && it.message == error }
+
+    /** True while a sign-in, embedded browser step, or signed-in completion is active. */
+    val hasActiveAttempt: Boolean
+        get() = busy || signedIn || edgeBrowserUrl != null || legacyBrowserUrl != null
 }
 
 /**
@@ -156,6 +162,7 @@ class SignInViewModel(
     private var browserCallbackReceived = false
     private var browserLaunched = false
     private var browserCancelled = false
+    private var browserAbortSilent = false
 
     /** The in-flight edge WebView sign-in's timeout watch (#124). */
     private var edgeJob: Job? = null
@@ -181,6 +188,9 @@ class SignInViewModel(
         val remembered = credentialStore?.rememberedDashboard()
         if (!startEmptyForNewDashboard && remembered != null && remembered.baseUrl.isNotBlank()) {
             val saved = credentialStore.load()
+            val cfId = remembered.cfClientId.ifBlank { saved?.cfClientId.orEmpty() }
+            val cfSecret = saved?.cfClientSecret.orEmpty()
+            val rememberedOrigin = originOf(remembered.baseUrl).orEmpty()
             _state.update {
                 it.copy(
                     url = remembered.baseUrl,
@@ -189,8 +199,9 @@ class SignInViewModel(
                     token = (saved?.mode as? AuthMode.Token)?.token.orEmpty(),
                     hasRememberedDashboard = true,
                     insecureWarning = insecureWarning(remembered.baseUrl),
-                    cfClientId = remembered.cfClientId.ifBlank { saved?.cfClientId.orEmpty() },
-                    cfClientSecret = saved?.cfClientSecret.orEmpty(),
+                    cfClientId = cfId,
+                    cfClientSecret = cfSecret,
+                    cfTokenOrigin = if (cfId.isNotBlank() || cfSecret.isNotBlank()) rememberedOrigin else "",
                     // A still-saved Access cookie rides along for its own
                     // origin only; discovery refusing it clears it (#124).
                     cfCookieHeader = saved?.cfCookieHeader.orEmpty(),
@@ -204,16 +215,21 @@ class SignInViewModel(
 
     fun onUrlChange(url: String) {
         clearPendingInsecure()
-        // An Access cookie harvested for another dashboard never applies to
-        // the address now typed (#124): drop it the moment the origin moves.
+        val nextOrigin = originOf(url)
+        // Access credentials bound to another dashboard never apply to a different
+        // origin (#124): drop them the moment the origin moves.
         val keepCookie = _state.value.cfCookieHeader.isNotBlank() &&
             _state.value.cfCookieOrigin.isNotBlank() &&
-            originOf(url) == _state.value.cfCookieOrigin
+            nextOrigin == _state.value.cfCookieOrigin
+        val keepToken = _state.value.cfTokenOrigin.isBlank() || nextOrigin == _state.value.cfTokenOrigin
         _state.update {
             it.copy(
                 url = url,
                 insecureWarning = insecureWarning(url),
                 error = null,
+                cfClientId = if (keepToken) it.cfClientId else "",
+                cfClientSecret = if (keepToken) it.cfClientSecret else "",
+                cfTokenOrigin = if (keepToken) it.cfTokenOrigin else "",
                 cfCookieHeader = if (keepCookie) it.cfCookieHeader else "",
                 cfCookieOrigin = if (keepCookie) it.cfCookieOrigin else "",
             )
@@ -223,8 +239,20 @@ class SignInViewModel(
     fun onUsernameChange(username: String) = _state.update { it.copy(username = username, error = null) }
     fun onPasswordChange(password: String) = _state.update { it.copy(password = password, error = null) }
     fun onTokenChange(token: String) = _state.update { it.copy(token = token, error = null) }
-    fun onCfClientIdChange(id: String) = _state.update { it.copy(cfClientId = id, error = null) }
-    fun onCfClientSecretChange(secret: String) = _state.update { it.copy(cfClientSecret = secret, error = null) }
+    fun onCfClientIdChange(id: String) = _state.update {
+        it.copy(
+            cfClientId = id,
+            cfTokenOrigin = if (id.isNotBlank() || it.cfClientSecret.isNotBlank()) originOf(it.url).orEmpty() else "",
+            error = null,
+        )
+    }
+    fun onCfClientSecretChange(secret: String) = _state.update {
+        it.copy(
+            cfClientSecret = secret,
+            cfTokenOrigin = if (it.cfClientId.isNotBlank() || secret.isNotBlank()) originOf(it.url).orEmpty() else "",
+            error = null,
+        )
+    }
     fun onUseBiometricsChange(on: Boolean) = _state.update { it.copy(useBiometrics = on && biometricsAvailable) }
     val canUseBiometrics: Boolean get() = biometricsAvailable
 
@@ -270,15 +298,22 @@ class SignInViewModel(
     /** Prefills the screen from a `conduit://connect` link without connecting until [connectConfirmed]. */
     fun applyConnectLink(link: ConnectLink) {
         clearPendingInsecure()
+        val linkOrigin = originOf(link.url).orEmpty()
         _state.update {
             val kept = it.takeIf { normalizeOrNull(it.url) == link.url }
+            val nextCfId = link.cfClientId ?: kept?.cfClientId.orEmpty()
+            val nextCfSecret = link.cfClientSecret ?: kept?.cfClientSecret.orEmpty()
+            val keepCookie = it.cfCookieHeader.isNotBlank() && it.cfCookieOrigin.isNotBlank() && linkOrigin == it.cfCookieOrigin
             it.copy(
                 url = link.url,
                 username = link.username ?: kept?.username.orEmpty(),
                 password = link.password ?: kept?.password.orEmpty(),
                 token = link.token ?: kept?.token.orEmpty(),
-                cfClientId = link.cfClientId ?: kept?.cfClientId.orEmpty(),
-                cfClientSecret = link.cfClientSecret ?: kept?.cfClientSecret.orEmpty(),
+                cfClientId = nextCfId,
+                cfClientSecret = nextCfSecret,
+                cfTokenOrigin = if (nextCfId.isNotBlank() || nextCfSecret.isNotBlank()) linkOrigin else "",
+                cfCookieHeader = if (keepCookie) it.cfCookieHeader else "",
+                cfCookieOrigin = if (keepCookie) it.cfCookieOrigin else "",
                 error = null,
                 insecureWarning = insecureWarning(link.url),
             )
@@ -367,6 +402,8 @@ class SignInViewModel(
             } catch (e: AuthError) {
                 restoreCloudflareAccess()
                 _state.update { it.copy(busy = false, error = messageFor(e), signedIn = false) }
+            } catch (e: CancellationException) {
+                throw e
             } catch (t: Throwable) {
                 restoreCloudflareAccess()
                 _state.update { it.copy(busy = false, error = messageFor(AuthError.NotHermes), signedIn = false) }
@@ -382,6 +419,28 @@ class SignInViewModel(
                 error = tr("This address only works on the computer running Hermes.") + " " +
                     tr("Ask Hermes for its Tailscale or network address instead."),
             )
+        }
+    }
+
+    /**
+     * Applies a QR-scanned dashboard address: clears any Cloudflare Access
+     * credentials bound to another (or no) origin, warns on Hermes' own
+     * localhost, and otherwise probes while preserving same-origin credentials.
+     */
+    fun applyScannedAddress(address: String) {
+        clearForeignCloudflareToken(address)
+        if (DashboardUrl.isOnlyOnHermesComputer(address)) {
+            showLocalhostScanNotice(address)
+            return
+        }
+        onUrlChange(address)
+        checkUrl()
+    }
+
+    private fun clearForeignCloudflareToken(nextUrl: String) {
+        val currentOrigin = originOf(_state.value.url)
+        if (currentOrigin == null || currentOrigin != originOf(nextUrl)) {
+            _state.update { it.copy(cfClientId = "", cfClientSecret = "", cfTokenOrigin = "") }
         }
     }
 
@@ -469,6 +528,8 @@ class SignInViewModel(
             } catch (e: AuthError) {
                 restoreCloudflareAccess()
                 _state.update { it.copy(busy = false, error = messageFor(e)) }
+            } catch (e: CancellationException) {
+                throw e
             } catch (t: Throwable) {
                 restoreCloudflareAccess()
                 _state.update { it.copy(busy = false, error = messageFor(AuthError.NotHermes)) }
@@ -579,6 +640,7 @@ class SignInViewModel(
                 browserCallbackReceived = false
                 browserLaunched = false
                 browserCancelled = false
+                browserAbortSilent = false
                 val port = server.start()
                 val authorizeUrl = NativeOAuthFlow.authorizeUrl(
                     baseUrl = baseUrl,
@@ -600,16 +662,18 @@ class SignInViewModel(
                 server.stop()
                 if (code == null) {
                     browserServer = null
-                    _state.update {
-                        it.copy(
-                            busy = false,
-                            browserAuthorizeUrl = null,
-                            error = if (browserCancelled) {
-                                tr("Browser sign-in was cancelled.")
-                            } else {
-                                tr("Browser sign-in timed out. Try again.")
-                            },
-                        )
+                    if (!browserAbortSilent) {
+                        _state.update {
+                            it.copy(
+                                busy = false,
+                                browserAuthorizeUrl = null,
+                                error = if (browserCancelled) {
+                                    tr("Browser sign-in was cancelled.")
+                                } else {
+                                    tr("Browser sign-in timed out. Try again.")
+                                },
+                            )
+                        }
                     }
                     return@launch
                 }
@@ -633,7 +697,7 @@ class SignInViewModel(
                 restoreCloudflareAccess()
                 _state.update { it.copy(busy = false, browserAuthorizeUrl = null, error = messageFor(e)) }
             } catch (e: CancellationException) {
-                if (browserCancelled) {
+                if (browserCancelled && !browserAbortSilent) {
                     _state.update {
                         it.copy(
                             busy = false,
@@ -713,6 +777,7 @@ class SignInViewModel(
 
     private fun abortBrowserSignIn(error: String?) {
         browserCancelled = true
+        browserAbortSilent = error == null
         browserServer?.stop()
         browserServer = null
         browserLaunched = false
@@ -984,6 +1049,7 @@ class SignInViewModel(
      */
     fun applySetupAddress(url: String, username: String = "", password: String = "") {
         backToUrl()
+        clearForeignCloudflareToken(url)
         // Replace the previous dashboard's credentials wholesale: a
         // browser/token hand-off must not leave a stale username/password/token.
         _state.update { it.copy(username = username, password = password, token = "") }
@@ -1031,6 +1097,7 @@ class SignInViewModel(
                 hasRememberedDashboard = false,
                 cfClientId = "",
                 cfClientSecret = "",
+                cfTokenOrigin = "",
             )
         }
     }
@@ -1099,6 +1166,18 @@ class SignInViewModel(
         clientSecret: String,
         cookieHeader: String? = null,
     ) {
+        if (clientId.isNotBlank() || clientSecret.isNotBlank()) {
+            val boundOrigin = originOf(baseUrl).orEmpty()
+            if (boundOrigin.isNotEmpty() && _state.value.cfTokenOrigin != boundOrigin) {
+                _state.update {
+                    if (it.cfClientId.isNotBlank() || it.cfClientSecret.isNotBlank()) {
+                        it.copy(cfTokenOrigin = boundOrigin)
+                    } else {
+                        it
+                    }
+                }
+            }
+        }
         CloudflareAccessHolder.current = CloudflareAccessToken.ofAny(
             baseUrl, clientId, clientSecret, cookieHeader ?: cfCookieHeaderFor(baseUrl),
         )
@@ -1116,15 +1195,32 @@ class SignInViewModel(
         }
     }
 
-    /** Stops an attempt under way and clears held secrets, for a caller that leaves this form but not its screen. */
-    fun abandon() {
-        viewModelScope.coroutineContext.cancelChildren()
-        clearPendingInsecure()
+    /** Wipes held form credentials once a completed sheet leaves the screen, without disturbing the live session. */
+    fun clearSecrets() {
         _state.update {
             it.copy(
                 url = "", username = "", password = "", token = "",
-                cfClientId = "", cfClientSecret = "", cfCookieHeader = "", cfCookieOrigin = "",
-                busy = false,
+                cfClientId = "", cfClientSecret = "", cfTokenOrigin = "",
+                cfCookieHeader = "", cfCookieOrigin = "",
+            )
+        }
+    }
+
+    /** Stops an attempt under way and clears held secrets, for a caller that leaves this form but not its screen. */
+    fun abandon() {
+        abortBrowserSignIn(error = null)
+        viewModelScope.coroutineContext.cancelChildren()
+        browserCallbackReceived = false
+        edgeJustHarvested = false
+        legacyStartedFromPassword = false
+        legacyFallbackProvider = null
+        clearPendingInsecure()
+        LegacyWebViewCookies.clearAll()
+        clearSecrets()
+        _state.update {
+            it.copy(
+                step = SignInStep.Url, busy = false, error = null, insecureWarning = false,
+                browserOffer = false, browserProvider = null, browserLegacy = false, browserEdge = false,
             )
         }
         restoreCloudflareAccess()

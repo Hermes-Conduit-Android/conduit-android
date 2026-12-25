@@ -208,12 +208,7 @@ fun SignInScreen(
                         true
                     }
                     is ConnectLink.Scan.Address -> {
-                        if (DashboardUrl.isOnlyOnHermesComputer(scanned.address)) {
-                            viewModel.showLocalhostScanNotice(scanned.address)
-                        } else {
-                            viewModel.onUrlChange(scanned.address)
-                            viewModel.checkUrl()
-                        }
+                        viewModel.applyScannedAddress(scanned.address)
                         showScanner = false
                         true
                     }

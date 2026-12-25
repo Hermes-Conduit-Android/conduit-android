@@ -18,7 +18,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import app.conduit.android.data.DashboardRegistry
 import app.conduit.android.data.SavedDashboardEntry
 import app.conduit.android.data.tr
@@ -51,6 +54,73 @@ internal fun resolveConnectLinkTarget(link: ConnectLink, savedDashboards: List<S
     )
 }
 
+/**
+ * In-memory owner for the active direct-link arrival across configuration changes
+ * (stays out of `SavedInstanceState` so link credentials never hit disk).
+ */
+internal class ConnectLinkHostState : ViewModel() {
+    var activeArrival by mutableStateOf<ConnectLinkBus.Arrival?>(null)
+    var dismissedId: Long? = null
+
+    companion object {
+        val Factory = viewModelFactory { initializer { ConnectLinkHostState() } }
+    }
+}
+
+/**
+ * Hosts direct-link [ConnectLinkSheet] arrivals above the app: defers newer arrivals while an
+ * attempt is in flight, inside an embedded browser step, or awaiting its signed-in completion,
+ * and explicitly abandons any superseded idle or failed attempt before swapping to the next arrival.
+ */
+@Composable
+internal fun ConnectLinkOverlay(
+    pendingArrival: ConnectLinkBus.Arrival?,
+    suppressed: Boolean,
+    savedDashboards: () -> List<SavedDashboardEntry>,
+    viewModelFor: @Composable (Long) -> SignInViewModel,
+    onApplyCodeName: (baseUrl: String, name: String) -> Unit,
+    onSignedIn: (arrivalId: Long) -> Unit,
+    onCancel: (arrivalId: Long) -> Unit,
+    hostState: ConnectLinkHostState = remember { ConnectLinkHostState() },
+) {
+    val current = hostState.activeArrival
+    val activeVm = current?.let { viewModelFor(it.id) }
+    val activeState = activeVm?.state?.collectAsStateWithLifecycle()?.value
+
+    LaunchedEffect(pendingArrival, suppressed, current, activeState?.hasActiveAttempt) {
+        if (activeVm?.state?.value?.hasActiveAttempt == true) return@LaunchedEffect
+
+        val next = pendingArrival?.takeIf { !suppressed && it.id != hostState.dismissedId }
+        if (current == null) {
+            if (next != null) hostState.activeArrival = next
+        } else if (next == null || next.id != current.id) {
+            activeVm?.abandon()
+            hostState.activeArrival = next
+        }
+    }
+
+    if (current != null && activeVm != null) {
+        ConnectLinkSheet(
+            link = current.link,
+            viewModel = activeVm,
+            savedDashboards = remember(current.id) { savedDashboards() },
+            onApplyCodeName = onApplyCodeName,
+            onSignedIn = {
+                hostState.dismissedId = current.id
+                hostState.activeArrival = null
+                activeVm.clearSecrets()
+                onSignedIn(current.id)
+            },
+            onCancel = {
+                hostState.dismissedId = current.id
+                hostState.activeArrival = null
+                onCancel(current.id)
+            },
+            attempt = current.id,
+        )
+    }
+}
+
 /** Dedicated "Sign in to <name>?" confirmation sheet for `conduit://connect` and desktop sign-in codes (iOS `ConnectLinkSheet`). */
 @Composable
 fun ConnectLinkSheet(
@@ -66,13 +136,13 @@ fun ConnectLinkSheet(
     val view = LocalView.current
     val hostActivity = LocalActivity.current
     val target = remember(attempt, link, savedDashboards) { resolveConnectLinkTarget(link, savedDashboards) }
-    var seeded by rememberSaveable(attempt, link.url, link.username, link.password, link.token, link.name) { mutableStateOf(false) }
+    var seeded by rememberSaveable(attempt, link.url) { mutableStateOf(false) }
     var certificateAddress by rememberSaveable(attempt) { mutableStateOf<String?>(null) }
 
     DisposableEffect(viewModel) {
         onDispose {
-            if (hostActivity?.isChangingConfigurations != true && !viewModel.state.value.signedIn) {
-                viewModel.abandon()
+            if (hostActivity?.isChangingConfigurations != true) {
+                if (viewModel.state.value.signedIn) viewModel.clearSecrets() else viewModel.abandon()
             }
         }
     }
@@ -80,12 +150,15 @@ fun ConnectLinkSheet(
     LaunchedEffect(attempt, link) {
         if (!seeded) {
             seeded = true
-            viewModel.applyConnectLink(link)
+            val s = viewModel.state.value
+            if (!s.hasActiveAttempt && s.pendingInsecureHost == null && s.step == SignInStep.Url) {
+                viewModel.applyConnectLink(link)
+            }
         }
     }
-    LaunchedEffect(state.signedIn) {
+    LaunchedEffect(attempt, state.signedIn) {
         if (!state.signedIn) return@LaunchedEffect
-        target.codeName?.let { onApplyCodeName(state.url, it) }
+        target.codeName?.let { onApplyCodeName(state.url.ifBlank { target.address }, it) }
         Haptics.success(view)
         onSignedIn()
     }
@@ -94,7 +167,7 @@ fun ConnectLinkSheet(
 
     val handleBack = {
         when {
-            state.busy -> Unit
+            state.busy || state.signedIn -> Unit
             state.step != SignInStep.Url -> viewModel.backToUrl()
             else -> { viewModel.abandon(); onCancel() }
         }

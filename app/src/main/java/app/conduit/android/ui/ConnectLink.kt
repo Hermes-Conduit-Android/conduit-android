@@ -229,7 +229,8 @@ object ConnectLinkBus {
         _pending.value = link
     }
 
-    fun consume() {
+    fun consume(id: Long? = null) {
+        if (id != null && _arrival.value?.id != id) return
         _arrival.value = null
         _pending.value = null
     }

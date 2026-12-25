@@ -587,7 +587,9 @@ Code**). It reads QR codes only (CameraX with pinch-to-zoom, tap-to-focus,
 and on-device ML Kit decoding; images never leave the device) and accepts a
 `conduit://connect` link (opening the **Sign-in code** confirmation sheet),
 a plain dashboard address with or without a scheme (checking it, or warning
-when it names Hermes' own `localhost`), or Conduit for desktop's
+when it names Hermes' own `localhost`; scheme-less addresses default to
+`https://`, and public `http://` addresses are rejected as unreadable — enter
+a full HTTP address manually when needed), or Conduit for desktop's
 `conduit://signin` code, acting the moment a usable code is seen. Under the
 camera, a copyable **Ask Hermes for a sign-in code** card gives the prompt
 that asks Hermes to print a `conduit://connect` QR code. A code Conduit

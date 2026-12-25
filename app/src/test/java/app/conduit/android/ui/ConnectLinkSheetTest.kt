@@ -3,6 +3,7 @@ package app.conduit.android.ui
 import android.app.Application
 import android.os.Looper
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -39,6 +40,7 @@ class ConnectLinkSheetTest {
     }
 
     private fun waitUntil(condition: () -> Boolean) = composeRule.waitUntil(5_000) {
+        Snapshot.sendApplyNotifications()
         shadowOf(Looper.getMainLooper()).idle()
         condition()
     }
@@ -320,5 +322,219 @@ class ConnectLinkSheetTest {
         assertNull(conn1.lastCredentials)
         assertEquals(0, signedIn)
         assertEquals("eric", vm2.state.value.username)
+    }
+
+    @Test
+    fun `overlay defers a newer arrival while a sign-in is in flight and completes A before showing B`() {
+        val gate = CompletableDeferred<Unit>()
+        val registry = DashboardRegistry(InMemoryRegistryStorage())
+        val conn1 = FakeConnection().apply { signInGate = gate }
+        val conn2 = FakeConnection()
+        val vm1 = SignInViewModel(conn1, auth(decision = DashboardSignInDecision.Password), startEmptyForNewDashboard = true)
+        val vm2 = SignInViewModel(conn2, auth(decision = DashboardSignInDecision.Password), startEmptyForNewDashboard = true)
+        val vms = mapOf(1L to vm1, 2L to vm2)
+        val linkA = ConnectLink("https://a.example", "eric", "pw-a", null, name = "Kitchen Mac")
+        val linkB = ConnectLink("https://b.example", "alex", "pw-b", null, name = "Office")
+        val pending = mutableStateOf<ConnectLinkBus.Arrival?>(ConnectLinkBus.Arrival(1L, linkA))
+        val completedIds = mutableListOf<Long>()
+        val named = mutableListOf<Pair<String, String>>()
+
+        composeRule.setContent {
+            ConduitTheme {
+                ConnectLinkOverlay(
+                    pendingArrival = pending.value,
+                    suppressed = false,
+                    savedDashboards = { registry.dashboards() },
+                    viewModelFor = { id -> vms.getValue(id) },
+                    onApplyCodeName = { baseUrl, name ->
+                        named += baseUrl to name
+                        registry.upsert(Credentials(baseUrl, AuthMode.Password("eric", "pw-a")))
+                        registry.renameIfUnique(baseUrl, name)
+                    },
+                    onSignedIn = { id ->
+                        completedIds += id
+                        if (pending.value?.id == id) pending.value = null
+                    },
+                    onCancel = { id -> if (pending.value?.id == id) pending.value = null },
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Sign in to Kitchen Mac?").assertExists()
+        composeRule.onNodeWithText("Sign in").performClick()
+        waitUntil { conn1.signInCalls == 1 }
+
+        // Code B arrives while A's connection is still in flight: A must stay owned until completion finishes.
+        composeRule.runOnIdle { pending.value = ConnectLinkBus.Arrival(2L, linkB) }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Sign in to Kitchen Mac?").assertExists()
+        assertEquals(0, conn2.signInCalls)
+
+        gate.complete(Unit)
+        waitUntil { completedIds == listOf(1L) && vm2.state.value.url == linkB.url }
+
+        assertEquals(listOf("https://a.example" to "Kitchen Mac"), named)
+        assertEquals("Kitchen Mac", registry.find("https://a.example")?.name)
+        assertEquals(listOf("", "", "", ""), with(vm1.state.value) { listOf(url, username, password, token) })
+        composeRule.onNodeWithText("Sign in to Office?").assertExists()
+        assertEquals(0, conn2.signInCalls)
+    }
+
+    @Test
+    fun `overlay finishes completion even when a newer arrival lands right after Connection commits`() {
+        val conn1 = FakeConnection()
+        val conn2 = FakeConnection()
+        val vm1 = SignInViewModel(conn1, auth(decision = DashboardSignInDecision.Password), startEmptyForNewDashboard = true)
+        val vm2 = SignInViewModel(conn2, auth(decision = DashboardSignInDecision.Password), startEmptyForNewDashboard = true)
+        val vms = mapOf(1L to vm1, 2L to vm2)
+        val linkA = ConnectLink("https://a.example", "eric", "pw-a", null, name = "Home")
+        val linkB = ConnectLink("https://b.example", "alex", "pw-b", null, name = "Work")
+        val pending = mutableStateOf<ConnectLinkBus.Arrival?>(ConnectLinkBus.Arrival(1L, linkA))
+        val completedIds = mutableListOf<Long>()
+        val named = mutableListOf<Pair<String, String>>()
+
+        composeRule.setContent {
+            ConduitTheme {
+                ConnectLinkOverlay(
+                    pendingArrival = pending.value,
+                    suppressed = false,
+                    savedDashboards = { emptyList() },
+                    viewModelFor = { id -> vms.getValue(id) },
+                    onApplyCodeName = { baseUrl, name -> named += baseUrl to name },
+                    onSignedIn = { id ->
+                        completedIds += id
+                        if (pending.value?.id == id) pending.value = null
+                    },
+                    onCancel = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Sign in to Home?").assertExists()
+
+        // Start A's synchronous commit and immediately queue B before Compose drains A's LaunchedEffect(state.signedIn).
+        composeRule.runOnIdle {
+            vm1.connectConfirmed()
+            pending.value = ConnectLinkBus.Arrival(2L, linkB)
+        }
+        waitUntil { completedIds == listOf(1L) && vm2.state.value.url == linkB.url }
+
+        assertEquals(1, conn1.signInCalls)
+        assertEquals(listOf("https://a.example" to "Home"), named)
+        composeRule.onNodeWithText("Sign in to Work?").assertExists()
+        assertEquals(0, conn2.signInCalls)
+    }
+
+    @Test
+    fun `overlay explicitly abandons an idle or failed attempt before swapping to a newer arrival`() {
+        val gate = CompletableDeferred<Unit>()
+        val conn1 = FakeConnection(signInError = AuthError.BadCredentials).apply { signInGate = gate }
+        val conn2 = FakeConnection()
+        val conn3 = FakeConnection()
+        val vm1 = SignInViewModel(conn1, auth(decision = DashboardSignInDecision.Password), startEmptyForNewDashboard = true)
+        val vm2 = SignInViewModel(conn2, auth(decision = DashboardSignInDecision.Password), startEmptyForNewDashboard = true)
+        val vm3 = SignInViewModel(conn3, auth(decision = DashboardSignInDecision.Password), startEmptyForNewDashboard = true)
+        val vms = mapOf(1L to vm1, 2L to vm2, 3L to vm3)
+        val linkA = ConnectLink("https://a.example", "eric", "pw-a", null, name = "Alpha")
+        val linkB = ConnectLink("https://b.example", "alex", "pw-b", null, name = "Beta")
+        val linkC = ConnectLink("https://c.example", "sam", "pw-c", null, name = "Gamma")
+        val pending = mutableStateOf<ConnectLinkBus.Arrival?>(ConnectLinkBus.Arrival(1L, linkA))
+
+        composeRule.setContent {
+            ConduitTheme {
+                ConnectLinkOverlay(
+                    pendingArrival = pending.value,
+                    suppressed = false,
+                    savedDashboards = { emptyList() },
+                    viewModelFor = { id -> vms.getValue(id) },
+                    onApplyCodeName = { _, _ -> },
+                    onSignedIn = {},
+                    onCancel = {},
+                )
+            }
+        }
+
+        // Start A (which will fail), queue B while A is busy: once A fails, A is abandoned and B opens.
+        composeRule.onNodeWithText("Sign in").performClick()
+        waitUntil { conn1.signInCalls == 1 }
+        composeRule.runOnIdle { pending.value = ConnectLinkBus.Arrival(2L, linkB) }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Sign in to Alpha?").assertExists()
+
+        gate.complete(Unit)
+        waitUntil { vm2.state.value.url == linkB.url }
+        assertEquals("", vm1.state.value.password)
+        composeRule.onNodeWithText("Sign in to Beta?").assertExists()
+
+        // While B is idle, C arrives: B is explicitly abandoned and C replaces it immediately.
+        composeRule.runOnIdle { pending.value = ConnectLinkBus.Arrival(3L, linkC) }
+        composeRule.waitForIdle()
+        waitUntil { vm3.state.value.url == linkC.url }
+        assertEquals("", vm2.state.value.password)
+        composeRule.onNodeWithText("Sign in to Gamma?").assertExists()
+    }
+
+    @Test
+    fun `overlay survives recreation while A is completing with B queued, and defers B during edge WebView sign-in`() {
+        val gate = CompletableDeferred<Unit>()
+        val conn1 = FakeConnection().apply { signInGate = gate }
+        val conn2 = FakeConnection()
+        val vm1 = SignInViewModel(conn1, auth(decision = DashboardSignInDecision.Password), startEmptyForNewDashboard = true)
+        val vm2 = SignInViewModel(conn2, auth(decision = DashboardSignInDecision.InteractiveRequired), startEmptyForNewDashboard = true)
+        val vm3 = SignInViewModel(FakeConnection(), auth(decision = DashboardSignInDecision.Password), startEmptyForNewDashboard = true)
+        val vms = mapOf(1L to vm1, 2L to vm2, 3L to vm3)
+        val linkA = ConnectLink("https://a.example", "eric", "pw-a", null, name = "Home")
+        val linkB = ConnectLink("https://b.example", null, null, null, name = "Edge")
+        val linkC = ConnectLink("https://c.example", "sam", "pw-c", null, name = "Next")
+
+        // Exact post-configuration-change state: ViewModelStore preserved hostState (active = A)
+        // and vm1 (sign-in already in flight), while ConnectLinkBus already holds newer arrival B.
+        val hostState = ConnectLinkHostState().apply { activeArrival = ConnectLinkBus.Arrival(1L, linkA) }
+        vm1.applyConnectLink(linkA)
+        vm1.connectConfirmed()
+        val pending = mutableStateOf<ConnectLinkBus.Arrival?>(ConnectLinkBus.Arrival(2L, linkB))
+        val completedIds = mutableListOf<Long>()
+        val named = mutableListOf<Pair<String, String>>()
+
+        composeRule.setContent {
+            ConduitTheme {
+                ConnectLinkOverlay(
+                    pendingArrival = pending.value,
+                    suppressed = false,
+                    savedDashboards = { emptyList() },
+                    viewModelFor = { id -> vms.getValue(id) },
+                    onApplyCodeName = { baseUrl, name -> named += baseUrl to name },
+                    onSignedIn = { id ->
+                        completedIds += id
+                        if (pending.value?.id == id) pending.value = null
+                    },
+                    onCancel = {},
+                    hostState = hostState,
+                )
+            }
+        }
+
+        waitUntil { conn1.signInCalls == 1 }
+        assertTrue(completedIds.isEmpty())
+        composeRule.onNodeWithText("Sign in to Home?").assertExists()
+
+        gate.complete(Unit)
+        waitUntil { completedIds == listOf(1L) && vm2.state.value.url == linkB.url }
+        assertEquals(listOf("https://a.example" to "Home"), named)
+        composeRule.onNodeWithText("Sign in to Edge?").assertExists()
+
+        // While B is in an interactive Cloudflare-edge WebView (busy == false, edgeBrowserUrl != null), C must wait.
+        composeRule.onNodeWithText("Sign in").performClick()
+        waitUntil { vm2.state.value.browserEdge }
+        composeRule.runOnIdle { vm2.signInWithEdgeBrowser() }
+        waitUntil { vm2.state.value.edgeBrowserUrl != null }
+        composeRule.runOnIdle { pending.value = ConnectLinkBus.Arrival(3L, linkC) }
+        composeRule.waitForIdle()
+        assertEquals("https://b.example", vm2.state.value.edgeBrowserUrl)
+
+        // Once the edge sheet is cancelled (not busy, no browser URL), C replaces B cleanly.
+        composeRule.runOnIdle { vm2.cancelEdgeBrowserSignIn() }
+        waitUntil { vm3.state.value.url == linkC.url }
+        composeRule.onNodeWithText("Sign in to Next?").assertExists()
     }
 }
