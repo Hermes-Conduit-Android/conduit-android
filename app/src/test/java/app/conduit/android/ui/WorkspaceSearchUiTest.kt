@@ -459,6 +459,30 @@ class WorkspaceSearchUiTest {
     }
 
     @Test
+    fun `another project ends the opening of a folder found`() {
+        connection.projectsResult = listOf(ProjectSummary("p", "Other", primaryPath = "/v"))
+        host.folders += listOf("/v", "/w/src", "/w/src/deep")
+        host.put("/v/v.txt", "one")
+        show("src")
+        waitFor("Other")
+        search("deep")
+        waitFor("Names")
+        val lists = AtomicInteger()
+        val release = CountDownLatch(1)
+        host.afterGet = { action ->
+            if (action == "list" && lists.incrementAndGet() == 1) release.await(10, TimeUnit.SECONDS)
+        }
+        compose.onAllNodesWithText("deep").onLast().performClick()
+        compose.waitUntil(10_000) { lists.get() == 1 }
+        compose.onNodeWithText("Other").performClick()
+        compose.waitUntil(10_000) { compose.waitForIdle(); lists.get() == 2 }
+        release.countDown()
+        // Time for a read that shouldn't come: the found folder's, asked of the other project.
+        repeat(10) { Thread.sleep(50); compose.waitForIdle() }
+        assertEquals(2, lists.get())
+    }
+
+    @Test
     fun `a folder made since the tree was read opens in it`() {
         host.put("/w/a.txt", "one")
         show("a.txt")

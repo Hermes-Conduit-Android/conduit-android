@@ -1144,8 +1144,9 @@ each file, and a line opens the file there, Markdown as its source. A folder
 opens in the tree, and Back returns to the search, then clears it, then leaves.
 A text file opened from a search is always read from the host, so one that went
 since says so instead of showing an older copy. After a change or Refresh the
-search runs again, and it survives rotation. The host looks for 8 seconds, at
-files up to 2 MB, and gives at most 200 of each kind; Conduit says when it
+search runs again, and it survives rotation. The host looks for 8 seconds and at
+20,000 files at most (over SSH only the time counts), inside those up to 2 MB,
+and gives at most 200 of each kind; Conduit says when it
 stopped early, but not when a file has more than five lines. An SSH search gets
 up to 30 seconds. The host runs two searches at a time, so Conduit asks a busy
 one again for about ten seconds. Conduit keeps no record of what you search for,

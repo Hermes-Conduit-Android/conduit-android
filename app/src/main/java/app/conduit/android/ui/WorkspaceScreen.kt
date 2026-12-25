@@ -371,6 +371,7 @@ fun WorkspaceScreen(
                                     focusedFolder = null
                                     pickedRoot = option.path
                                     leftQuery = null
+                                    revealing?.cancel()
                                     scope.launch { controller.open(option.path) }
                                 }
                                 .semantics { selected = isSelected }
