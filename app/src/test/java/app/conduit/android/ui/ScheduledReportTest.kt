@@ -121,6 +121,7 @@ class ScheduledReportTest {
             report.shown,
         )
         assertEquals("week plan.png\nb.jpg\na.pdf\nc.png\nclip.mp4\nSee @image:/demo/d.png now", report.preview)
+        assertEquals("`a.png?x=1`\n`b.png#c.png`", scheduledReport("internal_notification", note.substringBefore('\r') + "\n@image:/demo/a.png?x=1\n@image:/demo/b.png#c.png")?.shown)
         val example = "```\n@image:/demo/a.png\n```"
         assertEquals(example, scheduledReport("internal_notification", note.substringBefore('\r') + "\n" + example)?.shown)
     }

@@ -58,7 +58,9 @@ private fun reportFiles(text: String, pictures: Boolean): String {
         val name = path?.let(::fileName)
         when {
             name.isNullOrEmpty() -> if (pictures) line else namingTags(line)
-            pictures && GatewayMediaTags.isHostPicture(path) -> GatewayMediaTags.markdownPicture(path)
+            // A `?` or `#` would make the picture loader ask for a dashboard address instead of this file.
+            pictures && GatewayMediaTags.isHostPicture(path) && path.none { it in "?#" } ->
+                GatewayMediaTags.markdownPicture(path)
             else -> "`$name`"
         }
     }

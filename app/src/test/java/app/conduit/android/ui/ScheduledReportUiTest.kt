@@ -3,10 +3,16 @@ package app.conduit.android.ui
 import android.app.Application
 import android.content.ClipboardManager
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
 import app.conduit.android.data.ChatDeviceSettings
 import app.conduit.android.proto.ChatMessage
 import app.conduit.android.proto.Role
@@ -17,6 +23,7 @@ import coil3.decode.DataSource
 import coil3.fetch.Fetcher
 import coil3.fetch.ImageFetchResult
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -67,6 +74,26 @@ class ScheduledReportUiTest {
         compose.onNodeWithText("Two items low.").assertExists()
         compose.onNodeWithText("Show less").performClick()
         compose.onNodeWithText("Two items low.").assertDoesNotExist()
+    }
+
+    @Test fun reportTheBotActsOnStacksItsTimeAtLargeText() {
+        val name = "Weekly garden, greenhouse and balcony plan"
+        val message = report("[Cronjob \"$name\" output]\n\nWater the tomatoes.").copy(timestamp = 1_800_000_000.0)
+        var scale by mutableFloatStateOf(1f)
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scale)) {
+                MaterialTheme { MessageItem(message) }
+            }
+        }
+        fun lines() = mutableListOf<TextLayoutResult>().also { found ->
+            compose.onNodeWithText(name, useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(found) }
+        }.single().layoutInput.maxLines
+        assertEquals(1, lines())
+        compose.runOnIdle { scale = 1.5f }
+        assertEquals(2, lines())
+        val nameBox = compose.onNodeWithText(name, useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val timeBox = compose.onNode(hasText(":", substring = true), useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertTrue(timeBox.top >= nameBox.bottom)
     }
 
     @Test fun reportTheBotActsOnWithNoWordsDoesNotOpen() {

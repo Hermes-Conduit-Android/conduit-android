@@ -1670,22 +1670,28 @@ private fun ScheduledReportCard(
                     .defaultMinSize(minHeight = 48.dp)
                     .padding(horizontal = 14.dp),
             ) {
-                icon()
-                Text(
-                    text = report.name,
-                    style = scaled(MaterialTheme.typography.titleSmall),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                if (time != null) {
-                    Text(
-                        text = time,
-                        style = scaled(MaterialTheme.typography.bodySmall),
-                        color = ConduitColors.TextSecondary,
-                        maxLines = 1,
-                    )
+                val stacked = LocalDensity.current.fontScale >= 1.35f
+                val timeText = @Composable {
+                    if (time != null) {
+                        Text(
+                            text = time,
+                            style = scaled(MaterialTheme.typography.bodySmall),
+                            color = ConduitColors.TextSecondary,
+                            maxLines = 1,
+                        )
+                    }
                 }
+                icon()
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = report.name,
+                        style = scaled(MaterialTheme.typography.titleSmall),
+                        maxLines = if (stacked) 2 else 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (stacked) timeText()
+                }
+                if (!stacked) timeText()
                 if (!empty) {
                     Icon(
                         imageVector = Icons.Rounded.KeyboardArrowDown,
