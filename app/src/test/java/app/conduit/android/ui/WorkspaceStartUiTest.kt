@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import app.conduit.android.data.Credentials
@@ -16,6 +17,9 @@ import app.conduit.android.data.WorkspaceTextCache
 import app.conduit.android.net.AuthMode
 import app.conduit.android.proto.ProjectSummary
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Rule
 import org.junit.Test
@@ -23,6 +27,7 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
@@ -117,6 +122,91 @@ class WorkspaceStartUiTest {
         compose.waitForIdle()
         compose.onNodeWithText("chat.txt").assertExists()
         compose.onNodeWithText("project.txt").assertDoesNotExist()
+    }
+
+    @Test
+    fun `a project in the chat's folder is listed once the chat moves to another`() {
+        show("/p")
+        waitFor("project.txt")
+        compose.onNodeWithText("Other").assertDoesNotExist()
+        compose.runOnUiThread { chatFolder = "/w" }
+        waitFor("chat.txt")
+        waitFor("Other")
+    }
+
+    @Test
+    fun `an open folder that is no longer one of the choices gives way to the chat's`() {
+        host.folders += "/v"
+        host.folders += "/v/sub"
+        host.put("/v/sub/inner.txt", "one")
+        show("/v")
+        waitFor("sub")
+        compose.onNodeWithText("sub").performClick()
+        waitFor("inner.txt")
+        compose.runOnUiThread { chatFolder = "/w" }
+        waitFor("chat.txt")
+        compose.onNodeWithText("inner.txt").assertDoesNotExist()
+    }
+
+    @Test
+    fun `projects that failed leave the chat's folder open, and Refresh asks for them again`() {
+        connection.projectsError = IOException("down")
+        show("/w")
+        waitFor("chat.txt")
+        compose.onNodeWithText("Other").assertDoesNotExist()
+        connection.projectsError = null
+        compose.onNodeWithContentDescription("Refresh").performClick()
+        waitFor("Other")
+        compose.onNodeWithText("chat.txt").assertExists()
+    }
+
+    @Test
+    fun `projects that failed with no chat folder can be tried again`() {
+        connection.projectsError = IOException("down")
+        show(null)
+        waitFor("No Folder Yet")
+        connection.projectsError = null
+        compose.onNodeWithText("Try Again").performClick()
+        waitFor("project.txt")
+    }
+
+    /** What a Hermes call throws when no answer comes in time. */
+    private fun timeout() = runCatching { runBlocking { withTimeout(1) { awaitCancellation() } } }.exceptionOrNull()!!
+
+    @Test
+    fun `projects that never answered with no chat folder can be tried again`() {
+        connection.projectsError = timeout()
+        show(null)
+        waitFor("Hermes didn't answer.")
+        connection.projectsError = null
+        compose.onNodeWithText("Try Again").performClick()
+        waitFor("project.txt")
+    }
+
+    @Test
+    fun `projects that never answered don't stop the chat's folder from loading`() {
+        val release = CountDownLatch(1)
+        host.afterGet = { if (it == "list") release.await(10, TimeUnit.SECONDS) }
+        connection.projectsError = timeout()
+        show("/w")
+        release.countDown()
+        waitFor("chat.txt")
+    }
+
+    @Test
+    fun `a folder that was picked earlier doesn't keep a later one from giving way`() {
+        host.folders += "/v"
+        host.put("/v/picked.txt", "one")
+        show("/v")
+        waitFor("Other")
+        compose.onNodeWithText("Other").performClick()
+        waitFor("project.txt")
+        compose.onNodeWithText("This chat's folder").performClick()
+        waitFor("picked.txt")
+        compose.runOnUiThread { chatFolder = "/p" }
+        waitFor("project.txt")
+        compose.runOnUiThread { chatFolder = "/w" }
+        waitFor("chat.txt")
     }
 
     @Test
