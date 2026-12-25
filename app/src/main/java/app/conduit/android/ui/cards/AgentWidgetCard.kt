@@ -82,8 +82,8 @@ fun AgentWidgetCard(spec: AgentWidgetSpec, cardKey: String? = null, dashboardId:
             ?: AgentWidgetStore.findBySpec(context, spec, activeDashboard))
             ?.takeIf { it.dashboardId.equals(activeDashboard, ignoreCase = true) }
     }
-    // Preview with only the state that would survive saving this spec (same rule as an edit).
-    val state = record?.let { AgentWidgetLogic.carryState(it.spec, spec, it.state) } ?: AgentWidgetState()
+    // Preview with only the state that would survive saving this spec for this profile.
+    val state = record?.let { AgentWidgetLogic.stateAfterSaving(it, spec, profile) } ?: AgentWidgetState()
     CardFrame(title = AgentWidgetLogic.filled(spec, state.data ?: spec.data).title, source = null) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             AgentWidgetBlocks(spec, state)

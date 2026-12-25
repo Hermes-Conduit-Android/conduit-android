@@ -598,9 +598,9 @@ object AgentWidgetLogic {
 
     fun delta(block: AgentWidgetBlock.Stat): Delta? {
         val change = block.delta ?: return null
-        val amount = change.trimStart('-', '−', '+').trim()
+        val amount = change.trimStart('-', '−', '+', '▼', '▲').trim()
         if (amount.none { it in '1'..'9' }) return Delta(change, change, null)
-        val down = change[0] == '-' || change[0] == '−'
+        val down = change[0] in "-−▼"
         return Delta(
             text = (if (down) "▼ " else "▲ ") + amount,
             spoken = if (down) trf("down %s", amount) else trf("up %s", amount),
@@ -674,6 +674,21 @@ object AgentWidgetLogic {
             running = state.running.filterKeys { it in same },
             error = null,
             data = state.data.takeIf { old.binding == new.binding && old.data == new.data },
+        )
+    }
+
+    /**
+     * The state [record] keeps once [spec] is saved over it for [profile]. Another profile must not show
+     * what the last one's sources said; its button prompts that are still running can't report back any more.
+     */
+    fun stateAfterSaving(record: AgentWidgetRecord, spec: AgentWidgetSpec, profile: String): AgentWidgetState {
+        val kept = carryState(record.spec, spec, record.state)
+        if (profile.ifBlank { "default" } == record.profile) return kept
+        return AgentWidgetState(
+            values = kept.running.mapValues { tr("Interrupted — check the chat") },
+            counters = kept.counters,
+            callsDate = kept.callsDate,
+            callsToday = kept.callsToday,
         )
     }
 

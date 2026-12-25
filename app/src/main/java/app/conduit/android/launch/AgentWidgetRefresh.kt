@@ -56,8 +56,22 @@ object AgentWidgetPrompt {
     private const val POLL_MS = 1_500L
     private val TURN_ROLES = setOf("user", "assistant", "tool")
 
-    /** Notes Hermes writes between turns as user rows. The other kinds start a turn, so an answer is still to come. */
+    /**
+     * Notes Hermes writes between turns as user rows. The other kinds usually start a turn, so an answer is
+     * still to come; the ones that don't carry a `completion_note`.
+     */
     private val NOTE_KINDS = setOf("internal_notification", "model_switch", "personality_switch")
+
+    /**
+     * How those notes start when they were saved without a kind (Hermes may send them as "hidden"). They end
+     * with "]", unless Hermes joined the user's next message to them. Its other `[System: …]` rows tell the
+     * agent to go on, so the reply before them is only a part.
+     */
+    private val NOTE_STARTS = listOf(
+        "[System: The active model for this chat has changed to ",
+        "[System: The user has changed the assistant's personality.",
+        "[System: The user has cleared the personality overlay.",
+    )
 
     /**
      * The agent's whole reply, or null when it didn't answer in time. Every request is fenced to the socket
@@ -139,15 +153,22 @@ object AgentWidgetPrompt {
             dashboardScope = dashboardScope,
         )
         val rows = (response["messages"] ?: response["data"] ?: response["_array"]) as? JsonArray ?: return null
-        fun JsonObject.text(key: String) = (this[key] as? JsonPrimitive)?.contentOrNull
-        val last = rows.filterIsInstance<JsonObject>().lastOrNull { row ->
-            row.text("role") in TURN_ROLES && Parse.transcript(JsonArray(listOf(row))).none { it.displayKind in NOTE_KINDS }
-        } ?: return null
+        val last = rows.filterIsInstance<JsonObject>().lastOrNull { it.text("role") in TURN_ROLES && !isNote(it) } ?: return null
         if (last.text("role") != "assistant" || (last["tool_calls"] as? JsonArray).orEmpty().isNotEmpty()) return null
         // Hermes closes a turn that failed with a row of its own, which isn't the agent's answer.
         if (last.text("display_kind") == "failed_turn" && !failureNotice) return null
         return Parse.transcript(JsonArray(listOf(last))).lastOrNull { it.role == Role.Assistant }?.text?.trim()?.ifEmpty { null }
     }
+
+    private fun isNote(row: JsonObject): Boolean {
+        if (row.text("role") != "user") return false
+        val text = row.text("content").orEmpty().trim()
+        return (NOTE_STARTS.any(text::startsWith) && text.endsWith("]")) ||
+            Parse.displayMetadata(row["display_metadata"])?.get("completion_note") is JsonArray ||
+            Parse.transcript(JsonArray(listOf(row))).any { it.displayKind in NOTE_KINDS }
+    }
+
+    private fun JsonObject.text(key: String) = (this[key] as? JsonPrimitive)?.contentOrNull
 }
 
 /**

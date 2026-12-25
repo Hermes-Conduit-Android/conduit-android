@@ -394,6 +394,8 @@ class AgentWidgetTest {
         assertEquals(AgentWidgetLogic.Delta("▼ 0.8", "down 0.8", true), delta("-0.8", "down"))
         assertEquals(AgentWidgetLogic.Delta("▲ 0.4 kg", "up 0.4 kg", false), delta("+0.4 kg", "down"))
         assertEquals(AgentWidgetLogic.Delta("▲ 500", "up 500", null), delta("500", null))
+        assertEquals(AgentWidgetLogic.Delta("▼ 0.8", "down 0.8", true), delta("▼ 0.8", "down"))
+        assertEquals(AgentWidgetLogic.Delta("▲ 0.4", "up 0.4", false), delta("▲0.4", "down"))
         assertEquals(AgentWidgetLogic.Delta("0.0", "0.0", null), delta("0.0", "down"))
         assertNull(delta(null, "down"))
     }

@@ -108,7 +108,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
                     AgentWidgetAction.Refresh -> AgentWidgetJobService.refreshNow(context, widgetId)
                     is AgentWidgetAction.Open -> openUrl(context, action.url)
                     is AgentWidgetAction.Prompt -> {
-                        val key = AgentWidgetStore.confirmKey(appWidgetId, widgetId, blockId, action)
+                        val key = AgentWidgetStore.confirmKey(appWidgetId, record, blockId, action)
                         if (action.confirm != null && !AgentWidgetStore.consumeConfirm(context, key)) {
                             AgentWidgetStore.armConfirm(context, key)
                             refreshRecord(context, widgetId)
@@ -219,7 +219,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
                         block.action.confirm != null &&
                         AgentWidgetStore.isConfirmArmed(
                             context,
-                            AgentWidgetStore.confirmKey(appWidgetId, record.id, block.id, block.action),
+                            AgentWidgetStore.confirmKey(appWidgetId, record, block.id, block.action),
                         )
                     setTextViewText(
                         R.id.agent_button_label,

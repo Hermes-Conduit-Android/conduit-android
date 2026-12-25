@@ -415,8 +415,8 @@ chat card is a true preview.
 ```
 
 - `stat`: `value`, and optionally `label`, `unit`, `caption`, and `delta`, a
-  change such as `-0.8`, drawn as ▼ 0.8. `delta_good` (`up` or `down`) says
-  which direction is green; without it the change has no colour.
+  change such as `-0.8` or `▼ 0.8`, drawn as ▼ 0.8. `delta_good` (`up` or `down`)
+  says which direction is green; without it the change has no colour.
 - `progress`: `value` from 0 to 1, and optionally `label`, `start_label`,
   `end_label` and `caption`.
 - `chart`: up to 3 `series` of up to 120 `points`, each a `line` or `dots`,
@@ -427,7 +427,8 @@ An answer only ever fills in values: a `$.path` in a button or a binding is
 not replaced. When a source fails, the widget keeps its last values and its
 footer says why. Refresh prompts run in hidden chats, so they don't fill the
 chat list. On Android 12 and later the widget takes its colours from the
-wallpaper and follows dark mode.
+wallpaper and follows dark mode. A new widget is three cells tall; if its last
+blocks are cut off, make it taller.
 
 Each widget has a page (tap the widget anywhere but on a control, or **Open** on the chat
 card) with a preview, **Tell the agent what to change** (the agent replies

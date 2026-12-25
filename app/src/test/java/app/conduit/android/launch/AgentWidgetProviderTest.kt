@@ -122,7 +122,7 @@ class AgentWidgetProviderTest {
             putExtra(AgentWidgetProvider.EXTRA_TAP, AgentWidgetProvider.TAP_BUTTON)
         }
         AgentWidgetProvider().onReceive(context, tap)
-        assertTrue(AgentWidgetStore.isConfirmArmed(context, confirmKey(record.id)))
+        assertTrue(AgentWidgetStore.isConfirmArmed(context, confirmKey(record)))
         val view = inflate(appWidgetId)
         val values = mutableListOf<String>()
         fun collect(v: View) {
@@ -133,11 +133,11 @@ class AgentWidgetProviderTest {
         assertTrue(values.contains("Really?"))
         // The second tap consumes the arm and schedules the prompt job instead of arming again.
         AgentWidgetProvider().onReceive(context, tap)
-        assertFalse(AgentWidgetStore.isConfirmArmed(context, confirmKey(record.id)))
+        assertFalse(AgentWidgetStore.isConfirmArmed(context, confirmKey(record)))
     }
 
-    private fun confirmKey(widgetId: String, prompt: String = "Restart"): String =
-        AgentWidgetStore.confirmKey(appWidgetId, widgetId, "restart", AgentWidgetAction.Prompt(prompt, "Really?"))
+    private fun confirmKey(record: AgentWidgetRecord, prompt: String = "Restart"): String =
+        AgentWidgetStore.confirmKey(appWidgetId, record, "restart", AgentWidgetAction.Prompt(prompt, "Really?"))
 
     private fun buttonTap(widgetId: String, placement: Int = appWidgetId) =
         Intent(context, AgentWidgetProvider::class.java).apply {
@@ -153,12 +153,24 @@ class AgentWidgetProviderTest {
         val record = AgentWidgetStore.createOrUpdate(context, spec, "dash", "ada")
         AgentWidgetStore.bind(context, appWidgetId, record.id)
         AgentWidgetProvider().onReceive(context, buttonTap(record.id))
-        assertTrue(AgentWidgetStore.isConfirmArmed(context, confirmKey(record.id)))
+        assertTrue(AgentWidgetStore.isConfirmArmed(context, confirmKey(record)))
         val edited = AgentWidgetParse.parse(AgentWidgetParse.toJson(spec).toString().replace("\"Restart\",\"confirm\"", "\"Wipe the disk\",\"confirm\""))!!
         AgentWidgetStore.updateSpec(context, record.id, edited)
         // The old arm doesn't cover the new prompt: this tap arms it instead of running it.
         AgentWidgetProvider().onReceive(context, buttonTap(record.id))
-        assertTrue(AgentWidgetStore.isConfirmArmed(context, confirmKey(record.id, "Wipe the disk")))
+        assertTrue(AgentWidgetStore.isConfirmArmed(context, confirmKey(record, "Wipe the disk")))
+    }
+
+    @Test
+    fun aButtonOfAnotherProfileNeedsItsOwnFirstTapAndSaysItsLastRunWasInterrupted() {
+        val first = AgentWidgetStore.createOrUpdate(context, spec, "dash", "ada")
+        AgentWidgetStore.bind(context, appWidgetId, first.id)
+        AgentWidgetStore.updateState(context, first.id) { it.copy(values = mapOf("restart" to "…"), running = mapOf("restart" to 1L)) }
+        AgentWidgetProvider().onReceive(context, buttonTap(first.id))
+        assertTrue(AgentWidgetStore.isConfirmArmed(context, confirmKey(first)))
+        val moved = AgentWidgetStore.createOrUpdate(context, spec, "dash", "roman")
+        assertFalse(AgentWidgetStore.isConfirmArmed(context, confirmKey(moved)))
+        assertEquals("Interrupted — check the chat", inflate(appWidgetId).findViewById<TextView>(R.id.agent_button_result).text.toString())
     }
 
     @Test
@@ -169,7 +181,7 @@ class AgentWidgetProviderTest {
             .createWidget(AgentWidgetProvider::class.java, R.layout.widget_agent)
         AgentWidgetStore.bind(context, other, record.id)
         AgentWidgetProvider().onReceive(context, buttonTap(record.id, placement = appWidgetId))
-        assertFalse(AgentWidgetStore.isConfirmArmed(context, confirmKey(record.id)))
+        assertFalse(AgentWidgetStore.isConfirmArmed(context, confirmKey(record)))
     }
 
     @Test

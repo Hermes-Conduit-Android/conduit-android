@@ -4612,11 +4612,20 @@ class ConnectionTest {
     @Test
     fun `a note after the final reply doesn't hide it, but a new turn does`() = runBlocking {
         val replied = """{"id":1,"role":"assistant","content":"73.2 kg"}"""
+        val modelSwitch = "[System: The active model for this chat has changed to gpt-x via provider openai.]"
         val rows = ArrayDeque(
             listOf(
                 """{"id":2,"role":"user","content":"Backup finished","display_kind":"internal_notification"}""",
-                """{"id":2,"role":"user","content":"[System: The active model for this chat has changed to gpt-x via provider openai.]","display_kind":"model_switch"}""",
+                """{"id":2,"role":"user","content":"$modelSwitch","display_kind":"model_switch"}""",
+                """{"id":2,"role":"user","content":"$modelSwitch"}""",
+                """{"id":2,"role":"user","content":"$modelSwitch","display_kind":"hidden"}""",
+                """{"id":2,"role":"user","content":"[System: The user has cleared the personality overlay. From this point forward, respond in your normal default style.]"}""",
+                """{"id":2,"role":"user","content":"[System: The user has changed the assistant's personality. From this point forward, adopt the following persona and respond accordingly: Kind]"}""",
+                """{"id":2,"role":"user","content":"The build is done","display_kind":"process_complete","display_metadata":{"completion_note":["p1"]}}""",
                 """{"id":2,"role":"user","content":"The build is done","display_kind":"process_complete"}""",
+                """{"id":2,"role":"user","content":"$modelSwitch\n\nAnd yesterday?","display_kind":"hidden"}""",
+                """{"id":2,"role":"user","content":"[System: Your previous response was truncated by the output length limit. Continue exactly where you left off.]"}""",
+                """{"id":2,"role":"user","content":"[System: Continue now.]","display_kind":"hidden"}""",
                 """{"id":2,"role":"user","content":"And yesterday?"}""",
             ),
         )
@@ -4627,7 +4636,7 @@ class ConnectionTest {
         }
         val conn = connection()
         conn.signIn(tokenCreds())
-        assertEquals(listOf("73.2 kg", "73.2 kg", null, null), List(4) { AgentWidgetPrompt.lastReply(conn, "s1", "default", baseUrl()) })
+        assertEquals(List(7) { "73.2 kg" } + List(5) { null }, List(12) { AgentWidgetPrompt.lastReply(conn, "s1", "default", baseUrl()) })
     }
 
     /** Answers the cron routes with [runs], each script run's document with [documents], and each run's chat with its reply in [replies]. */
