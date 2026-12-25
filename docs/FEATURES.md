@@ -883,11 +883,24 @@ The **Tasks** tab is split into **Kanban** and **Scheduled Jobs**.
 ### Scheduled job reports in a Bot Chat
 
 A finished report that a scheduled job shows in its Bot Chat is a card: the
-job's name, the time and a six-line preview. **Show all** opens the full
-Markdown, **Show less** folds it, and **Quote** puts the job name and report
-in the composer. **Settings > Chat > Open reports in full** starts every
-report open (off by default). Files a run delivered are listed by name. The
-speaker reads the report with Read Aloud, folded or open, and only on a tap.
+job's name on up to two lines, the time and a six-line preview. **Show all**
+opens the full Markdown and **Show less** folds it. **Settings > Chat > Open
+reports in full** starts every report open (off by default).
+
+A report the bot acts on is the same card, folded to one line (the job's name
+and the time) above the bot's reply. Tap it to open it. It always shows, as its
+reply would otherwise have no visible cause.
+
+- **Quote** puts the job name and report in the composer. In an open report,
+  select a passage first, then tap **Quote** on the card or in the menu, to
+  quote only that.
+- **Copy** copies the report as plain text.
+- The speaker reads the report with Read Aloud, folded or open, and only on a
+  tap.
+- An open report draws the pictures the run delivered; tap one to see it full
+  screen. Other files, a picture that can't load, and pictures in the folded
+  preview are listed by name.
+- A list with long items has a little more space between them.
 
 ### Scheduled-job Inbox
 
@@ -1414,7 +1427,7 @@ WebView instead, using only bundled assets:
   one no longer in the room, stay text, because the file may be on another
   host. Rooms don't draw a bot's pictures and videos yet. The assistant sheet
   still shows the tag as text, as do tags in code, quotes, and tables. In a
-  scheduled report, a tag alone on its line shows only the file's name.
+  scheduled report, a tag alone on its line is a picture or only the file's name.
   Downloaded copies older than three days are deleted when the app starts.
 - **Card buttons and follow-ups.** A card's buttons sit under it: open and copy
   work anywhere; send and tap work in the chat while Hermes is free and the
