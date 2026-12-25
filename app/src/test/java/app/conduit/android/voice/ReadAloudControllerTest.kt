@@ -17,6 +17,7 @@ import app.conduit.android.proto.ChatMessage
 import app.conduit.android.proto.Role
 import app.conduit.android.ui.LocalFarDashboard
 import app.conduit.android.ui.MessageItem
+import app.conduit.android.ui.ReadAloudFace
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import okhttp3.OkHttpClient
@@ -101,6 +102,34 @@ class ReadAloudControllerTest {
             ShadowLooper.idleMainLooper()
             assertEquals(listOf("Back here"), here)
         } finally {
+            controller.release()
+        }
+    }
+
+    @Test fun `two dashboards' replies with one id are told apart`() {
+        val app = RuntimeEnvironment.getApplication()
+        val here = mutableListOf<String>()
+        val there = mutableListOf<String>()
+        val gate = kotlinx.coroutines.CompletableDeferred<Boolean>()
+        val controller = controller(app, here, mutableListOf(), onFinish = { gate.await() })
+        val far = hermes(there, onFinish = { gate.await() })
+        try {
+            controller.toggle("5", "Here")
+            ShadowLooper.idleMainLooper()
+            assertTrue(controller.isActive("5"))
+            assertFalse(controller.isActive("5", far))
+            assertEquals(ReadAloudFace.Idle, controller.faceOf("5", far))
+
+            controller.toggle("5", "There", from = far)
+            ShadowLooper.idleMainLooper()
+            assertEquals("its own words, not a stop of the other", listOf("There"), there)
+            assertTrue(controller.isActive("5", far))
+            assertFalse(controller.isActive("5"))
+
+            controller.toggle("5", "There", from = far)
+            assertFalse(controller.isActive("5", far))
+        } finally {
+            gate.complete(false)
             controller.release()
         }
     }

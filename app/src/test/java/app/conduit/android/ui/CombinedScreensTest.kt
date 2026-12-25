@@ -171,6 +171,65 @@ class CombinedScreensTest {
         assertTrue(vm.state.value.error!!.startsWith("Work: "))
     }
 
+    @Test fun `a pin and an unpin that cross leave the row as the host kept it`() = runTest(dispatcher) {
+        val gate = CompletableDeferred<Unit>()
+        workAnswers(object : ConduitConnection by workLink {
+            override suspend fun setPinned(sessionId: String, pinned: Boolean, profile: String) {
+                if (pinned) gate.await()
+                workLink.setPinned(sessionId, pinned, profile)
+            }
+        })
+        val vm = chats()
+        advanceUntilIdle()
+        vm.setPinned(vm.row("w1"), true)
+        vm.setPinned(vm.row("w1"), false)
+        runCurrent() // Not until idle: the pin would time out.
+        assertEquals(listOf(FakeConnection.PinCall("w1", false, "default")), workLink.pinCalls)
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals("the pin landed last, so the row is pinned", true, vm.row("w1").session.pinned)
+    }
+
+    @Test fun `a rename shows the title the host kept`() = runTest(dispatcher) {
+        val vm = chats()
+        advanceUntilIdle()
+        homeLink.renameResult = "Kept by Hermes"
+        vm.rename(vm.row("h1"), "What I typed")
+        advanceUntilIdle()
+        assertEquals("Kept by Hermes", vm.row("h1").session.title)
+    }
+
+    private fun CombinedChatsViewModel.done() = state.value.chats.filter { it.done }.map { it.session.id }
+
+    @Test fun `Done marks the host answers with all count, not only this chat's`() = runTest(dispatcher) {
+        val vm = chats()
+        homeLink.profileChatsResult = mapOf("default" to listOf(chat("h1", 40.0), chat("h3", 20.0)))
+        advanceUntilIdle()
+        homeLink.doneWriteResult = setOf("h1", "h3")
+        vm.setDone(vm.row("h1"), true)
+        advanceUntilIdle()
+        assertEquals(listOf("h1", "h3"), vm.done())
+    }
+
+    @Test fun `Done marks are read again when the host answers with none`() = runTest(dispatcher) {
+        val vm = chats()
+        homeLink.profileChatsResult = mapOf("default" to listOf(chat("h1", 40.0), chat("h3", 20.0)))
+        advanceUntilIdle()
+        homeLink.doneIdsResult = setOf("h1", "h3")
+        vm.setDone(vm.row("h1"), true)
+        advanceUntilIdle()
+        assertEquals(listOf("h1", "h3"), vm.done())
+    }
+
+    @Test fun `a source only a copied row has is still offered in All`() = runTest(dispatcher) {
+        val vm = chats()
+        advanceUntilIdle()
+        workLink.profileChatsResult = mapOf("default" to listOf(chat("h1", 40.0).copy(source = "telegram")))
+        vm.refresh()
+        advanceUntilIdle()
+        assertTrue(SessionSource.Telegram in vm.state.value.listedSources)
+    }
+
     @Test fun `one Hermes saved at two addresses lists a chat once`() = runTest(dispatcher) {
         val vm = chats()
         workLink.profileChatsResult = homeLink.profileChatsResult
@@ -514,6 +573,22 @@ class CombinedScreensTest {
     private fun answer(id: Int, next: Int?) =
         """{"ok":true,"items":[{"kind":"file","source":"written","name":"f$id","path":"/f$id","exists":true,"session_id":"s","session_title":"t","message_id":$id,"timestamp":$id}],"next_before":$next}"""
 
+    /** A dashboard that answers [answer] while [up], and refuses otherwise. */
+    private fun flakyFeed(id: String, up: (before: Int?) -> Boolean, answer: (before: Int?) -> String): ArtifactFeed {
+        val host = MockWebServer().also { hosts += it }
+        host.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val before = request.requestUrl!!.queryParameter("before")?.toInt()
+                return if (up(before)) MockResponse().setBody(answer(before)) else MockResponse().setResponseCode(500)
+            }
+        }
+        host.start()
+        val link = FakeConnection().apply { state.value = SocketState.Open }
+        val client = OkHttpClient.Builder().readTimeout(0, TimeUnit.MILLISECONDS).build()
+        val api = ArtifactsApi(DashboardHttp(host.url("/").toString().trimEnd('/'), AuthMode.Token("t"), client))
+        return ArtifactFeed(object : ConduitConnection by link { override fun artifactsApi() = api }, "default", DashboardMark(id, id, "X", 0))
+    }
+
     private fun ArtifactsController.names() = items.map { it.name }
 
     private fun onHosts(test: suspend CoroutineScope.() -> Unit) = runBlocking {
@@ -570,6 +645,29 @@ class CombinedScreensTest {
         controller.retry()
         assertNull(controller.loadMoreError)
         assertTrue(controller.unread.isEmpty())
+    }
+
+    @Test fun `Try Again reads again a dashboard that failed its first read`() = onHosts {
+        var aMore = false
+        var bUp = false
+        val controller = ArtifactsController(
+            listOf(
+                flakyFeed("a", { before -> before == null || aMore }) { before -> if (before == null) answer(90, 5) else answer(80, null) },
+                flakyFeed("b", { bUp }) { answer(70, null) },
+            ),
+            sessionIds = emptyList(), chatScoped = false,
+        )
+        controller.reload()
+        assertEquals("b failed its first read", listOf("b"), controller.unread)
+        controller.loadMore()
+        assertEquals("a's next page failed too", listOf("a", "b"), controller.unread.sorted())
+        assertTrue(controller.loadMoreError != null)
+
+        aMore = true
+        bUp = true
+        controller.retry()
+        assertTrue("b is read again, not forgotten", controller.unread.isEmpty())
+        assertEquals(listOf("f90", "f80", "f70"), controller.names())
     }
 
     private fun page(dashboard: String, nextBefore: Int?, vararg dates: Double) = ArtifactPage(

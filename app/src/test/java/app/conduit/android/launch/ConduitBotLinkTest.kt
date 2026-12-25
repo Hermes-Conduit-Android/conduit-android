@@ -52,7 +52,7 @@ class ConduitBotLinkTest {
     fun busSetAndConsume() {
         val link = ConduitBotLink("furina")
         BotLinkBus.set(link)
-        assertEquals(link, BotLinkBus.pending.value)
+        assertEquals(PendingLink(link), BotLinkBus.pending.value)
         BotLinkBus.consume()
         assertNull(BotLinkBus.pending.value)
     }

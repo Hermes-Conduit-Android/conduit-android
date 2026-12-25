@@ -183,7 +183,9 @@ class DashboardRegistry(
         val existing = entry(id) ?: return null
         val held = existing.credentials() ?: return null
         if (held.mode != from || key(held.baseUrl) != key(c.baseUrl)) return null
-        val entry = entryFor(c, existing)
+        // Only the renewed auth is taken: the profile and the rest stay as they are now, not as the
+        // request that renewed it saw them (the user may have switched profile meanwhile).
+        val entry = entryFor(held.copy(mode = c.mode), existing)
         if (entry != existing) commit(state.copy(dashboards = state.dashboards.map { if (it.id == id) entry else it }))
         return entry.credentials()
     }

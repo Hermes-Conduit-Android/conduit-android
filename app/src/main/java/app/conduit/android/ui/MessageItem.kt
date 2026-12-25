@@ -896,7 +896,8 @@ private fun AssistantMessage(
 ) {
     val context = LocalContext.current
     val readAloud = (context.applicationContext as app.conduit.android.ConduitApp).readAloud
-    val farVoice = LocalFarDashboard.current?.voice
+    val far = LocalFarDashboard.current
+    val farVoice = far?.voice
     val device by ChatDeviceSettings.values.collectAsStateWithLifecycle()
     val workState = botWorkStore?.state?.collectAsStateWithLifecycle()?.value
     val view = LocalView.current
@@ -1110,6 +1111,7 @@ private fun AssistantMessage(
                                             sessionId = resolved.sessionId,
                                             profile = resolved.profile ?: linkProfile.takeIf { it.isNotBlank() },
                                         ),
+                                        far?.id,
                                     )
                                 }
                             }
@@ -1202,9 +1204,9 @@ private fun AssistantMessage(
                 onPinReply = { onPinReply(message.id) },
                 canRetry = canRetry,
                 pinned = pinned,
-                readAloud = readAloud.faceOf(message.id),
+                readAloud = readAloud.faceOf(message.id, farVoice),
                 onReadAloud = {
-                    if (readAloud.isPaused && readAloud.isActive(message.id)) readAloud.togglePause()
+                    if (readAloud.isPaused && readAloud.isActive(message.id, farVoice)) readAloud.togglePause()
                     else readAloud.toggle(message.id, message.text, farVoice)
                 },
                 replySpeed = replySpeed,
@@ -1435,6 +1437,7 @@ private fun ChatStepRow(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 if (hasWorkOpenCta) {
+                    val farId = LocalFarDashboard.current?.id
                     val openWorkSession: () -> Unit = {
                         if (onOpenWorkCallSession != null) {
                             onOpenWorkCallSession(workSessionId, workProfile.takeIf { it.isNotBlank() })
@@ -1444,6 +1447,7 @@ private fun ChatStepRow(
                                     sessionId = workSessionId,
                                     profile = workProfile.takeIf { it.isNotBlank() },
                                 ),
+                                farId,
                             )
                         }
                     }
@@ -1757,8 +1761,8 @@ private fun ScheduledReportCard(
                 TextButton(onClick = { if (!selected.quote()) onQuote(report.quote) }) { Text(tr("Quote")) }
                 CopyButton(tr("Copy")) { copyMessageText(context, report.body) }
                 if (player != null) {
-                    ReadAloudButton(player.faceOf(message.id)) {
-                        if (player.isPaused && player.isActive(message.id)) player.togglePause()
+                    ReadAloudButton(player.faceOf(message.id, farVoice)) {
+                        if (player.isPaused && player.isActive(message.id, farVoice)) player.togglePause()
                         else player.toggle(message.id, report.body, farVoice)
                     }
                 }

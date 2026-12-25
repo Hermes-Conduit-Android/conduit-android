@@ -4,6 +4,7 @@ import app.conduit.android.data.BotWorkApi
 import app.conduit.android.data.BotWorkStore
 import app.conduit.android.data.BotWorkTransport
 import app.conduit.android.launch.ConduitSessionLink
+import app.conduit.android.launch.PendingLink
 import app.conduit.android.launch.SessionLinkBus
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
@@ -44,7 +45,7 @@ class SessionLinkRouteTest {
     fun busSetAndConsume() {
         val link = ConduitSessionLink(id, "bot")
         SessionLinkBus.set(link)
-        assertEquals(link, SessionLinkBus.pending.value)
+        assertEquals(PendingLink(link), SessionLinkBus.pending.value)
         SessionLinkBus.consume()
         assertNull(SessionLinkBus.pending.value)
     }
@@ -120,6 +121,18 @@ class SessionLinkRouteTest {
         assertEquals(emptyList<String>(), opened)
         assertEquals(link, alreadyOnScreen)
         assertNull(SessionLinkBus.pending.value)
+    }
+
+    @Test
+    fun aChatOfTheSameIdOnAnotherDashboardIsNotTheOneOnScreen() {
+        val route = ChatStoredRoute.PATTERN
+        val far = "far/{dashboard}/$route"
+        assertEquals(id, chatOnScreen(route, id, dashboard = null, farId = null))
+        assertEquals(id, chatOnScreen(far, id, dashboard = "work", farId = "work"))
+        assertNull(chatOnScreen(route, id, dashboard = null, farId = "work"))
+        assertNull(chatOnScreen(far, id, dashboard = "work", farId = null))
+        assertNull(chatOnScreen(far, id, dashboard = "work", farId = "third"))
+        assertNull(chatOnScreen("sessions", id, dashboard = null, farId = null))
     }
 
     @Test

@@ -365,6 +365,21 @@ class BotsWorkstreamsTest {
     }
 
     @Test
+    fun `a bot of another dashboard that waits without a listed item is counted there alone`() {
+        val bots = listOf("work", "third").flatMap { id -> listOf("atlas", "nova").map { BotProfile(it, dashboardId = id) } }
+        val statuses = mapOf(
+            "work\u001Fatlas" to BotPortraitStatus.NeedsYou(2),
+            "work\u001Fnova" to BotPortraitStatus.Working(1),
+            "third\u001Fatlas" to BotPortraitStatus.NeedsYou(1),
+        )
+        val listed = NeedsYouItem(waitId = "w1", profile = "Atlas", kind = NeedsYouKind.APPROVAL, sessionIds = listOf("s1"))
+        fun waiting(waits: Map<String, List<NeedsYouItem>>) =
+            BotsWorkstreamsLogic.uncoveredFarBots(bots, statuses, waits).map { (bot, count) -> Triple(bot.dashboardId, bot.name, count) }
+        assertEquals(listOf(Triple("work", "atlas", 2), Triple("third", "atlas", 1)), waiting(emptyMap()))
+        assertEquals("its own list covers it, no other's", listOf(Triple("third", "atlas", 1)), waiting(mapOf("work" to listOf(listed))))
+    }
+
+    @Test
     fun `SessionsScreen Needs You counts deduplicate profiles covered by NeedsYouStore`() {
         val waits = listOf(
             NeedsYouItem(waitId = "w1", profile = "atlas", kind = NeedsYouKind.WORKSTREAM, sessionIds = listOf("s1"), work = "W1"),

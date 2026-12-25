@@ -318,6 +318,21 @@ class WorkstreamsNavIntegrationTest {
         )
     }
 
+    @Test
+    fun `Back from a workstream never takes another dashboard's Bot Chat for its own`() {
+        fun back(previousDashboard: String) = resolveWorkstreamBackAction(
+            targetProfile = "furina",
+            botChatId = "botchat-1",
+            previousRoute = ChatStoredRoute.PATTERN,
+            previousStored = "botchat-1",
+            previousProfile = "furina",
+            previousDashboard = previousDashboard,
+            dashboardId = "home",
+        )
+        assertEquals(WorkstreamBackAction.Pop, back("home"))
+        assertEquals(WorkstreamBackAction.ReplaceWithBotChat(ChatStoredRoute.build("botchat-1", "furina")), back("work"))
+    }
+
     // --- BotEditorDraft late-arriving bot seeding ---
 
     @Test

@@ -860,9 +860,17 @@ internal class ArtifactsController(
         }
     }
 
+    /** Asks the dashboards that failed again: for the next page, or for the first where that never came. */
     suspend fun retry() {
+        val key = loadedKey ?: return
+        val ticket = generation
+        val unlisted = failures.keys - pages.keys
         failures = emptyMap()
-        loadMore()
+        asked = asked + unlisted
+        coroutineScope {
+            for (feed in unlisted) launch { read(feed, key, before = null, ticket)?.let { pages = pages + (feed to it) } }
+            loadMore()
+        }
     }
 
     /** One page of [feed]; null when it can't be read, or when the list has been read again since [ticket]. */

@@ -638,11 +638,19 @@ fun SessionsScreen(
     val uncoveredNeedsYouBots = remember(needsYouItems, botsState.statuses) {
         BotsWorkstreamsLogic.uncoveredNeedsYouBots(needsYouItems, botsState.statuses)
     }
+    // Each dashboard's own list: [farWaits] leaves out what two of them share.
+    val farLists = group.mapNotNull { it.kept }.associate { kept ->
+        kept.id to key(kept) { kept.needsYou.items.collectAsStateWithLifecycle().value }
+    }
+    val uncoveredFarBots = remember(botsState.combined, farLists) {
+        botsState.combined?.let { BotsWorkstreamsLogic.uncoveredFarBots(it.bots, it.statuses, farLists) }.orEmpty()
+    }
     val unreadSessions = remember(state.sessions) {
         state.sessions.filter { it.unread == true }
     }
-    val totalNeedsYou = remember(needsYouItems, botsState.statuses, unreadSessions, otherWaits) {
-        BotsWorkstreamsLogic.totalNeedsYouCount(needsYouItems, botsState.statuses, unreadSessions.size) + otherWaits.size
+    val totalNeedsYou = remember(needsYouItems, botsState.statuses, unreadSessions, otherWaits, uncoveredFarBots) {
+        BotsWorkstreamsLogic.totalNeedsYouCount(needsYouItems, botsState.statuses, unreadSessions.size) +
+            otherWaits.size + uncoveredFarBots.sumOf { it.second }
     }
 
     // Chats > All: the combined group's every profile. Picking a profile goes back to its own list.
@@ -659,6 +667,9 @@ fun SessionsScreen(
                             if (member.kept == null) viewModel.onChatCleared(chat.profile, chat.session.id, gone)
                             val dashboard = member.link.savedCredentials()?.baseUrl
                             if (gone && dashboard != null) appInstance?.chatCache?.removeTranscript(dashboard, chat.profile, chat.session.id)
+                        },
+                        onChanged = { member, chat, gone ->
+                            if (member.kept == null) viewModel.onCombinedChange(chat.profile, chat.session.id, gone)
                         },
                         onDeleted = { chat ->
                             appInstance?.chatCategories?.forgetChat(chat.session.pinIds, chat.profile, chat.mark.dashboardId)
@@ -1118,6 +1129,7 @@ fun SessionsScreen(
                                         },
                                         group = group,
                                         onOpenFarChat = onOpenFarChat,
+                                        onOpenFarRoom = onOpenFarRoom,
                                     )
                                     screenBot?.let { bot ->
                                         val link = linkOf(bot.dashboardId) ?: return@let
@@ -1453,8 +1465,9 @@ fun SessionsScreen(
             val listed = needsYouItems.filter { isOf(it.profile, null) }
             val others = (if (only == null) otherWaits else farWaits).filter { (mark, item) -> isOf(item.profile, mark.dashboardId) }
             val uncovered = uncoveredNeedsYouBots.filter { (profile, _) -> isOf(profile, null) }
+            val uncoveredFar = uncoveredFarBots.filter { (bot, _) -> isOf(bot.name, bot.dashboardId) }
             val unread = if (only == null) unreadSessions else emptyList()
-            val waiting = listed.size + others.size + uncovered.sumOf { it.second } + unread.size
+            val waiting = listed.size + others.size + uncovered.sumOf { it.second } + uncoveredFar.sumOf { it.second } + unread.size
             ModalBottomSheet(
                 onDismissRequest = { needsYouSheetOpen = false },
                 sheetState = needsYouSheetState,
@@ -1468,7 +1481,7 @@ fun SessionsScreen(
                         onDismiss = { needsYouSheetOpen = false },
                     )
                     Spacer(Modifier.height(8.dp))
-                    if (listed.isEmpty() && others.isEmpty() && uncovered.isEmpty() && unread.isEmpty()) {
+                    if (waiting == 0) {
                         ConduitEmptyState(
                             icon = Icons.Rounded.NotificationsActive,
                             title = tr("All caught up"),
@@ -1523,8 +1536,8 @@ fun SessionsScreen(
                             }
                             Spacer(Modifier.height(8.dp))
                         }
-                        if (uncovered.isNotEmpty()) {
-                            ConduitSectionHeader(title = tr("Bots"), count = uncovered.size)
+                        if (uncovered.isNotEmpty() || uncoveredFar.isNotEmpty()) {
+                            ConduitSectionHeader(title = tr("Bots"), count = uncovered.size + uncoveredFar.size)
                             ConduitSettingsCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -1533,27 +1546,22 @@ fun SessionsScreen(
                                 Column {
                                     uncovered.forEachIndexed { index, (profile, count) ->
                                         if (index > 0) ConduitHairlineDivider(insetStart = 58.dp, insetEnd = 14.dp)
-                                        SettingsBadgeRow(
-                                            title = profileDisplayName(profile, botsByName),
-                                            subtitle = tr("Waiting for your input or approval"),
-                                            icon = Icons.Rounded.Shield,
-                                            iconTint = ConduitColors.Attention,
-                                            statusPill = {
-                                                SettingsStatusPill(
-                                                    label = trf("%s waiting", count),
-                                                    color = ConduitColors.Attention,
-                                                )
-                                            },
-                                            onClick = {
-                                                needsYouSheetOpen = false
-                                                val targetBot = botsByName[profile]
-                                                if (targetBot != null) {
-                                                    botsVm.openChat(targetBot, onOpenChat)
-                                                } else {
-                                                    viewModel.switchProfile(profile)
-                                                }
-                                            },
-                                        )
+                                        WaitingBotRow(profileDisplayName(profile, botsByName), count) {
+                                            needsYouSheetOpen = false
+                                            val targetBot = botsByName[profile]
+                                            if (targetBot != null) {
+                                                botsVm.openChat(targetBot, onOpenChat)
+                                            } else {
+                                                viewModel.switchProfile(profile)
+                                            }
+                                        }
+                                    }
+                                    uncoveredFar.forEachIndexed { index, (bot, count) ->
+                                        if (index > 0 || uncovered.isNotEmpty()) ConduitHairlineDivider(insetStart = 58.dp, insetEnd = 14.dp)
+                                        WaitingBotRow(botDisplayName(bot), count, botsState.combined?.mark(bot)) {
+                                            needsYouSheetOpen = false
+                                            botsVm.openChat(bot) { stored, profile -> onOpenFarChat(bot.dashboardId.orEmpty(), stored, profile) }
+                                        }
                                     }
                                 }
                             }
@@ -1774,6 +1782,24 @@ private fun NeedsYouRow(item: NeedsYouItem, who: String, onClick: () -> Unit, ma
                     }
                     if (mark != null) DashboardBadge(mark)
                 }
+            }
+        },
+        onClick = onClick,
+    )
+}
+
+/** A bot that waits for the user where Hermes doesn't list what for. */
+@Composable
+private fun WaitingBotRow(name: String, count: Int, mark: DashboardMark? = null, onClick: () -> Unit) {
+    SettingsBadgeRow(
+        title = name,
+        subtitle = tr("Waiting for your input or approval"),
+        icon = Icons.Rounded.Shield,
+        iconTint = ConduitColors.Attention,
+        statusPill = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                SettingsStatusPill(label = trf("%s waiting", count), color = ConduitColors.Attention)
+                if (mark != null) DashboardBadge(mark)
             }
         },
         onClick = onClick,

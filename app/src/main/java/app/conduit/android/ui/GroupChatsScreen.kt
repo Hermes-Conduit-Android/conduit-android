@@ -657,13 +657,15 @@ private fun GroupRoomScreen(
     val scope = rememberCoroutineScope()
     val view = LocalView.current
     val far = LocalFarDashboard.current
-    val app = (LocalContext.current.applicationContext as? ConduitApp)?.takeIf { far == null }
+    val anyApp = LocalContext.current.applicationContext as? ConduitApp
+    val app = anyApp?.takeIf { far == null }
     val pushNotifier = app?.pushNotifier
     val listState = rememberLazyListState()
     var roomStarted by remember { mutableStateOf(false) }
     LifecycleStartEffect(room.roomId) {
         roomStarted = true
-        VisibleChat.showRoom(room.roomId, dashboardId = app?.pushService?.signedInDashboardId())
+        // The room's own dashboard, so a room of the same id on another one isn't taken for it.
+        VisibleChat.showRoom(room.roomId, dashboardId = anyApp?.pushIdOf(far))
         pushNotifier?.clearForRoom(room.roomId, includeWaiting = false)
         onStopOrDispose {
             roomStarted = false

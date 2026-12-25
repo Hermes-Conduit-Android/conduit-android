@@ -489,6 +489,14 @@ class SessionsViewModel(
         publish(order = _state.value.pinnedIds.filterNot { it == id })
     }
 
+    /** Chats > All changed a chat of [profile] on this dashboard: its own list is out of date. [gone]: it left. */
+    fun onCombinedChange(profile: String, sessionId: String, gone: Boolean) {
+        profileSnapshots.remove(profile)
+        if (profile != _state.value.currentProfile) return
+        if (gone) dropRow(sessionId)
+        viewModelScope.launch { reloadInternal(clearError = false) }
+    }
+
     // --- rename ---
 
     /** Rename a chat: `session.title`. An unchanged or empty title does nothing. */

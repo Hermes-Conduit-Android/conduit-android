@@ -152,6 +152,17 @@ class CombinedDashboardsTest {
         assertEquals("signed in again", r.entry("id1")!!.token)
     }
 
+    @Test fun `a late renewal keeps the profile chosen since`() {
+        val r = registry()
+        r.upsert(credentials("https://a.example"))
+        val kept = KeptCredentialStore(r, "id1")
+        // The user moved this dashboard to another profile while the kept request was in flight.
+        r.upsert(credentials("https://a.example").copy(profile = "work"))
+        kept.saveLate(AuthMode.Token("t"), credentials("https://a.example", token = "renewed"))
+        assertEquals("work", r.entry("id1")!!.profile)
+        assertEquals("renewed", r.entry("id1")!!.token)
+    }
+
     /** A dashboard whose sign-in has run out, and whose answer to its renewal waits for [release]. */
     private class Renewal {
         val asked = CountDownLatch(1)
@@ -203,6 +214,77 @@ class CombinedDashboardsTest {
         }
         assertEquals("next", r.grant())
         assertEquals("next", (onScreen.savedCredentials()!!.mode as AuthMode.Bearer).refreshToken)
+    }
+
+    @Test fun `a token renewed while the dashboard comes on screen is saved for the next launch`() {
+        val inner = InMemoryCredentialStore()
+        val r = renewedAfter { r, connection, store ->
+            connection.release()
+            store.released = true
+            val primary = RegistryCredentialStore(inner, r)
+            primary.save(r.entry("id1")!!.credentials()!!)
+            val onScreen = Connection(primary, OkHttpClient(), scope, access = CloudflareAccessCell())
+            r.onRenewedLate = { _, from, renewed -> onScreen.adoptRenewal(from, renewed) }
+            // Offline, or its own renewal would save the token too.
+            onScreen.networkChanged(available = false)
+            onScreen.resumeSaved(primary.load()!!)
+        }
+        assertEquals("next", r.grant())
+        assertEquals(
+            "a launch before the next renewal reads the renewed grant",
+            "next",
+            (RegistryCredentialStore(inner, r).load()!!.mode as AuthMode.Bearer).refreshToken,
+        )
+    }
+
+    @Test fun `a token renewed while the dashboard switches over is taken by the sign-in that resumes`() {
+        val inner = InMemoryCredentialStore()
+        lateinit var onScreen: Connection
+        lateinit var retired: Credentials
+        val r = renewedAfter { r, connection, store ->
+            connection.release()
+            store.released = true
+            val primary = RegistryCredentialStore(inner, r)
+            primary.save(r.entry("id1")!!.credentials()!!)
+            onScreen = Connection(primary, OkHttpClient(), scope, access = CloudflareAccessCell())
+            // The switch closes the dashboard on screen and takes its sign-in before the renewal lands.
+            r.setActive(null)
+            onScreen.signOut()
+            retired = r.entry("id1")!!.credentials()!!
+            r.setActive("id1")
+            r.onRenewedLate = { _, from, renewed -> onScreen.adoptRenewal(from, renewed) }
+        }
+        onScreen.resumeSaved(retired)
+        assertEquals("next", (onScreen.savedCredentials()!!.mode as AuthMode.Bearer).refreshToken)
+        assertEquals("and the retired grant never goes back over it", "next", r.grant())
+    }
+
+    @Test fun `a renewed grant clears a session-expired failure and connects again`() = runBlocking {
+        var expired = true
+        val host = MockWebServer().also { servers += it }
+        host.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                !request.path.orEmpty().startsWith("/auth/native/refresh") -> MockResponse().setBody("""{"ok":true}""")
+                expired -> MockResponse().setResponseCode(401)
+                else -> MockResponse().setBody(
+                    """{"access_token":"fresh","refresh_token":"next","expires_at":4100000000,"provider":"p","user_id":"u"}""",
+                )
+            }
+        }
+        host.start()
+        val old = Credentials(host.url("/").toString().trimEnd('/'), AuthMode.Bearer("old", "refresh", 1L, "p", "u"))
+        val r = registry().apply { upsert(old) }
+        val conn = Connection(RegistryCredentialStore(InMemoryCredentialStore(), r), OkHttpClient(), scope, access = CloudflareAccessCell())
+        conn.resumeSaved(old)
+        withTimeout(5_000) { while (conn.lastError.value != AuthError.SessionExpired) delay(10) }
+        assertTrue("stopped on the spent grant", conn.hasTerminalAuthError)
+
+        // The kept request's renewal arrives after the failure: the connection takes it and goes on.
+        expired = false
+        conn.adoptRenewal(old.mode, old.copy(mode = AuthMode.Bearer("new", "next", 4100000000L, "p", "u")))
+        withTimeout(5_000) { while (conn.lastError.value != null) delay(10) }
+        assertFalse(conn.hasTerminalAuthError)
+        assertEquals("next", (conn.savedCredentials()!!.mode as AuthMode.Bearer).refreshToken)
     }
 
     // --- kept connections ---

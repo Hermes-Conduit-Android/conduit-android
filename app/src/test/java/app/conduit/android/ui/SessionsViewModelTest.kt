@@ -424,6 +424,27 @@ class SessionsViewModelTest {
         assertFalse(vm.state.value.doneIds.contains(rows[0].id))
     }
 
+    // --- changes made through Chats > All ---
+
+    @Test
+    fun `a chat changed or archived through All shows so in its profile's own list`() = runTest {
+        val rows = fixtureSessions().filterNot { SessionManagement.isCron(it) }
+        val conn = connection(rows)
+        val vm = SessionsViewModel(conn, store)
+        advanceUntilIdle()
+
+        conn.sessionsResult = rows.map { if (it.id == rows[0].id) it.copy(title = "Renamed in All") else it }
+        vm.onCombinedChange("default", rows[0].id, gone = false)
+        advanceUntilIdle()
+        assertEquals("Renamed in All", vm.state.value.sessions.first { it.id == rows[0].id }.title)
+
+        conn.sessionsResult = conn.sessionsResult.drop(1)
+        vm.onCombinedChange("default", rows[0].id, gone = true)
+        assertFalse("gone at once", vm.state.value.sessions.any { it.id == rows[0].id })
+        advanceUntilIdle()
+        assertFalse(vm.state.value.sessions.any { it.id == rows[0].id })
+    }
+
     // --- rename ---
 
     @Test

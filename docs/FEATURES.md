@@ -188,9 +188,10 @@ again.* or *Sign In required*.
   dashboard's with a chip for each, and **Pulse** and **Tasks** have a chip per
   dashboard. Pulse's chips count its new cards.
 - A chat, group room, bot or Pulse card of another dashboard **opens in
-  place**, over that dashboard's own connection, without switching to it. When
-  Hermes reads replies aloud or transcribes there, or Browse Apps is opened
-  from a chat, it is that dashboard's.
+  place**, over that dashboard's own connection, without switching to it. A
+  link to a chat or bot in there opens on the same dashboard. When Hermes reads
+  replies aloud or transcribes there, or Browse Apps is opened from a chat, it
+  is that dashboard's.
 - When the only bot is on another dashboard, its page (see Bots Home) shows
   that dashboard's last reply, waits and work.
 - What belongs to the dashboard on screen stays with it: calls and Talk,
