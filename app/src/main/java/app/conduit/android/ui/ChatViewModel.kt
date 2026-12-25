@@ -580,6 +580,8 @@ class ChatViewModel(
             seedModelFromRoster(cachedBots)
         }
         loadMentionRoster()
+        // A bot renamed or given a new picture elsewhere shows here as soon as any screen hears of it.
+        viewModelScope.launch { connection.botRosters.collect(::showRoster) }
         // A chat handed over already open has nothing to wait on; the stored
         // route's [load] answers when its resume is done.
         DiagLog.beginChat(owner = this)
@@ -1057,19 +1059,22 @@ class ChatViewModel(
     private fun loadMentionRoster() {
         viewModelScope.launch {
             try {
-                val snapshot = connection.botRoster() ?: return@launch
-                mentionRoster = snapshot.bots
-                _botRoster.value = mentionRoster
-                liveRosterLoaded = true
-                seedModelFromRoster(mentionRoster)
-                // The roster arrives after the first keystrokes: offer again.
-                refreshSuggestions(_composer.value)
+                showRoster(connection.botRoster() ?: return@launch)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 // A gateway without Bot Mode has no roster: mentions stay plain text.
             }
         }
+    }
+
+    private fun showRoster(snapshot: app.conduit.android.proto.BotRosterSnapshot) {
+        mentionRoster = snapshot.bots
+        _botRoster.value = mentionRoster
+        liveRosterLoaded = true
+        seedModelFromRoster(mentionRoster)
+        // The roster arrives after the first keystrokes: offer again.
+        refreshSuggestions(_composer.value)
     }
 
     private fun seedModelFromRoster(roster: List<app.conduit.android.proto.BotProfile>) {

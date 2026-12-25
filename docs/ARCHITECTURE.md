@@ -265,6 +265,12 @@ Combine Dashboards (`data/CombinedDashboards.kt`) keeps up to three more beside 
   capabilities: `?profile=` vs `?conduit_profile=`, omitted for `default`), and signed audio sockets via `Connection.openAudioSocket`
   for Hermes speech and live-voice relays (`/api/audio/transcribe-stream`, `/api/audio/speak-stream`, the speech server's speak
   socket, and Grok/Local Live plugin sockets).
+- **Bots' names and pictures.** Every `profiles.list` read goes out on `Connection.botRosters`, so a change one screen hears of reaches all
+  of them (`BotsViewModel`, `ChatViewModel`; `ConduitApp` through `onBotRosterLoaded`). `ConduitApp` reads it again when the app comes to
+  the front, Bots Home as it shows and with its group chats' 30 s round. After each read `Connection.recheckPictures` asks
+  `GET /api/plugins/conduit_push/profiles/avatars` for each picture's revision (`data/BotPictureRevisions.kt`; without that route the
+  roster's `ui_meta_revisions`) and sends the roster once more if one moved. `BotPictureStore` keeps the revision beside the bytes and
+  downloads a picture again only when the two differ.
 - **Where a message was sent from.** `Connection.send` and `sendQueued` first `POST /api/plugins/conduit_push/turn-surface` (chat id,
   SHA-256 of the exact text, `android`, `typed` or `spoken`, and `heard` when Read replies aloud will read the reply) when the plugin
   reports `turn-surface-android` (0.338.0). The send waits at most 600 ms for it, and a send that was refused or never left posts `turn-surface/discard`

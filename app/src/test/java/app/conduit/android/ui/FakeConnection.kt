@@ -259,6 +259,7 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
     }
     override suspend fun botRoster(): app.conduit.android.proto.BotRosterSnapshot? =
         botRosterError?.let { throw it } ?: botRosterResult
+    override val botRosters = MutableSharedFlow<app.conduit.android.proto.BotRosterSnapshot>(extraBufferCapacity = 8)
     override suspend fun botAvatar(name: String): ByteArray? = botAvatars[name]
     override suspend fun modelDefaults(): app.conduit.android.data.ProfileModelDefaults? {
         modelDefaultsCalls++

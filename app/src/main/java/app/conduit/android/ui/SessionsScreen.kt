@@ -822,7 +822,7 @@ fun SessionsScreen(
     }
 
     // Bots Home reads the bots' statuses when it shows; when another tab opens first, read them for the Chats strip.
-    LaunchedEffect(botsState.roster, socketState, effectiveServesBotWorkstreams, pluginCaps.servesWaitingList) {
+    LaunchedEffect(botsByName.keys, socketState, effectiveServesBotWorkstreams, pluginCaps.servesWaitingList) {
         if (firstTab != V2Tab.BOTS && socketState == SocketState.Open && botsState.roster.isNotEmpty()) {
             botsVm.refreshStatuses()
         }
@@ -2948,9 +2948,10 @@ private fun ProfileAvatarContent(
     size: Dp,
 ) {
     if (bot != null) {
-        val resolved = picture ?: pictures.pictures[bot.name]
-        if (bot.hasAvatar && resolved == null) {
-            LaunchedEffect(pictures, bot.name) { pictures.load(bot.name) }
+        val resolved = (picture ?: pictures.pictures[bot.name]).takeIf { bot.hasAvatar }
+        // Also reads a changed picture again, and forgets one that was removed.
+        if (resolved == null || bot.name in pictures.pictures) {
+            LaunchedEffect(pictures, bot.name, bot.hasAvatar, bot.pictureRevision) { pictures.load(bot) }
         }
         BotFace(bot, size = size, picture = resolved)
     } else {

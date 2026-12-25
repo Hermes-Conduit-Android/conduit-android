@@ -360,8 +360,9 @@ fun BotsScreen(
 
     // Read workstreams/live statuses once on tab show, connect, roster load, or capability change
     // (iOS `V2BotsHome.swift:1549`, `BotRosterView.swift:2868` — never polled on Bots Home).
-    LaunchedEffect(state.roster, socketState, servesBotWorkstreams) {
-        if (socketState == SocketState.Open && state.roster.isNotEmpty()) {
+    val botNames = remember(state.roster) { state.roster.map { it.name } }
+    LaunchedEffect(botNames, socketState, servesBotWorkstreams) {
+        if (socketState == SocketState.Open && botNames.isNotEmpty()) {
             viewModel.refreshStatuses()
         }
     }
@@ -389,6 +390,7 @@ fun BotsScreen(
         }
     }
 
+    val homeLifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(effectiveConnection, socketState, roomsRefreshNonce) {
         val conn = effectiveConnection ?: run {
             isRefreshing = false
@@ -398,6 +400,8 @@ fun BotsScreen(
             isRefreshing = false
             return@LaunchedEffect
         }
+        // Bots renamed or given a new picture on another device: read as the tab shows, then with each round below.
+        viewModel.recheckRoster()
         val api = conn.groupsApi() ?: run {
             roomsState = roomsState.copy(supported = false, loading = false, error = null)
             isRefreshing = false
@@ -489,6 +493,7 @@ fun BotsScreen(
             }
             firstPass = false
             delay(ROOMS_POLL_INTERVAL_MS)
+            if (homeLifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) viewModel.recheckRoster()
         }
     }
 

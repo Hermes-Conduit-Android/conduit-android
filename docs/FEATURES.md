@@ -1278,6 +1278,21 @@ With no chats to show, or on a wide screen, it is open.
 The two rows, the Chats section, folded work and the two columns are Android
 only: iOS shows the bot's work there and not its chats.
 
+### Bots changed on another device
+
+A bot renamed, or given or losing a photo, in a desktop app or on another phone
+changes here without a restart: when you come back to Conduit, when you open its
+chat, and within half a minute while Bots is on screen. The new name and photo
+show in Bots, the Chats profile switcher, the chat, new notifications and the
+launcher's chat shortcuts; a removed photo goes back to the bot's default face.
+Until Hermes answers, the last known name and photo stay.
+
+A photo is downloaded again only when it changed. Hermes doesn't announce that,
+so Conduit asks its plugin, which needs the `bot-picture-revisions` capability.
+With an older plugin it goes by the revision Hermes keeps of the bot's look,
+which the desktop apps write with every photo they save; a photo swapped by a
+script then shows after a pull on Bots, or within a day.
+
 ### Bots before the connection is up
 
 The bot roster is saved on the phone (`bots.json` in the offline chat copy,

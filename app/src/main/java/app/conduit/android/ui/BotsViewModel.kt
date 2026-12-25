@@ -526,8 +526,9 @@ class BotsViewModel(
         },
     )
 
-    /** The pictures being fetched or fetched already for the roster's current `has_avatar` set. */
-    private val pictureRequested = HashSet<String>()
+    /** The pictures being fetched or fetched already, each with its revision; null when that wasn't known. */
+    private val pictureRequested = HashMap<String, String?>()
+    private var rosterJob: kotlinx.coroutines.Job? = null
 
     /** Whether this Hermes injects the bot-to-bot protocol into every session itself. */
     private var serverInjectsProtocol = false
@@ -544,6 +545,13 @@ class BotsViewModel(
         }
         // A saved sign-in's socket opens later: load again once it reopens.
         viewModelScope.launch { connection.reconnected.collect { reload() } }
+        // A chat, the app coming back to the front or a picture that changed on the host brings a newer one.
+        viewModelScope.launch {
+            connection.botRosters.collect { snapshot ->
+                _state.update { it.copy(roster = snapshot.bots, loading = false, loadFailed = false) }
+                loadPictures(snapshot.bots)
+            }
+        }
         // React live to shared workstream snapshots, waiting items, and plugin capability updates.
         botWorkStore?.let { store ->
             viewModelScope.launch { store.state.collect { recomputeStatuses() } }
@@ -561,19 +569,34 @@ class BotsViewModel(
     /** Bots Home came up: the other dashboards' statuses are read once too. */
     fun refreshOtherStatuses() = others.values.forEach { (_, bots) -> bots.refreshStatuses() }
 
-    /** A pull on Bots Home: this dashboard's bots and the group's, each over its own connection. */
+    /** A pull on Bots Home: this dashboard's bots and the group's, each over its own connection, every picture included. */
     fun refresh() {
-        reload()
+        reload(everyPicture = true)
         refreshStatuses()
         others.values.forEach { (_, bots) -> bots.refresh() }
     }
 
-    fun reload() {
+    /** Reads the bots' names and pictures again while Bots Home shows, unless a read is out already. */
+    fun recheckRoster() {
+        others.values.forEach { (_, bots) -> bots.recheckRoster() }
+        if (rosterJob?.isActive == true || connection.state.value != SocketState.Open) return
+        rosterJob = viewModelScope.launch {
+            try {
+                connection.botRoster() // shown from `botRosters`
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // What shows stays.
+            }
+        }
+    }
+
+    fun reload(everyPicture: Boolean = false) {
         if (connection.state.value != SocketState.Open) {
             // Say it is loading until the socket opens; `reconnected` loads then.
             return
         }
-        viewModelScope.launch {
+        rosterJob = viewModelScope.launch {
             _state.update { it.copy(loading = it.roster.isEmpty(), loadFailed = false) }
             try {
                 val snapshot = connection.botRoster()
@@ -584,7 +607,7 @@ class BotsViewModel(
                 if (snapshot != null) {
                     rosterDashboard()?.let { rosterCache?.saveBots(it, snapshot) }
                     serverInjectsProtocol = snapshot.supportsBotProtocol
-                    loadPictures(snapshot.bots)
+                    loadPictures(snapshot.bots, again = everyPicture)
                     if (readsStatusesWithRoster) refreshStatuses() else recomputeStatuses()
                     scheduleOrderSync(delayMillis = 0)
                     scheduleCategorySync(delayMillis = 0)
@@ -679,23 +702,35 @@ class BotsViewModel(
 
     // --- pictures (iOS `loadBotAvatarIfNeeded`) ---
 
-    /** Reads the pictures of the bots that have one and aren't read yet. */
-    private fun loadPictures(bots: List<BotProfile>) {
+    /** Reads the pictures of the bots that have one and aren't read yet, or whose picture changed; [again] reads each. */
+    private fun loadPictures(bots: List<BotProfile>, again: Boolean = false) {
         for (bot in bots) {
             if (!bot.hasAvatar) {
                 // A picture removed elsewhere stops showing, on disk too.
-                if (pictureRequested.remove(bot.name)) dropPicture(bot.name)
+                if (bot.name in pictureRequested) dropPicture(bot.name)
+                pictureRequested -= bot.name
                 pictureStore?.let { store ->
                     viewModelScope.launch(Dispatchers.IO) { store.remove(bot.name) }
                 }
                 continue
             }
-            if (!pictureRequested.add(bot.name)) continue
-            fetchPicture(bot.name)
+            val revision = bot.pictureRevision
+            if (bot.name in pictureRequested && !again) {
+                val seen = pictureRequested[bot.name]
+                if (revision == null || revision == seen) continue
+                if (seen == null && pictureStore == null) {
+                    // Read from the host this run, so it is the picture the first revision names.
+                    pictureRequested[bot.name] = revision
+                    continue
+                }
+            }
+            pictureRequested[bot.name] = revision
+            fetchPicture(bot.name, revision, forceRefresh = again)
         }
     }
 
-    private fun fetchPicture(name: String, forceRefresh: Boolean = false) {
+    /** [replaced]: the person just gave the bot a new picture here, so the stored one must not come back. */
+    private fun fetchPicture(name: String, revision: String?, forceRefresh: Boolean = false, replaced: Boolean = false) {
         viewModelScope.launch {
             val store = pictureStore
             val bytes = if (store == null) {
@@ -707,20 +742,22 @@ class BotsViewModel(
                     null
                 }
             } else {
-                // A forced read (the picker just uploaded a new picture)
-                // drops the stored copy first, so a failed re-read can
-                // never resurrect the old picture from disk.
-                if (forceRefresh) withContext(Dispatchers.IO) { store.remove(name) }
+                // Dropped first, so a failed re-read can never resurrect
+                // the old picture from disk.
+                if (replaced) withContext(Dispatchers.IO) { store.remove(name) }
                 store.resolve(
                     name,
                     fetch = { connection.botAvatar(name) },
                     scope = viewModelScope,
-                    forceRefresh = forceRefresh,
+                    forceRefresh = forceRefresh || replaced,
+                    revision = revision,
                     onRefreshed = { fresh -> publishPicture(name, fresh) },
                 )
             }
-            val shown = bytes != null && publishPicture(name, bytes)
-            if (!shown) {
+            // Not one that was removed while it was read.
+            val shown = bytes != null && name in pictureRequested && publishPicture(name, bytes)
+            val outdated = withContext(Dispatchers.IO) { pictureStore?.isOutdated(name, revision) == true }
+            if (!shown || outdated) {
                 // Read again with the next roster.
                 pictureRequested.remove(name)
             }
@@ -751,8 +788,8 @@ class BotsViewModel(
 
     /** Reads [name]'s picture again after the person changed it. */
     fun reloadPicture(name: String) {
-        pictureRequested.add(name)
-        fetchPicture(name, forceRefresh = true)
+        pictureRequested[name] = null
+        fetchPicture(name, revision = null, replaced = true)
     }
 
     // --- order (iOS `AppState+BotOrder`) ---
