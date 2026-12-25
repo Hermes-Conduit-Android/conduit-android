@@ -7,6 +7,9 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -175,17 +178,29 @@ class WorkspaceSearchUiTest {
         waitFor("Nothing in this folder matches.")
         host.truncated = true
         search("yyy")
-        waitFor("Showing the first matches.")
+        waitFor("This folder is too big to search all of it.")
         compose.onNodeWithText("Nothing in this folder matches.").assertDoesNotExist()
+        compose.onNodeWithText("Showing the first matches.", substring = true).assertDoesNotExist()
         search("one")
         waitFor("Inside Files")
-        compose.onNodeWithText("Showing the first matches.", substring = true).assertExists()
+        compose.onNodeWithText("This folder is too big to search all of it.", substring = true).assertExists()
         search("x".repeat(201))
         waitFor("Couldn't search this folder")
         compose.onNodeWithText("That search is too long").assertExists()
         host.onSearch = { _, _ -> FakeWorkspaceHost.answer("""{"ok":true,"names":[],"matches":[]}""") }
         compose.onNodeWithText("Try Again").performClick()
         waitFor("No Results")
+    }
+
+    @Test
+    fun `more matches than the host lists asks for something more specific`() {
+        repeat(200) { host.put("/w/hit $it.txt", "one") }
+        host.truncated = true
+        show("Files")
+        search("one")
+        waitFor("Inside Files")
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Showing the first matches.", substring = true))
+        compose.onNodeWithText("This folder is too big to search all of it.", substring = true).assertDoesNotExist()
     }
 
     @Test

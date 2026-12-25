@@ -47,6 +47,14 @@ import app.conduit.android.ui.theme.ConduitSettingsCard
 
 internal const val CUT_FOLDERS = "Some folders here hold more than Conduit lists. Search finds the rest."
 private const val FIRST_MATCHES = "Showing the first matches. Search for something more specific to find the rest."
+private const val NOT_ALL_SEARCHED = "This folder is too big to search all of it. There may be more in files that weren't reached."
+
+/** The plugin's cap on names, and on files whose text matches. */
+private const val MAX_RESULTS = 200
+
+/** Why [result] is cut short: more matches than the host lists, or more files than it looks through. */
+private fun cutNote(result: WorkspaceSearchResult): String =
+    tr(if (maxOf(result.names.size, result.matches.size) >= MAX_RESULTS) FIRST_MATCHES else NOT_ALL_SEARCHED)
 
 /** What a search for [words] under [root] found, or why it failed. [round] is the folder's state it was asked in. */
 internal class WorkspaceFound(
@@ -100,7 +108,7 @@ internal fun LazyListScope.workspaceResults(
                 icon = Icons.Rounded.Search,
                 title = tr("No Results"),
                 // Cut short, the search can't say that nothing matches.
-                description = tr(if (result.truncated) FIRST_MATCHES else "Nothing in this folder matches."),
+                description = if (result.truncated) cutNote(result) else tr("Nothing in this folder matches."),
                 modifier = spoken,
             )
         }
@@ -118,7 +126,7 @@ internal fun LazyListScope.workspaceResults(
             WorkspaceMatchCard(match, found.words, location(match.entry)) { onOpen(match.entry, it) }
         }
     }
-    if (result.truncated) item(key = "search-cut") { WorkspaceNote(tr(FIRST_MATCHES)) }
+    if (result.truncated) item(key = "search-cut") { WorkspaceNote(cutNote(result)) }
 }
 
 /** A file whose text matched, and its lines, which open it there (iOS `matchRow`). */
