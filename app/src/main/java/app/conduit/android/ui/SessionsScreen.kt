@@ -1790,7 +1790,7 @@ private fun NeedsYouRow(item: NeedsYouItem, who: String, onClick: () -> Unit, ma
 
 /** A bot that waits for the user where Hermes doesn't list what for. */
 @Composable
-private fun WaitingBotRow(name: String, count: Int, mark: DashboardMark? = null, onClick: () -> Unit) {
+internal fun WaitingBotRow(name: String, count: Int, mark: DashboardMark? = null, onClick: () -> Unit) {
     SettingsBadgeRow(
         title = name,
         subtitle = tr("Waiting for your input or approval"),
@@ -1802,6 +1802,7 @@ private fun WaitingBotRow(name: String, count: Int, mark: DashboardMark? = null,
                 if (mark != null) DashboardBadge(mark)
             }
         },
+        stacksPill = true,
         onClick = onClick,
     )
 }

@@ -228,6 +228,57 @@ class CombinedScreensTest {
         vm.refresh()
         advanceUntilIdle()
         assertTrue(SessionSource.Telegram in vm.state.value.listedSources)
+        fun shown(vararg sources: SessionSource) =
+            vm.state.value.shown(SessionsFilter.All, LocalChatFilter.None, "", sources = sources.toSet()).map { it.mark.name to it.session.id }
+        assertEquals("and picking it lists that copy", listOf("Work" to "h1"), shown(SessionSource.Telegram))
+        assertEquals("a chat is still listed once", listOf("Home" to "h1", "Home" to "h2"), shown(SessionSource.Telegram, SessionSource.Chat))
+    }
+
+    /** Work's Hermes with chats w1 and w2; [answer] and [read] can hold back what it had already looked up. */
+    private fun marking(
+        answer: suspend (ids: List<String>, marks: Set<String>) -> Set<String>?,
+        read: suspend () -> Unit = {},
+    ): CombinedChatsViewModel {
+        val vm = chats()
+        val marks = mutableSetOf<String>()
+        workLink.profileChatsResult = mapOf("default" to listOf(chat("w1", 30.0), chat("w2", 20.0)))
+        workAnswers(object : ConduitConnection by workLink {
+            override suspend fun doneIds(profile: String) = marks.toSet().also { read() }
+            override suspend fun setDone(sessionIds: List<String>, done: Boolean, profile: String): Set<String>? {
+                if (done) marks += sessionIds else marks -= sessionIds.toSet()
+                return answer(sessionIds, marks.toSet())
+            }
+        })
+        return vm
+    }
+
+    @Test fun `an older Done answer takes no newer mark away`() = runTest(dispatcher) {
+        val first = CompletableDeferred<Unit>()
+        val vm = marking(answer = { ids, marks -> if ("w1" in ids) first.await(); marks })
+        advanceUntilIdle()
+        vm.setDone(vm.row("w1"), true)
+        runCurrent()
+        vm.setDone(vm.row("w2"), true)
+        runCurrent()
+        first.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(listOf("w1", "w2"), vm.done())
+    }
+
+    @Test fun `Done marks read before a newer change don't undo it`() = runTest(dispatcher) {
+        val slow = CompletableDeferred<Unit>()
+        var hold = false
+        val vm = marking(answer = { _, _ -> null }, read = { if (hold) slow.await() })
+        advanceUntilIdle()
+        hold = true
+        vm.setDone(vm.row("w1"), true)
+        runCurrent()
+        hold = false
+        vm.setDone(vm.row("w1"), false)
+        runCurrent()
+        slow.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(emptyList<String>(), vm.done())
     }
 
     @Test fun `one Hermes saved at two addresses lists a chat once`() = runTest(dispatcher) {

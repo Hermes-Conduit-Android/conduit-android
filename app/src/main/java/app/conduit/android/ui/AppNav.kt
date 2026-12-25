@@ -539,7 +539,8 @@ fun AppNav(
         val resolved = resolveLinkedBotChat(at.link, pending.link.profile)
         if (resolved != null) {
             val (botChatId, resolvedProfile) = resolved
-            if (botChatId != chatOnScreen(currentRoute, at.far?.id)) {
+            // Its dashboard may have gone while the chat was looked up.
+            if (botChatId != chatOnScreen(currentRoute, at.far?.id) && openDashboard(app, pending.dashboard) != null) {
                 nav.navigate(at.route(ChatStoredRoute.build(botChatId, resolvedProfile)))
             }
         }

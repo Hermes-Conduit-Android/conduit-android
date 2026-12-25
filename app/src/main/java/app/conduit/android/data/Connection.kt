@@ -276,8 +276,8 @@ class Connection(
     private var openSocketOwner: Pair<Int, String>? = null
     /** Saved credentials that already failed terminal auth in [reconnectLoop], guarded by [lifecycleLock]. */
     private var terminalAuthFailedCredentials: Credentials? = null
-    /** A sign-in renewed while this connection was closed for a dashboard switch, for the one about to resume. */
-    private var pendingRenewal: Pair<AuthMode?, Credentials>? = null
+    /** Sign-ins renewed while this connection was closed for a dashboard switch, by address, for the one about to resume. */
+    private val pendingRenewals = HashMap<String, Pair<AuthMode?, Credentials>>()
     @Volatile private var signedIn = false
     @Volatile private var manualClose = false
     private val reconnectLock = Any()
@@ -451,7 +451,7 @@ class Connection(
             credentials?.cfCookieHeader == c.cfCookieHeader
         val (attemptGen, previousOwner) = synchronized(lifecycleLock) {
             manualClose = false
-            pendingRenewal = null
+            pendingRenewals.clear()
             val prev = openSocketOwner
             if (!sameDashboard) openSocketOwner = null
             ++lifecycleGen to prev
@@ -641,11 +641,11 @@ class Connection(
     }
 
     /** Caller must hold [lifecycleLock]; returns callbacks to run after releasing the lock. */
-    private fun resumeSavedLocked(saved: Credentials): () -> Unit {
+    private fun resumeSavedLocked(saved: Credentials, save: (Credentials) -> Unit = store::save): () -> Unit {
         // A renewal that landed while the connection was closed for the switch replaces the grant it resumes.
-        val renewal = pendingRenewal
-        pendingRenewal = null
-        val c = renewal?.takeIf { it.second.baseUrl == saved.baseUrl && saved.mode == it.first }
+        val renewal = pendingRenewals[saved.baseUrl]
+        pendingRenewals.clear()
+        val c = renewal?.takeIf { saved.mode == it.first }
             ?.let { saved.copy(mode = it.second.mode) } ?: saved
         ++lifecycleGen
         manualClose = false
@@ -666,7 +666,7 @@ class Connection(
         signedIn = true
         credentials = c
         applyCloudflareAccess(c)
-        store.save(c)
+        save(c)
         _dashboardProfile.value = c.profile
         reconnectAttempts = 0
         synchronized(reconnectLock) {
@@ -709,7 +709,7 @@ class Connection(
             val current = credentials
             if (current == null) {
                 // Closed for a dashboard switch: the sign-in about to resume takes the renewal.
-                pendingRenewal = from to renewed
+                pendingRenewals[renewed.baseUrl] = from to renewed
                 return@synchronized
             }
             if (current.mode != from || current.baseUrl != renewed.baseUrl) return@synchronized
@@ -718,11 +718,11 @@ class Connection(
             configApi = null
             after = if (!signedIn && !manualClose && terminalAuthFailedCredentials == current) {
                 // The renewed grant replaces the one that failed: clear the failure and connect again.
-                resumeSavedLocked(updated)
+                resumeSavedLocked(updated, store::saveTakenOver)
             } else {
                 // Saved too: a restart before the next renewal would load the retired grant over it.
                 credentials = updated
-                store.save(updated)
+                store.saveTakenOver(updated)
                 null
             }
         }
@@ -735,7 +735,7 @@ class Connection(
             manualClose = true
             signedIn = false
             credentials = null
-            pendingRenewal = null
+            pendingRenewals.clear()
             openSocketOwner = null
             terminalAuthFailedCredentials = null
             synchronized(reconnectLock) {

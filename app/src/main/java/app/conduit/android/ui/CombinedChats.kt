@@ -72,8 +72,8 @@ data class CombinedChatsState(
 
     /**
      * The chats a filter and search leave: each once, or all of [dashboardId]'s when one is picked. Chosen [sources]
-     * list their chats alone; else each chat follows what Show in Chats leaves out on its own dashboard and profile
-     * ([hiddenOf]), except a pinned one or one searched for (iOS `chatListHides`).
+     * list their chats alone, a copy too when only it has the source; else each chat follows what Show in Chats leaves
+     * out on its own dashboard and profile ([hiddenOf]), except a pinned one or one searched for (iOS `chatListHides`).
      */
     internal fun shown(
         filter: SessionsFilter,
@@ -83,7 +83,8 @@ data class CombinedChatsState(
         sources: Set<SessionSource> = emptySet(),
         hiddenOf: (CombinedChat) -> Set<SessionSource> = { emptySet() },
     ): List<CombinedChat> = when (dashboardId) {
-        null -> chats
+        null -> if (sources.isEmpty()) chats else (chats + copies).filter { it.session.chatSource in sources }
+            .distinctBy { it.profile to it.session.id }.sortedByDescending { it.session.updatedAt ?: 0.0 }
         else -> (chats + copies).filter { it.mark.dashboardId == dashboardId }.sortedByDescending { it.session.updatedAt ?: 0.0 }
     }.filter { chat ->
         val session = chat.session
@@ -246,13 +247,17 @@ class CombinedChatsViewModel(
             setPinned(chat.session.id, pinned, chat.profile)
         }
 
-    fun setDone(chat: CombinedChat, done: Boolean) = change(
-        chat,
-        { it.copy(done = done) },
-        clears = done,
-        // Every mark of the profile, another device's too; without them they are read again.
-        landed = { marks -> if (marks != null) this.done[chat.profile] = marks else rereadMarks(chat) },
-    ) { setDone(listOf(chat.session.id), done, chat.profile) }
+    fun setDone(chat: CombinedChat, done: Boolean) {
+        val before = answers[chat.mark.dashboardId]?.changes ?: 0
+        change(
+            chat,
+            { it.copy(done = done) },
+            clears = done,
+            // Every mark of the profile, another device's too. Without them, or when another change went
+            // through meanwhile, they are read again: this answer may be the older one.
+            landed = { marks -> if (marks != null && changes == before + 1) this.done[chat.profile] = marks else rereadMarks(chat) },
+        ) { setDone(listOf(chat.session.id), done, chat.profile) }
+    }
 
     fun rename(chat: CombinedChat, title: String) {
         val name = SessionManagement.normalizedTitle(title, chat.session.title) ?: return
@@ -308,11 +313,14 @@ class CombinedChatsViewModel(
 
     private fun rereadMarks(chat: CombinedChat) {
         val member = group.value.firstOrNull { it.id == chat.mark.dashboardId } ?: return
+        val known = answers[member.id] ?: return
+        val changes = known.changes
         viewModelScope.launch {
-            attempt { member.link.doneIds(chat.profile) }?.let { marks ->
-                answers[member.id]?.done?.set(chat.profile, marks)
-                publish()
-            }
+            val marks = attempt { member.link.doneIds(chat.profile) } ?: return@launch
+            // A change that went through meanwhile may not show in them.
+            if (known.changes != changes) return@launch rereadMarks(chat)
+            known.done[chat.profile] = marks
+            publish()
         }
     }
 

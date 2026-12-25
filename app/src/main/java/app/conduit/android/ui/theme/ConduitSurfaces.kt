@@ -72,6 +72,7 @@ import app.conduit.android.data.tr
 import app.conduit.android.data.trf
 import app.conduit.android.ui.Haptics
 import app.conduit.android.ui.tabularNumbers
+import app.conduit.android.ui.work.ACCESSIBILITY_FONT_SCALE_THRESHOLD
 import kotlin.math.floor
 import kotlin.math.min
 
@@ -656,6 +657,7 @@ fun SettingsStatusPill(
  * Clickable Settings row (`32.dp` `RoundedCornerShape(9.dp)`
  * tinted squircle icon badge (`14%` fill + `0.5.dp` `25%` border + `18.dp` icon), title, optional
  * subtitle, optional [statusPill] / [trailingValue], and `Icons.AutoMirrored.Rounded.KeyboardArrowRight`.
+ * [stacksPill]: at accessibility text sizes the pill goes below the text, and the title wraps.
  */
 @Composable
 fun SettingsBadgeRow(
@@ -670,12 +672,14 @@ fun SettingsBadgeRow(
     enabled: Boolean = true,
     statusPill: (@Composable () -> Unit)? = null,
     subtitleMaxLines: Int = 2,
+    stacksPill: Boolean = false,
 ) {
     val view = LocalView.current
     val reduceMotion = rememberReduceMotion()
     val interactionSource = remember { MutableInteractionSource() }
     val resolvedTint = iconTint ?: ConduitColors.Accent
     val badgeShape = RoundedCornerShape(9.dp)
+    val stacked = stacksPill && LocalDensity.current.fontScale >= ACCESSIBILITY_FONT_SCALE_THRESHOLD
 
     Row(
         modifier = modifier
@@ -721,7 +725,7 @@ fun SettingsBadgeRow(
                 text = title,
                 style = MaterialTheme.typography.bodyLarge,
                 color = ConduitColors.TextPrimary,
-                maxLines = 1,
+                maxLines = if (stacked) Int.MAX_VALUE else 1,
                 overflow = TextOverflow.Ellipsis,
             )
             if (!subtitle.isNullOrBlank()) {
@@ -733,10 +737,9 @@ fun SettingsBadgeRow(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            if (stacked && statusPill != null) Box(Modifier.padding(top = 4.dp)) { statusPill() }
         }
-        if (statusPill != null) {
-            statusPill()
-        }
+        if (!stacked) statusPill?.invoke()
         if (!trailingValue.isNullOrBlank()) {
             Text(
                 text = trailingValue,

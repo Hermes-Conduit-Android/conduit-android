@@ -280,9 +280,31 @@ class CombinedDashboardsTest {
             r.setActive("id1")
             r.onRenewedLate = { _, from, renewed -> onScreen.adoptRenewal(from, renewed) }
         }
+        // One of a third dashboard lands in the same moment and takes nothing from it.
+        onScreen.adoptRenewal(AuthMode.Token("t"), credentials("https://third.example", token = "renewed"))
         onScreen.resumeSaved(retired)
         assertEquals("next", (onScreen.savedCredentials()!!.mode as AuthMode.Bearer).refreshToken)
         assertEquals("and the retired grant never goes back over it", "next", r.grant())
+    }
+
+    @Test fun `a token renewed while its dashboard is being left doesn't sign it out`() {
+        val r = renewedAfter { r, connection, store ->
+            connection.release()
+            store.released = true
+            val primary = RegistryCredentialStore(InMemoryCredentialStore(), r)
+            primary.save(r.entry("id1")!!.credentials()!!)
+            val onScreen = Connection(primary, OkHttpClient(), scope, access = CloudflareAccessCell())
+            onScreen.networkChanged(available = false)
+            onScreen.resumeSaved(primary.load()!!)
+            // The renewal lands between the two steps of a switch.
+            r.onRenewedLate = { _, from, renewed ->
+                r.setActive(null)
+                onScreen.adoptRenewal(from, renewed)
+                onScreen.signOut()
+            }
+        }
+        assertTrue("left, not signed out", r.entry("id1")!!.signedIn)
+        assertEquals("next", r.grant())
     }
 
     @Test fun `a renewed grant clears a session-expired failure and connects again`() = runBlocking {
@@ -290,7 +312,8 @@ class CombinedDashboardsTest {
         val host = MockWebServer().also { servers += it }
         host.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when {
-                !request.path.orEmpty().startsWith("/auth/native/refresh") -> MockResponse().setBody("""{"ok":true}""")
+                request.path.orEmpty().startsWith("/api/ws") -> MockResponse().withWebSocketUpgrade(Gateway())
+                !request.path.orEmpty().startsWith("/auth/native/refresh") -> MockResponse().setBody("""{"ok":true,"ticket":"T"}""")
                 expired -> MockResponse().setResponseCode(401)
                 else -> MockResponse().setBody(
                     """{"access_token":"fresh","refresh_token":"next","expires_at":4100000000,"provider":"p","user_id":"u"}""",
@@ -307,9 +330,11 @@ class CombinedDashboardsTest {
 
         // The kept request's renewal arrives after the failure: the connection takes it and goes on.
         expired = false
+        r.setActive(null)
         conn.adoptRenewal(old.mode, old.copy(mode = AuthMode.Bearer("new", "next", 4100000000L, "p", "u")))
-        withTimeout(5_000) { while (conn.lastError.value != null) delay(10) }
+        withTimeout(5_000) { conn.state.first { it == SocketState.Open } }
         assertFalse(conn.hasTerminalAuthError)
+        assertNull("a dashboard being left isn't made active again", r.activeId())
         assertEquals("next", (conn.savedCredentials()!!.mode as AuthMode.Bearer).refreshToken)
     }
 

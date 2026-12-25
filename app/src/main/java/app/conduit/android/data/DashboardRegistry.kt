@@ -343,6 +343,9 @@ class RegistryCredentialStore(
         registry.upsert(c)
     }
 
+    /** The registry holds the renewal already. */
+    override fun saveTakenOver(c: Credentials) = inner.save(c)
+
     override fun load(): Credentials? = inner.load()
 
     override fun clear() {

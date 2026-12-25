@@ -656,7 +656,7 @@ fun BotsScreen(
             if (workUi.storeOf(bot) == null) {
                 false
             } else {
-                val snap = workUi.storeOf(bot)?.snapshot(bot.name)
+                val snap = workUi.snapshotOf(bot)
                 snap == null || snap.isOn || snap.items.isNotEmpty() || snap.resolvedCount > 0
             }
         },
@@ -1357,7 +1357,7 @@ private class BotContextMenuCallbacks(
     val canEdit: Boolean,
     val canReorder: Boolean,
     val canDelete: (BotProfile) -> Boolean,
-    val canShowWork: (BotProfile) -> Boolean,
+    val canShowWork: @Composable (BotProfile) -> Boolean,
     val onOpenChat: (BotProfile) -> Unit,
     val onOpenWork: (BotProfile) -> Unit,
     val onEdit: (BotProfile) -> Unit,

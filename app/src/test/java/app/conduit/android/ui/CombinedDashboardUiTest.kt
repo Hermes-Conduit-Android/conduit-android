@@ -9,6 +9,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasContentDescription
@@ -66,6 +67,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 /** What a screen of another combined dashboard (#420) does on that dashboard, not on the one on screen. */
@@ -169,6 +171,8 @@ class CombinedDashboardUiTest {
         )
     }
 
+    private val listRow = hasText("Atlas") and SemanticsMatcher.keyIsDefined(SemanticsActions.OnLongClick)
+
     /** Bots Home with atlas on the other dashboard alone. */
     private fun showBots(onOpenRoom: (String) -> Unit = {}, onOpenFarRoom: (String, String) -> Unit = { _, _ -> }) {
         val here = FakeConnection().apply { botRosterResult = BotRosterSnapshot(emptyList()) }
@@ -193,7 +197,7 @@ class CombinedDashboardUiTest {
                 )
             }
         }
-        compose.waitUntil(5_000) { compose.onAllNodes(hasContentDescription("Open Atlas")).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(5_000) { compose.onAllNodes(hasContentDescription("Open Atlas") or listRow).fetchSemanticsNodes().isNotEmpty() }
     }
 
     @Test fun `another dashboard's bot shows the check when its work gets ready`() {
@@ -208,6 +212,26 @@ class CombinedDashboardUiTest {
         assertTrue(
             compose.onAllNodes(hasContentDescription("Ready"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty(),
         )
+    }
+
+    @Test fun `an open menu in the list drops Work when it turns out to be off`() {
+        RuntimeEnvironment.getApplication().getSharedPreferences("conduit_device", Context.MODE_PRIVATE)
+            .edit().putString("conduit.botsHome.layout", BotsLayout.List.name).commit()
+        showBots()
+        compose.onNode(listRow).performSemanticsAction(SemanticsActions.OnLongClick)
+        val item = hasText("Work") and hasAnyAncestor(isPopup())
+        compose.onNode(item).assertExists()
+        work = """{"ok":true,"policy":"off","work":[]}"""
+        runBlocking { farWork.refresh("atlas") }
+        compose.waitForIdle()
+        compose.onNode(item).assertDoesNotExist()
+    }
+
+    @Config(fontScale = 1.8f)
+    @Test fun `at large text a waiting bot's count and dashboard go below its name`() {
+        compose.setContent { MaterialTheme { WaitingBotRow("Atlas", 2, DashboardMark("work", "Work", "W", 1)) {} } }
+        fun bounds(text: String) = compose.onNodeWithText(text, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        assertTrue(bounds("2 waiting").top >= bounds("Atlas").bottom)
     }
 
     @Test fun `another dashboard's work opens its group room there`() {
