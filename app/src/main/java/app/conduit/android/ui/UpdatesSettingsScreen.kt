@@ -390,6 +390,12 @@ internal fun UpdatesSettingsContent(
         title = tr("Updates"),
         subtitle = trf("v%s", currentVersionName.ifBlank { "—" }),
         onBack = onBack,
+        anchorItemKeys = mapOf(
+            tr("What's new") to "updates-notes",
+            tr("App version") to "updates-status",
+            tr("Automatic updates") to "updates-auto",
+            tr("Release channel") to "updates-channel",
+        ),
         actions = {
             SettingsStatusPill(label = pillLabel, color = pillColor)
         },

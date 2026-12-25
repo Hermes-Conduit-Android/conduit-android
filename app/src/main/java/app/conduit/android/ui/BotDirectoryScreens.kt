@@ -129,8 +129,12 @@ fun BotDirectorySettingsScreen(connection: ConduitConnection, onBack: () -> Unit
         }
     }
 
-    SettingsSubpageScaffold(title = tr("Bot directory"), onBack = onBack) {
-        item { ConduitSectionHeader(title = tr("Who can find what"), horizontalPadding = ConduitSpacing.XS) }
+    SettingsSubpageScaffold(
+        title = tr("Bot directory"),
+        onBack = onBack,
+        anchorItemKeys = mapOf(tr("Who can find what") to "bot-directory-header"),
+    ) {
+        item(key = "bot-directory-header") { ConduitSectionHeader(title = tr("Who can find what"), horizontalPadding = ConduitSpacing.XS) }
         val read = policy
         if (read == null && failure == null) {
             item { CircularProgressIndicator(Modifier.padding(ConduitSpacing.ScreenHorizontal).size(24.dp)) }

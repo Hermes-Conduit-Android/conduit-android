@@ -62,7 +62,16 @@ fun AssistantSettingsScreen(onBack: () -> Unit) {
     val openSystemSettings = { AssistantRole.openSettings(context) }
     val btnMod = Modifier.fillMaxWidth().heightIn(min = 44.dp)
 
-    SettingsSubpageScaffold(title = tr("Digital assistant"), onBack = onBack) {
+    SettingsSubpageScaffold(
+        title = tr("Digital assistant"),
+        onBack = onBack,
+        anchorItemKeys = mapOf(
+            tr("Default assistant") to "assistant-status",
+            tr("Behavior") to "assistant-behavior",
+            tr("Screen context & lock screen") to "assistant-screen-context",
+            tr("Preview") to "assistant-preview",
+        ),
+    ) {
         item(key = "assistant-status") {
             AssistantSection(tr("Default assistant")) {
                 Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {

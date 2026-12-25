@@ -30,12 +30,14 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.activity.compose.BackHandler
 import app.conduit.android.computer.DesktopOffer
 import app.conduit.android.data.tr
 import app.conduit.android.ui.theme.AccentButtonStyle
 import app.conduit.android.ui.theme.ConduitAccentButton
 import app.conduit.android.ui.theme.ConduitChatCard
 import app.conduit.android.ui.theme.ConduitColors
+import app.conduit.android.ui.theme.SettingsSubpageScaffold
 
 /**
  * Settings > Conduit for desktop (iOS `ConduitDesktopSettingsDetail`): what it is, whether it has used this Hermes,
@@ -52,18 +54,30 @@ fun ConduitDesktopScreen(
     val context = LocalContext.current
     var seen by remember { mutableStateOf<Boolean?>(null) }
     LaunchedEffect(connected) { if (connected) seen = readDesktopSeen() }
-    InfoPage(title = tr("Conduit for desktop"), onBack = onBack) {
-        InfoSection(tr("Conduit for desktop")) {
-            Footnote(tr("The same chats, bots and calls on your Windows PC, Mac or Linux computer, with a coding workspace."))
-            seen?.let {
-                Footnote(if (it) tr("Conduit for desktop has used this Hermes.") else tr("Conduit for desktop hasn't used this Hermes yet."))
+    BackHandler(onBack = onBack)
+    SettingsSubpageScaffold(
+        title = tr("Conduit for desktop"),
+        onBack = onBack,
+        anchorItemKeys = mapOf(
+            tr("Conduit for desktop") to "desktop-about",
+            tr("Pair a Computer") to "desktop-pair",
+        ),
+    ) {
+        item(key = "desktop-about") {
+            InfoSection(tr("Conduit for desktop")) {
+                Footnote(tr("The same chats, bots and calls on your Windows PC, Mac or Linux computer, with a coding workspace."))
+                seen?.let {
+                    Footnote(if (it) tr("Conduit for desktop has used this Hermes.") else tr("Conduit for desktop hasn't used this Hermes yet."))
+                }
+                ShareDesktopLinkButton { shareDesktopLink(context) }
+                LinkRow("hermesconduit.app/desktop", DesktopOffer.DOWNLOAD_URL)
             }
-            ShareDesktopLinkButton { shareDesktopLink(context) }
-            LinkRow("hermesconduit.app/desktop", DesktopOffer.DOWNLOAD_URL)
         }
-        InfoSection(tr("Pair a Computer")) {
-            Footnote(tr("Once it's installed, choose Pair with your iPhone on the computer and scan its code from here. It signs in with this phone's sign-ins."))
-            ActionButton(tr("Pair a Computer"), ConduitColors.Accent, onClick = onPairComputer)
+        item(key = "desktop-pair") {
+            InfoSection(tr("Pair a Computer")) {
+                Footnote(tr("Once it's installed, choose Pair with your iPhone on the computer and scan its code from here. It signs in with this phone's sign-ins."))
+                ActionButton(tr("Pair a Computer"), ConduitColors.Accent, onClick = onPairComputer)
+            }
         }
     }
 }

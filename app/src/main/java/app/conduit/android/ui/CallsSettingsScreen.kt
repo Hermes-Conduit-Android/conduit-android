@@ -195,6 +195,12 @@ fun CallsSettingsScreen(
         title = tr("Calls from Hermes"),
         subtitle = tr("Ringtones & auto-answer"),
         onBack = onBack,
+        anchorItemKeys = mapOf(
+            tr("Try a test call") to "calls-test",
+            tr("Calls from Hermes") to "calls-main",
+            tr("Android call delivery") to "calls-delivery",
+            tr("How to use calls") to "calls-how",
+        ),
     ) {
         // 1. Try a test call
         item(key = "calls-test") {

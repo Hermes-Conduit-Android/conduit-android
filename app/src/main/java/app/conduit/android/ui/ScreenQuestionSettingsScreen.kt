@@ -72,7 +72,11 @@ fun ScreenQuestionSettingsScreen(onBack: () -> Unit) {
         onPauseOrDispose {}
     }
 
-    SettingsSubpageScaffold(title = tr("Ask Hermes About Screen"), onBack = onBack) {
+    SettingsSubpageScaffold(
+        title = tr("Ask Hermes About Screen"),
+        onBack = onBack,
+        anchorItemKeys = mapOf(tr("Setup") to "setup", tr("How it works") to "how-it-works"),
+    ) {
         item(key = "setup") {
             ConduitSectionHeader(title = tr("Setup"), horizontalPadding = 0.dp)
             ConduitSettingsCard(modifier = Modifier.fillMaxWidth()) {
