@@ -25,11 +25,11 @@ class SessionSourceTest {
             "yuanbao" to SessionSource.Yuanbao, "buzz" to SessionSource.Buzz, "raft" to SessionSource.Raft,
             "ntfy" to SessionSource.Ntfy, "a2a" to SessionSource.A2A, "msgraph_webhook" to SessionSource.Webhook,
             "api_server" to SessionSource.Api, "Slack" to SessionSource.Slack, "discord" to SessionSource.Discord,
-            "telegram" to SessionSource.Telegram, "cron" to SessionSource.Cron,
+            "telegram" to SessionSource.Telegram, "cron" to SessionSource.Cron, "voice" to SessionSource.Voice,
         ).forEach { (name, source) -> assertEquals(name, source, SessionSource.of(name)) }
         // The person's own chats (Conduit starts its own as "gui"), and a platform this app doesn't know yet.
         listOf(null, "", "gui", "desktop", "cli", "local", "tui").forEach { assertEquals(SessionSource.Chat, SessionSource.of(it)) }
-        listOf("relay", "voice").forEach { assertEquals(SessionSource.Other, SessionSource.of(it)) }
+        listOf("relay", "voice_job").forEach { assertEquals(SessionSource.Other, SessionSource.of(it)) }
     }
 
     @Test
@@ -51,7 +51,7 @@ class SessionSourceTest {
 
     @Test
     fun `only other apps' sources can be hidden`() {
-        assertEquals(setOf(SessionSource.Chat, SessionSource.Cron), SessionSource.entries.filterNot { it.canBeHidden }.toSet())
+        assertEquals(setOf(SessionSource.Chat, SessionSource.Voice, SessionSource.Cron), SessionSource.entries.filterNot { it.canBeHidden }.toSet())
     }
 
     private fun row(id: String, source: String, at: Double, pinned: Boolean = false) =

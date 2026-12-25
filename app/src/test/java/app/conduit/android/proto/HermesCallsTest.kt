@@ -35,6 +35,12 @@ class HermesCallsTest {
     }
 
     @Test
+    fun `a scheduled run's call says so`() {
+        assertTrue(HermesCallRequest.parse(obj("""{"scheduled":true}"""), "call.requested")!!.scheduled)
+        assertFalse(HermesCallRequest.parse(obj("""{"scheduled":"yes"}"""), "call.requested")!!.scheduled)
+    }
+
+    @Test
     fun `an id that is not a plain token is dropped`() {
         assertEquals("", HermesCallRequest.parse(obj("""{"id":"short"}"""), "call.requested")!!.id)
         assertEquals("", HermesCallRequest.parse(obj("""{"id":"has space in it 123"}"""), "call.requested")!!.id)

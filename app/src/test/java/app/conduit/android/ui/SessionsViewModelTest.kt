@@ -33,6 +33,7 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -122,6 +123,22 @@ class SessionsViewModelTest {
         assertEquals(rows.filterNot { SessionManagement.isCron(it) }, vm.state.value.recent)
         assertEquals(SessionsFilter.All, vm.state.value.filter)
         assertEquals(listOf("default"), conn.doneIdsCalls)
+    }
+
+    @Test
+    fun `a saved voice call joins the list, and a listing asks for the saved calls`() = runTest {
+        val rows = fixtureSessions().filterNot { SessionManagement.isCron(it) }
+        val conn = connection(rows.drop(1))
+        val saved = MutableSharedFlow<Unit>()
+        val listed = mutableListOf<String>()
+        val vm = SessionsViewModel(conn, store, onListed = { listed += it }, callSaved = saved)
+        advanceUntilIdle()
+        assertEquals(listOf("default"), listed)
+        conn.sessionsResult = rows
+        saved.emit(Unit)
+        advanceUntilIdle()
+        assertEquals(rows.map { it.id }, vm.state.value.sessions.map { it.id })
+        assertEquals(listOf("default", "default"), listed)
     }
 
     // --- newest-message previews from the saved copies (issue #150) ---

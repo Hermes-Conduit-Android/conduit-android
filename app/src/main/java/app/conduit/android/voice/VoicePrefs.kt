@@ -140,6 +140,16 @@ class VoicePrefs(context: Context) {
         get() = prefs.getBoolean("keepScreenAwake", true)
         set(value) = prefs.edit().putBoolean("keepScreenAwake", value).apply()
 
+    /** Keeps a Classic conversation listening with the phone locked or another app open (iOS "Keep listening when locked"; off by default). */
+    var keepListeningWhenLocked: Boolean
+        get() = prefs.getBoolean("keepListeningWhenLocked", false)
+        set(value) = prefs.edit().putBoolean("keepListeningWhenLocked", value).apply()
+
+    /** Saves live calls on the Hermes host when they end (iOS "Save calls to Sessions"; on by default). */
+    var saveVoiceCalls: Boolean
+        get() = prefs.getBoolean("saveVoiceCalls", true)
+        set(value) = prefs.edit().putBoolean("saveVoiceCalls", value).apply()
+
     var animateCallOrb: Boolean
         get() = prefs.getBoolean("animateCallOrb", true)
         set(value) = prefs.edit().putBoolean("animateCallOrb", value).apply()

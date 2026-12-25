@@ -49,14 +49,14 @@ When the user says goodbye to you, even at the end of a longer sentence (not a g
     }
 
     /**
-     * A briefing sent after the start, with the profile's own [voiceInstructions] the host handed back: before the
-     * language rule, which ends every briefing.
+     * A briefing with one more [block], the earlier conversation or the profile's own voice instructions the host
+     * handed back: before the language rule, which ends every briefing.
      */
-    fun withVoiceInstructions(briefing: String, voiceInstructions: String?): String {
-        val block = voiceInstructions?.trim().orEmpty()
-        if (block.isEmpty()) return briefing
+    fun withBlock(briefing: String, block: String?): String {
+        val added = block?.trim().orEmpty()
+        if (added.isEmpty()) return briefing
         val language = briefing.lastIndexOf("\nLanguage: ").takeIf { it >= 0 } ?: briefing.length
-        return briefing.substring(0, language) + "\n" + block + briefing.substring(language)
+        return briefing.substring(0, language) + "\n" + added + briefing.substring(language)
     }
 
     /** Between a request's own words and the conversation added for context (iOS `delegationContextMarker`). */

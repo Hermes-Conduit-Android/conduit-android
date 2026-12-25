@@ -8,6 +8,7 @@ import app.conduit.android.data.tr
 import app.conduit.android.data.trf
 import app.conduit.android.launch.SharedPictureKind
 import app.conduit.android.net.dashboardErrorMessage
+import app.conduit.android.voice.CallTranscript
 import app.conduit.android.voice.VoiceCall
 import app.conduit.android.voice.VoiceChatPort
 import app.conduit.android.voice.VoicePrefs
@@ -48,6 +49,8 @@ class GptLiveConversationController(
     /** The user answered a call Hermes placed: it is billed to the API key only if they allowed that too. */
     private val isCallFromHermes: Boolean = false,
     private val pendingPictureKind: () -> SharedPictureKind? = { null },
+    /** What a resumed call is told of the saved one; empty for a new call. */
+    private val earlierConversation: suspend () -> String = { "" },
     /** Conduit is on screen, or Android's call system shows this call. */
     private val isAttended: () -> Boolean = { true },
     /** The call ended by voice or at its time limit, and the goodbye has played. */
@@ -77,9 +80,19 @@ class GptLiveConversationController(
     /** GPT-Live has no event that stops its voice: talking over it does. */
     override val interruptAvailable: Boolean get() = false
     override val outputLevel: Float get() = session?.outputLevel ?: 0f
+    override val transcript = CallTranscript()
 
     /** One side's turn. [handled]: its words went to Hermes already. */
-    private class Line(val isUser: Boolean, var text: String, var handled: Boolean = false)
+    private inner class Line(val isUser: Boolean, text: String, var handled: Boolean = false) {
+        private val id = transcript.hold(isUser, text)
+        var text = text
+            set(value) {
+                field = value
+                transcript.revise(id, value)
+            }
+
+        fun finish() = transcript.close(id, keep = hasWords(text))
+    }
 
     /** A delegation is only known to the session that made it. */
     private class Delegation(val id: String, val session: GptLiveSession?)
@@ -93,6 +106,7 @@ class GptLiveConversationController(
     private var session: GptLiveSession? = null
     private var billing = GptLiveBilling.Subscription
     private var persona: String? = null
+    private var earlier: String? = null
     private var briefing = ""
     private var startJob: Job? = null
     private var tickJob: Job? = null
@@ -101,7 +115,15 @@ class GptLiveConversationController(
 
     private val lines = mutableListOf<Line>()
     private var userLine: Line? = null
+        set(value) {
+            if (value !== field) field?.finish()
+            field = value
+        }
     private var modelLine: Line? = null
+        set(value) {
+            if (value !== field) field?.finish()
+            field = value
+        }
 
     /** The captions run on while the same side has the floor, over several of its turns. */
     private var heardOpen = false
@@ -155,6 +177,7 @@ class GptLiveConversationController(
             try {
                 client.availability(billing).userFacingReason?.let { return@launch fail(it) }
                 persona = if (prefs.gptLivePersonality) personality() else null
+                earlier = earlier ?: earlierConversation()
                 openSession()
             } catch (e: CancellationException) {
                 throw e
@@ -173,12 +196,13 @@ class GptLiveConversationController(
     private fun openSession() {
         // Anew for each session: a picture may have come or gone since the last one. That makes a note about it old.
         notices.removeAll { it.channel == GptLiveProtocol.Channel.Commentary }
-        briefing = GptLiveInstructions.briefing(
+        val rules = GptLiveInstructions.briefing(
             personality = persona,
             answerLength = LiveAnswerLength.of(prefs.liveAnswerLength),
             languageName = GeminiLiveInstructions.languageName(languageTag()),
             pendingPictureKind = pendingPictureKind(),
         )
+        briefing = GptLiveInstructions.withBlock(rules, earlier)
         val live = GptLiveSession(
             scope = scope,
             client = client,
@@ -220,7 +244,7 @@ class GptLiveConversationController(
         isConnecting = false
         val answer = live.answer
         if (answer?.briefingApplied != true) {
-            val text = GptLiveInstructions.withVoiceInstructions(briefing, answer?.voiceInstructions)
+            val text = GptLiveInstructions.withBlock(briefing, answer?.voiceInstructions)
             live.append(text, GptLiveProtocol.Channel.Instructions)
         } else if (answer.briefingRest != null) {
             live.append(answer.briefingRest, GptLiveProtocol.Channel.Instructions)
@@ -341,8 +365,8 @@ class GptLiveConversationController(
         // One that names its words may find them in the next turn: "Hermes, please." can come first.
         early = waiting?.takeIf { !it.anyWords }
         val line = userLine ?: return
-        userLine = null
         if (hasWords(transcript)) line.text = transcript
+        userLine = null
         if (endRequestedAt != null || line.handled || !hasWords(line.text)) return
         if (VoiceSpokenCommands.asksToEndCall(line.text)) {
             requestEnd()

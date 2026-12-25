@@ -19,8 +19,8 @@ Restored 2026-12-13 from the pre-rewrite TODO (`git show 024dcb49d099065e47f542d
 - **Live-call tools beyond `ask_thread` and `end_conversation`.** Jobs (`start_job`, `list_jobs`, `interrupt_job`, ask first), `show_on_screen`, approvals and questions by voice, `find_chat` / `open_chat` / `read_chat`, `recall_memory`, and the Hermes web search tool.
 - **Call photo texts without a translation.** "Photos you take during a call go to %s too." (the consent question and Settings > Voice, for Gemini and Qwen) and "Switch camera" show in English in every language, as iOS has neither. The generated [report](L10N-untranslated.md) doesn't list missing `tr()` texts.
 - **Live style settings.** Voice picker, tone, greeting, and extra instructions for live calls.
-- **Call saves and the call bar.** Saving calls as chats and the in-call bar are not ported.
-- **Keep listening when locked.** Wake-phrase listening while the phone is locked / Conduit is off screen is not ported; listening is in-app while Conduit is on screen.
+- **Call saves: what is left.** Saved calls, Resume call, the call bar and calls with the phone locked are built (see [FEATURES](../FEATURES.md)). Jobs filed under their call, the side chat's recap, the card in a call's own chat that leads back to its first chat, a reconnect that goes on as the same call, and a call that goes on across a profile switch are not.
+- **Wake phrase when locked.** Wake-phrase listening while the phone is locked / Conduit is off screen is not ported; listening is in-app while Conduit is on screen.
 - **Voice messages (hold-to-record bar).** Composer hold-to-record voice messages are not ported.
 - **Lock-screen Now Playing for Read Aloud.** No media session / Now Playing surface yet (`voice/ReadAloudController.kt` KDoc notes the iOS Now Playing control is not built).
 - **GPT-Live extras.** Background jobs, approvals and questions by voice, finding chats, web lookups, Hermes' memory, a spoken greeting, tone and extra instructions, and holding the call while another app has the audio.

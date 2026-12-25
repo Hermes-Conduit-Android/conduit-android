@@ -5,11 +5,13 @@ import java.util.Locale
 
 /**
  * Where a chat came from, in the order the Chats filter lists them (iOS `SessionSource`). [id] is
- * iOS's name for it, which the person's devices share. iOS's Voice and Voice Jobs are left out: a
- * chat's row here doesn't say that it came from a call.
+ * iOS's name for it, which the person's devices share. iOS's Voice Jobs are left out, as jobs are.
  */
 enum class SessionSource(val id: String, private val labelEn: String) {
     Chat("chat", "Chat"),
+
+    /** A saved live call; never a Hermes source, `Parse.dashboardSessions` names it. */
+    Voice("voice", "Voice"),
     Discord("discord", "Discord"),
     Telegram("telegram", "Telegram"),
     Slack("slack", "Slack"),
@@ -44,12 +46,12 @@ enum class SessionSource(val id: String, private val labelEn: String) {
     /** An app is called the same in every language. */
     val label: String
         get() = when (this) {
-            Chat, Email, Webhook, Cron, Other -> tr(labelEn)
+            Chat, Voice, Email, Webhook, Cron, Other -> tr(labelEn)
             else -> labelEn
         }
 
-    /** Whether Show in Chats offers it: another app's chats, not Conduit's own or scheduled runs. */
-    val canBeHidden: Boolean get() = this != Chat && this != Cron
+    /** Whether Show in Chats offers it: another app's chats, not Conduit's own, its calls or scheduled runs. */
+    val canBeHidden: Boolean get() = this != Chat && this != Voice && this != Cron
 
     companion object {
         private val byId = entries.associateBy { it.id }

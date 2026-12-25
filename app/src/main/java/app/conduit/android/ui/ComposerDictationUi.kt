@@ -136,8 +136,12 @@ fun rememberComposerDictation(
                 isTranscribing = service.isTranscribing,
             )
         ) {
-            ComposerDictation.Tap.Start ->
-                if (hasMicrophone(context)) begin() else permission.launch(Manifest.permission.RECORD_AUDIO)
+            ComposerDictation.Tap.Start -> when {
+                // A call in its bar has the microphone.
+                VoiceLaunch.active -> latestError.value(tr("Dictation isn't available right now."))
+                hasMicrophone(context) -> begin()
+                else -> permission.launch(Manifest.permission.RECORD_AUDIO)
+            }
             ComposerDictation.Tap.Stop -> service.stop()
             ComposerDictation.Tap.CancelStart -> service.cancel()
             ComposerDictation.Tap.Nothing -> Unit

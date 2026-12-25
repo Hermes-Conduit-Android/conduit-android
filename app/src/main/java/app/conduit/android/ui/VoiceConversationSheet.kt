@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -19,7 +20,10 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.drag
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -63,7 +67,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -104,13 +107,16 @@ import app.conduit.android.ui.theme.ConduitColors
 import app.conduit.android.ui.theme.ConduitGlassControl
 import app.conduit.android.ui.theme.ConduitGlassSurface
 import app.conduit.android.ui.theme.rememberReduceMotion
+import app.conduit.android.voice.CallTranscriptEntry
 import app.conduit.android.voice.DictationCustomWords
+import app.conduit.android.voice.LiveCall
 import app.conduit.android.voice.VoiceCall
 import app.conduit.android.voice.VoiceChatPort
 import app.conduit.android.voice.VoiceConversationController
 import app.conduit.android.voice.VoiceMode
 import app.conduit.android.voice.VoiceState
 import app.conduit.android.voice.VoiceStatusCopy
+import app.conduit.android.voice.history.VoiceCallEngine
 import app.conduit.android.voice.live.GeminiLiveConversationController
 import app.conduit.android.voice.live.GeminiLiveInstructions
 import app.conduit.android.voice.live.GptLiveAudioRoute
@@ -124,7 +130,6 @@ import app.conduit.android.voice.live.WebRtcGptLivePeer
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.launch
 import kotlin.math.hypot
 
 /** A [ChatViewModel] as the chat a voice conversation talks through. */
@@ -181,7 +186,8 @@ internal fun createVoiceCall(
     viewModel: ChatViewModel,
     pendingPictureKind: () -> SharedPictureKind? = { null },
     answeredCall: AnsweredCall? = null,
-    onEnded: () -> Unit = {},
+    earlierConversation: suspend () -> String = { "" },
+    keepsListening: () -> Boolean = { false },
 ): VoiceCall {
     val mode = app.voicePrefs.voiceMode
     val liveProvider = mode.liveProvider
@@ -215,8 +221,8 @@ internal fun createVoiceCall(
             languageTag = { java.util.Locale.getDefault().toLanguageTag() },
             isCallFromHermes = answeredCall != null,
             pendingPictureKind = pendingPictureKind,
+            earlierConversation = earlierConversation,
             isAttended = { app.hasForegroundActivity() || answeredCall?.connection != null },
-            onEnded = onEnded,
         )
     } else if (liveProvider != null) {
         GeminiLiveConversationController(
@@ -227,6 +233,7 @@ internal fun createVoiceCall(
             languageTag = { java.util.Locale.getDefault().toLanguageTag() },
             openRelay = { listener -> app.openGrokRelay(listener) },
             pendingPictureKind = pendingPictureKind,
+            earlierConversation = earlierConversation,
         )
     } else {
         VoiceConversationController(
@@ -235,6 +242,7 @@ internal fun createVoiceCall(
             backend = { app.voiceBackend },
             chat = ChatVoicePort(viewModel, classic = true),
             words = { DictationCustomWords.load(context) },
+            keepsListening = keepsListening,
         )
     }
 }
@@ -272,13 +280,6 @@ object VoiceLaunch {
 
     fun clear() = pending.clear()
 }
-
-/** One spoken turn accumulated for the call screen's captions and transcript drawer. */
-internal data class CallTranscriptEntry(
-    val id: Long,
-    val isUser: Boolean,
-    val text: String,
-)
 
 /** Formats elapsed call duration like iOS `V2CallHeaderTitle.clock`: `0:12`, `4:05`, `1:02:09`. */
 internal fun formatCallClock(seconds: Int): String {
@@ -319,84 +320,63 @@ internal fun Modifier.blockTouches(): Modifier = pointerInput(Unit) {
  */
 @Composable
 fun VoiceConversationSheet(
-    viewModel: ChatViewModel,
+    call: LiveCall,
     profileName: String,
     onClose: () -> Unit,
+    onMinimise: () -> Unit,
     pendingScreenshot: PendingScreenshot? = null,
     onDiscardScreenshot: (() -> Unit)? = null,
     onOpenScreenshot: ((Attachment) -> Unit)? = null,
     onMoveScreenshotToNewChat: (() -> Unit)? = null,
-    answeredCall: AnsweredCall? = null,
 ) {
     val context = LocalContext.current
     val app = context.applicationContext as ConduitApp
-    val latestPendingScreenshot = rememberUpdatedState(pendingScreenshot)
-    val latestClose = rememberUpdatedState(onClose)
-    val controller: VoiceCall = remember(viewModel) {
-        createVoiceCall(
-            context, app, viewModel,
-            pendingPictureKind = { latestPendingScreenshot.value?.kind },
-            answeredCall = answeredCall,
-            onEnded = { latestClose.value() },
-        )
-    }
-    var lastNotifiedScreenshotUri by remember(controller) { mutableStateOf(pendingScreenshot?.attachment?.uri) }
+    val controller = call.controller
+    val viewModel = call.viewModel
+    val answeredCall = call.answered
     LaunchedEffect(pendingScreenshot?.attachment?.uri) {
         val current = pendingScreenshot ?: return@LaunchedEffect
         val uri = current.attachment.uri
-        if (uri != lastNotifiedScreenshotUri) {
-            lastNotifiedScreenshotUri = uri
-            // The Camera tells the call about its own photo.
-            if (current.kind == SharedPictureKind.SCREENSHOT) when (controller) {
-                is GeminiLiveConversationController -> controller.notePendingPicture(GeminiLiveInstructions.pendingPictureNotice(current.kind))
-                is GptLiveConversationController -> controller.notePendingPicture(GptLiveInstructions.pictureNotice(current.kind))
+        // The call remembers it: a picture may have come while this sheet was put away.
+        if (uri == call.notedPicture) return@LaunchedEffect
+        call.notedPicture = uri
+        // A call that hasn't started yet is told of it in its instructions; the Camera tells the call about its own photo.
+        if (call.started && current.kind == SharedPictureKind.SCREENSHOT) {
+            val notice = if (controller is GptLiveConversationController) {
+                GptLiveInstructions.pictureNotice(current.kind)
+            } else {
+                GeminiLiveInstructions.pendingPictureNotice(current.kind)
             }
+            controller.notePendingPicture(notice)
         }
     }
     val discardScreenshot: () -> Unit = {
         val kind = pendingScreenshot?.kind ?: SharedPictureKind.SCREENSHOT
-        lastNotifiedScreenshotUri = null
+        call.notedPicture = null
         controller.notePendingPicture(GeminiLiveInstructions.pictureRemovedNotice(kind))
         onDiscardScreenshot?.invoke()
     }
-    val moveScreenshotToNewChat: (() -> Unit)? = onMoveScreenshotToNewChat?.let { move -> { controller.close(); move() } }
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted && answeredCall?.isLive != false) controller.start() else latestClose.value()
-    }
-    LaunchedEffect(controller, answeredCall) {
-        if (answeredCall != null) {
-            answeredCall.closed.first { it }
-            controller.close()
-        }
+    val moveScreenshotToNewChat: (() -> Unit)? = onMoveScreenshotToNewChat
+    val latestClose = rememberUpdatedState(onClose)
+    fun isAllowed(permission: String) = ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+    val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        // Without notifications the call still runs; only its controls on the lock screen are missing.
+        if (isAllowed(Manifest.permission.RECORD_AUDIO) && answeredCall?.isLive != false) app.liveCalls.start(call) else latestClose.value()
     }
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     val allowedProviders by app.voicePrefs.liveConsent.collectAsStateWithLifecycle()
-    // The mode this call runs on: Hermes may change the setting while it goes on.
-    val voiceMode = remember(controller) { app.voicePrefs.voiceMode }
-    val consentNeeded = voiceMode.voiceGoesTo?.takeIf { it !in allowedProviders }
-    LaunchedEffect(controller, consentNeeded) {
-        if (consentNeeded != null) {
-            // Taking the OK back ends a running call.
-            controller.close()
-            return@LaunchedEffect
-        }
+    val consentNeeded = call.mode.voiceGoesTo?.takeIf { it !in allowedProviders }
+    LaunchedEffect(call, consentNeeded) {
+        if (call.started || consentNeeded != null) return@LaunchedEffect
         if (answeredCall != null) {
             lifecycle.currentStateFlow.first { it == androidx.lifecycle.Lifecycle.State.RESUMED }
             if (!answeredCall.isLive) return@LaunchedEffect
         }
-        val ok = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-        if (ok) controller.start() else permission.launch(Manifest.permission.RECORD_AUDIO)
-    }
-    // The conversation owns the microphone and the speaker: wake listening and Read Aloud step aside.
-    DisposableEffect(controller) {
-        VoiceLaunch.active = true
-        app.wake.microphoneHeld = true
-        app.readAloud.stop()
-        onDispose {
-            controller.release()
-            app.wake.microphoneHeld = false
-            VoiceLaunch.active = false
-        }
+        val missing = buildList {
+            add(Manifest.permission.RECORD_AUDIO)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && app.liveCalls.runsOffScreen(call)) add(Manifest.permission.POST_NOTIFICATIONS)
+        }.filterNot(::isAllowed)
+        if (missing.isEmpty()) app.liveCalls.start(call) else permissions.launch(missing.toTypedArray())
     }
     // Keep phone awake during voice conversations (Settings > Voice > Calls).
     val view = LocalView.current
@@ -405,9 +385,10 @@ fun VoiceConversationSheet(
         onDispose { view.keepScreenOn = false }
     }
     KeepScreenOrientation()
-    val close = { controller.close(); onClose() }
-    BackHandler(onBack = close)
+    // Back puts a live call away and ends Classic, as swiping the sheet down does on iOS.
+    BackHandler(onBack = if (call.canMinimise) onMinimise else onClose)
 
+    val voiceMode = call.mode
     val live = voiceMode.isLive
     val animateOrb = app.voicePrefs.animateCallOrb
     var showTranscript by remember { mutableStateOf(false) }
@@ -416,16 +397,10 @@ fun VoiceConversationSheet(
     val connecting = controller.isConnecting
 
     // Call clock ticks once per second while the session is open and not failed (iOS V2CallHeaderTitle).
-    var elapsedSeconds by remember(controller) { mutableIntStateOf(0) }
-    LaunchedEffect(controller, state is VoiceState.Failed, consentNeeded) {
-        if (state is VoiceState.Failed || consentNeeded != null) return@LaunchedEffect
-        while (true) {
-            delay(1_000L)
-            elapsedSeconds += 1
-        }
-    }
+    val elapsedSeconds = callSeconds(call, ticking = call.started && state !is VoiceState.Failed)
 
-    // Accumulate conversation entries so both bottom captions and the Transcript drawer keep history.
+    // A live call keeps its own lines. Classic's are accumulated here, so both bottom captions
+    // and the Transcript drawer keep history.
     val transcript = remember(controller) { mutableStateListOf<CallTranscriptEntry>() }
     var nextEntryId by remember(controller) { mutableIntStateOf(1) }
     var previousHeard by remember(controller) { mutableStateOf("") }
@@ -456,13 +431,10 @@ fun VoiceConversationSheet(
         }
     }
 
-    val scope = rememberCoroutineScope()
     val hasCamera = remember {
         listOf(PackageManager.FEATURE_CAMERA, PackageManager.FEATURE_CAMERA_FRONT).any(context.packageManager::hasSystemFeature)
     }
     var cameraOpen by remember(controller) { mutableStateOf(false) }
-    var addingPhoto by remember(controller) { mutableStateOf(false) }
-    var photoFailure by remember(controller) { mutableStateOf<String?>(null) }
     var cameraDenied by remember(controller) { mutableStateOf(false) }
     val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) cameraOpen = true else cameraDenied = true
@@ -486,14 +458,15 @@ fun VoiceConversationSheet(
                 animateOrb = animateOrb,
                 connecting = connecting,
                 elapsedSeconds = elapsedSeconds,
-                transcript = transcript,
+                transcript = controller.transcript?.entries ?: transcript,
                 showTranscript = showTranscript,
                 onToggleTranscript = { showTranscript = !showTranscript },
-                onClose = close,
+                onClose = onClose,
+                onMinimise = onMinimise.takeIf { call.canMinimise },
                 consentNeeded = consentNeeded,
                 onAllowConsent = { consentNeeded?.let { app.voicePrefs.setLiveConsent(it, granted = true) } },
                 onCamera = if (hasCamera) { { cameraPermission.launch(Manifest.permission.CAMERA) } } else null,
-                cameraEnabled = !connecting && !addingPhoto,
+                cameraEnabled = !connecting && !call.addingPhoto,
                 banner = {
                     ScreenQuestionVoiceBanner(
                         screenshot = pendingScreenshot?.attachment,
@@ -512,36 +485,36 @@ fun VoiceConversationSheet(
             CallCamera(
                 onUse = { photo ->
                     cameraOpen = false
-                    addingPhoto = true
-                    scope.launch {
+                    call.addingPhoto = true
+                    app.liveCalls.launchDuring(call) {
                         try {
-                            photoFailure = addCallPhoto(context, photo, viewModel, controller)
-                            if (photoFailure == null) Haptics.selection(view)
+                            call.photoFailure = addCallPhoto(context, photo, viewModel, controller)
+                            if (call.photoFailure == null) Haptics.selection(view)
                         } finally {
-                            addingPhoto = false
+                            call.addingPhoto = false
                         }
                     }
                 },
                 onFailed = {
                     cameraOpen = false
-                    photoFailure = photoNotSavedMessage()
+                    call.photoFailure = photoNotSavedMessage()
                 },
                 onClose = { cameraOpen = false },
             )
         }
     }
-    photoFailure?.let { reason ->
+    call.photoFailure?.let { reason ->
         AlertDialog(
-            onDismissRequest = { photoFailure = null },
+            onDismissRequest = { call.photoFailure = null },
             title = { Text(tr("The photo wasn't added")) },
             text = { Text(reason) },
-            confirmButton = { TextButton(onClick = { photoFailure = null }) { Text(tr("OK")) } },
+            confirmButton = { TextButton(onClick = { call.photoFailure = null }) { Text(tr("OK")) } },
         )
     }
     if (cameraDenied) CameraDeniedDialog(onDismiss = { cameraDenied = false })
 }
 
-/** Turning the phone, for a photo say, would recreate the activity and end the call. */
+/** Turning the phone, for a photo say, would recreate the activity and close the camera. */
 @Composable
 internal fun KeepScreenOrientation() {
     val context = LocalContext.current
@@ -587,6 +560,8 @@ internal fun VoiceCallScreen(
     showTranscript: Boolean,
     onToggleTranscript: () -> Unit,
     onClose: () -> Unit,
+    /** Puts the sheet away while the call goes on; null for Classic, which ends with it, and before the call begins. */
+    onMinimise: (() -> Unit)? = null,
     /** The provider the user hasn't allowed yet: the screen asks in place of the call. */
     consentNeeded: LiveVoiceProvider? = null,
     onAllowConsent: () -> Unit = {},
@@ -646,26 +621,39 @@ internal fun VoiceCallScreen(
     }.joinToString(" · ")
 
     Column(modifier = modifier) {
-        // Header: 44dp circular glass Close on left, centered title + ticking clock, 44dp balance spacer on right.
+        // Header: 44dp circular glass Minimize (Close for Classic) on left, centered title + ticking clock,
+        // 44dp balance spacer on right. A swipe down on it puts a live call away too.
+        var pulled by remember { mutableFloatStateOf(0f) }
+        val putAwayDistance = with(LocalDensity.current) { 56.dp.toPx() }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .draggable(
+                    enabled = onMinimise != null,
+                    orientation = Orientation.Vertical,
+                    state = rememberDraggableState { pulled += it },
+                    onDragStopped = {
+                        if (pulled >= putAwayDistance) onMinimise?.invoke()
+                        pulled = 0f
+                    },
+                )
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            ConduitGlassControl(
-                onClick = onClose,
-                cornerRadius = 22.dp,
-                modifier = Modifier
-                    .size(44.dp)
-                    .semantics { contentDescription = tr("Close") },
-            ) {
-                Icon(
-                    imageVector = ConduitIcons.Xmark,
-                    contentDescription = null,
-                    tint = ConduitColors.TextSecondary,
-                    modifier = Modifier.size(18.dp),
-                )
+            val leaveLabel = if (onMinimise != null) tr("Minimize call") else tr("Close")
+            IconTooltip(leaveLabel) {
+                ConduitGlassControl(
+                    onClick = onMinimise ?: onClose,
+                    cornerRadius = 22.dp,
+                    modifier = Modifier.size(44.dp).semantics { contentDescription = leaveLabel },
+                ) {
+                    Icon(
+                        imageVector = if (onMinimise != null) ConduitIcons.ChevronDown else ConduitIcons.Xmark,
+                        contentDescription = null,
+                        tint = ConduitColors.TextSecondary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
             }
             Column(
                 modifier = Modifier
@@ -728,6 +716,7 @@ internal fun VoiceCallScreen(
                     statusTitle = statusTitle,
                     statusDetail = statusDetail,
                     transcript = transcript,
+                    engine = VoiceCallEngine.of(voiceMode),
                     visualText = controller.visualText,
                     modifier = Modifier.fillMaxSize(),
                 )
@@ -975,6 +964,8 @@ private fun CallTranscriptPane(
     statusTitle: String,
     statusDetail: String,
     transcript: List<CallTranscriptEntry>,
+    /** Null for Classic, the one mode whose Close ends the conversation. */
+    engine: VoiceCallEngine?,
     visualText: String,
     modifier: Modifier = Modifier,
 ) {
@@ -1030,7 +1021,8 @@ private fun CallTranscriptPane(
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = tr("Your conversation also continues in chat. Close ends this voice session."),
+                    text = if (engine == null) tr("Your conversation also continues in chat. Close ends this voice session.")
+                    else tr("What you and the assistant say will appear here."),
                     color = ConduitColors.TextSecondary,
                     fontSize = 13.sp,
                     lineHeight = 18.sp,
@@ -1046,28 +1038,7 @@ private fun CallTranscriptPane(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                items(transcript, key = { it.id }) { entry ->
-                    val bubbleFill = if (entry.isUser) {
-                        ConduitColors.Accent.copy(alpha = 0.16f)
-                    } else {
-                        ConduitColors.Aura.copy(alpha = 0.16f)
-                    }
-                    Box(
-                        modifier = Modifier.fillMaxWidth(),
-                        contentAlignment = if (entry.isUser) Alignment.CenterEnd else Alignment.CenterStart,
-                    ) {
-                        Text(
-                            text = entry.text,
-                            color = ConduitColors.TextPrimary,
-                            fontSize = 15.sp,
-                            lineHeight = 21.sp,
-                            modifier = Modifier
-                                .widthIn(max = 320.dp)
-                                .background(bubbleFill, RoundedCornerShape(18.dp))
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                        )
-                    }
-                }
+                items(transcript, key = { it.id }) { CallTranscriptBubble(it, spokenLine(it, engine)) }
                 if (visualText.isNotEmpty()) {
                     item(key = "visual_text") {
                         ConduitGlassSurface(
@@ -1096,6 +1067,37 @@ private fun CallTranscriptPane(
                 }
             }
         }
+    }
+}
+
+/** What TalkBack reads for a line, whose speaker is otherwise only its side and colour (iOS `VoiceChatCallTranscriptSheet.label`). */
+internal fun spokenLine(entry: CallTranscriptEntry, engine: VoiceCallEngine?): String = when {
+    entry.isUser -> trf("You: %s", entry.text)
+    engine == VoiceCallEngine.GeminiLive -> trf("Gemini: %s", entry.text)
+    engine == VoiceCallEngine.QwenLive -> trf("Qwen: %s", entry.text)
+    engine == VoiceCallEngine.GptLive -> trf("GPT-Live: %s", entry.text)
+    engine == VoiceCallEngine.GrokLive -> trf("Grok: %s", entry.text)
+    else -> trf("Hermes: %s", entry.text)
+}
+
+/** One spoken line, in the call's transcript and a saved call's. */
+@Composable
+internal fun CallTranscriptBubble(entry: CallTranscriptEntry, spoken: String) {
+    Box(
+        modifier = Modifier.fillMaxWidth(),
+        contentAlignment = if (entry.isUser) Alignment.CenterEnd else Alignment.CenterStart,
+    ) {
+        Text(
+            text = entry.text,
+            color = ConduitColors.TextPrimary,
+            fontSize = 15.sp,
+            lineHeight = 21.sp,
+            modifier = Modifier
+                .semantics { contentDescription = spoken }
+                .widthIn(max = 320.dp)
+                .background((if (entry.isUser) ConduitColors.Accent else ConduitColors.Aura).copy(alpha = 0.16f), RoundedCornerShape(18.dp))
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+        )
     }
 }
 

@@ -57,6 +57,8 @@ class GptLiveConversationControllerTest {
     private var attended = true
     private var consent = true
     private var picture: SharedPictureKind? = null
+    private var earlier = ""
+    private var language: String? = null
     private lateinit var call: GptLiveConversationController
 
     private fun call(isCallFromHermes: Boolean = false, test: suspend TestScope.() -> Unit) = runTest {
@@ -67,6 +69,8 @@ class GptLiveConversationControllerTest {
             personality = { "A pirate." },
             isCallFromHermes = isCallFromHermes,
             pendingPictureKind = { picture },
+            earlierConversation = { earlier },
+            languageTag = { language },
             isAttended = { attended },
             onEnded = { ended++ },
             scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob()),
@@ -852,6 +856,40 @@ class GptLiveConversationControllerTest {
     @Test fun aBriefingTheHostDidNotTakeIsAppended() = call {
         peer.started()
         assertTrue(peer.appended("session.instructions.append").joinToString("").contains("Conduit voice app rules"))
+    }
+
+    @Test fun aResumedCallIsToldOfTheSavedOneBeforeTheLanguage() {
+        earlier = "\n<previous_conversation>\nUser: Soup?\n</previous_conversation>"
+        language = "en-GB"
+        call {
+            val briefing = host.sessions.single()["briefing"]!!.jsonPrimitive.content
+            val rule = briefing.lastIndexOf("\nLanguage: ")
+            assertTrue(briefing, rule > 0 && briefing.indexOf("User: Soup?") in 1 until rule)
+            peer.started()
+            assertTrue("User: Soup?" in peer.appended("session.instructions.append").joinToString(""))
+            // A new session after a lost connection starts from nothing.
+            peer.listener.onDisconnected()
+            advanceTimeBy(1_000)
+            assertEquals(2, host.sessions.size)
+            assertTrue("User: Soup?" in host.sessions.last()["briefing"]!!.jsonPrimitive.content)
+        }
+    }
+
+    @Test fun theCallKeepsWhatWasSaidAfterItEnds() = call {
+        peer.started()
+        peer.user("turn on")
+        peer.model("Sure")
+        assertEquals("both may still change", 0, call.transcript.settled.size)
+        peer.user(" the light")
+        advanceTimeBy(5_000)
+        peer.user("...")
+        advanceTimeBy(5_000)
+        call.close()
+        assertEquals(
+            listOf(true to "turn on the light", false to "Sure"),
+            call.transcript.entries.map { it.isUser to it.text },
+        )
+        assertEquals(2, call.transcript.settled.size)
     }
 
     @Test fun aPictureIsMentionedQuietly() = call {

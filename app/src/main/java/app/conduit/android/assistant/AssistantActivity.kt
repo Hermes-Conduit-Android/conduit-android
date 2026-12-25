@@ -451,7 +451,8 @@ class AssistantActivity : FragmentActivity() {
         if (active == voiceHeld) return
         voiceHeld = active
         val app = app ?: return
-        app.wake.microphoneHeld = active
+        // A call that goes on in its bar still has it.
+        app.wake.microphoneHeld = active || VoiceLaunch.active
         if (active) app.readAloud.stop()
     }
 

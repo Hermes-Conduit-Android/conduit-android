@@ -31,6 +31,8 @@ data class HermesCallRequest(
     val sessionIds: List<String>,
     /** Why Hermes calls, in its words; null with redaction or previews off. */
     val reason: String? = null,
+    /** A scheduled job's run placed it: its chat takes no messages. */
+    val scheduled: Boolean = false,
 ) {
     enum class Kind(val wire: String) {
         Done("done"), Failed("failed"), Stopped("stopped"),
@@ -65,6 +67,7 @@ data class HermesCallRequest(
                 title = cleaned(call.str("title"), MAX_TITLE),
                 sessionIds = sessions.take(4),
                 reason = cleaned(call.str("reason"), MAX_REASON),
+                scheduled = (call["scheduled"] as? JsonPrimitive)?.booleanOrNull == true,
             )
         }
 

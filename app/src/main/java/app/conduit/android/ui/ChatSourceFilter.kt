@@ -22,6 +22,7 @@ import androidx.compose.material.icons.rounded.GridOn
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.ModeComment
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Numbers
@@ -60,6 +61,7 @@ import app.conduit.android.ui.theme.ConduitDropdownMenu
 internal val SessionSource.icon: ImageVector
     get() = when (this) {
         SessionSource.Chat -> Icons.Rounded.Forum
+        SessionSource.Voice -> Icons.Rounded.Mic
         SessionSource.Discord -> Icons.Rounded.Group
         SessionSource.Telegram -> Icons.AutoMirrored.Rounded.Send
         SessionSource.Slack -> Icons.Rounded.Tag

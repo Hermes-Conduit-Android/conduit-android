@@ -397,6 +397,37 @@ class ConduitApp : Application() {
             listener,
         )
 
+    /** Saved live calls: the ones waiting for the host, and the chats that have them. */
+    val voiceCalls: app.conduit.android.voice.history.VoiceCallStore by lazy {
+        app.conduit.android.voice.history.VoiceCallStore(
+            storage = AndroidOutboxStorage(this, AndroidOutboxStorage.VOICE_CALLS_PREFS_NAME),
+            api = {
+                connection.savedCredentials()?.let {
+                    app.conduit.android.voice.history.VoiceHistoryApi(connection.currentDashboardRequest())
+                }
+            },
+            dashboard = { dashboardRegistry.activeId() },
+            profile = { connection.savedCredentials()?.profile ?: "default" },
+            oneshot = { task, instructions, input, profile, maxTokens ->
+                connection.oneshot(task, instructions, input, profile, maxTokens)
+            },
+            savesByItself = { voicePrefs.saveVoiceCalls },
+        )
+    }
+
+    /** The running voice conversation, which outlives the screen that opened it. */
+    val liveCalls: app.conduit.android.voice.LiveCalls by lazy {
+        app.conduit.android.voice.LiveCalls(app.conduit.android.voice.AppLiveCallHost(this))
+    }
+
+    private fun endCallOnMain() = appScope.launch(Dispatchers.Main) { liveCalls.end() }
+
+    /** An account or a dashboard left this phone, and what was said on its calls goes with it. */
+    private fun forgetVoiceCalls(dashboardId: String) {
+        appScope.launch(Dispatchers.Main.immediate) { liveCalls.discard(dashboardId) }
+        voiceCalls.forgetDashboard(dashboardId)
+    }
+
     /** Local Live's host routes: the speech server's status, and a new key for it. */
     val localLiveClient: app.conduit.android.voice.live.LocalLiveClient by lazy {
         app.conduit.android.voice.live.LocalLiveClient(
@@ -651,6 +682,7 @@ class ConduitApp : Application() {
             shortcutInbox.forgetDashboard(removed.id)
             phoneSyncController.forgetDashboard(removed.id)
             ModelPickerPrefs.forgetDashboard(this, removed.id)
+            forgetVoiceCalls(removed.id)
             HiddenChatSources.forgetDashboard(HiddenChatSources.prefs(this), removed.id)
             CustomHeaderStore.shared.forget(removed.baseUrl, remaining = dashboardRegistry.dashboards().map { it.baseUrl })
             chatCategories.forgetDashboard(removed.id)
@@ -1067,6 +1099,9 @@ class ConduitApp : Application() {
             clearDashboardNotificationCaches()
             liveTurnController.endAll()
             VoiceLaunch.clear()
+            // A dashboard that is only left for another one keeps its sign-in.
+            dashboardRegistry.dashboards().filter { it.credentials() == null }.forEach { forgetVoiceCalls(it.id) }
+            endCallOnMain()
             voiceBackend.onDestinationChanged()
             stopReadAloudOnMain()
             assistantContext.clear()
@@ -1084,6 +1119,7 @@ class ConduitApp : Application() {
         }
         connection.onDashboardCredentialsReplaced = { dashboardUrl ->
             val cleared = HeldSends.clearDashboard(dashboardUrl)
+            dashboardRegistry.find(dashboardUrl)?.let { forgetVoiceCalls(it.id) }
             pushNotifier.clearOutboxFailures()
             syncOutboxSchedule()
             cleared
@@ -1111,6 +1147,7 @@ class ConduitApp : Application() {
             clearDashboardNotificationCaches()
             liveTurnController.endAll()
             VoiceLaunch.clear()
+            endCallOnMain()
             voiceBackend.onDestinationChanged()
             stopReadAloudOnMain()
             assistantContext.clear()
@@ -1133,6 +1170,8 @@ class ConduitApp : Application() {
             hermesInboxStore.onProfileChanged(profile)
             agentSettings.sync()
             feedsStore.onSourcesChanged()
+            endCallOnMain()
+            voiceCalls.publish()
             chatCategories.refresh()
             voiceBackend.onDestinationChanged()
             stopReadAloudOnMain()
@@ -1299,6 +1338,9 @@ class ConduitApp : Application() {
                 }
                 if (startedActivities == 1) {
                     hermesInboxStore.onForegroundChanged(true)
+                    liveCalls.onForegroundChanged(true)
+                    // Offline or signed out too: a call that waited a week is deleted here.
+                    appScope.launch(Dispatchers.IO) { runCatching { voiceCalls.prune() } }
                     feedsStore.sync()
                     // A config change recreates the sole activity (stop to
                     // 0, start to 1) without the phone leaving foreground:
@@ -1348,6 +1390,7 @@ class ConduitApp : Application() {
                 }
                 if (startedActivities == 0) {
                     hermesInboxStore.onForegroundChanged(false)
+                    if (!activity.isChangingConfigurations) liveCalls.onForegroundChanged(false)
                     feedsStore.sync()
                     chatOnScreenSync.clear()
                     syncDirectNotificationRuntime()

@@ -26,6 +26,9 @@ interface VoiceCall {
      */
     val visualText: String get() = ""
 
+    /** A live call's lines as spoken; null for Classic, whose words are the chat's own turns. */
+    val transcript: CallTranscript? get() = null
+
     /** A line under the status of a live call: who pays for it, or why it is ending. Empty when there is nothing to say. */
     val note: String get() = ""
 

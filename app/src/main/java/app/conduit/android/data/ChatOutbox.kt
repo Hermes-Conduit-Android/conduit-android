@@ -24,8 +24,8 @@ internal class FileOutboxStorage(private val file: File) : OutboxStorage {
 }
 
 /** Encrypted preferences file for the chat outbox; recovers cleanly on keystore loss. */
-class AndroidOutboxStorage(context: Context) : OutboxStorage {
-    private val prefs by lazy { SharingStorage(context.applicationContext, PREFS_NAME) }
+class AndroidOutboxStorage(context: Context, name: String = PREFS_NAME) : OutboxStorage {
+    private val prefs by lazy { SharingStorage(context.applicationContext, name) }
     override fun get(key: String): String? = prefs.get(key)
     override fun putSync(key: String, value: String): Boolean = prefs.putSync(key, value)
     override fun putAllSync(values: Map<String, String>): Boolean = prefs.putAllSync(values)
@@ -33,6 +33,9 @@ class AndroidOutboxStorage(context: Context) : OutboxStorage {
 
     companion object {
         const val PREFS_NAME = "conduit_chat_outbox"
+
+        /** Calls waiting to be saved, and which chats have calls. */
+        const val VOICE_CALLS_PREFS_NAME = "conduit_voice_calls"
     }
 }
 

@@ -26,6 +26,9 @@ object Parse {
      */
     const val APPROVAL_SETTLED = "settled"
 
+    /** What a saved call's row ends with (voice_calls.py VOICE_END_REASON). */
+    private const val VOICE_CALL_END_REASON = "conduit_voice"
+
 
     // ------------------------------------------------------------------
     // session.list
@@ -95,6 +98,12 @@ object Parse {
             // Hermes Desktop's sidebar asks `min_messages=1`; an older host may
             // ignore it, and an empty shadow row must not leak in either.
             if ((numberOf(obj["message_count"]) ?: 0.0) == 0.0) return@mapNotNull null
+            // A saved voice call: the plugin archives it as the call ends to keep it out of
+            // Hermes Desktop's list, and Conduit lists it (iOS `isArchivedVoiceChat`).
+            val archived = boolOf(obj["archived"]) ?: false
+            val savedCall = stringOf(obj["end_reason"]) == VOICE_CALL_END_REASON &&
+                // The host sends this one as 0 or 1.
+                (!archived || boolOf(obj["auto_archived"]) == true || numberOf(obj["auto_archived"]) == 1.0)
             SessionSummary(
                 id = id,
                 title = stringOf(obj["title"]) ?: "",
@@ -103,10 +112,10 @@ object Parse {
                 updatedAt = numberOf(obj["last_active"])
                     ?: numberOf(obj["started_at"]),
                 profile = owner,
-                archived = boolOf(obj["archived"]) ?: false,
+                archived = archived && !savedCall,
                 pinned = boolOf(obj["pinned"]) ?: false,
                 model = nonBlank(stringOf(obj["model"])),
-                source = sessionSource(obj),
+                source = if (savedCall) "voice" else sessionSource(obj),
                 unread = boolOf(obj["unread"]),
                 // A single segment's last visible row can't speak for a whole lineage.
                 lastReadAt = numberOf(obj["last_read_at"])?.takeIf {

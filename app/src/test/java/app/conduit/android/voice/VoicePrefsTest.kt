@@ -36,6 +36,16 @@ class VoicePrefsTest {
         assertEquals(VoiceSpeechOutput.OnDevice, VoicePrefs(context).speechOutput)
     }
 
+    @Test fun `calls are saved and Classic stops when locked until changed`() {
+        val context: Application = RuntimeEnvironment.getApplication()
+        assertTrue(VoicePrefs(context).saveVoiceCalls)
+        assertFalse(VoicePrefs(context).keepListeningWhenLocked)
+        VoicePrefs(context).saveVoiceCalls = false
+        VoicePrefs(context).keepListeningWhenLocked = true
+        assertFalse(VoicePrefs(context).saveVoiceCalls)
+        assertTrue(VoicePrefs(context).keepListeningWhenLocked)
+    }
+
     @Test fun `the pause that ends a turn is standard until another is chosen`() {
         val context: Application = RuntimeEnvironment.getApplication()
         assertEquals(TurnPause.Standard, VoicePrefs(context).turnPause)
