@@ -81,6 +81,7 @@ fun MiniAppsSettingsScreen(onBack: () -> Unit) {
         title = tr("Mini apps"),
         subtitle = trf("%s saved", apps.size),
         onBack = onBack,
+        anchorItemKeys = mapOf(tr("On this phone") to if (apps.isEmpty()) "empty" else "header"),
     ) {
         notice?.let { (message, isError) ->
             item(key = "notice") {

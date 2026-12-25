@@ -170,6 +170,12 @@ fun HealthSettingsScreen(onBack: () -> Unit) {
         title = tr("Health data for Hermes"),
         subtitle = if (prefs.isOn) trf("Sharing with %s", profile) else tr("Off by default"),
         onBack = onBack,
+        anchorItemKeys = mapOf(
+            tr("Sharing") to "health-sharing-status",
+            tr("What to share") to "health-categories",
+            tr("History") to "health-history",
+            tr("Other profiles") to "health-other-profiles",
+        ),
         actions = {
             SettingsStatusPill(
                 label = if (prefs.isOn) tr("Sharing") else tr("Off"),

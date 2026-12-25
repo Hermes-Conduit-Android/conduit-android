@@ -197,8 +197,8 @@ class WorkspaceEditsTest {
         editor.type("two")
         host.onPost = { _, apply -> apply().also { editor.type("three") } }
         save(editor)
+        waitUntil("the viewer has the saved file") { edits.viewing!!.entry.modified == host.files[note.path]!!.modified }
         val saved = edits.viewing!!.entry
-        assertEquals(host.files[note.path]!!.modified, saved.modified!!, 0.0)
         host.readsFail = true
         save(editor)
         assertNotNull(editor.error)

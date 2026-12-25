@@ -106,6 +106,18 @@ fun ProfileSettingsScreen(
     var reloadTick by remember(page) { mutableIntStateOf(0) }
     var modelTab by rememberSaveable(page) { mutableStateOf(ModelSettingsTab.MODEL) }
 
+    val landing = LocalSettingsLanding.current
+    val fallbackTitle = tr("Fallback models")
+    val helperTitle = tr("Helper models")
+    LaunchedEffect(page, landing) {
+        if (page != ProfileSettingsPage.MODEL || landing == null) return@LaunchedEffect
+        when {
+            fallbackTitle in landing.anchors -> modelTab = ModelSettingsTab.FALLBACKS
+            helperTitle in landing.anchors -> modelTab = ModelSettingsTab.HELPERS
+            else -> modelTab = ModelSettingsTab.MODEL
+        }
+    }
+
     LaunchedEffect(page, reloadTick) { state.load(page) }
     LaunchedEffect(state.savedKey) {
         val key = state.savedKey ?: return@LaunchedEffect
@@ -121,11 +133,36 @@ fun ProfileSettingsScreen(
         if (shown.isEmpty()) null else title to shown
     }
 
+    val anchorItemKeys = buildMap<String, Any> {
+        if (page == ProfileSettingsPage.MODEL) {
+            put(tr("Default model"), "model-tab-${ModelSettingsTab.MODEL.name}")
+            put(fallbackTitle, "model-tab-${ModelSettingsTab.FALLBACKS.name}")
+            put(helperTitle, "model-tab-${ModelSettingsTab.HELPERS.name}")
+        }
+        cards.forEachIndexed { cardIndex, (title, fields) ->
+            val itemKey = "profile-card-$cardIndex-${title.orEmpty()}"
+            if (title != null) put(title, itemKey)
+            fields.forEach { field -> put(tr(field.label), itemKey) }
+        }
+        if (page == ProfileSettingsPage.CHAT) {
+            put(tr("Reply speed"), "reply-speed")
+            listOf(
+                tr("Text"),
+                tr("Typing"),
+                tr("Replies"),
+                tr("Attachments"),
+                tr("Activity"),
+                tr("Feedback"),
+            ).forEach { put(it, "chat-device-settings") }
+        }
+    }
+
     SettingsSubpageScaffold(
         title = tr(page.title),
         subtitle = page.subtitle.takeIf { it.isNotEmpty() }?.let { tr(it) },
         onBack = onBack,
         modifier = modifier,
+        anchorItemKeys = anchorItemKeys,
         actions = {
             ConduitControlCapsule {
                 ConduitCapsuleIconButton(
@@ -386,9 +423,9 @@ private fun SettingsFieldCard(
     fields: List<ProfileSettingField>,
     state: SettingsPageState,
 ) {
-    Column(modifier = Modifier.fillMaxWidth()) {
+    Column(modifier = Modifier.fillMaxWidth().settingsSearchAnchor(title)) {
         if (title != null) {
-            ConduitSectionHeader(title = tr(title), horizontalPadding = 0.dp)
+            ConduitSectionHeader(title = title, horizontalPadding = 0.dp)
         }
         ConduitSettingsCard(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.fillMaxWidth()) {
@@ -406,7 +443,11 @@ private fun SettingsFieldCard(
 @Composable
 private fun ProfileFieldRow(field: ProfileSettingField, state: SettingsPageState) {
     val enabled = state.savingKey == null
-    Column(modifier = Modifier.fillMaxWidth()) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .settingsSearchAnchor(tr(field.label), cornerRadius = 14.dp),
+    ) {
         when (val control = field.control) {
             is ProfileSettingControl.Toggle -> {
                 SettingsToggleRow(

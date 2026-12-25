@@ -6,7 +6,12 @@ import android.content.ContentValues
 import android.net.Uri
 import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -19,6 +24,7 @@ import okio.Timeout
 import okio.buffer
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -33,6 +39,8 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.RandomAccessFile
 import java.util.Base64
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.random.Random
 
 /** What goes out for an uploaded file, and how a picked one is read. */
@@ -109,6 +117,35 @@ class WorkspaceUploadTest {
         assertEquals(CopyOutcome.TooLarge, copied(1001, 5))
         assertEquals(CopyOutcome.Copied, copied(6, 5))
         assertEquals("cut short", CopyOutcome.Failed, copied(4, 5))
+    }
+
+    @Test
+    fun `a copy that ends after it was stopped is deleted, even before its app is told`() = runBlocking {
+        val copy = File(temp.root, "copy")
+        val opening = CountDownLatch(1)
+        val open = CountDownLatch(1)
+        lateinit var told: CancellationSignal
+        val job = launch(Dispatchers.Default) {
+            PickedFile("a", 4) { signal ->
+                told = signal
+                opening.countDown()
+                open.await(30, TimeUnit.SECONDS)
+                "part".byteInputStream()
+            }.copyTo(copy, 100)
+        }
+        assertTrue(opening.await(10, TimeUnit.SECONDS))
+        // With every other IO thread taken, the app is told only when the copy lets go of its own.
+        val free = CountDownLatch(1)
+        val others = maxOf(64, Runtime.getRuntime().availableProcessors()) - 1
+        val taken = CountDownLatch(others)
+        repeat(others) { launch(Dispatchers.IO) { taken.countDown(); free.await(30, TimeUnit.SECONDS) } }
+        assertTrue(taken.await(10, TimeUnit.SECONDS))
+        job.cancelAndJoin()
+        assertFalse(told.isCanceled)
+        open.countDown()
+        withTimeout(10_000) { while (!told.isCanceled) delay(5) }
+        free.countDown()
+        assertFalse(copy.exists())
     }
 
     /** A provider that sends "part" and then ends it, well or not. Robolectric's pipes don't carry the error themselves. */

@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -43,6 +44,7 @@ import androidx.compose.material3.MenuItemColors
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,6 +64,10 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupProperties
 import app.conduit.android.data.tr
+import app.conduit.android.ui.LocalAnchoredByScaffold
+import app.conduit.android.ui.SettingsLandingScrollEffect
+import app.conduit.android.ui.settingsSearchAnchor
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /** Standardized bottom inset so scrollable Settings screens clear the floating V2 tab bar. */
 val SettingsBottomClearance: Dp = 104.dp
@@ -423,6 +429,10 @@ fun conduitMenuItemColors(
 /**
  * Shared scaffold for Settings sub-screens: [ConduitBackdrop] + [ConduitTopBar] +
  * [ReadableContentWidth] scrollable [LazyColumn] with [conduitSoftEdgeFade].
+ *
+ * When opened from Settings search, [anchorItemKeys] maps anchor titles to their `LazyColumn`
+ * item keys so off-screen sections scroll into view and uniquely-mapped items highlight
+ * automatically. Items whose `key` already matches an anchor title still scroll automatically.
  */
 @Composable
 fun SettingsSubpageScaffold(
@@ -434,11 +444,19 @@ fun SettingsSubpageScaffold(
     glowTint: Color? = null,
     actions: (@Composable RowScope.() -> Unit)? = null,
     listState: LazyListState = rememberLazyListState(),
+    anchorItemKeys: Map<String, Any> = emptyMap(),
     content: LazyListScope.() -> Unit,
 ) {
     val bottomChrome = LocalShellBottomChrome.current
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val bottomClearance = maxOf(SettingsBottomClearance, bottomChrome + 24.dp, navBarBottom + 32.dp)
+    val keyIndexFlow = remember { MutableStateFlow<Map<Any, Int>>(emptyMap()) }
+    val uniqueAnchorForKey = remember(anchorItemKeys) {
+        anchorItemKeys.entries
+            .groupBy({ it.value }, { it.key })
+            .mapNotNull { (itemKey, anchors) -> anchors.singleOrNull()?.let { itemKey to it } }
+            .toMap()
+    }
 
     ConduitBackdrop(
         modifier = modifier,
@@ -468,9 +486,59 @@ fun SettingsSubpageScaffold(
                         bottom = bottomClearance,
                     ),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
-                    content = content,
-                )
+                ) {
+                    val map = LinkedHashMap<Any, Int>()
+                    IndexingLazyListScope(this, map, uniqueAnchorForKey).content()
+                    keyIndexFlow.value = map
+                }
             }
         }
+    }
+    SettingsLandingScrollEffect(
+        listState = listState,
+        keyToIndex = keyIndexFlow,
+        anchorItemKeys = anchorItemKeys,
+    )
+}
+
+private class IndexingLazyListScope(
+    private val delegate: LazyListScope,
+    private val keyToIndex: MutableMap<Any, Int>,
+    private val uniqueAnchorForKey: Map<Any, String>,
+) : LazyListScope by delegate {
+    private var nextIndex = 0
+
+    override fun item(
+        key: Any?,
+        contentType: Any?,
+        content: @Composable LazyItemScope.() -> Unit,
+    ) {
+        if (key != null) keyToIndex[key] = nextIndex
+        nextIndex += 1
+        val anchor = key?.let { uniqueAnchorForKey[it] }
+        if (anchor == null) {
+            delegate.item(key, contentType, content)
+        } else {
+            delegate.item(key, contentType) {
+                Column(Modifier.fillMaxWidth().settingsSearchAnchor(anchor)) {
+                    CompositionLocalProvider(LocalAnchoredByScaffold provides anchor) {
+                        content()
+                    }
+                }
+            }
+        }
+    }
+
+    override fun items(
+        count: Int,
+        key: ((index: Int) -> Any)?,
+        contentType: (index: Int) -> Any?,
+        itemContent: @Composable LazyItemScope.(index: Int) -> Unit,
+    ) {
+        if (key != null) {
+            for (i in 0 until count) keyToIndex[key(i)] = nextIndex + i
+        }
+        nextIndex += count
+        delegate.items(count, key, contentType, itemContent)
     }
 }

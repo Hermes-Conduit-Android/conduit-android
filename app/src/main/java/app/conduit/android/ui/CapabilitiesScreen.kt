@@ -124,6 +124,20 @@ fun CapabilitiesScreen(connection: ConduitConnection, onBack: () -> Unit) {
     var reload by remember { mutableIntStateOf(0) }
     var tab by rememberSaveable { mutableStateOf(CapabilityTab.SKILLS) }
     var query by rememberSaveable { mutableStateOf("") }
+    val landing = LocalSettingsLanding.current
+    val skillsTitle = tr("Skills")
+    val toolsTitle = tr("Tools")
+    val connectorsTitle = tr("Connectors")
+    val pluginsTitle = tr("Plugins")
+    LaunchedEffect(landing) {
+        if (landing == null) return@LaunchedEffect
+        when {
+            toolsTitle in landing.anchors -> tab = CapabilityTab.TOOLS
+            connectorsTitle in landing.anchors -> tab = CapabilityTab.CONNECTORS
+            pluginsTitle in landing.anchors -> tab = CapabilityTab.PLUGINS
+            skillsTitle in landing.anchors -> tab = CapabilityTab.SKILLS
+        }
+    }
     val apps = rememberHostedApps(connection)
     val connectorsTab = remember { ConnectorsTabState() }
     // Browse Apps (empty) or one app's page (its slug). Saved like the page's own state, so a rotation keeps both.
@@ -248,7 +262,7 @@ fun CapabilitiesScreen(connection: ConduitConnection, onBack: () -> Unit) {
     ConduitBackdrop {
         Column(modifier = Modifier.fillMaxSize().navigationBarsPadding()) {
             ConduitTopBar(
-                title = tr("Capabilities"),
+                title = tr("Skills & tools"),
                 onBack = onBack,
             )
             ReadableContentWidth(
@@ -286,7 +300,9 @@ fun CapabilitiesScreen(connection: ConduitConnection, onBack: () -> Unit) {
 
                     // Floating glass 4-tab segmented bar
                     ConduitGlassControl(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .settingsSearchAnchor(tab.title, cornerRadius = ConduitRadius.ControlCapsule),
                         cornerRadius = ConduitRadius.ControlCapsule,
                     ) {
                         Row(

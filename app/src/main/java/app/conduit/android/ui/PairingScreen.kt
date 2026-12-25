@@ -255,11 +255,31 @@ fun PairingScreen(
         (state.transportPreference == PushTransportPreference.AUTO && state.distributors.isNotEmpty())
     val gatewayCount = maxOf(state.pairedGateways.size, state.devices.size)
 
+    val landing = LocalSettingsLanding.current
+    val advancedRelayTitle = tr("Advanced · Push relay")
+    LaunchedEffect(landing) {
+        if (landing != null && advancedRelayTitle in landing.anchors) advancedExpanded = true
+    }
+
     SettingsSubpageScaffold(
         title = tr("Notifications"),
         subtitle = topSubtitle,
         onBack = onBack,
         modifier = modifier,
+        anchorItemKeys = mapOf(
+            tr("This phone") to "pairing-this-phone",
+            tr("Push transport") to "pairing-transport",
+            tr("UnifiedPush distributors") to "pairing-unifiedpush",
+            tr("Background delivery") to "pairing-direct-live",
+            tr("Lock-screen privacy") to "pairing-detail",
+            tr("Turn progress") to "pairing-turn-progress",
+            tr("App icon badge") to "pairing-badge-mode",
+            tr("Notification types") to "pairing-event-types",
+            tr("End-to-end encryption") to "pairing-e2ee",
+            tr("Paired gateways") to "pairing-gateways",
+            advancedRelayTitle to "pairing-advanced-relay",
+            tr("Android Notification Channels") to "pairing-system-channels",
+        ),
         actions = {
             ConduitControlCapsule {
                 ConduitCapsuleIconButton(

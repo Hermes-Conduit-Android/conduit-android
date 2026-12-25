@@ -26,7 +26,7 @@ import java.io.InputStream
 class PickedFile(val name: String?, val size: Long?, private val open: (CancellationSignal) -> InputStream?) {
 
     /** Copies at most [limit] bytes into [copy]. Fewer than [size] is a file cut short, so a failure. */
-    suspend fun copyTo(copy: File, limit: Long): CopyOutcome = abandonable { signal ->
+    suspend fun copyTo(copy: File, limit: Long): CopyOutcome = abandonable({ copy.delete() }) { signal ->
         try {
             val input = open(signal) ?: return@abandonable CopyOutcome.Failed
             signal.setOnCancelListener { runCatching { input.close() } }
@@ -34,8 +34,6 @@ class PickedFile(val name: String?, val size: Long?, private val open: (Cancella
             if (outcome == CopyOutcome.Copied && copy.length() < (size ?: 0)) CopyOutcome.Failed else outcome
         } catch (_: Exception) {
             CopyOutcome.Failed
-        } finally {
-            if (signal.isCanceled) copy.delete()
         }
     }
 
@@ -64,13 +62,19 @@ class PickedFile(val name: String?, val size: Long?, private val open: (Cancella
 
 /**
  * Runs [block], which waits on another app, off the main thread. Cancelling tells that app through
- * the signal, also off the main thread, and goes on at once: an app that ignores it is left behind.
+ * the signal, also off the main thread, and goes on at once: an app that ignores it is left behind,
+ * and [clean] runs once it ends.
  */
-internal suspend fun <T> abandonable(block: (CancellationSignal) -> T): T = suspendCancellableCoroutine { waiting ->
+internal suspend fun <T> abandonable(clean: () -> Unit = {}, block: (CancellationSignal) -> T): T = suspendCancellableCoroutine { waiting ->
     val signal = CancellationSignal()
     val io = CoroutineScope(Dispatchers.IO)
     waiting.invokeOnCancellation { io.launch { signal.cancel() } }
-    io.launch { waiting.resumeWith(runCatching { block(signal) }) }
+    io.launch {
+        val result = runCatching { block(signal) }
+        // Not the signal, which may be told later than this ends.
+        if (!waiting.isActive) clean()
+        waiting.resumeWith(result)
+    }
 }
 
 /**
