@@ -137,6 +137,8 @@ import app.conduit.android.data.BotWorkStore
 import app.conduit.android.data.BotWorkStoreState
 import app.conduit.android.data.ChatCronReports
 import app.conduit.android.data.ChatDeviceSettings
+import app.conduit.android.data.ChatMutes
+import app.conduit.android.data.ChatMutesStore
 import app.conduit.android.data.ChatReducer
 import app.conduit.android.data.ComposerAction
 import app.conduit.android.data.ConnectionStatus
@@ -429,6 +431,8 @@ fun ChatScreen(
     onEditBot: (profile: String) -> Unit = {},
     /** Whether the connected host's plugin serves the `bot-workstreams` capability. */
     servesBotWorkstreams: Boolean = true,
+    /** Muted chats, shared with the Chats list (`ConduitApp.chatMutes`); null leaves Mute out of the `⋯` menu. */
+    chatMutes: ChatMutesStore? = null,
 ) {
     val context = LocalContext.current
     var voiceOpen by remember { mutableStateOf(false) }
@@ -1021,6 +1025,8 @@ fun ChatScreen(
         suspend { connection.pageStores(profile) }
     }
     val plugin by connection.pluginCapabilities.collectAsStateWithLifecycle()
+    val mutesStore = chatMutes?.takeIf { plugin.reports(ChatMutes.CAPABILITY) }
+    LaunchedEffect(mutesStore, viewModel.activeProfile) { mutesStore?.read(viewModel.activeProfile) }
     val keepsCardState = plugin.reports(CardStateAccess.CAPABILITY)
     val cardState = remember(viewModel, viewModel.cardChat, keepsCardState) {
         if (keepsCardState) viewModel.cardState() else null
@@ -1356,6 +1362,15 @@ fun ChatScreen(
                                             colors = menuColors,
                                             onClick = { menuOpen = false; viewModel.toggleDone() },
                                         )
+                                        val chatIds = viewModel.trackedSessionIds()
+                                        if (mutesStore != null && chatIds.isNotEmpty()) {
+                                            val mutes by mutesStore.mutes.collectAsStateWithLifecycle()
+                                            val profile = viewModel.activeProfile
+                                            ChatMuteMenuItems(mutes.muteFor(chatIds, profile, System.currentTimeMillis())) { duration ->
+                                                menuOpen = false
+                                                mutesStore.set(chatIds, duration, profile)
+                                            }
+                                        }
                                         // A workstream's chat isn't in the Chats list, where the headings are.
                                         listRow?.takeIf { viewModel.canFile(it) && activeWorkstream == null }?.let { row ->
                                             DropdownMenuItem(

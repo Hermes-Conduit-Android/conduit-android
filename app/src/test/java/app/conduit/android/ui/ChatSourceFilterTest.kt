@@ -112,6 +112,7 @@ class ChatSourceFilterTest {
                     onOpenScheduledJobs = {},
                     onOpenReorderPinned = {},
                     onToggleSection = {},
+                    canMute = false,
                     categoryActions = ChatCategoryActions(),
                     onOpenChat = { _, _ -> },
                     onAction = { _, _ -> },

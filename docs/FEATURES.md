@@ -1174,6 +1174,16 @@ section, until Hermes sends the live one. If Hermes answers with an error, the
 saved list and pins stay on screen and the error shows. The next successful load
 replaces them, so a chat unpinned on another device leaves Pinned then.
 
+### Muted chats
+
+Touch and hold a chat (or open its ⋯ menu) and pick **Mute Notifications** to
+silence it **For 15 Minutes**, **For 1 Hour**, **For 1 Day** or **Until I
+Unmute**. A muted chat has a crossed-out bell in the Chats list, and its menu
+says when a timed mute ends: tap that to unmute it. A timed mute goes by itself
+when it ends. The Conduit plugin on your Hermes host keeps the mutes, for each
+profile, so without a plugin that supports them the menus leave Mute out.
+Only replies are silenced: approvals and questions still notify.
+
 ### Chat categories
 
 Touch and hold a chat (or open its ⋯ menu) and pick **Category** to file it

@@ -130,6 +130,7 @@ class ChatCategoriesUiTest {
                     onOpenScheduledJobs = {},
                     onOpenReorderPinned = {},
                     onToggleSection = {},
+                    canMute = false,
                     categoryActions = ChatCategoryActions(
                         onToggleFold = { viewModel.toggleCategoryFold(it) },
                         onMove = { name, step, shown -> viewModel.moveCategory(name, step, shown) },

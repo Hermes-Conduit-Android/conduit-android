@@ -19,6 +19,7 @@ import app.conduit.android.data.BotWorkStore
 import app.conduit.android.data.ChatCache
 import app.conduit.android.data.ChatCategoriesScope
 import app.conduit.android.data.ChatCategoriesStore
+import app.conduit.android.data.ChatMutesStore
 import app.conduit.android.data.Connection
 import app.conduit.android.data.AppLock
 import app.conduit.android.data.CredentialStore
@@ -250,6 +251,13 @@ class ConduitApp : Application() {
     /** App-scoped chat categories of the open dashboard, shared with the person's other devices. */
     lateinit var chatCategories: ChatCategoriesStore
         private set
+
+    /** App-scoped muted chats of the open dashboard, shown in the Chats list and an open chat. */
+    val chatMutes by lazy {
+        ChatMutesStore(CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate), { dashboardRegistry.activeId() }) { method, path, profile, body ->
+            connection.dashboardPluginRequest(method, path, profile, emptyList(), body)
+        }
+    }
 
     @Volatile
     private var lastKnownBotProfiles: List<String> = emptyList()

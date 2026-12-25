@@ -623,11 +623,7 @@ fun SessionsScreen(
             SessionAction.ReorderPinned -> reorderOpen = true
             SessionAction.MarkDone -> viewModel.setDone(session, done = true)
             SessionAction.MarkNotDone -> viewModel.setDone(session, done = false)
-            SessionAction.Unmute -> viewModel.setChatMute(listOf(session), null)
-            SessionAction.MuteFifteenMinutes -> viewModel.setChatMute(listOf(session), ChatMutes.Duration.FIFTEEN_MINUTES)
-            SessionAction.MuteOneHour -> viewModel.setChatMute(listOf(session), ChatMutes.Duration.ONE_HOUR)
-            SessionAction.MuteOneDay -> viewModel.setChatMute(listOf(session), ChatMutes.Duration.ONE_DAY)
-            SessionAction.MuteUntilUnmuted -> viewModel.setChatMute(listOf(session), ChatMutes.Duration.UNTIL_UNMUTED)
+            is SessionAction.Mute -> viewModel.setChatMute(session, action.duration)
             SessionAction.Category -> categoryPrompt = ChatCategoryPrompt.File(session)
             SessionAction.Archive -> viewModel.archive(session)
             SessionAction.Delete -> deleteTarget = session
@@ -1094,6 +1090,7 @@ fun SessionsScreen(
                                                 collapsedSections.value = next
                                                 ChatListSections.save(prefsContext, next)
                                             },
+                                            canMute = pluginCaps.reports(ChatMutes.CAPABILITY),
                                             categoryActions = ChatCategoryActions(
                                                 onToggleFold = { viewModel.toggleCategoryFold(it) },
                                                 onMove = { name, step, shown -> viewModel.moveCategory(name, step, shown) },
@@ -1607,6 +1604,8 @@ internal fun V2ChatsTab(
     onOpenReorderPinned: () -> Unit,
     onToggleSection: (String) -> Unit,
     categoryActions: ChatCategoryActions,
+    /** Whether the host's plugin mutes chats (`chat-mute`). */
+    canMute: Boolean,
     onOpenChat: (String, String?) -> Unit,
     onAction: (SessionSummary, SessionAction) -> Unit,
     onRefresh: () -> Unit,
@@ -1784,9 +1783,6 @@ internal fun V2ChatsTab(
                     .toSet()
             }
             val nowMs = System.currentTimeMillis()
-            val isMuted: (SessionSummary) -> Boolean = { session ->
-                state.mutes.muteFor(listOf(session.id), state.currentProfile, nowMs) != null
-            }
 
             val needsApproval: (SessionSummary) -> Boolean = { session ->
                 (activeProfileNeedsApproval && session.hasUnreadActivity) || session.id in waitingSessionIds
@@ -1796,7 +1792,8 @@ internal fun V2ChatsTab(
                     session = session,
                     pinned = pinned,
                     done = session.id in state.doneIds,
-                    muted = isMuted(session),
+                    canMute = canMute,
+                    mute = state.mutes.muteFor(listOf(session.id), state.currentProfile, nowMs),
                     isRunning = activeProfileRunning && session.hasUnreadActivity,
                     needsApproval = needsApproval(session),
                     subtitle = SessionSubtitle.derive(
@@ -2634,7 +2631,8 @@ private fun SessionRowWithMenu(
     session: SessionSummary,
     pinned: Boolean,
     done: Boolean,
-    muted: Boolean,
+    canMute: Boolean,
+    mute: ChatMutes.Mute?,
     isRunning: Boolean,
     needsApproval: Boolean,
     subtitle: String? = null,
@@ -2645,7 +2643,6 @@ private fun SessionRowWithMenu(
     onAction: (SessionAction) -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
-    var muteMenuOpen by remember { mutableStateOf(false) }
     val view = LocalView.current
     Box {
         SessionRow(
@@ -2657,7 +2654,7 @@ private fun SessionRowWithMenu(
                 menuOpen = true
             },
             pinned = pinned,
-            muted = muted,
+            muted = mute != null,
             isRunning = isRunning,
             needsApproval = needsApproval,
             subtitle = subtitle,
@@ -2668,38 +2665,11 @@ private fun SessionRowWithMenu(
             expanded = menuOpen,
             onDismissRequest = { menuOpen = false },
         ) {
-            if (muted) {
-                DropdownMenuItem(
-                    text = { Text(tr("Unmute")) },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Rounded.NotificationsActive,
-                            contentDescription = null,
-                            tint = ConduitColors.TextSecondary,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    },
-                    onClick = {
-                        menuOpen = false
-                        onAction(SessionAction.Unmute)
-                    },
-                )
-            } else {
-                DropdownMenuItem(
-                    text = { Text(tr("Mute…")) },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Rounded.NotificationsOff,
-                            contentDescription = null,
-                            tint = ConduitColors.TextSecondary,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    },
-                    onClick = {
-                        menuOpen = false
-                        muteMenuOpen = true
-                    },
-                )
+            if (canMute) {
+                ChatMuteMenuItems(mute) { duration ->
+                    menuOpen = false
+                    onAction(SessionAction.Mute(duration))
+                }
             }
             DropdownMenuItem(
                 text = { Text(if (pinned) tr("Unpin") else tr("Pin")) },
@@ -2810,25 +2780,6 @@ private fun SessionRowWithMenu(
                     onAction(SessionAction.Delete)
                 },
             )
-        }
-        ConduitDropdownMenu(
-            expanded = muteMenuOpen,
-            onDismissRequest = { muteMenuOpen = false },
-        ) {
-            listOf(
-                tr("For 15 minutes") to SessionAction.MuteFifteenMinutes,
-                tr("For 1 hour") to SessionAction.MuteOneHour,
-                tr("For 1 day") to SessionAction.MuteOneDay,
-                tr("Until I unmute it") to SessionAction.MuteUntilUnmuted,
-            ).forEach { (label, action) ->
-                DropdownMenuItem(
-                    text = { Text(label) },
-                    onClick = {
-                        muteMenuOpen = false
-                        onAction(action)
-                    },
-                )
-            }
         }
     }
 }
@@ -2953,7 +2904,7 @@ internal fun SessionRow(
                     if (muted) {
                         Icon(
                             imageVector = Icons.Rounded.NotificationsOff,
-                            contentDescription = tr("Muted"),
+                            contentDescription = tr("Notifications muted"),
                             tint = ConduitColors.TextSecondary,
                             modifier = Modifier.size(14.dp),
                         )
@@ -3733,7 +3684,7 @@ private fun groupByDay(sessions: List<SessionSummary>): List<Pair<DaySection, Li
 /**
  * A row's time: clock time alone today, else abbreviated day and time.
  */
-private fun sessionTime(context: android.content.Context, epochSeconds: Double): String {
+internal fun sessionTime(context: android.content.Context, epochSeconds: Double): String {
     val then = (if (epochSeconds > 1e12) epochSeconds else epochSeconds * 1000.0).toLong()
     val date = Date(then)
     val now = Calendar.getInstance()

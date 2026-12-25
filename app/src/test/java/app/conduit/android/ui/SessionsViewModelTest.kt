@@ -5,7 +5,7 @@ import app.conduit.android.data.BotWorkSnapshot
 import app.conduit.android.data.BotWorkStore
 import app.conduit.android.data.ChatCache
 import app.conduit.android.data.ChatMutes
-import app.conduit.android.data.ChatMutesApi
+import app.conduit.android.data.ChatMutesStore
 import app.conduit.android.data.Credentials
 import app.conduit.android.data.DashboardRegistry
 import app.conduit.android.data.InMemoryCredentialStore
@@ -27,6 +27,7 @@ import app.conduit.android.proto.Parse
 import app.conduit.android.proto.Role
 import app.conduit.android.proto.SessionSummary
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
@@ -607,14 +608,15 @@ class SessionsViewModelTest {
             override suspend fun profiles(): List<String> { answer.await(); return listOf("default", "atlas") }
             override suspend fun doneIds(profile: String): Set<String> { answer.await(); return setOf(rows[0].id) }
         }
-        val mutesApi = ChatMutesApi(
-            request = { _, _, _ ->
+        val mutesStore = ChatMutesStore(
+            scope = CoroutineScope(dispatcher),
+            dashboardId = { "d1" },
+            request = { _, _, _, _ ->
                 answer.await()
                 Json.parseToJsonElement("""{"chats":[{"session_ids":["${rows[0].id}"]}]}""") as JsonObject
             },
-            profile = { "default" },
         )
-        val vm = SessionsViewModel(conn, store, mutesApi = mutesApi)
+        val vm = SessionsViewModel(conn, store, mutesStore = mutesStore)
         vm.refresh()
         advanceUntilIdle()
 
@@ -695,19 +697,20 @@ class SessionsViewModelTest {
         val conn = object : ConduitConnection by connection(rows).apply({ doneWriteResult = setOf(id) }) {
             override suspend fun doneIds(profile: String): Set<String> { reads.await(); return emptySet() }
         }
-        val mutesApi = ChatMutesApi(
-            request = { method, _, _ ->
+        val mutesStore = ChatMutesStore(
+            scope = CoroutineScope(dispatcher),
+            dashboardId = { "d1" },
+            request = { method, _, _, _ ->
                 if (method == "GET") reads.await()
                 val chats = if (method == "GET") "" else """{"session_ids":["$id"]}"""
                 Json.parseToJsonElement("""{"chats":[$chats]}""") as JsonObject
             },
-            profile = { "default" },
         )
-        val vm = SessionsViewModel(conn, store, mutesApi = mutesApi)
+        val vm = SessionsViewModel(conn, store, mutesStore = mutesStore)
         advanceUntilIdle()
 
         vm.setDone(rows[0], done = true)
-        vm.setChatMute(listOf(rows[0]), ChatMutes.Duration.UNTIL_UNMUTED)
+        vm.setChatMute(rows[0], ChatMutes.Duration.UNTIL_UNMUTED)
         advanceUntilIdle()
         reads.complete(Unit)
         advanceUntilIdle()
@@ -743,18 +746,19 @@ class SessionsViewModelTest {
     fun `a refused mute while the mutes are being read reads them again`() = runTest {
         val rows = fixtureSessions()
         var reads = 0
-        val mutesApi = ChatMutesApi(
-            request = { method, _, _ ->
+        val mutesStore = ChatMutesStore(
+            scope = CoroutineScope(dispatcher),
+            dashboardId = { "d1" },
+            request = { method, _, _, _ ->
                 if (method == "PUT") throw DashboardHttpException(503, "")
                 if (++reads == 1) awaitCancellation()
                 Json.parseToJsonElement("""{"chats":[{"session_ids":["${rows[1].id}"]}]}""") as JsonObject
             },
-            profile = { "default" },
         )
-        val vm = SessionsViewModel(connection(rows), store, mutesApi = mutesApi)
+        val vm = SessionsViewModel(connection(rows), store, mutesStore = mutesStore)
         advanceUntilIdle()
 
-        vm.setChatMute(listOf(rows[0]), ChatMutes.Duration.UNTIL_UNMUTED)
+        vm.setChatMute(rows[0], ChatMutes.Duration.UNTIL_UNMUTED)
         advanceUntilIdle()
 
         val mutes = vm.state.value.mutes
@@ -1132,9 +1136,10 @@ class SessionsViewModelTest {
             val baseUrl = server.url("/").toString().trimEnd('/')
             val started = mutableSetOf<String>()
             val release = CompletableDeferred<Unit>()
-            val mutesApi = ChatMutesApi(
-                request = { _, _, _ -> started += "mutes"; release.await(); JsonObject(emptyMap()) },
-                profile = { "default" },
+            val mutesStore = ChatMutesStore(
+                scope = CoroutineScope(dispatcher),
+                dashboardId = { "d1" },
+                request = { _, _, _, _ -> started += "mutes"; release.await(); JsonObject(emptyMap()) },
             )
             val pulseApi = PulseApi(DashboardHttp(baseUrl, AuthMode.Token("t"), OkHttpClient()))
             val base = connection(fixtureSessions()).apply {
@@ -1146,7 +1151,7 @@ class SessionsViewModelTest {
                 override suspend fun doneIds(profile: String): Set<String> { started += "done"; release.await(); return setOf("s1") }
                 override fun pulseApi(): PulseApi = pulseApi
             }
-            val vm = SessionsViewModel(conn, store, mutesApi = mutesApi)
+            val vm = SessionsViewModel(conn, store, mutesStore = mutesStore)
             advanceTimeBy(1)
             assertEquals(setOf("sessions", "profiles", "done", "mutes"), started)
             assertNotNull("pulseApi.feed should have started in parallel", server.takeRequest(3, TimeUnit.SECONDS))
