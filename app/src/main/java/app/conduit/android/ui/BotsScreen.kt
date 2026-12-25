@@ -172,6 +172,8 @@ import app.conduit.android.data.BotSearch
 import app.conduit.android.data.BotWorkRefresh
 import app.conduit.android.data.BotWorkSnapshot
 import app.conduit.android.data.BotWorkStore
+import app.conduit.android.data.CombinedDashboard
+import app.conduit.android.data.KeptDashboard
 import app.conduit.android.data.BotWorkStoreState
 import app.conduit.android.data.ChatDeviceSettings
 import app.conduit.android.data.FeedReportRow
@@ -180,6 +182,7 @@ import app.conduit.android.data.FeedsStore
 import app.conduit.android.data.NeedsYouItem
 import app.conduit.android.data.NeedsYouKind
 import app.conduit.android.data.NeedsYouStore
+import app.conduit.android.data.NotifierPluginCapabilities
 import app.conduit.android.data.SessionSubtitle
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
@@ -312,17 +315,21 @@ fun BotsScreen(
     /** Opens a hosted group room from `BotOverviewSheet` / `BotWorkPanel`. */
     onOpenGroupRoom: (roomId: String) -> Unit = {},
     /** Opens the Artifacts screen for a bot from `BotOverviewSheet`. */
-    onOpenBotArtifacts: (profile: String) -> Unit = {},
+    onOpenBotArtifacts: (bot: BotProfile) -> Unit = {},
+    /** The connected combined group, whose other dashboards' bots share this list. */
+    group: List<CombinedDashboard> = emptyList(),
+    /** Opens a chat of another combined dashboard in place: its dashboard, stored id and profile. */
+    onOpenFarChat: (dashboardId: String, sessionId: String, profile: String?) -> Unit = { _, _, _ -> },
     /** What the Chats tab lists: a lone bot's page offers a few of its chats to pick up again. */
     chats: SessionsUiState? = null,
     /** Opens the Chats tab. */
     onShowAllChats: () -> Unit = {},
     /** Reads [chats] again on a pull to refresh. */
     onRefreshChats: () -> Unit = {},
-    /** Opens the chat, room or workstream that waits on the user. */
-    onOpenWait: (NeedsYouItem) -> Unit = {},
+    /** Opens the chat, room or workstream of this bot that waits on the user. */
+    onOpenWait: (BotProfile, NeedsYouItem) -> Unit = { _, _ -> },
     /** Opens the list of everything a lone bot waits on the user for. */
-    onOpenWaiting: (profile: String) -> Unit = {},
+    onOpenWaiting: (BotProfile) -> Unit = {},
     /** The Inbox feeds: a lone bot's page shows its newest unread critical report. */
     feeds: FeedsStore? = null,
     onOpenReport: (dashboard: String?, FeedReportRow) -> Unit = { _, _ -> },
@@ -358,9 +365,15 @@ fun BotsScreen(
             viewModel.refreshStatuses()
         }
     }
+    LaunchedEffect(group) { viewModel.refreshOtherStatuses() }
 
     // The screen opens an Ask's chat, not the lookup: a rotation meanwhile replaces the navigation it would have used.
-    LaunchedEffect(state.asked) { viewModel.takeAsked()?.let { onOpenChat(it.stored, it.profile) } }
+    LaunchedEffect(state.asked, state.combined?.asked) {
+        viewModel.takeAsked()?.let { asked ->
+            if (asked.dashboardId == null) onOpenChat(asked.stored, asked.profile)
+            else onOpenFarChat(asked.dashboardId, asked.stored, asked.profile)
+        }
+    }
     DisposableEffect(viewModel) {
         onDispose { if (context.findActivity()?.isChangingConfigurations != true) viewModel.cancelAsk() }
     }
@@ -494,9 +507,13 @@ fun BotsScreen(
     // A lone bot's last reply comes from its chat's history: read now, when that chat may have moved on, and as
     // turns end. Conflated, so a slow read never holds up the app's other listeners.
     val replyBot = state.visible.singleOrNull().takeIf { layout != BotsLayout.List }
-    LaunchedEffect(replyBot?.name, replyBot?.canonicalSession, state.statuses[replyBot?.name], socketState) {
-        if (replyBot == null || socketState != SocketState.Open) return@LaunchedEffect
-        (effectiveConnection?.events ?: emptyFlow())
+    fun keptOf(bot: BotProfile): KeptDashboard? = bot.dashboardId?.let { id -> group.firstOrNull { it.id == id }?.kept }
+    fun linkOf(bot: BotProfile): ConduitConnection? = if (bot.dashboardId == null) effectiveConnection else keptOf(bot)?.link
+    val replyLink = replyBot?.let(::linkOf)
+    val replySocket by (replyLink?.state ?: fallbackSocketFlow).collectAsStateWithLifecycle()
+    LaunchedEffect(replyBot?.key, replyBot?.canonicalSession, replyBot?.let(state::statusOf), replyLink, replySocket) {
+        if (replyBot == null || replySocket != SocketState.Open) return@LaunchedEffect
+        (replyLink?.events ?: emptyFlow())
             .filter { it is StreamEvent.MessageComplete }
             .map { }
             .onStart { emit(Unit) }
@@ -505,15 +522,16 @@ fun BotsScreen(
     }
     // Its row names what waits, so that is read again on coming back to the app and as its chats ask or finish.
     val returns = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(replyBot?.name, socketState, returns) {
-        if (replyBot == null || socketState != SocketState.Open) return@LaunchedEffect
+    LaunchedEffect(replyBot?.key, replyLink, replySocket, returns) {
+        if (replyBot == null || replySocket != SocketState.Open) return@LaunchedEffect
+        val refresh = { viewModel.on(replyBot.dashboardId)?.refreshStatuses() }
         var away = false
         returns.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            if (away) viewModel.refreshStatuses()
+            if (away) refresh()
             away = true
-            effectiveConnection?.events
+            replyLink?.events
                 ?.filter { it is StreamEvent.ApprovalRequest || it is StreamEvent.ClarifyRequest || it is StreamEvent.MessageComplete }
-                ?.collect { viewModel.refreshStatuses() }
+                ?.collect { refresh() }
         }
     }
     val refreshScope = rememberCoroutineScope()
@@ -539,17 +557,23 @@ fun BotsScreen(
     }
 
     // Poll workstreams only while BotOverviewSheet is open, foregrounded, and work policy is on
-    // (iOS `BotWorkPanel` busy/idle cadence).
+    // (iOS `BotWorkPanel` busy/idle cadence), on the bot's own dashboard: once that one is back, it goes on.
+    val overviewFar = overviewBot?.let(::keptOf)
+    val overviewStore = if (overviewBot?.dashboardId == null) effectiveWorkStore else overviewFar?.botWork
+    val overviewSocket by (overviewBot?.let(::linkOf)?.state ?: fallbackSocketFlow).collectAsStateWithLifecycle()
+    val fallbackCapabilities = remember { MutableStateFlow(NotifierPluginCapabilities()) }
+    val overviewCapabilities by (overviewFar?.link?.pluginCapabilities ?: fallbackCapabilities).collectAsStateWithLifecycle()
+    val overviewServesWork = if (overviewFar == null) servesBotWorkstreams else overviewCapabilities.servesBotWorkstreams
     LaunchedEffect(
-        overviewBot?.name,
-        socketState,
-        servesBotWorkstreams,
-        effectiveWorkStore,
+        overviewBot?.key,
+        overviewSocket,
+        overviewServesWork,
+        overviewStore,
         isLifecycleResumed,
     ) {
         val target = overviewBot ?: return@LaunchedEffect
-        val store = effectiveWorkStore ?: return@LaunchedEffect
-        if (!servesBotWorkstreams || socketState != SocketState.Open || !isLifecycleResumed) {
+        val store = overviewStore ?: return@LaunchedEffect
+        if (!overviewServesWork || overviewSocket != SocketState.Open || !isLifecycleResumed) {
             return@LaunchedEffect
         }
         while (true) {
@@ -560,17 +584,22 @@ fun BotsScreen(
         }
     }
 
-    val openBot: (BotProfile) -> Unit = { bot -> viewModel.openChat(bot, onOpenChat) }
+    val openBot: (BotProfile) -> Unit = { bot ->
+        viewModel.openChat(bot) { stored, profile ->
+            if (bot.dashboardId == null) onOpenChat(stored, profile) else onOpenFarChat(bot.dashboardId, stored, profile)
+        }
+    }
     val handleStatusTap: (BotProfile, BotPortraitStatus) -> Unit = { bot, status ->
         Haptics.tap(view)
-        val wait = viewModel.chatWaitForPillTap(
+        val wait = viewModel.on(bot.dashboardId)?.chatWaitForPillTap(
             profile = bot.name,
             status = status,
-            servesBotWorkstreams = servesBotWorkstreams,
+            servesBotWorkstreams = keptOf(bot)?.link?.servesBotWorkstreams ?: servesBotWorkstreams,
         )
         val waitSessionId = wait?.sessionIds?.firstOrNull { it.isNotBlank() }
         if (wait != null && waitSessionId != null) {
-            onOpenNeedsYouChat(waitSessionId, wait.profile)
+            if (bot.dashboardId == null) onOpenNeedsYouChat(waitSessionId, wait.profile)
+            else onOpenFarChat(bot.dashboardId, waitSessionId, wait.profile)
         } else if (effectiveWorkStore != null) {
             overviewBot = bot
         } else {
@@ -578,6 +607,7 @@ fun BotsScreen(
         }
     }
     val workUi = BotsHomeWorkUi(
+        group = group,
         workStore = effectiveWorkStore,
         snapshots = workStoreState.snapshots,
         servesBotWorkstreams = servesBotWorkstreams,
@@ -602,8 +632,7 @@ fun BotsScreen(
     }
     val triggerRefresh: () -> Unit = {
         isRefreshing = true
-        viewModel.reload()
-        viewModel.refreshStatuses()
+        viewModel.refresh()
         if (state.visible.size == 1) {
             onRefreshChats()
             refreshScope.launch { feeds?.refresh() }
@@ -625,10 +654,10 @@ fun BotsScreen(
         canReorder = onReorder != null && state.visible.size > 1,
         canDelete = { bot -> viewModel.canDelete(bot) },
         canShowWork = { bot ->
-            if (effectiveWorkStore == null || !servesBotWorkstreams) {
+            if (workUi.storeOf(bot) == null) {
                 false
             } else {
-                val snap = workStoreState.snapshot(bot.name)
+                val snap = workUi.snapshotOf(bot)
                 snap == null || snap.isOn || snap.items.isNotEmpty() || snap.resolvedCount > 0
             }
         },
@@ -645,9 +674,7 @@ fun BotsScreen(
         onDelete = { bot -> deleteFor = bot },
     )
 
-    val hiddenBots = remember(state.roster) {
-        BotProfile.displayOrder(state.roster.filter { it.isHiddenByMeta })
-    }
+    val hiddenBots = remember(state.roster, state.combined?.bots) { state.hidden }
     val isSearching = searchOpen || state.query.isNotBlank()
     val matchingHiddenBots = remember(hiddenBots, state.query) {
         if (state.query.isBlank()) hiddenBots else hiddenBots.filter { BotSearch.matches(it, state.query) }
@@ -723,7 +750,7 @@ fun BotsScreen(
             onOpenInbox = onOpenInbox,
         )
 
-        state.notice?.let { message ->
+        (state.notice ?: state.combined?.notice)?.let { message ->
             SettingsNoticeBanner(
                 message = tr(message),
                 isPositive = true,
@@ -732,7 +759,7 @@ fun BotsScreen(
                     .clickable { viewModel.clearNotice() },
             )
         }
-        state.error?.let { message ->
+        (state.error ?: state.combined?.error)?.let { message ->
             SettingsNoticeBanner(
                 message = tr(message),
                 isError = true,
@@ -771,7 +798,8 @@ fun BotsScreen(
                     }
                 }
 
-                state.unsupported && roomsState.rooms.isEmpty() -> {
+                // Said of the dashboard on screen: another one's bots still show.
+                state.unsupported && roomsState.rooms.isEmpty() && state.combined?.bots.isNullOrEmpty() -> {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         ConduitEmptyState(
                             icon = Icons.Rounded.SmartToy,
@@ -863,24 +891,26 @@ fun BotsScreen(
                                 else -> BotsAdaptiveLayout.forGridCount(state.shown.size, largeFontScale)
                             }
 
-                            // Chats lists one profile at a time, so its rows may be another bot's.
-                            val soloBot = state.shown.singleOrNull()?.name
+                            // Chats lists one profile of this dashboard at a time, so its rows may be another bot's.
+                            val soloBot = state.shown.singleOrNull()?.takeIf { it.dashboardId == null }?.name
                             val soloChats: (@Composable () -> Unit)? = chats
                                 ?.takeIf { list -> list.homeChats.firstOrNull()?.let { it.profile ?: list.currentProfile } == soloBot }
                                 ?.let { { SoloBotChatsSection(it, onOpenChat, onShowAllChats) } }
 
                             val soloAlerts = if (adaptiveMode == BotsAdaptiveLayout.Solo) {
+                                val bot = state.shown.first()
                                 listOfNotNull(
                                     soloWaits(
-                                        bot = state.shown.first(),
-                                        status = state.statuses[soloBot],
-                                        waitingChatTitle = state.waitingChatTitles[soloBot],
-                                        store = effectiveNeedsYouStore,
+                                        bot = bot,
+                                        status = state.statusOf(bot),
+                                        waitingChatTitle = state.waitingTitleOf(bot),
+                                        store = if (bot.dashboardId == null) effectiveNeedsYouStore else keptOf(bot)?.needsYou,
                                         workUi = workUi,
                                         onOpenItem = onOpenWait,
                                         onOpenAll = onOpenWaiting,
                                     ),
-                                    feeds?.let { soloCriticalReport(it, state.shown.first().name, onOpenReport) },
+                                    // The Inbox is this dashboard's alone.
+                                    feeds?.takeIf { bot.dashboardId == null }?.let { soloCriticalReport(it, bot.name, onOpenReport) },
                                 )
                             } else {
                                 emptyList()
@@ -900,7 +930,7 @@ fun BotsScreen(
                                 largeFontScale = largeFontScale,
                                 motionAllowed = !reduceMotion,
                                 onOpen = openBot,
-                                askDrafts = viewModel.askDrafts,
+                                askDrafts = viewModel.on(state.shown.firstOrNull()?.dashboardId)?.askDrafts ?: viewModel.askDrafts,
                                 onAsk = viewModel::ask,
                                 actions = actions,
                                 menuCallbacks = botMenuCallbacks,
@@ -969,9 +999,15 @@ fun BotsScreen(
     }
 
     overviewBot?.let { bot ->
-        val store = effectiveWorkStore
+        val far = keptOf(bot)
+        val store = if (bot.dashboardId == null) effectiveWorkStore else far?.botWork
         if (store != null) {
-            val roomsById = remember(roomsState.rooms) { roomsState.rooms.associateBy { it.roomId } }
+            // The rooms listed here are this dashboard's, so another one's bot names none.
+            val roomsById = remember(roomsState.rooms, far) {
+                if (far == null) roomsState.rooms.associateBy { it.roomId } else emptyMap()
+            }
+            val farState by (far?.link?.state ?: fallbackSocketFlow).collectAsStateWithLifecycle()
+            val isConnected = (if (far == null) socketState else farState) == SocketState.Open
             BotOverviewSheet(
                 workStore = store,
                 profile = bot.name,
@@ -985,17 +1021,18 @@ fun BotsScreen(
                     val sid = item.sessionId.trim()
                     if (sid.isNotEmpty()) {
                         overviewBot = null
-                        onOpenWorkstreamSession(sid, bot.name)
+                        if (bot.dashboardId == null) onOpenWorkstreamSession(sid, bot.name)
+                        else onOpenFarChat(bot.dashboardId, sid, bot.name)
                     }
                 },
-                showsWork = servesBotWorkstreams,
-                isConnected = socketState == SocketState.Open,
+                showsWork = workUi.storeOf(bot) != null,
+                isConnected = isConnected,
                 botAvatar = {
                     BotFace(
                         bot = bot,
                         size = 52.dp,
-                        picture = state.pictures[bot.name],
-                        moving = state.moving[bot.name],
+                        picture = state.pictureOf(bot),
+                        moving = state.movingOf(bot),
                     )
                 },
                 roomNameForId = { roomId -> roomsById[roomId]?.name },
@@ -1023,22 +1060,22 @@ fun BotsScreen(
                         answer = answer,
                     )
                     if (answered) {
-                        effectiveNeedsYouStore?.dropAnsweredQuestion(
+                        (if (far != null) far.needsYou else effectiveNeedsYouStore)?.dropAnsweredQuestion(
                             questionId = question.id,
                             profile = bot.name,
-                            dashboardId = app?.activeWorkDashboardScope(),
+                            dashboardId = far?.id ?: app?.activeWorkDashboardScope(),
                         )
                     }
                 },
                 artifactsContent = {
                     BotOverviewArtifactsTab(
                         botName = botDisplayName(bot),
-                        connection = effectiveConnection,
+                        connection = far?.link ?: effectiveConnection,
                         profile = bot.name,
-                        isConnected = socketState == SocketState.Open,
+                        isConnected = isConnected,
                         onOpenArtifacts = {
                             overviewBot = null
-                            onOpenBotArtifacts(bot.name)
+                            onOpenBotArtifacts(bot)
                         },
                     )
                 },
@@ -1286,6 +1323,7 @@ private sealed interface BotsAdaptiveLayout {
 
 /** Workstreams UI state and handlers threaded through Bots Home cells and Solo layout. */
 private data class BotsHomeWorkUi(
+    val group: List<CombinedDashboard>,
     val workStore: BotWorkStore?,
     val snapshots: Map<String, BotWorkSnapshot>,
     val servesBotWorkstreams: Boolean,
@@ -1293,7 +1331,18 @@ private data class BotsHomeWorkUi(
     val isOverviewOpen: Boolean,
     val onOpenOverview: (BotProfile) -> Unit,
     val onStatusTap: (BotProfile, BotPortraitStatus) -> Unit,
-)
+) {
+    private fun keptOf(bot: BotProfile) = group.firstOrNull { it.id == bot.dashboardId }?.kept
+
+    /** The work of [bot]'s own dashboard, or null when it serves none. */
+    fun storeOf(bot: BotProfile): BotWorkStore? =
+        if (bot.dashboardId == null) workStore.takeIf { servesBotWorkstreams }
+        else keptOf(bot)?.takeIf { it.link.servesBotWorkstreams }?.botWork
+
+    fun snapshotOf(bot: BotProfile): BotWorkSnapshot? =
+        if (bot.dashboardId == null) snapshots[bot.name].takeIf { servesBotWorkstreams }
+        else storeOf(bot)?.snapshot(bot.name)
+}
 
 private class BotContextMenuCallbacks(
     val canEdit: Boolean,
@@ -1749,7 +1798,7 @@ private fun BotsAdaptiveRoster(
             when (mode) {
                 BotsAdaptiveLayout.Solo -> {
                     val soloBot = state.shown.first()
-                    item(key = "solo:${soloBot.name}") {
+                    item(key = "solo:${soloBot.key}") {
                         SoloBotSection(
                             bot = soloBot,
                             state = state,
@@ -1771,7 +1820,7 @@ private fun BotsAdaptiveRoster(
                 BotsAdaptiveLayout.Pair -> {
                     val first = state.shown[0]
                     val second = state.shown[1]
-                    item(key = "pair:${first.name}:${second.name}") {
+                    item(key = "pair:${first.key}:${second.key}") {
                         PairBotsSection(
                             first = first,
                             second = second,
@@ -2764,15 +2813,15 @@ private fun soloWaits(
     waitingChatTitle: String?,
     store: NeedsYouStore?,
     workUi: BotsHomeWorkUi,
-    onOpenItem: (NeedsYouItem) -> Unit,
-    onOpenAll: (profile: String) -> Unit,
+    onOpenItem: (BotProfile, NeedsYouItem) -> Unit,
+    onOpenAll: (BotProfile) -> Unit,
 ): SoloBotAlert? {
     val none = remember { MutableStateFlow(emptyList<NeedsYouItem>()) }
     val items by (store?.items ?: none).collectAsStateWithLifecycle()
     val waits = BotsWorkstreamsLogic.waits(bot.name, items, status) ?: return null
     val newest = waits.newest
     // Work tracking that was turned off keeps its last list: it names nothing.
-    val work = workUi.snapshots[bot.name]?.takeIf { it.isOn }
+    val work = workUi.snapshotOf(bot)?.takeIf { it.isOn }
     val waitingWork = if (newest == null) work?.items?.firstOrNull { it.needsYou }?.shownTitle else null
     val title = when {
         newest != null -> BotWorkTextRender.plainPreview(newest.summary).ifBlank { newest.kindLine }
@@ -2792,8 +2841,8 @@ private fun soloWaits(
             when {
                 // Known by its count alone: it opens where the portrait's own pill does.
                 newest == null -> workUi.onStatusTap(bot, BotPortraitStatus.NeedsYou(waits.count))
-                waits.count > 1 && waits.allListed -> onOpenAll(bot.name)
-                else -> onOpenItem(newest)
+                waits.count > 1 && waits.allListed -> onOpenAll(bot)
+                else -> onOpenItem(bot, newest)
             }
         },
     )
@@ -2898,9 +2947,10 @@ private fun SoloBotSection(
 ) {
     val botName = botDisplayName(bot)
     val bio = bot.profileDescription.trim()
-    val reply = state.lastReplies[bot.canonicalSession?.id]
-    val hasWork = workUi.workStore != null && workUi.servesBotWorkstreams &&
-        BotWorkChatChromeLogic.botsHomeWorkPreview(workUi.snapshots[bot.name]).isNotEmpty()
+    val reply = state.lastReplyOf(bot)
+    val workStore = workUi.storeOf(bot)
+    val workSnapshot = workStore?.state?.collectAsStateWithLifecycle()?.value?.snapshot(bot.name)
+    val hasWork = BotWorkChatChromeLogic.botsHomeWorkPreview(workSnapshot).isNotEmpty()
 
     BoxWithConstraints(
         modifier = Modifier
@@ -2961,7 +3011,7 @@ private fun SoloBotSection(
                     botName = botName,
                     text = askDraft,
                     onTextChange = onAskDraftChange,
-                    sending = state.opening != null,
+                    sending = state.opensChat,
                     onSend = onAsk,
                 )
             }
@@ -2970,9 +3020,9 @@ private fun SoloBotSection(
                 Column(modifier = Modifier.weight(1f).then(columnModifier), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     alerts.forEach { SoloBotAlertRow(it) }
                     chatsSection?.invoke()
-                    if (hasWork) {
+                    if (hasWork && workStore != null) {
                         BotsHomeWorkSection(
-                            workStore = workUi.workStore,
+                            workStore = workStore,
                             profile = bot.name,
                             botName = botName,
                             onOpenOverview = { workUi.onOpenOverview(bot) },
@@ -3343,11 +3393,11 @@ private fun BotPortraitCell(
     val view = LocalView.current
     val reduceMotion = rememberReduceMotion()
     val botName = botDisplayName(bot)
-    val opening = state.opening == bot.name
-    val status = state.statuses[bot.name]
+    val opening = state.isOpening(bot)
+    val status = state.statusOf(bot)
     val activeStatus = status?.takeIf { it != BotPortraitStatus.Idle }
     val pillStatus = activeStatus?.takeIf { showsNeedsYou || it !is BotPortraitStatus.NeedsYou }
-    val isDropTarget = allowDrag && actions.drag?.targetKey == BotDrop.botKey(bot.name)
+    val isDropTarget = allowDrag && actions.drag?.targetKey == BotDrop.botKey(state.orderKey(bot))
     val botColor = remember(bot.shownColor, bot.starterFace, ConduitColors.Accent) {
         botColorOf(bot.shownColor)
             ?: bot.faceLook?.let { toColor(it.rgb) }
@@ -3355,10 +3405,10 @@ private fun BotPortraitCell(
     }
 
     // Finish ripple & green checkmark badge on live `readyCount` increase (iOS `BotPortraitCell.ReadyCount`).
-    val currentSnapshot = if (workUi.servesBotWorkstreams) workUi.snapshots[bot.name] else null
+    val currentSnapshot = workUi.snapshotOf(bot)
     val readySample = BotReadyCountSample.of(workUi.dashboardKey, currentSnapshot)
-    var previousReadySample by remember(bot.name) { mutableStateOf<BotReadyCountSample?>(null) }
-    var finishedAtMs by remember(bot.name) { mutableStateOf<Long?>(null) }
+    var previousReadySample by remember(bot.key) { mutableStateOf<BotReadyCountSample?>(null) }
+    var finishedAtMs by remember(bot.key) { mutableStateOf<Long?>(null) }
     LaunchedEffect(readySample) {
         val prev = previousReadySample
         previousReadySample = readySample
@@ -3420,7 +3470,7 @@ private fun BotPortraitCell(
             .fillMaxWidth()
             .scale(cellScale)
             .conduitPressable(interactionSource = interactionSource, reduceMotion = reduceMotion)
-            .botDropTarget(BotDrop.botKey(bot.name), dragState)
+            .botDropTarget(BotDrop.botKey(state.orderKey(bot)), dragState)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -3431,13 +3481,13 @@ private fun BotPortraitCell(
             )
             // Long-press + drag moves or files the bot; long-press alone opens its anchored DropdownMenu.
             .botDragSource(
-                bot = bot.name,
+                bot = state.orderKey(bot),
                 drag = dragState,
                 onMenu = {
                     Haptics.longPress(view)
                     menuExpanded = true
                 },
-                onDrop = { key -> actions.onDrop(bot.name, key) },
+                onDrop = { key -> actions.onDrop(state.orderKey(bot), key) },
             )
             .semantics(mergeDescendants = true) {
                 contentDescription = trf("Open %s", botName)
@@ -3640,8 +3690,8 @@ private fun BotPortraitCell(
                 BotFace(
                     bot = bot,
                     size = portraitSize,
-                    picture = state.pictures[bot.name],
-                    moving = state.moving[bot.name].takeIf { !workUi.isOverviewOpen },
+                    picture = state.pictureOf(bot),
+                    moving = state.movingOf(bot).takeIf { !workUi.isOverviewOpen },
                 )
 
                 if (opening) {
@@ -3677,6 +3727,16 @@ private fun BotPortraitCell(
                         modifier = Modifier.size(11.dp),
                     )
                 }
+            }
+
+            state.combined?.mark(bot)?.let { mark ->
+                // The status pill lies over the bottom rim, so the badge sits above it.
+                val lift = if (!largeFontScale && activeStatus != null) (-16).dp else 2.dp
+                DashboardBadge(
+                    mark = mark,
+                    modifier = Modifier.align(Alignment.BottomEnd).offset(x = 2.dp, y = lift),
+                    size = if (portraitSize > 80.dp) 24.dp else 18.dp,
+                )
             }
 
             if (finishedAtMs != null && activeStatus !is BotPortraitStatus.NeedsYou) {
@@ -3922,7 +3982,7 @@ private fun CategoryHeading(
     val view = LocalView.current
     val folded = section.id in state.folded
     val waiting = if (folded) {
-        section.items.sumOf { (state.statuses[it.name] as? BotPortraitStatus.NeedsYou)?.count ?: 0 }
+        section.items.sumOf { (state.statusOf(it) as? BotPortraitStatus.NeedsYou)?.count ?: 0 }
     } else {
         0
     }
@@ -4014,7 +4074,7 @@ private fun BotsList(
                 )
             }
         } else if (isSearching) {
-            items(state.shown, key = { it.name }) { bot ->
+            items(state.shown, key = { it.key }) { bot ->
                 BotRow(bot = bot, state = state, onOpen = onOpen, menuCallbacks = menuCallbacks, workUi = workUi)
             }
         } else if (hasPinnedBand) {
@@ -4028,7 +4088,7 @@ private fun BotsList(
                         .padding(horizontal = ConduitSpacing.ScreenHorizontal, vertical = 2.dp),
                 )
             }
-            items(pinned, key = { "pinned:${it.name}" }) { bot ->
+            items(pinned, key = { "pinned:${it.key}" }) { bot ->
                 BotRow(bot = bot, state = state, onOpen = onOpen, menuCallbacks = menuCallbacks, workUi = workUi)
             }
             val restSections = if (state.sections != null) {
@@ -4042,7 +4102,7 @@ private fun BotsList(
                         CategoryHeading(section = section, state = state, actions = actions)
                     }
                     if (section.id !in state.folded) {
-                        items(section.items, key = { "${section.id}/${it.name}" }) { bot ->
+                        items(section.items, key = { "${section.id}/${it.key}" }) { bot ->
                             BotRow(bot = bot, state = state, onOpen = onOpen, menuCallbacks = menuCallbacks, workUi = workUi)
                         }
                     }
@@ -4061,14 +4121,14 @@ private fun BotsList(
                             ),
                     )
                 }
-                items(rest, key = { "rest:${it.name}" }) { bot ->
+                items(rest, key = { "rest:${it.key}" }) { bot ->
                     BotRow(bot = bot, state = state, onOpen = onOpen, menuCallbacks = menuCallbacks, workUi = workUi)
                 }
             }
         } else {
             val sections = state.sections
             if (sections == null) {
-                items(state.shown, key = { it.name }) { bot ->
+                items(state.shown, key = { it.key }) { bot ->
                     BotRow(bot = bot, state = state, onOpen = onOpen, menuCallbacks = menuCallbacks, workUi = workUi)
                 }
             } else {
@@ -4077,7 +4137,7 @@ private fun BotsList(
                         CategoryHeading(section = section, state = state, actions = actions)
                     }
                     if (section.id !in state.folded) {
-                        items(section.items, key = { "${section.id}/${it.name}" }) { bot ->
+                        items(section.items, key = { "${section.id}/${it.key}" }) { bot ->
                             BotRow(bot = bot, state = state, onOpen = onOpen, menuCallbacks = menuCallbacks, workUi = workUi)
                         }
                     }
@@ -4086,7 +4146,7 @@ private fun BotsList(
         }
 
         if (isSearching && matchingHiddenBots.isNotEmpty()) {
-            items(matchingHiddenBots, key = { "search-hidden:${it.name}" }) { bot ->
+            items(matchingHiddenBots, key = { "search-hidden:${it.key}" }) { bot ->
                 Box(Modifier.alpha(0.6f)) {
                     BotRow(bot = bot, state = state, onOpen = onOpen, menuCallbacks = menuCallbacks, workUi = workUi)
                 }
@@ -4100,7 +4160,7 @@ private fun BotsList(
                 )
             }
             if (showHiddenBots) {
-                items(hiddenBots, key = { "hidden:${it.name}" }) { bot ->
+                items(hiddenBots, key = { "hidden:${it.key}" }) { bot ->
                     Box(Modifier.alpha(0.6f)) {
                         BotRow(bot = bot, state = state, onOpen = onOpen, menuCallbacks = menuCallbacks, workUi = workUi)
                     }
@@ -4135,8 +4195,8 @@ private fun BotRow(
     val view = LocalView.current
     val reduceMotion = rememberReduceMotion()
     val botName = botDisplayName(bot)
-    val opening = state.opening == bot.name
-    val activeStatus = state.statuses[bot.name]?.takeIf { it != BotPortraitStatus.Idle }
+    val opening = state.isOpening(bot)
+    val activeStatus = state.statusOf(bot)?.takeIf { it != BotPortraitStatus.Idle }
     val botColor = remember(bot.shownColor, bot.starterFace, ConduitColors.Accent) {
         botColorOf(bot.shownColor)
             ?: bot.faceLook?.let { toColor(it.rgb) }
@@ -4206,8 +4266,9 @@ private fun BotRow(
                             )
                         }
                     }
-                    BotFace(bot = bot, size = 44.dp, picture = state.pictures[bot.name])
+                    BotFace(bot = bot, size = 44.dp, picture = state.pictureOf(bot))
                 }
+                state.combined?.mark(bot)?.let { DashboardBadge(it, modifier = Modifier.align(Alignment.BottomEnd)) }
                 if (activeStatus is BotPortraitStatus.NeedsYou) {
                     Box(
                         modifier = Modifier
@@ -4474,9 +4535,9 @@ internal fun parseHexColor(raw: String?): Color? {
 /** What dropping [moved] on [key] does: before another portrait, or filed under a heading (Other takes it out). */
 private fun dropPortrait(viewModel: BotsViewModel, state: BotsUiState, moved: String, key: String?) {
     when (val drop = BotDrop.of(key) ?: return) {
-        is BotDrop.Before -> viewModel.moveBot(moved, drop.bot, state.shown.map { it.name })
+        is BotDrop.Before -> viewModel.moveBot(moved, drop.bot, state.shown.map(state::orderKey))
         is BotDrop.File -> {
-            val bot = state.roster.firstOrNull { it.name == moved } ?: return
+            val bot = state.visible.firstOrNull { state.orderKey(it) == moved } ?: return
             val (found, name) = BotDrop.categoryFor(drop.sectionId, state.sections)
             if (found) viewModel.fileBot(bot, name)
         }

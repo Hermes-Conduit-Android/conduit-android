@@ -196,6 +196,7 @@
     <string name="l_10e144b35710" formatted="false">"Schleife stoppen"</string>
     <string name="l_10eeedd1ae22" formatted="false">"Das kam in meinem Chat „%1$s“ auf (Sitzung %2$s). Schau dort nach, wenn du mehr davon brauchst, was gesagt wurde."</string>
     <string name="l_10f19ca8e968" formatted="false">"Conduit konnte diesen Chat auf Hermes nicht bestätigen, daher wurde nichts gesendet. Versuche es erneut."</string>
+    <string name="l_1105f64ce0f5" formatted="false">"Andere Dashboards"</string>
     <string name="l_114f63780c16" formatted="false">"Geparkt (läuft nicht)"</string>
     <string name="l_1153a58d5762" formatted="false">"Die Chats hier sind unter Filter &gt; Quellen &gt; In Chats anzeigen ausgeblendet. Setze dort wieder ein Häkchen, um sie anzuzeigen."</string>
     <string name="l_117d69e9358a" formatted="false">"Hermes möchte ein Ereignis hinzufügen"</string>
@@ -616,6 +617,7 @@
     <string name="l_35c56cb4c1ee" formatted="false">"%s hat dich eingeladen, antworte bis %s"</string>
     <string name="l_35d83eb13d42" formatted="false">"Melde dich bei Conduit auf deinem Windows-PC oder Mac an, ohne etwas einzutippen. Öffne dort Conduit, wähle „Mit deinem iPhone koppeln“ und scanne den angezeigten Code."</string>
     <string name="l_35f49dcfbfb2" formatted="false">"Gesendet"</string>
+    <string name="l_35fbb7ab67f7" formatted="false">"Anmeldung erforderlich"</string>
     <string name="l_3606d0275a9e" formatted="false">"Hermes möchte eine Erinnerung hinzufügen"</string>
     <string name="l_364e701f18f5" formatted="false">"Neuer Chat"</string>
     <string name="l_3653a4fc5c9a" formatted="false">"Updates verfügbar: %s"</string>
@@ -843,6 +845,7 @@
     <string name="l_4b857b1dfe4d" formatted="false">"Systemstandard"</string>
     <string name="l_4b892fe0c040" formatted="false">"Verzeichnis"</string>
     <string name="l_4bab2d8fe13f" formatted="false">"Mehr"</string>
+    <string name="l_4bb69fc60139" formatted="false">"Im Hintergrund verbunden"</string>
     <string name="l_4bb80e0eb189" formatted="false">"Bildschirm öffnen"</string>
     <string name="l_4bed336194a9" formatted="false">"Ausgabe"</string>
     <string name="l_4bf18e376494" formatted="false">"ANTWORT WIRD GESENDET"</string>
@@ -1433,6 +1436,7 @@
     <string name="l_82b34a3a0241" formatted="false">"Die Installation fügt dem Hermes-Host einen kleinen Desktop und seine Pakete hinzu (etwa 1 GB Speicher). Hermes fragt nach dem Passwort des Hosts, falls es eins braucht."</string>
     <string name="l_82bd72a326cc" formatted="false">"Noch nicht geprüft"</string>
     <string name="l_82e4590b852c" formatted="false">"Startwartezeit für Delegierte"</string>
+    <string name="l_82ed5a674ffb" formatted="false">"Keine Verbindung. Neuer Versuch folgt."</string>
     <string name="l_82fb1d5144a8" formatted="false">"Aktuell"</string>
     <string name="l_83024eb858bf" formatted="false">"Bemerkt"</string>
     <string name="l_8324f3399655" formatted="false">"Du sagtest: falscher Zeitpunkt"</string>
@@ -1812,6 +1816,7 @@
     <string name="l_a4af3b2ceab3" formatted="false">"Wie in Chats"</string>
     <string name="l_a4e29452eacd" formatted="false">"Nichts hat geklingelt: Etwas vor dem Push-Relay, etwa eine Firewall oder Sperrliste, hat deinen Hermes-Host abgewiesen."</string>
     <string name="l_a4eb7cdda5cc" formatted="false">"Neuer Token …"</string>
+    <string name="l_a5034a6be7d2" formatted="false">"Kombinierte Dashboards verbinden sich, wenn Conduit öffnet, bis zu vier gleichzeitig, und bleiben verbunden, während du ein anderes nutzt, sodass der Wechsel zwischen ihnen schnell geht. Eines, bei dem du dich anmelden musst, wartet, bis du es öffnest. Schalte zwei oder mehr ein."</string>
     <string name="l_a52c203d8fee" formatted="false">"Hermes möchte %s ändern"</string>
     <string name="l_a56516589a39" formatted="false">"Nicht hinzugefügt"</string>
     <string name="l_a56961d6ca74" formatted="false">"· gestoppt"</string>
@@ -1888,6 +1893,7 @@
     <string name="l_ab23fbe6eeaf" formatted="false">"Alle als gelesen markieren"</string>
     <string name="l_ab2e26dd8b88" formatted="false">"Plugins"</string>
     <string name="l_ab2f3d277345" formatted="false">"Diese Seite konnte nicht neu geladen werden. Die vorherige Kopie wird angezeigt."</string>
+    <string name="l_ab45a568cb42" formatted="false">"%s konnte nicht gelesen werden."</string>
     <string name="l_ab45ae5b415e" formatted="false">"Code eingeben"</string>
     <string name="l_ab5641bb2a70" formatted="false">"%s hat geantwortet."</string>
     <string name="l_ab76fcb41a8e" formatted="false">"Slug: %s"</string>
@@ -2244,6 +2250,7 @@
     <string name="l_cb68e3136f65" formatted="false">"Token-Nutzung dieser Sitzung anzeigen"</string>
     <string name="l_cb715b87a2a7" formatted="false">"Vollbild"</string>
     <string name="l_cb79cdf92800" formatted="false">"Früher übersprungen"</string>
+    <string name="l_cba5b48143ab" formatted="false">"Dashboards kombinieren"</string>
     <string name="l_cc11b3a28fa3" formatted="false">"Kontext"</string>
     <string name="l_cc22d984c3b1_one" formatted="false">"%s Tool"</string>
     <string name="l_cc22d984c3b1_other" formatted="false">"%s Tools"</string>

@@ -164,8 +164,45 @@ hues beyond that. Tapping a dashboard switches to it; long-press renames it;
   store, so you can sign in again later.
 - **Remove** deletes the entry from the list entirely and clears the WebView
   cookie store.
-- The merged multi-dashboard view (one combined feed across dashboards) is
-  **not built yet**. The badges above exist; there is no combined screen.
+
+#### Combine Dashboards
+
+**Settings > Saved Dashboards > Combine Dashboards** has a switch per saved
+dashboard. With two or more switched on, and one of them on screen, the others
+stay connected beside it, up to four in all. Each has a connection, sign-in,
+Cloudflare token, extra headers and retry loop of its own, so one that is
+offline, slow or needs a new sign-in holds no other up. Its row says how it is
+doing: *Connected in the background*, *Connecting…*, *Can't connect. Trying
+again.* or *Sign In required*.
+
+- **Bots Home** lists every combined dashboard's bots in one order, each with
+  its dashboard's letter and color. That order is kept on this phone; the
+  order each Hermes keeps for its own bots doesn't change.
+- **Chats > All** lists the 50 newest chats of every profile on every combined
+  dashboard. Pinning, Done, renaming, archiving and deleting go to the chat's
+  own dashboard and profile. Picking a profile, or the Scheduled filter, goes
+  back to one profile's list. **Sources** in the filter covers every
+  dashboard's chats, and each chat follows **Show in Chats** as set on this
+  phone for its own dashboard and profile.
+- **Needs you** adds the other dashboards' waits, **Artifacts** lists every
+  dashboard's with a chip for each, and **Pulse** and **Tasks** have a chip per
+  dashboard. Pulse's chips count its new cards.
+- A chat, group room, bot or Pulse card of another dashboard **opens in
+  place**, over that dashboard's own connection, without switching to it. When
+  Hermes reads replies aloud or transcribes there, or Browse Apps is opened
+  from a chat, it is that dashboard's.
+- When the only bot is on another dashboard, its page (see Bots Home) shows
+  that dashboard's last reply, waits and work.
+- What belongs to the dashboard on screen stays with it: calls and Talk,
+  Pulse's settings and what it adds to the calendar or reminders, location and
+  phone sharing, widgets, the Inbox, chat categories, new chats and
+  notification taps. Folder
+  shows its files alone too, except from a chat that is open in place.
+
+The other connections open when Conduit does, after the one on screen, and
+close 30 seconds after Conduit leaves the screen. Nothing connects behind the
+app lock. A dashboard's connection also closes when it signs out, is removed,
+is switched off here or comes on screen.
 
 ### Conduit for desktop: Pair a Computer and Sign In from Your Computer
 

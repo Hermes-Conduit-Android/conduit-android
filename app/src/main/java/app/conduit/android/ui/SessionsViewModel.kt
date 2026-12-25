@@ -118,8 +118,8 @@ class SessionsViewModel(
     private val botWorkStore: BotWorkStore? = null,
     /** Offline disk cache for bot workstreams wiped on Delete Saved Chats / Remove Dashboard. */
     private val botWorkCache: BotWorkDiskCache? = null,
-    /** Clears delivered notifications when a chat is marked done, archived, or deleted from the list. */
-    private val onChatCleared: (profile: String, sessionId: String, includeWaiting: Boolean) -> Unit = { _, _, _ -> },
+    /** Clears what the phone shows of a chat marked Done, archived or deleted: its notifications and live turn. */
+    val onChatCleared: (profile: String, sessionId: String, includeWaiting: Boolean) -> Unit = { _, _, _ -> },
     /** Receives the visible dashboard chats and pin order for the launcher chat index. */
     private val onChatListChanged: ((List<SessionSummary>, List<String>) -> Unit)? = null,
     /** Called when the active sign-in's biometric lock setting toggles. */
@@ -677,6 +677,10 @@ class SessionsViewModel(
         publish()
     }
 
+    /** What Show in Chats leaves out for [profile] on [dashboardId]: Chats > All asks for each chat's own. */
+    fun hiddenSourcesOf(dashboardId: String, profile: String): Set<SessionSource> =
+        hiddenSources?.get(dashboardId, profile).orEmpty()
+
     /** Filter > Show in Chats: the list leaves out the chats of [hidden] sources, for this dashboard and profile. */
     fun setHiddenSources(hidden: Set<SessionSource>) {
         val store = hiddenSources ?: return
@@ -929,12 +933,12 @@ class SessionsViewModel(
     fun switchDashboard(id: String): Boolean {
         val registry = registry ?: return false
         val entry = registry.entry(id) ?: return false
-        val credentials = entry.credentials()
         resetLocalSessionState()
         // Nothing active while the outgoing dashboard is closed: its sign-in
         // is not Signed Out, only left.
         registry.setActive(null)
         connection.signOut()
+        val credentials = registry.takeSignIn(id)
         if (credentials == null) {
             credentialStore.remember(app.conduit.android.data.RememberedDashboard(entry.baseUrl, entry.username))
             return false
@@ -955,6 +959,11 @@ class SessionsViewModel(
      * on failure.
      */
     fun addDashboard() = Unit
+
+    /** Saved Dashboards > Combine Dashboards: switches [id] in or out of the group. */
+    fun setDashboardCombined(id: String, on: Boolean) {
+        registry?.setCombined(id, on)
+    }
 
     fun renameDashboard(id: String, name: String) {
         registry?.rename(id, name)

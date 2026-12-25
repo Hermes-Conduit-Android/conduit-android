@@ -356,8 +356,9 @@ fun ScheduledJobsScreen(
     hermesInboxStore: HermesInboxStore? = null,
 ) {
     val context = LocalContext.current
-    val effectiveInboxStore = remember(hermesInboxStore, context) {
-        hermesInboxStore ?: (context.applicationContext as? ConduitApp)?.hermesInboxStore
+    val far = LocalFarDashboard.current
+    val effectiveInboxStore = remember(hermesInboxStore, context, far) {
+        hermesInboxStore ?: (context.applicationContext as? ConduitApp)?.takeIf { far == null }?.hermesInboxStore
     }
     val api = remember(connection) { connection.cronApi() }
     val profile = remember(connection) { connection.savedCredentials()?.profile ?: "default" }

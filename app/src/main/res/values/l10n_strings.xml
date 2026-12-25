@@ -250,6 +250,7 @@
     <string name="l_10e144b35710" formatted="false">"Stop Loop"</string>
     <string name="l_10eeedd1ae22" formatted="false">"This came up in my chat “%s” (session %s). Look there if you need more of what was said."</string>
     <string name="l_10f19ca8e968" formatted="false">"Conduit couldn't confirm that chat on Hermes, so nothing was sent. Try again."</string>
+    <string name="l_1105f64ce0f5" formatted="false">"Other dashboards"</string>
     <string name="l_1120986f4553" formatted="false">"Could not create updates cache directory"</string>
     <string name="l_114f63780c16" formatted="false">"Parked (won't run)"</string>
     <string name="l_1153a58d5762" formatted="false">"The chats here are hidden in Filter &gt; Sources &gt; Show in Chats. Tick them again to show them."</string>
@@ -804,6 +805,7 @@
     <string name="l_35d83eb13d42" formatted="false">"Sign in to Conduit on your Windows PC or Mac without typing anything. Open Conduit there, choose Pair with your iPhone, and scan the code it shows."</string>
     <string name="l_35e878d23050" formatted="false">"This bot's chat could not be looked up. Try again."</string>
     <string name="l_35f49dcfbfb2" formatted="false">"Sent"</string>
+    <string name="l_35fbb7ab67f7" formatted="false">"Sign In required"</string>
     <string name="l_3606d0275a9e" formatted="false">"Hermes wants to add a reminder"</string>
     <string name="l_361c09862c2d" formatted="false">"Full-screen lock-screen alerts"</string>
     <string name="l_364d8cd5f326" formatted="false">"Font style"</string>
@@ -1108,6 +1110,7 @@
     <string name="l_4b857b1dfe4d" formatted="false">"System Default"</string>
     <string name="l_4b892fe0c040" formatted="false">"Directory"</string>
     <string name="l_4bab2d8fe13f" formatted="false">"More"</string>
+    <string name="l_4bb69fc60139" formatted="false">"Connected in the background"</string>
     <string name="l_4bb80e0eb189" formatted="false">"Open Screen"</string>
     <string name="l_4bd8039963cf" formatted="false">"Hermes dashboard"</string>
     <string name="l_4bed336194a9" formatted="false">"Output"</string>
@@ -1874,6 +1877,7 @@
     <string name="l_82b34a3a0241" formatted="false">"Installing adds a small desktop and its packages on the Hermes host (about 1 GB of disk). Hermes asks for the host's password if it needs one."</string>
     <string name="l_82bd72a326cc" formatted="false">"Not checked yet"</string>
     <string name="l_82e4590b852c" formatted="false">"Delegate start wait"</string>
+    <string name="l_82ed5a674ffb" formatted="false">"Can't connect. Trying again."</string>
     <string name="l_82fb1d5144a8" formatted="false">"Up to date"</string>
     <string name="l_83024eb858bf" formatted="false">"Noticed"</string>
     <string name="l_8324f3399655" formatted="false">"You said wrong time"</string>
@@ -2365,6 +2369,7 @@
     <string name="l_a4af3b2ceab3" formatted="false">"Same as chats"</string>
     <string name="l_a4e29452eacd" formatted="false">"Nothing rang: something in front of the push relay, such as a firewall or blocklist, refused your Hermes host."</string>
     <string name="l_a4eb7cdda5cc" formatted="false">"New Token…"</string>
+    <string name="l_a5034a6be7d2" formatted="false">"Combined dashboards connect when Conduit opens, up to four at a time, and stay connected while you use another one, so switching between them is quick. One that needs you to sign in waits until you open it. Switch on two or more."</string>
     <string name="l_a52c203d8fee" formatted="false">"Hermes wants to change %s"</string>
     <string name="l_a56516589a39" formatted="false">"Not added"</string>
     <string name="l_a56961d6ca74" formatted="false">"· stopped"</string>
@@ -2474,6 +2479,7 @@
     <string name="l_ab2e26dd8b88" formatted="false">"Plugins"</string>
     <string name="l_ab2f3d277345" formatted="false">"Couldn't reload this page. Showing the previous copy."</string>
     <string name="l_ab3609cb5cd8" formatted="false">"The push relay's answer wasn't one Conduit understands."</string>
+    <string name="l_ab45a568cb42" formatted="false">"%s couldn't be read."</string>
     <string name="l_ab45ae5b415e" formatted="false">"Enter code"</string>
     <string name="l_ab5641bb2a70" formatted="false">"%s has finished responding."</string>
     <string name="l_ab669beae582" formatted="false">"Tailscale is installed on this phone."</string>
@@ -2933,6 +2939,7 @@
     <string name="l_cb715b87a2a7" formatted="false">"Full Screen"</string>
     <string name="l_cb79cdf92800" formatted="false">"Skipped earlier"</string>
     <string name="l_cb9ce97bfc9a" formatted="false">"Lessons"</string>
+    <string name="l_cba5b48143ab" formatted="false">"Combine Dashboards"</string>
     <string name="l_cbc7904e5cb1" formatted="false">"Conduit couldn't reach the push relay. Check this device's network connection, then try again."</string>
     <string name="l_cbdd3be8a1eb" formatted="false">"Conduit opens your browser to sign in. After you finish there, come back here and Conduit will connect."</string>
     <string name="l_cc11b3a28fa3" formatted="false">"Context"</string>

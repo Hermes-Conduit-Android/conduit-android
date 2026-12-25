@@ -57,6 +57,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.conduit.android.computer.DesktopOffer
+import app.conduit.android.data.CombinedGroup
+import app.conduit.android.data.KeptStatus
 import app.conduit.android.data.SavedDashboardEntry
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
@@ -586,6 +588,32 @@ fun ConnectionSettingsScreen(
     }
 }
 
+/** A switch per saved dashboard: two or more switched on show together (iOS Combine Dashboards). */
+@Composable
+private fun CombineDashboardsCard(dashboards: List<SavedDashboardEntry>, onCombine: (id: String, on: Boolean) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        ConduitSectionHeader(title = tr("Combine Dashboards"))
+        ConduitSettingsCard(modifier = Modifier.fillMaxWidth()) {
+            Column {
+                dashboards.forEachIndexed { index, dashboard ->
+                    if (index > 0) ConduitHairlineDivider(insetStart = 14.dp)
+                    SettingsToggleRow(
+                        title = dashboard.displayName,
+                        checked = dashboard.combined,
+                        onCheckedChange = { onCombine(dashboard.id, it) },
+                    )
+                }
+            }
+        }
+        Text(
+            text = tr("Combined dashboards connect when Conduit opens, up to four at a time, and stay connected while you use another one, so switching between them is quick. One that needs you to sign in waits until you open it. Switch on two or more."),
+            style = MaterialTheme.typography.bodySmall,
+            color = ConduitColors.TextSecondary,
+            modifier = Modifier.padding(horizontal = 4.dp),
+        )
+    }
+}
+
 /**
  * Settings > Saved Dashboards: every dashboard saved on this phone with its badge, live status
  * pill, Open / Sign in, Rename, Remove, and top-bar Add Dashboard button.
@@ -601,11 +629,15 @@ fun SavedDashboardsScreen(
     onRemove: (SavedDashboardEntry) -> Unit,
     onAdd: () -> Unit,
     onBack: () -> Unit,
+    onCombine: (id: String, on: Boolean) -> Unit = { _, _ -> },
+    /** How each dashboard kept connected in the background is doing. */
+    keptStatuses: Map<String, KeptStatus> = emptyMap(),
 ) {
     var removing by remember { mutableStateOf<SavedDashboardEntry?>(null) }
     var renaming by remember { mutableStateOf<SavedDashboardEntry?>(null) }
     var newName by remember { mutableStateOf("") }
     val (statusText, statusColor) = statusOf(socketState)
+    val marks = CombinedGroup.marks(dashboards)
 
     BackHandler(onBack = onBack)
     SettingsSubpageScaffold(
@@ -660,9 +692,10 @@ fun SavedDashboardsScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
+                                val mark = marks.firstOrNull { it.dashboardId == d.id }
                                 CombinedDashboardBadge(
-                                    letter = letter,
-                                    colorIndex = index,
+                                    letter = mark?.letter ?: letter,
+                                    colorIndex = mark?.colorIndex ?: index,
                                     dashboardName = d.displayName,
                                     size = 28.dp,
                                 )
@@ -728,8 +761,18 @@ fun SavedDashboardsScreen(
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = ConduitColors.TextSecondary,
                                 )
+                                val kept = keptStatuses[d.id]
                                 if (active) {
                                     SettingsStatusPill(label = statusText, color = statusColor)
+                                } else if (kept != null) {
+                                    SettingsStatusPill(
+                                        label = kept.label,
+                                        color = when (kept) {
+                                            KeptStatus.Live -> ConduitColors.Success
+                                            KeptStatus.Connecting -> ConduitColors.TextSecondary
+                                            KeptStatus.Down, KeptStatus.SignInNeeded -> ConduitColors.Attention
+                                        },
+                                    )
                                 } else {
                                     SettingsStatusPill(
                                         label = if (d.signedIn) tr("Saved sign-in") else tr("Sign in needed"),
@@ -777,6 +820,10 @@ fun SavedDashboardsScreen(
                         }
                     }
                 }
+            }
+
+            if (dashboards.size > 1) {
+                item(key = "dashboards-combine") { CombineDashboardsCard(dashboards, onCombine) }
             }
 
             item(key = "dashboards-add-btn") {

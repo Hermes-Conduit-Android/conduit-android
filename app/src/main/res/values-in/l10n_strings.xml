@@ -194,6 +194,7 @@
     <string name="l_10e144b35710" formatted="false">"Hentikan Loop"</string>
     <string name="l_10eeedd1ae22" formatted="false">"Ini muncul di chat saya “%1$s” (sesi %2$s). Lihat di sana jika perlu lebih banyak dari yang dibicarakan."</string>
     <string name="l_10f19ca8e968" formatted="false">"Conduit tidak dapat memastikan chat itu di Hermes, jadi tidak ada yang dikirim. Coba lagi."</string>
+    <string name="l_1105f64ce0f5" formatted="false">"Dasbor lain"</string>
     <string name="l_114f63780c16" formatted="false">"Diparkir (tidak berjalan)"</string>
     <string name="l_1153a58d5762" formatted="false">"Obrolan di sini disembunyikan di Filter &gt; Sumber &gt; Tampilkan di Obrolan. Centang lagi untuk menampilkannya."</string>
     <string name="l_117d69e9358a" formatted="false">"Hermes ingin menambahkan acara"</string>
@@ -604,6 +605,7 @@
     <string name="l_35c56cb4c1ee" formatted="false">"%s mengundang Anda, jawab sebelum %s"</string>
     <string name="l_35d83eb13d42" formatted="false">"Masuk ke Conduit di PC Windows atau Mac tanpa mengetik apa pun. Buka Conduit di sana, pilih “Pasangkan dengan iPhone Anda”, lalu pindai kode yang ditampilkan."</string>
     <string name="l_35f49dcfbfb2" formatted="false">"Terkirim"</string>
+    <string name="l_35fbb7ab67f7" formatted="false">"Perlu masuk"</string>
     <string name="l_3606d0275a9e" formatted="false">"Hermes ingin menambahkan pengingat"</string>
     <string name="l_364e701f18f5" formatted="false">"Obrolan Baru"</string>
     <string name="l_3653a4fc5c9a" formatted="false">"Pembaruan tersedia: %s"</string>
@@ -826,6 +828,7 @@
     <string name="l_4b857b1dfe4d" formatted="false">"Default Sistem"</string>
     <string name="l_4b892fe0c040" formatted="false">"Direktori"</string>
     <string name="l_4bab2d8fe13f" formatted="false">"Lainnya"</string>
+    <string name="l_4bb69fc60139" formatted="false">"Terhubung di latar belakang"</string>
     <string name="l_4bb80e0eb189" formatted="false">"Buka Layar"</string>
     <string name="l_4bed336194a9" formatted="false">"Output"</string>
     <string name="l_4bf18e376494" formatted="false">"MENGIRIM JAWABAN"</string>
@@ -1411,6 +1414,7 @@
     <string name="l_82b34a3a0241" formatted="false">"Instalasi menambahkan desktop kecil beserta paketnya di host Hermes (sekitar 1 GB disk). Hermes akan meminta kata sandi host jika diperlukan."</string>
     <string name="l_82bd72a326cc" formatted="false">"Belum diperiksa"</string>
     <string name="l_82e4590b852c" formatted="false">"Jeda mulai delegasi"</string>
+    <string name="l_82ed5a674ffb" formatted="false">"Tidak dapat terhubung. Mencoba lagi."</string>
     <string name="l_82fb1d5144a8" formatted="false">"Terbaru"</string>
     <string name="l_83024eb858bf" formatted="false">"Terlihat"</string>
     <string name="l_8324f3399655" formatted="false">"Anda bilang waktunya tidak tepat"</string>
@@ -1783,6 +1787,7 @@
     <string name="l_a4af3b2ceab3" formatted="false">"Sama seperti obrolan"</string>
     <string name="l_a4e29452eacd" formatted="false">"Tidak ada yang berdering: sesuatu di depan relay push, misalnya firewall atau daftar blokir, menolak host Hermes Anda."</string>
     <string name="l_a4eb7cdda5cc" formatted="false">"Token Baru…"</string>
+    <string name="l_a5034a6be7d2" formatted="false">"Dasbor gabungan terhubung saat Conduit dibuka, hingga empat sekaligus, dan tetap terhubung saat kamu memakai yang lain, jadi berpindah di antaranya cepat. Dasbor yang memerlukan kamu masuk akan menunggu sampai kamu membukanya. Aktifkan dua atau lebih."</string>
     <string name="l_a52c203d8fee" formatted="false">"Hermes ingin mengubah %s"</string>
     <string name="l_a56516589a39" formatted="false">"Tidak ditambahkan"</string>
     <string name="l_a56961d6ca74" formatted="false">"· dihentikan"</string>
@@ -1857,6 +1862,7 @@
     <string name="l_ab23fbe6eeaf" formatted="false">"Tandai Semua Sudah Dibaca"</string>
     <string name="l_ab2e26dd8b88" formatted="false">"Plugin"</string>
     <string name="l_ab2f3d277345" formatted="false">"Halaman ini gagal dimuat ulang. Salinan sebelumnya ditampilkan."</string>
+    <string name="l_ab45a568cb42" formatted="false">"%s tidak dapat dibaca."</string>
     <string name="l_ab45ae5b415e" formatted="false">"Masukkan kode"</string>
     <string name="l_ab5641bb2a70" formatted="false">"%s selesai menjawab."</string>
     <string name="l_ab76fcb41a8e" formatted="false">"Slug: %s"</string>
@@ -2209,6 +2215,7 @@
     <string name="l_cb68e3136f65" formatted="false">"Tampilkan penggunaan token sesi ini"</string>
     <string name="l_cb715b87a2a7" formatted="false">"Layar Penuh"</string>
     <string name="l_cb79cdf92800" formatted="false">"Dilewati sebelumnya"</string>
+    <string name="l_cba5b48143ab" formatted="false">"Gabungkan Dasbor"</string>
     <string name="l_cc11b3a28fa3" formatted="false">"Konteks"</string>
     <string name="l_cc22d984c3b1_other" formatted="false">"%s alat"</string>
     <string name="l_cc4a2be2ff96" formatted="false">"Setiap anggota membaca tujuan dan catatan bersama setiap pesan. Perubahan berlaku mulai pesan berikutnya."</string>

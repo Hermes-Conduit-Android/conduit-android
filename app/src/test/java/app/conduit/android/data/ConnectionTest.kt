@@ -481,6 +481,40 @@ class ConnectionTest {
     }
 
     @Test
+    fun `any profile's chats list with their visible unread, and an older host's own profile still does`() = runBlocking {
+        val listener = FakeServer { frame ->
+            val id = frame["id"]
+            if (frame["method"].toString() == "\"session.list\"") {
+                """{"jsonrpc":"2.0","id":$id,"result":{"sessions":[{"id":"old","title":"Old","last_active":5},{"id":"run","source":"cron","last_active":9}]}}"""
+            } else {
+                """{"jsonrpc":"2.0","id":$id,"result":{}}"""
+            }
+        }
+        var older = false
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.requestUrl!!.encodedPath
+                return when {
+                    path.startsWith("/api/ws") -> MockResponse().withWebSocketUpgrade(listener)
+                    older -> MockResponse().setResponseCode(404)
+                    path == "/api/plugins/conduit_push/sessions/last-visible" -> MockResponse().setBody("""{"ok":true,"sessions":{"chat":10}}""")
+                    path != "/api/profiles/sessions" -> MockResponse().setResponseCode(404)
+                    else -> MockResponse().setBody(
+                        """{"sessions":[{"id":"chat","profile":"research","message_count":3,"last_active":30,"last_read_at":20,"unread":true}]}""",
+                    )
+                }
+            }
+        }
+        val conn = connection()
+        conn.signIn(tokenCreds())
+        assertEquals("only hidden work came after the read", false, conn.profileChats("research", 50).single().unread)
+
+        older = true
+        assertEquals(listOf("old"), conn.profileChats("default", 50).map { it.id })
+        assertEquals(404, (runCatching { conn.profileChats("research", 50) }.exceptionOrNull() as DashboardHttpException).status)
+    }
+
+    @Test
     fun `hidden row answers apply only to their own profile and listing`() = runBlocking {
         val listener = FakeServer(respond = autoRespond())
         val started = CompletableDeferred<Unit>()
