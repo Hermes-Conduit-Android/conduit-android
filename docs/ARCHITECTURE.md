@@ -107,7 +107,9 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
   Connectors (`Connectors.kt`), hosted apps (`HostedApps.kt`: `HostedAppsApi` over the `connectors.*` JSON-RPCs, bound to the dashboard it was
   made for; `ui/HostedAppsViewModel.kt` runs a sign-in and gives up one left unfinished; `ui/HostedAppLogo.kt` loads logos with a client of
   its own that carries no sign-in), Capabilities/plugins (`Capabilities.kt`, `NotifierPluginCapabilities`), Profile/model config
-  (`ProfileConfigApi`, `ModelDefaults`, `ModelExtras`, `ProviderSettingsApi`), `NeedsYou` (`NeedsYou.kt`: `NeedsYouApi`/`NeedsYouStore` over
+  (`ProfileConfigApi`, `ModelDefaults`, `ModelExtras`, `ProviderSettingsApi`), indexed Settings search and landing state
+  (`data/SettingsSearch.kt`: `SettingsDestination`, `SettingsSearchIndex`, `SettingsSearchEngine`, `SettingsLandingController`),
+  `NeedsYou` (`NeedsYou.kt`: `NeedsYouApi`/`NeedsYouStore` over
   `GET /api/plugins/conduit_push/waiting`), scheduled-job Inbox (`HermesInbox.kt` pure state machine/decoders and app-scoped
   `HermesInboxStore.kt` over profile-scoped `inbox.list` / `inbox.read` JSON-RPCs plus `gateway.ready` `change_events` and
   `sessions.changed` coalescing), Inbox feeds (`Feeds.kt` models without sender tokens, list rules and `FeedsApi` over
@@ -209,7 +211,8 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
   switch a widget/shortcut link's saved dashboard and profile, including profile-scoped Talk links that match iOS's profile
   parameter on the voice intent, respecting saved credentials and the biometric lock), screens
   (`ChatScreen`, `BotsScreen`, `ProjectsScreen`, `SessionsScreen`, `PulseScreen`, `InboxScreen`, `FeedsMailbox`, `FeedReportsScreen`, `FeedReportScreen`, `FeedSettingsScreen`, `TasksScreen`, `WorkspaceScreen`,
-  `ArtifactsScreen`, `ShortcutInboxScreen`, settings, sign-in, pairing), ViewModels (`ChatViewModel`, `BotsViewModel`,
+  `ArtifactsScreen`, `ShortcutInboxScreen`, `SettingsHome` + `SettingsSearchIndex` + `SettingsLanding` for six-group Settings home
+  and jump-to-section search landing, settings, sign-in, pairing), ViewModels (`ChatViewModel`, `BotsViewModel`,
   `SignInViewModel`, `WorkspaceEditsViewModel` for the Folder screen's drafts and changes, …), `MarkdownContent`, `LockScreen`, and `ConduitTheme` (`ConduitTheme` lives **directly in `ui/`** at
   `ui/ConduitTheme.kt`, not in `ui/theme/`).
 - **`ui/cards/`**. Views for `proto` rich cards, dispatched by the exhaustive `when` over `RichCard` in `CardFrame.kt` (that `when`

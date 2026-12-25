@@ -2,7 +2,7 @@
 
 This guide describes what Conduit for Android does today, screen by screen, for
 people who run or use a Hermes dashboard. Settings paths are written the way
-the app writes them (for example **Settings > App > Updates**). Where a
+the app writes them (for example **Settings > This app > Updates**). Where a
 capability exists on iOS but is not built yet on Android, the text says so
 inline instead of leaving you to discover it. For the machinery under the
 screens, see [Architecture](ARCHITECTURE.md); for the dated gap list against
@@ -654,7 +654,7 @@ Conduit narrows the window by holding the port whenever it runs. Apps that
 keep sensitive data belong in Conduit's own viewer, which has no such
 exposure.
 
-**Settings > On this device > Mini apps** lists every saved app with
+**Settings > What Hermes can see & do > Mini apps** lists every saved app with
 **Open**, **Install app**, today's agent calls and **Remove app**
 (a second tap within 5 s confirms).
 
@@ -2022,7 +2022,7 @@ sent. Turning sharing off can delete this phone's data on the host first.
 
 ### Calendar and reminders (**Settings > Calendar & phone**)
 
-Shown in **Settings > On this device** once the host's `conduit_push` plugin
+Shown in **Settings > What Hermes can see & do** once the host's `conduit_push` plugin
 reports the `phone-sync` capability (or while sharing is already on). You
 choose calendar access (**Off**, **Read only**, **Add only**, or **Read and
 add**), future window (**Next 30 days**, **Next 60 days**, or **Next 6
@@ -2049,7 +2049,7 @@ confirmation card.
 
 ### Phone services (**Settings > Calendar & phone**)
 
-On the same `conduit-phone-v1` sealed channel, **Settings > On this device >
+On the same `conduit-phone-v1` sealed channel, **Settings > What Hermes can see & do >
 Calendar & phone** also lets you opt into four modular phone services (each
 behind its own switch and host capability, with prominent disclosure consent
 before turning sharing on or requesting Android Contacts permissions):
@@ -2136,7 +2136,7 @@ the host plugin explicitly does not support `shortcut-inbox`, or the phone is
 offline without an agreed inbox key, the event is rejected rather than queued.
 Removing a saved dashboard forgets its waiting events and keys.
 
-**Settings > Shortcuts inbox** (in **Settings > On this device**, shown once
+**Settings > Shortcuts inbox** (in **Settings > What Hermes can see & do**, shown once
 the plugin reports `shortcut-inbox` or this phone has a key or waiting
 events) manages the **Require broadcast token** toggle (with copy and
 regenerate controls) and reads back only this phone's logged events sealed
@@ -2146,9 +2146,39 @@ for it alone. It shows waiting events, the latest 50 events per page with
 page never opens a chat and lists only the current dashboard and profile's
 inbox.
 
+## Settings home and indexed search
+
+Settings home uses iOS's six-group layout with a pinned **Search settings** bar
+at the top:
+
+- **Talk to Hermes** — **Chat**, **Voice**, and **Calls from Hermes**
+  (capability-gated).
+- **How Hermes works** — **Models & providers**, **Edit profile**, **Memory &
+  delegation**, **Skills & tools**, **Approvals & safety**, **Passwords &
+  logins**, and **Advanced**.
+- **What Hermes can see & do** — **Pulse**, **Health**, **Location**,
+  **Calendar & phone**, **Shortcuts inbox**, **Ask Hermes About Screen**,
+  **Mini apps**, plus quick access to **Scheduled Jobs**, **Projects**,
+  **Workspace**, and **Artifacts**.
+- **People** — **Bot directory** (group hidden when empty).
+- **This app** — **Profiles**, **Appearance**, **Notifications**, plus
+  Android-only **App Language**, **Biometric Lock**, and **Updates**.
+- **Server & help** — **Connection** (with live status dot), **Saved
+  Dashboards**, **Connection Setup**, **Help & privacy**, **Conduit for
+  desktop**, **Diagnostics**, and **Sign Out of This Dashboard**.
+
+Typing in **Search settings** matches home rows, subpage cards and rows,
+picker options, and active `ProfileConfigSchema` fields (case-, accent-, and
+width-insensitive across multi-word queries), ranked by label prefix, word
+prefix, label substring, and breadcrumb/help/choice match. Tapping a result
+opens the target page, scrolls to the matching card or row (including
+off-screen `LazyColumn` items and async-loaded profile settings), briefly
+highlights it with an accent border (honoring Reduce Motion), and moves
+accessibility focus to it.
+
 ## In-App Updates
 
-**Settings > App > Updates** checks [GitHub Releases](https://github.com/Hermes-Conduit-Android/conduit-android/releases)
+**Settings > This app > Updates** checks [GitHub Releases](https://github.com/Hermes-Conduit-Android/conduit-android/releases)
 for `Hermes-Conduit-Android/conduit-android` and can download and install the signed APK
 for you (Android asks once for install permission; the system installer
 still confirms). Two channels: **Stable** follows the latest non-draft,
@@ -2176,7 +2206,7 @@ prerelease.
 
 ## Diagnostics
 
-**Settings > About > Diagnostics** (also reachable while signed out under
+**Settings > Server & help > Diagnostics** (also reachable while signed out under
 **Need help connecting?** on the sign-in screen) shows a 500-entry redacted
 event log for troubleshooting without ADB, with **Copy**, **Save to file**,
 **Share**, and **Clear**.

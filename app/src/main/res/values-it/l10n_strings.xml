@@ -111,6 +111,7 @@
     <string name="l_094f6a59348a" formatted="false">"Email o nome utente"</string>
     <string name="l_096417816eb0" formatted="false">"Hermes, o il proxy davanti a esso, l’ha rifiutato. Controlla il token e l’intestazione Authorization in Intestazioni aggiuntive."</string>
     <string name="l_0998613233b9" formatted="false">"Hermes è arrivato a questa pagina di accesso e non ha credenziali per essa. Vengono salvate cifrate dove gira Hermes e inserite nella pagina; il modello non vede mai la password."</string>
+    <string name="l_09b781f2fe03" formatted="false">"Chi può trovare ciò che hanno i tuoi bot"</string>
     <string name="l_09c1caa32452" formatted="false">"Usa comunque"</string>
     <string name="l_09ca55ca52d2" formatted="false">"Condividi"</string>
     <string name="l_09e871c98fef" formatted="false">"Immagini"</string>
@@ -164,6 +165,7 @@
     <string name="l_0dfece71c0f1" formatted="false">"Nei giorni feriali alle %s"</string>
     <string name="l_0e12c1f5e0ce" formatted="false">"Nessun risultato per “%s”."</string>
     <string name="l_0e1d7d68e2e4" formatted="false">"Nessun nome libero per la copia di %s."</string>
+    <string name="l_0e2140cbc363" formatted="false">"Stato del recapito e configurazione"</string>
     <string name="l_0e3121bc5f06" formatted="false">"Più lunga"</string>
     <string name="l_0e5ae727ba97" formatted="false">"Titolo della conversazione"</string>
     <string name="l_0e806ddf6580" formatted="false">"La tua reazione non è stata salvata. %s"</string>
@@ -245,6 +247,7 @@
     <string name="l_14ea6bd176be" formatted="false">"Elimina questo evento"</string>
     <string name="l_14ecb8434668" formatted="false">"Il resto è sul tuo schermo."</string>
     <string name="l_150724929f48" formatted="false">"Indirizzo IP privato della LAN"</string>
+    <string name="l_15141eab3a28" formatted="false">"Modifica profilo"</string>
     <string name="l_1526a17ee757" formatted="false">"Sblocca"</string>
     <string name="l_1534b9edfb0e" formatted="false">"I criteri dell'obiettivo sono cambiati. Scegli di nuovo quello da rimuovere."</string>
     <string name="l_156e0b4cbfb1" formatted="false">"Impossibile caricare questa cartella"</string>
@@ -404,6 +407,7 @@
     <string name="l_219f3bcc3900" formatted="false">"Sposta in %s"</string>
     <string name="l_2210cbe5913b" formatted="false">"Ogni giorno alle %s"</string>
     <string name="l_221ca63005ea" formatted="false">"Sincronizzazione…"</string>
+    <string name="l_225b22f606f5" formatted="false">"Ciò che Hermes proporrebbe da solo"</string>
     <string name="l_227cbb3138d9" formatted="false">"Impossibile farlo"</string>
     <string name="l_227da1ac2e4f" formatted="false">"La tua organizzazione ha disattivato %s per Hermes."</string>
     <string name="l_227e5ccc0528" formatted="false">"I delegati approvano i comandi"</string>
@@ -632,6 +636,7 @@
     <string name="l_35f49dcfbfb2" formatted="false">"Inviato"</string>
     <string name="l_35fbb7ab67f7" formatted="false">"Accesso richiesto"</string>
     <string name="l_3606d0275a9e" formatted="false">"Hermes vuole aggiungere un promemoria"</string>
+    <string name="l_364519ea990b" formatted="false">"Luoghi salvati"</string>
     <string name="l_364e701f18f5" formatted="false">"Nuova chat"</string>
     <string name="l_3653a4fc5c9a" formatted="false">"Aggiornamenti disponibili: %s"</string>
     <string name="l_367d5cc5d9ae" formatted="false">"Questo Hermes non può ancora modificare gli elementi salvati. Aggiorna Hermes, oppure rimuovi questo e aggiungilo di nuovo."</string>
@@ -754,6 +759,7 @@
     <string name="l_419d0f553154" formatted="false">"Chiudi %s"</string>
     <string name="l_41def7a0febe" formatted="false">"Aspetto"</string>
     <string name="l_41e0b5da2f05" formatted="false">"Non salvare"</string>
+    <string name="l_41e4f824e59a" formatted="false">"Skill, strumenti, connettori e plugin"</string>
     <string name="l_41fc0860886a" formatted="false">"Tecnico"</string>
     <string name="l_421e7f2f8ea5" formatted="false">"L'installazione non è terminata."</string>
     <string name="l_4271627f4f0b" formatted="false">"Città"</string>
@@ -957,6 +963,7 @@
     <string name="l_5245f5079f7a" formatted="false">"Percorso assoluto della directory"</string>
     <string name="l_526dabdf22e6" formatted="false">"Un report critico avvisa anche con Solo badge."</string>
     <string name="l_52758cb7b5af" formatted="false">"Local Live"</string>
+    <string name="l_52773977eb9c" formatted="false">"Come lavora Hermes"</string>
     <string name="l_52904ea45b35" formatted="false">"Nessuna: accesso dal browser"</string>
     <string name="l_52c5a82d4687" formatted="false">"Da %1$s a %2$s"</string>
     <string name="l_52f4420f5708" formatted="false">"Questo dispositivo è sulla stessa rete raggiungibile."</string>
@@ -987,6 +994,7 @@
     <string name="l_54ac8eb3adf4" formatted="false">"Ripristina schede"</string>
     <string name="l_54b50c708cc3" formatted="false">"Conduit chiede una volta per ogni provider. Puoi revocarlo in Impostazioni &gt; Voce."</string>
     <string name="l_54c45c033f5e" formatted="false">"Blocca"</string>
+    <string name="l_54ec03f5849c" formatted="false">"Nessuna impostazione corrisponde a “%s”"</string>
     <string name="l_54eebea3536f" formatted="false">"Cerca nelle pagine live"</string>
     <string name="l_5500eef9fdb1" formatted="false">"Prossimo passo"</string>
     <string name="l_550d1b5257dc" formatted="false">"Aggiornamenti di automiglioramento"</string>
@@ -1065,6 +1073,9 @@
     <string name="l_5c4310dc5c6b" formatted="false">"Sposta %s"</string>
     <string name="l_5c5a7eb31d65" formatted="false">"2. Collega il server a Hermes"</string>
     <string name="l_5cb13633413f" formatted="false">"Frazione conservata dopo la compressione."</string>
+    <string name="l_5cccb1cb6605_many" formatted="false">"Impostazioni corrispondenti: %s"</string>
+    <string name="l_5cccb1cb6605_one" formatted="false">"Impostazioni corrispondenti: %s"</string>
+    <string name="l_5cccb1cb6605_other" formatted="false">"Impostazioni corrispondenti: %s"</string>
     <string name="l_5ce2dbc9dd5c" formatted="false">"Notifica non riuscita"</string>
     <string name="l_5d12bd53552c" formatted="false">"Riproduci"</string>
     <string name="l_5d49d2c3f42f" formatted="false">"Modifiche da Hermes"</string>
@@ -1097,6 +1108,7 @@
     <string name="l_600584c2d5cc" formatted="false">"Pagine"</string>
     <string name="l_601dcc1c87c3" formatted="false">"Sola lettura"</string>
     <string name="l_603508d5bc4f" formatted="false">"Non è un file di testo"</string>
+    <string name="l_6038b4424882" formatted="false">"Modalità vocale, chi ascolta e parla, Leggi ad alta voce, chiamate"</string>
     <string name="l_6054acb94d06" formatted="false">"Niente da comprimere."</string>
     <string name="l_60758e89811f" formatted="false">"Questa connessione è pronta all'uso."</string>
     <string name="l_6085227ed009" formatted="false">"Cosa ha escluso Pulse"</string>
@@ -1208,7 +1220,6 @@
     <string name="l_6af396aca277" formatted="false">"Aggiungi alla cassaforte"</string>
     <string name="l_6b068961c86c" formatted="false">"Chiedi a Hermes di controllare la dashboard"</string>
     <string name="l_6b130f231ddd" formatted="false">"Ha bisogno di te sullo schermo · %s"</string>
-    <string name="l_6b21fb791ac0" formatted="false">"Info"</string>
     <string name="l_6b61daa149b1" formatted="false">"Le nuove attività usano spazi di lavoro temporanei."</string>
     <string name="l_6b9fcaae957b" formatted="false">"Hermes vuole parlarti"</string>
     <string name="l_6ba232214285" formatted="false">"Impossibile caricare i job pianificati: %s"</string>
@@ -1362,6 +1373,7 @@
     <string name="l_78a141951624" formatted="false">"Codice di verifica per %s"</string>
     <string name="l_78b7c9f6d6d7" formatted="false">"Scegli"</string>
     <string name="l_78bbd11cf69b" formatted="false">"L'accesso non è stato completato."</string>
+    <string name="l_78cbd44e203a" formatted="false">"Cosa Hermes può vedere e fare"</string>
     <string name="l_78eb2fef8aef" formatted="false">"Frasi di attivazione"</string>
     <string name="l_78f67cdb0192" formatted="false">"Fai una domanda a parte su questa chat"</string>
     <string name="l_7930bf9fc20b" formatted="false">"Calma"</string>
@@ -1428,6 +1440,7 @@
     <string name="l_802c4ae3355f" formatted="false">"Hai detto: troppo tardi"</string>
     <string name="l_8031a0d2159c" formatted="false">"Come %s"</string>
     <string name="l_80349ffc2382" formatted="false">"⚠️ Compressione non riuscita: %s"</string>
+    <string name="l_80761b5c800c" formatted="false">"Informazioni sull'app e trattamento dei dati"</string>
     <string name="l_807baa9fd814" formatted="false">"Installalo solo se questa impronta corrisponde a quella che il tuo server indica per questo certificato. Qualcuno tra te e il server potrebbe presentarne uno diverso."</string>
     <string name="l_807d46226067" formatted="false">"Connetti per Hermes"</string>
     <string name="l_8088b06464a8" formatted="false">"Il tuo riepilogo del mattino"</string>
@@ -1707,9 +1720,12 @@
     <string name="l_9804819b67bc" formatted="false">"Anche i suoi report vengono eliminati. A chi invia viene detto che il feed non c’è più."</string>
     <string name="l_9819a4b5bcbe" formatted="false">"Inserisci un URL HTTPS completo del relay, ad esempio https://push.example.com."</string>
     <string name="l_9823026f2d0e" formatted="false">"Caricamento dei file…"</string>
+    <string name="l_98268d541c2a" formatted="false">"Parla con Hermes"</string>
     <string name="l_982b1040348a" formatted="false">"Amici e famiglia"</string>
     <string name="l_9847b3ef4725" formatted="false">"Scelto"</string>
     <string name="l_9869e506c38f" formatted="false">"Espandi"</string>
+    <string name="l_98954a18e69a" formatted="false">"Quando Hermes può chiamarti"</string>
+    <string name="l_989cbcc768ef" formatted="false">"Condividi dove sei con Hermes"</string>
     <string name="l_989feea01990" formatted="false">"%s apre una chat a parte per le attività più lunghe, ci lavora in background e ti avvisa nella sua chat del bot quando ha finito."</string>
     <string name="l_98f2445ad3d4" formatted="false">"Creare un nuovo token?"</string>
     <string name="l_992039ae89c7" formatted="false">"Chiamata persa da Hermes"</string>
@@ -1735,6 +1751,7 @@
     <string name="l_9a44d4e50a76" formatted="false">"Skill Hub"</string>
     <string name="l_9a5f921ecc9d" formatted="false">"Usa queste impostazioni"</string>
     <string name="l_9a6a061a1f09" formatted="false">"Una conversazione in tempo reale tramite l'accesso ChatGPT del tuo server Hermes, che passa il lavoro a Hermes. Richiede il plugin di notifica di Hermes."</string>
+    <string name="l_9a6f37a7bf9c" formatted="false">"Cerca nelle impostazioni"</string>
     <string name="l_9a718c1c5b44" formatted="false">"Le nuove attività rispecchiano il repository principale del progetto."</string>
     <string name="l_9a76d88d8aef" formatted="false">"Impossibile usare quell'immagine."</string>
     <string name="l_9a78b5b71988" formatted="false">"Questioni personali"</string>
@@ -1770,6 +1787,9 @@
     <string name="l_9cf188d3a677" formatted="false">"Comprimi"</string>
     <string name="l_9d05f8f4c394" formatted="false">"Quando Hermes chiede al provider un'elaborazione prioritaria più veloce, sui modelli che la offrono."</string>
     <string name="l_9d3aa8393424" formatted="false">"Hermes ha avuto un problema con la tua richiesta."</string>
+    <string name="l_9d3ce6ff976b_many" formatted="false">"%s di dashboard"</string>
+    <string name="l_9d3ce6ff976b_one" formatted="false">"%s dashboard"</string>
+    <string name="l_9d3ce6ff976b_other" formatted="false">"%s dashboard"</string>
     <string name="l_9d43505e8ce8" formatted="false">"Directory effettiva"</string>
     <string name="l_9d464a01aaab" formatted="false">"Conduit non è riuscito a salvare la foto. Riprova."</string>
     <string name="l_9d4caa014be8" formatted="false">"Aggiorna il plugin Conduit sul tuo host Hermes per vedere ed eliminare ciò che è stato registrato."</string>
@@ -1895,7 +1915,6 @@
     <string name="l_a79d5c6b190f" formatted="false">"%s dice che è stato spostato"</string>
     <string name="l_a7adf565f5d7" formatted="false">"La dettatura richiede l’accesso al microfono. Puoi consentirlo in Impostazioni."</string>
     <string name="l_a7e76fb964fd" formatted="false">"Impossibile collegare"</string>
-    <string name="l_a7f9620cca32" formatted="false">"Su questo dispositivo"</string>
     <string name="l_a817d7eb8e0f" formatted="false">"Prompt"</string>
     <string name="l_a866cbd01a75_many" formatted="false">"%s strumenti disattivati"</string>
     <string name="l_a866cbd01a75_one" formatted="false">"%s strumento disattivato"</string>
@@ -2006,6 +2025,7 @@
     <string name="l_b0180962e790" formatted="false">"Hermes Conduit è un client indipendente e non è affiliato né approvato da Nous Research. © 2026 Hermes Conduit."</string>
     <string name="l_b0555bc229ec" formatted="false">"Ecco cosa ti serve per connettere Conduit tramite la rete locale:"</string>
     <string name="l_b06792894d44" formatted="false">"Indirizzo del server"</string>
+    <string name="l_b09bc0a0243c" formatted="false">"Ciò che le tue automazioni hanno registrato per Hermes"</string>
     <string name="l_b0ae61778d5c" formatted="false">"Questi file superano i %1$s MB che una stanza con agenti di altre persone può condividere con loro: %2$s."</string>
     <string name="l_b0baa915a1e7" formatted="false">"Feedback aptico"</string>
     <string name="l_b0dc22f042a7" formatted="false">"Hermes consente di modificare questa chat meno recente solo dal computer su cui è in esecuzione. Modificala lì."</string>
@@ -2160,6 +2180,7 @@
     <string name="l_bfd58ee3a270" formatted="false">"Community"</string>
     <string name="l_bfd5ef2267c1" formatted="false">"Lettura ad alta voce"</string>
     <string name="l_c0508fdb76b2" formatted="false">"RISPOSTA DATA"</string>
+    <string name="l_c078223b5c36" formatted="false">"Questa app"</string>
     <string name="l_c07ba259a5fd" formatted="false">"Non mostrare mai"</string>
     <string name="l_c0a945924c39" formatted="false">"Impossibile rinominare questa conversazione: %s"</string>
     <string name="l_c0ae8f6ea841" formatted="false">"Salvato"</string>
@@ -2408,6 +2429,7 @@
     <string name="l_d552211ab21d" formatted="false">"nessun indirizzo email"</string>
     <string name="l_d56e794de41c" formatted="false">"Un file binario: nessuna riga da mostrare."</string>
     <string name="l_d5a110d69bfe" formatted="false">"Aggiungi intestazione"</string>
+    <string name="l_d5aa7f8e245e" formatted="false">"Preferenze specifiche del profilo"</string>
     <string name="l_d5ad2bf73b1f" formatted="false">"Utile %s volte su %s di recente"</string>
     <string name="l_d5db45498426" formatted="false">"Interrompi"</string>
     <string name="l_d5f2b2665c90" formatted="false">"Con quanta insistenza compaiono le schede «%s»"</string>
@@ -2617,6 +2639,7 @@
     <string name="l_e7ebc3c2bdf8" formatted="false">"Udito"</string>
     <string name="l_e7f55c9bbc25" formatted="false">"Conferma l'URL HTTPS che devo usare per accedere alla dashboard Hermes tramite il mio reverse proxy esistente, inclusi eventuali porta personalizzata o prefisso di percorso. Conferma anche che l'autenticazione della dashboard resti attiva."</string>
     <string name="l_e810f0276586" formatted="false">"Aggiunto ai tuoi promemoria"</string>
+    <string name="l_e8156f69d2fc" formatted="false">"Condividi calendario, promemoria, Full immersion e stato dell'iPhone con Hermes"</string>
     <string name="l_e81c69a19459" formatted="false">"Lascia vuoto per ereditare %s"</string>
     <string name="l_e8249c664732" formatted="false">"Rimuovi tutti"</string>
     <string name="l_e82fd8d14987" formatted="false">"Allegra"</string>
@@ -2813,6 +2836,7 @@
     <string name="l_f9a0ebd4c8a8" formatted="false">"Nessuna sessione"</string>
     <string name="l_f9cf0fb32204" formatted="false">"Chiedi a Hermes di confermare il tuo indirizzo HTTPS"</string>
     <string name="l_f9d504bc5c82" formatted="false">"File, pagine e link di questa chat compaiono qui dopo che Hermes l’ha salvata."</string>
+    <string name="l_f9dca6b23bc4" formatted="false">"Tema e preferenze dell'interfaccia"</string>
     <string name="l_f9ddd8d0778d" formatted="false">"L'Hermes dell'host non è riuscito ad avviarla"</string>
     <string name="l_fa038adf182f" formatted="false">"Hai rifiutato"</string>
     <string name="l_fa0504d13bb6" formatted="false">"Copia modifiche"</string>
@@ -2826,6 +2850,8 @@
     <string name="l_fb06270f7c21" formatted="false">"Pagina"</string>
     <string name="l_fb28ea16c3e3" formatted="false">"Nessun job pianificato"</string>
     <string name="l_fb710f5e7493" formatted="false">"Parlarne"</string>
+    <string name="l_fb729055b3fe" formatted="false">"Skill e strumenti"</string>
+    <string name="l_fb7442b30dcf" formatted="false">"Server e aiuto"</string>
     <string name="l_fb777e065687" formatted="false">"Chiedimi ogni volta"</string>
     <string name="l_fb8f0c8722b2" formatted="false">"Hai chiesto: %1$s · %2$s"</string>
     <string name="l_fb91e24fa52d" formatted="false">"Aggiorna"</string>
@@ -2841,7 +2867,6 @@
     <string name="l_fc1526abf2f0" formatted="false">"Gemini Live non è disponibile su questo server Hermes."</string>
     <string name="l_fc25b103d7c5" formatted="false">"Nessun connettore corrispondente"</string>
     <string name="l_fc356cd01600" formatted="false">"La conversazione continua anche nella chat. Chiudi termina questa sessione vocale."</string>
-    <string name="l_fc4a695f02a8" formatted="false">"App"</string>
     <string name="l_fc6182fe3069" formatted="false">"Dettagli delle attività Kanban"</string>
     <string name="l_fcc251ad8c36" formatted="false">"Connesso, ma i suoi strumenti non si sono caricati"</string>
     <string name="l_fce06e20e5f7" formatted="false">"Commenti"</string>

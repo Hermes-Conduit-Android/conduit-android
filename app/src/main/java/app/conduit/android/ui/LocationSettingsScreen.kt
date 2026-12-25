@@ -224,6 +224,16 @@ fun LocationSettingsScreen(onBack: () -> Unit) {
         title = tr("Location for Hermes"),
         subtitle = config.binding?.let { trf("Sharing with %s on %s", it.profile, it.host) } ?: tr("Off by default"),
         onBack = onBack,
+        anchorItemKeys = mapOf(
+            tr("While I'm talking to Hermes") to "loc-talking",
+            tr("In the background") to "loc-background",
+            tr("Saved places") to "loc-places",
+            tr("Pause") to if (isPaused) "loc-paused-banner" else "loc-pause",
+            tr("History on the host") to "loc-retention",
+            tr("Other profiles") to "loc-other-profiles",
+            tr("When Hermes read your location") to "loc-reads",
+            tr("Place rules") to "loc-rules",
+        ),
         actions = {
             SettingsStatusPill(
                 label = when {

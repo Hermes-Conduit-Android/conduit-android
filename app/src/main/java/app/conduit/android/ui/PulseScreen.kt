@@ -2740,6 +2740,13 @@ private fun PulseSettingsSubpage(
         subtitle = state?.profile?.let { profileDisplayName(it) },
         onBack = onBack,
         listState = listState,
+        anchorItemKeys = mapOf(
+            tr("Pulse") to "sec_overview",
+            tr("When Pulse speaks up") to "sec_speak",
+            tr("Quiet times") to "sec_quiet",
+            tr("What Pulse reads & remembers") to "sec_reads",
+            tr("Behind the scenes") to "sec_behind",
+        ),
     ) {
         when {
             state == null && loadError != null -> {
