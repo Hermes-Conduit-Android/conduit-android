@@ -3195,13 +3195,14 @@ private fun BotLastReplyCard(
             verticalAlignment = Alignment.Bottom,
         ) {
             // Beside the portrait it reads as the bot talking; TalkBack still says what it is.
+            val lastReplyLabel = tr("Last reply")
             Text(
                 text = preview,
                 style = MaterialTheme.typography.bodySmall,
                 color = ConduitColors.TextPrimary,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f).semantics { contentDescription = "${tr("Last reply")}: $preview" },
+                modifier = Modifier.weight(1f).semantics { contentDescription = "$lastReplyLabel: $preview" },
             )
             if (!timeLabel.isNullOrBlank()) {
                 Text(

@@ -1,24 +1,45 @@
 package app.conduit.android.ui
 
 import android.app.Application
+import android.content.ClipData
+import android.content.ClipboardManager
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.text.contextmenu.data.TextContextMenuKeys
+import androidx.compose.foundation.text.contextmenu.provider.LocalTextContextMenuToolbarProvider
+import androidx.compose.foundation.text.contextmenu.provider.TextContextMenuDataProvider
+import androidx.compose.foundation.text.contextmenu.provider.TextContextMenuProvider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.autofill.ContentDataType
 import androidx.compose.ui.autofill.ContentType
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.withKeyDown
+import androidx.compose.ui.text.AnnotatedString
+import androidx.test.core.app.ApplicationProvider
 import app.conduit.android.data.AppStrings
 import app.conduit.android.proto.ClarifyActivity
 import app.conduit.android.proto.ClarifyQuestion
 import app.conduit.android.proto.InputPromptActivity
 import app.conduit.android.proto.InputPromptKind
 import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -51,7 +72,7 @@ class AutofillSemanticsUiTest {
     }
 
     // Compose Foundation auto-populates ContentType.Password on PasswordVisualTransformation
-    // fields, so opting a masked field out of autofill relies on ContentDataType.None.
+    // fields, so opting one of these out of autofill relies on ContentDataType.None.
     private fun assertMaskedNoAutofill(vararg labels: String) = labels.forEach { label ->
         composeRule.onNode(hasSetTextAction() and hasText(label))
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDataType, ContentDataType.None))
@@ -128,7 +149,62 @@ class AutofillSemanticsUiTest {
     @Test
     fun `in-chat sudo secret and unlock prompts opt out of autofill`() {
         setCard { Column { for (k in listOf(InputPromptKind.Sudo, InputPromptKind.Secret, InputPromptKind.VaultUnlock)) PromptCard(k) } }
+        listOf("sudo password", "Secret value", "Master password").forEach { label ->
+            composeRule.onNode(hasSetTextAction() and hasText(label))
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentType, NotForAutofill))
+                .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Password))
+        }
         assertMaskedNoAutofill("sudo password", "Secret value", "Master password")
+    }
+
+    @Test
+    fun `a hidden secret takes a paste and can't be copied until it is shown`() {
+        val clipboard = ApplicationProvider.getApplicationContext<Application>().getSystemService(ClipboardManager::class.java)
+        fun copied() = clipboard.primaryClip?.getItemAt(0)?.text?.toString()
+        val offered = mutableSetOf<Any>()
+        val menu = object : TextContextMenuProvider {
+            override suspend fun showTextContextMenu(dataProvider: TextContextMenuDataProvider) {
+                snapshotFlow { dataProvider.data().components.map { it.key } }.collect { offered.addAll(it) }
+            }
+        }
+        setCard { CompositionLocalProvider(LocalTextContextMenuToolbarProvider provides menu) { PromptCard(InputPromptKind.VaultUnlock) } }
+        val field = composeRule.onNode(hasSetTextAction())
+        // As TalkBack selects, which brings the menu up too.
+        fun selectAll() {
+            field.performSemanticsAction(SemanticsActions.SetSelection) { it(0, 11, false) }
+            composeRule.waitForIdle()
+        }
+        fun copyAll() {
+            selectAll()
+            field.performSemanticsAction(SemanticsActions.CopyText)
+            composeRule.waitForIdle()
+        }
+
+        clipboard.setPrimaryClip(ClipData.newPlainText("", "open sesame"))
+        field.performClick()
+        field.performSemanticsAction(SemanticsActions.PasteText)
+        field.assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("•".repeat(11))))
+        clipboard.setPrimaryClip(ClipData.newPlainText("", "before"))
+        copyAll()
+        assertEquals("before", copied())
+        selectAll()
+        field.performSemanticsAction(SemanticsActions.CutText)
+        field.performKeyInput {
+            withKeyDown(Key.CtrlLeft) { pressKey(Key.X) }
+            pressKey(Key.Cut)
+        }
+        field.assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("•".repeat(11))))
+        selectAll()
+        assertTrue("The menu came up", TextContextMenuKeys.PasteKey in offered)
+        assertFalse(TextContextMenuKeys.CopyKey in offered || TextContextMenuKeys.CutKey in offered)
+
+        composeRule.onNodeWithContentDescription("Show password").performClick()
+        copyAll()
+        assertEquals("open sesame", copied())
+        selectAll()
+        assertTrue(TextContextMenuKeys.CopyKey in offered)
+        field.performKeyInput { pressKey(Key.Cut) }
+        field.assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("")))
     }
 
     @Test

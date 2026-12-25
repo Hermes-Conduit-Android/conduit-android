@@ -71,6 +71,7 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Inbox
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LocationOn
@@ -171,6 +172,7 @@ import app.conduit.android.data.CombinedWait
 import app.conduit.android.data.DashboardMark
 import app.conduit.android.data.ChatListSections
 import app.conduit.android.data.ChatMutes
+import app.conduit.android.data.FeedDots
 import app.conduit.android.data.FeedsState
 import app.conduit.android.data.HermesInboxState
 import app.conduit.android.data.HermesInboxStore
@@ -412,7 +414,8 @@ fun SessionsScreen(
     val feedsStore = remember(appInstance) { appInstance?.let { app -> runCatching { app.feedsStore }.getOrNull() } }
     val feedsState by (feedsStore?.state ?: EMPTY_FEEDS_STATE_FLOW).collectAsStateWithLifecycle()
     val inboxAvailable = inboxState.available || pluginCaps.servesFeeds
-    val inboxUnread = inboxState.unreadCount + feedsState.unread
+    val criticalOnlyFeeds by FeedDots.criticalOnly.collectAsStateWithLifecycle()
+    val inboxUnread = feedsState.dotUnread(criticalOnlyFeeds, scheduled = inboxState.unreadCount)
     val inboxUnsupported = inboxState.unsupported && !pluginCaps.servesFeeds &&
         pluginCaps.state != NotifierPluginCapabilities.State.Unknown
     val unavailableTabs = if (inboxUnsupported) setOf(V2Tab.INBOX) else emptySet()
@@ -911,6 +914,19 @@ fun SessionsScreen(
                 openInfoPage == "skills" -> {
                     BackHandler { openInfoPage = null }
                     CapabilitiesScreen(connection = connection, onBack = { openInfoPage = null })
+                }
+                openInfoPage == "vault" -> {
+                    BackHandler { openInfoPage = null }
+                    val vaultProfile = connection.dashboardProfile.collectAsStateWithLifecycle().value ?: state.currentProfile
+                    val vault = remember(dashboardUrl, vaultProfile) {
+                        connection.credentialVault(dashboardUrl, vaultProfile, (botContext.applicationContext as? ConduitApp)?.chatCache?.vaults)
+                    }
+                    vault?.let {
+                        CredentialVaultScreen(
+                            it, connection.reconnected, profileDisplayName(vaultProfile, botsByName),
+                            onBack = { openInfoPage = null },
+                        )
+                    }
                 }
                 openInfoPage == "directory" -> {
                     BackHandler { openInfoPage = null }
@@ -3625,6 +3641,14 @@ private fun SettingsTab(
                                 icon = Icons.Rounded.Psychology,
                                 iconTint = ConduitColors.AccentSoft,
                                 onClick = { onOpenPage(ProfileSettingsPage.MEMORY) },
+                            )
+                            ConduitHairlineDivider()
+                            SettingsBadgeRow(
+                                title = tr("Passwords & logins"),
+                                subtitle = tr("Logins, cards and password managers Hermes signs in with"),
+                                icon = Icons.Rounded.Key,
+                                iconTint = ConduitColors.Accent,
+                                onClick = { onOpenInfo("vault") },
                             )
                             ConduitHairlineDivider()
                             SettingsBadgeRow(

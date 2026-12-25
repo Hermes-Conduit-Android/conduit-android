@@ -26,6 +26,7 @@ import app.conduit.android.data.CredentialStore
 import app.conduit.android.data.ChatDeviceSettings
 import app.conduit.android.data.DeviceChatCategoriesStorage
 import app.conduit.android.data.CronPins
+import app.conduit.android.data.FeedDots
 import app.conduit.android.data.FeedIcons
 import app.conduit.android.data.FeedOrders
 import app.conduit.android.data.DashboardRegistry
@@ -619,6 +620,7 @@ class ConduitApp : Application() {
         PinnedReplies.init(this)
         CronPins.init(this)
         FeedIcons.init(this)
+        FeedDots.init(this)
         FeedOrders.init(this)
         voicePrefs = app.conduit.android.voice.VoicePrefs(this)
         assistantPrefs = AssistantPrefs(this)

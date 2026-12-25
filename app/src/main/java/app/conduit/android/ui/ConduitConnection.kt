@@ -5,8 +5,10 @@ import app.conduit.android.data.BusyInputMode
 import app.conduit.android.data.ChatIds
 import app.conduit.android.data.Connection
 import app.conduit.android.data.ConnectionStatus
+import app.conduit.android.data.CredentialVault
 import app.conduit.android.data.Credentials
 import app.conduit.android.data.HermesInboxListResponse
+import app.conduit.android.data.KeptVaults
 import app.conduit.android.data.ModelSwitchOutcome
 import app.conduit.android.data.NeedsYouApi
 import app.conduit.android.data.NotifierPluginCapabilities
@@ -409,6 +411,9 @@ interface ConduitConnection {
     /** Hosted Group Chat calls; null when there is no connection. */
     fun groupsApi(): app.conduit.android.data.GroupsApi? = null
 
+    /** Settings > Passwords & logins: [profile]'s credential vault on [dashboard], with the lists [kept] on this phone. */
+    fun credentialVault(dashboard: String, profile: String, kept: KeptVaults?): CredentialVault? = null
+
     /** The `display.*` calls of a bot's screen; null when there is no connection. */
     fun botScreenApi(): app.conduit.android.data.BotScreenApi? = null
 
@@ -475,6 +480,8 @@ interface ConduitConnection {
     suspend fun setConnectorEnabled(name: String, enabled: Boolean) {}
     suspend fun removeConnector(name: String) {}
     suspend fun installConnector(entry: app.conduit.android.data.ConnectorCatalogEntry, env: Map<String, String>) {}
+    /** Apps signed in through Nous Portal, for [profile] or the one in use; null without a dashboard. */
+    fun hostedAppsApi(profile: String? = null): app.conduit.android.data.HostedAppsApi? = null
 
     fun canManagePlugins(): Boolean = false
     suspend fun agentPlugins(): List<app.conduit.android.data.AgentPluginRow> = emptyList()
@@ -728,6 +735,8 @@ class ConnectionAdapter(val inner: Connection) : ConduitConnection {
 
     override fun groupsApi(): app.conduit.android.data.GroupsApi? = inner.groupsApi()
 
+    override fun credentialVault(dashboard: String, profile: String, kept: KeptVaults?) = inner.credentialVault(dashboard, profile, kept)
+
     override fun botScreenApi(): app.conduit.android.data.BotScreenApi = inner.botScreenApi()
 
     override fun botScreenOpener(): app.conduit.android.data.BotScreenStreamOpener = inner.botScreenOpener()
@@ -783,6 +792,7 @@ class ConnectionAdapter(val inner: Connection) : ConduitConnection {
     override suspend fun removeConnector(name: String) = inner.removeConnector(name)
     override suspend fun installConnector(entry: app.conduit.android.data.ConnectorCatalogEntry, env: Map<String, String>) =
         inner.installConnector(entry, env)
+    override fun hostedAppsApi(profile: String?) = inner.hostedAppsApi(profile)
 
     override fun canManagePlugins() = inner.canManagePlugins()
     override suspend fun agentPlugins() = inner.agentPlugins()

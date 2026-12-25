@@ -1,14 +1,25 @@
 package app.conduit.android.voice
 
 import android.app.Application
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import app.conduit.android.data.BotWorkStore
+import app.conduit.android.data.Connection
+import app.conduit.android.data.DashboardRegistry
+import app.conduit.android.data.InMemoryRegistryStorage
+import app.conduit.android.data.KeptCredentialStore
+import app.conduit.android.data.KeptDashboard
 import app.conduit.android.data.VoiceBackend
 import app.conduit.android.proto.ChatMessage
 import app.conduit.android.proto.Role
+import app.conduit.android.ui.LocalFarDashboard
 import app.conduit.android.ui.MessageItem
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -387,6 +398,7 @@ class ReadAloudControllerTest {
         val idle = ReplySpeaker(app) { null }
         val first = speaker { gate.await() }
         val second = speaker { kotlinx.coroutines.CompletableDeferred<Boolean>().await() }
+        val third = speaker { kotlinx.coroutines.CompletableDeferred<Boolean>().await() }
         try {
             controller.toggle("m-prev", "Previous."); ShadowLooper.idleMainLooper()
             assertFalse(controller.adopt("m-idle", "Unused", idle)); assertTrue(controller.isActive("m-prev"))
@@ -411,9 +423,15 @@ class ReadAloudControllerTest {
             assertTrue(controller.adopt("m-stop", "Long reply.", second)); assertFalse(cancelled)
             controller.stop(); ShadowLooper.idleMainLooper()
             assertTrue(cancelled); assertFalse(second.isSpeaking); assertEquals("resume", events.last())
+
+            // Paused in the overlay before its first sound, it arrives paused and can still be resumed.
+            third.speak("Held reply.", VoiceSpeechOutput.Hermes, rate = 1f) {}; third.pause(); ShadowLooper.idleMainLooper()
+            assertTrue(controller.adopt("m-held", "Held reply.", third))
+            assertEquals(ReadAloudController.State.Playing("m-held"), controller.state); assertTrue(controller.isPaused)
+            controller.togglePause(); assertFalse(controller.isPaused); assertFalse(third.isPaused)
         } finally {
             prevGate.complete(true); gate.complete(true)
-            idle.shutdown(); first.shutdown(); second.shutdown(); controller.release()
+            idle.shutdown(); first.shutdown(); second.shutdown(); third.shutdown(); controller.release()
         }
     }
 }
@@ -440,6 +458,29 @@ class ScheduledReportSpeechTest {
             assertEquals(1, finishes.size)
         } finally {
             controller.release()
+        }
+    }
+
+    @Test fun `another combined dashboard's report is never read by the one on screen`() {
+        val app = RuntimeEnvironment.getApplication()
+        val here = mutableListOf<String>()
+        val controller = ReadAloudControllerTest().controller(app, here, mutableListOf())
+        val scope = CoroutineScope(Dispatchers.Default)
+        val store = KeptCredentialStore(DashboardRegistry(InMemoryRegistryStorage()), "work")
+        val far = KeptDashboard("work", "https://work.example", Connection(store, OkHttpClient(), scope), BotWorkStore(), store, scope)
+        try {
+            val note = "[Cron job \"Weekly\" report: shown in the chat, no reply asked for]\n\nThree sessions."
+            val message = ChatMessage("weekly", Role.System, note, displayKind = "internal_notification")
+            compose.setContent {
+                CompositionLocalProvider(LocalFarDashboard provides far) { MessageItem(message, reportPlayer = controller) }
+            }
+            compose.onNodeWithContentDescription("Read response aloud").performClick()
+            ShadowLooper.idleMainLooper()
+            assertEquals("weekly", controller.nowReading?.messageId)
+            assertEquals(emptyList<String>(), here)
+        } finally {
+            controller.release()
+            far.release()
         }
     }
 }

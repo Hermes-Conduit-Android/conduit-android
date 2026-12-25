@@ -189,7 +189,8 @@ again.* or *Sign In required*.
   dashboard. Pulse's chips count its new cards.
 - A chat, group room, bot or Pulse card of another dashboard **opens in
   place**, over that dashboard's own connection, without switching to it. When
-  Hermes reads replies aloud or transcribes there, it is that dashboard's.
+  Hermes reads replies aloud or transcribes there, or Browse Apps is opened
+  from a chat, it is that dashboard's.
 - When the only bot is on another dashboard, its page (see Bots Home) shows
   that dashboard's last reply, waits and work.
 - What belongs to the dashboard on screen stays with it: calls and Talk,
@@ -255,7 +256,8 @@ holds up to five tabs. Where a dashboard has no Inbox, its tab stays out. The
 choice is kept on this device. Unlike iOS it isn't synced, there is no Places
 tab, and Live Pages, Studio and Code can't be tabs. The Inbox tab's dot is
 amber (your accent colour) for unread reports and red while a critical one is
-unread; screen readers say which.
+unread; screen readers say which. A feed set to **Critical only** (see Inbox
+feeds) lights it with its critical reports alone.
 
 ## Entry surfaces: deep links, share sheet, shortcuts, widget, QR
 
@@ -773,6 +775,8 @@ app, MCP server, plugin or skill.
   Conduit tells Hermes to check the account right away. **Try Again** asks for a
   new page when the old one failed or expired, and **Skip** leaves that app out
   while the others go on.
+- When Hermes suggests apps, **Browse Apps** opens the apps page with the
+  suggested ones first.
 - An install or a server's setup shows the keys it asks for, what an MCP server
   runs or contacts, and a catalog item's tier and security scan, with
   **Install** (or **Connect**, **Turn on**, **Turn off**, **Remove**) and
@@ -916,11 +920,24 @@ The **Tasks** tab is split into **Kanban** and **Scheduled Jobs**.
 ### Scheduled job reports in a Bot Chat
 
 A finished report that a scheduled job shows in its Bot Chat is a card: the
-job's name, the time and a six-line preview. **Show all** opens the full
-Markdown, **Show less** folds it, and **Quote** puts the job name and report
-in the composer. **Settings > Chat > Open reports in full** starts every
-report open (off by default). Files a run delivered are listed by name. The
-speaker reads the report with Read Aloud, folded or open, and only on a tap.
+job's name on up to two lines, the time and a six-line preview. **Show all**
+opens the full Markdown and **Show less** folds it. **Settings > Chat > Open
+reports in full** starts every report open (off by default).
+
+A report the bot acts on is the same card, folded to one line (the job's name
+and the time) above the bot's reply. Tap it to open it. It always shows, as its
+reply would otherwise have no visible cause.
+
+- **Quote** puts the job name and report in the composer. In an open report,
+  select a passage first, then tap **Quote** on the card or in the menu, to
+  quote only that.
+- **Copy** copies the report as plain text.
+- The speaker reads the report with Read Aloud, folded or open, and only on a
+  tap.
+- An open report draws the pictures the run delivered; tap one to see it full
+  screen. Other files, a picture that can't load, and pictures in the folded
+  preview are listed by name.
+- A list with long items has a little more space between them.
 
 ### Scheduled-job Inbox
 
@@ -984,6 +1001,15 @@ scheduled jobs' list.
   **Icon** in the feed's settings changes it, on this phone only. Red is kept
   for critical: a feed with an unread critical report has a red count and an
   icon beside its latest report.
+- **Inbox dot:** Each feed's settings choose what lights the dot: **All reports**
+  (the default) or **Critical only**, for a feed you only check now and then. Its
+  ordinary reports wait, unread and in **All unread** and search as before; an
+  unread critical one lights the dot until it is read. Its count is grey, not the
+  accent colour, and so is **All unread**'s when nothing in it lights the dot;
+  TalkBack says a grey count is not lighting the Inbox dot.
+  Scheduled jobs light the dot as before, and notifications and **Muted** are
+  unchanged. The choice is kept on this phone for each dashboard, profile and
+  feed, not synced. iOS doesn't have it.
 - **Reports:** Newest first, one card per day, 50 at a time. A row has the
   title, the body's first line without its Markdown marks, and the time; unread
   ones are bold with a dot, and only a warning or critical report has a severity
@@ -1339,18 +1365,61 @@ also reachable from the chat menu and Bots tab) lets you:
   editable here. **Not built**: a server's own page and editor, in-app
   OAuth sign-in (an OAuth connector tells you to finish signing in from
   the Hermes dashboard), Add Server by hand, and saved keys.
+- **Apps** (at the top of Connectors, when the Hermes has hosted apps). The
+  apps Hermes reaches through Nous Portal, such as Gmail, Slack or Notion.
+  **Browse Apps** lists the catalog by category with a search. An app's page
+  connects it on the app's own sign-in page in a browser tab, names its
+  accounts, signs one in again or disconnects it, and switches the app or
+  single tools off for Hermes. A sign-in you leave is given up, so no
+  half-made account stays behind. What your organization turned off can't be
+  switched on here. Hermes and Nous Portal keep the sign-ins, never Conduit.
 - **Plugins.** Installed agent plugins (switch, Update, Remove) and the
   curated catalog with Install. Hermes installs plugins for the host's
   default profile, so other profiles read the list but cannot change it.
   **Not built**: plugin settings pages, the catalog detail page with
   screenshots, sign-in commands, and restarting the gateway from here.
 
+### Passwords & logins
+
+**Settings > Passwords & logins** shows the credential vault of the profile in
+use: the logins, payment cards and postal addresses Hermes can fill in for you.
+
+- **Items.** Each shows its kind, site or login name, and the password manager
+  it comes from. Hermes sends no password, card number or address back, so
+  Conduit never shows one. Items saved in Hermes' own vault can be edited and
+  removed; one of a kind this version doesn't know can be removed but not
+  edited. In an edit, leave a hidden field empty to keep what is saved. A
+  password manager's items, whatever their kind, are only listed here: change or
+  remove them in that manager.
+- **Password managers.** The list is the one Hermes sends, so a manager Hermes
+  adds later shows up without a new Conduit. Each can be turned on or off,
+  unlocked with its master password, and locked. If Hermes is signed in to a
+  manager with a token, Lock doesn't end that, and the page says so. A manager
+  shows as locked only once Hermes lists it that way.
+- **What you type** goes to Hermes once and is not kept on the phone. The add,
+  edit and unlock forms are left out of screenshots, screen recordings and the
+  recent apps picture. Turning or folding the phone closes an open form and
+  clears it. The login form takes the login name and password from your
+  autofill app; the master password, cards and addresses don't use autofill.
+  You can paste into a hidden field, but copy or cut only while it is shown.
+- **When a change is refused**, for example because the item was changed
+  somewhere else first, nothing you typed is added to the list. The form stays
+  open with what Hermes said, and the list is read again. If that read fails, the
+  last list stays, and an item you just saved can't be edited until the list is
+  read.
+- The last list (labels, sites and login names) is kept with the profile's saved
+  chats, so the page opens at once. A Hermes without a vault says to update.
+
 ### Rendering: Markdown, math, diagrams, and HTML previews
 
 Replies render natively in Compose: Markdown blocks (headings, lists,
 tables, blockquotes, task lists, syntax-highlighted code) via the
 `ui/render/` parsers, plus rich cards (media, diffs, reviews, places,
-status) dispatched by type. Two kinds of content render in a sandboxed
+status) dispatched by type. A selection can run across a message's blocks.
+It takes the words on screen, not buttons, cards, list numbers or what is
+still behind **Show more**. A quote also has its own Copy button, which copies
+the whole quote as plain text, also when a collapsed long reply shows only its
+start. Two kinds of content render in a sandboxed
 WebView instead, using only bundled assets:
 
 - **Math and diagrams.** KaTeX 0.19.1 draws `$…$`, `$$…$$`, `\(…\)`, and
@@ -1396,7 +1465,7 @@ WebView instead, using only bundled assets:
   one no longer in the room, stay text, because the file may be on another
   host. Rooms don't draw a bot's pictures and videos yet. The assistant sheet
   still shows the tag as text, as do tags in code, quotes, and tables. In a
-  scheduled report, a tag alone on its line shows only the file's name.
+  scheduled report, a tag alone on its line is a picture or only the file's name.
   Downloaded copies older than three days are deleted when the app starts.
 - **Card buttons and follow-ups.** A card's buttons sit under it: open and copy
   work anywhere; send and tap work in the chat while Hermes is free and the
@@ -1479,7 +1548,9 @@ chat uses the same choice):
   and **Use Hermes personality**, which is off until you turn it on because
   it sends the profile's SOUL.md to OpenAI. What needs Hermes goes to the
   chat the call is attached to, one request at a time, and the reply is told
-  to you when nobody is speaking. When Hermes needs your approval or an
+  to you when nobody is speaking. Nothing goes there before you have said
+  something on the call, so a photo waiting in the chat stays until you ask.
+  When Hermes needs your approval or an
   answer, the call tells you to open the chat. Say goodbye to end the call; a
   call left alone in the background ends after five minutes of silence. That
   doesn't apply to one Hermes placed that you answered as a phone call,
@@ -1588,16 +1659,30 @@ releases that hold.
   user bubbles and full-width markdown replies) as Hermes responds and reads its
   reply aloud via `ReplySpeaker` (using your Voice settings output and speed).
   The microphone auto-mutes while Hermes speaks and auto-unmutes when Hermes
-  finishes (tapping the mic button toggles manual mute or interrupts speech).
+  finishes (tapping the mic button toggles manual mute).
+  The overlay says what the bot is doing by name ("Luna is thinking"), or calls
+  it Hermes if it has no name.
   Dictation releases the microphone when the overlay leaves the foreground and
   resumes listening when it returns. Swipe up on the overlay (or tap the **Swipe up to open in Conduit** hint) to
-  open the conversation in Conduit (if the assistant is currently speaking,
-  playback continues uninterrupted in Conduit's Read Aloud player bar with
+  open the conversation in Conduit (a reply being read aloud carries on, playing
+  or paused, in Conduit's Read Aloud player bar with
   pause, resume, speed, and stop controls), or tap **Live** to open a live voice call in
   that conversation inside Conduit (preserving all six voice modes: `Classic`,
   `GeminiLive`, `QwenLive`, `GptLive`, `GrokLive`, `LocalLive`). Keyboard view uses the
   same unbounded gradient and conversation stream with an inline working orb and
-  a **Speak replies** toggle.
+  a **Speak replies** toggle (off by default; turning it off also stops the
+  reply being read).
+- **Pause and resume a spoken reply.** Tap the orb to pause Hermes and tap again
+  to resume; a paused orb dims and shows a play symbol. The status says
+  **Preparing to speak…** until the first sound. While a reply is playing
+  or paused the mic button says **Talk**: it pauses the reply and listens (the
+  button turns blue and says **Listening**), and tapping it again, silence,
+  background noise, or a microphone error goes back to paused. Tapping the orb
+  while listening resumes the reply. Opening or closing the keyboard never
+  interrupts a reply: a small pause control sits above the text box, and going
+  back to voice leaves the mic off while a reply is playing or paused. The reply
+  ends when you send something new, by voice or text, or leave the overlay;
+  answering a confirmation card does not end it.
 - **Ask about the screen (opt-in per turn).** When **Offer screen context** is
   on, both the voice and keyboard views show **Screenshot** and **Screen text**
   buttons above the chat for content delivered by the system assist framework

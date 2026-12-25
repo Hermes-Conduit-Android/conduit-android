@@ -3258,6 +3258,20 @@ class Connection(
     suspend fun installConnector(entry: ConnectorCatalogEntry, env: Map<String, String>) =
         connectorsApi().install(profileName(), entry, env)
 
+    /**
+     * The apps signed in through Nous Portal, for [profile] (the one in use when null). Bound to the dashboard signed in
+     * to now: its calls fail while another one is, so a sign-in is never given up on a Hermes that didn't start it.
+     */
+    fun hostedAppsApi(profile: String? = null): HostedAppsApi? {
+        val dashboard = normalizeDashboardScope((credentials ?: store.load())?.baseUrl).ifEmpty { return null }
+        val owner = profile?.trim()?.ifEmpty { null } ?: profileName()
+        return HostedAppsApi("$dashboard|$owner") { method, params ->
+            val generation = openSocketGeneration(dashboard) ?: throw IOException(tr("Connect to Hermes to manage its apps."))
+            val named = if (owner == DEFAULT_PROFILE) params else JsonObject(params + ("profile" to JsonPrimitive(owner)))
+            socket.call(method, named, timeoutMs = CONNECTION_ANSWER_TIMEOUT_MS, scoped = false, expectedGeneration = generation)
+        }
+    }
+
     private fun pluginsApi(): PluginsApi = PluginsApi(restClient())
     fun canManagePlugins(): Boolean = pluginsApi().canManage(profileName())
     suspend fun agentPlugins(): List<AgentPluginRow> = pluginsApi().installed(profileName())
@@ -3319,6 +3333,23 @@ class Connection(
 
     /** Hosted Group Chat calls, unscoped: rooms are gateway-wide, so no profile is added. */
     fun groupsApi(): GroupsApi = GroupsApi { method, params -> socket.call(method, params, scoped = false) }
+
+    /**
+     * [profile]'s credential vault on [dashboard]. Each call goes only onto the socket opened for that
+     * dashboard while that profile is in use, so what is typed for one Hermes never reaches another.
+     */
+    fun credentialVault(dashboard: String, profile: String, kept: KeptVaults?): CredentialVault {
+        fun generation(): Int? = synchronized(lifecycleLock) {
+            openSocketGeneration(dashboard)?.takeIf { credentials?.profile == profile }
+        }
+        return CredentialVault(dashboard, profile, kept, isInUse = { generation() != null }) { method, params, timeoutMs ->
+            // "default" is named too: left out, Hermes uses the profile its dashboard was started with.
+            socket.call(
+                method, JsonObject(params + ("profile" to JsonPrimitive(profile))), timeoutMs, scoped = false,
+                expectedGeneration = generation() ?: throw RpcSocketClosedException("connection changed"),
+            )
+        }
+    }
 
     /** The `display.*` calls of a bot's screen, unscoped: each names its profile. */
     fun botScreenApi(): BotScreenApi = BotScreenApi(

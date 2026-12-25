@@ -95,6 +95,9 @@ class ChatCache(
     /** Device-local chat notes kept in the same dashboard scopes as this cache. */
     val localNotes: LocalChatNoteStore by lazy { ensureMigrated(); LocalChatNoteStore(effectiveRoot) }
 
+    /** The Passwords & logins lists kept in the same scopes, metadata only. */
+    val vaults: KeptVaults by lazy { ensureMigrated(); KeptVaults(effectiveRoot) }
+
     /**
      * Each saved transcript's newest shown message ([SessionSubtitle]),
      * keyed by its file's absolute path, worked out once when the copy is
