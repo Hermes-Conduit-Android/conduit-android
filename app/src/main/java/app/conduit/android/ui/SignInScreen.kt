@@ -101,11 +101,11 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.conduit.android.computer.ComputerLink
 import app.conduit.android.computer.ComputerLinkBus
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
 import app.conduit.android.net.CustomHeaderPolicy
+import app.conduit.android.net.DashboardUrl
 import app.conduit.android.ui.theme.AccentButtonStyle
 import app.conduit.android.ui.theme.ConduitAccentButton
 import app.conduit.android.ui.theme.ConduitBackdrop
@@ -122,7 +122,6 @@ import app.conduit.android.ui.theme.SettingsBadgeRow
 import app.conduit.android.ui.theme.SettingsNoticeBanner
 import app.conduit.android.ui.theme.SettingsToggleRow
 import app.conduit.android.ui.theme.rememberReduceMotion
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 private val InputShape = RoundedCornerShape(14.dp)
 
@@ -150,8 +149,6 @@ fun SignInScreen(
     var showScanner by remember { mutableStateOf(false) }
     var certificateAddress by rememberSaveable { mutableStateOf<String?>(null) }
     var showExtraHeaders by rememberSaveable { mutableStateOf(false) }
-    var showPassword by remember(state.step) { mutableStateOf(false) }
-    var showToken by remember(state.step) { mutableStateOf(false) }
 
     val autofillManager = LocalAutofillManager.current
     LaunchedEffect(state.signedIn) {
@@ -160,33 +157,7 @@ fun SignInScreen(
         onSignedIn()
     }
 
-    // Browser sign-in (#125): the view model builds Hermes' native
-    // authorize URL (from the dashboard address and discovery alone); this
-    // screen only opens it — in a Custom Tab when one is available, else
-    // the default browser. Returning to the app with no loopback callback
-    // yet means the tab was closed: the view model cancels the wait.
-    val signInContext = LocalContext.current
-    val browserAuthorizeUrl = state.browserAuthorizeUrl
-    LaunchedEffect(browserAuthorizeUrl) {
-        if (browserAuthorizeUrl != null) {
-            if (openInBrowserTab(signInContext, browserAuthorizeUrl)) {
-                viewModel.onBrowserLaunched()
-            } else {
-                viewModel.onBrowserLaunchFailed()
-            }
-        }
-    }
-    val lifecycleOwner = LocalLifecycleOwner.current
-    val currentAuthorizeUrl by rememberUpdatedState(browserAuthorizeUrl)
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME && currentAuthorizeUrl != null) {
-                viewModel.onBrowserHostResumed()
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
+    SignInAuthEffectsAndOverlays(viewModel, state)
 
     // First-run onboarding (iOS login screen's "Need help connecting?"): the
     // guided Connection Setup assistant, handing back to the address field.
@@ -217,60 +188,36 @@ fun SignInScreen(
         return
     }
 
-    // A scanned sign-in code (iOS `DashboardCodeScanner`): a connect link
-    // applies like a deep link; a plain address fills the field and checks
-    // it, as the address step's Connect does.
+    // A scanned sign-in code (iOS `DashboardCodeScanner`): a connect link opens
+    // the dedicated Sign-in code sheet; a computer sign-in code opens Sign In
+    // from Your Computer; a plain address fills the field and checks it (or
+    // warns when it names Hermes' own localhost).
     if (showScanner) {
         CodeScannerSheet(
+            asksHermesForCode = true,
             onCode = { text ->
-                val link = ConnectLink.parse(text)
-                val computer = ComputerLink.parse(text)
-                when {
-                    link != null -> {
-                        viewModel.applyConnectLink(link)
+                when (val scanned = ConnectLink.scan(text)) {
+                    is ConnectLink.Scan.Link -> {
+                        ConnectLinkBus.set(scanned.link)
                         showScanner = false
                         true
                     }
-                    text.toHttpUrlOrNull() != null -> {
-                        viewModel.onUrlChange(text)
-                        viewModel.checkUrl()
+                    is ConnectLink.Scan.ComputerSignIn -> {
+                        ComputerLinkBus.set(scanned.link)
                         showScanner = false
                         true
                     }
-                    computer?.kind == ComputerLink.Kind.SignIn -> {
-                        ComputerLinkBus.set(computer)
+                    is ConnectLink.Scan.Address -> {
+                        viewModel.applyScannedAddress(scanned.address)
                         showScanner = false
                         true
                     }
-                    else -> false
+                    ConnectLink.Scan.Unreadable -> false
                 }
             },
             onClose = { showScanner = false },
         )
         return
-    }
-
-    // Issue #104: a public-http sign-in attempt waits here; nothing (probe or
-    // credentials) is sent until the user taps "Connect anyway".
-    state.pendingInsecureHost?.let { host ->
-        AlertDialog(
-            onDismissRequest = viewModel::onCancelInsecure,
-            title = { Text(tr("Unencrypted connection")) },
-            text = {
-                Text(
-                    trf(
-                        "%s is a public address reached over http://, so this connection is not encrypted. Your username, password, session token or Cloudflare secret, if entered, will be sent in cleartext and could be read or changed along the way.",
-                        host,
-                    )
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = viewModel::onConfirmInsecure) { Text(tr("Connect anyway")) }
-            },
-            dismissButton = {
-                TextButton(onClick = viewModel::onCancelInsecure) { Text(tr("Cancel")) }
-            },
-        )
     }
 
     if (confirmForget) {
@@ -285,27 +232,6 @@ fun SignInScreen(
                 viewModel.forgetDashboard()
             },
             onDismiss = { confirmForget = false },
-        )
-    }
-
-    // The Cloudflare-edge WebView sign-in (#124): shown while the view
-    // model waits for the sheet to report the harvested Access cookie.
-    state.edgeBrowserUrl?.let { edgeUrl ->
-        CloudflareEdgeSignInSheet(
-            baseUrl = edgeUrl,
-            onFinished = viewModel::onEdgeBrowserFinished,
-            onCancel = viewModel::cancelEdgeBrowserSignIn,
-            onUnavailable = viewModel::onEdgeWebViewUnavailable,
-        )
-    }
-
-    // The legacy embedded-browser sign-in for older interactive providers.
-    state.legacyBrowserUrl?.let { legacyUrl ->
-        LegacyBrowserSignInSheet(
-            baseUrl = legacyUrl,
-            onSignedIn = viewModel::onLegacyBrowserFinished,
-            onCancel = viewModel::cancelLegacyBrowserSignIn,
-            onUnavailable = viewModel::onLegacyWebViewUnavailable,
         )
     }
 
@@ -416,22 +342,6 @@ fun SignInScreen(
                             )
                         }
 
-                        state.confirmHost?.let { host ->
-                            SettingsNoticeBanner(
-                                message = trf("Sign in to %s?", host),
-                                isError = false,
-                                trailing = {
-                                    ConduitAccentButton(
-                                        label = if (state.busy) tr("Connecting…") else tr("Connect"),
-                                        icon = if (state.busy) null else Icons.AutoMirrored.Rounded.ArrowForward,
-                                        onClick = viewModel::connectConfirmed,
-                                        enabled = !state.busy,
-                                        style = AccentButtonStyle.PRIMARY,
-                                    )
-                                },
-                            )
-                        }
-
                         state.error?.let { err ->
                             SettingsNoticeBanner(
                                 message = err,
@@ -451,73 +361,25 @@ fun SignInScreen(
                             }
                         }
 
-                        when (state.step) {
-                            SignInStep.Url -> {
-                                CloudflareAccessSignInCard(
-                                    cfClientId = state.cfClientId,
-                                    cfClientSecret = state.cfClientSecret,
-                                    onCfClientIdChange = viewModel::onCfClientIdChange,
-                                    onCfClientSecretChange = viewModel::onCfClientSecretChange,
-                                )
-                                ConduitSettingsCard(modifier = Modifier.fillMaxWidth()) {
-                                    SettingsBadgeRow(
-                                        title = tr("Extra headers"),
-                                        icon = Icons.AutoMirrored.Rounded.ListAlt,
-                                        trailingValue = CustomHeaderPolicy.sendable(savedExtraHeaders(state.url).orEmpty()).size
-                                            .takeIf { it > 0 }?.toString(),
-                                        enabled = state.url.isNotBlank(),
-                                        onClick = { showExtraHeaders = true },
-                                    )
-                                }
-                            }
-                            SignInStep.Password -> {
-                                PasswordFormCard(
-                                    username = state.username,
-                                    password = state.password,
-                                    showPassword = showPassword,
-                                    busy = state.busy,
-                                    canUseBiometrics = viewModel.canUseBiometrics,
-                                    useBiometrics = state.useBiometrics,
-                                    onUsernameChange = viewModel::onUsernameChange,
-                                    onPasswordChange = viewModel::onPasswordChange,
-                                    onToggleShowPassword = { showPassword = !showPassword },
-                                    onUseBiometricsChange = viewModel::onUseBiometricsChange,
-                                    onSubmit = viewModel::signInWithPassword,
-                                    onBack = goBackToUrl,
-                                    onSignInWithBrowser = if (state.browserOffer) viewModel::signInWithBrowser else null,
+                        if (state.step == SignInStep.Url) {
+                            CloudflareAccessSignInCard(
+                                cfClientId = state.cfClientId,
+                                cfClientSecret = state.cfClientSecret,
+                                onCfClientIdChange = viewModel::onCfClientIdChange,
+                                onCfClientSecretChange = viewModel::onCfClientSecretChange,
+                            )
+                            ConduitSettingsCard(modifier = Modifier.fillMaxWidth()) {
+                                SettingsBadgeRow(
+                                    title = tr("Extra headers"),
+                                    icon = Icons.AutoMirrored.Rounded.ListAlt,
+                                    trailingValue = CustomHeaderPolicy.sendable(savedExtraHeaders(state.url).orEmpty()).size
+                                        .takeIf { it > 0 }?.toString(),
+                                    enabled = state.url.isNotBlank(),
+                                    onClick = { showExtraHeaders = true },
                                 )
                             }
-                            SignInStep.Browser -> {
-                                BrowserSignInCard(
-                                    busy = state.busy,
-                                    legacy = state.browserLegacy,
-                                    edge = state.browserEdge,
-                                    awaitingBrowser = state.browserAuthorizeUrl != null,
-                                    onSignInWithBrowser = viewModel::signInWithBrowser,
-                                    onSignInWithEdge = viewModel::signInWithEdgeBrowser,
-                                    onSignInWithLegacy = viewModel::signInWithLegacyBrowser,
-                                    onCancel = when {
-                                        state.browserEdge -> viewModel::cancelEdgeBrowserSignIn
-                                        state.browserLegacy -> viewModel::cancelLegacyBrowserSignIn
-                                        else -> viewModel::cancelBrowserSignIn
-                                    },
-                                    onBack = goBackToUrl,
-                                )
-                            }
-                            SignInStep.Token -> {
-                                SessionTokenCard(
-                                    token = state.token,
-                                    showToken = showToken,
-                                    busy = state.busy,
-                                    canUseBiometrics = viewModel.canUseBiometrics,
-                                    useBiometrics = state.useBiometrics,
-                                    onTokenChange = viewModel::onTokenChange,
-                                    onToggleShowToken = { showToken = !showToken },
-                                    onUseBiometricsChange = viewModel::onUseBiometricsChange,
-                                    onSubmit = viewModel::signInWithToken,
-                                    onBack = goBackToUrl,
-                                )
-                            }
+                        } else {
+                            SignInCredentialsStep(viewModel, state, onBack = goBackToUrl)
                         }
 
                         ConnectionHelpCard(
@@ -783,7 +645,7 @@ internal fun AddressCard(
                 }
 
                 ConduitAccentButton(
-                    label = tr("Scan QR code"),
+                    label = tr("Scan Code"),
                     icon = Icons.Rounded.QrCodeScanner,
                     onClick = onScanQr,
                     style = AccentButtonStyle.TONAL,
@@ -920,7 +782,7 @@ internal fun PasswordFormCard(
 }
 
 @Composable
-private fun BrowserSignInCard(
+internal fun BrowserSignInCard(
     busy: Boolean,
     legacy: Boolean,
     edge: Boolean,
@@ -1242,6 +1104,80 @@ internal fun BiometricRow(checked: Boolean, onChange: (Boolean) -> Unit) {
         icon = Icons.Rounded.Fingerprint,
         iconTint = ConduitColors.Accent,
     )
+}
+
+/** Browser OAuth launch/resume, public-HTTP confirmation, and edge/legacy WebView sheets shared by SignInScreen and ConnectLinkSheet. */
+@Composable
+internal fun SignInAuthEffectsAndOverlays(viewModel: SignInViewModel, state: SignInUiState) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val authorizeUrl = state.browserAuthorizeUrl
+    LaunchedEffect(authorizeUrl) {
+        if (authorizeUrl != null) {
+            if (openInBrowserTab(context, authorizeUrl)) viewModel.onBrowserLaunched() else viewModel.onBrowserLaunchFailed()
+        }
+    }
+    val currentAuthorizeUrl by rememberUpdatedState(authorizeUrl)
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME && currentAuthorizeUrl != null) viewModel.onBrowserHostResumed()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    state.pendingInsecureHost?.let { host ->
+        AlertDialog(
+            onDismissRequest = viewModel::onCancelInsecure,
+            title = { Text(tr("Unencrypted connection")) },
+            text = {
+                Text(trf("%s is a public address reached over http://, so this connection is not encrypted. Your username, password, session token or Cloudflare secret, if entered, will be sent in cleartext and could be read or changed along the way.", host))
+            },
+            confirmButton = { TextButton(onClick = viewModel::onConfirmInsecure) { Text(tr("Connect anyway")) } },
+            dismissButton = { TextButton(onClick = viewModel::onCancelInsecure) { Text(tr("Cancel")) } },
+        )
+    }
+    state.edgeBrowserUrl?.let {
+        CloudflareEdgeSignInSheet(it, viewModel::onEdgeBrowserFinished, viewModel::cancelEdgeBrowserSignIn, viewModel::onEdgeWebViewUnavailable)
+    }
+    state.legacyBrowserUrl?.let {
+        LegacyBrowserSignInSheet(it, viewModel::onLegacyBrowserFinished, viewModel::cancelLegacyBrowserSignIn, viewModel::onLegacyWebViewUnavailable)
+    }
+}
+
+/** Password, Browser, or Session token step card shared by SignInScreen and ConnectLinkSheet. */
+@Composable
+internal fun SignInCredentialsStep(viewModel: SignInViewModel, state: SignInUiState, onBack: () -> Unit) {
+    var showPassword by remember(state.step) { mutableStateOf(false) }
+    var showToken by remember(state.step) { mutableStateOf(false) }
+    when (state.step) {
+        SignInStep.Password -> PasswordFormCard(
+            username = state.username, password = state.password, showPassword = showPassword,
+            busy = state.busy, canUseBiometrics = viewModel.canUseBiometrics, useBiometrics = state.useBiometrics,
+            onUsernameChange = viewModel::onUsernameChange, onPasswordChange = viewModel::onPasswordChange,
+            onToggleShowPassword = { showPassword = !showPassword }, onUseBiometricsChange = viewModel::onUseBiometricsChange,
+            onSubmit = viewModel::signInWithPassword, onBack = onBack,
+            onSignInWithBrowser = if (state.browserOffer) viewModel::signInWithBrowser else null,
+        )
+        SignInStep.Browser -> BrowserSignInCard(
+            busy = state.busy, legacy = state.browserLegacy, edge = state.browserEdge,
+            awaitingBrowser = state.browserAuthorizeUrl != null,
+            onSignInWithBrowser = viewModel::signInWithBrowser, onSignInWithEdge = viewModel::signInWithEdgeBrowser,
+            onSignInWithLegacy = viewModel::signInWithLegacyBrowser,
+            onCancel = when {
+                state.browserEdge -> viewModel::cancelEdgeBrowserSignIn
+                state.browserLegacy -> viewModel::cancelLegacyBrowserSignIn
+                else -> viewModel::cancelBrowserSignIn
+            },
+            onBack = onBack,
+        )
+        SignInStep.Token -> SessionTokenCard(
+            token = state.token, showToken = showToken, busy = state.busy,
+            canUseBiometrics = viewModel.canUseBiometrics, useBiometrics = state.useBiometrics,
+            onTokenChange = viewModel::onTokenChange, onToggleShowToken = { showToken = !showToken },
+            onUseBiometricsChange = viewModel::onUseBiometricsChange, onSubmit = viewModel::signInWithToken, onBack = onBack,
+        )
+        SignInStep.Url -> Unit
+    }
 }
 
 /** Opens [url] in a Custom Tab, else the default browser; false when neither takes it. */

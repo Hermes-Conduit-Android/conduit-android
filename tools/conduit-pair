@@ -3,6 +3,7 @@ set -euo pipefail
 
 URL="https://sufeipo.tail9cc8f.ts.net:9443"
 USER_NAME="nick"
+DISPLAY_NAME=""
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -14,12 +15,16 @@ while [[ $# -gt 0 ]]; do
             USER_NAME="$2"
             shift 2
             ;;
+        --name)
+            DISPLAY_NAME="$2"
+            shift 2
+            ;;
         -h|--help)
-            echo "Usage: $0 [--url URL] [--user NAME]" >&2
+            echo "Usage: $0 [--url URL] [--user NAME] [--name LABEL]" >&2
             exit 0
             ;;
         *)
-            echo "Usage: $0 [--url URL] [--user NAME]" >&2
+            echo "Usage: $0 [--url URL] [--user NAME] [--name LABEL]" >&2
             exit 2
             ;;
     esac
@@ -35,6 +40,7 @@ fi
 export CONDUIT_PAIR_URL="$URL"
 export CONDUIT_PAIR_USER="$USER_NAME"
 export CONDUIT_PAIR_PASSWORD="$PASSWORD"
+export CONDUIT_PAIR_NAME="$DISPLAY_NAME"
 
 LINK="$(python3 -c '
 import os
@@ -42,11 +48,14 @@ from urllib.parse import quote
 url = os.environ["CONDUIT_PAIR_URL"]
 user = os.environ["CONDUIT_PAIR_USER"]
 password = os.environ["CONDUIT_PAIR_PASSWORD"]
+name = os.environ["CONDUIT_PAIR_NAME"]
 parts = ["url=" + quote(url, safe="")]
 if user:
     parts.append("username=" + quote(user, safe=""))
 if password:
     parts.append("password=" + quote(password, safe=""))
+if name:
+    parts.append("name=" + quote(name, safe=""))
 print("conduit://connect?" + "&".join(parts))
 ')"
 

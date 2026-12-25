@@ -91,5 +91,21 @@ object DashboardUrl {
             parts.all { p -> p.isNotEmpty() && p.all { it.isDigit() } && (p.toIntOrNull() in 0..255) }
     }
 
+    /** Whether [input] names Hermes' own machine (`localhost`, `*.localhost`, `127.x`, `::1`, `0.0.0.0`). */
+    fun isOnlyOnHermesComputer(input: String): Boolean {
+        val host = runCatching { normalize(input).toHttpUrl().host }.getOrNull()
+            ?.lowercase(java.util.Locale.ROOT)?.trim('[', ']')?.trimEnd('.') ?: return false
+        return isLoopbackHost(host) || host.endsWith(".localhost") || host == "0.0.0.0"
+    }
+
+    /** Host (IPv6 in brackets), non-default port, and path prefix for lists and confirmation cards. */
+    fun displayHost(url: String): String {
+        val parsed = runCatching { normalize(url).toHttpUrl() }.getOrNull() ?: return url.trim()
+        val host = if (':' in parsed.host && !parsed.host.startsWith("[")) "[${parsed.host}]" else parsed.host
+        val withPort = if (parsed.port == HttpUrl.defaultPort(parsed.scheme)) host else "$host:${parsed.port}"
+        val path = parsed.encodedPath.trim('/')
+        return if (path.isEmpty()) withPort else "$withPort/$path"
+    }
+
     private val WS_SCHEME_PREFIX = Regex("^https?://")
 }

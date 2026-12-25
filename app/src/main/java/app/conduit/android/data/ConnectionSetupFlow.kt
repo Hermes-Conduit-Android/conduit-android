@@ -45,6 +45,10 @@ enum class SetupPrompt(val title: String, val text: String) {
         "Ask Hermes for the certificate’s fingerprint",
         "Please tell me the SHA-256 fingerprint of the TLS certificate my Hermes dashboard serves, and of the root certificate that issued it if there is one, so I can check it before I trust it on my phone. Only read the certificates; don't change them. Keep dashboard authentication enabled.",
     ),
+    SIGN_IN_CODE(
+        "Ask Hermes for a sign-in code",
+        "Please make me a sign-in code for Hermes Conduit. It is this link, with each value percent-encoded: conduit://connect?url=ADDRESS&username=USERNAME&password=PASSWORD. For ADDRESS, use the full dashboard address my phone reaches, with http:// or https://, such as its Tailscale or local network address, never localhost. Leave out the password if you don't know it. If we are talking in a terminal, show the link there as a QR code so the password stays out of chat history; otherwise send me the link. Keep dashboard authentication enabled.",
+    ),
 }
 
 /**

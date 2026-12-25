@@ -135,7 +135,7 @@ class PairComputerTest {
 
     @Test
     fun `Back from the scanner returns to the page`() {
-        MlKit.initialize(RuntimeEnvironment.getApplication())
+        runCatching { MlKit.initialize(RuntimeEnvironment.getApplication()) }
         open(home, link = null)
         composeRule.onNodeWithText("Scan Code").performClick()
         composeRule.onNodeWithText("Point the camera at the code Conduit shows on your computer.").assertExists()

@@ -485,6 +485,7 @@
     <string name="l_2a5201a196c7" formatted="false">"Vous y donnez suite en milieu de journée"</string>
     <string name="l_2a8ae5e82908" formatted="false">"Reculer"</string>
     <string name="l_2a8e0f619c35" formatted="false">"Options : %s"</string>
+    <string name="l_2a97e498f07f" formatted="false">"Demander à Hermes un code de connexion"</string>
     <string name="l_2aea4fbf0fd4" formatted="false">"Enregistrer dans Fichiers"</string>
     <string name="l_2af00e23c480" formatted="false">"Exécuter maintenant"</string>
     <string name="l_2af0c4d94add" formatted="false">"Recherche sur le web"</string>
@@ -648,6 +649,7 @@
     <string name="l_375cb5ec1ce3" formatted="false">"Collez l'adresse HTTPS complète du tableau de bord fournie par Hermes, y compris le port ou le chemin éventuels."</string>
     <string name="l_377f696a6401" formatted="false">"Après 5 secondes"</string>
     <string name="l_37ea46b5942b" formatted="false">"Récepteur"</string>
+    <string name="l_37ed3c000ad1" formatted="false">"Vérifiez l'adresse avant de vous connecter. Conduit ne se connecte que lorsque vous touchez Se connecter."</string>
     <string name="l_37f0297a2ed2" formatted="false">"Afficher"</string>
     <string name="l_37faf9463be9" formatted="false">"Les agents délégués ne peuvent pas vous demander. Activé, ils approuvent une commande une fois ; désactivé, ils la refusent."</string>
     <string name="l_383818da27be" formatted="false">"Quand je les ouvre"</string>
@@ -1122,6 +1124,7 @@
     <string name="l_62ddaf7e7e90" formatted="false">"Réponses vocales"</string>
     <string name="l_62f521bd2a7b" formatted="false">"Facturer GPT-Live sur la clé API ?"</string>
     <string name="l_630d0b1949d4" formatted="false">"Mettre fin au silence"</string>
+    <string name="l_630d148b2d76" formatted="false">"Rien n'est enregistré tant que la connexion n'a pas réussi."</string>
     <string name="l_6311d20ab69f" formatted="false">"Nom d'hôte / adresse Tailscale"</string>
     <string name="l_6313c5a7a5ba" formatted="false">"Choisissez cette option si vous accédez déjà à Hermes via un nom d'hôte HTTPS que vous gérez."</string>
     <string name="l_633018f5a717" formatted="false">"Renommer le projet"</string>
@@ -1198,6 +1201,7 @@
     <string name="l_6ab595175cff" formatted="false">"La réponse de connexion n'a pas passé son contrôle de sécurité."</string>
     <string name="l_6ac28c223408" formatted="false">"Aperçus complets"</string>
     <string name="l_6aea490895c1" formatted="false">"Marquer comme non terminé"</string>
+    <string name="l_6af151bce32e" formatted="false">"Code de connexion"</string>
     <string name="l_6af396aca277" formatted="false">"Ajouter au coffre"</string>
     <string name="l_6b068961c86c" formatted="false">"Demander à Hermes de vérifier le tableau de bord"</string>
     <string name="l_6b130f231ddd" formatted="false">"A besoin de vous sur l’écran · %s"</string>
@@ -1402,6 +1406,7 @@
     <string name="l_7e6bb550a7ca" formatted="false">"Hermes a renvoyé une réponse GPT-Live non valide."</string>
     <string name="l_7e6d839fa4bf" formatted="false">"Impossible d’ouvrir la connexion Local Live."</string>
     <string name="l_7e810393319b" formatted="false">"Se connecter à %s ?"</string>
+    <string name="l_7e8d139d87df" formatted="false">"Demandez plutôt à Hermes son adresse Tailscale ou réseau."</string>
     <string name="l_7e8f49e9ce6f" formatted="false">"Rendre la main"</string>
     <string name="l_7ef2f0e48a2b" formatted="false">"Nombre de nouvelles tentatives de Hermes après l'échec d'une requête au modèle."</string>
     <string name="l_7f031b1a1a17" formatted="false">"Nouvelle conversation"</string>
@@ -1525,6 +1530,7 @@
     <string name="l_88d0369ee827" formatted="false">"Facturé sur la clé API OpenAI de votre serveur Hermes à la minute d'appel, en dehors de tout forfait ChatGPT. L'écran d'appel indique lequel un appel utilise."</string>
     <string name="l_88d8294ba01a" formatted="false">"Tous tes bots sur ce Hermes."</string>
     <string name="l_891ebccd5baa" formatted="false">"Verrouiller"</string>
+    <string name="l_892bc5feedf8" formatted="false">"Nouveau tableau de bord"</string>
     <string name="l_892f4660c17d" formatted="false">"Facturé sur l'abonnement ChatGPT auquel votre serveur Hermes est connecté. Un appel ne passe jamais de lui-même sur la clé API."</string>
     <string name="l_893321ce2c6f" formatted="false">"Garder l’image actuelle"</string>
     <string name="l_897ac855f273" formatted="false">"Le slug ne peut plus être modifié après la création."</string>
@@ -1592,6 +1598,7 @@
     <string name="l_8f324aa47a38" formatted="false">"Salon mis à jour."</string>
     <string name="l_8f66c882ab96" formatted="false">"Chargement des conversations…"</string>
     <string name="l_8f7254caa07b" formatted="false">"Découpage des tâches Kanban"</string>
+    <string name="l_8f89ac10d761" formatted="false">"Le code contient le jeton de session."</string>
     <string name="l_8f8dde3b2fd6" formatted="false">"Question à %s…"</string>
     <string name="l_8f937028824a" formatted="false">"Grok Live n'est pas disponible sur ce serveur Hermes : %s"</string>
     <string name="l_8f9e2614e124" formatted="false">"Cet appareil ne peut pas scanner de codes."</string>
@@ -1707,6 +1714,7 @@
     <string name="l_99613c74ce01" formatted="false">"Bloqué"</string>
     <string name="l_9967b30c0dde" formatted="false">"Noms des discussions"</string>
     <string name="l_99720da5ba4d" formatted="false">"Vous y donnez suite le soir"</string>
+    <string name="l_99825b6758c5" formatted="false">"Vous saisirez le mot de passe ensuite."</string>
     <string name="l_999768a6a8dc" formatted="false">"Image Modal"</string>
     <string name="l_999deb74b816" formatted="false">"Message vocal"</string>
     <string name="l_99b6d1ac799c" formatted="false">"Cet appel a atteint sa limite de durée sur la clé API."</string>
@@ -2131,7 +2139,6 @@
     <string name="l_bc857db07872" formatted="false">"Hermes vous indique l'adresse à saisir dans Conduit."</string>
     <string name="l_bce06414177f" formatted="false">"Rechercher"</string>
     <string name="l_bcfc8dba0808" formatted="false">"Cela ne change pas ce que les flux de travail peuvent faire : leurs approbations restent telles que réglées dans Sécurité."</string>
-    <string name="l_bd7e5281a806" formatted="false">"Pointez l'appareil photo vers le code affiché par Hermes. Pour une adresse affichée en texte, touchez-la."</string>
     <string name="l_bd9471e442fa" formatted="false">"L'installation attend l'analyse de sécurité de Hermes."</string>
     <string name="l_bdc2b229e5ee" formatted="false">"Démarré avec vos agents"</string>
     <string name="l_bde601cd333f" formatted="false">"Touchez pour parler à Hermes."</string>
@@ -2189,6 +2196,7 @@
     <string name="l_c3c69d8113cb" formatted="false">"Un modèle auxiliaire lit ce que les tâches de fond signalent pendant leur travail et prévient %s quand l’une peut en affecter une autre. Un petit modèle rapide suffit."</string>
     <string name="l_c3e4338c75ff" formatted="false">"Ce Hermes n'a pas encore de coffre d'identifiants. Mettez Hermes à jour vers la 0.23 ou plus récente pour garder des identifiants ici."</string>
     <string name="l_c3eb2a20e4dd" formatted="false">"À examiner avant de l'installer"</string>
+    <string name="l_c3f3ed9d6473" formatted="false">"Scanner un code nécessite l’accès à l’appareil photo. Vous pouvez l’autoriser dans Réglages."</string>
     <string name="l_c40500652307" formatted="false">"Codes 2FA"</string>
     <string name="l_c41387a0ef2e" formatted="false">"Description du tableau"</string>
     <string name="l_c454869975a3" formatted="false">"Aucun projet"</string>
@@ -2588,6 +2596,7 @@
     <string name="l_e61211f2288d" formatted="false">"Absent de ce tableau de bord"</string>
     <string name="l_e61584f55604" formatted="false">"Aucune modification du tableau à enregistrer."</string>
     <string name="l_e668e01df93f" formatted="false">"Connectez-vous à Hermes pour modifier les réglages de cette discussion de groupe."</string>
+    <string name="l_e67d8fdaa070" formatted="false">"Le code contient le mot de passe."</string>
     <string name="l_e6e7c8e892cd" formatted="false">"Impossible de joindre le service d’association. Vérifiez votre connexion et réessayez."</string>
     <string name="l_e71d09f6e038" formatted="false">"Continue sauf si vous dites non"</string>
     <string name="l_e729e48ed1d6" formatted="false">"Vérifier les modifications de Hermes"</string>

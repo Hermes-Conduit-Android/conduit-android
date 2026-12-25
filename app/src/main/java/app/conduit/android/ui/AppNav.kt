@@ -165,13 +165,9 @@ fun AppNav(
     }
 
     val currentRoute by nav.currentBackStackEntryAsState()
-    val pendingLink by ConnectLinkBus.pending.collectAsStateWithLifecycle()
-    // Asked again on each screen, for a link that came while a computer's dashboards had the sign-in screen.
-    LaunchedEffect(pendingLink, currentRoute?.destination?.route) {
-        if (pendingLink != null && nav.currentDestination?.route != ROUTE_SIGNIN) {
-            nav.navigate(ROUTE_SIGNIN) { launchSingleTop = true }
-        }
-    }
+    val pendingArrival by ConnectLinkBus.arrival.collectAsStateWithLifecycle()
+    val savedDashboards by app.dashboardRegistry.dashboardsFlow.collectAsStateWithLifecycle()
+    var computerSigningIn by remember { mutableStateOf(false) }
 
     // A notification's tap opens the chat it names, once the app is signed in
     // (iOS routes a push's target to its conversation).
@@ -919,26 +915,26 @@ fun AppNav(
                 return@composable
             }
 
-            val vm: SignInViewModel = viewModel(
-                key = if (computerHost == null) "signin" else "signin-${computerState.attempt}",
-                factory = viewModelFactory {
-                    initializer {
-                        SignInViewModel(
-                            connection, OkHttpDashboardAuthSource(app.httpClient), app.credentialStore, app.chatCache,
-                            biometricsAvailable = BiometricAuth.isAvailable(app),
-                            startEmptyForNewDashboard = hasExistingSessionBelow || computerHost != null,
-                        ).apply { computerHost?.let { applyConnectLink(ConnectLink.of(it)) } }
-                    }
-                },
-            )
-            val pending by ConnectLinkBus.pending.collectAsStateWithLifecycle()
-            LaunchedEffect(pending, computerHost) {
-                // A link opened meanwhile waits until the computer's dashboard is done with the form.
-                pending?.takeIf { computerHost == null }?.let {
-                    vm.applyConnectLink(it)
-                    ConnectLinkBus.consume()
+            if (computerHost != null) {
+                DisposableEffect(Unit) {
+                    computerSigningIn = true
+                    onDispose { computerSigningIn = false }
                 }
+                val computerLink = remember(computerState.attempt) { ConnectLink.of(computerHost) }
+                val computerVm: SignInViewModel = viewModel(key = "signin-${computerState.attempt}", factory = signInVmFactory(app, connection, startEmpty = true))
+                ConnectLinkSheet(
+                    link = computerLink,
+                    viewModel = computerVm,
+                    savedDashboards = savedDashboards,
+                    onApplyCodeName = { _, _, _ -> },
+                    onSignedIn = { computer.signedIn() },
+                    onCancel = { computer.cancelSignIn() },
+                    attempt = computerState.attempt.toLong(),
+                )
+                return@composable
             }
+
+            val vm: SignInViewModel = viewModel(key = "signin", factory = signInVmFactory(app, connection, startEmpty = hasExistingSessionBelow))
             // Guided Connection Setup hands its built address to the field
             // once; the operator confirms with Continue as usual.
             LaunchedEffect(Unit) {
@@ -946,13 +942,8 @@ fun AppNav(
             }
             SignInScreen(
                 viewModel = vm,
-                onSignedIn = { if (computerHost != null) computer.signedIn() else openSessions() },
-                onCancelToExistingSession = if (computerHost != null) {
-                    {
-                        vm.abandon()
-                        computer.cancelSignIn()
-                    }
-                } else if (canReturnToExistingSession) {
+                onSignedIn = { openSessions() },
+                onCancelToExistingSession = if (canReturnToExistingSession) {
                     {
                         if (nav.previousBackStackEntry != null) {
                             nav.popBackStack()
@@ -1617,6 +1608,29 @@ fun AppNav(
                 screenshotNotice?.let { ScreenshotWaitingBanner(it, onDismiss = { screenshotNotice = null }) }
             }
         }
+        // A sign-in code (scanned on the sign-in screen or opened as a conduit://connect link)
+        // asks here above both the sign-in screen and the signed-in app (iOS RootView.sheetAboveAll).
+        // Waits while a desktop dashboard owns the sheet, defers replacements while an attempt is
+        // in flight or completing, and abandons any superseded idle/failed attempt before swapping.
+        val connectLinkHost: ConnectLinkHostState = viewModel(key = "connect-link-host", factory = ConnectLinkHostState.Factory)
+        ConnectLinkOverlay(
+            pendingArrival = pendingArrival,
+            suppressed = computerSigningIn,
+            savedDashboards = savedDashboards,
+            viewModelFor = { id ->
+                viewModel(key = "connect-link-$id", factory = signInVmFactory(app, connection, startEmpty = true))
+            },
+            onApplyCodeName = { baseUrl, name, createdAfter ->
+                app.dashboardRegistry.renameIfUnique(baseUrl, name, createdAfter = createdAfter)
+            },
+            onSignedIn = { arrivalId ->
+                ConnectLinkBus.consume(arrivalId)
+                app.chatShortcuts.refresh()
+                nav.navigate(ROUTE_SESSIONS) { popUpTo(0); launchSingleTop = true }
+            },
+            onCancel = { arrivalId -> ConnectLinkBus.consume(arrivalId) },
+            hostState = connectLinkHost,
+        )
     }
 }
 
@@ -2180,6 +2194,15 @@ private const val ROUTE_BOT_EDITOR = "bot-editor/{$ARG_PROFILE}"
 private const val ROUTE_BOT_WORK_SETTINGS = "bot-work-settings/{$ARG_PROFILE}?$ARG_NAME={$ARG_NAME}"
 private const val ROUTE_WORK_WATCH_MODEL = "bot-work-watch-model/{$ARG_PROFILE}"
 private const val ROUTE_BOT_SCREEN = "bot-screen/{$ARG_PROFILE}"
+private fun signInVmFactory(app: ConduitApp, connection: ConduitConnection, startEmpty: Boolean) = viewModelFactory {
+    initializer {
+        SignInViewModel(
+            connection, OkHttpDashboardAuthSource(app.httpClient), app.credentialStore, app.chatCache,
+            biometricsAvailable = BiometricAuth.isAvailable(app), startEmptyForNewDashboard = startEmpty,
+        )
+    }
+}
+
 private fun chatViewModelFactory(create: () -> ChatViewModel) =
     viewModelFactory { initializer { create() } }
 

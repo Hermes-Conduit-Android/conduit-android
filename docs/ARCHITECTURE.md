@@ -64,7 +64,7 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
   prompt via `ui/BiometricAuth.kt`; unlock resumes the saved sign-in, sign-out clears it), otherwise it hosts **`AppNav`**
   (`ui/AppNav.kt`) plus `UpdateInstallPermissionDialog`. Intents go through `handleIntent` (on initial create and `onNewIntent`,
   skipping configuration-change recreations and Recents history relaunches and clearing consumed extras/URIs): deep
-  links (`conduit://connect…` via `ui/ConnectLink.kt`, `conduit://widget/v1/…` including
+  links (`conduit://connect…` via `ui/ConnectLink.kt` and the app-wide `ui/ConnectLinkSheet.kt` overlay, `conduit://widget/v1/…` including
   `conduit://widget/v1/call?profile=…`, `conduit://new`, `conduit://session/<id>?profile=…`,
   `conduit://bot/<profile>`, with parsers and buses in `launch/`), Call a Bot intents (`app.conduit.android.action.CALL_BOT`
   with `extra_profile`, or `actions.intent.CREATE_CALL`; `CallBotAction`/`CallBotBus`), share-sheet intents

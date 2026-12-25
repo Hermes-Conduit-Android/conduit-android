@@ -4,6 +4,9 @@ import app.conduit.android.net.AuthMode
 import app.conduit.android.net.CloudflareAccessCookies
 import app.conduit.android.net.DashboardUrl
 import app.conduit.android.net.LegacySessionCookies
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -109,6 +112,13 @@ class DashboardRegistry(
     @Volatile var onDashboardRemoved: ((SavedDashboardEntry) -> Unit)? = null
 
     @Volatile private var state: SavedDashboardRegistryState = load()
+    private val _dashboards = MutableStateFlow(state.dashboards)
+    val dashboardsFlow: StateFlow<List<SavedDashboardEntry>> = _dashboards.asStateFlow()
+    private var creationSeq = 0L
+    private val createdAtSeq = mutableMapOf<String, Long>()
+
+    /** Monotonic counter incremented each time [upsert] creates a new dashboard entry. */
+    @Synchronized fun creationSequence(): Long = creationSeq
 
     private fun load(): SavedDashboardRegistryState {
         val raw = storage.read() ?: return SavedDashboardRegistryState()
@@ -121,6 +131,7 @@ class DashboardRegistry(
 
     private fun commit(next: SavedDashboardRegistryState) {
         state = next
+        _dashboards.value = next.dashboards
         storage.write(json.encodeToString(SavedDashboardRegistryState.serializer(), next))
     }
 
@@ -175,6 +186,7 @@ class DashboardRegistry(
                 (c.mode as? AuthMode.CookieSession)?.cookieHeader.orEmpty(),
             ),
         )
+        if (existing == null) createdAtSeq[entry.id] = ++creationSeq
         commit(
             SavedDashboardRegistryState(
                 activeId = entry.id,
@@ -217,6 +229,7 @@ class DashboardRegistry(
 
     @Synchronized fun remove(id: String) {
         val removed = entry(id)
+        createdAtSeq.remove(id)
         commit(
             SavedDashboardRegistryState(
                 activeId = if (state.activeId == id) null else state.activeId,
@@ -229,6 +242,36 @@ class DashboardRegistry(
     /** Names the dashboard (Rename); a blank name goes back to the address's. */
     @Synchronized fun rename(id: String, name: String) {
         commit(state.copy(dashboards = state.dashboards.map { if (it.id == id) it.copy(name = name.trim()) else it }))
+    }
+
+    /**
+     * Names the dashboard at [baseUrl] when unnamed and no other saved dashboard shares [name]
+     * (case/diacritic-insensitively). When [createdAfter] is provided, only names an entry
+     * created strictly after that [creationSequence] checkpoint so a code cannot label a
+     * dashboard that existed before the attempt (while surviving extra saves of the same
+     * newly created entry, such as token or cookie rotation).
+     */
+    @Synchronized fun renameIfUnique(baseUrl: String, name: String, createdAfter: Long? = null) {
+        val clean = name.trim().ifEmpty { return }
+        val target = find(baseUrl) ?: return
+        if (createdAfter != null && (createdAtSeq[target.id] ?: 0L) <= createdAfter) return
+        if (target.name.isNotBlank()) return
+        val folded = foldLabel(clean)
+        if (state.dashboards.any { it.id != target.id && foldLabel(it.displayName) == folded }) return
+        rename(target.id, clean)
+    }
+
+    companion object {
+        internal fun key(baseUrl: String): String = try {
+            DashboardUrl.normalize(baseUrl.trim()).trimEnd('/').lowercase()
+        } catch (_: IllegalArgumentException) {
+            baseUrl.trim().trimEnd('/').lowercase()
+        }
+
+        internal fun foldLabel(text: String): String =
+            java.text.Normalizer.normalize(text.trim(), java.text.Normalizer.Form.NFD)
+                .filter { Character.getType(it) != Character.NON_SPACING_MARK.toInt() }
+                .lowercase(java.util.Locale.ROOT)
     }
 
     /** Chooses the active dashboard (a switch, set at intent as iOS does). */
@@ -259,12 +302,6 @@ class DashboardRegistry(
 
     /** Whether biometric unlock guards any saved sign-in. */
     @Synchronized fun anyRequiresBiometric(): Boolean = state.dashboards.any { it.signedIn && it.requireBiometric }
-
-    private fun key(baseUrl: String): String = try {
-        DashboardUrl.normalize(baseUrl.trim()).trimEnd('/').lowercase()
-    } catch (e: IllegalArgumentException) {
-        baseUrl.trim().trimEnd('/').lowercase()
-    }
 }
 
 /**

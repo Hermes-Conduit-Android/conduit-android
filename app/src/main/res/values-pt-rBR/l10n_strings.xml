@@ -485,6 +485,7 @@
     <string name="l_2a5201a196c7" formatted="false">"Você age sobre elas no meio do dia"</string>
     <string name="l_2a8ae5e82908" formatted="false">"Mover para depois"</string>
     <string name="l_2a8e0f619c35" formatted="false">"Opções de %s"</string>
+    <string name="l_2a97e498f07f" formatted="false">"Pedir ao Hermes um código de login"</string>
     <string name="l_2aea4fbf0fd4" formatted="false">"Salvar em Arquivos"</string>
     <string name="l_2af00e23c480" formatted="false">"Executar agora"</string>
     <string name="l_2af0c4d94add" formatted="false">"Pesquisando na web"</string>
@@ -648,6 +649,7 @@
     <string name="l_375cb5ec1ce3" formatted="false">"Cole o endereço HTTPS completo do painel que o Hermes informou, incluindo porta ou caminho, se houver."</string>
     <string name="l_377f696a6401" formatted="false">"Após 5 segundos"</string>
     <string name="l_37ea46b5942b" formatted="false">"Receptor"</string>
+    <string name="l_37ed3c000ad1" formatted="false">"Confira o endereço antes de entrar. O Conduit só se conecta quando você toca em Entrar."</string>
     <string name="l_37f0297a2ed2" formatted="false">"Mostrar"</string>
     <string name="l_37faf9463be9" formatted="false">"Agentes delegados não podem perguntar a você. Ativado, aprovam um comando uma vez; desativado, recusam."</string>
     <string name="l_383818da27be" formatted="false">"Quando eu abrir"</string>
@@ -1122,6 +1124,7 @@
     <string name="l_62ddaf7e7e90" formatted="false">"Respostas por voz"</string>
     <string name="l_62f521bd2a7b" formatted="false">"Cobrar o GPT-Live na chave de API?"</string>
     <string name="l_630d0b1949d4" formatted="false">"Encerrar o silêncio"</string>
+    <string name="l_630d148b2d76" formatted="false">"Nada é salvo até o login funcionar."</string>
     <string name="l_6311d20ab69f" formatted="false">"Nome do host / endereço do Tailscale"</string>
     <string name="l_6313c5a7a5ba" formatted="false">"Use esta opção se você já acessa o Hermes por um nome de host HTTPS que você gerencia."</string>
     <string name="l_633018f5a717" formatted="false">"Renomear projeto"</string>
@@ -1198,6 +1201,7 @@
     <string name="l_6ab595175cff" formatted="false">"A resposta de login não passou na verificação de segurança."</string>
     <string name="l_6ac28c223408" formatted="false">"Prévias completas"</string>
     <string name="l_6aea490895c1" formatted="false">"Marcar como não concluído"</string>
+    <string name="l_6af151bce32e" formatted="false">"Código de login"</string>
     <string name="l_6af396aca277" formatted="false">"Adicionar ao cofre"</string>
     <string name="l_6b068961c86c" formatted="false">"Pedir ao Hermes para verificar o painel"</string>
     <string name="l_6b130f231ddd" formatted="false">"Precisa de você na tela · %s"</string>
@@ -1402,6 +1406,7 @@
     <string name="l_7e6bb550a7ca" formatted="false">"O Hermes retornou uma resposta do GPT-Live inválida."</string>
     <string name="l_7e6d839fa4bf" formatted="false">"Não foi possível abrir a conexão do Local Live."</string>
     <string name="l_7e810393319b" formatted="false">"Entrar em %s?"</string>
+    <string name="l_7e8d139d87df" formatted="false">"Peça ao Hermes o endereço do Tailscale ou da rede."</string>
     <string name="l_7e8f49e9ce6f" formatted="false">"Devolver"</string>
     <string name="l_7ef2f0e48a2b" formatted="false">"Quantas vezes o Hermes tenta de novo uma solicitação ao modelo que falhou."</string>
     <string name="l_7f031b1a1a17" formatted="false">"Nova conversa"</string>
@@ -1525,6 +1530,7 @@
     <string name="l_88d0369ee827" formatted="false">"Cobra a chave de API da OpenAI do seu servidor Hermes por minuto de chamada, à parte de qualquer plano do ChatGPT. A tela da chamada mostra qual a chamada está usando."</string>
     <string name="l_88d8294ba01a" formatted="false">"Todos os seus bots neste Hermes."</string>
     <string name="l_891ebccd5baa" formatted="false">"Bloquear"</string>
+    <string name="l_892bc5feedf8" formatted="false">"Painel novo"</string>
     <string name="l_892f4660c17d" formatted="false">"Cobra a assinatura do ChatGPT em que seu servidor Hermes está conectado. Uma chamada nunca passa sozinha para a chave de API."</string>
     <string name="l_893321ce2c6f" formatted="false">"Manter imagem atual"</string>
     <string name="l_897ac855f273" formatted="false">"O slug não pode ser alterado depois da criação."</string>
@@ -1592,6 +1598,7 @@
     <string name="l_8f324aa47a38" formatted="false">"Sala atualizada."</string>
     <string name="l_8f66c882ab96" formatted="false">"Carregando conversas…"</string>
     <string name="l_8f7254caa07b" formatted="false">"Divisão de tarefas do Kanban"</string>
+    <string name="l_8f89ac10d761" formatted="false">"O código inclui o token de sessão."</string>
     <string name="l_8f8dde3b2fd6" formatted="false">"Perguntando a %s…"</string>
     <string name="l_8f937028824a" formatted="false">"O Grok Live não está disponível neste servidor Hermes: %s"</string>
     <string name="l_8f9e2614e124" formatted="false">"Este dispositivo não consegue escanear códigos."</string>
@@ -1707,6 +1714,7 @@
     <string name="l_99613c74ce01" formatted="false">"Bloqueado"</string>
     <string name="l_9967b30c0dde" formatted="false">"Nomes dos chats"</string>
     <string name="l_99720da5ba4d" formatted="false">"Você age sobre elas à noite"</string>
+    <string name="l_99825b6758c5" formatted="false">"Você digita a senha em seguida."</string>
     <string name="l_999768a6a8dc" formatted="false">"Imagem do Modal"</string>
     <string name="l_999deb74b816" formatted="false">"Mensagem de voz"</string>
     <string name="l_99b6d1ac799c" formatted="false">"Esta chamada atingiu o limite de tempo na chave de API."</string>
@@ -2131,7 +2139,6 @@
     <string name="l_bc857db07872" formatted="false">"O Hermes informa o endereço a digitar no Conduit."</string>
     <string name="l_bce06414177f" formatted="false">"Buscar"</string>
     <string name="l_bcfc8dba0808" formatted="false">"Isso não muda o que os fluxos de trabalho podem fazer: as aprovações deles continuam como definidas em Segurança."</string>
-    <string name="l_bd7e5281a806" formatted="false">"Aponte a câmera para o código que o Hermes mostra. Se o endereço aparecer como texto, toque nele."</string>
     <string name="l_bd9471e442fa" formatted="false">"A instalação aguarda a verificação de segurança do Hermes."</string>
     <string name="l_bdc2b229e5ee" formatted="false">"Começou com seus agentes"</string>
     <string name="l_bde601cd333f" formatted="false">"Toque para falar com o Hermes."</string>
@@ -2189,6 +2196,7 @@
     <string name="l_c3c69d8113cb" formatted="false">"Um modelo auxiliar lê o que os fluxos de trabalho relatam enquanto trabalham e avisa %s quando um pode afetar outro. Um modelo pequeno e rápido basta."</string>
     <string name="l_c3e4338c75ff" formatted="false">"Este Hermes ainda não tem cofre de credenciais. Atualize o Hermes para a 0.23 ou mais recente para guardar logins aqui."</string>
     <string name="l_c3eb2a20e4dd" formatted="false">"Vale conferir antes de instalar"</string>
+    <string name="l_c3f3ed9d6473" formatted="false">"Para escanear um código é preciso acesso à câmera. Você pode permitir nos Ajustes."</string>
     <string name="l_c40500652307" formatted="false">"Códigos 2FA"</string>
     <string name="l_c41387a0ef2e" formatted="false">"Descrição do quadro"</string>
     <string name="l_c454869975a3" formatted="false">"Nenhum Projeto"</string>
@@ -2588,6 +2596,7 @@
     <string name="l_e61211f2288d" formatted="false">"Não está neste painel"</string>
     <string name="l_e61584f55604" formatted="false">"Nenhuma alteração no quadro para salvar."</string>
     <string name="l_e668e01df93f" formatted="false">"Conecte-se ao Hermes para alterar os ajustes deste chat em grupo."</string>
+    <string name="l_e67d8fdaa070" formatted="false">"O código inclui a senha."</string>
     <string name="l_e6e7c8e892cd" formatted="false">"Não foi possível acessar o serviço de pareamento. Verifique sua conexão e tente de novo."</string>
     <string name="l_e71d09f6e038" formatted="false">"Seguindo em frente, a menos que você diga não"</string>
     <string name="l_e729e48ed1d6" formatted="false">"Revisar alterações do Hermes"</string>

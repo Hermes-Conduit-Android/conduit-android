@@ -4553,6 +4553,41 @@ class ConnectionTest {
         assertEquals(NotifierPluginCapabilities.State.Unknown, conn.refreshPluginCapabilities().state)
     }
 
+    @Test
+    fun `signIn with bearer refresh saves rotated tokens once and keeps registry creation ownership`() = runBlocking {
+        val listener = FakeServer(respond = autoRespond())
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.requestUrl!!.encodedPath
+                return when {
+                    path == "/auth/native/refresh" -> MockResponse().setBody(
+                        """{"access_token":"fresh-at","refresh_token":"fresh-rt","expires_at":4100000000,"provider":"self-hosted"}""",
+                    )
+                    path == "/api/auth/ws-ticket" -> MockResponse().setBody("""{"ticket":"t-1"}""")
+                    path.startsWith("/api/ws") -> MockResponse().withWebSocketUpgrade(listener)
+                    else -> MockResponse().setBody("""{"ok":true}""")
+                }
+            }
+        }
+        val registry = DashboardRegistry(InMemoryRegistryStorage())
+        val regStore = RegistryCredentialStore(InMemoryCredentialStore(), registry)
+        val baseline = registry.creationSequence()
+        val conn = Connection(regStore, client, scope).also { connections += it }
+
+        conn.signIn(
+            Credentials(
+                baseUrl = baseUrl(),
+                mode = AuthMode.Bearer("expired-at", "old-rt", 1L, "self-hosted", "dnny44"),
+            ),
+        )
+
+        val savedMode = regStore.load()?.mode as? AuthMode.Bearer
+        assertEquals("fresh-at", savedMode?.accessToken)
+        assertEquals("fresh-rt", savedMode?.refreshToken)
+        registry.renameIfUnique(baseUrl(), "Kitchen Mac", createdAfter = baseline)
+        assertEquals("Kitchen Mac", registry.find(baseUrl())?.name)
+    }
+
     companion object {
         const val GATEWAY_READY = """{"jsonrpc":"2.0","method":"event","params":{"type":"gateway.ready"}}"""
     }
