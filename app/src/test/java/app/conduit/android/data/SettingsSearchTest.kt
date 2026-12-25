@@ -2,6 +2,8 @@ package app.conduit.android.data
 
 import app.conduit.android.data.SettingsDestination.*
 import app.conduit.android.ui.SettingsSearchIndexRegistry
+import app.conduit.android.ui.voiceLandingRevealMode
+import app.conduit.android.voice.VoiceMode
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -77,16 +79,17 @@ class SettingsSearchTest {
     }
 
     @Test
-    fun `cardResults excludes hidden destinations, drops tautological cards, and appends page fallbacks`() {
+    fun `cardResults excludes hidden destinations, deduplicates equal page-card breadcrumbs, and appends page fallbacks`() {
         val cards = listOf(
             SettingsSearchCard(VOICE, "Classic", listOf("Push to talk")),
             SettingsSearchCard(PULSE, "Pulse", listOf("Enable Pulse")),
+            SettingsSearchCard(CONNECTION, "Connection", listOf("Server")),
             SettingsSearchCard(DIAGNOSTICS, "Diagnostics"),
             SettingsSearchCard(APPEARANCE, "Theme", listOf("Theme"), mapOf("Theme" to listOf("Dark", "Light", "System"))),
         )
         val results = SettingsSearchEngine.cardResults(
             cards = cards,
-            pageTitles = mapOf(VOICE to "Voice", APPEARANCE to "Appearance", DIAGNOSTICS to "Diagnostics"),
+            pageTitles = mapOf(VOICE to "Voice", CONNECTION to "Connection", APPEARANCE to "Appearance", DIAGNOSTICS to "Diagnostics"),
             pageFallbacks = mapOf(VOICE to "Voice mode"),
         )
         assertTrue(results.none { it.page == PULSE })
@@ -95,9 +98,20 @@ class SettingsSearchTest {
         assertEquals(listOf("Voice", "Classic"), ptt.place)
         assertEquals(listOf("Classic", "Voice mode"), ptt.anchors)
 
+        val server = results.first { it.label == "Server" }
+        assertEquals(listOf("Connection"), server.place)
+
         val themeEntries = results.filter { it.label == "Theme" }
         assertEquals(1, themeEntries.size)
         assertEquals(listOf("Dark", "Light", "System"), themeEntries.single().words)
+    }
+
+    @Test
+    fun `voiceLandingRevealMode resolves mode-specific voice anchors without matching shared cards`() {
+        assertEquals(VoiceMode.Classic, voiceLandingRevealMode(listOf("Classic", "Voice mode"), "Classic", "GPT-Live", "Speech server & Local Live"))
+        assertEquals(VoiceMode.GptLive, voiceLandingRevealMode(listOf("GPT-Live", "Voice mode"), "Classic", "GPT-Live", "Speech server & Local Live"))
+        assertEquals(VoiceMode.LocalLive, voiceLandingRevealMode(listOf("Speech server & Local Live", "Voice mode"), "Classic", "GPT-Live", "Speech server & Local Live"))
+        assertNull(voiceLandingRevealMode(listOf("Read Aloud", "Voice mode"), "Classic", "GPT-Live", "Speech server & Local Live"))
     }
 
     @Test

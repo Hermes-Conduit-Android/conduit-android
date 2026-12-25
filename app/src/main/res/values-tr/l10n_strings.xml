@@ -312,7 +312,6 @@
     <string name="l_19d568426860" formatted="false">"%s: Akşamları bildirim yok"</string>
     <string name="l_19da0059b988" formatted="false">"%s üzerindeki konum verilerini sil"</string>
     <string name="l_19dedf0426e3" formatted="false">"Önce araştır"</string>
-    <string name="l_19f436626e80" formatted="false">"Okuma sesi"</string>
     <string name="l_1a52aaeb67d8" formatted="false">"Eşleme durumunu denetle"</string>
     <string name="l_1a59c05a7033" formatted="false">"Hermes takviminizi görmez."</string>
     <string name="l_1a6ee60b1488" formatted="false">"Aktarıcı reddetti"</string>
@@ -1877,7 +1876,6 @@
     <string name="l_a798882f1c31" formatted="false">"Kilitli"</string>
     <string name="l_a79d5c6b190f" formatted="false">"%s taşındığını söyledi"</string>
     <string name="l_a7adf565f5d7" formatted="false">"Dikte için mikrofon erişimi gerekir. Ayarlar’dan izin verebilirsiniz."</string>
-    <string name="l_a7b93d2128e8" formatted="false">"Mod"</string>
     <string name="l_a7e76fb964fd" formatted="false">"Bağlanamadı"</string>
     <string name="l_a817d7eb8e0f" formatted="false">"İstem"</string>
     <string name="l_a866cbd01a75_one" formatted="false">"%s araç kapalı"</string>

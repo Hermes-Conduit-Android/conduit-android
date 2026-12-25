@@ -316,7 +316,6 @@
     <string name="l_19d568426860" formatted="false">"%s: Sem notificações no fim do dia"</string>
     <string name="l_19da0059b988" formatted="false">"Apagar dados de localização em %s"</string>
     <string name="l_19dedf0426e3" formatted="false">"Consultar antes"</string>
-    <string name="l_19f436626e80" formatted="false">"Voz de leitura"</string>
     <string name="l_1a52aaeb67d8" formatted="false">"Verificar status do emparelhamento"</string>
     <string name="l_1a59c05a7033" formatted="false">"O Hermes não vê seu calendário."</string>
     <string name="l_1a6ee60b1488" formatted="false">"O relay recusou"</string>
@@ -1908,7 +1907,6 @@
     <string name="l_a798882f1c31" formatted="false">"Bloqueado"</string>
     <string name="l_a79d5c6b190f" formatted="false">"%s disse que foi movido"</string>
     <string name="l_a7adf565f5d7" formatted="false">"O ditado precisa de acesso ao microfone. Você pode permitir em Ajustes."</string>
-    <string name="l_a7b93d2128e8" formatted="false">"Modo"</string>
     <string name="l_a7e76fb964fd" formatted="false">"Não foi possível conectar"</string>
     <string name="l_a817d7eb8e0f" formatted="false">"Prompt"</string>
     <string name="l_a866cbd01a75_many" formatted="false">"%s ferramentas desativadas"</string>

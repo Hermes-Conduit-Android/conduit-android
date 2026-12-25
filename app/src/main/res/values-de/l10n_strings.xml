@@ -312,7 +312,6 @@
     <string name="l_19d568426860" formatted="false">"%s: Keine Mitteilungen am Abend"</string>
     <string name="l_19da0059b988" formatted="false">"Standortdaten auf %s löschen"</string>
     <string name="l_19dedf0426e3" formatted="false">"Zuerst nachsehen"</string>
-    <string name="l_19f436626e80" formatted="false">"Sprechstimme"</string>
     <string name="l_1a52aaeb67d8" formatted="false">"Kopplungsstatus prüfen"</string>
     <string name="l_1a59c05a7033" formatted="false">"Hermes sieht deinen Kalender nicht."</string>
     <string name="l_1a6ee60b1488" formatted="false">"Relay hat abgelehnt"</string>
@@ -1877,7 +1876,6 @@
     <string name="l_a798882f1c31" formatted="false">"Gesperrt"</string>
     <string name="l_a79d5c6b190f" formatted="false">"%s sagt, es ist umgezogen"</string>
     <string name="l_a7adf565f5d7" formatted="false">"Zum Diktieren braucht Conduit Zugriff auf das Mikrofon. Du kannst ihn in den Einstellungen erlauben."</string>
-    <string name="l_a7b93d2128e8" formatted="false">"Modus"</string>
     <string name="l_a7e76fb964fd" formatted="false">"Verbindung fehlgeschlagen"</string>
     <string name="l_a817d7eb8e0f" formatted="false">"Prompt"</string>
     <string name="l_a866cbd01a75_one" formatted="false">"%s Werkzeug aus"</string>

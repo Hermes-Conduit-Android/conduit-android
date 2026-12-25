@@ -1432,6 +1432,7 @@ fun SessionsScreen(
                                         showsBotDirectory = pluginCaps.mayServe(NotifierPluginCapabilities.CAPABILITY_BOT_DIRECTORY),
                                         showsPhoneSettings = showsPhoneSettings,
                                         showsShortcutInbox = showsShortcutInbox,
+                                        showsAgentSettings = pluginCaps.servesConduitSettings,
                                         configSchema = settingsConfigSchema,
                                         updateState = updateState,
                                         hasAvailableUpdate = hasAvailableUpdate,

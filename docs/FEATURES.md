@@ -654,7 +654,7 @@ Conduit narrows the window by holding the port whenever it runs. Apps that
 keep sensitive data belong in Conduit's own viewer, which has no such
 exposure.
 
-**Settings > On this device > Mini apps** lists every saved app with
+**Settings > What Hermes can see & do > Mini apps** lists every saved app with
 **Open**, **Install app**, today's agent calls and **Remove app**
 (a second tap within 5 s confirms).
 
@@ -1984,7 +1984,7 @@ sent. Turning sharing off can delete this phone's data on the host first.
 
 ### Calendar and reminders (**Settings > Calendar & phone**)
 
-Shown in **Settings > On this device** once the host's `conduit_push` plugin
+Shown in **Settings > What Hermes can see & do** once the host's `conduit_push` plugin
 reports the `phone-sync` capability (or while sharing is already on). You
 choose calendar access (**Off**, **Read only**, **Add only**, or **Read and
 add**), future window (**Next 30 days**, **Next 60 days**, or **Next 6
@@ -2011,7 +2011,7 @@ confirmation card.
 
 ### Phone services (**Settings > Calendar & phone**)
 
-On the same `conduit-phone-v1` sealed channel, **Settings > On this device >
+On the same `conduit-phone-v1` sealed channel, **Settings > What Hermes can see & do >
 Calendar & phone** also lets you opt into four modular phone services (each
 behind its own switch and host capability, with prominent disclosure consent
 before turning sharing on or requesting Android Contacts permissions):
@@ -2098,7 +2098,7 @@ the host plugin explicitly does not support `shortcut-inbox`, or the phone is
 offline without an agreed inbox key, the event is rejected rather than queued.
 Removing a saved dashboard forgets its waiting events and keys.
 
-**Settings > Shortcuts inbox** (in **Settings > On this device**, shown once
+**Settings > Shortcuts inbox** (in **Settings > What Hermes can see & do**, shown once
 the plugin reports `shortcut-inbox` or this phone has a key or waiting
 events) manages the **Require broadcast token** toggle (with copy and
 regenerate controls) and reads back only this phone's logged events sealed

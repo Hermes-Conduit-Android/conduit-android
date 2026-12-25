@@ -384,7 +384,6 @@
     <string name="l_19d568426860" formatted="false">"%s：晚上不發通知"</string>
     <string name="l_19da0059b988" formatted="false">"刪除 %s 上的位置資料"</string>
     <string name="l_19dedf0426e3" formatted="false">"先查一查"</string>
-    <string name="l_19f436626e80" formatted="false">"朗讀聲音"</string>
     <string name="l_1a52aaeb67d8" formatted="false">"檢查配對狀態"</string>
     <string name="l_1a59c05a7033" formatted="false">"Hermes 看不到你的行事曆。"</string>
     <string name="l_1a6ee60b1488" formatted="false">"中繼拒絕"</string>
@@ -2348,7 +2347,6 @@
     <string name="l_a79d5c6b190f" formatted="false">"%s 說它已移走"</string>
     <string name="l_a7a921cb86cf" formatted="false">"Android 資料節省模式開啟時已關閉"</string>
     <string name="l_a7adf565f5d7" formatted="false">"聽寫需要麥克風權限。你可以在「設定」中允許。"</string>
-    <string name="l_a7b93d2128e8" formatted="false">"模式"</string>
     <string name="l_a7b9d7dfebd0" formatted="false">"本次更新要求新的功能權限："</string>
     <string name="l_a7bce08e3d56" formatted="false">"開啟後，在 %s 上與這支手機配對的其他 Hermes 設定檔就能讀取你的健康資料。"</string>
     <string name="l_a7e76fb964fd" formatted="false">"無法連接"</string>

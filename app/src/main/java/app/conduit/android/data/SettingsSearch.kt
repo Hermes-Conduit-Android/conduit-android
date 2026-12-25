@@ -83,18 +83,21 @@ object SettingsSearchEngine {
         cards: List<SettingsSearchCard>,
         pageTitles: Map<SettingsDestination, String>,
         pageFallbacks: Map<SettingsDestination, String> = emptyMap(),
+        excluding: Set<String> = emptySet(),
     ): List<SettingsSearchResult> = buildList {
         for (card in cards) {
             val pageTitle = pageTitles[card.page] ?: continue
+            if (card.title in excluding) continue
             val anchors = listOfNotNull(card.title, pageFallbacks[card.page]?.takeIf { it != card.title })
             val path = "${card.page.name}›${card.title}"
             val ownChoices = if (card.title in card.rows) card.choices[card.title].orEmpty() else emptyList()
             if (card.title != pageTitle || ownChoices.isNotEmpty()) {
                 add(SettingsSearchResult("card:$path", card.title, listOf(pageTitle), card.page, anchors = anchors, words = ownChoices))
             }
+            val rowPlace = listOf(pageTitle, card.title).distinct()
             for (row in card.rows) {
                 if (row == card.title) continue
-                add(SettingsSearchResult("row:$path›$row", row, listOf(pageTitle, card.title), card.page, anchors = anchors, words = card.choices[row].orEmpty()))
+                add(SettingsSearchResult("row:$path›$row", row, rowPlace, card.page, anchors = anchors, words = card.choices[row].orEmpty()))
             }
         }
     }

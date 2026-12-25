@@ -308,7 +308,6 @@
     <string name="l_19d568426860" formatted="false">"%s: Tanpa notifikasi di sore hari"</string>
     <string name="l_19da0059b988" formatted="false">"Hapus data lokasi di %s"</string>
     <string name="l_19dedf0426e3" formatted="false">"Periksa dulu"</string>
-    <string name="l_19f436626e80" formatted="false">"Suara pembaca"</string>
     <string name="l_1a52aaeb67d8" formatted="false">"Periksa status pemasangan"</string>
     <string name="l_1a59c05a7033" formatted="false">"Hermes tidak melihat kalender Anda."</string>
     <string name="l_1a6ee60b1488" formatted="false">"Ditolak relay"</string>
@@ -1846,7 +1845,6 @@
     <string name="l_a798882f1c31" formatted="false">"Terkunci"</string>
     <string name="l_a79d5c6b190f" formatted="false">"%s bilang sudah dipindah"</string>
     <string name="l_a7adf565f5d7" formatted="false">"Dikte memerlukan akses mikrofon. Anda dapat mengizinkannya di Pengaturan."</string>
-    <string name="l_a7b93d2128e8" formatted="false">"Mode"</string>
     <string name="l_a7e76fb964fd" formatted="false">"Tidak bisa terhubung"</string>
     <string name="l_a817d7eb8e0f" formatted="false">"Prompt"</string>
     <string name="l_a866cbd01a75_other" formatted="false">"%s alat nonaktif"</string>

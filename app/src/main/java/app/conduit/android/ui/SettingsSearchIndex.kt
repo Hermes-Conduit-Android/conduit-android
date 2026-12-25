@@ -33,12 +33,12 @@ object SettingsSearchIndexRegistry {
             card(tr("Feedback"), tr("Haptic feedback"))
         }
         with(VOICE) {
-            card(tr("Voice mode"), tr("Mode"), choices = mapOf(tr("Mode") to listOf(tr("Classic"), "Gemini Live", "GPT-Live", "Qwen Live", "Grok Live", "Local Live")))
+            card(tr("Voice mode"), tr("Voice mode"), choices = mapOf(tr("Voice mode") to listOf(tr("Classic"), "Gemini Live", "GPT-Live", "Qwen Live", "Grok Live", "Local Live")))
             card(tr("Classic"), tr("Push to talk"), tr("Continuous Conversation"), tr("Pause before sending"), tr("Speaks with"))
             card(tr("GPT-Live"), tr("Calls from Hermes on the API key"), tr("Use Hermes personality"), tr("Voice"))
             card(tr("Speech server & Local Live"), tr("Your speech server"), tr("Hermes answers"))
             card(tr("Call audio & screen"), tr("Keep phone awake during voice conversations"), tr("Animate the call orb"))
-            card(tr("Read Aloud"), tr("Read replies aloud"), tr("Speed"), tr("Speaking voice"))
+            card(tr("Read Aloud"), tr("Read replies aloud"), tr("Speed"), tr("Speaks with"), tr("Hermes voice"))
             card(tr("Wake phrase"), tr("Listen for a wake phrase"), tr("Wake phrases"), tr("Start a new conversation"))
             card(tr("Hermes and your settings"), tr("Let Hermes change settings"))
             card(tr("Dictation & voice messages"), tr("Engine"), tr("Voice message"), tr("Listens with"), tr("Custom words"), choices = mapOf(tr("Voice message") to listOf(tr("Same as dictation"))))
@@ -147,7 +147,11 @@ object SettingsSearchIndexRegistry {
             SettingsSearchEngine.fieldResults(dest, title, sections, schema, ::tr)
         }
 
-    fun buildResults(homeGroups: List<SettingsHomeGroup>, schema: ProfileConfigSchema): List<SettingsSearchResult> {
+    fun buildResults(
+        homeGroups: List<SettingsHomeGroup>,
+        schema: ProfileConfigSchema,
+        showsAgentSettings: Boolean = true,
+    ): List<SettingsSearchResult> {
         val pageTitles = LinkedHashMap<SettingsDestination, String>()
         val homeResults = homeGroups.flatMap { group ->
             group.rows.filter { it.enabled }.map { row ->
@@ -155,6 +159,9 @@ object SettingsSearchIndexRegistry {
                 SettingsSearchResult("home:${row.id}", row.title, listOf(group.title), row.destination, row.id, row.anchors, listOf(row.subtitle))
             }
         }
-        return homeResults + SettingsSearchEngine.cardResults(cards(), pageTitles, pageFallbacks()) + profileFieldResults(pageTitles, schema)
+        val excluded = if (showsAgentSettings) emptySet() else setOf(tr("Hermes and your settings"))
+        return homeResults +
+            SettingsSearchEngine.cardResults(cards(), pageTitles, pageFallbacks(), excluding = excluded) +
+            profileFieldResults(pageTitles, schema)
     }
 }

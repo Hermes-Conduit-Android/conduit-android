@@ -316,7 +316,6 @@
     <string name="l_19d568426860" formatted="false">"%s: Sin notificaciones por la tarde"</string>
     <string name="l_19da0059b988" formatted="false">"Eliminar los datos de ubicación en %s"</string>
     <string name="l_19dedf0426e3" formatted="false">"Consultar antes"</string>
-    <string name="l_19f436626e80" formatted="false">"Voz de lectura"</string>
     <string name="l_1a52aaeb67d8" formatted="false">"Comprobar estado de vinculación"</string>
     <string name="l_1a59c05a7033" formatted="false">"Hermes no ve tu calendario."</string>
     <string name="l_1a6ee60b1488" formatted="false">"El relé lo rechazó"</string>
@@ -1908,7 +1907,6 @@
     <string name="l_a798882f1c31" formatted="false">"Bloqueado"</string>
     <string name="l_a79d5c6b190f" formatted="false">"%s dice que se movió"</string>
     <string name="l_a7adf565f5d7" formatted="false">"El dictado necesita acceso al micrófono. Puedes permitirlo en Ajustes."</string>
-    <string name="l_a7b93d2128e8" formatted="false">"Modo"</string>
     <string name="l_a7e76fb964fd" formatted="false">"No se pudo conectar"</string>
     <string name="l_a817d7eb8e0f" formatted="false">"Instrucción"</string>
     <string name="l_a866cbd01a75_many" formatted="false">"%s herramientas desactivadas"</string>

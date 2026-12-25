@@ -14,13 +14,19 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.delay
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.conduit.android.data.*
 import app.conduit.android.net.SocketState
 import app.conduit.android.ui.theme.SettingsSubpageScaffold
 import app.conduit.android.update.UpdateState
+import app.conduit.android.voice.VoiceMode
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -41,35 +47,47 @@ class SettingsHomeUiTest {
     @After fun tearDown() { AppStrings.resolver = null }
 
     private fun mountHome(
+        showsCallsSettings: Boolean = true,
+        showsPulseSettings: Boolean = true,
         showsBotDirectory: Boolean = true,
+        showsAgentSettings: Boolean = true,
+        layoutDirection: LayoutDirection = LayoutDirection.Ltr,
+        fontScale: Float = 1f,
         onOpenDestination: (SettingsDestination, List<String>) -> Unit = { _, _ -> },
     ) = composeRule.setContent {
-        MaterialTheme(typography = ConduitTypography) {
-            SettingsHomeTab(
-                state = SessionsUiState(currentProfile = "default"),
-                botsByName = emptyMap(),
-                dashboardUrl = "https://hermes.example.com",
-                activeDashboardName = "Home Hermes",
-                socketState = SocketState.Open,
-                savedDashboardsCount = 2,
-                biometricOn = true,
-                notificationsAvailable = true,
-                showsCallsSettings = true,
-                showsPulseSettings = true,
-                showsBotDirectory = showsBotDirectory,
-                showsPhoneSettings = true,
-                showsShortcutInbox = true,
-                configSchema = ProfileConfigSchema(),
-                updateState = UpdateState.Idle,
-                hasAvailableUpdate = false,
-                currentVersionName = "0.3.0",
-                onDownloadUpdate = {},
-                onInstallUpdate = {},
-                onCancelUpdateDownload = {},
-                onOpenProfiles = {},
-                onSignOut = {},
-                onOpenDestination = onOpenDestination,
-            )
+        val density = LocalDensity.current
+        CompositionLocalProvider(
+            LocalLayoutDirection provides layoutDirection,
+            LocalDensity provides Density(density.density, fontScale = fontScale),
+        ) {
+            MaterialTheme(typography = ConduitTypography) {
+                SettingsHomeTab(
+                    state = SessionsUiState(currentProfile = "default"),
+                    botsByName = emptyMap(),
+                    dashboardUrl = "https://hermes.example.com",
+                    activeDashboardName = "Home Hermes",
+                    socketState = SocketState.Open,
+                    savedDashboardsCount = 2,
+                    biometricOn = true,
+                    notificationsAvailable = true,
+                    showsCallsSettings = showsCallsSettings,
+                    showsPulseSettings = showsPulseSettings,
+                    showsBotDirectory = showsBotDirectory,
+                    showsPhoneSettings = true,
+                    showsShortcutInbox = true,
+                    showsAgentSettings = showsAgentSettings,
+                    configSchema = ProfileConfigSchema(),
+                    updateState = UpdateState.Idle,
+                    hasAvailableUpdate = false,
+                    currentVersionName = "0.3.0",
+                    onDownloadUpdate = {},
+                    onInstallUpdate = {},
+                    onCancelUpdateDownload = {},
+                    onOpenProfiles = {},
+                    onSignOut = {},
+                    onOpenDestination = onOpenDestination,
+                )
+            }
         }
     }
 
@@ -81,10 +99,18 @@ class SettingsHomeUiTest {
     }
 
     @Test
-    fun `omits People group when Bot directory is unavailable`() {
-        mountHome(showsBotDirectory = false)
+    fun `omits capability-gated groups and cards from search when unavailable`() {
+        mountHome(showsCallsSettings = false, showsPulseSettings = false, showsBotDirectory = false, showsAgentSettings = false)
         composeRule.onNode(hasSetTextAction()).performTextInput("Bot directory")
         composeRule.onNodeWithText("No matching settings for “Bot directory”").assertIsDisplayed()
+
+        composeRule.onNodeWithContentDescription("Clear search").performClick()
+        composeRule.onNode(hasSetTextAction()).performTextInput("Let Hermes change settings")
+        composeRule.onNodeWithText("No matching settings for “Let Hermes change settings”").assertIsDisplayed()
+
+        composeRule.onNodeWithContentDescription("Clear search").performClick()
+        composeRule.onNode(hasSetTextAction()).performTextInput("Quiet times")
+        composeRule.onNodeWithText("No matching settings for “Quiet times”").assertIsDisplayed()
     }
 
     @Test
@@ -163,5 +189,48 @@ class SettingsHomeUiTest {
         composeRule.waitUntil(5_000L) { landing?.target?.value == "Async Card" }
         composeRule.onNodeWithText("Async Card").assertIsDisplayed()
         landing?.cancel()
+    }
+
+    @Test
+    fun `reveals and lands on non-matching voice mode card without changing active mode`() {
+        var landing: SettingsLandingController? = null
+        var activeMode = VoiceMode.GeminiLive
+        composeRule.setContent {
+            val scope = rememberCoroutineScope()
+            val controller = landing ?: SettingsLandingController(SettingsDestination.VOICE, listOf("Classic", "Voice mode"), scope)
+                .also { landing = it }
+            val revealMode = voiceLandingRevealMode(controller.anchors, "Classic", "GPT-Live", "Speech server & Local Live")
+            MaterialTheme(typography = ConduitTypography) {
+                CompositionLocalProvider(LocalSettingsLanding provides controller) {
+                    SettingsSubpageScaffold(
+                        title = "Voice",
+                        onBack = {},
+                        anchorItemKeys = mapOf("Voice mode" to "voice-mode", "Classic" to "classic-voice"),
+                    ) {
+                        item(key = "voice-mode") { Box(Modifier.fillMaxWidth().height(900.dp)) { Text("Voice mode") } }
+                        if (activeMode == VoiceMode.Classic || revealMode == VoiceMode.Classic) {
+                            item(key = "classic-voice") { Box(Modifier.fillMaxWidth().height(120.dp)) { Text("Push to talk") } }
+                        }
+                    }
+                }
+            }
+        }
+        composeRule.waitUntil(5_000L) { landing?.target?.value == "Classic" }
+        composeRule.onNodeWithText("Push to talk").assertIsDisplayed()
+        assertEquals(VoiceMode.GeminiLive, activeMode)
+        landing?.cancel()
+    }
+
+    @Test
+    fun `announces search result count via polite live region and renders in RTL large font`() {
+        mountHome(layoutDirection = LayoutDirection.Rtl, fontScale = 1.5f)
+        composeRule.onNode(hasSetTextAction()).performTextInput("Read replies aloud")
+        composeRule.waitUntil(2_000L) {
+            composeRule.onAllNodes(
+                SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion) and
+                    hasContentDescription("Matching settings: 1"),
+            ).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("Voice › Read Aloud").assertIsDisplayed()
     }
 }

@@ -316,7 +316,6 @@
     <string name="l_19d568426860" formatted="false">"%s: Nessuna notifica la sera"</string>
     <string name="l_19da0059b988" formatted="false">"Elimina i dati di posizione su %s"</string>
     <string name="l_19dedf0426e3" formatted="false">"Prima controlla"</string>
-    <string name="l_19f436626e80" formatted="false">"Voce di lettura"</string>
     <string name="l_1a52aaeb67d8" formatted="false">"Verifica stato abbinamento"</string>
     <string name="l_1a59c05a7033" formatted="false">"Hermes non vede il tuo calendario."</string>
     <string name="l_1a6ee60b1488" formatted="false">"Rifiutato dal relay"</string>
@@ -1908,7 +1907,6 @@
     <string name="l_a798882f1c31" formatted="false">"Bloccato"</string>
     <string name="l_a79d5c6b190f" formatted="false">"%s dice che è stato spostato"</string>
     <string name="l_a7adf565f5d7" formatted="false">"La dettatura richiede l’accesso al microfono. Puoi consentirlo in Impostazioni."</string>
-    <string name="l_a7b93d2128e8" formatted="false">"Modalità"</string>
     <string name="l_a7e76fb964fd" formatted="false">"Impossibile collegare"</string>
     <string name="l_a817d7eb8e0f" formatted="false">"Prompt"</string>
     <string name="l_a866cbd01a75_many" formatted="false">"%s strumenti disattivati"</string>

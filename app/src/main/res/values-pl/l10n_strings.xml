@@ -320,7 +320,6 @@
     <string name="l_19d568426860" formatted="false">"%s: Bez powiadomień wieczorem"</string>
     <string name="l_19da0059b988" formatted="false">"Usuń dane lokalizacji na %s"</string>
     <string name="l_19dedf0426e3" formatted="false">"Najpierw sprawdzaj"</string>
-    <string name="l_19f436626e80" formatted="false">"Głos czytania"</string>
     <string name="l_1a52aaeb67d8" formatted="false">"Sprawdź stan parowania"</string>
     <string name="l_1a59c05a7033" formatted="false">"Hermes nie widzi Twojego kalendarza."</string>
     <string name="l_1a6ee60b1488" formatted="false">"Przekaźnik odrzucił"</string>
@@ -1939,7 +1938,6 @@
     <string name="l_a798882f1c31" formatted="false">"Zablokowany"</string>
     <string name="l_a79d5c6b190f" formatted="false">"%s mówi, że to przeniesiono"</string>
     <string name="l_a7adf565f5d7" formatted="false">"Dyktowanie wymaga dostępu do mikrofonu. Możesz na to zezwolić w Ustawieniach."</string>
-    <string name="l_a7b93d2128e8" formatted="false">"Tryb"</string>
     <string name="l_a7e76fb964fd" formatted="false">"Nie udało się połączyć"</string>
     <string name="l_a817d7eb8e0f" formatted="false">"Prompt"</string>
     <string name="l_a866cbd01a75_few" formatted="false">"%s narzędzia wyłączone"</string>

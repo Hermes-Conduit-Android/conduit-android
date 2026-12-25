@@ -88,6 +88,7 @@ internal fun SettingsHomeTab(
     showsBotDirectory: Boolean,
     showsPhoneSettings: Boolean,
     showsShortcutInbox: Boolean,
+    showsAgentSettings: Boolean = true,
     configSchema: ProfileConfigSchema,
     updateState: UpdateState,
     hasAvailableUpdate: Boolean,
@@ -206,8 +207,8 @@ internal fun SettingsHomeTab(
     val groupsKey = remember(homeGroups) {
         homeGroups.joinToString("\u001E") { g -> g.title + "\u001F" + g.rows.joinToString("\u001F") { "${it.id}:${it.title}:${it.subtitle}:${it.enabled}" } }
     }
-    val searchIndex = remember(AppLanguageController.selection, dashboardUrl, state.currentProfile, configSchema, groupsKey) {
-        SettingsSearchIndex(SettingsSearchIndexRegistry.buildResults(homeGroups, configSchema))
+    val searchIndex = remember(AppLanguageController.selection, dashboardUrl, state.currentProfile, configSchema, groupsKey, showsAgentSettings) {
+        SettingsSearchIndex(SettingsSearchIndexRegistry.buildResults(homeGroups, configSchema, showsAgentSettings))
     }
     val searchResults = remember(searchIndex, query) {
         if (searching) SettingsSearchEngine.search(searchIndex, query) else emptyList()

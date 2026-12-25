@@ -308,7 +308,6 @@
     <string name="l_19d568426860" formatted="false">"%s：夕方は通知しない"</string>
     <string name="l_19da0059b988" formatted="false">"%s の位置情報データを削除"</string>
     <string name="l_19dedf0426e3" formatted="false">"先に調べる"</string>
-    <string name="l_19f436626e80" formatted="false">"読み上げの声"</string>
     <string name="l_1a52aaeb67d8" formatted="false">"ペアリング状況を確認"</string>
     <string name="l_1a59c05a7033" formatted="false">"Hermesはカレンダーを見ません。"</string>
     <string name="l_1a6ee60b1488" formatted="false">"リレーが拒否しました"</string>
@@ -1846,7 +1845,6 @@
     <string name="l_a798882f1c31" formatted="false">"ロック中"</string>
     <string name="l_a79d5c6b190f" formatted="false">"%s によると移動しました"</string>
     <string name="l_a7adf565f5d7" formatted="false">"音声入力にはマイクへのアクセスが必要です。設定で許可できます。"</string>
-    <string name="l_a7b93d2128e8" formatted="false">"モード"</string>
     <string name="l_a7e76fb964fd" formatted="false">"接続できませんでした"</string>
     <string name="l_a817d7eb8e0f" formatted="false">"プロンプト"</string>
     <string name="l_a866cbd01a75_other" formatted="false">"%s件のツールがオフ"</string>

@@ -396,7 +396,6 @@
     <string name="l_19d568426860" formatted="false">"%s: No notifications in the evening"</string>
     <string name="l_19da0059b988" formatted="false">"Delete location data on %s"</string>
     <string name="l_19dedf0426e3" formatted="false">"Look things up first"</string>
-    <string name="l_19f436626e80" formatted="false">"Speaking voice"</string>
     <string name="l_1a52aaeb67d8" formatted="false">"Check pairing status"</string>
     <string name="l_1a59c05a7033" formatted="false">"Hermes doesn't see your calendar."</string>
     <string name="l_1a6ee60b1488" formatted="false">"Relay refused"</string>
@@ -2441,7 +2440,6 @@
     <string name="l_a79d5c6b190f" formatted="false">"%s said it moved"</string>
     <string name="l_a7a921cb86cf" formatted="false">"Turned off while Android Data Saver is on"</string>
     <string name="l_a7adf565f5d7" formatted="false">"Dictation needs microphone access. You can allow it in Settings."</string>
-    <string name="l_a7b93d2128e8" formatted="false">"Mode"</string>
     <string name="l_a7b9d7dfebd0" formatted="false">"This update asks for new capabilities:"</string>
     <string name="l_a7bce08e3d56" formatted="false">"When this is on, other Hermes profiles on %s that are paired with this phone can read your health data."</string>
     <string name="l_a7e76fb964fd" formatted="false">"Couldn't connect"</string>
