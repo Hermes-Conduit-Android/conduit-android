@@ -2,8 +2,10 @@ package app.conduit.android.ui
 
 import android.app.Application
 import android.os.Looper
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -110,6 +112,11 @@ class ConnectLinkSheetTest {
 
         registry.upsert(Credentials("https://two.example", AuthMode.Token("b")))
         registry.renameIfUnique("https://two.example", "cafe")
+        assertEquals("", registry.find("https://two.example")?.name)
+
+        // With onlyIfCreated = true, updating an already-existing unnamed entry must not adopt a code's name.
+        registry.upsert(Credentials("https://two.example", AuthMode.Token("b2")))
+        registry.renameIfUnique("https://two.example", "Fresh Name", onlyIfCreated = true)
         assertEquals("", registry.find("https://two.example")?.name)
     }
 
@@ -344,7 +351,7 @@ class ConnectLinkSheetTest {
                 ConnectLinkOverlay(
                     pendingArrival = pending.value,
                     suppressed = false,
-                    savedDashboards = { registry.dashboards() },
+                    savedDashboards = registry.dashboards(),
                     viewModelFor = { id -> vms.getValue(id) },
                     onApplyCodeName = { baseUrl, name ->
                         named += baseUrl to name
@@ -398,7 +405,7 @@ class ConnectLinkSheetTest {
                 ConnectLinkOverlay(
                     pendingArrival = pending.value,
                     suppressed = false,
-                    savedDashboards = { emptyList() },
+                    savedDashboards = emptyList(),
                     viewModelFor = { id -> vms.getValue(id) },
                     onApplyCodeName = { baseUrl, name -> named += baseUrl to name },
                     onSignedIn = { id ->
@@ -445,7 +452,7 @@ class ConnectLinkSheetTest {
                 ConnectLinkOverlay(
                     pendingArrival = pending.value,
                     suppressed = false,
-                    savedDashboards = { emptyList() },
+                    savedDashboards = emptyList(),
                     viewModelFor = { id -> vms.getValue(id) },
                     onApplyCodeName = { _, _ -> },
                     onSignedIn = {},
@@ -501,7 +508,7 @@ class ConnectLinkSheetTest {
                 ConnectLinkOverlay(
                     pendingArrival = pending.value,
                     suppressed = false,
-                    savedDashboards = { emptyList() },
+                    savedDashboards = emptyList(),
                     viewModelFor = { id -> vms.getValue(id) },
                     onApplyCodeName = { baseUrl, name -> named += baseUrl to name },
                     onSignedIn = { id ->
@@ -536,5 +543,36 @@ class ConnectLinkSheetTest {
         composeRule.runOnIdle { vm2.cancelEdgeBrowserSignIn() }
         waitUntil { vm3.state.value.url == linkC.url }
         composeRule.onNodeWithText("Sign in to Next?").assertExists()
+    }
+
+    @Test
+    fun `sheet switches from New dashboard to Saved dashboard when another sign-in saves the endpoint first`() {
+        val registry = DashboardRegistry(InMemoryRegistryStorage())
+        val vm = SignInViewModel(FakeConnection(), auth(), startEmptyForNewDashboard = true)
+        val link = ConnectLink("https://dash.example", "eric", "pw", null, name = "Kitchen Mac")
+
+        composeRule.setContent {
+            ConduitTheme {
+                val dashboards by registry.dashboardsFlow.collectAsStateWithLifecycle()
+                ConnectLinkSheet(
+                    link = link,
+                    viewModel = vm,
+                    savedDashboards = dashboards,
+                    onApplyCodeName = { baseUrl, name -> registry.renameIfUnique(baseUrl, name, onlyIfCreated = true) },
+                    onSignedIn = {},
+                    onCancel = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("New dashboard").assertExists()
+        composeRule.onNodeWithText("Sign in to Kitchen Mac?").assertExists()
+
+        // Another sign-in saves https://dash.example before the user approves the code.
+        registry.upsert(Credentials("https://dash.example", AuthMode.Token("manual")))
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("Saved dashboard").assertExists()
+        composeRule.onNodeWithText("Sign in to dash.example?").assertExists()
     }
 }

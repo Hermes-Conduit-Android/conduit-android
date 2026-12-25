@@ -17,6 +17,7 @@ import app.conduit.android.net.SocketState
 import app.conduit.android.proto.Approval
 import app.conduit.android.proto.SessionSummary
 import app.conduit.android.proto.StreamEvent
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -1618,6 +1619,9 @@ class SignInViewModelTest {
         assertEquals(1, auth.statusCalls)
         assertNull(auth.statusAccessToken)
         assertNull(auth.discoveryAccessToken)
+        assertEquals("", vm.state.value.username)
+        assertEquals("", vm.state.value.password)
+        assertEquals("", vm.state.value.token)
         assertEquals("", vm.state.value.cfClientId)
         assertEquals("", vm.state.value.cfClientSecret)
         assertEquals("", vm.state.value.cfCookieHeader)
@@ -1627,6 +1631,7 @@ class SignInViewModelTest {
     fun `scanning a bare host after typing cloudflare credentials on an empty form withholds them from the probe`() = runTest {
         val auth = FakeAuthSource(authRequired = true, password = true)
         val vm = SignInViewModel(FakeConnection(), auth)
+        vm.onUsernameChange("owner"); vm.onPasswordChange("pw"); vm.onTokenChange("tok")
         vm.onCfClientIdChange("typed-id"); vm.onCfClientSecretChange("typed-secret")
 
         val scanned = ConnectLink.scan("evil.example") as ConnectLink.Scan.Address
@@ -1634,6 +1639,9 @@ class SignInViewModelTest {
 
         assertEquals(1, auth.statusCalls)
         assertNull(auth.statusAccessToken)
+        assertEquals("", vm.state.value.username)
+        assertEquals("", vm.state.value.password)
+        assertEquals("", vm.state.value.token)
         assertEquals("", vm.state.value.cfClientId)
         assertEquals("", vm.state.value.cfClientSecret)
     }
@@ -1643,6 +1651,7 @@ class SignInViewModelTest {
         val auth = FakeAuthSource(authRequired = true, password = true)
         val vm = SignInViewModel(FakeConnection(), auth)
         vm.onUrlChange("https://dash.example")
+        vm.onUsernameChange("owner"); vm.onPasswordChange("pw"); vm.onTokenChange("tok")
         vm.onCfClientIdChange("cf-id"); vm.onCfClientSecretChange("cf-secret")
 
         val scanned = ConnectLink.scan("dash.example") as ConnectLink.Scan.Address
@@ -1651,8 +1660,37 @@ class SignInViewModelTest {
         val expected = CloudflareAccessToken.of("https://dash.example", "cf-id", "cf-secret")
         assertEquals(1, auth.statusCalls)
         assertEquals(expected, auth.statusAccessToken)
+        assertEquals("owner", vm.state.value.username)
+        assertEquals("pw", vm.state.value.password)
+        assertEquals("tok", vm.state.value.token)
         assertEquals("cf-id", vm.state.value.cfClientId)
         assertEquals("cf-secret", vm.state.value.cfClientSecret)
+    }
+
+    @Test
+    fun `external cancellation of signIn clears busy without turning cancellation into an error`() = runTest {
+        val conn = FakeConnection(signInError = CancellationException("superseded"))
+        val vm = SignInViewModel(conn, FakeAuthSource(authRequired = true, decision = DashboardSignInDecision.Password))
+        vm.applyConnectLink(ConnectLink("https://dash.example", "eric", "pw", null))
+
+        vm.connectConfirmed(); advanceUntilIdle()
+
+        assertFalse(vm.state.value.busy)
+        assertFalse(vm.state.value.signedIn)
+        assertNull(vm.state.value.error)
+    }
+
+    @Test
+    fun `abandoning an idle overlay VM leaves another sign-in's CloudflareAccessHolder untouched`() {
+        val otherAccess = CloudflareAccessToken.of("https://manual.example", "manual-id", "manual-secret")
+        CloudflareAccessHolder.current = otherAccess
+        val idleVm = SignInViewModel(FakeConnection(), FakeAuthSource(), startEmptyForNewDashboard = true)
+        idleVm.applyConnectLink(ConnectLink("https://code.example", "eric", "pw", null))
+
+        idleVm.abandon()
+
+        assertEquals(otherAccess, CloudflareAccessHolder.current)
+        assertEquals("", idleVm.state.value.password)
     }
 
     @Test

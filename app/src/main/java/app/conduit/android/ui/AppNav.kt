@@ -166,6 +166,7 @@ fun AppNav(
 
     val currentRoute by nav.currentBackStackEntryAsState()
     val pendingArrival by ConnectLinkBus.arrival.collectAsStateWithLifecycle()
+    val savedDashboards by app.dashboardRegistry.dashboardsFlow.collectAsStateWithLifecycle()
     var computerSigningIn by remember { mutableStateOf(false) }
 
     // A notification's tap opens the chat it names, once the app is signed in
@@ -924,7 +925,7 @@ fun AppNav(
                 ConnectLinkSheet(
                     link = computerLink,
                     viewModel = computerVm,
-                    savedDashboards = remember(computerState.attempt) { app.dashboardRegistry.dashboards() },
+                    savedDashboards = savedDashboards,
                     onApplyCodeName = { _, _ -> },
                     onSignedIn = { computer.signedIn() },
                     onCancel = { computer.cancelSignIn() },
@@ -1615,11 +1616,11 @@ fun AppNav(
         ConnectLinkOverlay(
             pendingArrival = pendingArrival,
             suppressed = computerSigningIn,
-            savedDashboards = { app.dashboardRegistry.dashboards() },
+            savedDashboards = savedDashboards,
             viewModelFor = { id ->
                 viewModel(key = "connect-link-$id", factory = signInVmFactory(app, connection, startEmpty = true))
             },
-            onApplyCodeName = { baseUrl, name -> app.dashboardRegistry.renameIfUnique(baseUrl, name) },
+            onApplyCodeName = { baseUrl, name -> app.dashboardRegistry.renameIfUnique(baseUrl, name, onlyIfCreated = true) },
             onSignedIn = { arrivalId ->
                 ConnectLinkBus.consume(arrivalId)
                 app.chatShortcuts.refresh()

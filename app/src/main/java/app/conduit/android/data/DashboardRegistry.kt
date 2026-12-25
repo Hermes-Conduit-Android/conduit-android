@@ -4,6 +4,9 @@ import app.conduit.android.net.AuthMode
 import app.conduit.android.net.CloudflareAccessCookies
 import app.conduit.android.net.DashboardUrl
 import app.conduit.android.net.LegacySessionCookies
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -109,6 +112,9 @@ class DashboardRegistry(
     @Volatile var onDashboardRemoved: ((SavedDashboardEntry) -> Unit)? = null
 
     @Volatile private var state: SavedDashboardRegistryState = load()
+    private val _dashboards = MutableStateFlow(state.dashboards)
+    val dashboardsFlow: StateFlow<List<SavedDashboardEntry>> = _dashboards.asStateFlow()
+    private var lastCreatedId: String? = null
 
     private fun load(): SavedDashboardRegistryState {
         val raw = storage.read() ?: return SavedDashboardRegistryState()
@@ -121,6 +127,7 @@ class DashboardRegistry(
 
     private fun commit(next: SavedDashboardRegistryState) {
         state = next
+        _dashboards.value = next.dashboards
         storage.write(json.encodeToString(SavedDashboardRegistryState.serializer(), next))
     }
 
@@ -175,6 +182,7 @@ class DashboardRegistry(
                 (c.mode as? AuthMode.CookieSession)?.cookieHeader.orEmpty(),
             ),
         )
+        lastCreatedId = if (existing == null) entry.id else null
         commit(
             SavedDashboardRegistryState(
                 activeId = entry.id,
@@ -231,10 +239,15 @@ class DashboardRegistry(
         commit(state.copy(dashboards = state.dashboards.map { if (it.id == id) it.copy(name = name.trim()) else it }))
     }
 
-    /** Names the dashboard at [baseUrl] when unnamed and no other saved dashboard shares [name] (case/diacritic-insensitively). */
-    @Synchronized fun renameIfUnique(baseUrl: String, name: String) {
+    /**
+     * Names the dashboard at [baseUrl] when unnamed and no other saved dashboard shares [name]
+     * (case/diacritic-insensitively). When [onlyIfCreated] is true, only names an entry created
+     * by the most recent [upsert] so a code cannot label a dashboard saved by another sign-in.
+     */
+    @Synchronized fun renameIfUnique(baseUrl: String, name: String, onlyIfCreated: Boolean = false) {
         val clean = name.trim().ifEmpty { return }
         val target = find(baseUrl) ?: return
+        if (onlyIfCreated && target.id != lastCreatedId) return
         if (target.name.isNotBlank()) return
         val folded = foldLabel(clean)
         if (state.dashboards.any { it.id != target.id && foldLabel(it.displayName) == folded }) return

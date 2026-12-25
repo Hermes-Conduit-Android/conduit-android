@@ -236,7 +236,8 @@ half-applied. Scheme and host matching is case-insensitive for the
 - **`conduit://connect?url=…&username=…&password=…&token=…&name=…`** — the
   pairing link Hermes (or your desktop) hands you. `url` is required (and
   normalized); `username`, `password`, `token`, and `name` are optional.
-  Scheme and host matching are case-insensitive, paths beyond `/` and
+  Scheme and host matching are case-insensitive when parsing or scanning
+  (external `ACTION_VIEW` opens require lowercase `conduit://`), paths beyond `/` and
   duplicated known parameters are refused, and values are percent-decoded
   (preserving literal `+`). Opening or scanning the link presents the
   **Sign-in code** sheet (`Sign in to <name>?` with New/Saved status,

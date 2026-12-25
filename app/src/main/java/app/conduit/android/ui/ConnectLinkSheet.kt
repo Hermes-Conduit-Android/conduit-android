@@ -76,7 +76,7 @@ internal class ConnectLinkHostState : ViewModel() {
 internal fun ConnectLinkOverlay(
     pendingArrival: ConnectLinkBus.Arrival?,
     suppressed: Boolean,
-    savedDashboards: () -> List<SavedDashboardEntry>,
+    savedDashboards: List<SavedDashboardEntry>,
     viewModelFor: @Composable (Long) -> SignInViewModel,
     onApplyCodeName: (baseUrl: String, name: String) -> Unit,
     onSignedIn: (arrivalId: Long) -> Unit,
@@ -103,7 +103,7 @@ internal fun ConnectLinkOverlay(
         ConnectLinkSheet(
             link = current.link,
             viewModel = activeVm,
-            savedDashboards = remember(current.id) { savedDashboards() },
+            savedDashboards = savedDashboards,
             onApplyCodeName = onApplyCodeName,
             onSignedIn = {
                 hostState.dismissedId = current.id
@@ -135,7 +135,12 @@ fun ConnectLinkSheet(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val view = LocalView.current
     val hostActivity = LocalActivity.current
-    val target = remember(attempt, link, savedDashboards) { resolveConnectLinkTarget(link, savedDashboards) }
+    // Track live registry changes until the user commits an attempt, then freeze the
+    // resolved target so this attempt's own upsert doesn't erase its pending codeName.
+    var frozenTarget by remember(attempt, link) { mutableStateOf<ConnectLinkTarget?>(null) }
+    val liveTarget = remember(attempt, link, savedDashboards) { resolveConnectLinkTarget(link, savedDashboards) }
+    if (!state.hasActiveAttempt) frozenTarget = liveTarget
+    val target = frozenTarget ?: liveTarget
     var seeded by rememberSaveable(attempt, link.url) { mutableStateOf(false) }
     var certificateAddress by rememberSaveable(attempt) { mutableStateOf<String?>(null) }
 

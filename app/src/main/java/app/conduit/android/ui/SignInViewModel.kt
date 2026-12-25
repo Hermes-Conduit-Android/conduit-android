@@ -177,6 +177,10 @@ class SignInViewModel(
     /** True between an edge harvest and the discovery re-run it triggers. */
     private var edgeJustHarvested = false
 
+    /** Tracks whether this VM touched shared process state, so cancelling an idle overlay never disrupts another sign-in. */
+    private var touchedCloudflareAccess = false
+    private var touchedLegacyCookies = false
+
     /**
      * The dashboard Sign Out kept (iOS `SavedDashboard`): its address, the
      * username that signed in here and the non-secret half of its Cloudflare
@@ -403,6 +407,7 @@ class SignInViewModel(
                 restoreCloudflareAccess()
                 _state.update { it.copy(busy = false, error = messageFor(e), signedIn = false) }
             } catch (e: CancellationException) {
+                _state.update { it.copy(busy = false) }
                 throw e
             } catch (t: Throwable) {
                 restoreCloudflareAccess()
@@ -423,12 +428,12 @@ class SignInViewModel(
     }
 
     /**
-     * Applies a QR-scanned dashboard address: clears any Cloudflare Access
-     * credentials bound to another (or no) origin, warns on Hermes' own
+     * Applies a QR-scanned dashboard address: clears any dashboard or Cloudflare
+     * Access credentials bound to another (or no) origin, warns on Hermes' own
      * localhost, and otherwise probes while preserving same-origin credentials.
      */
     fun applyScannedAddress(address: String) {
-        clearForeignCloudflareToken(address)
+        clearForeignCredentials(address, includeDashboardCreds = true)
         if (DashboardUrl.isOnlyOnHermesComputer(address)) {
             showLocalhostScanNotice(address)
             return
@@ -437,10 +442,19 @@ class SignInViewModel(
         checkUrl()
     }
 
-    private fun clearForeignCloudflareToken(nextUrl: String) {
+    private fun clearForeignCredentials(nextUrl: String, includeDashboardCreds: Boolean = false) {
         val currentOrigin = originOf(_state.value.url)
         if (currentOrigin == null || currentOrigin != originOf(nextUrl)) {
-            _state.update { it.copy(cfClientId = "", cfClientSecret = "", cfTokenOrigin = "") }
+            _state.update {
+                it.copy(
+                    username = if (includeDashboardCreds) "" else it.username,
+                    password = if (includeDashboardCreds) "" else it.password,
+                    token = if (includeDashboardCreds) "" else it.token,
+                    cfClientId = "",
+                    cfClientSecret = "",
+                    cfTokenOrigin = "",
+                )
+            }
         }
     }
 
@@ -529,6 +543,7 @@ class SignInViewModel(
                 restoreCloudflareAccess()
                 _state.update { it.copy(busy = false, error = messageFor(e)) }
             } catch (e: CancellationException) {
+                _state.update { it.copy(busy = false) }
                 throw e
             } catch (t: Throwable) {
                 restoreCloudflareAccess()
@@ -947,6 +962,7 @@ class SignInViewModel(
     }
 
     private fun startLegacyBrowserSignIn(baseUrl: String, s: SignInUiState) {
+        touchedLegacyCookies = true
         val fromPassword = s.step == SignInStep.Password
         legacyStartedFromPassword = fromPassword
         legacyFallbackProvider = if (fromPassword) s.browserProvider else null
@@ -972,6 +988,7 @@ class SignInViewModel(
     private fun dismissLegacyBrowser(errorText: String) {
         legacyJob?.cancel()
         legacyJob = null
+        touchedLegacyCookies = false
         LegacyWebViewCookies.clearAll()
         restoreCloudflareAccess()
         val returnToPassword = legacyStartedFromPassword
@@ -1006,6 +1023,7 @@ class SignInViewModel(
         val s = _state.value
         // The session cookie is now handed to the credential store; don't leave
         // a second copy behind in the process-wide WebView cookie jar.
+        touchedLegacyCookies = false
         LegacyWebViewCookies.clearAll()
         _state.update {
             it.copy(
@@ -1049,7 +1067,7 @@ class SignInViewModel(
      */
     fun applySetupAddress(url: String, username: String = "", password: String = "") {
         backToUrl()
-        clearForeignCloudflareToken(url)
+        clearForeignCredentials(url)
         // Replace the previous dashboard's credentials wholesale: a
         // browser/token hand-off must not leave a stale username/password/token.
         _state.update { it.copy(username = username, password = password, token = "") }
@@ -1071,6 +1089,7 @@ class SignInViewModel(
             .distinct()
             .forEach { cache?.wipeDashboard(it) }
         credentialStore?.forgetDashboard()
+        touchedLegacyCookies = false
         LegacyWebViewCookies.clearAll()
         pendingInsecureAction = null
         legacyStartedFromPassword = false
@@ -1140,6 +1159,7 @@ class SignInViewModel(
             val nextStep = fallbackStepOnBadCredentials?.takeIf { e == AuthError.BadCredentials }
             _state.update { it.copy(step = nextStep ?: it.step, busy = false, error = messageFor(e), signedIn = false, signedInWithPassword = false) }
         } catch (e: CancellationException) {
+            _state.update { it.copy(busy = false) }
             throw e
         } catch (t: Throwable) {
             restoreCloudflareAccess()
@@ -1166,11 +1186,12 @@ class SignInViewModel(
         clientSecret: String,
         cookieHeader: String? = null,
     ) {
+        touchedCloudflareAccess = true
         if (clientId.isNotBlank() || clientSecret.isNotBlank()) {
             val boundOrigin = originOf(baseUrl).orEmpty()
             if (boundOrigin.isNotEmpty() && _state.value.cfTokenOrigin != boundOrigin) {
                 _state.update {
-                    if (it.cfClientId.isNotBlank() || it.cfClientSecret.isNotBlank()) {
+                    if (originOf(it.url) == boundOrigin && (it.cfClientId.isNotBlank() || it.cfClientSecret.isNotBlank())) {
                         it.copy(cfTokenOrigin = boundOrigin)
                     } else {
                         it
@@ -1215,7 +1236,10 @@ class SignInViewModel(
         legacyStartedFromPassword = false
         legacyFallbackProvider = null
         clearPendingInsecure()
-        LegacyWebViewCookies.clearAll()
+        if (touchedLegacyCookies) {
+            touchedLegacyCookies = false
+            LegacyWebViewCookies.clearAll()
+        }
         clearSecrets()
         _state.update {
             it.copy(
@@ -1223,11 +1247,12 @@ class SignInViewModel(
                 browserOffer = false, browserProvider = null, browserLegacy = false, browserEdge = false,
             )
         }
-        restoreCloudflareAccess()
+        if (touchedCloudflareAccess) restoreCloudflareAccess()
     }
 
     /** After a failed attempt the saved dashboard's own token is the one in force again (iOS restores it). */
     private fun restoreCloudflareAccess() {
+        touchedCloudflareAccess = false
         CloudflareAccessHolder.current = credentialStore?.load()?.let {
             CloudflareAccessToken.ofAny(
                 it.baseUrl, it.cfClientId, it.cfClientSecret, it.cfCookieHeader,
