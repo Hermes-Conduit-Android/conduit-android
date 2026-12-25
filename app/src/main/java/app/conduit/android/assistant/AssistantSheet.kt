@@ -82,6 +82,7 @@ internal data class AssistantStageState(
     val phoneAutoAdded: PhoneAutoAdded? = null, val canOpenClock: Boolean = false,
     val phoneChangeError: PhoneChangeFailure? = null, val speech: AssistantSpeech.State = AssistantSpeech.State.None,
 ) {
+    val botName: String get() = headerTitle.trim().ifEmpty { "Hermes" }
     val holdsReply: Boolean get() = speech != AssistantSpeech.State.None
     val isMicMuted: Boolean get() = isManuallyMuted || dictationPhase != AssistantDictationPhase.Listening
     private val pendingApproval: Approval? get() = chatState.approval?.takeIf { !lockScreenMode && it.status == ApprovalStatus.Pending }
@@ -528,7 +529,7 @@ internal fun AssistantReadyStage(
                     if (state.mode == AssistantMode.Keyboard) AssistantChip(tr("Speak replies"), if (state.speakTypedReplies) Icons.AutoMirrored.Outlined.VolumeUp else Icons.AutoMirrored.Outlined.VolumeOff, state.speakTypedReplies, reduce, actions.onToggleSpeakTyped)
                 }
             }
-            if (needsAttention) SettingsNoticeBanner(tr("Hermes is waiting for your approval or input."), trailing = { ConduitAccentButton(tr("Open in Conduit"), actions.onOpenInConduit, Modifier.heightIn(min = 44.dp), style = AccentButtonStyle.TONAL) })
+            if (needsAttention) SettingsNoticeBanner(VoiceStatusCopy.named("Hermes is waiting for your approval or input.", state.botName), trailing = { ConduitAccentButton(tr("Open in Conduit"), actions.onOpenInConduit, Modifier.heightIn(min = 44.dp), style = AccentButtonStyle.TONAL) })
             state.errorMessage?.let { SettingsNoticeBanner(message = it, isError = true) }
             state.chatState.error?.let { SettingsNoticeBanner(message = it, isError = true) }
             if (state.permissionDenied) SettingsNoticeBanner(message = tr("Allow Microphone for Conduit to use voice."))
@@ -713,9 +714,9 @@ private fun DictationOrbDock(state: AssistantStageState, actions: AssistantStage
     val (orbState, orbOpacity, statusText) = when {
         state.permissionDenied -> Triple(LiquidOrbState.IDLE, 0.72f, tr("Allow Microphone for Conduit to use voice."))
         phase is AssistantDictationPhase.Failed -> Triple(LiquidOrbState.IDLE, 0.90f, tr(phase.detail))
-        atReply -> Triple(LiquidOrbState.SPEAKING, if (paused) PAUSED_ORB_ALPHA else 1.0f, speechStatus(paused))
+        atReply -> Triple(speechOrb(state.speech), speechOrbAlpha(state.speech), speechStatus(state.speech))
         phase == AssistantDictationPhase.Thinking && state.isManuallyMuted -> Triple(LiquidOrbState.IDLE, 0.72f, tr("Thinking · Mic muted"))
-        phase == AssistantDictationPhase.Thinking -> Triple(LiquidOrbState.LISTENING, 0.86f, tr("Hermes is thinking"))
+        phase == AssistantDictationPhase.Thinking -> Triple(LiquidOrbState.LISTENING, 0.86f, VoiceStatusCopy.named("Hermes is thinking", state.botName))
         phase == AssistantDictationPhase.Transcribing -> Triple(LiquidOrbState.LISTENING, 0.86f, tr("Transcribing"))
         warmingUp -> Triple(LiquidOrbState.LISTENING, 0.65f, tr("Starting microphone…"))
         listeningLive -> Triple(
@@ -762,7 +763,7 @@ private fun DictationOrbDock(state: AssistantStageState, actions: AssistantStage
                         contentAlignment = Alignment.Center,
                     ) {
                         AssistantLiquidOrb(orbState, state.animateOrb && !(atReply && paused), phase is AssistantDictationPhase.Failed, orbOpacity) {
-                            if (atReply) speechLevel(paused) else if (listeningLive && state.isListeningReady) micLevelProvider() else 0f
+                            if (atReply) speechLevel(state.speech) else if (listeningLive && state.isListeningReady) micLevelProvider() else 0f
                         }
                         if (atReply && paused) PausedMark(40.dp)
                     }
@@ -789,8 +790,22 @@ private fun AssistantStatusText(text: String, color: Color, announce: Boolean, r
         }
     }
 
-private fun speechStatus(paused: Boolean) = if (paused) tr("Paused · Tap to resume") else tr("Speaking · Tap to pause")
-private fun speechLevel(paused: Boolean) = if (paused) 0f else 0.58f
+/** Before a reply's first sound. Not just "Preparing…", which could be the bot still thinking. */
+internal const val PREPARING_TO_SPEAK = "Preparing to speak…"
+
+private fun speechStatus(speech: AssistantSpeech.State) = when (speech) {
+    AssistantSpeech.State.Preparing -> tr(PREPARING_TO_SPEAK)
+    AssistantSpeech.State.Paused -> tr("Paused · Tap to resume")
+    else -> tr("Speaking · Tap to pause")
+}
+private fun speechLevel(speech: AssistantSpeech.State) = if (speech == AssistantSpeech.State.Playing) 0.58f else 0f
+/** Until sound starts the orb stays as it was while thinking: the speaking one moves as if there were a voice. */
+private fun speechOrb(speech: AssistantSpeech.State) = if (speech == AssistantSpeech.State.Preparing) LiquidOrbState.LISTENING else LiquidOrbState.SPEAKING
+private fun speechOrbAlpha(speech: AssistantSpeech.State) = when (speech) {
+    AssistantSpeech.State.Preparing -> 0.86f
+    AssistantSpeech.State.Paused -> PAUSED_ORB_ALPHA
+    else -> 1f
+}
 
 @Composable
 private fun Modifier.speechToggle(paused: Boolean, reduceMotion: Boolean, onToggle: () -> Unit): Modifier {
@@ -809,13 +824,13 @@ private fun AssistantSpeechRow(state: AssistantStageState, onToggle: () -> Unit)
     val view = LocalView.current
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(ConduitSpacing.SM)) {
         Box(Modifier.size(48.dp).speechToggle(paused, state.reduceMotion, onToggle), contentAlignment = Alignment.Center) {
-            LiquidOrb(LiquidOrbState.SPEAKING, Modifier.size(40.dp), speechLevel(paused), state.animateOrb && !paused, targetAlpha = if (paused) PAUSED_ORB_ALPHA else 1f)
+            LiquidOrb(speechOrb(state.speech), Modifier.size(40.dp), speechLevel(state.speech), state.animateOrb && !paused, targetAlpha = speechOrbAlpha(state.speech))
             if (paused) PausedMark(22.dp)
         }
         // The words say "tap", so they take one too; the orb is the button TalkBack finds.
         val latestToggle by rememberUpdatedState(onToggle)
         AssistantStatusText(
-            speechStatus(paused), ConduitColors.TextSecondary, announce = paused, state.reduceMotion,
+            speechStatus(state.speech), ConduitColors.TextSecondary, announce = paused, state.reduceMotion,
             Modifier.pointerInput(Unit) { detectTapGestures { Haptics.tap(view); latestToggle() } }.padding(vertical = ConduitSpacing.MD),
         )
     }
