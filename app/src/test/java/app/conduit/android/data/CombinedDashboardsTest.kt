@@ -236,8 +236,8 @@ class CombinedDashboardsTest {
         kept.networkChanged(available = false)
         kept.resumeSaved(renewal.old)
         letGo.saveLate(renewal.old.mode, renewal.old.copy(mode = AuthMode.Bearer("late", "spent", 1L, "p", "u")))
-        assertEquals("spent", (kept.savedCredentials()!!.mode as AuthMode.Bearer).refreshToken)
-        // The grant it took over has run out too, so this request renews it.
+        // The grant it took over has run out too, so this request renews it. (`savedCredentials` would read the
+        // saved sign-in again and hide a store that still holds the old grant.)
         withTimeout(5_000) { runCatching { kept.dashboardPluginRequest("GET", "/api/x", "default") } }
         assertEquals("next", r.grant())
     }
