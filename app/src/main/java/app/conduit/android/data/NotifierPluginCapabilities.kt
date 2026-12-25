@@ -148,6 +148,9 @@ data class NotifierPluginCapabilities(
         const val CAPABILITY_CRON_PUSH_OUTCOMES = "cron-push-outcomes"
         const val CAPABILITY_CONDUIT_SETTINGS = "conduit-settings"
 
+        /** Pastes a copy into another folder. A plugin without it ignores the folder and copies beside. */
+        const val CAPABILITY_WORKSPACE_COPY = "workspace-copy"
+
         /** Convenience builder for tests and fakes. */
         fun reported(
             capabilities: Set<String>,

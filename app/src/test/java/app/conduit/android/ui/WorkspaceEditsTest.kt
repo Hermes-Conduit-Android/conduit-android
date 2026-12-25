@@ -290,6 +290,190 @@ class WorkspaceEditsTest {
         refused(WorkspaceEntry("src", "/w/src", isDirectory = true))
     }
 
+    /** Every way to take [entry] into [folder], each of which must be refused with nothing sent. */
+    private fun carryRefused(entry: WorkspaceEntry, folder: String) {
+        move(entry, folder)
+        assertNotNull("$entry into $folder", edits.dialogError)
+        edits.dismissDialog()
+        // A copy beside the entry has no folder to refuse.
+        val copies = if (folder == "/w/out") listOf(folder, null) else listOf(folder)
+        copies.forEach {
+            duplicate(entry, it)
+            assertEquals("Couldn't do that", edits.notice!!.title)
+            edits.dismissNotice()
+        }
+        assertTrue("$entry into $folder", host.posts.isEmpty())
+    }
+
+    private fun move(entry: WorkspaceEntry, folder: String) {
+        edits.ask(WorkspaceDialog.Move(target, entry))
+        edits.browse(folder)
+        edits.confirm()
+        waitUntil("the move settles") { !edits.busy }
+    }
+
+    private fun duplicate(entry: WorkspaceEntry, folder: String? = null) {
+        edits.duplicate(target, entry, folder)
+        waitUntil("the copy settles") { !edits.busy }
+    }
+
+    private fun folder(path: String) = WorkspaceEntry(path.substringAfterLast('/'), path, isDirectory = true)
+
+    @Test
+    fun `nothing is carried from or into a path the host reads as another`() {
+        host.folders += listOf("/w/src", "/w/out", "/w/a", "/w/a/b")
+        host.put("/w/a b.txt", "other")
+        host.put(note.path, "one")
+        host.links["/w/file-link"] = note.path
+        host.links["/w/dir-link"] = "/w/src"
+        // A link to a folder above itself stays inside whatever root it is asked with.
+        host.links["/w/a/b/up"] = "/w"
+        listOf(false, true).forEach { ssh ->
+            host.ssh = ssh
+            listOf("/w/dir-link", "/w/a/b/up").forEach {
+                carryRefused(folder(it), "/w/out")
+                carryRefused(note, it)
+            }
+            carryRefused(WorkspaceEntry("file-link", "/w/file-link", isDirectory = false), "/w/out")
+        }
+        host.ssh = false
+        carryRefused(WorkspaceEntry("a%20b.txt", "/w/a%20b.txt", isDirectory = false), "/w/out")
+        carryRefused(note, "/w/out ")
+        carryRefused(WorkspaceEntry("a.txt ", "/w/a.txt ", isDirectory = false), "/w/out")
+        host.readsFail = true
+        carryRefused(note, "/w/out")
+        carryRefused(folder("/w/src"), "/w/out")
+    }
+
+    @Test
+    fun `a name the host would strip can be renamed but not moved`() {
+        val spaced = WorkspaceEntry(" b", "/w/ b", isDirectory = false)
+        host.folders += "/w/out"
+        host.put(spaced.path, "one")
+        assertTrue(target.canChange(spaced))
+        assertFalse(target.canCarry(spaced))
+        move(spaced, "/w/out")
+        assertNotNull(edits.dialogError)
+        assertTrue(host.posts.isEmpty())
+    }
+
+    @Test
+    fun `a move takes the folder's contents, closes its viewer and drops its copies`() {
+        host.folders += listOf("/w/src", "/w/src/sub", "/w/out")
+        host.put("/w/src/sub/a.txt", "one")
+        cache.store("default", "/w/src/sub/a.txt", preview)
+        edits.view(WorkspaceEntry("a.txt", "/w/src/sub/a.txt", isDirectory = false), target)
+        move(folder("/w/src"), "/w/out")
+        assertNull(edits.dialog)
+        assertNull(edits.viewing)
+        assertTrue(edits.change!!.succeeded)
+        assertEquals(setOf("/w/out/src/sub/a.txt"), host.files.keys.toSet())
+        assertEquals(setOf("/w/out", "/w/out/src", "/w/out/src/sub"), host.folders.toSet())
+        waitUntil("the copies go") { cache.loadAny("default", "/w/src/sub/a.txt") == null }
+    }
+
+    @Test
+    fun `a move onto a taken name says so and replaces nothing`() {
+        host.folders += "/w/out"
+        host.put(note.path, "one")
+        host.put("/w/out/a.txt", "other")
+        edits.view(note, target)
+        move(note, "/w/out")
+        assertEquals("Something with that name is already there", edits.dialogError)
+        assertEquals("one", hosted())
+        assertEquals("other", host.files["/w/out/a.txt"]!!.text)
+        assertNotNull(edits.viewing)
+        edits.browse("/w")
+        assertNull(edits.dialogError)
+    }
+
+    @Test
+    fun `a move where it is or into itself is never sent`() {
+        host.folders += listOf("/w/src", "/w/src/sub")
+        listOf("/w", "/w/src", "/w/src/sub").forEach { move(folder("/w/src"), it) }
+        assertTrue(host.posts.isEmpty())
+        assertTrue(host.gets.isEmpty())
+    }
+
+    @Test
+    fun `a move without an answer is sent once and said`() {
+        host.folders += "/w/out"
+        host.put(note.path, "one")
+        host.onPost = { _, apply -> apply(); refuse(504, "may still finish") }
+        move(note, "/w/out")
+        assertEquals(listOf("move"), host.actions())
+        assertNull(edits.dialog)
+        assertEquals("Hermes didn't confirm this", edits.notice!!.title)
+        assertFalse(edits.change!!.succeeded)
+    }
+
+    @Test
+    fun `copies take a free name and replace nothing`() {
+        host.folders += listOf("/w/src", "/w/out")
+        host.put(note.path, "one")
+        host.put("/w/src/b.txt", "bee")
+        repeat(2) { duplicate(note) }
+        repeat(2) { duplicate(note, "/w/out") }
+        duplicate(folder("/w/src"), "/w/out")
+        assertEquals(
+            setOf(
+                "/w/a.txt", "/w/a copy.txt", "/w/a copy 2.txt", "/w/out/a.txt", "/w/out/a copy.txt",
+                "/w/src/b.txt", "/w/out/src/b.txt",
+            ),
+            host.files.keys.toSet(),
+        )
+        assertTrue(edits.change!!.succeeded)
+        assertNull(edits.notice)
+    }
+
+    @Test
+    fun `a copy without an answer is sent once and said`() {
+        host.put(note.path, "one")
+        host.onPost = { _, apply -> apply(); refuse(504, "may still finish") }
+        duplicate(note)
+        assertEquals(listOf("duplicate"), host.actions())
+        assertEquals("Hermes didn't confirm this", edits.notice!!.title)
+        assertFalse(edits.change!!.succeeded)
+    }
+
+    @Test
+    fun `a copied entry pastes only under its own root, and a folder never into itself`() {
+        assertNull(edits.pasteable(target, "/w"))
+        edits.copy(folder("/w/src"), target)
+        assertNotNull(edits.pasteable(WorkspaceTarget(host.api, "home", "default", "/w"), "/w/src2"))
+        listOf("/w/src", "/w/src/sub").forEach { assertNull(it, edits.pasteable(target, it)) }
+        listOf(
+            WorkspaceTarget(host.api, "office", "default", "/w"),
+            WorkspaceTarget(host.api, "home", "work", "/w"),
+            WorkspaceTarget(host.api, "home", "default", "/w/out"),
+        ).forEach { assertNull(edits.pasteable(it, "/w/out")) }
+    }
+
+    @Test
+    fun `what was copied is forgotten once it, or a folder around it, goes or may have gone`() {
+        val inside = WorkspaceEntry("a.txt", "/w/src/a.txt", isDirectory = false)
+        fun kept(change: () -> Unit): Boolean {
+            host.files.clear()
+            host.folders.clear()
+            host.folders += listOf("/w/src", "/w/out")
+            host.put(inside.path, "one")
+            host.put(note.path, "two")
+            edits.copy(inside, target)
+            change()
+            return edits.pasteable(target, "/w/out") != null
+        }
+        assertFalse(kept { confirm(WorkspaceDialog.Delete(target, inside)) })
+        assertFalse(kept { confirm(WorkspaceDialog.Rename(target, folder("/w/src")), "lib") })
+        assertFalse(kept { move(folder("/w/src"), "/w/out") })
+        assertTrue(kept { duplicate(inside, "/w/out") })
+        assertTrue(kept { confirm(WorkspaceDialog.Delete(target, note)) })
+        host.onPost = { _, _ -> refuse(409, "taken") }
+        assertTrue(kept { move(inside, "/w/out") })
+        host.onPost = { _, _ -> refuse(504, "may still finish") }
+        edits.dismissDialog()
+        assertFalse(kept { move(inside, "/w/out") })
+    }
+
     @Test
     fun `a plugin turned off under the screen isn't a delete`() {
         host.put(note.path, "one")

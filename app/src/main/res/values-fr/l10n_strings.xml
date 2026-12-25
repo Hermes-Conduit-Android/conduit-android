@@ -788,6 +788,7 @@
     <string name="l_451c056fc564" formatted="false">"Aucune page vivante pour l’instant"</string>
     <string name="l_451d11b030c6" formatted="false">"Utiliser la clé API"</string>
     <string name="l_45303cb23430" formatted="false">"Vous avez déjà dit que ce n'était pas utile"</string>
+    <string name="l_4536ee7e3736" formatted="false">"Aucun dossier ici."</string>
     <string name="l_4591f52ed735" formatted="false">"Le tableau de bord exécute une ancienne copie de Pulse. Redémarrez-le pour utiliser la mise à jour."</string>
     <string name="l_45c956871393" formatted="false">"Activer le partage"</string>
     <string name="l_45d2b734167f" formatted="false">"Ce fichier a changé sur votre hôte Hermes"</string>
@@ -1154,6 +1155,7 @@
     <string name="l_6615fcd94df4" formatted="false">"Jusqu’à : %s"</string>
     <string name="l_6662c40bac78" formatted="false">"Clavier"</string>
     <string name="l_66639f7d455d" formatted="false">"Binaire"</string>
+    <string name="l_66744fd77768" formatted="false">"Dossier parent"</string>
     <string name="l_669705ee23be" formatted="false">"Vérification du tableau de bord…"</string>
     <string name="l_66a5373e286d" formatted="false">"Haetsal et Hanul sont les voix coréennes de ChatGPT. Comme les autres, elles parlent la langue de l'appel. Si votre forfait ChatGPT ne propose pas une voix, l'appel ne démarre pas."</string>
     <string name="l_66ad6e9f82f1" formatted="false">"En pause jusqu'au %s."</string>
@@ -1327,6 +1329,7 @@
     <string name="l_765170e5ce2b" formatted="false">"Choisir un dossier"</string>
     <string name="l_768e0c1c6957" formatted="false">"Titre"</string>
     <string name="l_76ad553ad38c" formatted="false">"Image utilisée quand le backend du terminal est Modal."</string>
+    <string name="l_76cdb9507216" formatted="false">"Déplacer"</string>
     <string name="l_76e8589584e5" formatted="false">"Hermes n'a pas accepté cette décision."</string>
     <string name="l_76eb7251c0ac" formatted="false">"Rien pour l’instant"</string>
     <string name="l_76eec760c9b6" formatted="false">"Récents"</string>
@@ -2630,6 +2633,7 @@
     <string name="l_e9f81751f28b" formatted="false">"Ignorer les modifications non enregistrées ?"</string>
     <string name="l_e9fad003b2ad" formatted="false">"Supprimer le tableau de bord ?"</string>
     <string name="l_ea05d7701157" formatted="false">"Bloquée par"</string>
+    <string name="l_ea23c7d5b2b6" formatted="false">"Déplacer ici"</string>
     <string name="l_ea3d46e45f32" formatted="false">"Prêt à écouter"</string>
     <string name="l_ea757c97489c" formatted="false">"Réglages de l’appareil"</string>
     <string name="l_eaaaa5062f44_many" formatted="false">"%s de sources masquées"</string>
@@ -2729,6 +2733,7 @@
     <string name="l_f264604373df" formatted="false">"En arrière-plan"</string>
     <string name="l_f27a59a10c21" formatted="false">"Impossible de choisir qui répond, tout le monde répondra donc."</string>
     <string name="l_f2aab6bb5bb7" formatted="false">"Votre serveur vocal n'a pas pu lire la réponse."</string>
+    <string name="l_f2c488582957" formatted="false">"Coller « %s »"</string>
     <string name="l_f2cca83ab2a4" formatted="false">"Image indisponible"</string>
     <string name="l_f2e053851401" formatted="false">"Cet en-tête figure déjà dans la liste."</string>
     <string name="l_f2e4be55c8bb" formatted="false">"Cette question n'est plus active."</string>

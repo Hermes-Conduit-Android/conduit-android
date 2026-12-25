@@ -65,7 +65,7 @@ This revision updates the 2026-12-09 audit (master `466893f`); it does not super
 
 **Workspace folder**
 
-- **The rest of iOS' file actions.** New Folder, New File, text editing, Rename and Delete are built (`ui/WorkspaceEdits.kt`, `ui/WorkspaceEditorScreen.kt`). Missing: Move, Upload, Duplicate, Copy/Paste, search, file tabs, syntax colours, the Markdown toolbar, hidden configuration values, and editing from Artifacts or chat cards. On purpose, Replace It sends the date of the version it replaces, where iOS sends none.
+- **The rest of iOS' file actions.** New Folder, New File, text editing, Rename, Move, Duplicate, Copy/Paste and Delete are built (`ui/WorkspaceEdits.kt`, `ui/WorkspaceEditorScreen.kt`). Missing: dragging an entry onto a folder to move it, Upload, search, file tabs, syntax colours, the Markdown toolbar, hidden configuration values, and editing from Artifacts or chat cards. On purpose, Replace It sends the date of the version it replaces, where iOS sends none.
 
 **Connectors (Skills & tools)**
 
