@@ -7,6 +7,7 @@ import app.conduit.android.data.ChatCache
 import app.conduit.android.data.ConnectionSetupTestFailure
 import app.conduit.android.data.CredentialStore
 import app.conduit.android.data.Credentials
+import app.conduit.android.data.RegistryCredentialStore
 import app.conduit.android.net.AuthError
 import app.conduit.android.net.AuthMode
 import app.conduit.android.net.BrowserSignInRejectedException
@@ -177,9 +178,26 @@ class SignInViewModel(
     /** True between an edge harvest and the discovery re-run it triggers. */
     private var edgeJustHarvested = false
 
-    /** Tracks whether this VM touched shared process state, so cancelling an idle overlay never disrupts another sign-in. */
+    /** Tracks whether this VM wrote to [CloudflareAccessHolder], plus the prior value to restore on failure or abandon. */
     private var touchedCloudflareAccess = false
+    private var previousCloudflareAccess: CloudflareAccessToken? = null
+    private var appliedCloudflareAccess: CloudflareAccessToken? = null
     private var touchedLegacyCookies = false
+
+    /**
+     * Resolved target frozen for the active connect-link attempt, retained in this
+     * ViewModel so activity recreation while sign-in is busy doesn't lose the pending
+     * code name once the attempt saves its registry entry.
+     */
+    internal var connectLinkTarget: ConnectLinkTarget? = null
+
+    /**
+     * [app.conduit.android.data.DashboardRegistry.creationSequence] captured right before
+     * this attempt's [ConduitConnection.signIn] call, so code-name adoption only labels a
+     * dashboard created by this attempt (surviving extra saves such as token rotation).
+     */
+    internal var signInCreationBaseline: Long? = null
+        private set
 
     /**
      * The dashboard Sign Out kept (iOS `SavedDashboard`): its address, the
@@ -1131,6 +1149,7 @@ class SignInViewModel(
         // This attempt's own token, before its probe/login/ticket (a dashboard
         // behind Cloudflare Access refuses them without it).
         applyCloudflareAccess(baseUrl, cfClientId, cfClientSecret)
+        signInCreationBaseline = (credentialStore as? RegistryCredentialStore)?.registry?.creationSequence()
         try {
             // Loopback sign-ins keep no secret, so there is nothing to guard.
             val guarded = mode != null && biometricsAvailable && _state.value.useBiometrics
@@ -1147,6 +1166,10 @@ class SignInViewModel(
                     cfCookieHeader = cfCookieHeaderFor(baseUrl),
                 ),
             )
+            // Connection now owns CloudflareAccessHolder for the live session.
+            touchedCloudflareAccess = false
+            previousCloudflareAccess = null
+            appliedCloudflareAccess = null
             _state.update {
                 it.copy(
                     busy = false, error = null, signedIn = true,
@@ -1186,7 +1209,6 @@ class SignInViewModel(
         clientSecret: String,
         cookieHeader: String? = null,
     ) {
-        touchedCloudflareAccess = true
         if (clientId.isNotBlank() || clientSecret.isNotBlank()) {
             val boundOrigin = originOf(baseUrl).orEmpty()
             if (boundOrigin.isNotEmpty() && _state.value.cfTokenOrigin != boundOrigin) {
@@ -1199,9 +1221,19 @@ class SignInViewModel(
                 }
             }
         }
-        CloudflareAccessHolder.current = CloudflareAccessToken.ofAny(
+        val next = CloudflareAccessToken.ofAny(
             baseUrl, clientId, clientSecret, cookieHeader ?: cfCookieHeaderFor(baseUrl),
         )
+        val current = CloudflareAccessHolder.current
+        // Don't wipe another origin's in-flight Access credentials when this attempt carries none
+        // and didn't write the current holder value (CloudflareAccessInterceptor already scopes
+        // headers to the token's own origin).
+        val ownedByThisVm = touchedCloudflareAccess && current == appliedCloudflareAccess
+        if (next == null && current != null && !ownedByThisVm && current.origin != originOf(baseUrl)) return
+        if (!touchedCloudflareAccess) previousCloudflareAccess = current
+        touchedCloudflareAccess = true
+        appliedCloudflareAccess = next
+        CloudflareAccessHolder.current = next
     }
 
     /** The held edge cookie when it was harvested for [baseUrl]'s origin, else "". */
@@ -1218,6 +1250,8 @@ class SignInViewModel(
 
     /** Wipes held form credentials once a completed sheet leaves the screen, without disturbing the live session. */
     fun clearSecrets() {
+        connectLinkTarget = null
+        signInCreationBaseline = null
         _state.update {
             it.copy(
                 url = "", username = "", password = "", token = "",
@@ -1250,14 +1284,22 @@ class SignInViewModel(
         if (touchedCloudflareAccess) restoreCloudflareAccess()
     }
 
-    /** After a failed attempt the saved dashboard's own token is the one in force again (iOS restores it). */
+    /** After a failed attempt restore the prior in-flight token or the saved dashboard's own token (iOS restores it). */
     private fun restoreCloudflareAccess() {
+        val wasTouched = touchedCloudflareAccess
+        val previous = previousCloudflareAccess
+        val applied = appliedCloudflareAccess
         touchedCloudflareAccess = false
-        CloudflareAccessHolder.current = credentialStore?.load()?.let {
+        previousCloudflareAccess = null
+        appliedCloudflareAccess = null
+        if (!wasTouched) return
+        val saved = credentialStore?.load()?.let {
             CloudflareAccessToken.ofAny(
                 it.baseUrl, it.cfClientId, it.cfClientSecret, it.cfCookieHeader,
             )
         }
+        if (CloudflareAccessHolder.current != applied && CloudflareAccessHolder.current != saved) return
+        CloudflareAccessHolder.current = previous ?: saved
     }
 
     // --- helpers ---

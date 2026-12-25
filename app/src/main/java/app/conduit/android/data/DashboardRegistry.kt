@@ -114,7 +114,11 @@ class DashboardRegistry(
     @Volatile private var state: SavedDashboardRegistryState = load()
     private val _dashboards = MutableStateFlow(state.dashboards)
     val dashboardsFlow: StateFlow<List<SavedDashboardEntry>> = _dashboards.asStateFlow()
-    private var lastCreatedId: String? = null
+    private var creationSeq = 0L
+    private val createdAtSeq = mutableMapOf<String, Long>()
+
+    /** Monotonic counter incremented each time [upsert] creates a new dashboard entry. */
+    @Synchronized fun creationSequence(): Long = creationSeq
 
     private fun load(): SavedDashboardRegistryState {
         val raw = storage.read() ?: return SavedDashboardRegistryState()
@@ -182,7 +186,7 @@ class DashboardRegistry(
                 (c.mode as? AuthMode.CookieSession)?.cookieHeader.orEmpty(),
             ),
         )
-        lastCreatedId = if (existing == null) entry.id else null
+        if (existing == null) createdAtSeq[entry.id] = ++creationSeq
         commit(
             SavedDashboardRegistryState(
                 activeId = entry.id,
@@ -225,6 +229,7 @@ class DashboardRegistry(
 
     @Synchronized fun remove(id: String) {
         val removed = entry(id)
+        createdAtSeq.remove(id)
         commit(
             SavedDashboardRegistryState(
                 activeId = if (state.activeId == id) null else state.activeId,
@@ -241,13 +246,15 @@ class DashboardRegistry(
 
     /**
      * Names the dashboard at [baseUrl] when unnamed and no other saved dashboard shares [name]
-     * (case/diacritic-insensitively). When [onlyIfCreated] is true, only names an entry created
-     * by the most recent [upsert] so a code cannot label a dashboard saved by another sign-in.
+     * (case/diacritic-insensitively). When [createdAfter] is provided, only names an entry
+     * created strictly after that [creationSequence] checkpoint so a code cannot label a
+     * dashboard that existed before the attempt (while surviving extra saves of the same
+     * newly created entry, such as token or cookie rotation).
      */
-    @Synchronized fun renameIfUnique(baseUrl: String, name: String, onlyIfCreated: Boolean = false) {
+    @Synchronized fun renameIfUnique(baseUrl: String, name: String, createdAfter: Long? = null) {
         val clean = name.trim().ifEmpty { return }
         val target = find(baseUrl) ?: return
-        if (onlyIfCreated && target.id != lastCreatedId) return
+        if (createdAfter != null && (createdAtSeq[target.id] ?: 0L) <= createdAfter) return
         if (target.name.isNotBlank()) return
         val folded = foldLabel(clean)
         if (state.dashboards.any { it.id != target.id && foldLabel(it.displayName) == folded }) return

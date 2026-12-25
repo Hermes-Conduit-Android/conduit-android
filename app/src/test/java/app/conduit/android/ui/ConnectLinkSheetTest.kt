@@ -12,7 +12,9 @@ import androidx.compose.ui.test.performClick
 import app.conduit.android.data.AppStrings
 import app.conduit.android.data.Credentials
 import app.conduit.android.data.DashboardRegistry
+import app.conduit.android.data.InMemoryCredentialStore
 import app.conduit.android.data.InMemoryRegistryStorage
+import app.conduit.android.data.RegistryCredentialStore
 import app.conduit.android.data.SavedDashboardEntry
 import app.conduit.android.net.AuthError
 import app.conduit.android.net.AuthMode
@@ -104,19 +106,24 @@ class ConnectLinkSheetTest {
     }
 
     @Test
-    fun `renameIfUnique re-checks the live registry for diacritic collisions`() {
+    fun `renameIfUnique re-checks the live registry for diacritic collisions and creation ownership`() {
         val registry = DashboardRegistry(InMemoryRegistryStorage())
+        val beforeOne = registry.creationSequence()
         registry.upsert(Credentials("https://one.example", AuthMode.Token("a")))
-        registry.renameIfUnique("https://one.example", "Café")
+        // A second save within the same attempt (e.g. token/cookie rotation) must keep creation ownership.
+        registry.upsert(Credentials("https://one.example", AuthMode.Token("a2")))
+        registry.renameIfUnique("https://one.example", "Café", createdAfter = beforeOne)
         assertEquals("Café", registry.find("https://one.example")?.name)
 
+        val beforeTwo = registry.creationSequence()
         registry.upsert(Credentials("https://two.example", AuthMode.Token("b")))
-        registry.renameIfUnique("https://two.example", "cafe")
+        registry.renameIfUnique("https://two.example", "cafe", createdAfter = beforeTwo)
         assertEquals("", registry.find("https://two.example")?.name)
 
-        // With onlyIfCreated = true, updating an already-existing unnamed entry must not adopt a code's name.
+        // Updating an already-existing unnamed entry after a new attempt's baseline must not adopt a code's name.
+        val beforeRetryTwo = registry.creationSequence()
         registry.upsert(Credentials("https://two.example", AuthMode.Token("b2")))
-        registry.renameIfUnique("https://two.example", "Fresh Name", onlyIfCreated = true)
+        registry.renameIfUnique("https://two.example", "Fresh Name", createdAfter = beforeRetryTwo)
         assertEquals("", registry.find("https://two.example")?.name)
     }
 
@@ -134,7 +141,7 @@ class ConnectLinkSheetTest {
                     link = link,
                     viewModel = vm,
                     savedDashboards = registry.dashboards(),
-                    onApplyCodeName = { baseUrl, name ->
+                    onApplyCodeName = { baseUrl, name, _ ->
                         registry.upsert(Credentials(baseUrl, AuthMode.Password("eric", "pw")))
                         registry.find(baseUrl)?.let { registry.rename(it.id, name) }
                     },
@@ -168,7 +175,7 @@ class ConnectLinkSheetTest {
                     link = link,
                     viewModel = vm,
                     savedDashboards = emptyList(),
-                    onApplyCodeName = { _, _ -> },
+                    onApplyCodeName = { _, _, _ -> },
                     onSignedIn = {},
                     onCancel = {},
                 )
@@ -194,7 +201,7 @@ class ConnectLinkSheetTest {
                     link = link,
                     viewModel = vm,
                     savedDashboards = emptyList(),
-                    onApplyCodeName = { _, _ -> },
+                    onApplyCodeName = { _, _, _ -> },
                     onSignedIn = {},
                     onCancel = {},
                 )
@@ -222,7 +229,7 @@ class ConnectLinkSheetTest {
                     link = link,
                     viewModel = vm,
                     savedDashboards = emptyList(),
-                    onApplyCodeName = { _, _ -> },
+                    onApplyCodeName = { _, _, _ -> },
                     onSignedIn = {},
                     onCancel = {},
                 )
@@ -248,7 +255,7 @@ class ConnectLinkSheetTest {
                     link = link,
                     viewModel = vm,
                     savedDashboards = emptyList(),
-                    onApplyCodeName = { _, _ -> },
+                    onApplyCodeName = { _, _, _ -> },
                     onSignedIn = {},
                     onCancel = {},
                 )
@@ -275,7 +282,7 @@ class ConnectLinkSheetTest {
                     link = link,
                     viewModel = vm,
                     savedDashboards = listOf(SavedDashboardEntry("1", "https://dash.example", name = "Lab")),
-                    onApplyCodeName = { _, _ -> },
+                    onApplyCodeName = { _, _, _ -> },
                     onSignedIn = { signedIn++ },
                     onCancel = {},
                 )
@@ -308,7 +315,7 @@ class ConnectLinkSheetTest {
                     link = link,
                     viewModel = vm,
                     savedDashboards = emptyList(),
-                    onApplyCodeName = { _, _ -> },
+                    onApplyCodeName = { _, _, _ -> },
                     onSignedIn = { signedIn++ },
                     onCancel = {},
                     attempt = attempt,
@@ -353,7 +360,7 @@ class ConnectLinkSheetTest {
                     suppressed = false,
                     savedDashboards = registry.dashboards(),
                     viewModelFor = { id -> vms.getValue(id) },
-                    onApplyCodeName = { baseUrl, name ->
+                    onApplyCodeName = { baseUrl, name, _ ->
                         named += baseUrl to name
                         registry.upsert(Credentials(baseUrl, AuthMode.Password("eric", "pw-a")))
                         registry.renameIfUnique(baseUrl, name)
@@ -407,7 +414,7 @@ class ConnectLinkSheetTest {
                     suppressed = false,
                     savedDashboards = emptyList(),
                     viewModelFor = { id -> vms.getValue(id) },
-                    onApplyCodeName = { baseUrl, name -> named += baseUrl to name },
+                    onApplyCodeName = { baseUrl, name, _ -> named += baseUrl to name },
                     onSignedIn = { id ->
                         completedIds += id
                         if (pending.value?.id == id) pending.value = null
@@ -454,7 +461,7 @@ class ConnectLinkSheetTest {
                     suppressed = false,
                     savedDashboards = emptyList(),
                     viewModelFor = { id -> vms.getValue(id) },
-                    onApplyCodeName = { _, _ -> },
+                    onApplyCodeName = { _, _, _ -> },
                     onSignedIn = {},
                     onCancel = {},
                 )
@@ -510,7 +517,7 @@ class ConnectLinkSheetTest {
                     suppressed = false,
                     savedDashboards = emptyList(),
                     viewModelFor = { id -> vms.getValue(id) },
-                    onApplyCodeName = { baseUrl, name -> named += baseUrl to name },
+                    onApplyCodeName = { baseUrl, name, _ -> named += baseUrl to name },
                     onSignedIn = { id ->
                         completedIds += id
                         if (pending.value?.id == id) pending.value = null
@@ -558,7 +565,9 @@ class ConnectLinkSheetTest {
                     link = link,
                     viewModel = vm,
                     savedDashboards = dashboards,
-                    onApplyCodeName = { baseUrl, name -> registry.renameIfUnique(baseUrl, name, onlyIfCreated = true) },
+                    onApplyCodeName = { baseUrl, name, createdAfter ->
+                        registry.renameIfUnique(baseUrl, name, createdAfter = createdAfter)
+                    },
                     onSignedIn = {},
                     onCancel = {},
                 )
@@ -574,5 +583,65 @@ class ConnectLinkSheetTest {
 
         composeRule.onNodeWithText("Saved dashboard").assertExists()
         composeRule.onNodeWithText("Sign in to dash.example?").assertExists()
+    }
+
+    @Test
+    fun `sheet retains pending code name across recreation while busy even after registry saves twice`() {
+        val gate = CompletableDeferred<Unit>()
+        val registry = DashboardRegistry(InMemoryRegistryStorage())
+        val store = RegistryCredentialStore(InMemoryCredentialStore(), registry)
+        val innerConn = FakeConnection().apply { signInGate = gate }
+        val conn = object : ConduitConnection by innerConn {
+            override suspend fun signIn(c: Credentials) {
+                innerConn.signIn(c)
+                // Simulate a native bearer refresh save followed by Connection.signIn's final save.
+                store.save(c)
+                store.save(c)
+            }
+        }
+        val vm = SignInViewModel(conn, auth(decision = DashboardSignInDecision.Password), store, startEmptyForNewDashboard = true)
+        val link = ConnectLink("https://dash.example", "eric", "pw", null, name = "Kitchen Mac")
+        val generation = mutableStateOf(0)
+        var signedInCount = 0
+        val recreatingActivity = object : android.app.Activity() {
+            override fun isChangingConfigurations(): Boolean = true
+        }
+
+        composeRule.setContent {
+            ConduitTheme {
+                val dashboards by registry.dashboardsFlow.collectAsStateWithLifecycle()
+                // Changing key under a recreating Activity forces full composition teardown/recreation
+                // while keeping the retained ViewModel alive, matching an Android configuration change.
+                androidx.compose.runtime.CompositionLocalProvider(
+                    androidx.activity.compose.LocalActivity provides recreatingActivity,
+                ) {
+                    androidx.compose.runtime.key(generation.value) {
+                        ConnectLinkSheet(
+                            link = link,
+                            viewModel = vm,
+                            savedDashboards = dashboards,
+                            onApplyCodeName = { baseUrl, name, createdAfter ->
+                                registry.renameIfUnique(baseUrl, name, createdAfter = createdAfter)
+                            },
+                            onSignedIn = { signedInCount++ },
+                            onCancel = {},
+                            attempt = 1L,
+                        )
+                    }
+                }
+            }
+        }
+
+        composeRule.onNodeWithText("Sign in to Kitchen Mac?").assertExists()
+        composeRule.onNodeWithText("Sign in").performClick()
+        waitUntil { innerConn.signInCalls == 1 && vm.state.value.busy }
+
+        // Recreate the sheet mid-attempt, then let sign-in commit and emit the live registry entry.
+        composeRule.runOnIdle { generation.value = 1 }
+        composeRule.waitForIdle()
+        gate.complete(Unit)
+
+        waitUntil { signedInCount == 1 }
+        assertEquals("Kitchen Mac", registry.find("https://dash.example")?.name)
     }
 }

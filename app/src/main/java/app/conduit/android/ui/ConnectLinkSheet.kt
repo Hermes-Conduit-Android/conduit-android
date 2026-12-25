@@ -78,7 +78,7 @@ internal fun ConnectLinkOverlay(
     suppressed: Boolean,
     savedDashboards: List<SavedDashboardEntry>,
     viewModelFor: @Composable (Long) -> SignInViewModel,
-    onApplyCodeName: (baseUrl: String, name: String) -> Unit,
+    onApplyCodeName: (baseUrl: String, name: String, createdAfter: Long?) -> Unit,
     onSignedIn: (arrivalId: Long) -> Unit,
     onCancel: (arrivalId: Long) -> Unit,
     hostState: ConnectLinkHostState = remember { ConnectLinkHostState() },
@@ -127,7 +127,7 @@ fun ConnectLinkSheet(
     link: ConnectLink,
     viewModel: SignInViewModel,
     savedDashboards: List<SavedDashboardEntry>,
-    onApplyCodeName: (baseUrl: String, name: String) -> Unit,
+    onApplyCodeName: (baseUrl: String, name: String, createdAfter: Long?) -> Unit,
     onSignedIn: () -> Unit,
     onCancel: () -> Unit,
     attempt: Long = 0L,
@@ -135,12 +135,17 @@ fun ConnectLinkSheet(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val view = LocalView.current
     val hostActivity = LocalActivity.current
-    // Track live registry changes until the user commits an attempt, then freeze the
-    // resolved target so this attempt's own upsert doesn't erase its pending codeName.
-    var frozenTarget by remember(attempt, link) { mutableStateOf<ConnectLinkTarget?>(null) }
+    // Track live registry changes until the user commits an attempt, then keep the
+    // resolved target on the retained ViewModel so activity recreation while sign-in
+    // is busy doesn't lose the pending code name once this attempt saves its entry.
     val liveTarget = remember(attempt, link, savedDashboards) { resolveConnectLinkTarget(link, savedDashboards) }
-    if (!state.hasActiveAttempt) frozenTarget = liveTarget
-    val target = frozenTarget ?: liveTarget
+    val retainedTarget = viewModel.connectLinkTarget?.takeIf { it.address == link.url }
+    val target = when {
+        !state.hasActiveAttempt -> liveTarget.also { viewModel.connectLinkTarget = it }
+        retainedTarget != null -> retainedTarget
+        !state.signedIn -> liveTarget.also { viewModel.connectLinkTarget = it }
+        else -> liveTarget
+    }
     var seeded by rememberSaveable(attempt, link.url) { mutableStateOf(false) }
     var certificateAddress by rememberSaveable(attempt) { mutableStateOf<String?>(null) }
 
@@ -163,7 +168,7 @@ fun ConnectLinkSheet(
     }
     LaunchedEffect(attempt, state.signedIn) {
         if (!state.signedIn) return@LaunchedEffect
-        target.codeName?.let { onApplyCodeName(state.url.ifBlank { target.address }, it) }
+        target.codeName?.let { onApplyCodeName(state.url.ifBlank { target.address }, it, viewModel.signInCreationBaseline) }
         Haptics.success(view)
         onSignedIn()
     }

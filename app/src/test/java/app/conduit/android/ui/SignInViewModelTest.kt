@@ -1694,6 +1694,27 @@ class SignInViewModelTest {
     }
 
     @Test
+    fun `approving a direct code preserves another origin's in-flight CloudflareAccessHolder`() = runTest {
+        val otherAccess = CloudflareAccessToken.of("https://manual.example", "manual-id", "manual-secret")
+        CloudflareAccessHolder.current = otherAccess
+
+        // Code without Cloudflare Access does not wipe another origin's in-flight Access token.
+        val plainAuth = FakeAuthSource(authRequired = true, decision = DashboardSignInDecision.Password)
+        val plainVm = SignInViewModel(FakeConnection(), plainAuth, startEmptyForNewDashboard = true)
+        plainVm.applyConnectLink(ConnectLink("https://code.example", "eric", null, null))
+        plainVm.connectConfirmed(); advanceUntilIdle()
+        assertEquals(otherAccess, CloudflareAccessHolder.current)
+
+        // Code with its own Cloudflare Access restores the prior in-flight token on failure.
+        val cfAuth = FakeAuthSource(authRequired = true, decision = DashboardSignInDecision.Password)
+        val cfVm = SignInViewModel(FakeConnection(signInError = AuthError.BadCredentials), cfAuth, startEmptyForNewDashboard = true)
+        cfVm.applyConnectLink(ConnectLink("https://other.example", "eric", "wrong", null, "code-id", "code-secret"))
+        cfVm.connectConfirmed(); advanceUntilIdle()
+        assertEquals(CloudflareAccessToken.of("https://other.example", "code-id", "code-secret"), cfAuth.statusAccessToken)
+        assertEquals(otherAccess, CloudflareAccessHolder.current)
+    }
+
+    @Test
     fun `changing the url to another origin clears bound cloudflare service token while keeping unbound manual entry`() = runTest {
         val auth = FakeAuthSource(authRequired = true, password = true)
         val vm = SignInViewModel(FakeConnection(), auth)

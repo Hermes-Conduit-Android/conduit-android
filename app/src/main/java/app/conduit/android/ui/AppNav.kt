@@ -926,7 +926,7 @@ fun AppNav(
                     link = computerLink,
                     viewModel = computerVm,
                     savedDashboards = savedDashboards,
-                    onApplyCodeName = { _, _ -> },
+                    onApplyCodeName = { _, _, _ -> },
                     onSignedIn = { computer.signedIn() },
                     onCancel = { computer.cancelSignIn() },
                     attempt = computerState.attempt.toLong(),
@@ -1620,7 +1620,9 @@ fun AppNav(
             viewModelFor = { id ->
                 viewModel(key = "connect-link-$id", factory = signInVmFactory(app, connection, startEmpty = true))
             },
-            onApplyCodeName = { baseUrl, name -> app.dashboardRegistry.renameIfUnique(baseUrl, name, onlyIfCreated = true) },
+            onApplyCodeName = { baseUrl, name, createdAfter ->
+                app.dashboardRegistry.renameIfUnique(baseUrl, name, createdAfter = createdAfter)
+            },
             onSignedIn = { arrivalId ->
                 ConnectLinkBus.consume(arrivalId)
                 app.chatShortcuts.refresh()
