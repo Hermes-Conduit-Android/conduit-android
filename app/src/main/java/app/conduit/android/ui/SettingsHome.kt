@@ -88,7 +88,8 @@ internal fun SettingsHomeTab(
     showsBotDirectory: Boolean,
     showsPhoneSettings: Boolean,
     showsShortcutInbox: Boolean,
-    showsAgentSettings: Boolean = true,
+    excludedSearchCards: Set<Pair<SettingsDestination, String>> = emptySet(),
+    excludedSearchRows: Set<Pair<SettingsDestination, String>> = emptySet(),
     configSchema: ProfileConfigSchema,
     updateState: UpdateState,
     hasAvailableUpdate: Boolean,
@@ -186,7 +187,7 @@ internal fun SettingsHomeTab(
             }))
         }
         add(SettingsHomeGroup("app", tr("This app"), buildList {
-            row("profiles", null, tr("Profiles"), tr("Rename, reorder, or change profile photos"), Icons.Rounded.Groups, ConduitColors.Accent, trailing = activeProfileLabel, onClick = onOpenProfiles)
+            row("profiles", null, tr("Profiles"), tr("Switch active Hermes profile"), Icons.Rounded.Groups, ConduitColors.Accent, trailing = activeProfileLabel, onClick = onOpenProfiles)
             row("appearance", APPEARANCE, tr("Appearance"), tr("Theme and interface preferences"), Icons.Rounded.Palette, ConduitColors.Accent, trailing = accentDisplay)
             row("notifications", NOTIFICATIONS, tr("Notifications"), tr("Delivery status and setup"), Icons.Rounded.NotificationsActive, ConduitColors.Success, enabled = notificationsAvailable)
             row("app-language", APP_LANGUAGE, tr("App Language"), tr("Per-app locale (instant switch)"), Icons.Rounded.Language, ConduitColors.AuraText, trailing = languageDisplay)
@@ -207,8 +208,8 @@ internal fun SettingsHomeTab(
     val groupsKey = remember(homeGroups) {
         homeGroups.joinToString("\u001E") { g -> g.title + "\u001F" + g.rows.joinToString("\u001F") { "${it.id}:${it.title}:${it.subtitle}:${it.enabled}" } }
     }
-    val searchIndex = remember(AppLanguageController.selection, dashboardUrl, state.currentProfile, configSchema, groupsKey, showsAgentSettings) {
-        SettingsSearchIndex(SettingsSearchIndexRegistry.buildResults(homeGroups, configSchema, showsAgentSettings))
+    val searchIndex = remember(AppLanguageController.selection, dashboardUrl, state.currentProfile, configSchema, groupsKey, excludedSearchCards, excludedSearchRows) {
+        SettingsSearchIndex(SettingsSearchIndexRegistry.buildResults(homeGroups, configSchema, excludedSearchCards, excludedSearchRows))
     }
     val searchResults = remember(searchIndex, query) {
         if (searching) SettingsSearchEngine.search(searchIndex, query) else emptyList()

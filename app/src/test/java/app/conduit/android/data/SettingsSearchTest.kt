@@ -152,6 +152,37 @@ class SettingsSearchTest {
     }
 
     @Test
+    fun `cardResults filters page-scoped excluded cards and rows without affecting other pages`() {
+        val cards = listOf(
+            SettingsSearchCard(PHONE, "Other profiles", listOf("Share with this host's other profiles")),
+            SettingsSearchCard(PHONE, "People", listOf("Share the people you pick", "Let Hermes edit contacts")),
+            SettingsSearchCard(HEALTH, "Other profiles"),
+        )
+        val results = SettingsSearchEngine.cardResults(
+            cards = cards,
+            pageTitles = mapOf(PHONE to "Calendar & phone", HEALTH to "Health"),
+            excluding = setOf(PHONE to "Other profiles"),
+            excludingRows = setOf(PHONE to "Let Hermes edit contacts"),
+        )
+        assertTrue(results.none { it.page == PHONE && it.label == "Other profiles" })
+        assertTrue(results.any { it.page == HEALTH && it.label == "Other profiles" })
+        assertTrue(results.any { it.page == PHONE && it.label == "Share the people you pick" })
+        assertTrue(results.none { it.page == PHONE && it.label == "Let Hermes edit contacts" })
+    }
+
+    @Test
+    fun `landing unclaim releases an interrupted claim so a replacement anchor can land`() = runTest {
+        val landing = SettingsLandingController(MINI_APPS, listOf("On this phone"), this)
+        landing.drew("On this phone")
+        assertTrue(landing.claim("On this phone"))
+        assertFalse(landing.claim("On this phone"))
+
+        landing.unclaim("On this phone")
+        assertTrue(landing.claim("On this phone"))
+        landing.cancel()
+    }
+
+    @Test
     fun `landing claims primary anchor immediately`() = runTest {
         val landing = SettingsLandingController(APPEARANCE, listOf("Theme", "Appearance"), this)
         landing.drew("Theme")

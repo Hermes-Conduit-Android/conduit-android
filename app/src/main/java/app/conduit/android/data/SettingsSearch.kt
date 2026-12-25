@@ -83,11 +83,12 @@ object SettingsSearchEngine {
         cards: List<SettingsSearchCard>,
         pageTitles: Map<SettingsDestination, String>,
         pageFallbacks: Map<SettingsDestination, String> = emptyMap(),
-        excluding: Set<String> = emptySet(),
+        excluding: Set<Pair<SettingsDestination, String>> = emptySet(),
+        excludingRows: Set<Pair<SettingsDestination, String>> = emptySet(),
     ): List<SettingsSearchResult> = buildList {
         for (card in cards) {
             val pageTitle = pageTitles[card.page] ?: continue
-            if (card.title in excluding) continue
+            if ((card.page to card.title) in excluding) continue
             val anchors = listOfNotNull(card.title, pageFallbacks[card.page]?.takeIf { it != card.title })
             val path = "${card.page.name}›${card.title}"
             val ownChoices = if (card.title in card.rows) card.choices[card.title].orEmpty() else emptyList()
@@ -96,7 +97,7 @@ object SettingsSearchEngine {
             }
             val rowPlace = listOf(pageTitle, card.title).distinct()
             for (row in card.rows) {
-                if (row == card.title) continue
+                if (row == card.title || (card.page to row) in excludingRows) continue
                 add(SettingsSearchResult("row:$path›$row", row, rowPlace, card.page, anchors = anchors, words = card.choices[row].orEmpty()))
             }
         }
@@ -171,6 +172,7 @@ class SettingsLandingController(
     }
 
     fun claim(anchor: String): Boolean = (anchor == _target.value && !claimed).also { if (it) claimed = true }
+    fun unclaim(anchor: String) { if (anchor == _target.value) claimed = false }
     fun setScrolling(active: Boolean) { _scrolling.value = active }
     fun markScrolled(anchor: String) { scrolled += anchor }
     fun wasScrolled(anchor: String): Boolean = anchor in scrolled

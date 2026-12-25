@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.activity.compose.BackHandler
 import app.conduit.android.computer.DesktopOffer
 import app.conduit.android.data.tr
 import app.conduit.android.ui.theme.AccentButtonStyle
@@ -53,6 +54,7 @@ fun ConduitDesktopScreen(
     val context = LocalContext.current
     var seen by remember { mutableStateOf<Boolean?>(null) }
     LaunchedEffect(connected) { if (connected) seen = readDesktopSeen() }
+    BackHandler(onBack = onBack)
     SettingsSubpageScaffold(
         title = tr("Conduit for desktop"),
         onBack = onBack,

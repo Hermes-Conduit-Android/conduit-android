@@ -793,6 +793,7 @@ fun SessionsScreen(
             SettingsDestination.PROFILE -> {
                 val targetBot = activeBot?.name
                 if (targetBot != null) {
+                    botEditorDashboard = null
                     setBotEditor(BotEditorTarget.Edit(targetBot))
                 } else {
                     profileSheetOpen = true
@@ -1427,12 +1428,21 @@ fun SessionsScreen(
                                         biometricOn = biometricOn,
                                         notificationsAvailable = pushClient != null,
                                         updatesAvailable = appUpdater != null,
-                                        showsCallsSettings = pluginCaps.mayServe(NotifierPluginCapabilities.CAPABILITY_HERMES_CALLS),
+                                        showsCallsSettings = pluginCaps.mightSupport(NotifierPluginCapabilities.CAPABILITY_HERMES_CALLS),
                                         showsPulseSettings = pluginCaps.mayServe(NotifierPluginCapabilities.CAPABILITY_PULSE),
                                         showsBotDirectory = pluginCaps.mayServe(NotifierPluginCapabilities.CAPABILITY_BOT_DIRECTORY),
                                         showsPhoneSettings = showsPhoneSettings,
                                         showsShortcutInbox = showsShortcutInbox,
-                                        showsAgentSettings = pluginCaps.servesConduitSettings,
+                                        excludedSearchCards = buildSet {
+                                            if (!pluginCaps.servesConduitSettings) add(SettingsDestination.VOICE to tr("Hermes and your settings"))
+                                            if (!pluginCaps.reports(NotifierPluginCapabilities.CAPABILITY_PHONE_ALARMS) && !phoneSyncPrefs.alarms) add(SettingsDestination.PHONE to tr("Alarms and timers"))
+                                            if (!pluginCaps.reports(NotifierPluginCapabilities.CAPABILITY_PHONE_CONTACTS) && !phoneSyncPrefs.contacts) add(SettingsDestination.PHONE to tr("People"))
+                                            if (!pluginCaps.reports(NotifierPluginCapabilities.CAPABILITY_PHONE_SHORTCUTS) && !phoneSyncPrefs.shortcuts) add(SettingsDestination.PHONE to tr("Shortcuts"))
+                                            if (!pluginCaps.servesPhoneHealthProfiles && !phoneSyncPrefs.otherProfiles) add(SettingsDestination.PHONE to tr("Other profiles"))
+                                        },
+                                        excludedSearchRows = buildSet {
+                                            if (!pluginCaps.reports(NotifierPluginCapabilities.CAPABILITY_PHONE_CONTACT_EDITS) && !phoneSyncPrefs.contactsEdit) add(SettingsDestination.PHONE to tr("Let Hermes edit contacts"))
+                                        },
                                         configSchema = settingsConfigSchema,
                                         updateState = updateState,
                                         hasAvailableUpdate = hasAvailableUpdate,

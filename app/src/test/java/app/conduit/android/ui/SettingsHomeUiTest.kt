@@ -50,7 +50,8 @@ class SettingsHomeUiTest {
         showsCallsSettings: Boolean = true,
         showsPulseSettings: Boolean = true,
         showsBotDirectory: Boolean = true,
-        showsAgentSettings: Boolean = true,
+        excludedSearchCards: Set<Pair<SettingsDestination, String>> = emptySet(),
+        excludedSearchRows: Set<Pair<SettingsDestination, String>> = emptySet(),
         layoutDirection: LayoutDirection = LayoutDirection.Ltr,
         fontScale: Float = 1f,
         onOpenDestination: (SettingsDestination, List<String>) -> Unit = { _, _ -> },
@@ -75,7 +76,8 @@ class SettingsHomeUiTest {
                     showsBotDirectory = showsBotDirectory,
                     showsPhoneSettings = true,
                     showsShortcutInbox = true,
-                    showsAgentSettings = showsAgentSettings,
+                    excludedSearchCards = excludedSearchCards,
+                    excludedSearchRows = excludedSearchRows,
                     configSchema = ProfileConfigSchema(),
                     updateState = UpdateState.Idle,
                     hasAvailableUpdate = false,
@@ -99,18 +101,22 @@ class SettingsHomeUiTest {
     }
 
     @Test
-    fun `omits capability-gated groups and cards from search when unavailable`() {
-        mountHome(showsCallsSettings = false, showsPulseSettings = false, showsBotDirectory = false, showsAgentSettings = false)
-        composeRule.onNode(hasSetTextAction()).performTextInput("Bot directory")
-        composeRule.onNodeWithText("No matching settings for “Bot directory”").assertIsDisplayed()
-
-        composeRule.onNodeWithContentDescription("Clear search").performClick()
-        composeRule.onNode(hasSetTextAction()).performTextInput("Let Hermes change settings")
-        composeRule.onNodeWithText("No matching settings for “Let Hermes change settings”").assertIsDisplayed()
-
-        composeRule.onNodeWithContentDescription("Clear search").performClick()
-        composeRule.onNode(hasSetTextAction()).performTextInput("Quiet times")
-        composeRule.onNodeWithText("No matching settings for “Quiet times”").assertIsDisplayed()
+    fun `omits capability-gated groups, cards, and rows from search when unavailable`() {
+        mountHome(
+            showsCallsSettings = false,
+            showsPulseSettings = false,
+            showsBotDirectory = false,
+            excludedSearchCards = setOf(
+                SettingsDestination.VOICE to "Hermes and your settings",
+                SettingsDestination.PHONE to "Alarms and timers",
+            ),
+            excludedSearchRows = setOf(SettingsDestination.PHONE to "Let Hermes edit contacts"),
+        )
+        for (query in listOf("Bot directory", "Let Hermes change settings", "Quiet times", "Let Hermes set alarms and timers", "Let Hermes edit contacts")) {
+            composeRule.onNode(hasSetTextAction()).performTextInput(query)
+            composeRule.onNodeWithText("No matching settings for “$query”").assertIsDisplayed()
+            composeRule.onNodeWithContentDescription("Clear search").performClick()
+        }
     }
 
     @Test
@@ -192,9 +198,9 @@ class SettingsHomeUiTest {
     }
 
     @Test
-    fun `reveals and lands on non-matching voice mode card without changing active mode`() {
+    fun `voiceLandingRevealMode reveals off-screen Classic section in scaffold while active mode stays GeminiLive`() {
         var landing: SettingsLandingController? = null
-        var activeMode = VoiceMode.GeminiLive
+        val selectedMode = VoiceMode.GeminiLive
         composeRule.setContent {
             val scope = rememberCoroutineScope()
             val controller = landing ?: SettingsLandingController(SettingsDestination.VOICE, listOf("Classic", "Voice mode"), scope)
@@ -208,7 +214,7 @@ class SettingsHomeUiTest {
                         anchorItemKeys = mapOf("Voice mode" to "voice-mode", "Classic" to "classic-voice"),
                     ) {
                         item(key = "voice-mode") { Box(Modifier.fillMaxWidth().height(900.dp)) { Text("Voice mode") } }
-                        if (activeMode == VoiceMode.Classic || revealMode == VoiceMode.Classic) {
+                        if (selectedMode == VoiceMode.Classic || revealMode == VoiceMode.Classic) {
                             item(key = "classic-voice") { Box(Modifier.fillMaxWidth().height(120.dp)) { Text("Push to talk") } }
                         }
                     }
@@ -217,7 +223,6 @@ class SettingsHomeUiTest {
         }
         composeRule.waitUntil(5_000L) { landing?.target?.value == "Classic" }
         composeRule.onNodeWithText("Push to talk").assertIsDisplayed()
-        assertEquals(VoiceMode.GeminiLive, activeMode)
         landing?.cancel()
     }
 

@@ -157,6 +157,24 @@ fun VoiceSettingsScreen(onBack: () -> Unit, profile: String? = null) {
     var openScreenQuestion by rememberSaveable { mutableStateOf(false) }
     var openAssistant by rememberSaveable { mutableStateOf(false) }
     val pluginCapabilities by app.connection.pluginCapabilities.collectAsStateWithLifecycle()
+    val landing = LocalSettingsLanding.current
+    val classicTitle = tr("Classic")
+    val gptLiveTitle = tr("GPT-Live")
+    val speechServerTitle = tr("Speech server & Local Live")
+    val assistantAnchors = setOf(
+        tr("Default assistant"),
+        tr("Behavior"),
+        tr("Screen context & lock screen"),
+        tr("Preview"),
+    )
+    var revealMode by remember(landing) {
+        mutableStateOf(
+            landing?.let { voiceLandingRevealMode(it.anchors, classicTitle, gptLiveTitle, speechServerTitle) },
+        )
+    }
+    LaunchedEffect(landing) {
+        if (landing != null && landing.anchors.any { it in assistantAnchors }) openAssistant = true
+    }
     LaunchedEffect(Unit) { app.agentSettings.sync() }
 
     if (openAssistant) {
@@ -229,16 +247,6 @@ fun VoiceSettingsScreen(onBack: () -> Unit, profile: String? = null) {
                 GeminiLiveAvailability.Unavailable(dashboardErrorMessage(e))
             }
         }
-    }
-
-    val landing = LocalSettingsLanding.current
-    val classicTitle = tr("Classic")
-    val gptLiveTitle = tr("GPT-Live")
-    val speechServerTitle = tr("Speech server & Local Live")
-    var revealMode by remember(landing) {
-        mutableStateOf(
-            landing?.let { voiceLandingRevealMode(it.anchors, classicTitle, gptLiveTitle, speechServerTitle) },
-        )
     }
 
     BackHandler(onBack = onBack)

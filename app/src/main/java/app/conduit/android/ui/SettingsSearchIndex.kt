@@ -9,6 +9,7 @@ object SettingsSearchIndexRegistry {
     fun pageFallbacks(): Map<SettingsDestination, String> = mapOf(
         VOICE to tr("Voice mode"),
         PULSE to tr("Pulse"),
+        PHONE to tr("Sharing"),
         CREDENTIAL_VAULT to tr("Saved"),
         SHORTCUT_INBOX to tr("Shortcuts inbox"),
         SAVED_DASHBOARDS to tr("Saved Dashboards"),
@@ -43,7 +44,11 @@ object SettingsSearchIndexRegistry {
             card(tr("Hermes and your settings"), tr("Let Hermes change settings"))
             card(tr("Dictation & voice messages"), tr("Engine"), tr("Voice message"), tr("Listens with"), tr("Custom words"), choices = mapOf(tr("Voice message") to listOf(tr("Same as dictation"))))
             card(tr("Ask Hermes About Screen"), tr("Ask Hermes About Screen"))
-            card(tr("Digital assistant"), tr("Bot / Profile"), tr("Speak typed replies"), tr("Offer screen context"), tr("Allow on lock screen"), tr("Try assistant overlay"))
+            card(tr("Digital assistant"))
+            card(tr("Default assistant"), tr("Set as default assistant"))
+            card(tr("Behavior"), tr("Bot / Profile"), tr("Speak typed replies"))
+            card(tr("Screen context & lock screen"), tr("Offer screen context"), tr("Allow on lock screen"))
+            card(tr("Preview"), tr("Try assistant overlay"))
         }
         with(CALLS) {
             cards(tr("Try a test call"), tr("Android call delivery"), tr("How to use calls"))
@@ -150,7 +155,8 @@ object SettingsSearchIndexRegistry {
     fun buildResults(
         homeGroups: List<SettingsHomeGroup>,
         schema: ProfileConfigSchema,
-        showsAgentSettings: Boolean = true,
+        excludedCards: Set<Pair<SettingsDestination, String>> = emptySet(),
+        excludedRows: Set<Pair<SettingsDestination, String>> = emptySet(),
     ): List<SettingsSearchResult> {
         val pageTitles = LinkedHashMap<SettingsDestination, String>()
         val homeResults = homeGroups.flatMap { group ->
@@ -159,9 +165,8 @@ object SettingsSearchIndexRegistry {
                 SettingsSearchResult("home:${row.id}", row.title, listOf(group.title), row.destination, row.id, row.anchors, listOf(row.subtitle))
             }
         }
-        val excluded = if (showsAgentSettings) emptySet() else setOf(tr("Hermes and your settings"))
         return homeResults +
-            SettingsSearchEngine.cardResults(cards(), pageTitles, pageFallbacks(), excluding = excluded) +
+            SettingsSearchEngine.cardResults(cards(), pageTitles, pageFallbacks(), excludedCards, excludedRows) +
             profileFieldResults(pageTitles, schema)
     }
 }

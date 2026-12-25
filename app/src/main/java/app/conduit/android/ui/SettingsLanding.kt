@@ -93,17 +93,23 @@ fun Modifier.settingsSearchAnchor(
     LaunchedEffect(landing, target, anchorKey) {
         if (target != anchorKey) { marked = false; return@LaunchedEffect }
         if (!landing.claim(anchorKey)) return@LaunchedEffect
-        if (landing.scrolling.value) {
-            landing.scrolling.first { !it }
-        } else if (!landing.wasScrolled(anchorKey)) {
-            delay(SettingsLandingController.PUSH_SETTLE_MS)
+        var completed = false
+        try {
+            if (landing.scrolling.value) {
+                landing.scrolling.first { !it }
+            } else if (!landing.wasScrolled(anchorKey)) {
+                delay(SettingsLandingController.PUSH_SETTLE_MS)
+            }
+            runCatching { bringIntoView.bringIntoView() }
+            marked = true
+            completed = true
+            delay(SettingsLandingController.FOCUS_DELAY_MS)
+            runCatching { focusRequester.requestFocus() }
+            delay(SettingsLandingController.MARK_DURATION_MS)
+            marked = false
+        } finally {
+            if (!completed) landing.unclaim(anchorKey)
         }
-        runCatching { bringIntoView.bringIntoView() }
-        marked = true
-        delay(SettingsLandingController.FOCUS_DELAY_MS)
-        runCatching { focusRequester.requestFocus() }
-        delay(SettingsLandingController.MARK_DURATION_MS)
-        marked = false
     }
 
     val duration = when {

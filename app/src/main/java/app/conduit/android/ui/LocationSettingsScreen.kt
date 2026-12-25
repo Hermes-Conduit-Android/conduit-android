@@ -228,7 +228,7 @@ fun LocationSettingsScreen(onBack: () -> Unit) {
             tr("While I'm talking to Hermes") to "loc-talking",
             tr("In the background") to "loc-background",
             tr("Saved places") to "loc-places",
-            tr("Pause") to "loc-pause",
+            tr("Pause") to if (isPaused) "loc-paused-banner" else "loc-pause",
             tr("History on the host") to "loc-retention",
             tr("Other profiles") to "loc-other-profiles",
             tr("When Hermes read your location") to "loc-reads",
