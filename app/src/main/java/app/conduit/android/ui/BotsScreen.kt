@@ -101,6 +101,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -174,7 +175,6 @@ import app.conduit.android.data.BotWorkSnapshot
 import app.conduit.android.data.BotWorkStore
 import app.conduit.android.data.CombinedDashboard
 import app.conduit.android.data.KeptDashboard
-import app.conduit.android.data.BotWorkStoreState
 import app.conduit.android.data.ChatDeviceSettings
 import app.conduit.android.data.FeedReportRow
 import app.conduit.android.data.FeedSeverity
@@ -320,6 +320,8 @@ fun BotsScreen(
     group: List<CombinedDashboard> = emptyList(),
     /** Opens a chat of another combined dashboard in place: its dashboard, stored id and profile. */
     onOpenFarChat: (dashboardId: String, sessionId: String, profile: String?) -> Unit = { _, _, _ -> },
+    /** Opens a group room of another combined dashboard in place. */
+    onOpenFarRoom: (dashboardId: String, roomId: String) -> Unit = { _, _ -> },
     /** What the Chats tab lists: a lone bot's page offers a few of its chats to pick up again. */
     chats: SessionsUiState? = null,
     /** Opens the Chats tab. */
@@ -352,8 +354,6 @@ fun BotsScreen(
     }
     val fallbackSocketFlow = remember { MutableStateFlow<SocketState?>(null) }
     val socketState by (effectiveConnection?.state ?: fallbackSocketFlow).collectAsStateWithLifecycle()
-    val fallbackWorkFlow = remember { MutableStateFlow(BotWorkStoreState()) }
-    val workStoreState by (effectiveWorkStore?.state ?: fallbackWorkFlow).collectAsStateWithLifecycle()
     val dashboardKey = remember(effectiveConnection, socketState) {
         effectiveConnection?.savedCredentials()?.baseUrl?.trim()?.trimEnd('/')?.lowercase()
     }
@@ -609,7 +609,6 @@ fun BotsScreen(
     val workUi = BotsHomeWorkUi(
         group = group,
         workStore = effectiveWorkStore,
-        snapshots = workStoreState.snapshots,
         servesBotWorkstreams = servesBotWorkstreams,
         dashboardKey = dashboardKey,
         isOverviewOpen = overviewBot != null,
@@ -1002,12 +1001,22 @@ fun BotsScreen(
         val far = keptOf(bot)
         val store = if (bot.dashboardId == null) effectiveWorkStore else far?.botWork
         if (store != null) {
-            // The rooms listed here are this dashboard's, so another one's bot names none.
-            val roomsById = remember(roomsState.rooms, far) {
-                if (far == null) roomsState.rooms.associateBy { it.roomId } else emptyMap()
-            }
-            val farState by (far?.link?.state ?: fallbackSocketFlow).collectAsStateWithLifecycle()
+            val farLink = group.firstOrNull { it.id == bot.dashboardId }?.link
+            val farState by (farLink?.state ?: fallbackSocketFlow).collectAsStateWithLifecycle()
             val isConnected = (if (far == null) socketState else farState) == SocketState.Open
+            // The rooms listed on this page are this dashboard's; another one's bot has its own.
+            val farRooms by produceState(emptyList<GroupRoom>(), farLink, isConnected) {
+                if (farLink == null || !isConnected) return@produceState
+                try {
+                    value = farLink.groupsApi()?.list().orEmpty()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // Without its rooms the overview only leaves out the way into them.
+                }
+            }
+            val rooms = if (far == null) roomsState.rooms else farRooms
+            val roomsById = remember(rooms) { rooms.associateBy { it.roomId } }
             BotOverviewSheet(
                 workStore = store,
                 profile = bot.name,
@@ -1039,7 +1048,9 @@ fun BotsScreen(
                 hasGroupRoom = { roomId -> roomId in roomsById },
                 onOpenGroupRoom = { roomId ->
                     overviewBot = null
-                    if (onOpenRoom != null) {
+                    if (far != null) {
+                        onOpenFarRoom(far.id, roomId)
+                    } else if (onOpenRoom != null) {
                         onOpenRoom(roomId)
                     } else {
                         onOpenGroupRoom(roomId)
@@ -1247,7 +1258,7 @@ private fun BotOverviewArtifactsTab(
  * custom names through localization, falling back to localized "Default" only when the primary
  * profile has no custom title or display name.
  */
-private fun botDisplayName(bot: BotProfile): String {
+internal fun botDisplayName(bot: BotProfile): String {
     val label = bot.displayLabel.trim()
     if (label.isNotEmpty() && !label.equals("default", ignoreCase = true)) return label
     return if (bot.isDefault || BotMode.isDefaultProfile(bot.name)) {
@@ -1325,30 +1336,28 @@ private sealed interface BotsAdaptiveLayout {
 private data class BotsHomeWorkUi(
     val group: List<CombinedDashboard>,
     val workStore: BotWorkStore?,
-    val snapshots: Map<String, BotWorkSnapshot>,
     val servesBotWorkstreams: Boolean,
     val dashboardKey: String?,
     val isOverviewOpen: Boolean,
     val onOpenOverview: (BotProfile) -> Unit,
     val onStatusTap: (BotProfile, BotPortraitStatus) -> Unit,
 ) {
-    private fun keptOf(bot: BotProfile) = group.firstOrNull { it.id == bot.dashboardId }?.kept
-
     /** The work of [bot]'s own dashboard, or null when it serves none. */
     fun storeOf(bot: BotProfile): BotWorkStore? =
         if (bot.dashboardId == null) workStore.takeIf { servesBotWorkstreams }
-        else keptOf(bot)?.takeIf { it.link.servesBotWorkstreams }?.botWork
+        else group.firstOrNull { it.id == bot.dashboardId }?.takeIf { it.link.servesBotWorkstreams }?.kept?.botWork
 
+    /** [bot]'s work, followed as it changes. */
+    @Composable
     fun snapshotOf(bot: BotProfile): BotWorkSnapshot? =
-        if (bot.dashboardId == null) snapshots[bot.name].takeIf { servesBotWorkstreams }
-        else storeOf(bot)?.snapshot(bot.name)
+        storeOf(bot)?.state?.collectAsStateWithLifecycle()?.value?.snapshot(bot.name)
 }
 
 private class BotContextMenuCallbacks(
     val canEdit: Boolean,
     val canReorder: Boolean,
     val canDelete: (BotProfile) -> Boolean,
-    val canShowWork: (BotProfile) -> Boolean,
+    val canShowWork: @Composable (BotProfile) -> Boolean,
     val onOpenChat: (BotProfile) -> Unit,
     val onOpenWork: (BotProfile) -> Unit,
     val onEdit: (BotProfile) -> Unit,
@@ -2949,7 +2958,7 @@ private fun SoloBotSection(
     val bio = bot.profileDescription.trim()
     val reply = state.lastReplyOf(bot)
     val workStore = workUi.storeOf(bot)
-    val workSnapshot = workStore?.state?.collectAsStateWithLifecycle()?.value?.snapshot(bot.name)
+    val workSnapshot = workUi.snapshotOf(bot)
     val hasWork = BotWorkChatChromeLogic.botsHomeWorkPreview(workSnapshot).isNotEmpty()
 
     BoxWithConstraints(

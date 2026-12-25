@@ -64,6 +64,7 @@ import app.conduit.android.launch.ScreenQuestionChatHandoff
 import app.conduit.android.launch.ScreenQuestionPolicy
 import app.conduit.android.launch.ScreenQuestionRequest
 import app.conduit.android.data.ConnectionSetupHandoff
+import app.conduit.android.launch.PendingLink
 import app.conduit.android.launch.SessionLinkBus
 import app.conduit.android.launch.VoiceSettingsLinkBus
 import app.conduit.android.launch.ShareDraftBus
@@ -146,6 +147,7 @@ fun AppNav(
                 val prevRoute = previous?.destination?.route?.removePrefix(FAR_PATTERN)
                 val prevStored = previous?.arguments?.getString(ARG_STORED)
                 val prevProfile = ChatStoredRoute.profile(previous?.arguments?.getString(ARG_PROFILE))
+                val prevDashboard = previous?.arguments?.getString(ARG_DASHBOARD) ?: app.dashboardRegistry.activeId()
                 when (
                     val action = resolveWorkstreamBackAction(
                         targetProfile = trimmed,
@@ -153,6 +155,8 @@ fun AppNav(
                         previousRoute = prevRoute,
                         previousStored = prevStored,
                         previousProfile = prevProfile,
+                        previousDashboard = prevDashboard,
+                        dashboardId = at.id,
                     )
                 ) {
                     WorkstreamBackAction.Pop -> nav.popBackStack()
@@ -510,38 +514,40 @@ fun AppNav(
     // (`SessionManagement.shouldSkipCatalogRefreshForOpen`) and resume directly.
     val sessionLink by SessionLinkBus.pending.collectAsStateWithLifecycle()
     LaunchedEffect(sessionLink, currentRoute?.destination?.route) {
-        if (sessionLink == null) return@LaunchedEffect
+        val pending = sessionLink ?: return@LaunchedEffect
         val route = currentRoute?.destination?.route
         if (route == null || route == ROUTE_SIGNIN) return@LaunchedEffect
-        val onScreen = currentRoute?.takeIf { route == ROUTE_CHAT_STORED }?.arguments?.getString(ARG_STORED)
+        // Its dashboard is no longer connected: its chat is not looked for on another one.
+        val at = openDashboard(app, pending.dashboard) ?: return@LaunchedEffect SessionLinkBus.consume(pending)
         // No launchSingleTop here: the Bot Chat and the workstream share
         // chat/{stored}, so singleTop would replace the Bot Chat's entry
         // with the workstream's and Back would no longer return to it.
         openSessionLink(
-            onScreenStored = onScreen,
-            botWorkStore = app.botWorkStore,
-            onAlreadyOnScreen = { link ->
-                dispatchAlreadyOnScreenVoiceLaunch(link, app.dashboardRegistry.activeId())
-            },
-        ) { nav.navigate(it) }
+            pending,
+            onScreenStored = chatOnScreen(currentRoute, at.far?.id, pending.link.profile),
+            botWorkStore = at.botWork,
+            onAlreadyOnScreen = { link -> dispatchAlreadyOnScreenVoiceLaunch(link, at.id) },
+        ) { nav.navigate(at.route(it)) }
     }
 
     // A conduit://bot/<profile> link (matching iOS `ConduitAppLink.bot(profile:)`):
     // resolves the bot's canonical Bot Chat and opens it once signed in.
     val botLink by BotLinkBus.pending.collectAsStateWithLifecycle()
     LaunchedEffect(botLink, currentRoute?.destination?.route) {
-        val link = botLink ?: return@LaunchedEffect
+        val pending = botLink ?: return@LaunchedEffect
         val route = currentRoute?.destination?.route
         if (route == null || route == ROUTE_SIGNIN) return@LaunchedEffect
-        val resolved = resolveLinkedBotChat(connection, link.profile)
+        val at = openDashboard(app, pending.dashboard) ?: return@LaunchedEffect BotLinkBus.consume(pending)
+        val resolved = resolveLinkedBotChat(at.link, pending.link.profile)
         if (resolved != null) {
             val (botChatId, resolvedProfile) = resolved
-            val onScreen = currentRoute?.takeIf { route == ROUTE_CHAT_STORED }?.arguments?.getString(ARG_STORED)
-            if (botChatId != onScreen) {
-                nav.navigate(ChatStoredRoute.build(botChatId, resolvedProfile))
+            // Its dashboard may have gone, or come on screen, while the chat was looked up.
+            val now = openDashboard(app, pending.dashboard)
+            if (now != null && botChatId != chatOnScreen(currentRoute, now.far?.id, resolvedProfile)) {
+                nav.navigate(now.route(ChatStoredRoute.build(botChatId, resolvedProfile)))
             }
         }
-        BotLinkBus.consume()
+        BotLinkBus.consume(pending)
     }
 
     // A conduit://settings/voice link in a chat opens Voice settings over it, so Back returns there.
@@ -1674,6 +1680,36 @@ private class OpenDashboard(private val app: ConduitApp, val far: KeptDashboard?
     fun route(route: String): String = if (far == null) route else farRoute(far.id, route)
 }
 
+/** The dashboard on screen for null, else the combined one [id]; null when that isn't connected any more. */
+private fun openDashboard(app: ConduitApp, id: String?): OpenDashboard? =
+    if (id == null || id == app.dashboardRegistry.activeId()) OpenDashboard(app)
+    else app.combinedDashboards.kept(id)?.let { OpenDashboard(app, it) }
+
+private fun chatOnScreen(entry: NavBackStackEntry?, farId: String?, profile: String?): String? = chatOnScreen(
+    route = entry?.destination?.route,
+    stored = entry?.arguments?.getString(ARG_STORED),
+    dashboard = entry?.arguments?.getString(ARG_DASHBOARD),
+    farId = farId,
+    openProfile = entry?.arguments?.getString(ARG_PROFILE),
+    profile = profile,
+)
+
+/**
+ * The stored id of the chat on screen, unless it is on another dashboard than [farId] (null: the active one)
+ * or in another profile than [profile]. A route or link that names no profile counts as the same one.
+ */
+internal fun chatOnScreen(
+    route: String?,
+    stored: String?,
+    dashboard: String?,
+    farId: String?,
+    openProfile: String? = null,
+    profile: String? = null,
+): String? = stored.takeIf {
+    route?.removePrefix(FAR_PATTERN) == ROUTE_CHAT_STORED && dashboard == farId &&
+        (openProfile.isNullOrBlank() || profile.isNullOrBlank() || openProfile == profile)
+}
+
 /**
  * A screen that also opens in place for another combined dashboard, under [FAR_PATTERN] (iOS 2.5):
  * it runs over that one's kept connection, and closes once the connection is let go.
@@ -1927,12 +1963,16 @@ internal fun resolveWorkstreamBackAction(
     previousRoute: String?,
     previousStored: String?,
     previousProfile: String?,
+    previousDashboard: String? = null,
+    dashboardId: String? = null,
 ): WorkstreamBackAction {
     val trimmed = targetProfile.trim()
     if (trimmed.isEmpty() || botChatId.isNullOrBlank()) return WorkstreamBackAction.Pop
     val previousIsBotChat = previousRoute == ROUTE_CHAT_STORED &&
         previousStored == botChatId &&
-        (previousProfile == null || previousProfile.equals(trimmed, ignoreCase = true))
+        (previousProfile == null || previousProfile.equals(trimmed, ignoreCase = true)) &&
+        // Two dashboards can have the same Bot Chat: only this one's is the Bot Chat below.
+        previousDashboard == dashboardId
     return if (previousIsBotChat) {
         WorkstreamBackAction.Pop
     } else {
@@ -2184,13 +2224,14 @@ internal fun dispatchAlreadyOnScreenVoiceLaunch(link: ConduitSessionLink, dashbo
 }
 
 internal fun openSessionLink(
+    request: PendingLink<ConduitSessionLink>,
     onScreenStored: String?,
     botWorkStore: BotWorkStore? = null,
     onCatalogRefresh: (() -> Unit)? = null,
     onAlreadyOnScreen: ((ConduitSessionLink) -> Unit)? = null,
     navigate: (String) -> Unit,
 ) {
-    val link = SessionLinkBus.pending.value ?: return
+    val link = request.link
     val route = sessionLinkRoute(link, onScreenStored)
     if (route != null) {
         if (!SessionManagement.shouldSkipCatalogRefreshForOpen(link.sessionId, botWorkStore)) {
@@ -2200,7 +2241,7 @@ internal fun openSessionLink(
     } else {
         onAlreadyOnScreen?.invoke(link)
     }
-    SessionLinkBus.consume()
+    SessionLinkBus.consume(request)
 }
 
 private fun pulseRoute(showSettings: Boolean = false): String =

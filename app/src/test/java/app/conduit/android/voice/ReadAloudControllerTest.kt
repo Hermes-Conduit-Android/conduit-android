@@ -105,6 +105,34 @@ class ReadAloudControllerTest {
         }
     }
 
+    @Test fun `two dashboards' replies with one id are told apart`() {
+        val app = RuntimeEnvironment.getApplication()
+        val here = mutableListOf<String>()
+        val there = mutableListOf<String>()
+        val gate = kotlinx.coroutines.CompletableDeferred<Boolean>()
+        val controller = controller(app, here, mutableListOf(), onFinish = { gate.await() })
+        val far = hermes(there, onFinish = { gate.await() })
+        try {
+            controller.toggle("5", "Here")
+            ShadowLooper.idleMainLooper()
+            assertTrue(controller.isActive("5", null))
+            assertFalse(controller.isActive("5", far))
+            assertEquals("Idle", controller.faceOf("5", far).name)
+
+            controller.toggle("5", "There", from = far)
+            ShadowLooper.idleMainLooper()
+            assertEquals("its own words, not a stop of the other", listOf("There"), there)
+            assertTrue(controller.isActive("5", far))
+            assertFalse(controller.isActive("5", null))
+
+            controller.toggle("5", "There", from = far)
+            assertFalse(controller.isActive("5", far))
+        } finally {
+            gate.complete(false)
+            controller.release()
+        }
+    }
+
     @Test fun `a speaker taken over from the assistant reads another dashboard's reply through its own Hermes`() {
         val app = RuntimeEnvironment.getApplication()
         val here = mutableListOf<String>()

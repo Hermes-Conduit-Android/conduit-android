@@ -178,12 +178,17 @@ class DashboardRegistry(
      * A kept connection's sign-in changed (a renewed token): saved for that dashboard, and the active one stays.
      * Nothing is saved, and null returned, unless the dashboard still holds [from], the sign-in that was renewed:
      * it may have signed out, moved to another address or got a newer one. Returns the sign-in as saved.
+     * [late]: renewed by a request that outlived its connection.
      */
-    @Synchronized fun renewSignIn(id: String, from: AuthMode?, c: Credentials): Credentials? {
+    @Synchronized fun renewSignIn(id: String, from: AuthMode?, c: Credentials, late: Boolean = false): Credentials? {
         val existing = entry(id) ?: return null
         val held = existing.credentials() ?: return null
-        if (held.mode != from || key(held.baseUrl) != key(c.baseUrl)) return null
-        val entry = entryFor(c, existing)
+        // A live connection that took over a late renewal saves the sign-in the entry already holds.
+        val takenOver = !late && held.mode == c.mode
+        if ((held.mode != from && !takenOver) || key(held.baseUrl) != key(c.baseUrl)) return null
+        // From a late request only the renewed auth is taken: the profile and the rest stay as they are
+        // now, not as that request saw them (the user may have switched profile meanwhile).
+        val entry = entryFor(if (late) held.copy(mode = c.mode) else c, existing)
         if (entry != existing) commit(state.copy(dashboards = state.dashboards.map { if (it.id == id) entry else it }))
         return entry.credentials()
     }
@@ -336,6 +341,12 @@ class RegistryCredentialStore(
     override fun save(c: Credentials) {
         inner.save(c)
         registry.upsert(c)
+    }
+
+    /** The registry holds the renewal already, unless a switch saved the retired sign-in over it meanwhile. */
+    override fun saveTakenOver(from: AuthMode?, c: Credentials) {
+        inner.save(c)
+        registry.find(c.baseUrl)?.let { registry.renewSignIn(it.id, from, c, late = true) }
     }
 
     override fun load(): Credentials? = inner.load()

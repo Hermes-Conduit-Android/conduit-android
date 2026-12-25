@@ -49,7 +49,7 @@ class ReadAloudController(
         private set
 
     /** The Hermes speaking the current reading, for a chat of another combined dashboard; null is [backend]'s. */
-    private var source: VoiceBackend? = null
+    private var source: VoiceBackend? by mutableStateOf(null)
     private val voice = { source ?: backend() }
     private var speaker = ReplySpeaker(context, voice)
     private var activeStream: ReplySpeaker.Stream? = null
@@ -76,6 +76,9 @@ class ReadAloudController(
         else -> false
     }
 
+    /** Two dashboards can use one message id, so [from] has to match what [toggle] was given too. */
+    fun isActive(messageId: String, from: VoiceBackend?): Boolean = source === from && isActive(messageId)
+
     /**
      * The speaker button: stops this message when it owns the playback, else
      * takes over from whatever plays. A reply with nothing to say (blank, or
@@ -86,7 +89,7 @@ class ReadAloudController(
         toggle(messageId, content, from, retryHermes = true)
 
     private fun toggle(messageId: String, content: String, from: VoiceBackend?, retryHermes: Boolean) {
-        if (isActive(messageId)) {
+        if (isActive(messageId, from)) {
             stop()
             return
         }
@@ -96,7 +99,7 @@ class ReadAloudController(
             state = State.Failed(messageId, tr("Dictation or a call is using the microphone. Read Aloud will work once it ends."))
             return
         }
-        if (autoId != null && autoId != messageId) {
+        if (autoId != null && (autoId != messageId || source !== from)) {
             autoStoppedId = autoId
             clearAuto()
         }
@@ -106,7 +109,7 @@ class ReadAloudController(
 
     /** A reply that finished in the open chat, read when Read replies aloud is on. */
     fun readFinishedReply(messageId: String, content: String, from: VoiceBackend? = null) {
-        if (!prefs.readRepliesAloud || isActive(messageId) || state is State.Preparing || state is State.Playing) return
+        if (!prefs.readRepliesAloud || state is State.Preparing || state is State.Playing) return
         toggle(messageId, content, from, retryHermes = false)
     }
 
@@ -303,10 +306,9 @@ class ReadAloudController(
 }
 
 /** What a reply's speaker button shows for this controller's state. */
-fun ReadAloudController.faceOf(messageId: String): app.conduit.android.ui.ReadAloudFace = when (val s = state) {
-    is ReadAloudController.State.Preparing -> if (s.messageId == messageId) app.conduit.android.ui.ReadAloudFace.Preparing else app.conduit.android.ui.ReadAloudFace.Idle
-    is ReadAloudController.State.Playing ->
-        if (s.messageId != messageId) app.conduit.android.ui.ReadAloudFace.Idle
-        else if (isPaused) app.conduit.android.ui.ReadAloudFace.Paused else app.conduit.android.ui.ReadAloudFace.Playing
-    else -> app.conduit.android.ui.ReadAloudFace.Idle
+fun ReadAloudController.faceOf(messageId: String, from: VoiceBackend? = null): app.conduit.android.ui.ReadAloudFace = when {
+    !isActive(messageId, from) -> app.conduit.android.ui.ReadAloudFace.Idle
+    state is ReadAloudController.State.Preparing -> app.conduit.android.ui.ReadAloudFace.Preparing
+    isPaused -> app.conduit.android.ui.ReadAloudFace.Paused
+    else -> app.conduit.android.ui.ReadAloudFace.Playing
 }

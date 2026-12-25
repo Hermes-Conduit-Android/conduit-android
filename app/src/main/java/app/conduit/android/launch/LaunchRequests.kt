@@ -46,24 +46,29 @@ object WidgetLaunchBus {
     fun consume() { _pending.value = null }
 }
 
+/** A link waiting for AppNav, and the combined dashboard whose chat it was tapped in (null: the one on screen). */
+data class PendingLink<T>(val link: T, val dashboard: String? = null)
+
 /** A `conduit://session` link, from an intent or a tap in a chat, until AppNav opens its chat (#167). */
 object SessionLinkBus {
-    private val _pending = MutableStateFlow<ConduitSessionLink?>(null)
-    val pending: StateFlow<ConduitSessionLink?> = _pending.asStateFlow()
+    private val _pending = MutableStateFlow<PendingLink<ConduitSessionLink>?>(null)
+    val pending: StateFlow<PendingLink<ConduitSessionLink>?> = _pending.asStateFlow()
 
-    fun set(link: ConduitSessionLink) { _pending.value = link }
+    fun set(link: ConduitSessionLink, dashboard: String? = null) { _pending.value = PendingLink(link, dashboard) }
 
-    fun consume() { _pending.value = null }
+    /** Ends [request], and leaves a newer one waiting. */
+    fun consume(request: PendingLink<ConduitSessionLink>? = pending.value) { _pending.compareAndSet(request, null) }
 }
 
 /** A `conduit://bot/<profile>` link, from an intent or a tap in a chat, until AppNav opens its Bot Chat. */
 object BotLinkBus {
-    private val _pending = MutableStateFlow<ConduitBotLink?>(null)
-    val pending: StateFlow<ConduitBotLink?> = _pending.asStateFlow()
+    private val _pending = MutableStateFlow<PendingLink<ConduitBotLink>?>(null)
+    val pending: StateFlow<PendingLink<ConduitBotLink>?> = _pending.asStateFlow()
 
-    fun set(link: ConduitBotLink) { _pending.value = link }
+    fun set(link: ConduitBotLink, dashboard: String? = null) { _pending.value = PendingLink(link, dashboard) }
 
-    fun consume() { _pending.value = null }
+    /** Ends [request], and leaves a newer one waiting. */
+    fun consume(request: PendingLink<ConduitBotLink>? = pending.value) { _pending.compareAndSet(request, null) }
 }
 
 /**

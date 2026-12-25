@@ -68,12 +68,12 @@ data class CombinedChatsState(
     val error: String? = null,
 ) {
     /** The sources the filter menu offers in All. */
-    val listedSources: Set<SessionSource> get() = chats.mapTo(HashSet()) { it.session.chatSource }
+    val listedSources: Set<SessionSource> get() = (chats + copies).mapTo(HashSet()) { it.session.chatSource }
 
     /**
      * The chats a filter and search leave: each once, or all of [dashboardId]'s when one is picked. Chosen [sources]
-     * list their chats alone; else each chat follows what Show in Chats leaves out on its own dashboard and profile
-     * ([hiddenOf]), except a pinned one or one searched for (iOS `chatListHides`).
+     * list their chats alone, a copy too when only it has the source; else each chat follows what Show in Chats leaves
+     * out on its own dashboard and profile ([hiddenOf]), except a pinned one or one searched for (iOS `chatListHides`).
      */
     internal fun shown(
         filter: SessionsFilter,
@@ -83,7 +83,8 @@ data class CombinedChatsState(
         sources: Set<SessionSource> = emptySet(),
         hiddenOf: (CombinedChat) -> Set<SessionSource> = { emptySet() },
     ): List<CombinedChat> = when (dashboardId) {
-        null -> chats
+        null -> if (sources.isEmpty()) chats else (chats + copies).filter { it.session.chatSource in sources }
+            .distinctBy { it.profile to it.session.id }.sortedByDescending { it.session.updatedAt ?: 0.0 }
         else -> (chats + copies).filter { it.mark.dashboardId == dashboardId }.sortedByDescending { it.session.updatedAt ?: 0.0 }
     }.filter { chat ->
         val session = chat.session
@@ -120,6 +121,8 @@ class CombinedChatsViewModel(
     private val workOf: (CombinedDashboard) -> BotWorkStore? = { it.kept?.botWork },
     /** A chat was marked Done, or archived or deleted ([gone]). */
     private val onCleared: (member: CombinedDashboard, chat: CombinedChat, gone: Boolean) -> Unit = { _, _, _ -> },
+    /** A change went through, so other lists with the chat are out of date; [gone]: it was archived or deleted. */
+    private val onChanged: (member: CombinedDashboard, chat: CombinedChat, gone: Boolean) -> Unit = { _, _, _ -> },
     /** A chat was deleted for good; an archived one keeps its category. */
     private val onDeleted: (CombinedChat) -> Unit = {},
 ) : ViewModel() {
@@ -244,12 +247,21 @@ class CombinedChatsViewModel(
             setPinned(chat.session.id, pinned, chat.profile)
         }
 
-    fun setDone(chat: CombinedChat, done: Boolean) =
-        change(chat, { it.copy(done = done) }, clears = done) { setDone(listOf(chat.session.id), done, chat.profile) }
+    fun setDone(chat: CombinedChat, done: Boolean) {
+        val before = answers[chat.mark.dashboardId]?.changes ?: 0
+        change(
+            chat,
+            { it.copy(done = done) },
+            clears = done,
+            // Every mark of the profile, another device's too. Without them, or when another change went
+            // through meanwhile, they are read again: this answer may be the older one.
+            landed = { marks -> if (marks != null && changes == before + 1) this.done[chat.profile] = marks else rereadMarks(chat) },
+        ) { setDone(listOf(chat.session.id), done, chat.profile) }
+    }
 
     fun rename(chat: CombinedChat, title: String) {
         val name = SessionManagement.normalizedTitle(title, chat.session.title) ?: return
-        change(chat, { it.copy(session = it.session.copy(title = name)) }) {
+        change(chat, { it.copy(session = it.session.copy(title = name)) }, landed = { kept -> retitle(chat, kept) }) {
             renameProfileChat(chat.session.id, name, chat.profile)
         }
     }
@@ -266,11 +278,12 @@ class CombinedChatsViewModel(
     }
 
     /** Shows [show] at once, then writes it there; a refused write puts the row back, says why and reads again. */
-    private fun change(
+    private fun <R> change(
         chat: CombinedChat,
         show: (CombinedChat) -> CombinedChat?,
         clears: Boolean = false,
-        write: suspend ConduitConnection.() -> Unit,
+        landed: Answers.(R) -> Unit = {},
+        write: suspend ConduitConnection.() -> R,
     ) {
         val member = group.value.firstOrNull { it.id == chat.mark.dashboardId } ?: return
         val edit = Edit(chat.key, show)
@@ -278,9 +291,15 @@ class CombinedChatsViewModel(
         publish()
         viewModelScope.launch {
             try {
-                withTimeout(ANSWER_LIMIT_MS) { member.link.write() }
-                answers[member.id]?.land(chat, show)
+                val answer = withTimeout(ANSWER_LIMIT_MS) { member.link.write() }
+                answers[member.id]?.apply {
+                    land(chat, show)
+                    landed(answer)
+                }
                 edits -= edit
+                // The row as Hermes has it now: of two changes, the last to go through decides.
+                publish()
+                onChanged(member, chat, show(chat) == null)
                 if (clears) onCleared(member, chat, show(chat) == null)
             } catch (e: Exception) {
                 if (isCancellation(e)) throw e
@@ -290,6 +309,23 @@ class CombinedChatsViewModel(
                 read(member)
             }
         }
+    }
+
+    private fun rereadMarks(chat: CombinedChat) {
+        val member = group.value.firstOrNull { it.id == chat.mark.dashboardId } ?: return
+        val known = answers[member.id] ?: return
+        val changes = known.changes
+        viewModelScope.launch {
+            val marks = attempt { member.link.doneIds(chat.profile) } ?: return@launch
+            // A change that went through meanwhile may not show in them.
+            if (known.changes != changes) return@launch rereadMarks(chat)
+            known.done[chat.profile] = marks
+            publish()
+        }
+    }
+
+    private fun Answers.retitle(chat: CombinedChat, title: String) {
+        chats[chat.profile] = chats[chat.profile].orEmpty().map { if (it.id == chat.session.id) it.copy(title = title) else it }
     }
 
     private fun Answers.land(chat: CombinedChat, show: (CombinedChat) -> CombinedChat?) {

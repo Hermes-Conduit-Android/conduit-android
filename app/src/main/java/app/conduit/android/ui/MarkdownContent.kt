@@ -295,10 +295,16 @@ fun MarkdownContent(
     }
     val colModifier = if (usesAccentSurface) modifier else modifier.fillMaxWidth()
     // Compose hands a tap on a link to this first. No activity takes the Voice settings link.
+    // A chat or bot link in another dashboard's chat opens there: sent out and back in, it would lose which one.
     val uris = LocalUriHandler.current
-    val links = remember(uris) {
+    val farId = LocalFarDashboard.current?.id
+    val links = remember(uris, farId) {
         object : UriHandler {
-            override fun openUri(uri: String) = if (VoiceSettingsLinkBus.isLink(uri)) VoiceSettingsLinkBus.set() else uris.openUri(uri)
+            override fun openUri(uri: String) = when {
+                VoiceSettingsLinkBus.isLink(uri) -> VoiceSettingsLinkBus.set()
+                farId != null && openChatLink(uri, farId) -> Unit
+                else -> uris.openUri(uri)
+            }
         }
     }
     CompositionLocalProvider(LocalReplyFiles provides files, LocalUriHandler provides links, LocalInReport provides inReport) {
@@ -1341,6 +1347,17 @@ private fun ConduitDetailsBlock(
 }
 
 /**
+ * Opens a `conduit://session` or `conduit://bot` link in the app, over this chat, so Back returns here
+ * (#167); AppNav navigates to it. [dashboard] is the combined one whose chat it is in. False for other links.
+ */
+private fun openChatLink(url: String, dashboard: String?): Boolean {
+    ConduitSessionLink.parse(url)?.let { SessionLinkBus.set(it, dashboard) }
+        ?: ConduitBotLink.parse(url)?.let { BotLinkBus.set(it, dashboard) }
+        ?: return false
+    return true
+}
+
+/**
  * Markdown text with working link taps (#137): `Text` renders
  * `LinkAnnotation.Url` as styling only, so chat links read as links and did
  * nothing when touched. `onTextLayout` captures the layout, and a tap
@@ -1357,11 +1374,12 @@ private fun LinkTapText(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val farId = LocalFarDashboard.current?.id
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     Text(
         text = annotated,
         style = style,
-        modifier = modifier.pointerInput(annotated) {
+        modifier = modifier.pointerInput(annotated, farId) {
             detectTapGestures { position ->
                 val result = layout ?: return@detectTapGestures
                 // The parser tags every link with a "URL" string annotation
@@ -1372,17 +1390,10 @@ private fun LinkTapText(
                 val url = annotated.getStringAnnotations(start = offset, end = offset)
                     .firstOrNull { it.tag == "URL" }
                     ?.item
-                val sessionLink = url?.let { ConduitSessionLink.parse(it) }
-                val botLink = if (sessionLink == null) url?.let { ConduitBotLink.parse(it) } else null
-                if (sessionLink != null) {
-                    // A chat by id opens in the app, over this chat, so Back
-                    // returns here (#167); AppNav navigates to it.
-                    SessionLinkBus.set(sessionLink)
-                } else if (botLink != null) {
-                    BotLinkBus.set(botLink)
-                } else if (url != null && VoiceSettingsLinkBus.isLink(url)) {
+                    ?: return@detectTapGestures
+                if (VoiceSettingsLinkBus.isLink(url)) {
                     VoiceSettingsLinkBus.set()
-                } else if (url != null) {
+                } else if (!openChatLink(url, farId)) {
                     runCatching {
                         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
                     }

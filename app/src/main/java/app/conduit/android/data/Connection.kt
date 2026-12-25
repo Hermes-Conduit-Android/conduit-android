@@ -276,6 +276,10 @@ class Connection(
     private var openSocketOwner: Pair<Int, String>? = null
     /** Saved credentials that already failed terminal auth in [reconnectLoop], guarded by [lifecycleLock]. */
     private var terminalAuthFailedCredentials: Credentials? = null
+    /** Calls of [signIn] that haven't ended, guarded by [lifecycleLock]: the saved sign-in must not resume over one. */
+    private var signInsUnderWay = 0
+    /** Sign-ins renewed while this connection was closed for a dashboard switch, by address, for the one about to resume. */
+    private val pendingRenewals = HashMap<String, Pair<AuthMode?, Credentials>>()
     @Volatile private var signedIn = false
     @Volatile private var manualClose = false
     private val reconnectLock = Any()
@@ -440,6 +444,15 @@ class Connection(
      *   [AuthError.Network], [AuthError.Server]) on failure.
      */
     suspend fun signIn(c: Credentials) {
+        synchronized(lifecycleLock) { signInsUnderWay++ }
+        try {
+            connectAndSave(c)
+        } finally {
+            synchronized(lifecycleLock) { signInsUnderWay-- }
+        }
+    }
+
+    private suspend fun connectAndSave(c: Credentials) {
         log("signIn")
         val sameDashboard = credentials != null &&
             credentials?.baseUrl == c.baseUrl &&
@@ -449,6 +462,7 @@ class Connection(
             credentials?.cfCookieHeader == c.cfCookieHeader
         val (attemptGen, previousOwner) = synchronized(lifecycleLock) {
             manualClose = false
+            pendingRenewals.clear()
             val prev = openSocketOwner
             if (!sameDashboard) openSocketOwner = null
             ++lifecycleGen to prev
@@ -638,7 +652,12 @@ class Connection(
     }
 
     /** Caller must hold [lifecycleLock]; returns callbacks to run after releasing the lock. */
-    private fun resumeSavedLocked(c: Credentials): () -> Unit {
+    private fun resumeSavedLocked(saved: Credentials, save: (Credentials) -> Unit = store::save): () -> Unit {
+        // A renewal that landed while the connection was closed for the switch replaces the grant it resumes.
+        val renewal = pendingRenewals[saved.baseUrl]
+        pendingRenewals.clear()
+        val c = renewal?.takeIf { saved.mode == it.first }
+            ?.let { saved.copy(mode = it.second.mode) } ?: saved
         ++lifecycleGen
         manualClose = false
         terminalAuthFailedCredentials = null
@@ -658,7 +677,7 @@ class Connection(
         signedIn = true
         credentials = c
         applyCloudflareAccess(c)
-        store.save(c)
+        save(c)
         _dashboardProfile.value = c.profile
         reconnectAttempts = 0
         synchronized(reconnectLock) {
@@ -695,12 +714,31 @@ class Connection(
     }
 
     /** This dashboard's sign-in [from] was renewed by a connection let go meanwhile: go on with [renewed]. */
-    fun adoptRenewal(from: AuthMode?, renewed: Credentials) = synchronized(lifecycleLock) {
-        val current = credentials ?: return@synchronized
-        if (current.mode != from || current.baseUrl != renewed.baseUrl) return@synchronized
-        credentials = current.copy(mode = renewed.mode)
-        rest = null
-        configApi = null
+    fun adoptRenewal(from: AuthMode?, renewed: Credentials) {
+        var after: (() -> Unit)? = null
+        synchronized(lifecycleLock) {
+            val current = credentials
+            if (current == null) {
+                // Closed for a dashboard switch: the sign-in about to resume takes the renewal.
+                pendingRenewals[renewed.baseUrl] = from to renewed
+                return@synchronized
+            }
+            if (current.mode != from || current.baseUrl != renewed.baseUrl) return@synchronized
+            // The unlock setting is saved past this connection: its own copy may be the older one.
+            val updated = current.copy(mode = renewed.mode, requireBiometric = renewed.requireBiometric)
+            rest = null
+            configApi = null
+            after = if (!signedIn && !manualClose && signInsUnderWay == 0 && terminalAuthFailedCredentials == current) {
+                // The renewed grant replaces the one that failed: clear the failure and connect again.
+                resumeSavedLocked(updated) { store.saveTakenOver(from, it) }
+            } else {
+                // Saved too: a restart before the next renewal would load the retired grant over it.
+                credentials = updated
+                store.saveTakenOver(from, updated)
+                null
+            }
+        }
+        after?.invoke()
     }
 
     private fun close(endsSignIn: Boolean) {
@@ -709,6 +747,7 @@ class Connection(
             manualClose = true
             signedIn = false
             credentials = null
+            pendingRenewals.clear()
             openSocketOwner = null
             terminalAuthFailedCredentials = null
             synchronized(reconnectLock) {
@@ -770,7 +809,7 @@ class Connection(
         val action: (() -> Unit)? = synchronized(lifecycleLock) {
             when {
                 signedIn -> ({ foregrounded() })
-                manualClose -> null
+                manualClose || signInsUnderWay > 0 -> null
                 else -> {
                     val saved = loadCredentials()
                     if (saved != null && saved == terminalAuthFailedCredentials) {

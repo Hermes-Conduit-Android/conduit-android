@@ -4,6 +4,7 @@ import app.conduit.android.data.BotWorkApi
 import app.conduit.android.data.BotWorkStore
 import app.conduit.android.data.BotWorkTransport
 import app.conduit.android.launch.ConduitSessionLink
+import app.conduit.android.launch.PendingLink
 import app.conduit.android.launch.SessionLinkBus
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
@@ -26,6 +27,8 @@ class SessionLinkRouteTest {
         VoiceLaunch.clear()
     }
 
+    private fun waiting() = SessionLinkBus.pending.value!!
+
     @Test
     fun routeIsTheStoredChatRoute() {
         assertEquals(ChatStoredRoute.build(id), sessionLinkRoute(ConduitSessionLink(id, null), onScreenStored = null))
@@ -44,7 +47,7 @@ class SessionLinkRouteTest {
     fun busSetAndConsume() {
         val link = ConduitSessionLink(id, "bot")
         SessionLinkBus.set(link)
-        assertEquals(link, SessionLinkBus.pending.value)
+        assertEquals(PendingLink(link), SessionLinkBus.pending.value)
         SessionLinkBus.consume()
         assertNull(SessionLinkBus.pending.value)
     }
@@ -53,16 +56,28 @@ class SessionLinkRouteTest {
     fun openNavigatesAndConsumes() {
         SessionLinkBus.set(ConduitSessionLink(id, "bot"))
         val opened = mutableListOf<String>()
-        openSessionLink(onScreenStored = null) { opened += it }
+        openSessionLink(waiting(), onScreenStored = null) { opened += it }
         assertEquals(listOf(ChatStoredRoute.build(id, "bot")), opened)
         assertNull(SessionLinkBus.pending.value)
+    }
+
+    @Test
+    fun aNewerLinkIsNeitherOpenedNorDroppedByTheOneBeforeIt() {
+        SessionLinkBus.set(ConduitSessionLink(id, "bot"), dashboard = "work")
+        val first = waiting()
+        val newer = ConduitSessionLink("20261009_170000_abc123", "bot")
+        SessionLinkBus.set(newer, dashboard = "home")
+        val opened = mutableListOf<String>()
+        openSessionLink(first, onScreenStored = null) { opened += it }
+        assertEquals("the chat of the link whose dashboard was looked up", listOf(ChatStoredRoute.build(id, "bot")), opened)
+        assertEquals(PendingLink(newer, "home"), SessionLinkBus.pending.value)
     }
 
     @Test
     fun openConsumesEvenWhenTheChatIsAlreadyOnScreen() {
         SessionLinkBus.set(ConduitSessionLink(id, "bot"))
         val opened = mutableListOf<String>()
-        openSessionLink(onScreenStored = id) { opened += it }
+        openSessionLink(waiting(), onScreenStored = id) { opened += it }
         assertEquals(emptyList<String>(), opened)
         assertNull(SessionLinkBus.pending.value)
     }
@@ -81,6 +96,7 @@ class SessionLinkRouteTest {
         var refreshes = 0
         val opened = mutableListOf<String>()
         openSessionLink(
+            waiting(),
             onScreenStored = null,
             botWorkStore = store,
             onCatalogRefresh = { refreshes += 1 },
@@ -98,6 +114,7 @@ class SessionLinkRouteTest {
         var refreshes = 0
         val opened = mutableListOf<String>()
         openSessionLink(
+            waiting(),
             onScreenStored = null,
             botWorkStore = store,
             onCatalogRefresh = { refreshes += 1 },
@@ -114,12 +131,35 @@ class SessionLinkRouteTest {
         val opened = mutableListOf<String>()
         var alreadyOnScreen: ConduitSessionLink? = null
         openSessionLink(
+            waiting(),
             onScreenStored = id,
             onAlreadyOnScreen = { alreadyOnScreen = it },
         ) { opened += it }
         assertEquals(emptyList<String>(), opened)
         assertEquals(link, alreadyOnScreen)
         assertNull(SessionLinkBus.pending.value)
+    }
+
+    @Test
+    fun aChatOfTheSameIdOnAnotherDashboardIsNotTheOneOnScreen() {
+        val route = ChatStoredRoute.PATTERN
+        val far = "far/{dashboard}/$route"
+        assertEquals(id, chatOnScreen(route, id, dashboard = null, farId = null))
+        assertEquals(id, chatOnScreen(far, id, dashboard = "work", farId = "work"))
+        assertNull(chatOnScreen(route, id, dashboard = null, farId = "work"))
+        assertNull(chatOnScreen(far, id, dashboard = "work", farId = null))
+        assertNull(chatOnScreen(far, id, dashboard = "work", farId = "third"))
+        assertNull(chatOnScreen("sessions", id, dashboard = null, farId = null))
+    }
+
+    @Test
+    fun aChatOfTheSameIdInAnotherProfileIsNotTheOneOnScreen() {
+        val far = "far/{dashboard}/${ChatStoredRoute.PATTERN}"
+        fun open(openProfile: String?, profile: String?) = chatOnScreen(far, id, "work", "work", openProfile, profile)
+        assertNull(open("atlas", "mira"))
+        assertEquals(id, open("atlas", "atlas"))
+        assertEquals("a link without a profile", id, open("atlas", null))
+        assertEquals("a chat opened without one", id, open(null, "mira"))
     }
 
     @Test

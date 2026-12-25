@@ -1295,6 +1295,17 @@ object BotsWorkstreamsLogic {
         }
     }
 
+    /** The same for the other combined dashboards' [bots]: [waits] is what each dashboard lists, by its id. */
+    fun uncoveredFarBots(
+        bots: List<BotProfile>,
+        statuses: Map<String, BotPortraitStatus>,
+        waits: Map<String, List<NeedsYouItem>>,
+    ): List<Pair<BotProfile, Int>> = bots.mapNotNull { bot ->
+        val count = (statuses[bot.key] as? BotPortraitStatus.NeedsYou)?.count ?: 0
+        val listed = waits[bot.dashboardId].orEmpty().any { it.profile.equals(bot.name, ignoreCase = true) }
+        if (count > 0 && !listed) bot to count else null
+    }
+
     /** Aggregate Needs You badge count across [needsYouItems], uncovered bots, and unread chats. */
     fun totalNeedsYouCount(
         needsYouItems: List<NeedsYouItem>,
