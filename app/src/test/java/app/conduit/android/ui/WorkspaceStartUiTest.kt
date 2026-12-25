@@ -102,6 +102,24 @@ class WorkspaceStartUiTest {
     }
 
     @Test
+    fun `a folder picked while the projects load again stays when they answer`() {
+        show("/w")
+        waitFor("Other")
+        compose.onNodeWithText("Other").performClick()
+        waitFor("project.txt")
+        connection.projectsGate = CompletableDeferred()
+        compose.activityRule.scenario.recreate()
+        show("/w")
+        compose.onNodeWithText("This chat's folder").performClick()
+        waitFor("chat.txt")
+        connection.projectsGate?.complete(Unit)
+        waitFor("Other")
+        compose.waitForIdle()
+        compose.onNodeWithText("chat.txt").assertExists()
+        compose.onNodeWithText("project.txt").assertDoesNotExist()
+    }
+
+    @Test
     fun `it doesn't say there is no folder before the projects answer`() {
         connection.projectsGate = CompletableDeferred()
         connection.projectsResult = emptyList()

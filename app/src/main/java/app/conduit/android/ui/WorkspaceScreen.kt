@@ -163,7 +163,7 @@ fun WorkspaceScreen(
     val found = controller.found?.takeIf { it.root == controller.root && it.words == words }
     val searching = showsSearch && found?.round != controller.round
 
-    LaunchedEffect(controller, initialPath) { controller.start(initialPath, pickedRoot) }
+    LaunchedEffect(controller, initialPath) { controller.start(initialPath) { pickedRoot } }
     // A new word, folder or round ends the search before it.
     LaunchedEffect(controller, controller.root, controller.round, words, showsSearch) {
         if (!searching) return@LaunchedEffect
@@ -422,7 +422,7 @@ fun WorkspaceScreen(
                     actionLabel = controller.error?.let { tr("Try Again") },
                     actionIcon = Icons.Rounded.Refresh,
                     onAction = controller.error?.let {
-                        { scope.launch { controller.start(initialPath, pickedRoot) } }
+                        { scope.launch { controller.start(initialPath) { pickedRoot } } }
                     },
                 )
                 controller.error != null && controller.root?.let { controller.entries[it] } == null -> ConduitEmptyState(
@@ -636,10 +636,10 @@ private class WorkspaceController(
     val starting get() = starts > 0
 
     /**
-     * Opens [picked], the folder the person chose, when it still is one of the roots, else the first. Runs
+     * Opens [picked], the folder the person chose last, when it still is one of the roots, else the first. Runs
      * again when the chat's folder becomes known, which cancels the run before it, reads and all.
      */
-    suspend fun start(initialPath: String?, picked: String?) {
+    suspend fun start(initialPath: String?, picked: () -> String?) {
         starts++
         try {
             val chat = initialPath?.trim()?.takeIf { it.isNotEmpty() }
@@ -649,10 +649,12 @@ private class WorkspaceController(
             }
             coroutineScope {
                 // The chat's folder doesn't need the projects, which may take long or fail.
-                val known = if (picked == null) roots.isNotEmpty() else roots.any { it.path == picked }
-                val opening = if (known) launch { openFirst(picked) } else null
+                val before = picked()
+                val known = if (before == null) roots.isNotEmpty() else roots.any { it.path == before }
+                val opening = if (known) launch { openFirst(before) } else null
                 if (!projectsRead) readProjects()
-                if (opening == null) openFirst(picked)
+                // Asked again: another folder may have been chosen while the projects were read.
+                if (opening == null) openFirst(picked())
             }
         } finally {
             starts--
