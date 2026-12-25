@@ -127,6 +127,29 @@ class ReadAloudControllerTest {
         }
     }
 
+    @Test fun `once a reply is handed back, the assistant and Read Aloud each keep to their own Hermes`() {
+        val app = RuntimeEnvironment.getApplication()
+        val here = mutableListOf<String>()
+        val there = mutableListOf<String>()
+        val assistant = ReplySpeaker(app) { hermes(mutableListOf(), onFinish = { kotlinx.coroutines.awaitCancellation() }) }
+        val controller = controller(app, here, mutableListOf())
+        try {
+            assistant.speak("From the assistant", VoiceSpeechOutput.Hermes, rate = 1f) {}
+            assertTrue(controller.adopt("m1", "From the assistant", assistant))
+            assertTrue(controller.handBack { _, _, _ -> true })
+            controller.toggle("m2", "From there", from = hermes(there))
+            ShadowLooper.idleMainLooper()
+            assertEquals(listOf("From there"), there)
+
+            assistant.speak("The next answer", VoiceSpeechOutput.Hermes, rate = 1f) {}
+            ShadowLooper.idleMainLooper()
+            assertEquals(listOf("From there"), there)
+            assertEquals(listOf("The next answer"), here)
+        } finally {
+            assistant.shutdown(); controller.release()
+        }
+    }
+
     @Test fun `the media controls can pause a reading before its first sound`() {
         val app = RuntimeEnvironment.getApplication(); val end = CompletableDeferred<Boolean>()
         val controller = controller(app, mutableListOf(), mutableListOf(), onFinish = { end.await() })
@@ -448,6 +471,13 @@ class ReadAloudControllerTest {
             assertTrue(controller.adopt("m-held", "Held reply.", third))
             assertEquals(ReadAloudController.State.Playing("m-held"), controller.state); assertTrue(controller.isPaused)
             controller.togglePause(); assertFalse(controller.isPaused); assertFalse(third.isPaused)
+
+            // It can go back the way it came, still being read.
+            cancelled = false; assertTrue(controller.holdsAdopted)
+            var back: ReplySpeaker? = null
+            assertTrue(controller.handBack { id, _, speaker -> back = speaker; controller.stop(); id == "m-held" })
+            assertTrue(third === back); assertTrue(third.isSpeaking); assertFalse(cancelled)
+            assertEquals(ReadAloudController.State.Idle, controller.state); assertFalse(controller.holdsAdopted); assertFalse(controller.handBack { _, _, _ -> true })
         } finally {
             prevGate.complete(true); gate.complete(true)
             idle.shutdown(); first.shutdown(); second.shutdown(); third.shutdown(); controller.release()

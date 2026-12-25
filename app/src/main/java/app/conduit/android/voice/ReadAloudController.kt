@@ -27,7 +27,7 @@ import app.conduit.android.ui.InlineAudio
  * Now Playing).
  */
 class ReadAloudController(
-    context: Context,
+    private val context: Context,
     private val prefs: VoicePrefs,
     private val backend: () -> VoiceBackend?,
 ) : ReplyPlayback.Source {
@@ -56,6 +56,7 @@ class ReadAloudController(
     private var speaker = ReplySpeaker(context, voice)
     private var activeStream: ReplySpeaker.Stream? = null
     private var activeSerial = 0L
+    private var adoptedSerial = -1L
 
     // The reply followed automatically as it streams (Read replies aloud).
     private var autoId: String? = null
@@ -241,7 +242,7 @@ class ReadAloudController(
         ) ?: return false
         InlineAudio.pause()
         if (autoId != null) { autoStoppedId = autoId; clearAuto() }
-        activeSerial = serial; activeStream = null
+        activeSerial = serial; adoptedSerial = serial; activeStream = null
         if (speaker !== incoming) { val prev = speaker; speaker = incoming; prev.shutdown() }
         // It reads later replies too, each through its own chat's Hermes.
         source = null
@@ -254,6 +255,22 @@ class ReadAloudController(
         report()
         pauseWake {}
         return true
+    }
+
+    /** Still on the reply it [adopt]ed: playing or paused, with nothing else read since. */
+    val holdsAdopted: Boolean get() = nowReading != null && adoptedSerial == activeSerial
+
+    /** Gives the [adopt]ed reply back to [take], playing or paused, without interrupting it. */
+    fun handBack(take: (messageId: String, text: String, speaker: ReplySpeaker) -> Boolean): Boolean {
+        val reading = nowReading?.takeIf { holdsAdopted } ?: return false
+        val given = speaker
+        // First, as the new owner ends the old one, and that is now the same reply.
+        speaker = ReplySpeaker(context, voice); activeSerial++
+        given.backend = backend // The assistant's own again, whatever is read here next.
+        val taken = take(reading.messageId, reading.title, given)
+        if (!taken) given.shutdown()
+        finishReading(State.Idle)
+        return taken
     }
 
     private fun beginPlayback(serial: Long, messageId: String, content: String, finish: Boolean) {

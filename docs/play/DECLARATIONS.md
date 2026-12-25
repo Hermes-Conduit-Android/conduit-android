@@ -94,6 +94,17 @@ ten minutes without an answer. It records nothing. **Demo video:** [FILL:
 ask the assistant a question → lock the phone → pause and stop the reply
 on the lock screen].
 
+### Display over other apps (`SYSTEM_ALERT_WINDOW`)
+
+**Use:** an optional floating bubble that brings the assistant's chat back
+after the user leaves it. It is off by default. The user turns on
+**Floating bubble**, reads why the permission is needed and allows it on
+Android's own screen. The bubble is 64 dp, shows the bot's picture and its
+status, appears only after the user leaves an assistant chat, and goes
+when it is tapped or dragged to the bottom. It shows no ads and no message
+text, and covers nothing else. Everything else works
+without the permission.
+
 ## 2. Data safety form
 
 The developer operates no server and collects nothing. Everything below

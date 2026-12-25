@@ -72,7 +72,7 @@ fun ConduitBackdrop(
 ) {
     val isDark = AppearanceSettings.isDark
     val context = LocalContext.current
-    val motionAllowed = remember(context) { isBackdropMotionAllowed(context) }
+    val motionAllowed = remember(context) { isMotionAllowed(context) }
     val animatedAccent = animateColorAsState(
         targetValue = glowTint ?: ConduitColors.Accent,
         animationSpec = tween(
@@ -267,7 +267,8 @@ private fun rememberBackdropDrift(drifts: Boolean): State<Float> {
     return drift
 }
 
-private fun isBackdropMotionAllowed(context: Context): Boolean {
+/** Off under Reduce Motion and Power Save. */
+internal fun isMotionAllowed(context: Context): Boolean {
     if (isReduceMotionEnabled(context)) return false
     val power = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
     return power?.isPowerSaveMode != true

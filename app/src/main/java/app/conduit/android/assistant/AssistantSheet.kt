@@ -49,7 +49,9 @@ import app.conduit.android.ui.orbs.*
 import app.conduit.android.ui.theme.*
 import app.conduit.android.voice.*
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 
 private const val REDUCED_EXIT_MS = 120L
@@ -81,6 +83,7 @@ internal data class AssistantStageState(
     val phoneChangeBatch: List<PhoneChangePrompt> = emptyList(), val phoneChangeWaiting: Int = 0,
     val phoneAutoAdded: PhoneAutoAdded? = null, val canOpenClock: Boolean = false,
     val phoneChangeError: PhoneChangeFailure? = null, val speech: AssistantSpeech.State = AssistantSpeech.State.None,
+    val leavesBubble: Boolean = false,
 ) {
     val botName: String get() = headerTitle.trim().ifEmpty { "Hermes" }
     val holdsReply: Boolean get() = speech != AssistantSpeech.State.None
@@ -112,7 +115,7 @@ internal fun AssistantOverlay(activity: AssistantActivity) {
     var minimising by remember(gen) { mutableStateOf(false) }
     // Not local functions: references to those count as equal across launches, so the buttons would keep the last launch's state.
     val requestDismiss: () -> Unit = { if (!dismissing) { dismissing = true; visible = false; activity.stopVoiceForDismiss() } }
-    val requestMinimise: () -> Unit = { if (!dismissing) { minimising = true; dismissing = true; visible = false; activity.activeDictation?.leave() } }
+    val requestMinimise: () -> Unit = { if (!dismissing) { minimising = true; dismissing = true; visible = false; activity.beginMinimise() } }
     fun finishDismiss() { if (minimising) activity.minimise() else activity.closeOverlay() }
 
     LaunchedEffect(gen, gate != AssistantGate.Checking) { if (gate != AssistantGate.Checking && !dismissing) visible = true }
@@ -123,17 +126,22 @@ internal fun AssistantOverlay(activity: AssistantActivity) {
     }
     BackHandler { if (dismissing) finishDismiss() else requestDismiss() }
     if (gate == AssistantGate.Checking) { Box(Modifier.fillMaxSize()); return }
+    val chat = activity.session?.chat
+    val hasMessages by remember(chat) { chat?.state?.map { it.messages.isNotEmpty() }?.distinctUntilChanged() ?: flowOf(false) }.collectAsStateWithLifecycle(false)
+    val leavesBubble = activity.bubbleAllowed && hasMessages && !activity.lockScreenMode && gate == AssistantGate.Ready
 
     AssistantScaffold(
-        visible, reduceMotion, requestDismiss,
+        visible, reduceMotion, if (leavesBubble) requestMinimise else requestDismiss,
+        closeLabel = if (leavesBubble) tr("Minimize assistant") else tr("Close assistant"),
         onSwipeUp = if (gate == AssistantGate.Ready) activity::openInConduit else null,
         triggerGeneration = gen, emphasizeTrigger = gate == AssistantGate.Ready,
+        shrinksTo = if (minimising && leavesBubble && !reduceMotion) activity.assistantPrefs.run { TransformOrigin(if (bubbleOnLeft) 0f else 1f, bubbleHeight * 0.9f) } else null,
     ) {
         Crossfade(targetState = gate, animationSpec = ConduitMotion.settleSpec(reduceMotion), label = "assistantStage") { g ->
             when (g) {
                 AssistantGate.SignedOut -> AssistantGateBody(tr("Conduit isn't signed in"), tr("Sign in to Conduit to use the assistant."), tr("Open Conduit"), activity::openInConduit, requestDismiss)
                 AssistantGate.Locked -> AssistantGateBody(tr("Unlock Conduit"), tr("Unlock with biometrics to use the assistant."), tr("Unlock Conduit"), activity::unlock, requestDismiss, enabled = !activity.unlocking)
-                AssistantGate.Ready -> AssistantReadyContent(activity, reduceMotion, requestDismiss, requestMinimise)
+                AssistantGate.Ready -> AssistantReadyContent(activity, reduceMotion, leavesBubble, requestDismiss, requestMinimise)
                 AssistantGate.Checking -> Unit
             }
         }
@@ -171,7 +179,7 @@ internal fun AssistantGateBody(title: String, message: String, actionLabel: Stri
 }
 
 @Composable
-private fun AssistantReadyContent(activity: AssistantActivity, reduceMotion: Boolean, onClose: () -> Unit, onMinimise: () -> Unit) {
+private fun AssistantReadyContent(activity: AssistantActivity, reduceMotion: Boolean, leavesBubble: Boolean, onClose: () -> Unit, onMinimise: () -> Unit) {
     val context = LocalContext.current
     val app = context.applicationContext as? ConduitApp ?: return
     val session = activity.session ?: run {
@@ -252,7 +260,7 @@ private fun AssistantReadyContent(activity: AssistantActivity, reduceMotion: Boo
         )
     })
     // One owner for both modes, so opening or closing the keyboard never cuts a reply off.
-    val speech = remember(chat) { AssistantSpeech(ReplySpeaker(context) { app.voiceBackend }.forAssistant()) }
+    val speech = remember(chat) { session.speech ?: AssistantSpeech(ReplySpeaker(context) { app.voiceBackend }.forAssistant()) }
     DisposableEffect(speech) {
         activity.activeSpeech = speech
         speech.onChange = activity::syncReply
@@ -355,7 +363,7 @@ private fun AssistantReadyContent(activity: AssistantActivity, reduceMotion: Boo
     var draftConfirmationKey by remember(chat) { mutableStateOf<Any?>(null) }
     var speakTyped by remember { mutableStateOf(prefs.speakTypedReplies) }
     // Opened again with nothing being said, it starts the way it is set to.
-    LaunchedEffect(activity.launchGeneration) {
+    LaunchedEffect(activity.returns) {
         if (!lock && !speech.isHeld && !state.busy && draft.isBlank() && (hasMicPermission || prefs.startWith == AssistantStart.Keyboard)) {
             mode = if (prefs.startWith == AssistantStart.Keyboard) AssistantMode.Keyboard else AssistantMode.Voice
         }
@@ -378,7 +386,7 @@ private fun AssistantReadyContent(activity: AssistantActivity, reduceMotion: Boo
             0f, controller?.liveTranscript.orEmpty(), controller?.pendingUserText.orEmpty(),
             app.voicePrefs.animateCallOrb, reduceMotion, canShot, canText, attachShot, attachText, blocked,
             waitingForContext, draft, activity.sendingPrompt, speakTyped,
-            phoneBatch, if (phoneBatch.isNotEmpty()) phonePrompts.size else 0, visibleAutoAdded, canOpenClock, visibleChangeError, speech.state,
+            phoneBatch, if (phoneBatch.isNotEmpty()) phonePrompts.size else 0, visibleAutoAdded, canOpenClock, visibleChangeError, speech.state, leavesBubble,
         ),
         AssistantStageActions(
             onToggleScreenshot = {
@@ -395,7 +403,7 @@ private fun AssistantReadyContent(activity: AssistantActivity, reduceMotion: Boo
             onOpenInConduit = activity::openInConduit,
             onModeChange = { mode = it },
             onClose = onClose,
-            onMinimise = onMinimise.takeIf { !lock && (speech.isHeld || turn.isWaiting) },
+            onMinimise = onMinimise.takeIf { !lock && (speech.isHeld || turn.isWaiting || leavesBubble) },
             onDraftChange = {
                 draftConfirmationKey = nextDraftConfirmationKey(draft, it, draftConfirmationKey, confirmationKey)
                 draft = it
@@ -486,11 +494,16 @@ internal fun AssistantReadyStage(
                     Text(state.headerTitle, style = MaterialTheme.typography.titleSmall, color = ConduitColors.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (state.lockScreenMode) Text(tr("Lock screen · voice only"), style = MaterialTheme.typography.labelSmall, color = ConduitColors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
+                // Close stays last, at the edge, whichever others show, and clear of Minimize, which keeps the reply.
+                val slot = Modifier.minimumInteractiveComponentSize()
                 if (!state.lockScreenMode && state.mode == AssistantMode.Voice) {
-                    ConduitCircleButton(Icons.Rounded.Keyboard, tr("Keyboard"), { Haptics.tap(view); actions.onModeChange(AssistantMode.Keyboard) }, iconSize = 18.dp, tint = ConduitColors.TextSecondary)
+                    ConduitCircleButton(Icons.Rounded.Keyboard, tr("Keyboard"), { Haptics.tap(view); actions.onModeChange(AssistantMode.Keyboard) }, Modifier.padding(end = ConduitSpacing.SM).then(slot), iconSize = 18.dp, tint = ConduitColors.TextSecondary)
                 }
-                actions.onMinimise?.let { ConduitCircleButton(Icons.Rounded.KeyboardArrowDown, tr("Minimize"), { Haptics.tap(view); it() }, iconSize = 18.dp, tint = ConduitColors.TextSecondary) }
-                ConduitCircleButton(ConduitIcons.Xmark, tr("Close"), actions.onClose, iconSize = 18.dp, tint = ConduitColors.TextSecondary)
+                actions.onMinimise?.let {
+                    val icon = if (state.leavesBubble) Icons.Rounded.BubbleChart else Icons.Rounded.KeyboardArrowDown
+                    ConduitCircleButton(icon, if (state.leavesBubble) tr("Minimize to bubble") else tr("Minimize"), { Haptics.tap(view); it() }, slot, iconSize = 18.dp, tint = ConduitColors.TextSecondary)
+                }
+                ConduitCircleButton(ConduitIcons.Xmark, tr("Close"), actions.onClose, slot, iconSize = 18.dp, tint = ConduitColors.TextSecondary)
             }
         }
         val middleScroll = rememberScrollState()
@@ -578,6 +591,9 @@ internal fun AssistantReadyStage(
 internal fun AssistantScaffold(
     visible: Boolean, reduceMotion: Boolean, onClose: () -> Unit,
     onSwipeUp: (() -> Unit)? = null, triggerGeneration: Int = 0, emphasizeTrigger: Boolean = true,
+    closeLabel: String = tr("Close assistant"),
+    /** About where the bubble will be, for the overlay to shrink towards as it fades. */
+    shrinksTo: TransformOrigin? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val isDark = AppearanceSettings.isDark; val view = LocalView.current; val density = LocalDensity.current
@@ -607,8 +623,10 @@ internal fun AssistantScaffold(
     } else Modifier
 
     CompositionLocalProvider(LocalAssistantTriggerMotion provides motion) {
-        Box(Modifier.fillMaxSize()) {
-            Box(Modifier.matchParentSize().then(swipeMod).clickable(remember { MutableInteractionSource() }, null, enabled = visible, role = Role.Button, onClickLabel = tr("Close assistant"), onClick = onClose))
+        Box(Modifier.fillMaxSize().graphicsLayer {
+            if (shrinksTo != null) { transformOrigin = shrinksTo; scaleX = 0.1f + 0.9f * motion.fadeAlpha; scaleY = scaleX }
+        }) {
+            Box(Modifier.matchParentSize().then(swipeMod).clickable(remember { MutableInteractionSource() }, null, enabled = visible, role = Role.Button, onClickLabel = closeLabel, onClick = onClose))
             Box(
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                     .graphicsLayer { alpha = motion.fadeAlpha.coerceIn(0f, 1f); if (!reduceMotion) translationY = (1f - motion.riseProgress) * 28.dp.toPx() + dragLiftPx }

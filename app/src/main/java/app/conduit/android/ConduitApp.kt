@@ -331,6 +331,10 @@ class ConduitApp : Application() {
     /** Disk + memory cache of circular bot avatars for notifications. */
     lateinit var notificationAvatarCache: NotificationAvatarCache
         private set
+
+    /** [profile]'s picture as notifications draw it, or null while there is none. */
+    fun notificationPicture(profile: String): android.graphics.Bitmap? = notificationAvatarCache.get(profile, currentDashboardScope())
+
     private val avatarFillLock = Any()
     private var notificationAvatarFill: Job? = null
     private var rosterScope: String? = null

@@ -38,7 +38,11 @@ import kotlinx.coroutines.flow.*
 
 enum class AssistantMode { Voice, Keyboard }
 enum class AssistantGate { Checking, SignedOut, Locked, Ready }
-data class AssistantSession(val chat: ChatViewModel, val profile: String)
+internal data class AssistantSession(
+    val chat: ChatViewModel, val profile: String,
+    /** Already speaking, when the reply came back from Conduit's own chat. */
+    val speech: AssistantSpeech? = null,
+)
 
 private const val MAX_SCREENSHOT_EDGE = 1920
 private const val SCREENSHOT_QUALITY = 85
@@ -91,6 +95,8 @@ class AssistantActivity : FragmentActivity() {
     internal var sendingPrompt by mutableStateOf(false)
     internal var token by mutableStateOf<String?>(null)
     internal var launchGeneration by mutableIntStateOf(0)
+    /** How often this chat was come back to. */
+    internal var returns by mutableIntStateOf(0); private set
 
     private var prepareJob: Job? = null
     private var visibleOwner: ChatViewModel? = null
@@ -105,6 +111,8 @@ class AssistantActivity : FragmentActivity() {
 
     /** Waiting behind the other apps with a chat to come back to. */
     internal var isAway = false; private set
+    /** Shrinking into the bubble, which is there from the start. */
+    private var isLeaving = false
     private var awayJob: Job? = null
     private var needsYou = false
     /** Something is in front of it, though Android may not call it stopped yet. */
@@ -114,7 +122,15 @@ class AssistantActivity : FragmentActivity() {
     private var reopens = false
     private var wakePaused = false
     private val hasReply get() = activeSpeech?.isHeld == true || activeTurn?.isWaiting == true
-    private val keepsChat get() = hasReply && gate == AssistantGate.Ready && !lockScreenMode && session != null && !isFinishing
+    private val keepsChat get() = (hasReply || leavesBubble) && gate == AssistantGate.Ready && !lockScreenMode && session != null && !isFinishing
+
+    internal var bubble: AssistantBubble? = null; private set
+    internal var bubbleAllowed by mutableStateOf(false); private set
+    /** With the bubble on, a chat with something in it stays within reach. */
+    internal val leavesBubble get() = bubbleAllowed && session?.chat?.state?.value?.messages?.isNotEmpty() == true
+    private var bubbleState = ReplyState.None
+    private var answerReady = false
+    private var stoppedByPerson = false
 
     private val reply = object : ReplyPlayback.Source {
         override val opens get() = Intent(applicationContext, AssistantActivity::class.java).setAction(Intent.ACTION_ASSIST)
@@ -125,7 +141,7 @@ class AssistantActivity : FragmentActivity() {
             if (dictation?.isCapturing != true) activeSpeech?.resume() else if (byPerson) dictation.toggleSpeech()
         }
         // The wake phrase first: whoever takes over pauses it for themselves.
-        override fun stop() { pauseWake(false); activeSpeech?.stop(); activeTurn?.end() }
+        override fun stop() { pauseWake(false); stoppedByPerson = true; activeSpeech?.stop(); activeTurn?.end(); stoppedByPerson = false }
     }
 
     private val screenOffReceiver = object : BroadcastReceiver() {
@@ -183,6 +199,7 @@ class AssistantActivity : FragmentActivity() {
     override fun onStart() {
         super.onStart()
         visibleChatStarted = true
+        bubbleAllowed = AssistantBubble.isAllowed(this, assistantPrefs)
         syncVisibleChat()
         syncKeepScreenOn()
     }
@@ -191,6 +208,10 @@ class AssistantActivity : FragmentActivity() {
         super.onResume()
         app?.connection?.foregrounded()
         isBehind = false
+        if (isAway) {
+            returns++
+            activeDictation?.comeBack(listens = assistantPrefs.startWith == AssistantStart.Voice) // Back before Android called it stopped.
+        }
         endAway()
         if (asksToUnlock) askToUnlock()
         if (reopens) { reopens = false; launchGeneration++ }
@@ -209,7 +230,13 @@ class AssistantActivity : FragmentActivity() {
     }
 
     override fun onStop() {
-        if (keepsChat && !isChangingConfigurations) goAway() else stopVoiceForDismiss()
+        if (keepsChat && !isChangingConfigurations) {
+            val wasAway = isAway
+            goAway()
+            setVoiceActive(false)
+            // So closing whatever covers it doesn't uncover it. The lock screen it is asking to open covers it only for now.
+            if (!wasAway && !asksToUnlock) moveTaskToBack(true)
+        } else stopVoiceForDismiss()
         visibleChatStarted = false
         clearVisibleChat()
         syncKeepScreenOn()
@@ -233,21 +260,27 @@ class AssistantActivity : FragmentActivity() {
         super.onDestroy()
     }
 
-    /** Leaves with the overlay faded out, if there is still a reply to keep. */
-    internal fun minimise() { reopens = true; if (!keepsChat || !moveTaskToBack(true)) closeOverlay() }
+    /** The overlay starts to go: the bubble shows at once and the microphone is off. */
+    internal fun beginMinimise() { activeDictation?.leave(); isLeaving = true; syncReply() }
+
+    /** Leaves with the overlay faded out, if there is still a chat to keep. */
+    internal fun minimise() {
+        reopens = true
+        if (!keepsChat || !moveTaskToBack(true)) return closeOverlay()
+        // At once: Android can take its time to stop it, and until then the reply would play on without its bubble.
+        isBehind = true
+        goAway()
+    }
 
     private fun screenGone() { if (!keepsChat || !moveTaskToBack(true)) closeOverlay() }
 
-    /** Out of sight with a reply that carries on: the microphone is off and what the screen showed is forgotten. */
+    /** Out of sight with a chat to come back to: the microphone is off and what the screen showed is forgotten. */
     private fun goAway() {
         if (isAway) return
         isAway = true
         activeDictation?.leave()
-        setVoiceActive(false)
         clearContext(); token = null
         syncReply()
-        // So closing whatever covers it doesn't uncover it. The lock screen it is asking to open covers it only for now.
-        if (!asksToUnlock) moveTaskToBack(true)
         val chat = session?.chat ?: return
         awayJob = lifecycleScope.launch {
             chat.state.map { it.busy to it.needsUser }.distinctUntilChanged().collectLatest { (busy, needsUser) ->
@@ -261,7 +294,7 @@ class AssistantActivity : FragmentActivity() {
     }
 
     private fun endAway() {
-        isAway = false; needsYou = false
+        isAway = false; isLeaving = false; needsYou = false; answerReady = false; bubbleState = ReplyState.None
         awayJob?.cancel(); awayJob = null
         syncReply()
     }
@@ -281,6 +314,24 @@ class AssistantActivity : FragmentActivity() {
         }
         app?.replies?.report(reply, botName(), state)
         pauseWake(isAway && state.hasControls)
+        syncBubble(state)
+    }
+
+    private fun syncBubble(reply: ReplyState) {
+        bubbleAllowed = AssistantBubble.isAllowed(this, assistantPrefs)
+        val chat = session?.chat?.state?.value
+        if (!(isAway || isLeaving) || !bubbleAllowed || chat == null) { bubble?.hide(); return }
+        // Hermes may also be answering a typed question that nobody asked to hear.
+        val state = if (reply != ReplyState.None || !chat.busy) reply else if (needsYou) ReplyState.NeedsYou else ReplyState.Thinking
+        val last = chat.messages.lastOrNull { it.role == Role.User || it.role == Role.Assistant && it.text.isNotBlank() }
+        answerReady = state == ReplyState.None &&
+            (answerReady || bubbleState != ReplyState.None && !stoppedByPerson && chat.error == null && last?.role == Role.Assistant)
+        bubbleState = state
+        val shown = bubble ?: AssistantBubble(
+            applicationContext, assistantPrefs, picture = { session?.let { app?.notificationPicture(it.profile) } },
+            onOpen = ::bringForward, onDismiss = ::closeOverlay,
+        ).also { bubble = it }
+        shown.show(BubbleLook(botName(), state, answerReady))
     }
 
     private fun pauseWake(paused: Boolean) {
@@ -302,8 +353,11 @@ class AssistantActivity : FragmentActivity() {
      * On the lock screen, where the assistant may be used without unlocking, it always starts fresh.
      */
     private fun returnsToChat(intent: Intent): Boolean {
-        if (!intent.getBooleanExtra(EXTRA_RETURN, false)) return false
+        val leadsBack = intent.getBooleanExtra(EXTRA_RETURN, false)
+        val bubbleWaits = isAway && bubble?.isShown == true && AssistantBubble.isAllowed(this, assistantPrefs)
+        if (!leadsBack && !bubbleWaits) return false
         if (gate != AssistantGate.Ready || lockScreenMode || session == null || isFinishing || isAppLocked()) return false
+        if (!leadsBack && isKeyguardLocked() && assistantPrefs.lockScreenAllowed(appLockEnabled())) return false
         asksToUnlock = isKeyguardLocked()
         token = intent.getStringExtra(EXTRA_TOKEN)
         token?.let { contextStore?.extendSession(it) }
@@ -329,7 +383,7 @@ class AssistantActivity : FragmentActivity() {
         val tasks = runCatching { getSystemService(ActivityManager::class.java).appTasks }.getOrDefault(emptyList())
         tasks.firstOrNull { task ->
             runCatching { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) task.taskInfo.taskId else task.taskInfo.id }.getOrNull() == taskId
-        }?.let { runCatching { it.moveToFront() } }
+        }?.let { runCatching { it.moveToFront() } } ?: runCatching { startActivity(reply.opens) }
     }
 
     private fun isKeyguardLocked() = AssistantActivityTestHooks.keyguardLocked ?: (keyguard?.isKeyguardLocked == true)
@@ -396,11 +450,14 @@ class AssistantActivity : FragmentActivity() {
         prepareJob = lifecycleScope.launch {
             try {
                 val current = activeProfile()
-                val requested = if (lockScreenMode) current else assistantPrefs.conversationProfile ?: current
+                val reading = chatInConduit?.takeIf { !lockScreenMode && app.readAloud.holdsAdopted && AssistantBubble.isAllowed(this@AssistantActivity, assistantPrefs) }
+                val requested = if (lockScreenMode) current else reading?.profile ?: assistantPrefs.conversationProfile ?: current
                 val (profile, remote) = resolveLocalProfile(app, current, requested)
-                val built = buildSession(app, profile)
+                val built = buildSession(app, profile, reading?.stored)
                 if (isFinishing || isDestroyed) return@launch
-                session = built
+                // On screen first: a reply taken back out of sight would have nothing to show for it.
+                if (reading == null) session = built
+                else if (!withStarted { takeReplyBack(app, built) }) return@launch prepareSession() // It ended meanwhile, so this is an ordinary start.
                 profiles = SessionsViewModel.orderProfiles(remote + built.profile, listOf(built.profile))
                 loadingConversation = false
             } catch (e: CancellationException) {
@@ -410,6 +467,17 @@ class AssistantActivity : FragmentActivity() {
                 errorMessage = t.message ?: tr("Conduit couldn't open the assistant chat.")
             }
         }
+    }
+
+    /** The reply Read Aloud took along into Conduit comes back here, still being read. */
+    private fun takeReplyBack(app: ConduitApp, chat: AssistantSession): Boolean {
+        if (!app.readAloud.holdsAdopted) return false
+        val speech = AssistantSpeech(ReplySpeaker(this) { app.voiceBackend }.forAssistant())
+        session = chat.copy(speech = speech)
+        activeSpeech = speech; speech.onChange = ::syncReply
+        voiceHeld = true; app.wake.microphoneHeld = true // First, or the wake phrase would listen in between.
+        app.readAloud.handBack(speech::adopt)
+        return true
     }
 
     /** Resolves [requested] locally without switching shared connection credentials, preserving active/remote casing. */
@@ -423,16 +491,16 @@ class AssistantActivity : FragmentActivity() {
         return resolved to remote
     }
 
-    private suspend fun buildSession(app: ConduitApp, profile: String): AssistantSession {
+    /** The chat [stored], or the one the Conversation setting asks for. */
+    private suspend fun buildSession(app: ConduitApp, profile: String, stored: String?): AssistantSession {
         val conn = app.conduitConnection; val dashId = { app.dashboardRegistry.activeId() }
         val onNotification: (ChatNotificationEvent) -> Unit = { handleChatNotification(app, it) }
         fun vm(key: String, create: () -> ChatViewModel) = ViewModelProvider(this, object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST") override fun <T : ViewModel> create(modelClass: Class<T>): T = create() as T
         })[key, ChatViewModel::class.java]
-        if (assistantPrefs.conversationTarget == AssistantConversationTarget.BotChat && !lockScreenMode) {
-            resolveLinkedBotChat(conn, profile)?.let { (stored, botProfile) ->
-                return AssistantSession(vm("assistant-bot-$botProfile-$stored-$launchId") { ChatViewModel.forStored(conn, stored, app.chatCache, profile = botProfile, onNotificationEvent = onNotification, dashboardIdProvider = dashId, hermesInboxStore = app.hermesInboxStore) }, botProfile)
-            }
+        val botChat = assistantPrefs.conversationTarget == AssistantConversationTarget.BotChat && !lockScreenMode
+        (stored?.let { it to profile } ?: if (botChat) resolveLinkedBotChat(conn, profile) else null)?.let { (id, owner) ->
+            return AssistantSession(vm("assistant-bot-$owner-$id-$launchId") { ChatViewModel.forStored(conn, id, app.chatCache, profile = owner, onNotificationEvent = onNotification, dashboardIdProvider = dashId, hermesInboxStore = app.hermesInboxStore) }, owner)
         }
         return AssistantSession(vm("assistant-new-$profile-$launchId") { ChatViewModel.forNew(conn, cache = app.chatCache, profile = profile, onNotificationEvent = onNotification, dashboardIdProvider = dashId, hermesInboxStore = app.hermesInboxStore) }, profile)
     }
@@ -558,7 +626,9 @@ class AssistantActivity : FragmentActivity() {
             else -> "conduit://new"
         }
         // With new words on their way the old reply is over, so it ends here instead.
-        if (!startVoiceCall && !sendingPrompt) handoffSpeakingToReadAloud(chat)
+        if (!startVoiceCall && !sendingPrompt && handoffSpeakingToReadAloud(chat)) {
+            chatInConduit = chat?.ids?.stored?.takeIf { it.isNotBlank() }?.let { ChatInConduit(it, profile) }
+        }
         stopVoiceForDismiss()
         if (startVoiceCall) VoiceLaunch.request(profile = profile, dashboardId = app?.dashboardRegistry?.activeId(), sessionId = targetSessionId)
         runCatching {
@@ -567,12 +637,12 @@ class AssistantActivity : FragmentActivity() {
         closeOverlay()
     }
 
-    private fun handoffSpeakingToReadAloud(chat: ChatViewModel?) {
-        val adopt = AssistantActivityTestHooks.onAdoptSpeech ?: app?.readAloud?.let { it::adopt } ?: return
+    private fun handoffSpeakingToReadAloud(chat: ChatViewModel?): Boolean {
+        val adopt = AssistantActivityTestHooks.onAdoptSpeech ?: app?.readAloud?.let { it::adopt } ?: return false
         val id = chat?.state?.value?.messages
             ?.lastOrNull { it.role == Role.Assistant && it.clarify == null && it.text.isNotBlank() }
             ?.id?.ifBlank { null } ?: "assistant-reply"
-        activeSpeech?.handoff { messageId, text, speaker -> adopt(messageId ?: id, text, speaker) }
+        return activeSpeech?.handoff { messageId, text, speaker -> adopt(messageId ?: id, text, speaker) } == true
     }
 
     internal fun stopVoiceForDismiss() { activeDictation?.close(); activeTurn?.end(); activeSpeech?.stop(); setVoiceActive(false); endAway() }
@@ -629,6 +699,13 @@ class AssistantActivity : FragmentActivity() {
         const val EXTRA_RETURN = "assistant_return"
         private const val EXTRA_LAUNCH_ID = "assistant_launch_id"
         private var live: WeakReference<AssistantActivity>? = null
+
+        private class ChatInConduit(val stored: String, val profile: String)
+        /** The chat whose reply Read Aloud last took over. It leads back here while that is still being read. */
+        private var chatInConduit: ChatInConduit? = null
+
+        /** Shows or hides the bubble of a chat out of sight, after its setting or permission changed. */
+        fun bubbleChanged() { live?.get()?.syncReply() }
 
         /** Ends a chat waiting out of sight, on signing out, switching, App Lock and calls. One on screen sees to itself. */
         fun endMinimised() {

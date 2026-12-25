@@ -29,7 +29,7 @@ internal fun ReplySpeaker.forAssistant() = object : AssistantReplySpeaker {
  * between them never cuts a reply off. It is held, playing or paused, until it finishes, new
  * words are sent, or the overlay closes.
  */
-internal class AssistantSpeech(private val speaker: AssistantReplySpeaker) {
+internal class AssistantSpeech(private var speaker: AssistantReplySpeaker) {
     /** Preparing until the first sound, which a Hermes voice can take seconds to send. */
     enum class State { None, Preparing, Playing, Paused }
 
@@ -51,21 +51,30 @@ internal class AssistantSpeech(private val speaker: AssistantReplySpeaker) {
         if (detached) return
         val current = Reply(text, messageId)
         reply = current; state = State.Preparing
-        speaker.speak(
-            text, useHermes, rate,
-            onStart = {
-                current.hasSound = true
-                if (reply === current && state == State.Preparing) change(State.Playing)
-            },
-            onEnd = { outcome ->
-                if (reply === current) {
-                    clear()
-                    onEnd?.invoke(outcome)
-                    onChange()
-                }
-            },
-        )
+        speaker.speak(text, useHermes, rate, onStart = { started(current) }, onEnd = { ended(current, it) })
         // Once the speaker has it, as whoever hears this may pause it at once.
+        onChange()
+    }
+
+    /** Takes over a reply [incoming] is already reading, playing or paused, without interrupting it. */
+    fun adopt(messageId: String?, text: String, incoming: ReplySpeaker): Boolean {
+        val current = Reply(text, messageId)
+        current.hasSound = incoming.transferCallbacks({ started(current) }, { ended(current, it) }) ?: return false
+        speaker.shutdown()
+        speaker = incoming.forAssistant(); reply = current
+        change(if (incoming.isPaused) State.Paused else if (current.hasSound) State.Playing else State.Preparing)
+        return true
+    }
+
+    private fun started(current: Reply) {
+        current.hasSound = true
+        if (reply === current && state == State.Preparing) change(State.Playing)
+    }
+
+    private fun ended(current: Reply, outcome: ReplySpeaker.Outcome) {
+        if (reply !== current) return
+        clear()
+        onEnd?.invoke(outcome)
         onChange()
     }
 
