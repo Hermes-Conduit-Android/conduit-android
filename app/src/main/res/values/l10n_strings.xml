@@ -1014,6 +1014,7 @@
     <string name="l_451c056fc564" formatted="false">"No Live Pages Yet"</string>
     <string name="l_451d11b030c6" formatted="false">"Use the API key"</string>
     <string name="l_45303cb23430" formatted="false">"You said before that it wasn't useful"</string>
+    <string name="l_4536ee7e3736" formatted="false">"No folders here."</string>
     <string name="l_4591f52ed735" formatted="false">"The dashboard is running an older copy of Pulse. Restart it to use the update."</string>
     <string name="l_4599dfc81b78" formatted="false">"malformed host key"</string>
     <string name="l_45c956871393" formatted="false">"Turn on sharing"</string>
@@ -1484,6 +1485,7 @@
     <string name="l_6639cc226080" formatted="false">"Pair this phone with this profile first, in Settings &gt; Notifications. Calls stay off until this profile is paired."</string>
     <string name="l_6662c40bac78" formatted="false">"Keyboard"</string>
     <string name="l_66639f7d455d" formatted="false">"Binary"</string>
+    <string name="l_66744fd77768" formatted="false">"Up One Folder"</string>
     <string name="l_669705ee23be" formatted="false">"Checking dashboard…"</string>
     <string name="l_66a5373e286d" formatted="false">"Haetsal and Hanul are ChatGPT's Korean voices. Like the others, they speak the call's language. If your ChatGPT plan doesn't offer a voice, the call won't start."</string>
     <string name="l_66aabd91fc41" formatted="false">"NEW"</string>
@@ -1714,6 +1716,7 @@
     <string name="l_768e0c1c6957" formatted="false">"Title"</string>
     <string name="l_76ad553ad38c" formatted="false">"Image used when the terminal backend is Modal."</string>
     <string name="l_76af43ee9f00" formatted="false">"No pinned chats"</string>
+    <string name="l_76cdb9507216" formatted="false">"Move"</string>
     <string name="l_76e8589584e5" formatted="false">"Hermes did not accept that decision."</string>
     <string name="l_76eb7251c0ac" formatted="false">"Nothing yet"</string>
     <string name="l_76eec760c9b6" formatted="false">"Recent"</string>
@@ -3382,6 +3385,7 @@
     <string name="l_e9fad003b2ad" formatted="false">"Remove Dashboard?"</string>
     <string name="l_e9fb8810c9e0" formatted="false">"Sound, vibration, and priority per alert category"</string>
     <string name="l_ea05d7701157" formatted="false">"Blocked by"</string>
+    <string name="l_ea23c7d5b2b6" formatted="false">"Move Here"</string>
     <string name="l_ea3d46e45f32" formatted="false">"Ready to listen"</string>
     <string name="l_ea6a01a04367" formatted="false">"Mark active"</string>
     <string name="l_ea757c97489c" formatted="false">"Device settings"</string>
@@ -3509,6 +3513,7 @@
     <string name="l_f277fd295763" formatted="false">"The push relay wants registration proof Conduit couldn't complete. Turn notifications off and on again, then try again."</string>
     <string name="l_f27a59a10c21" formatted="false">"Couldn't choose who answers, so everyone will."</string>
     <string name="l_f2aab6bb5bb7" formatted="false">"Your speech server couldn't speak the reply."</string>
+    <string name="l_f2c488582957" formatted="false">"Paste %s"</string>
     <string name="l_f2cca83ab2a4" formatted="false">"Image unavailable"</string>
     <string name="l_f2e053851401" formatted="false">"This header is already in the list."</string>
     <string name="l_f2e4be55c8bb" formatted="false">"This question is no longer active."</string>

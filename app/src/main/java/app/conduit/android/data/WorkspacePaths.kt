@@ -48,6 +48,12 @@ object WorkspacePaths {
         }
     }
 
+    /** Whether [source] may go into [folder]: not where it already is, and never into itself or a folder in it (iOS `canMove`). */
+    fun canMove(source: String, folder: String): Boolean {
+        val to = normalized(folder)
+        return !isIn(to, source) && parent(source)?.let(::normalized) != to
+    }
+
     /** [path]'s last part, split as [isIn] splits. */
     fun name(path: String): String {
         val normalized = normalized(path.trim())

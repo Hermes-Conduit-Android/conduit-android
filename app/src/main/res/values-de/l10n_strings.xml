@@ -774,6 +774,7 @@
     <string name="l_451c056fc564" formatted="false">"Noch keine Live-Seiten"</string>
     <string name="l_451d11b030c6" formatted="false">"API-Schlüssel verwenden"</string>
     <string name="l_45303cb23430" formatted="false">"Du hast schon gesagt, dass es nicht nützlich war"</string>
+    <string name="l_4536ee7e3736" formatted="false">"Hier gibt es keine Ordner."</string>
     <string name="l_4591f52ed735" formatted="false">"Das Dashboard führt eine ältere Version von Pulse aus. Starte es neu, um das Update zu nutzen."</string>
     <string name="l_45c956871393" formatted="false">"Teilen einschalten"</string>
     <string name="l_45d2b734167f" formatted="false">"Diese Datei wurde auf deinem Hermes-Host geändert"</string>
@@ -1135,6 +1136,7 @@
     <string name="l_6615fcd94df4" formatted="false">"Bis %s"</string>
     <string name="l_6662c40bac78" formatted="false">"Tastatur"</string>
     <string name="l_66639f7d455d" formatted="false">"Binär"</string>
+    <string name="l_66744fd77768" formatted="false">"Einen Ordner nach oben"</string>
     <string name="l_669705ee23be" formatted="false">"Dashboard wird geprüft …"</string>
     <string name="l_66a5373e286d" formatted="false">"Haetsal und Hanul sind die koreanischen Stimmen von ChatGPT. Wie die anderen sprechen sie die Sprache des Anrufs. Bietet dein ChatGPT-Tarif eine Stimme nicht an, startet der Anruf nicht."</string>
     <string name="l_66ad6e9f82f1" formatted="false">"Pausiert bis %s."</string>
@@ -1306,6 +1308,7 @@
     <string name="l_765170e5ce2b" formatted="false">"Ordner auswählen"</string>
     <string name="l_768e0c1c6957" formatted="false">"Titel"</string>
     <string name="l_76ad553ad38c" formatted="false">"Image für das Terminal-Backend Modal."</string>
+    <string name="l_76cdb9507216" formatted="false">"Verschieben"</string>
     <string name="l_76e8589584e5" formatted="false">"Hermes hat diese Entscheidung nicht angenommen."</string>
     <string name="l_76eb7251c0ac" formatted="false">"Noch nichts"</string>
     <string name="l_76eec760c9b6" formatted="false">"Letzte"</string>
@@ -2591,6 +2594,7 @@
     <string name="l_e9f81751f28b" formatted="false">"Nicht gespeicherte Änderungen verwerfen?"</string>
     <string name="l_e9fad003b2ad" formatted="false">"Dashboard entfernen?"</string>
     <string name="l_ea05d7701157" formatted="false">"Blockiert durch"</string>
+    <string name="l_ea23c7d5b2b6" formatted="false">"Hierher verschieben"</string>
     <string name="l_ea3d46e45f32" formatted="false">"Bereit zum Zuhören"</string>
     <string name="l_ea757c97489c" formatted="false">"Geräteeinstellungen"</string>
     <string name="l_eaaaa5062f44_one" formatted="false">"%s Quelle ausgeblendet"</string>
@@ -2688,6 +2692,7 @@
     <string name="l_f264604373df" formatted="false">"Im Hintergrund"</string>
     <string name="l_f27a59a10c21" formatted="false">"Es konnte nicht gewählt werden, wer antwortet, daher antworten alle."</string>
     <string name="l_f2aab6bb5bb7" formatted="false">"Dein Sprachserver konnte die Antwort nicht sprechen."</string>
+    <string name="l_f2c488582957" formatted="false">"„%s“ einsetzen"</string>
     <string name="l_f2cca83ab2a4" formatted="false">"Bild nicht verfügbar"</string>
     <string name="l_f2e053851401" formatted="false">"Dieser Header ist bereits in der Liste."</string>
     <string name="l_f2e4be55c8bb" formatted="false">"Diese Frage ist nicht mehr aktiv."</string>

@@ -802,6 +802,7 @@
     <string name="l_451c056fc564" formatted="false">"Живых страниц пока нет"</string>
     <string name="l_451d11b030c6" formatted="false">"Использовать API-ключ"</string>
     <string name="l_45303cb23430" formatted="false">"Вы уже отметили, что это бесполезно"</string>
+    <string name="l_4536ee7e3736" formatted="false">"Здесь нет папок."</string>
     <string name="l_4591f52ed735" formatted="false">"На панели работает старая версия Pulse. Перезапустите её, чтобы использовать обновление."</string>
     <string name="l_45c956871393" formatted="false">"Включить отправку"</string>
     <string name="l_45d2b734167f" formatted="false">"Этот файл изменился на хосте Hermes"</string>
@@ -1173,6 +1174,7 @@
     <string name="l_6615fcd94df4" formatted="false">"До: %s"</string>
     <string name="l_6662c40bac78" formatted="false">"Клавиатура"</string>
     <string name="l_66639f7d455d" formatted="false">"Двоичный"</string>
+    <string name="l_66744fd77768" formatted="false">"На папку выше"</string>
     <string name="l_669705ee23be" formatted="false">"Проверка дашборда…"</string>
     <string name="l_66a5373e286d" formatted="false">"Haetsal и Hanul — корейские голоса ChatGPT. Как и остальные, они говорят на языке звонка. Если ваш план ChatGPT не предлагает голос, звонок не начнётся."</string>
     <string name="l_66ad6e9f82f1" formatted="false">"Приостановлено до %s."</string>
@@ -1348,6 +1350,7 @@
     <string name="l_765170e5ce2b" formatted="false">"Выбрать папку"</string>
     <string name="l_768e0c1c6957" formatted="false">"Название"</string>
     <string name="l_76ad553ad38c" formatted="false">"Образ для бэкенда терминала Modal."</string>
+    <string name="l_76cdb9507216" formatted="false">"Переместить"</string>
     <string name="l_76e8589584e5" formatted="false">"Hermes не принял это решение."</string>
     <string name="l_76eb7251c0ac" formatted="false">"Пока ничего"</string>
     <string name="l_76eec760c9b6" formatted="false">"Недавние"</string>
@@ -2669,6 +2672,7 @@
     <string name="l_e9f81751f28b" formatted="false">"Отменить несохранённые изменения?"</string>
     <string name="l_e9fad003b2ad" formatted="false">"Удалить дашборд?"</string>
     <string name="l_ea05d7701157" formatted="false">"Блокируется"</string>
+    <string name="l_ea23c7d5b2b6" formatted="false">"Переместить сюда"</string>
     <string name="l_ea3d46e45f32" formatted="false">"Готов слушать"</string>
     <string name="l_ea757c97489c" formatted="false">"Настройки устройства"</string>
     <string name="l_eaaaa5062f44_few" formatted="false">"%s источника скрыто"</string>
@@ -2770,6 +2774,7 @@
     <string name="l_f264604373df" formatted="false">"В фоне"</string>
     <string name="l_f27a59a10c21" formatted="false">"Не удалось выбрать, кто ответит, поэтому ответят все."</string>
     <string name="l_f2aab6bb5bb7" formatted="false">"Голосовой сервер не смог зачитать ответ."</string>
+    <string name="l_f2c488582957" formatted="false">"Вставить «%s»"</string>
     <string name="l_f2cca83ab2a4" formatted="false">"Изображение недоступно"</string>
     <string name="l_f2e053851401" formatted="false">"Этот заголовок уже есть в списке."</string>
     <string name="l_f2e4be55c8bb" formatted="false">"Этот вопрос больше не активен."</string>

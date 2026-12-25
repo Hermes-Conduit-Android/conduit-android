@@ -139,6 +139,62 @@ class WorkspaceApiTest {
         assertEquals(1770000000.123456, saved!!.modified!!, 0.0)
     }
 
+    /** A folder read as itself, by a host that resolves the root. */
+    private fun answerFolder(path: String, root: String = path) =
+        server.enqueue(MockResponse().setBody("""{"path":"$path","root":"$root"}"""))
+
+    @Test
+    fun `a move checks the entry and the folder it goes to, then posts once`() = runBlocking {
+        answerFolder("/w/a")
+        answerFolder("/w/out")
+        answerRow()
+        api().move("/w", WorkspaceEntry("a", "/w/a", isDirectory = true), "/w/out", "work")
+        assertEquals("$base/list?path=%2Fw%2Fa&root=%2Fw%2Fa&profile=work", server.takeRequest().path)
+        assertEquals("$base/list?path=%2Fw%2Fout&root=%2Fw%2Fout&profile=work", server.takeRequest().path)
+        assertEquals(
+            "$base/move?profile=work" to json("""{"root":"/w","path":"/w/a","to":"/w/out","name":"a","overwrite":false}"""), sent(),
+        )
+    }
+
+    /** What moves, copies or pastes an entry somewhere. */
+    private fun carries(entry: WorkspaceEntry): List<suspend () -> Unit> = listOf(
+        { api().move("/w", entry, "/w/out", "default") },
+        { api().duplicate("/w", entry, null, "default") },
+        { api().duplicate("/w", entry, "/w/out", "default") },
+    )
+
+    @Test
+    fun `a copy names a folder only when it is pasted`() = runBlocking {
+        val entry = WorkspaceEntry("a", "/w/a", isDirectory = false)
+        server.enqueue(MockResponse().setBody("""{"path":"/w/a"}"""))
+        answerRow()
+        api().duplicate("/w", entry, null, "work")
+        assertEquals("/api/fs/stat?path=%2Fw%2Fa&profile=work", server.takeRequest().path)
+        assertEquals("$base/duplicate?profile=work" to json("""{"root":"/w","path":"/w/a"}"""), sent())
+        server.enqueue(MockResponse().setBody("""{"path":"/w/a"}"""))
+        answerFolder("/w/out")
+        answerRow()
+        api().duplicate("/w", entry, "/w/out", "default")
+        server.takeRequest()
+        assertEquals("$base/list?path=%2Fw%2Fout&root=%2Fw%2Fout", server.takeRequest().path)
+        assertEquals("$base/duplicate" to json("""{"root":"/w","path":"/w/a","to":"/w/out"}"""), sent())
+    }
+
+    @Test
+    fun `a folder whose path or root isn't said, or isn't its own, is never moved or copied`() = runBlocking {
+        listOf(
+            """{"path":"/w/a"}""", """{"root":"/w/a"}""", "{}", "<html>",
+            """{"path":"/w/a","root":"/w"}""", """{"path":"/w/b","root":"/w/a"}""",
+        ).forEach { answer ->
+            for (carry in carries(WorkspaceEntry("a", "/w/a", isDirectory = true))) {
+                server.enqueue(MockResponse().setBody(answer))
+                val before = server.requestCount
+                assertTrue(answer, isWorkspaceRefusal(runCatching { carry() }.exceptionOrNull()!!))
+                assertEquals(answer, before + 1, server.requestCount)
+            }
+        }
+    }
+
     @Test
     fun `a path the plugin would strip is refused before anything is sent`() = runBlocking {
         val api = api()
@@ -147,6 +203,11 @@ class WorkspaceApiTest {
             { api.delete("/w ", WorkspaceEntry("a.txt", "/w /a.txt", false), "default") },
             { api.save("/w", "/w/a.txt ", "x", 1.0, "default") },
             { api.rename("/w", WorkspaceEntry("a.txt", "/w/dir /a.txt", false), "/w/dir ", "b", "default") },
+            { api.move("/w", WorkspaceEntry("a.txt ", "/w/a.txt ", false), "/w/out", "default") },
+            { api.move("/w", WorkspaceEntry("a.txt", "/w/a.txt", false), "/w/out ", "default") },
+            { api.move("/w", WorkspaceEntry(" b", "/w/ b", false), "/w/out", "default") },
+            { api.duplicate("/w", WorkspaceEntry("a.txt ", "/w/a.txt ", false), null, "default") },
+            { api.duplicate("/w", WorkspaceEntry("a.txt", "/w/a.txt", false), "/w/out ", "default") },
             { api.makeFile("/w", "/w/dir ", "b", "default") },
             { api.makeFolder("/w", " /w/dir", "b", "default") },
         )
@@ -172,11 +233,12 @@ class WorkspaceApiTest {
             "/w" to { api().makeFolder("/w", "/w", "b", "default") },
             "/w/a" to { api().rename("/w", entry, "/w", "b", "default") },
             "/w/a" to { api().delete("/w", entry, "default") },
-        )
+        ) + carries(entry).map { "/w/a" to it }
         for ((checked, change) in changes) {
             val posts = AtomicInteger()
             server.dispatcher = object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse = when {
+                    request.requestUrl!!.queryParameter("path") == "/w/out" -> MockResponse().setBody("""{"path":"/w/out","root":"/w/out"}""")
                     request.method != "POST" -> MockResponse().setBody("""{"path":"$checked"}""")
                     posts.incrementAndGet() == 1 -> unclear()
                     else -> MockResponse().setResponseCode(404).setBody("""{"detail":"That file is no longer there"}""")

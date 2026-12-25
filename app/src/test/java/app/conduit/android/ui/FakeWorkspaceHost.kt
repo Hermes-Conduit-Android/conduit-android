@@ -1,6 +1,7 @@
 package app.conduit.android.ui
 
 import app.conduit.android.data.WorkspaceApi
+import app.conduit.android.data.WorkspacePaths
 import app.conduit.android.net.AuthMode
 import app.conduit.android.net.DashboardHttp
 import kotlinx.serialization.json.Json
@@ -30,6 +31,9 @@ internal class FakeWorkspaceHost : Dispatcher() {
     val gets = CopyOnWriteArrayList<String>()
     val posts = CopyOnWriteArrayList<Pair<String, JsonObject>>()
 
+    /** Lists as an SSH profile does: the path comes back as asked, even a link's. */
+    @Volatile var ssh = false
+
     /** False answers as a host without the plugin. */
     @Volatile var plugin = true
 
@@ -56,8 +60,9 @@ internal class FakeWorkspaceHost : Dispatcher() {
         files[path] = HostedFile(text, clock)
     }
 
-    /** Where the host lands for [path]: through links, and to the decoded name when this one isn't there. */
-    private fun real(path: String): String {
+    /** Where the host lands for [asked]: stripped, through links, and to the decoded name when this one isn't there. */
+    private fun real(asked: String): String {
+        val path = asked.trim()
         links.entries.firstOrNull { path == it.key || path.startsWith(it.key + "/") }
             ?.let { return real(it.value + path.removePrefix(it.key)) }
         val decoded = URLDecoder.decode(path, "UTF-8")
@@ -79,7 +84,28 @@ internal class FakeWorkspaceHost : Dispatcher() {
             return onPost?.invoke(action) { apply(action, body) } ?: apply(action, body)
         }
         gets += action
-        return read(action, real(url.queryParameter("path").orEmpty()), "plugins" in url.pathSegments).also { afterGet(action) }
+        val path = url.queryParameter("path").orEmpty()
+        val answer = if (action == "list" && "plugins" in url.pathSegments && plugin && !readsFail) {
+            list(url.queryParameter("root").orEmpty(), path)
+        } else {
+            read(action, real(path), "plugins" in url.pathSegments)
+        }
+        return answer.also { afterGet(action) }
+    }
+
+    /** The plugin's listing: its root is always resolved, its path only on this host. */
+    private fun list(askedRoot: String, askedPath: String): MockResponse {
+        val root = real(askedRoot)
+        var path = askedPath.trim()
+        if (!ssh) {
+            path = real(path)
+        } else if (!WorkspacePaths.isIn(path, root)) {
+            path = real(path.substringBeforeLast('/')).trimEnd('/') + "/" + path.substringAfterLast('/')
+        }
+        if (!WorkspacePaths.isIn(path, root) || !WorkspacePaths.isIn(real(path), root)) return refuse(403, "That's outside this workspace")
+        if (files.containsKey(real(path))) return refuse(400, "That's not a folder")
+        if (real(path) != "/w" && real(path) !in folders) return refuse(404, "That file is no longer there")
+        return answer("""{"ok":true,"path":"$path","root":"$root","entries":[${rows(real(path))}]}""")
     }
 
     private fun read(action: String, path: String, fromPlugin: Boolean): MockResponse =
@@ -112,17 +138,35 @@ internal class FakeWorkspaceHost : Dispatcher() {
                 return answer("""{"ok":true,"path":"$path"}""")
             }
         }
-        val target = (if (action == "move") real(text("to")) else path) + "/" + text("name")
+        if (action == "duplicate") return duplicate(path, body["to"]?.let { real(it.jsonPrimitive.content) })
+        val folder = if (action == "move") real(text("to")) else path
+        val target = folder + "/" + text("name").trim()
+        if (action == "move" && WorkspacePaths.isIn(folder, path)) return refuse(400, "A folder can't go inside itself")
         if (files.containsKey(target) || target in folders) return refuse(409, "Something with that name is already there")
         when (action) {
             "mkdir" -> folders += target
             "new-file" -> put(target, text("content"))
             "move" -> {
-                if (folders.remove(path)) folders += target
+                folders.replaceAll { if (WorkspacePaths.isIn(it, path)) target + it.removePrefix(path) else it }
                 files.keys.filter { it == path || it.startsWith("$path/") }
                     .forEach { files[target + it.removePrefix(path)] = files.remove(it)!! }
             }
         }
+        return done(target)
+    }
+
+    /** As the plugin's `copy_name`: the name itself in another folder, else "a copy.txt", "a copy 2.txt"… */
+    private fun duplicate(path: String, to: String?): MockResponse {
+        val beside = path.substringBeforeLast('/')
+        val folder = to ?: beside
+        if (path in folders && WorkspacePaths.isIn(folder, path)) return refuse(400, "A folder can't be copied into itself")
+        val name = path.substringAfterLast('/')
+        val dot = name.lastIndexOf('.').takeIf { it > 0 } ?: name.length
+        val copies = generateSequence(1) { it + 1 }.map { name.take(dot) + " copy" + (if (it == 1) "" else " $it") + name.drop(dot) }
+        val target = ((if (folder == beside) emptySequence() else sequenceOf(name)) + copies)
+            .map { "$folder/$it" }.first { it !in folders && !files.containsKey(it) }
+        folders += folders.filter { WorkspacePaths.isIn(it, path) }.map { target + it.removePrefix(path) }
+        files.filterKeys { WorkspacePaths.isIn(it, path) }.forEach { (from, file) -> files[target + from.removePrefix(path)] = file }
         return done(target)
     }
 
