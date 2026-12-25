@@ -56,7 +56,8 @@ object SessionLinkBus {
 
     fun set(link: ConduitSessionLink, dashboard: String? = null) { _pending.value = PendingLink(link, dashboard) }
 
-    fun consume() { _pending.value = null }
+    /** Ends [request], and leaves a newer one waiting. */
+    fun consume(request: PendingLink<ConduitSessionLink>? = pending.value) { _pending.compareAndSet(request, null) }
 }
 
 /** A `conduit://bot/<profile>` link, from an intent or a tap in a chat, until AppNav opens its Bot Chat. */
@@ -66,7 +67,8 @@ object BotLinkBus {
 
     fun set(link: ConduitBotLink, dashboard: String? = null) { _pending.value = PendingLink(link, dashboard) }
 
-    fun consume() { _pending.value = null }
+    /** Ends [request], and leaves a newer one waiting. */
+    fun consume(request: PendingLink<ConduitBotLink>? = pending.value) { _pending.compareAndSet(request, null) }
 }
 
 /**

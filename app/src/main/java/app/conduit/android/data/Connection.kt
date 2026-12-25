@@ -276,6 +276,8 @@ class Connection(
     private var openSocketOwner: Pair<Int, String>? = null
     /** Saved credentials that already failed terminal auth in [reconnectLoop], guarded by [lifecycleLock]. */
     private var terminalAuthFailedCredentials: Credentials? = null
+    /** Calls of [signIn] that haven't ended, guarded by [lifecycleLock]: the saved sign-in must not resume over one. */
+    private var signInsUnderWay = 0
     /** Sign-ins renewed while this connection was closed for a dashboard switch, by address, for the one about to resume. */
     private val pendingRenewals = HashMap<String, Pair<AuthMode?, Credentials>>()
     @Volatile private var signedIn = false
@@ -442,6 +444,15 @@ class Connection(
      *   [AuthError.Network], [AuthError.Server]) on failure.
      */
     suspend fun signIn(c: Credentials) {
+        synchronized(lifecycleLock) { signInsUnderWay++ }
+        try {
+            connectAndSave(c)
+        } finally {
+            synchronized(lifecycleLock) { signInsUnderWay-- }
+        }
+    }
+
+    private suspend fun connectAndSave(c: Credentials) {
         log("signIn")
         val sameDashboard = credentials != null &&
             credentials?.baseUrl == c.baseUrl &&
@@ -716,7 +727,7 @@ class Connection(
             val updated = current.copy(mode = renewed.mode)
             rest = null
             configApi = null
-            after = if (!signedIn && !manualClose && terminalAuthFailedCredentials == current) {
+            after = if (!signedIn && !manualClose && signInsUnderWay == 0 && terminalAuthFailedCredentials == current) {
                 // The renewed grant replaces the one that failed: clear the failure and connect again.
                 resumeSavedLocked(updated, store::saveTakenOver)
             } else {
@@ -797,7 +808,7 @@ class Connection(
         val action: (() -> Unit)? = synchronized(lifecycleLock) {
             when {
                 signedIn -> ({ foregrounded() })
-                manualClose -> null
+                manualClose || signInsUnderWay > 0 -> null
                 else -> {
                     val saved = loadCredentials()
                     if (saved != null && saved == terminalAuthFailedCredentials) {

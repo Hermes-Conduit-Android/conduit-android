@@ -64,6 +64,7 @@ import app.conduit.android.launch.ScreenQuestionChatHandoff
 import app.conduit.android.launch.ScreenQuestionPolicy
 import app.conduit.android.launch.ScreenQuestionRequest
 import app.conduit.android.data.ConnectionSetupHandoff
+import app.conduit.android.launch.PendingLink
 import app.conduit.android.launch.SessionLinkBus
 import app.conduit.android.launch.VoiceSettingsLinkBus
 import app.conduit.android.launch.ShareDraftBus
@@ -517,11 +518,12 @@ fun AppNav(
         val route = currentRoute?.destination?.route
         if (route == null || route == ROUTE_SIGNIN) return@LaunchedEffect
         // Its dashboard is no longer connected: its chat is not looked for on another one.
-        val at = openDashboard(app, pending.dashboard) ?: return@LaunchedEffect SessionLinkBus.consume()
+        val at = openDashboard(app, pending.dashboard) ?: return@LaunchedEffect SessionLinkBus.consume(pending)
         // No launchSingleTop here: the Bot Chat and the workstream share
         // chat/{stored}, so singleTop would replace the Bot Chat's entry
         // with the workstream's and Back would no longer return to it.
         openSessionLink(
+            pending,
             onScreenStored = chatOnScreen(currentRoute, at.far?.id),
             botWorkStore = at.botWork,
             onAlreadyOnScreen = { link -> dispatchAlreadyOnScreenVoiceLaunch(link, at.id) },
@@ -535,7 +537,7 @@ fun AppNav(
         val pending = botLink ?: return@LaunchedEffect
         val route = currentRoute?.destination?.route
         if (route == null || route == ROUTE_SIGNIN) return@LaunchedEffect
-        val at = openDashboard(app, pending.dashboard) ?: return@LaunchedEffect BotLinkBus.consume()
+        val at = openDashboard(app, pending.dashboard) ?: return@LaunchedEffect BotLinkBus.consume(pending)
         val resolved = resolveLinkedBotChat(at.link, pending.link.profile)
         if (resolved != null) {
             val (botChatId, resolvedProfile) = resolved
@@ -544,7 +546,7 @@ fun AppNav(
                 nav.navigate(at.route(ChatStoredRoute.build(botChatId, resolvedProfile)))
             }
         }
-        BotLinkBus.consume()
+        BotLinkBus.consume(pending)
     }
 
     // A conduit://settings/voice link in a chat opens Voice settings over it, so Back returns there.
@@ -2206,13 +2208,14 @@ internal fun dispatchAlreadyOnScreenVoiceLaunch(link: ConduitSessionLink, dashbo
 }
 
 internal fun openSessionLink(
+    request: PendingLink<ConduitSessionLink>,
     onScreenStored: String?,
     botWorkStore: BotWorkStore? = null,
     onCatalogRefresh: (() -> Unit)? = null,
     onAlreadyOnScreen: ((ConduitSessionLink) -> Unit)? = null,
     navigate: (String) -> Unit,
 ) {
-    val link = SessionLinkBus.pending.value?.link ?: return
+    val link = request.link
     val route = sessionLinkRoute(link, onScreenStored)
     if (route != null) {
         if (!SessionManagement.shouldSkipCatalogRefreshForOpen(link.sessionId, botWorkStore)) {
@@ -2222,7 +2225,7 @@ internal fun openSessionLink(
     } else {
         onAlreadyOnScreen?.invoke(link)
     }
-    SessionLinkBus.consume()
+    SessionLinkBus.consume(request)
 }
 
 private fun pulseRoute(showSettings: Boolean = false): String =

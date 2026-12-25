@@ -27,6 +27,8 @@ class SessionLinkRouteTest {
         VoiceLaunch.clear()
     }
 
+    private fun waiting() = SessionLinkBus.pending.value!!
+
     @Test
     fun routeIsTheStoredChatRoute() {
         assertEquals(ChatStoredRoute.build(id), sessionLinkRoute(ConduitSessionLink(id, null), onScreenStored = null))
@@ -54,16 +56,28 @@ class SessionLinkRouteTest {
     fun openNavigatesAndConsumes() {
         SessionLinkBus.set(ConduitSessionLink(id, "bot"))
         val opened = mutableListOf<String>()
-        openSessionLink(onScreenStored = null) { opened += it }
+        openSessionLink(waiting(), onScreenStored = null) { opened += it }
         assertEquals(listOf(ChatStoredRoute.build(id, "bot")), opened)
         assertNull(SessionLinkBus.pending.value)
+    }
+
+    @Test
+    fun aNewerLinkIsNeitherOpenedNorDroppedByTheOneBeforeIt() {
+        SessionLinkBus.set(ConduitSessionLink(id, "bot"), dashboard = "work")
+        val first = waiting()
+        val newer = ConduitSessionLink("20261009_170000_abc123", "bot")
+        SessionLinkBus.set(newer, dashboard = "home")
+        val opened = mutableListOf<String>()
+        openSessionLink(first, onScreenStored = null) { opened += it }
+        assertEquals("the chat of the link whose dashboard was looked up", listOf(ChatStoredRoute.build(id, "bot")), opened)
+        assertEquals(PendingLink(newer, "home"), SessionLinkBus.pending.value)
     }
 
     @Test
     fun openConsumesEvenWhenTheChatIsAlreadyOnScreen() {
         SessionLinkBus.set(ConduitSessionLink(id, "bot"))
         val opened = mutableListOf<String>()
-        openSessionLink(onScreenStored = id) { opened += it }
+        openSessionLink(waiting(), onScreenStored = id) { opened += it }
         assertEquals(emptyList<String>(), opened)
         assertNull(SessionLinkBus.pending.value)
     }
@@ -82,6 +96,7 @@ class SessionLinkRouteTest {
         var refreshes = 0
         val opened = mutableListOf<String>()
         openSessionLink(
+            waiting(),
             onScreenStored = null,
             botWorkStore = store,
             onCatalogRefresh = { refreshes += 1 },
@@ -99,6 +114,7 @@ class SessionLinkRouteTest {
         var refreshes = 0
         val opened = mutableListOf<String>()
         openSessionLink(
+            waiting(),
             onScreenStored = null,
             botWorkStore = store,
             onCatalogRefresh = { refreshes += 1 },
@@ -115,6 +131,7 @@ class SessionLinkRouteTest {
         val opened = mutableListOf<String>()
         var alreadyOnScreen: ConduitSessionLink? = null
         openSessionLink(
+            waiting(),
             onScreenStored = id,
             onAlreadyOnScreen = { alreadyOnScreen = it },
         ) { opened += it }

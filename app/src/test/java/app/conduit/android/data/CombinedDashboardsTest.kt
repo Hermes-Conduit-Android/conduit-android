@@ -338,6 +338,43 @@ class CombinedDashboardsTest {
         assertEquals("next", (conn.savedCredentials()!!.mode as AuthMode.Bearer).refreshToken)
     }
 
+    @Test fun `a late renewal of the expired dashboard doesn't stop a sign-in to another one`() = runBlocking {
+        fun host(answer: () -> MockResponse) = MockWebServer().also { servers += it }.apply {
+            dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse =
+                    if (request.path.orEmpty().startsWith("/api/ws")) MockResponse().withWebSocketUpgrade(Gateway()) else answer()
+            }
+            start()
+        }.url("/").toString().trimEnd('/')
+        val asked = CountDownLatch(1)
+        val go = CountDownLatch(1)
+        val expired = host { MockResponse().setResponseCode(401) }
+        val wanted = host {
+            asked.countDown()
+            go.await(5, TimeUnit.SECONDS)
+            MockResponse().setBody("""{"ok":true,"ticket":"T"}""")
+        }
+        val old = Credentials(expired, AuthMode.Bearer("old", "refresh", 1L, "p", "u"))
+        val r = registry().apply { upsert(old) }
+        val conn = Connection(RegistryCredentialStore(InMemoryCredentialStore(), r), OkHttpClient(), scope, access = CloudflareAccessCell())
+        val letGo = KeptCredentialStore(r, "id1")
+        r.onRenewedLate = { _, from, renewed -> conn.adoptRenewal(from, renewed) }
+        conn.resumeSaved(old)
+        withTimeout(5_000) { while (conn.lastError.value != AuthError.SessionExpired) delay(10) }
+
+        val signIn = async(Dispatchers.IO) {
+            runCatching { conn.signIn(Credentials(wanted, AuthMode.Bearer("mine", "r", 4100000000L, "p", "u"))) }
+        }
+        assertTrue("the new host is being asked", asked.await(5, TimeUnit.SECONDS))
+        letGo.saveLate(old.mode, old.copy(mode = AuthMode.Bearer("new", "next", 4100000000L, "p", "u")))
+        // A queued message asks for a connection at that moment.
+        conn.ensureConnecting()
+        go.countDown()
+        assertNull(signIn.await().exceptionOrNull())
+        assertEquals(wanted, conn.savedCredentials()!!.baseUrl)
+        assertEquals("the renewal is kept for the way back", "next", r.grant())
+    }
+
     // --- kept connections ---
 
     private fun server(up: Boolean = true): String {
