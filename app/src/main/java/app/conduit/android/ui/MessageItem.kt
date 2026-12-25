@@ -896,6 +896,7 @@ private fun AssistantMessage(
 ) {
     val context = LocalContext.current
     val readAloud = (context.applicationContext as app.conduit.android.ConduitApp).readAloud
+    val farVoice = LocalFarDashboard.current?.voice
     val device by ChatDeviceSettings.values.collectAsStateWithLifecycle()
     val workState = botWorkStore?.state?.collectAsStateWithLifecycle()?.value
     val view = LocalView.current
@@ -1204,7 +1205,7 @@ private fun AssistantMessage(
                 readAloud = readAloud.faceOf(message.id),
                 onReadAloud = {
                     if (readAloud.isPaused && readAloud.isActive(message.id)) readAloud.togglePause()
-                    else readAloud.toggle(message.id, message.text)
+                    else readAloud.toggle(message.id, message.text, farVoice)
                 },
                 replySpeed = replySpeed,
                 tapbackOpen = pickerOpen,
@@ -1645,6 +1646,7 @@ private fun ScheduledReportCard(
     val time = message.timestamp?.let { formatMessageTime(it) }
     val selected = remember { SelectedQuote() }
     val context = LocalContext.current
+    val farVoice = LocalFarDashboard.current?.voice
     @Composable
     fun scaled(style: TextStyle) = style.copy(
         fontFamily = device.fontStyle.fontFamily(),
@@ -1757,7 +1759,7 @@ private fun ScheduledReportCard(
                 if (player != null) {
                     ReadAloudButton(player.faceOf(message.id)) {
                         if (player.isPaused && player.isActive(message.id)) player.togglePause()
-                        else player.toggle(message.id, report.body)
+                        else player.toggle(message.id, report.body, farVoice)
                     }
                 }
             }

@@ -73,9 +73,10 @@ fun AgentWidgetScreen(widgetId: String, onBack: () -> Unit) {
         }
         return
     }
-    InfoPage(current.spec.title, onBack) {
+    val title = current.shown.title
+    InfoPage(title, onBack) {
         InfoSection(tr("Preview")) {
-            AgentWidgetBlocks(current.spec, current)
+            AgentWidgetBlocks(current.spec, current.state)
             Footnote(tr("This is what the home-screen widget shows. Counters and buttons work on the widget itself."))
         }
         InfoSection(tr("Tell the agent what to change")) {
@@ -121,7 +122,7 @@ fun AgentWidgetScreen(widgetId: String, onBack: () -> Unit) {
                             app,
                             prompt,
                             current.profile,
-                            tr("Widget") + ": " + current.spec.title,
+                            current.chatTitle,
                             current.dashboardId,
                             stillOwned = ::owned,
                         )
@@ -147,7 +148,7 @@ fun AgentWidgetScreen(widgetId: String, onBack: () -> Unit) {
             // Nothing the agent proposed runs until the user applies it: new
             // prompts and URLs are listed here first, like on the chat card.
             InfoSection(tr("Proposed change")) {
-                AgentWidgetBlocks(next, current.copy(state = AgentWidgetLogic.carryState(current.spec, next, current.state)))
+                AgentWidgetBlocks(next, AgentWidgetLogic.carryState(current.spec, next, current.state))
                 Footnote(tr("What this widget does:"))
                 for (line in permissions(next)) {
                     Text(text = "• $line", color = ConduitColors.TextPrimary)
@@ -219,6 +220,7 @@ internal fun refreshStatus(asked: Long, latest: AgentWidgetRecord?, owned: Boole
 
 /** What the widget may do, in the user's words: one line per binding and action. */
 internal fun permissions(spec: AgentWidgetSpec): List<String> = buildList {
+    spec.binding?.let { add(bindingLine(it)) }
     for (block in spec.blocks) {
         val binding = when (block) {
             is AgentWidgetBlock.Text -> block.binding

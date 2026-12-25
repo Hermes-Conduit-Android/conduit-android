@@ -2,6 +2,7 @@ package app.conduit.android.data
 
 import app.conduit.android.net.DashboardHttp
 import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -32,6 +33,26 @@ class CronApi(
         )
         return CronParse.runs(root).filter { run -> run.profile.isNullOrEmpty() || profilesMatch(run.profile, profile) }
     }
+
+    /** Where Hermes keeps [profile]'s files, for [scriptDocument]. */
+    suspend fun profileHome(profile: String): String =
+        (http.json("GET", "/api/profiles")["profiles"] as? JsonArray).orEmpty()
+            .filterIsInstance<JsonObject>()
+            .firstOrNull { profilesMatch(it.string("name"), profile.ifBlank { "default" }) }
+            ?.string("path")?.trimEnd('/', '\\')?.ifEmpty { null }
+            ?: throw IOException(tr("Hermes didn't say where the job's output is. Refresh to try again."))
+
+    /**
+     * The document Hermes keeps of a script-only run, `<home>/cron/output/<job>/<time>.md`,
+     * or null for a run without one. The run's row in [runs] holds only its
+     * first 180 characters, most of them header.
+     */
+    suspend fun scriptDocument(run: CronRun, home: String, profile: String): String? {
+        val (job, time) = SCRIPT_RUN_ID.matchEntire(run.id)?.destructured ?: return null
+        return WorkspaceApi(http).readText("$home/cron/output/$job/$time.md", profile).text
+    }
+
+    private fun JsonObject.string(key: String): String = (this[key] as? JsonPrimitive)?.contentOrNull.orEmpty()
 
     /**
      * What a job's runs' notifications came to, newest first, from the notifier
@@ -121,6 +142,9 @@ class CronApi(
 
     companion object {
         const val BASE = "/api/cron"
+
+        /** The id of a script-only run that has a document: its job, and the document's name. */
+        private val SCRIPT_RUN_ID = Regex("""cron_output:([\w-]+):(\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d)""")
 
         /** Hermes' version answer, for [supportsAdvancedRun]. */
         const val HEALTH_PATH = "/api/health"

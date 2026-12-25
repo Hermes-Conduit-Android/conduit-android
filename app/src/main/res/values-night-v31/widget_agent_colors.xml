@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Agent-built widgets on Android 12+, dark mode: the wallpaper's colours. -->
+<resources>
+    <color name="widget_agent_surface">@android:color/system_neutral1_900</color>
+    <color name="widget_agent_text">@android:color/system_neutral1_50</color>
+    <color name="widget_agent_text_secondary">@android:color/system_neutral2_200</color>
+    <color name="widget_agent_accent">@android:color/system_accent1_200</color>
+    <color name="widget_agent_fill">@android:color/system_accent2_700</color>
+    <color name="widget_agent_good">#FF61CD80</color>
+    <color name="widget_agent_bad">#FFFF453A</color>
+</resources>

@@ -196,6 +196,7 @@
     <string name="l_10e144b35710" formatted="false">"Döngüyü Durdur"</string>
     <string name="l_10eeedd1ae22" formatted="false">"Bu benim “%1$s” sohbetimde geçti (oturum %2$s). Konuşulanlardan daha fazlası gerekirse oraya bak."</string>
     <string name="l_10f19ca8e968" formatted="false">"Conduit bu sohbeti Hermes'te doğrulayamadı, bu yüzden hiçbir şey gönderilmedi. Tekrar deneyin."</string>
+    <string name="l_1105f64ce0f5" formatted="false">"Diğer panolar"</string>
     <string name="l_114f63780c16" formatted="false">"Beklemede (çalışmaz)"</string>
     <string name="l_1153a58d5762" formatted="false">"Buradaki sohbetler Filtre &gt; Kaynaklar &gt; Sohbetlerde göster’de gizli. Göstermek için yeniden işaretleyin."</string>
     <string name="l_117d69e9358a" formatted="false">"Hermes bir etkinlik eklemek istiyor"</string>
@@ -616,6 +617,7 @@
     <string name="l_35c56cb4c1ee" formatted="false">"%s sizi davet etti, son yanıt: %s"</string>
     <string name="l_35d83eb13d42" formatted="false">"Windows PC’nizde veya Mac’inizde hiçbir şey yazmadan Conduit’e giriş yapın. Orada Conduit’i açın, “iPhone’unuzla eşleyin” seçeneğini seçin ve gösterilen kodu tarayın."</string>
     <string name="l_35f49dcfbfb2" formatted="false">"Gönderildi"</string>
+    <string name="l_35fbb7ab67f7" formatted="false">"Giriş gerekli"</string>
     <string name="l_3606d0275a9e" formatted="false">"Hermes bir anımsatıcı eklemek istiyor"</string>
     <string name="l_364e701f18f5" formatted="false">"Yeni Sohbet"</string>
     <string name="l_3653a4fc5c9a" formatted="false">"Güncellemesi olanlar: %s"</string>
@@ -844,6 +846,7 @@
     <string name="l_4b857b1dfe4d" formatted="false">"Sistem Varsayılanı"</string>
     <string name="l_4b892fe0c040" formatted="false">"Dizin"</string>
     <string name="l_4bab2d8fe13f" formatted="false">"Daha Fazla"</string>
+    <string name="l_4bb69fc60139" formatted="false">"Arka planda bağlı"</string>
     <string name="l_4bb80e0eb189" formatted="false">"Ekranı Aç"</string>
     <string name="l_4bed336194a9" formatted="false">"Çıktı"</string>
     <string name="l_4bf18e376494" formatted="false">"YANIT GÖNDERİLİYOR"</string>
@@ -1436,6 +1439,7 @@
     <string name="l_82b34a3a0241" formatted="false">"Kurulum, Hermes sunucusuna küçük bir masaüstü ve paketlerini ekler (yaklaşık 1 GB disk). Gerekirse Hermes sunucunun parolasını sorar."</string>
     <string name="l_82bd72a326cc" formatted="false">"Henüz denetlenmedi"</string>
     <string name="l_82e4590b852c" formatted="false">"Devredilen ajan başlangıç beklemesi"</string>
+    <string name="l_82ed5a674ffb" formatted="false">"Bağlanılamıyor. Yeniden denenecek."</string>
     <string name="l_82fb1d5144a8" formatted="false">"Güncel"</string>
     <string name="l_83024eb858bf" formatted="false">"Fark edilen"</string>
     <string name="l_8324f3399655" formatted="false">"Yanlış zaman dediniz"</string>
@@ -1815,6 +1819,7 @@
     <string name="l_a4af3b2ceab3" formatted="false">"Sohbetlerle aynı"</string>
     <string name="l_a4e29452eacd" formatted="false">"Hiçbir şey çalmadı: anlık bildirim aktarıcısının önündeki bir şey, örneğin güvenlik duvarı veya engel listesi, Hermes sunucunuzu reddetti."</string>
     <string name="l_a4eb7cdda5cc" formatted="false">"Yeni Anahtar…"</string>
+    <string name="l_a5034a6be7d2" formatted="false">"Birleştirilmiş paneller Conduit açıldığında aynı anda en fazla dört tane bağlanır ve başka birini kullanırken bağlı kalır, böylece aralarında hızlıca geçiş yapılır. Oturum açmanızı gerektiren bir panel, siz açana kadar bekler. İki veya daha fazlasını açın."</string>
     <string name="l_a52c203d8fee" formatted="false">"Hermes %s ayarını değiştirmek istiyor"</string>
     <string name="l_a56516589a39" formatted="false">"Eklenmedi"</string>
     <string name="l_a56961d6ca74" formatted="false">"· durduruldu"</string>
@@ -1891,6 +1896,7 @@
     <string name="l_ab23fbe6eeaf" formatted="false">"Tümünü Okundu Olarak İşaretle"</string>
     <string name="l_ab2e26dd8b88" formatted="false">"Eklentiler"</string>
     <string name="l_ab2f3d277345" formatted="false">"Sayfa yeniden yüklenemedi. Önceki kopya gösteriliyor."</string>
+    <string name="l_ab45a568cb42" formatted="false">"%s okunamadı."</string>
     <string name="l_ab45ae5b415e" formatted="false">"Kodu gir"</string>
     <string name="l_ab5641bb2a70" formatted="false">"%s yanıtlamayı bitirdi."</string>
     <string name="l_ab76fcb41a8e" formatted="false">"Kısa ad: %s"</string>
@@ -2247,6 +2253,7 @@
     <string name="l_cb68e3136f65" formatted="false">"Bu oturumun token kullanımını göster"</string>
     <string name="l_cb715b87a2a7" formatted="false">"Tam Ekran"</string>
     <string name="l_cb79cdf92800" formatted="false">"Daha önce atlandı"</string>
+    <string name="l_cba5b48143ab" formatted="false">"Panelleri Birleştir"</string>
     <string name="l_cc11b3a28fa3" formatted="false">"Bağlam"</string>
     <string name="l_cc22d984c3b1_one" formatted="false">"%s araç"</string>
     <string name="l_cc22d984c3b1_other" formatted="false">"%s araç"</string>

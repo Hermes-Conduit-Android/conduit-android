@@ -13,6 +13,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.key
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -27,6 +28,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.navigation.NamedNavArgument
+import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
@@ -43,6 +46,8 @@ import app.conduit.android.computer.ComputerLinkBus
 import app.conduit.android.computer.ComputerMailbox
 import app.conduit.android.computer.ComputerPairing
 import app.conduit.android.computer.DesktopOffer
+import app.conduit.android.data.KeptDashboard
+import app.conduit.android.data.NeedsYouStore
 import app.conduit.android.launch.BotLinkBus
 import app.conduit.android.launch.AgentWidgetOpenBus
 import app.conduit.android.launch.CallBotAction
@@ -63,9 +68,11 @@ import app.conduit.android.launch.SessionLinkBus
 import app.conduit.android.launch.VoiceSettingsLinkBus
 import app.conduit.android.launch.ShareDraftBus
 import app.conduit.android.launch.SharedPictureKind
+import app.conduit.android.launch.ShortcutSendRuntime
 import app.conduit.android.launch.ThingLookupBus
 import app.conduit.android.launch.WidgetLaunchBus
 import app.conduit.android.launch.WidgetLaunchLink
+import app.conduit.android.location.LocationHooks
 import app.conduit.android.proto.Parse
 import app.conduit.android.data.AttachmentStaging
 import app.conduit.android.data.BotCategoryOps
@@ -110,6 +117,7 @@ fun AppNav(
     startSignedIn: Boolean = false,
 ) {
     val connection = app.conduitConnection
+    val here = remember { OpenDashboard(app) }
     val nav = rememberNavController()
     val navScope = rememberCoroutineScope()
     val pluginCaps by connection.pluginCapabilities.collectAsStateWithLifecycle()
@@ -119,7 +127,7 @@ fun AppNav(
 
     var openBotChatJob by remember { mutableStateOf<Job?>(null) }
 
-    val openBotChat: (profile: String, openWorkPanel: Boolean) -> Unit = openBotChat@{ targetProfile, openWorkPanel ->
+    val openBotChat: (at: OpenDashboard, profile: String, openWorkPanel: Boolean) -> Unit = openBotChat@{ at, targetProfile, openWorkPanel ->
         if (openBotChatJob?.isActive == true) return@openBotChat
         val trimmed = targetProfile.trim()
         botChatOpensWithWork = if (openWorkPanel && trimmed.isNotEmpty()) {
@@ -130,12 +138,12 @@ fun AppNav(
         if (trimmed.isNotEmpty()) {
             val originEntryId = nav.currentBackStackEntry?.id
             openBotChatJob = navScope.launch {
-                val botChatId = resolveBotChatForWorkstream(connection, trimmed)
+                val botChatId = resolveBotChatForWorkstream(at.link, trimmed)
                 if (originEntryId != null && nav.currentBackStackEntry?.id != originEntryId) {
                     return@launch
                 }
                 val previous = nav.previousBackStackEntry
-                val prevRoute = previous?.destination?.route
+                val prevRoute = previous?.destination?.route?.removePrefix(FAR_PATTERN)
                 val prevStored = previous?.arguments?.getString(ARG_STORED)
                 val prevProfile = ChatStoredRoute.profile(previous?.arguments?.getString(ARG_PROFILE))
                 when (
@@ -150,9 +158,9 @@ fun AppNav(
                     WorkstreamBackAction.Pop -> nav.popBackStack()
                     is WorkstreamBackAction.ReplaceWithBotChat -> {
                         if (nav.popBackStack()) {
-                            nav.navigate(action.route)
+                            nav.navigate(at.route(action.route))
                         } else {
-                            nav.navigate(action.route) {
+                            nav.navigate(at.route(action.route)) {
                                 popUpTo(0) { inclusive = true }
                             }
                         }
@@ -223,8 +231,9 @@ fun AppNav(
     fun openSavedDashboard(id: String, credentials: Credentials) {
         app.dashboardRegistry.setActive(null)
         app.connection.signOut()
+        val latest = app.dashboardRegistry.takeSignIn(id) ?: credentials
         app.dashboardRegistry.setActive(id)
-        app.connection.resumeSaved(credentials)
+        app.connection.resumeSaved(latest)
     }
     var tapHeldByCall by remember { mutableStateOf<PushTap?>(null) }
     LaunchedEffect(pendingTap, currentRoute?.destination?.route) {
@@ -233,7 +242,7 @@ fun AppNav(
         DiagLog.record("push", "tap surface=${pushTapSurface(tap)}")
         // A Reply's words outlive the tap: the chat's screen takes them once,
         // after it opens (iOS hands them to the chat its route opened).
-        tap.reply?.let { ChatReplyHandoff.put(tap.sessionId, it) }
+        tap.reply?.let { ChatReplyHandoff.put(app.dashboardRegistry.activeId(), tap.sessionId, it) }
         // Phone change notification tap: run a sync pass immediately so the confirmation card appears.
         if (tap.type == "phone.changes") {
             app.phoneSyncController.onPhoneChangesPush()
@@ -986,7 +995,7 @@ fun AppNav(
                                 app.pushNotifier.clearForChat(
                                     profile = chatProfile,
                                     sessionIds = aliases,
-                                    workRef = chatWorkRef(app, chatProfile, aliases),
+                                    workRef = chatWorkRef(app.botWorkStore, chatProfile, aliases),
                                     includeWaiting = includeWaiting,
                                 )
                                 if (includeWaiting) {
@@ -1081,6 +1090,12 @@ fun AppNav(
                 onOpenBotWorkSettings = { botProfile, botName ->
                     nav.navigate(botWorkSettingsRoute(botProfile, botName))
                 },
+                onOpenFarChat = { dashboardId, stored, chatProfile ->
+                    nav.navigate(farRoute(dashboardId, ChatStoredRoute.build(stored, chatProfile)))
+                },
+                onOpenFarRoom = { dashboardId, roomId ->
+                    nav.navigate(farRoute(dashboardId, groupChatsRoute(roomId)))
+                },
                 onPairComputer = { nav.navigate(ROUTE_PAIR_COMPUTER) { launchSingleTop = true } },
             )
         }
@@ -1147,11 +1162,16 @@ fun AppNav(
             ),
         ) { entry ->
             val showSettings = entry.arguments?.getBoolean(ARG_SETTINGS) ?: false
-            PulseScreen(
+            val group by app.combinedDashboards.group.collectAsStateWithLifecycle()
+            CombinedPulseScreen(
+                group = group,
                 connection = connection,
                 onBack = { nav.popBackStack() },
                 onOpenChat = { stored, chatProfile ->
                     nav.navigate(ChatStoredRoute.build(stored, chatProfile))
+                },
+                onOpenFarChat = { dashboardId, stored, chatProfile ->
+                    nav.navigate(farRoute(dashboardId, ChatStoredRoute.build(stored, chatProfile)))
                 },
                 onNewChat = { nav.navigate(ROUTE_CHAT_NEW) },
                 initialShowSettings = showSettings,
@@ -1227,10 +1247,9 @@ fun AppNav(
             )
             ChatRoute(
                 viewModel = vm,
-                connection = connection,
+                at = here,
                 nav = nav,
                 app = app,
-                servesBotWorkstreams = pluginCaps.servesBotWorkstreams,
                 botChatOpensWithWork = botChatOpensWithWork,
                 onConsumeBotChatOpensWithWork = { botChatOpensWithWork = null },
                 onOpenBotChat = openBotChat,
@@ -1262,10 +1281,9 @@ fun AppNav(
             )
             ChatRoute(
                 viewModel = vm,
-                connection = connection,
+                at = here,
                 nav = nav,
                 app = app,
-                servesBotWorkstreams = pluginCaps.servesBotWorkstreams,
                 botChatOpensWithWork = botChatOpensWithWork,
                 onConsumeBotChatOpensWithWork = { botChatOpensWithWork = null },
                 onOpenBotChat = openBotChat,
@@ -1291,10 +1309,9 @@ fun AppNav(
             )
             ChatRoute(
                 viewModel = vm,
-                connection = connection,
+                at = here,
                 nav = nav,
                 app = app,
-                servesBotWorkstreams = pluginCaps.servesBotWorkstreams,
                 botChatOpensWithWork = botChatOpensWithWork,
                 onConsumeBotChatOpensWithWork = { botChatOpensWithWork = null },
                 onOpenBotChat = openBotChat,
@@ -1303,40 +1320,42 @@ fun AppNav(
         }
 
         // --- Chat: existing chat "chat/{stored}?profile={profile}" ---
-        composable(
+        dashboardComposable(
+            app = app,
+            nav = nav,
             route = ROUTE_CHAT_STORED,
             arguments = listOf(
                 navArgument(ARG_STORED) { type = NavType.StringType },
                 navArgument(ARG_PROFILE) { type = NavType.StringType; defaultValue = "" },
             ),
-        ) { entry ->
+        ) { entry, at ->
             val stored = entry.arguments?.getString(ARG_STORED).orEmpty()
             // The chat's own profile (a bot's chat lives in the bot profile's
             // state.db); null opens it on the dashboard's.
             val chatProfile = ChatStoredRoute.profile(entry.arguments?.getString(ARG_PROFILE))
             val vm: ChatViewModel = viewModel(
-                key = "chat-$stored:$chatProfile",
+                key = listOfNotNull("chat-$stored:$chatProfile", at.far?.hashCode()).joinToString(":"),
                 factory = chatViewModelFactory {
                     ChatViewModel.forStored(
-                        connection,
+                        at.link,
                         stored,
                         app.chatCache,
                         profile = chatProfile,
-                        alternateSessionIds = ChatAlternateIds.take(stored),
-                        onNotificationEvent = { handleChatNotification(app, it) },
-                        screenQuestions = app.screenQuestions,
-                        dashboardIdProvider = { app.dashboardRegistry.activeId() },
-                        hermesInboxStore = app.hermesInboxStore,
-                        categoryStore = app.chatCategories,
+                        // A notification's ids, and those open on the dashboard on screen.
+                        alternateSessionIds = if (at.far == null) ChatAlternateIds.take(stored) else emptyList(),
+                        onNotificationEvent = { handleChatNotification(app, it, at.far) },
+                        screenQuestions = app.screenQuestions.takeIf { at.far == null },
+                        dashboardIdProvider = { at.id },
+                        hermesInboxStore = app.hermesInboxStore.takeIf { at.far == null },
+                        categoryStore = app.chatCategories.takeIf { at.far == null },
                     )
                 },
             )
             ChatRoute(
                 viewModel = vm,
-                connection = connection,
+                at = at,
                 nav = nav,
                 app = app,
-                servesBotWorkstreams = pluginCaps.servesBotWorkstreams,
                 botChatOpensWithWork = botChatOpensWithWork,
                 onConsumeBotChatOpensWithWork = { botChatOpensWithWork = null },
                 onOpenBotChat = openBotChat,
@@ -1346,60 +1365,66 @@ fun AppNav(
         }
 
         // --- Folder: the chat's (or a project's) host files (iOS ⋯ › Artifacts › Folder) ---
-        composable(
+        dashboardComposable(
+            app = app,
+            nav = nav,
             route = ROUTE_WORKSPACE,
             arguments = listOf(
                 navArgument(ARG_PATH) { type = NavType.StringType; defaultValue = "" },
                 navArgument(ARG_PROFILE) { type = NavType.StringType; defaultValue = "" },
             ),
-        ) { entry ->
+        ) { entry, at ->
             val path = entry.arguments?.getString(ARG_PATH).orEmpty().ifBlank { null }
             val folderProfile = entry.arguments?.getString(ARG_PROFILE).orEmpty().ifBlank { null }
             WorkspaceScreen(
-                connection = connection,
-                profile = folderProfile ?: profile.orEmpty(),
+                connection = at.link,
+                profile = folderProfile ?: at.profile,
                 initialPath = path,
                 onBack = { nav.popBackStack() },
-                onOpenArtifacts = { nav.navigate(artifactsRoute(emptyList(), path, folderProfile ?: profile.orEmpty())) },
+                onOpenArtifacts = { nav.navigate(at.route(artifactsRoute(emptyList(), path, folderProfile ?: at.profile))) },
             )
         }
 
         // --- Artifacts: what the open chat (or the profile's chats) produced ---
-        composable(
+        dashboardComposable(
+            app = app,
+            nav = nav,
             route = ROUTE_ARTIFACTS,
             arguments = listOf(
                 navArgument(ARG_SESSIONS) { type = NavType.StringType; defaultValue = "" },
                 navArgument(ARG_FOLDER) { type = NavType.StringType; defaultValue = "" },
                 navArgument(ARG_PROFILE) { type = NavType.StringType; defaultValue = "" },
             ),
-        ) { entry ->
+        ) { entry, at ->
             val ids = entry.arguments?.getString(ARG_SESSIONS).orEmpty()
                 .split(',')
                 .map { it.trim() }
                 .filter { it.isNotEmpty() }
             val folder = entry.arguments?.getString(ARG_FOLDER).orEmpty().ifBlank { null }
             val artifactsProfile = entry.arguments?.getString(ARG_PROFILE).orEmpty().ifBlank { null }
-                ?: profile.orEmpty()
+                ?: at.profile
             ArtifactsScreen(
-                connection = connection,
+                connection = at.link,
                 profile = artifactsProfile,
                 sessionIds = ids,
                 chatFolder = folder,
                 onBack = { nav.popBackStack() },
-                onOpenFolder = { path -> nav.navigate(workspaceRoute(path, artifactsProfile)) },
+                onOpenFolder = { path -> nav.navigate(at.route(workspaceRoute(path, artifactsProfile))) },
             )
         }
 
         // --- Browse Apps, from a chat's apps card ---
-        composable(
+        dashboardComposable(
+            app = app,
+            nav = nav,
             route = ROUTE_HOSTED_APPS,
             arguments = listOf(
                 navArgument(ARG_SUGGESTED) { type = NavType.StringType; defaultValue = "" },
                 navArgument(ARG_PROFILE) { type = NavType.StringType; defaultValue = "" },
             ),
-        ) { entry ->
-            val apps = rememberHostedApps(connection, entry.arguments?.getString(ARG_PROFILE))
-            val socket by connection.state.collectAsStateWithLifecycle()
+        ) { entry, at ->
+            val apps = rememberHostedApps(at.link, entry.arguments?.getString(ARG_PROFILE))
+            val socket by at.link.state.collectAsStateWithLifecycle()
             if (apps != null) {
                 HostedAppsScreen(
                     apps, connected = socket == SocketState.Open, onBack = { nav.popBackStack() },
@@ -1409,19 +1434,21 @@ fun AppNav(
         }
 
         // --- Bot Editor (from Bot Chat's ⋯ > Edit Bot) ---
-        composable(
+        dashboardComposable(
+            app = app,
+            nav = nav,
             route = ROUTE_BOT_EDITOR,
             arguments = listOf(
                 navArgument(ARG_PROFILE) { type = NavType.StringType },
             ),
-        ) { entry ->
+        ) { entry, at ->
             val botProfile = entry.arguments?.getString(ARG_PROFILE).orEmpty()
             val ctx = LocalContext.current
             val botsVm: BotsViewModel = viewModel(
                 key = "bot-editor-$botProfile",
                 factory = viewModelFactory {
                     initializer {
-                        BotsViewModel(
+                        at.far?.let { farBotsViewModel(app, it) } ?: BotsViewModel(
                             connection = connection,
                             orderStore = DeviceBotOrderStore(ctx),
                             orderSync = BotOrderSync(
@@ -1462,53 +1489,55 @@ fun AppNav(
             }
             BotEditorScreen(
                 viewModel = botsVm,
-                connection = connection,
+                connection = at.link,
                 target = BotEditorTarget.Edit(botProfile),
                 onClose = { nav.popBackStack() },
                 onOpenChat = { stored, chatProfile ->
-                    nav.navigate(ChatStoredRoute.build(stored, chatProfile))
+                    nav.navigate(at.route(ChatStoredRoute.build(stored, chatProfile)))
                 },
-                servesBotWorkSettings = pluginCaps.servesBotWorkSettings,
+                servesBotWorkSettings = at.capabilities().servesBotWorkSettings,
                 onOpenWorkSettings = {
-                    nav.navigate(botWorkSettingsRoute(botProfile, botDisplayName))
+                    nav.navigate(at.route(botWorkSettingsRoute(botProfile, botDisplayName)))
                 },
             )
         }
 
         // --- Edit Bot > Work settings (iOS `BotWorkSettingsView`) ---
-        composable(
+        dashboardComposable(
+            app = app,
+            nav = nav,
             route = ROUTE_BOT_WORK_SETTINGS,
             arguments = listOf(
                 navArgument(ARG_PROFILE) { type = NavType.StringType },
                 navArgument(ARG_NAME) { type = NavType.StringType; defaultValue = "" },
             ),
-        ) { entry ->
+        ) { entry, at ->
             val botProfile = entry.arguments?.getString(ARG_PROFILE).orEmpty()
             val botDisplayName = entry.arguments?.getString(ARG_NAME).orEmpty().ifBlank { botProfile }
             val scope = rememberCoroutineScope()
-            val isConnected = remember(connection, scope) {
-                connection.connectedStateIn(scope)
+            val isConnected = remember(at.link, scope) {
+                at.link.connectedStateIn(scope)
             }
-            val controller = remember(connection, botProfile, scope, isConnected) {
+            val controller = remember(at.link, botProfile, scope, isConnected) {
                 BotWorkSettingsController(
                     scope = scope,
                     fetchSettings = {
-                        val api = connection.botWorkApi()
+                        val api = at.link.botWorkApi()
                             ?: throw IllegalStateException("Not connected to a dashboard")
                         api.fetchSettings(botProfile)
                     },
                     saveSettings = { body ->
-                        val api = connection.botWorkApi()
+                        val api = at.link.botWorkApi()
                             ?: throw IllegalStateException("Not connected to a dashboard")
                         api.saveSettings(botProfile, body).also {
                             app.appScope.launch {
-                                app.botWorkStore.refresh(botProfile, afterAction = true)
+                                at.botWork.refresh(botProfile, afterAction = true)
                             }
                         }
                     },
                     isConnected = isConnected,
                     fetchWatchSlot = {
-                        connection.helperModelsForProfile(botProfile)
+                        at.link.helperModelsForProfile(botProfile)
                             .firstOrNull { it.id == BotWorkSettingsController.WORK_WATCH_TASK }
                     },
                 )
@@ -1524,12 +1553,12 @@ fun AppNav(
             DisposableEffect(controller) {
                 onDispose { controller.stop() }
             }
-            var availableModels by remember(connection) { mutableStateOf<List<ProviderInfo>>(emptyList()) }
+            var availableModels by remember(at.link) { mutableStateOf<List<ProviderInfo>>(emptyList()) }
             val connectedNow by isConnected.collectAsStateWithLifecycle()
-            LaunchedEffect(connection, connectedNow) {
+            LaunchedEffect(at.link, connectedNow) {
                 if (availableModels.isEmpty()) {
                     val fetched = try {
-                        connection.modelDefaults()?.providers.orEmpty()
+                        at.link.modelDefaults()?.providers.orEmpty()
                     } catch (e: CancellationException) {
                         throw e
                     } catch (_: Throwable) {
@@ -1546,20 +1575,22 @@ fun AppNav(
                 onBack = { nav.popBackStack() },
                 availableModels = availableModels,
                 hasWatchSlotLoader = true,
-                onOpenWatchModel = { nav.navigate(workWatchModelRoute(botProfile)) },
+                onOpenWatchModel = { nav.navigate(at.route(workWatchModelRoute(botProfile))) },
             )
         }
 
         // --- Edit Bot > Work > Watch Model (`conduit_work_watch` helper model picker) ---
-        composable(
+        dashboardComposable(
+            app = app,
+            nav = nav,
             route = ROUTE_WORK_WATCH_MODEL,
             arguments = listOf(
                 navArgument(ARG_PROFILE) { type = NavType.StringType },
             ),
-        ) { entry ->
+        ) { entry, at ->
             val botProfile = entry.arguments?.getString(ARG_PROFILE).orEmpty()
             HelperModelSlotScreen(
-                connection = connection,
+                connection = at.link,
                 profile = botProfile,
                 taskId = BotWorkSettingsController.WORK_WATCH_TASK,
                 title = tr("Watch Model"),
@@ -1568,17 +1599,19 @@ fun AppNav(
         }
 
         // --- Bot's Screen (from Work panel / workstream screen box) ---
-        composable(
+        dashboardComposable(
+            app = app,
+            nav = nav,
             route = ROUTE_BOT_SCREEN,
             arguments = listOf(
                 navArgument(ARG_PROFILE) { type = NavType.StringType },
             ),
-        ) { entry ->
+        ) { entry, at ->
             val botProfile = entry.arguments?.getString(ARG_PROFILE).orEmpty()
             var resolvedBot by remember(botProfile) { mutableStateOf(BotProfile(name = botProfile)) }
-            LaunchedEffect(connection, botProfile) {
+            LaunchedEffect(at.link, botProfile) {
                 val found = try {
-                    connection.botRoster()?.bots?.firstOrNull { it.name.equals(botProfile, ignoreCase = true) }
+                    at.link.botRoster()?.bots?.firstOrNull { it.name.equals(botProfile, ignoreCase = true) }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Throwable) {
@@ -1587,23 +1620,25 @@ fun AppNav(
                 if (found != null) resolvedBot = found
             }
             BotScreenScreen(
-                connection = connection,
+                connection = at.link,
                 bot = resolvedBot,
                 onBack = { nav.popBackStack() },
-                botWorkStore = app.botWorkStore,
+                botWorkStore = at.botWork,
             )
         }
 
         // --- Group Chats (direct room open from a workstream card) ---
-        composable(
+        dashboardComposable(
+            app = app,
+            nav = nav,
             route = ROUTE_GROUP_CHATS,
             arguments = listOf(
                 navArgument(ARG_ROOM) { type = NavType.StringType; defaultValue = "" },
             ),
-        ) { entry ->
+        ) { entry, at ->
             val roomId = entry.arguments?.getString(ARG_ROOM).orEmpty().ifBlank { null }
             GroupChatsScreen(
-                connection = connection,
+                connection = at.link,
                 onBack = { nav.popBackStack() },
                 initialRoomId = roomId,
             )
@@ -1620,16 +1655,95 @@ fun AppNav(
     }
 }
 
+/** The dashboard a screen shows: the one on screen, or a combined one open in place ([far]). */
+private class OpenDashboard(private val app: ConduitApp, val far: KeptDashboard? = null) {
+    val link: ConduitConnection = far?.link ?: app.conduitConnection
+    val botWork: BotWorkStore get() = far?.botWork ?: app.botWorkStore
+    val needsYou: NeedsYouStore get() = far?.needsYou ?: app.needsYouStore
+
+    /** The profile it runs as, for a screen that names none. */
+    val profile: String get() = (link.savedCredentials() ?: app.credentialStore.load().takeIf { far == null })?.profile.orEmpty()
+
+    /** Its id among the saved dashboards. */
+    val id: String? get() = far?.id ?: app.dashboardRegistry.activeId()
+
+    @Composable
+    fun capabilities() = link.pluginCapabilities.collectAsStateWithLifecycle().value
+
+    /** [route] on this dashboard. */
+    fun route(route: String): String = if (far == null) route else farRoute(far.id, route)
+}
+
+/**
+ * A screen that also opens in place for another combined dashboard, under [FAR_PATTERN] (iOS 2.5):
+ * it runs over that one's kept connection, and closes once the connection is let go.
+ */
+private fun NavGraphBuilder.dashboardComposable(
+    app: ConduitApp,
+    nav: NavHostController,
+    route: String,
+    arguments: List<NamedNavArgument>,
+    content: @Composable (entry: NavBackStackEntry, at: OpenDashboard) -> Unit,
+) {
+    composable(route, arguments) { entry -> content(entry, remember { OpenDashboard(app) }) }
+    composable(
+        route = FAR_PATTERN + route,
+        arguments = arguments + navArgument(ARG_DASHBOARD) { type = NavType.StringType },
+    ) { entry ->
+        val group by app.combinedDashboards.group.collectAsStateWithLifecycle()
+        val id = entry.arguments?.getString(ARG_DASHBOARD)
+        val kept = group.firstOrNull { it.id == id }?.kept
+        if (kept == null) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            // Conduit just reopened here connects the group again first; let go for good, the screen closes.
+            LaunchedEffect(Unit) {
+                delay(FAR_REOPEN_MS)
+                nav.popBackStack(entry.destination.id, inclusive = true)
+            }
+        } else {
+            key(kept) {
+                CompositionLocalProvider(LocalFarDashboard provides kept) {
+                    content(entry, remember { OpenDashboard(app, kept) })
+                }
+            }
+        }
+    }
+}
+
+/** Hands what was typed in a bot's Ask field to its chat on [dashboardId], which is about to open. */
+internal fun sendAskToChat(dashboardId: String?, stored: String, text: String) {
+    // A command waits in the chat's composer: the handoff that sends would send it as plain words.
+    if (Parse.parseSlashCommand(text) != null) {
+        ChatComposerHandoff.put(dashboardId, stored, text)
+    } else {
+        LocationHooks.messageSent?.invoke()
+        ChatReplyHandoff.put(dashboardId, stored, text)
+    }
+}
+
+/** A kept dashboard's bots, read and managed over its own connection. */
+internal fun farBotsViewModel(app: ConduitApp, kept: KeptDashboard) = BotsViewModel(
+    connection = kept.link,
+    botWorkStore = kept.botWork,
+    needsYouStore = kept.needsYou,
+    dashboardIdProvider = { kept.id },
+    rosterCache = app.chatCache,
+    rosterDashboard = { kept.baseUrl },
+    readsStatusesWithRoster = true,
+    lastReply = { stored, profile -> ShortcutSendRuntime.lastReply(kept.connection, stored, profile) },
+    sendToChat = { stored, text -> sendAskToChat(kept.id, stored, text) },
+)
+
 @Composable
 private fun ChatRoute(
     viewModel: ChatViewModel,
-    connection: ConduitConnection,
+    /** The dashboard the chat is on: the one on screen, or a combined one open in place. */
+    at: OpenDashboard,
     nav: NavHostController,
     app: ConduitApp,
-    servesBotWorkstreams: Boolean,
     botChatOpensWithWork: BotChatOpensWithWork?,
     onConsumeBotChatOpensWithWork: () -> Unit,
-    onOpenBotChat: (profile: String, openWorkPanel: Boolean) -> Unit,
+    onOpenBotChat: (at: OpenDashboard, profile: String, openWorkPanel: Boolean) -> Unit,
     answeredCall: AnsweredCall? = null,
     stored: String? = null,
     takesShare: Boolean = false,
@@ -1640,7 +1754,7 @@ private fun ChatRoute(
     val resolvedIds by viewModel.resolvedIds.collectAsStateWithLifecycle()
     val chatState by viewModel.state.collectAsStateWithLifecycle()
     val botRoster by viewModel.botRoster.collectAsStateWithLifecycle()
-    val workState by app.botWorkStore.state.collectAsStateWithLifecycle()
+    val workState by at.botWork.state.collectAsStateWithLifecycle()
     val visibleIds = remember(resolvedIds, stored, botRoster, viewModel.activeProfile) {
         viewModel.trackedSessionIds(stored).toList()
     }
@@ -1656,11 +1770,11 @@ private fun ChatRoute(
             chatStarted = false
             viewModel.setOnScreen(false)
             VisibleChat.clear(owner = viewModel)
-            app.chatOnScreenSync.clear()
+            if (at.far == null) app.chatOnScreenSync.clear()
         }
     }
     LaunchedEffect(chatStarted, loading, activeSid, visibleIds, chatState.messages.isNotEmpty(), chatState.busy) {
-        if (chatStarted && !loading && activeSid.isNotBlank()) {
+        if (at.far == null && chatStarted && !loading && activeSid.isNotBlank()) {
             app.screenQuestions.setActiveChat(
                 ActiveChatSnapshot(
                     sessionId = activeSid,
@@ -1677,7 +1791,7 @@ private fun ChatRoute(
     DisposableEffect(viewModel) {
         onDispose {
             val latestSid = viewModel.resolvedIds.value.let { it.stored.ifBlank { it.live ?: stored.orEmpty() } }
-            if (latestSid.isNotBlank()) app.screenQuestions.clearActiveChat(latestSid)
+            if (latestSid.isNotBlank() && at.far == null) app.screenQuestions.clearActiveChat(latestSid)
             if (viewModel.loading.value) VoiceLaunch.take(sessionId = latestSid.ifBlank { null })
             app.wake.refresh()
         }
@@ -1690,10 +1804,13 @@ private fun ChatRoute(
             profile = viewModel.activeProfile,
             extraSessionIds = visibleIds,
             workRef = activeWorkRef,
-            dashboardId = app.pushService.signedInDashboardId(),
+            dashboardId = app.pushIdOf(at.far),
             owner = viewModel,
         )
-        if (!loading) app.voicePrefs.setLastChat(connection.savedCredentials()?.baseUrl, resolvedIds.stored, viewModel.activeProfile)
+        // What follows is the dashboard on screen's: Talk continues a chat of it, and its notifications go by
+        // session ids and work refs that another dashboard can have too.
+        if (at.far != null) return@LaunchedEffect
+        if (!loading) app.voicePrefs.setLastChat(at.link.savedCredentials()?.baseUrl, resolvedIds.stored, viewModel.activeProfile)
         // Clear delivered non-waiting notifications for this chat/workstream and tell the host it is on screen.
         app.pushNotifier.clearForChat(viewModel.activeProfile, visibleIds, workRef = activeWorkRef)
         app.liveTurnController.clearFinishedForChat(visibleIds)
@@ -1704,7 +1821,7 @@ private fun ChatRoute(
     val waitingReplies by ChatReplyHandoff.pending.collectAsStateWithLifecycle()
     LaunchedEffect(waitingReplies, viewModel, stored) {
         if (stored == null) return@LaunchedEffect
-        val reply = ChatReplyHandoff.take(stored) ?: return@LaunchedEffect
+        val reply = ChatReplyHandoff.take(at.id, stored) ?: return@LaunchedEffect
         viewModel.sendNotificationReply(reply)
     }
     // Pulse Do it / Ask words for THIS chat's composer, taken once, never sent.
@@ -1713,7 +1830,7 @@ private fun ChatRoute(
     val waitingComposer by ChatComposerHandoff.pending.collectAsStateWithLifecycle()
     LaunchedEffect(waitingComposer, loading, viewModel, stored) {
         if (stored == null || loading || waitingComposer == null) return@LaunchedEffect
-        val text = ChatComposerHandoff.take(app.dashboardRegistry.activeId(), stored) ?: return@LaunchedEffect
+        val text = ChatComposerHandoff.take(at.id, stored) ?: return@LaunchedEffect
         viewModel.onComposerChange(mergeComposerDraft(viewModel.composer.value, text))
     }
     // A share's words and files go into this new chat's composer, once.
@@ -1753,40 +1870,40 @@ private fun ChatRoute(
     } else {
         // A chat left open over a dashboard switch must not fetch from, or open for, the new one.
         val replyFiles = rememberReplyFiles(viewModel) { path, destination ->
-            fun sameDashboard() = connection.savedCredentials()?.baseUrl == viewModel.pictureOrigin()
+            fun sameDashboard() = at.link.savedCredentials()?.baseUrl == viewModel.pictureOrigin()
             sameDashboard() && viewModel.downloadGatewayFile(path, destination) && sameDashboard()
         }
         CompositionLocalProvider(LocalReplyFiles provides replyFiles) {
             ChatScreen(
                 viewModel = viewModel,
-                connection = connection,
+                connection = at.link,
                 onBack = { nav.popBackStack() },
                 onOpenChat = { targetStored, chatProfile ->
-                    nav.navigate(ChatStoredRoute.build(targetStored, chatProfile))
+                    nav.navigate(at.route(ChatStoredRoute.build(targetStored, chatProfile)))
                 },
                 answeredCall = readyCall,
                 onOpenArtifacts = { ids, folder ->
-                    nav.navigate(artifactsRoute(ids, folder, viewModel.activeProfile))
+                    nav.navigate(at.route(artifactsRoute(ids, folder, viewModel.activeProfile)))
                 },
-                onBrowseApps = { nav.navigate(hostedAppsRoute(it, viewModel.activeProfile)) },
-                botWorkStore = app.botWorkStore,
-                needsYouStore = app.needsYouStore,
+                onBrowseApps = { nav.navigate(at.route(hostedAppsRoute(it, viewModel.activeProfile))) },
+                botWorkStore = at.botWork,
+                needsYouStore = at.needsYou,
                 initialOpenWorkPanel = initialOpenWorkPanel,
                 onConsumeInitialOpenWorkPanel = onConsumeBotChatOpensWithWork,
-                onOpenBotChat = onOpenBotChat,
+                onOpenBotChat = { botProfile, openWorkPanel -> onOpenBotChat(at, botProfile, openWorkPanel) },
                 onOpenWorkstreamSession = { sessionId, chatProfile ->
-                    nav.navigate(ChatStoredRoute.build(sessionId, chatProfile))
+                    nav.navigate(at.route(ChatStoredRoute.build(sessionId, chatProfile)))
                 },
                 onOpenBotScreen = { botProfile ->
-                    nav.navigate(botScreenRoute(botProfile))
+                    nav.navigate(at.route(botScreenRoute(botProfile)))
                 },
                 onOpenGroupRoom = { roomId ->
-                    nav.navigate(groupChatsRoute(roomId))
+                    nav.navigate(at.route(groupChatsRoute(roomId)))
                 },
                 onEditBot = { botProfile ->
-                    nav.navigate(botEditorRoute(botProfile))
+                    nav.navigate(at.route(botEditorRoute(botProfile)))
                 },
-                servesBotWorkstreams = servesBotWorkstreams,
+                servesBotWorkstreams = at.capabilities().servesBotWorkstreams,
             )
         }
     }
@@ -2148,6 +2265,12 @@ internal fun roomTapRoute(tap: PushTap): String? {
     return groupChatsRoute(roomId)
 }
 
+/** [route] on the combined dashboard [dashboardId], open in place. */
+internal fun farRoute(dashboardId: String, route: String): String = "far/${Uri.encode(dashboardId)}/$route"
+
+private const val ARG_DASHBOARD = "dashboard"
+private const val FAR_PATTERN = "far/{$ARG_DASHBOARD}/"
+private const val FAR_REOPEN_MS = 8_000L
 private const val ARG_SETTINGS = "settings"
 private const val ARG_PATH = "path"
 private const val ARG_SESSIONS = "sessions"
@@ -2188,13 +2311,19 @@ internal fun recordModelSwitch(context: Context, event: ChatNotificationEvent.Mo
     ModelPickerPrefs.saveQuickPicks(context, event.dashboardId, picks.recordSwitch(event.to, event.from))
 }
 
-internal fun handleChatNotification(app: ConduitApp, event: ChatNotificationEvent) {
+/**
+ * [far]: the combined dashboard the chat is open on in place. The notifications and live turns here are the dashboard
+ * on screen's, which can have the same session ids and work refs, so a chat elsewhere leaves them alone.
+ */
+internal fun handleChatNotification(app: ConduitApp, event: ChatNotificationEvent, far: KeptDashboard? = null) {
+    if (far != null && event !is ChatNotificationEvent.ModelSwitched) return
+    val work = app.botWorkStore
     when (event) {
         is ChatNotificationEvent.ApprovalSettled -> app.pushNotifier.clearApproval(
             profile = event.profile,
             sessionIds = event.sessionIds,
             // Passive resume must not clear host-only workstream approvals (#145).
-            workRef = if (event.passiveResume) null else chatWorkRef(app, event.profile, event.sessionIds),
+            workRef = if (event.passiveResume) null else chatWorkRef(work, event.profile, event.sessionIds),
             requestId = event.requestId,
             excludeWorkstreams = event.passiveResume,
         )
@@ -2204,7 +2333,7 @@ internal fun handleChatNotification(app: ConduitApp, event: ChatNotificationEven
             app.pushNotifier.clearForChat(
                 profile = event.profile,
                 sessionIds = event.sessionIds,
-                workRef = chatWorkRef(app, event.profile, event.sessionIds),
+                workRef = chatWorkRef(work, event.profile, event.sessionIds),
                 includeWaiting = true,
             )
             app.liveTurnController.clearForChat(event.sessionIds)
@@ -2223,7 +2352,7 @@ internal fun handleChatNotification(app: ConduitApp, event: ChatNotificationEven
     }
 }
 
-private fun chatWorkRef(app: ConduitApp, profile: String, sessionIds: Set<String>): String? =
-    ChatWorkstreamsLogic.resolveActiveWorkstream(app.botWorkStore.state.value, sessionIds, profile)?.second?.ref
+private fun chatWorkRef(work: BotWorkStore, profile: String, sessionIds: Set<String>): String? =
+    ChatWorkstreamsLogic.resolveActiveWorkstream(work.state.value, sessionIds, profile)?.second?.ref
 
 private const val ROUTE_GROUP_CHATS = "groups?$ARG_ROOM={$ARG_ROOM}"

@@ -200,6 +200,7 @@
     <string name="l_10e144b35710" formatted="false">"Остановить цикл"</string>
     <string name="l_10eeedd1ae22" formatted="false">"Это всплыло в моём чате «%1$s» (сессия %2$s). Загляни туда, если нужно больше из сказанного."</string>
     <string name="l_10f19ca8e968" formatted="false">"Conduit не удалось подтвердить этот чат в Hermes, поэтому ничего не отправлено. Попробуйте ещё раз."</string>
+    <string name="l_1105f64ce0f5" formatted="false">"Другие панели"</string>
     <string name="l_114f63780c16" formatted="false">"Отложено (не запускается)"</string>
     <string name="l_1153a58d5762" formatted="false">"Чаты здесь скрыты в «Фильтр &gt; Источники &gt; Показывать в чатах». Снова отметьте их, чтобы показать."</string>
     <string name="l_117d69e9358a" formatted="false">"Hermes хочет добавить событие"</string>
@@ -640,6 +641,7 @@
     <string name="l_35c56cb4c1ee" formatted="false">"%s пригласил(а) вас, ответьте до %s"</string>
     <string name="l_35d83eb13d42" formatted="false">"Войдите в Conduit на компьютере с Windows или на Mac, ничего не вводя. Откройте там Conduit, выберите «Подключить через iPhone» и отсканируйте показанный код."</string>
     <string name="l_35f49dcfbfb2" formatted="false">"Отправлено"</string>
+    <string name="l_35fbb7ab67f7" formatted="false">"Требуется вход"</string>
     <string name="l_3606d0275a9e" formatted="false">"Hermes хочет добавить напоминание"</string>
     <string name="l_364e701f18f5" formatted="false">"Новый чат"</string>
     <string name="l_3653a4fc5c9a" formatted="false">"Доступны обновления: %s"</string>
@@ -878,6 +880,7 @@
     <string name="l_4b857b1dfe4d" formatted="false">"Язык системы"</string>
     <string name="l_4b892fe0c040" formatted="false">"Каталог"</string>
     <string name="l_4bab2d8fe13f" formatted="false">"Ещё"</string>
+    <string name="l_4bb69fc60139" formatted="false">"Подключено в фоне"</string>
     <string name="l_4bb80e0eb189" formatted="false">"Открыть экран"</string>
     <string name="l_4bed336194a9" formatted="false">"Вывод"</string>
     <string name="l_4bf18e376494" formatted="false">"ОТПРАВКА ОТВЕТА"</string>
@@ -1480,6 +1483,7 @@
     <string name="l_82b34a3a0241" formatted="false">"Установка добавит на хост Hermes небольшой рабочий стол и его пакеты (около 1 ГБ на диске). Если нужно, Hermes спросит пароль хоста."</string>
     <string name="l_82bd72a326cc" formatted="false">"Ещё не проверено"</string>
     <string name="l_82e4590b852c" formatted="false">"Ожидание старта делегатов"</string>
+    <string name="l_82ed5a674ffb" formatted="false">"Не удаётся подключиться. Повторная попытка."</string>
     <string name="l_82fb1d5144a8" formatted="false">"Обновлено"</string>
     <string name="l_83024eb858bf" formatted="false">"Замечено"</string>
     <string name="l_8324f3399655" formatted="false">"Вы ответили: не вовремя"</string>
@@ -1873,6 +1877,7 @@
     <string name="l_a4af3b2ceab3" formatted="false">"Как в чатах"</string>
     <string name="l_a4e29452eacd" formatted="false">"Ничего не зазвонило: что-то перед push-ретранслятором, например файрвол или чёрный список, отклонило ваш хост Hermes."</string>
     <string name="l_a4eb7cdda5cc" formatted="false">"Новый токен…"</string>
+    <string name="l_a5034a6be7d2" formatted="false">"Объединённые дашборды подключаются при открытии Conduit, до четырёх одновременно, и остаются подключёнными, пока вы пользуетесь другим, поэтому переключение между ними быстрое. Дашборд, в который нужно войти, ждёт, пока вы его не откроете. Включите два или больше."</string>
     <string name="l_a52c203d8fee" formatted="false">"Hermes хочет изменить: %s"</string>
     <string name="l_a56516589a39" formatted="false">"Не добавлено"</string>
     <string name="l_a56961d6ca74" formatted="false">"· остановлен"</string>
@@ -1953,6 +1958,7 @@
     <string name="l_ab23fbe6eeaf" formatted="false">"Отметить все как прочитанные"</string>
     <string name="l_ab2e26dd8b88" formatted="false">"Плагины"</string>
     <string name="l_ab2f3d277345" formatted="false">"Не удалось обновить страницу. Показана предыдущая копия."</string>
+    <string name="l_ab45a568cb42" formatted="false">"Не удалось прочитать %s."</string>
     <string name="l_ab45ae5b415e" formatted="false">"Ввести код"</string>
     <string name="l_ab5641bb2a70" formatted="false">"%s: ответ готов."</string>
     <string name="l_ab76fcb41a8e" formatted="false">"Слаг: %s"</string>
@@ -2317,6 +2323,7 @@
     <string name="l_cb68e3136f65" formatted="false">"Показать расход токенов в этом сеансе"</string>
     <string name="l_cb715b87a2a7" formatted="false">"Во весь экран"</string>
     <string name="l_cb79cdf92800" formatted="false">"Пропущено ранее"</string>
+    <string name="l_cba5b48143ab" formatted="false">"Объединить дашборды"</string>
     <string name="l_cc11b3a28fa3" formatted="false">"Контекст"</string>
     <string name="l_cc22d984c3b1_few" formatted="false">"%s инструмента"</string>
     <string name="l_cc22d984c3b1_many" formatted="false">"%s инструментов"</string>

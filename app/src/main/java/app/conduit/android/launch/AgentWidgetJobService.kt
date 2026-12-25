@@ -11,6 +11,7 @@ import app.conduit.android.ConduitApp
 import app.conduit.android.data.AgentWidgetAction
 import app.conduit.android.data.AgentWidgetBlock
 import app.conduit.android.data.AgentWidgetLogic
+import app.conduit.android.data.AgentWidgetParse
 import app.conduit.android.data.AgentWidgetRecord
 import app.conduit.android.data.AgentWidgetSpec
 import app.conduit.android.data.AgentWidgetStore
@@ -102,10 +103,10 @@ class AgentWidgetJobService : JobService() {
         // the widget later says it didn't finish instead of spinning forever.
         show("…", inFlight = true)
         try {
-            val reply = AgentWidgetPrompt.run(app, action.prompt, record.profile, record.spec.title, record.dashboardId) {
+            val reply = AgentWidgetPrompt.runFull(app, action.prompt, record.profile, record.chatTitle, record.dashboardId) {
                 AgentWidgetRefresh.owned(app, record)
             }
-            show(reply ?: tr("No reply yet — check the chat"))
+            show(reply?.take(AgentWidgetParse.MAX_VALUE)?.trimEnd() ?: tr("No reply yet — check the chat"))
         } catch (e: CancellationException) {
             // The prompt may already have reached the agent, so it is not
             // retried; the widget says so instead of spinning forever.

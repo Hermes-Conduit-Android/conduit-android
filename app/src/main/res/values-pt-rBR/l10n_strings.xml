@@ -198,6 +198,7 @@
     <string name="l_10e144b35710" formatted="false">"Parar loop"</string>
     <string name="l_10eeedd1ae22" formatted="false">"Isso surgiu na minha conversa “%1$s” (sessão %2$s). Procure lá se precisar de mais do que foi dito."</string>
     <string name="l_10f19ca8e968" formatted="false">"O Conduit não conseguiu confirmar esse chat no Hermes, então nada foi enviado. Tente novamente."</string>
+    <string name="l_1105f64ce0f5" formatted="false">"Outros painéis"</string>
     <string name="l_114f63780c16" formatted="false">"Em espera (não será executada)"</string>
     <string name="l_1153a58d5762" formatted="false">"Os chats daqui estão ocultos em Filtro &gt; Fontes &gt; Mostrar em Chats. Marque-os de novo para mostrá-los."</string>
     <string name="l_117d69e9358a" formatted="false">"O Hermes quer adicionar um evento"</string>
@@ -628,6 +629,7 @@
     <string name="l_35c56cb4c1ee" formatted="false">"%s convidou você; responda até %s"</string>
     <string name="l_35d83eb13d42" formatted="false">"Entre no Conduit no seu PC com Windows ou Mac sem digitar nada. Abra o Conduit lá, escolha “Parear com seu iPhone” e escaneie o código exibido."</string>
     <string name="l_35f49dcfbfb2" formatted="false">"Enviado"</string>
+    <string name="l_35fbb7ab67f7" formatted="false">"Login necessário"</string>
     <string name="l_3606d0275a9e" formatted="false">"O Hermes quer adicionar um lembrete"</string>
     <string name="l_364e701f18f5" formatted="false">"Novo Chat"</string>
     <string name="l_3653a4fc5c9a" formatted="false">"Atualizações disponíveis: %s"</string>
@@ -861,6 +863,7 @@
     <string name="l_4b857b1dfe4d" formatted="false">"Padrão do Sistema"</string>
     <string name="l_4b892fe0c040" formatted="false">"Diretório"</string>
     <string name="l_4bab2d8fe13f" formatted="false">"Mais"</string>
+    <string name="l_4bb69fc60139" formatted="false">"Conectado em segundo plano"</string>
     <string name="l_4bb80e0eb189" formatted="false">"Abrir tela"</string>
     <string name="l_4bed336194a9" formatted="false">"Saída"</string>
     <string name="l_4bf18e376494" formatted="false">"ENVIANDO RESPOSTA"</string>
@@ -1458,6 +1461,7 @@
     <string name="l_82b34a3a0241" formatted="false">"A instalação adiciona uma pequena área de trabalho e seus pacotes ao host do Hermes (cerca de 1 GB de disco). O Hermes pede a senha do host se precisar."</string>
     <string name="l_82bd72a326cc" formatted="false">"Ainda não verificado"</string>
     <string name="l_82e4590b852c" formatted="false">"Espera no início dos delegados"</string>
+    <string name="l_82ed5a674ffb" formatted="false">"Não foi possível conectar. Tentando novamente."</string>
     <string name="l_82fb1d5144a8" formatted="false">"Atualizado"</string>
     <string name="l_83024eb858bf" formatted="false">"Percebido"</string>
     <string name="l_8324f3399655" formatted="false">"Você disse que era hora errada"</string>
@@ -1844,6 +1848,7 @@
     <string name="l_a4af3b2ceab3" formatted="false">"Igual aos chats"</string>
     <string name="l_a4e29452eacd" formatted="false">"Nada tocou: algo na frente do relay de push, como um firewall ou lista de bloqueio, recusou seu host Hermes."</string>
     <string name="l_a4eb7cdda5cc" formatted="false">"Novo token…"</string>
+    <string name="l_a5034a6be7d2" formatted="false">"Os painéis combinados se conectam quando o Conduit abre, até quatro de cada vez, e continuam conectados enquanto você usa outro, então alternar entre eles é rápido. Um que exija que você entre espera até você abri-lo. Ative dois ou mais."</string>
     <string name="l_a52c203d8fee" formatted="false">"O Hermes quer alterar %s"</string>
     <string name="l_a56516589a39" formatted="false">"Não adicionado"</string>
     <string name="l_a56961d6ca74" formatted="false">"· interrompido"</string>
@@ -1922,6 +1927,7 @@
     <string name="l_ab23fbe6eeaf" formatted="false">"Marcar tudo como lido"</string>
     <string name="l_ab2e26dd8b88" formatted="false">"Plugins"</string>
     <string name="l_ab2f3d277345" formatted="false">"Não foi possível recarregar a página. A cópia anterior está sendo exibida."</string>
+    <string name="l_ab45a568cb42" formatted="false">"Não foi possível ler %s."</string>
     <string name="l_ab45ae5b415e" formatted="false">"Inserir código"</string>
     <string name="l_ab5641bb2a70" formatted="false">"%s terminou de responder."</string>
     <string name="l_ab76fcb41a8e" formatted="false">"Slug: %s"</string>
@@ -2282,6 +2288,7 @@
     <string name="l_cb68e3136f65" formatted="false">"Mostrar o uso de tokens desta sessão"</string>
     <string name="l_cb715b87a2a7" formatted="false">"Tela cheia"</string>
     <string name="l_cb79cdf92800" formatted="false">"Pulado antes"</string>
+    <string name="l_cba5b48143ab" formatted="false">"Combinar Painéis"</string>
     <string name="l_cc11b3a28fa3" formatted="false">"Contexto"</string>
     <string name="l_cc22d984c3b1_many" formatted="false">"%s de ferramentas"</string>
     <string name="l_cc22d984c3b1_one" formatted="false">"%s ferramenta"</string>

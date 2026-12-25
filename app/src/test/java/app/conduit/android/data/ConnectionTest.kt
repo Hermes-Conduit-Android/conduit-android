@@ -1,11 +1,14 @@
 package app.conduit.android.data
 
+import app.conduit.android.launch.AgentWidgetPrompt
+import app.conduit.android.launch.AgentWidgetRefresh
 import app.conduit.android.net.AuthError
 import app.conduit.android.net.AuthMode
 import app.conduit.android.net.DashboardHttpException
 import app.conduit.android.net.RpcError
 import app.conduit.android.net.RpcSocketClosedException
 import app.conduit.android.net.SocketState
+import app.conduit.android.net.dashboardErrorMessage
 import app.conduit.android.proto.Approval
 import app.conduit.android.proto.ApprovalRespondOutcome
 import app.conduit.android.proto.BotMode
@@ -38,11 +41,13 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import okhttp3.OkHttpClient
 import okhttp3.Response
 import okhttp3.WebSocket
@@ -473,6 +478,40 @@ class ConnectionTest {
             app.conduit.android.ui.BotsWorkstreamsLogic.totalNeedsYouCount(emptyList(), emptyMap(), unread.size)
         }
         assertEquals(listOf(0, 0, 0, 1, 1), observed)
+    }
+
+    @Test
+    fun `any profile's chats list with their visible unread, and an older host's own profile still does`() = runBlocking {
+        val listener = FakeServer { frame ->
+            val id = frame["id"]
+            if (frame["method"].toString() == "\"session.list\"") {
+                """{"jsonrpc":"2.0","id":$id,"result":{"sessions":[{"id":"old","title":"Old","last_active":5},{"id":"run","source":"cron","last_active":9}]}}"""
+            } else {
+                """{"jsonrpc":"2.0","id":$id,"result":{}}"""
+            }
+        }
+        var older = false
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.requestUrl!!.encodedPath
+                return when {
+                    path.startsWith("/api/ws") -> MockResponse().withWebSocketUpgrade(listener)
+                    older -> MockResponse().setResponseCode(404)
+                    path == "/api/plugins/conduit_push/sessions/last-visible" -> MockResponse().setBody("""{"ok":true,"sessions":{"chat":10}}""")
+                    path != "/api/profiles/sessions" -> MockResponse().setResponseCode(404)
+                    else -> MockResponse().setBody(
+                        """{"sessions":[{"id":"chat","profile":"research","message_count":3,"last_active":30,"last_read_at":20,"unread":true}]}""",
+                    )
+                }
+            }
+        }
+        val conn = connection()
+        conn.signIn(tokenCreds())
+        assertEquals("only hidden work came after the read", false, conn.profileChats("research", 50).single().unread)
+
+        older = true
+        assertEquals(listOf("old"), conn.profileChats("default", 50).map { it.id })
+        assertEquals(404, (runCatching { conn.profileChats("research", 50) }.exceptionOrNull() as DashboardHttpException).status)
     }
 
     @Test
@@ -4555,5 +4594,192 @@ class ConnectionTest {
 
     companion object {
         const val GATEWAY_READY = """{"jsonrpc":"2.0","method":"event","params":{"type":"gateway.ready"}}"""
+    }
+
+    @Test
+    fun `a widget refresh runs in a hidden chat and a button's prompt in a listed one`() = runBlocking {
+        val ws = FakeServer(respond = autoRespond("""{"session_id":"live","stored_session_id":"stored"}"""))
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                request.path?.startsWith("/api/ws") == true -> MockResponse().withWebSocketUpgrade(ws)
+                request.path?.startsWith("/api/sessions/stored/messages") == true ->
+                    MockResponse().setBody("""{"messages":[{"id":1,"role":"user","content":"q"},{"id":2,"role":"assistant","content":"73.2"}]}""")
+                else -> MockResponse().setBody("{}")
+            }
+        }
+        val conn = connection()
+        conn.signIn(tokenCreds())
+        for ((title, hidden) in listOf("Weight" to true, "" to false)) {
+            assertEquals("73.2", AgentWidgetPrompt.runFull(conn, baseUrl(), "q", "default", title, 5_000, hidden) { true })
+        }
+        val created = ws.jsonFrames.filter { it["method"]?.jsonPrimitive?.contentOrNull == "session.create" }
+        assertEquals(listOf(true, null), created.map { it["params"]?.jsonObject?.get("hidden")?.jsonPrimitive?.booleanOrNull })
+        // A widget named "Bot Chat" must not become the bot's own chat, which Hermes finds by that title.
+        val named = ws.jsonFrames.filter { it["method"]?.jsonPrimitive?.contentOrNull == "session.title" }
+        assertEquals(listOf("Widget: Weight", "Widget"), named.map { it["params"]?.jsonObject?.get("title")?.jsonPrimitive?.contentOrNull })
+    }
+
+    @Test
+    fun `a widget waits for the final reply, not what the agent says before a tool call`() = runBlocking {
+        val asked = """{"id":1,"role":"user","content":"q"}"""
+        val calling = """{"id":2,"role":"assistant","content":"Let me check the scale.","tool_calls":[{"id":"c1","function":{"name":"terminal","arguments":"{}"}}]}"""
+        val result = """{"id":3,"role":"tool","tool_call_id":"c1","content":"73.2"}"""
+        val replied = """{"id":4,"role":"assistant","content":"73.2 kg"}"""
+        val failed = """{"id":4,"role":"assistant","content":"Your request was not processed.","display_kind":"failed_turn"}"""
+        val polls = ArrayDeque(
+            listOf(listOf(asked), listOf(asked, calling), listOf(asked, calling, result), listOf(asked, calling, result, replied), listOf(asked, failed), listOf(asked, failed)),
+        )
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse =
+                if (request.path?.startsWith("/api/ws") == true) MockResponse().withWebSocketUpgrade(FakeServer(respond = autoRespond()))
+                else MockResponse().setBody("""{"messages":${polls.removeFirst()}}""")
+        }
+        val conn = connection()
+        conn.signIn(tokenCreds())
+        val replies = List(4) { AgentWidgetPrompt.lastReply(conn, "s1", "default", baseUrl()) }
+        assertEquals(listOf(null, null, null, "73.2 kg"), replies)
+        // A turn that failed is no value for a widget, but the person who tapped a button reads about it.
+        assertNull(AgentWidgetPrompt.lastReply(conn, "s1", "default", baseUrl()))
+        assertEquals("Your request was not processed.", AgentWidgetPrompt.lastReply(conn, "s1", "default", baseUrl(), failureNotice = true))
+    }
+
+    @Test
+    fun `a note after the final reply doesn't hide it, but a new turn does`() = runBlocking {
+        val replied = """{"id":1,"role":"assistant","content":"73.2 kg"}"""
+        val modelSwitch = "[System: The active model for this chat has changed to gpt-x via provider openai.]"
+        val rows = ArrayDeque(
+            listOf(
+                """{"id":2,"role":"user","content":"Backup finished","display_kind":"internal_notification"}""",
+                """{"id":2,"role":"user","content":"$modelSwitch","display_kind":"model_switch"}""",
+                """{"id":2,"role":"user","content":"$modelSwitch"}""",
+                """{"id":2,"role":"user","content":"$modelSwitch","display_kind":"hidden"}""",
+                """{"id":2,"role":"user","content":"[System: The user has cleared the personality overlay. From this point forward, respond in your normal default style.]"}""",
+                """{"id":2,"role":"user","content":"[System: The user has changed the assistant's personality. From this point forward, adopt the following persona and respond accordingly: Kind]"}""",
+                """{"id":2,"role":"user","content":"The build is done","display_kind":"process_complete","display_metadata":{"completion_note":["p1"]}}""",
+                """{"id":2,"role":"user","content":"The build is done","display_kind":"process_complete"}""",
+                """{"id":2,"role":"user","content":"$modelSwitch\n\nAnd yesterday?","display_kind":"hidden"}""",
+                """{"id":2,"role":"user","content":"[System: Your previous response was truncated by the output length limit. Continue exactly where you left off.]"}""",
+                """{"id":2,"role":"user","content":"[System: Continue now.]","display_kind":"hidden"}""",
+                """{"id":2,"role":"user","content":"And yesterday?"}""",
+            ),
+        )
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse =
+                if (request.path?.startsWith("/api/ws") == true) MockResponse().withWebSocketUpgrade(FakeServer(respond = autoRespond()))
+                else MockResponse().setBody("""{"messages":[$replied,${rows.removeFirst()}]}""")
+        }
+        val conn = connection()
+        conn.signIn(tokenCreds())
+        assertEquals(List(7) { "73.2 kg" } + List(5) { null }, List(12) { AgentWidgetPrompt.lastReply(conn, "s1", "default", baseUrl()) })
+    }
+
+    /** Answers the cron routes with [runs], each script run's document with [documents], and each run's chat with its reply in [replies]. */
+    private fun answerCron(runs: String, documents: Map<String, String> = emptyMap(), replies: Map<String, String> = emptyMap()) {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.requestUrl?.encodedPath.orEmpty()
+                val body = when {
+                    path == "/api/ws" -> return MockResponse().withWebSocketUpgrade(FakeServer(respond = autoRespond()))
+                    path == "/api/cron/jobs" -> """[{"id":"j1","name":"Weight widget"}]"""
+                    path == "/api/cron/jobs/j1/runs" -> """{"runs":[$runs]}"""
+                    path == "/api/profiles" -> """{"profiles":[{"name":"default","path":"/hermes"}]}"""
+                    path == "/api/fs/read-text" -> {
+                        val file = request.requestUrl?.queryParameter("path").orEmpty().substringAfterLast('/')
+                        buildJsonObject { put("text", documents.getValue(file)) }.toString()
+                    }
+                    path.endsWith("/messages") -> {
+                        val reply = replies.getValue(request.requestUrl!!.pathSegments.let { it[it.size - 2] })
+                        """{"messages":[{"id":1,"role":"user","content":"[IMPORTANT: …]"},{"id":2,"role":"assistant","content":"$reply"}]}"""
+                    }
+                    else -> "{}"
+                }
+                return MockResponse().setBody(body)
+            }
+        }
+    }
+
+    private suspend fun cronOutput(job: String): String {
+        val conn = connection()
+        conn.signIn(tokenCreds())
+        return AgentWidgetRefresh.cronOutput(conn, baseUrl(), job, "default")
+    }
+
+    @Test
+    fun `a widget reads what the job's script printed, past the silent runs`() = runBlocking {
+        val header = "# Cron Job: Weight widget\n\n**Job ID:** j1\n**Mode:** no_agent (script)\n"
+        answerCron(
+            """{"id":"cron_output:j1:2026-12-23_08-00-00","source":"cron_output","preview":"# Cron Job: Weight widget"},
+               {"id":"cron_output:j1:2026-12-23_07-00-00","source":"cron_output","preview":"# Cron Job: Weight widget"}""",
+            mapOf(
+                "2026-12-23_08-00-00.md" to "$header**Status:** silent (empty output)\n",
+                "2026-12-23_07-00-00.md" to "$header\n---\n\n{\"trend\": 73.2}\n",
+            ),
+        )
+        assertEquals("{\"trend\": 73.2}", cronOutput("weight widget"))
+    }
+
+    @Test
+    fun `a widget reads the agent's reply of a finished run, not the job's prompt`() = runBlocking {
+        answerCron(
+            """{"id":"running","source":"cron","is_active":true,"preview":"[IMPORTANT: …"},
+               {"id":"silent","source":"cron","is_active":false,"preview":"[IMPORTANT: …"},
+               {"id":"done","source":"cron","is_active":false,"preview":"[IMPORTANT: …"}""",
+            replies = mapOf("silent" to "[SILENT]", "done" to "Agent said this"),
+        )
+        assertEquals("Agent said this", cronOutput("j1"))
+    }
+
+    @Test
+    fun `an agent's reply needs no script's file, so an older script run can't stop it`() = runBlocking {
+        answerCron(
+            """{"id":"done","source":"cron"},{"id":"cron_output:j1:2026-12-23_07-00-00","source":"cron_output"}""",
+            replies = mapOf("done" to "Agent said this"),
+        )
+        val answers = server.dispatcher
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse =
+                if (request.requestUrl?.encodedPath == "/api/profiles") MockResponse().setResponseCode(500) else answers.dispatch(request)
+        }
+        assertEquals("Agent said this", cronOutput("j1"))
+    }
+
+    @Test
+    fun `a widget says so when the job's last run failed, and forgets it once a run went well`() = runBlocking {
+        fun run(time: String, title: String = "") = """{"id":"cron_output:j1:2026-12-23_$time","source":"cron_output","title":"$title"}"""
+        val header = "# Cron Job: Weight widget\n\n**Mode:** no_agent (script)\n"
+        val failed = "$header**Status:** script failed\n\nboom\n"
+        val documents = mapOf(
+            "2026-12-23_09-00-00.md" to "$header**Status:** silent (empty output)\n",
+            "2026-12-23_08-00-00.md" to failed,
+            "2026-12-23_07-00-00.md" to "$header\n---\n\n73.2\n",
+        )
+        suspend fun failure() = runCatching { cronOutput("j1") }.exceptionOrNull()?.message
+        answerCron("${run("08-00-00")},${run("07-00-00")}", documents)
+        assertEquals("The job's last run failed. Check it in Scheduled Jobs.", failure())
+        answerCron("${run("09-00-00")},${run("08-00-00")},${run("07-00-00")}", documents)
+        assertEquals("73.2", cronOutput("j1"))
+        answerCron(run("09-00-00"), documents)
+        assertEquals("The job's last runs said nothing. Check it in Scheduled Jobs.", failure())
+        // Hermes' own verdict: a script that never got to write a document, and an agent run.
+        answerCron("""{"id":"cron_output:j1:exec:0","source":"cron_output","title":"FAILED · no such script"},${run("07-00-00")}""", documents)
+        assertEquals("The job's last run failed. Check it in Scheduled Jobs.", failure())
+        answerCron("""{"id":"s1","source":"cron","execution_outcome":{"status":"failed"}},${run("07-00-00")}""", documents)
+        assertEquals("The job's last run failed. Check it in Scheduled Jobs.", failure())
+    }
+
+    @Test
+    fun `a widget says why its job has nothing to show`() = runBlocking {
+        answerCron(runs = "")
+        assertEquals("The job hasn't run yet. Run it in Scheduled Jobs.", runCatching { cronOutput("j1") }.exceptionOrNull()?.message)
+        assertEquals("No scheduled job is named “typo”. Open the widget to change it.", runCatching { cronOutput("typo") }.exceptionOrNull()?.message)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest) =
+                if (request.path?.startsWith("/api/ws") == true) MockResponse().withWebSocketUpgrade(FakeServer(respond = autoRespond()))
+                else MockResponse().setResponseCode(500).setBody("""{"detail":"Internal Server Error"}""")
+        }
+        assertEquals(
+            "Hermes ran into a problem on the server. Check the Hermes logs, then try again.",
+            runCatching { cronOutput("j1") }.exceptionOrNull()?.let(::dashboardErrorMessage),
+        )
     }
 }
