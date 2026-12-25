@@ -152,6 +152,15 @@ class SettingsSearchTest {
     }
 
     @Test
+    fun `the assistant's floating bubble is found and opens at its card`() {
+        val all = SettingsSearchEngine.cardResults(SettingsSearchIndexRegistry.cards(), mapOf(VOICE to "Voice"), SettingsSearchIndexRegistry.pageFallbacks())
+        val bubble = SettingsSearchEngine.search(all, "bubble").first()
+        assertEquals("Floating bubble", bubble.label)
+        assertEquals(VOICE, bubble.page)
+        assertEquals("Behavior", bubble.anchors.first())
+    }
+
+    @Test
     fun `cardResults filters page-scoped excluded cards and rows without affecting other pages`() {
         val cards = listOf(
             SettingsSearchCard(PHONE, "Other profiles", listOf("Share with this host's other profiles")),
