@@ -117,7 +117,7 @@ class ReadAloudControllerTest {
             ShadowLooper.idleMainLooper()
             assertTrue(controller.isActive("5", null))
             assertFalse(controller.isActive("5", far))
-            assertEquals(app.conduit.android.ui.ReadAloudFace.Idle, controller.faceOf("5", far))
+            assertEquals("Idle", controller.faceOf("5", far).name)
 
             controller.toggle("5", "There", from = far)
             ShadowLooper.idleMainLooper()
