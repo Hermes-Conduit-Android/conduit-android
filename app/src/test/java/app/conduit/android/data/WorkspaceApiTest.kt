@@ -11,8 +11,11 @@ import kotlinx.serialization.json.double
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.SocketPolicy
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -20,6 +23,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.util.concurrent.atomic.AtomicInteger
 
 /** The Folder tab's routes, after iOS `WorkspaceFilesClient` and `AppState+Workspace.swift`. */
 class WorkspaceApiTest {
@@ -162,21 +166,38 @@ class WorkspaceApiTest {
         assertFalse(isWorkspaceRefusal(error!!))
     }
 
-    @Test
-    fun `a change the host may have done is never sent twice`() = runBlocking {
-        val busy = MockResponse().setResponseCode(503).setHeader("Retry-After", "0")
-        for (first in listOf(MockResponse().setResponseCode(408), busy)) {
-            val before = server.requestCount
-            server.enqueue(MockResponse().setBody("""{"path":"/w/a"}"""))
-            server.enqueue(first)
-            server.enqueue(MockResponse().setResponseCode(404).setBody("""{"detail":"That file is no longer there"}"""))
-            val entry = WorkspaceEntry("a", "/w/a", isDirectory = false)
-            val error = runCatching { api().delete("/w", entry, "default") }.exceptionOrNull()!!
+    private fun assertSentOnce(unclear: () -> MockResponse) = runBlocking {
+        val entry = WorkspaceEntry("a", "/w/a", isDirectory = false)
+        val changes = listOf<Pair<String, suspend () -> Unit>>(
+            "/w" to { api().makeFolder("/w", "/w", "b", "default") },
+            "/w/a" to { api().rename("/w", entry, "/w", "b", "default") },
+            "/w/a" to { api().delete("/w", entry, "default") },
+        )
+        for ((checked, change) in changes) {
+            val posts = AtomicInteger()
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse = when {
+                    request.method != "POST" -> MockResponse().setBody("""{"path":"$checked"}""")
+                    posts.incrementAndGet() == 1 -> unclear()
+                    else -> MockResponse().setResponseCode(404).setBody("""{"detail":"That file is no longer there"}""")
+                }
+            }
+            val error = runCatching { change() }.exceptionOrNull()!!
+            assertEquals(1, posts.get())
             assertFalse(isWorkspaceRefusal(error))
-            assertEquals(2, server.requestCount - before)
-            server.dispatcher = okhttp3.mockwebserver.QueueDispatcher()
         }
     }
+
+    @Test
+    fun `a change answered with 408 is sent once`() = assertSentOnce { MockResponse().setResponseCode(408) }
+
+    @Test
+    fun `a change answered with 503 and Retry-After 0 is sent once`() =
+        assertSentOnce { MockResponse().setResponseCode(503).setHeader("Retry-After", "0") }
+
+    @Test
+    fun `a change whose connection drops is sent once`() =
+        assertSentOnce { MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST) }
 
     @Test
     fun `only a 4xx is a refusal and it shows the host's own words`() {

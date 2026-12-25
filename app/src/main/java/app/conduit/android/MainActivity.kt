@@ -110,6 +110,7 @@ class MainActivity : FragmentActivity() {
                 app.appLock.unlocked()
                 app.credentialStore.load()?.let { app.connection.resumeSaved(it) }
                 app.phoneSyncController.onAppOpened()
+                app.appUpdater.onAppOpened()
             }
         }
     }

@@ -14,6 +14,7 @@ import app.conduit.android.proto.ApprovalRespondOutcome
 import app.conduit.android.proto.BotMode
 import app.conduit.android.proto.ClarifyOutcome
 import app.conduit.android.proto.ConnectionAnswer
+import app.conduit.android.proto.SessionControlAction
 import app.conduit.android.proto.Parse
 import app.conduit.android.proto.ReactionTarget
 import app.conduit.android.proto.RedirectOutcome
@@ -1349,6 +1350,41 @@ class ConnectionTest {
         // no further retry attempts after BadCredentials
         assertEquals(SocketState.Closed, conn.state.value)
         assertTrue(server.requestCount <= ticketsBefore + 1)
+    }
+
+    @Test
+    fun `a proxy that refuses the lookup keeps the saved sign-in and is tried again`() = runBlocking<Unit> {
+        server.enqueue(MockResponse().setResponseCode(403)) // the proxy, before any password is sent
+        server.enqueue(MockResponse().setBody("""{"providers":[{"name":"basic","supports_password":true}]}""")) // providers
+        server.enqueue(MockResponse().setResponseCode(200).addHeader("Set-Cookie", "hermes_session=abc; Path=/")) // login
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"ticket":"T1"}""")) // ticket
+        enqueueWs(FakeServer(respond = autoRespond()))
+        val conn = connection(delays = { 10 })
+
+        conn.resumeSaved(Credentials(baseUrl = baseUrl(), mode = AuthMode.Password("u", "p"), profile = "default"))
+
+        withTimeout(5_000) {
+            conn.state.first { it == SocketState.Open }
+            conn.lastError.first { it == null }
+        }
+    }
+
+    @Test
+    fun `a proxy that starts to refuse everything doesn't end a signed-in session`() = runBlocking<Unit> {
+        server.enqueue(MockResponse().setBody("""{"providers":[{"name":"basic","supports_password":true}]}""")) // providers
+        server.enqueue(MockResponse().setResponseCode(200).addHeader("Set-Cookie", "hermes_session=abc; Path=/")) // login
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"ticket":"T1"}""")) // ticket
+        val firstWs = FakeServer(respond = autoRespond())
+        enqueueWs(firstWs)
+        val conn = connection(delays = { 10 })
+        conn.signIn(Credentials(baseUrl = baseUrl(), mode = AuthMode.Password("u", "p"), profile = "default"))
+
+        // ws-ticket, login and the re-probe of the providers, which no password was sent to
+        repeat(3) { server.enqueue(MockResponse().setResponseCode(403)) }
+        firstWs.closeServerSocket()
+
+        assertEquals(AuthError.AccessDenied, withTimeout(5_000) { conn.lastError.first { it != null } })
+        conn.signOut()
     }
 
     @Test
@@ -3546,6 +3582,29 @@ class ConnectionTest {
     }
 
     @Test
+    fun `the dock's read and actions name the live chat`() = runBlocking {
+        val listener = FakeServer(respond = autoRespond("""{"session_id":"live-9","resumed":"stored-9","messages":[],"control":{"goal":{"title":"Ship it"}}}"""))
+        enqueueWs(listener)
+        val conn = connection()
+        conn.signIn(tokenCreds())
+        conn.resume("stored-9", "work")
+
+        assertEquals("Ship it", conn.sessionControl("stored-9")?.goal?.title)
+        conn.runSessionControl("stored-9", SessionControlAction.LoopStop)
+        conn.runSessionControl("stored-9", SessionControlAction.SubgoalRemove, 2)
+
+        assertEquals(
+            listOf(
+                """session.control.read {"session_id":"live-9","profile":"work"}""",
+                """session.control {"session_id":"live-9","action":"loop.stop","profile":"work"}""",
+                """session.control {"session_id":"live-9","action":"subgoal.remove","args":{"index":2},"profile":"work"}""",
+            ),
+            listener.jsonFrames.filter { it["method"]?.jsonPrimitive?.contentOrNull.orEmpty().startsWith("session.control") }
+                .map { "${it["method"]!!.jsonPrimitive.content} ${it["params"]}" },
+        )
+    }
+
+    @Test
     fun `display install sudo server request records pending state, responds, and handles cancel`() = runBlocking {
         val listener = FakeServer(respond = autoRespond())
         enqueueWs(listener)
@@ -3714,6 +3773,28 @@ class ConnectionTest {
 
         conn.send("e7d5f071", "fresh prompt", expectedGeneration = genB)
         assertEquals(1, secondWs.jsonFrames.count { it["method"]?.jsonPrimitive?.contentOrNull == "prompt.submit" })
+    }
+
+    @Test
+    fun `vault calls name their profile and go only to their own dashboard while it is in use`() = runBlocking {
+        val ws = FakeServer(respond = autoRespond("""{"id":"n1"}"""))
+        enqueueWs(ws)
+        val conn = connection()
+        conn.signIn(tokenCreds().copy(profile = "work"))
+        fun vaultCalls() = ws.jsonFrames.filter { it["method"]?.jsonPrimitive?.contentOrNull?.startsWith("vault.") == true }
+
+        conn.credentialVault(baseUrl(), "work", null).unlock("keywarden", "made up")
+        assertEquals("""{"name":"keywarden","password":"made up","profile":"work"}""", vaultCalls().single()["params"].toString())
+
+        // Another profile's or dashboard's page: refused before anything typed is sent.
+        listOf(baseUrl() to "default", "https://other.example" to "work").forEach { (dashboard, profile) ->
+            assertTrue(runCatching { conn.credentialVault(dashboard, profile, null).unlock("keywarden", "made up") }.isFailure)
+        }
+        conn.switchProfile(tokenCreds())
+        assertTrue(runCatching { conn.credentialVault(baseUrl(), "work", null).unlock("keywarden", "made up") }.isFailure)
+        assertEquals(1, vaultCalls().size)
+        conn.credentialVault(baseUrl(), "default", null).lock("keywarden")
+        assertEquals("""{"name":"keywarden","profile":"default"}""", vaultCalls().last()["params"].toString())
     }
 
     @Test
@@ -4414,6 +4495,14 @@ class ConnectionTest {
         watcher.pollOnce()
         watcher.pollOnce()
         assertEquals(listOf("default" to "chat-a", "b" to "chat-b"), alerts)
+    }
+
+    @Test
+    fun `pages name the default profile too, as a dashboard may have been started with another`() = runBlocking {
+        store.save(tokenCreds())
+        server.enqueue(MockResponse().setBody("""{"pages":[]}"""))
+        connection().pagesApi("default").list()
+        assertEquals("/api/plugins/conduit_push/pages?profile=default", server.takeRequest().path)
     }
 
     @Test

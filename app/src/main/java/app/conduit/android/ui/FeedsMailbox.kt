@@ -64,6 +64,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigation.NavType
 import androidx.navigation.navArgument
+import app.conduit.android.data.FeedDots
 import app.conduit.android.data.FeedLists
 import app.conduit.android.data.FeedLook
 import app.conduit.android.data.FeedOrder
@@ -209,6 +210,7 @@ internal fun FeedsMailbox(
     val searches = state.rows.size > SEARCH_FROM
     val searching = searches && query.isNotBlank()
     val looks = rememberFeedLooks(state.rows)
+    val criticalOnly by FeedDots.criticalOnly.collectAsStateWithLifecycle()
     val view = LocalView.current
 
     fun LazyListScope.feeds(rows: List<FeedRow>, header: String?) {
@@ -218,6 +220,7 @@ internal fun FeedsMailbox(
             FeedListRow(
                 row = row,
                 look = looks.of(row.feed),
+                quiet = state.isCriticalOnly(row, criticalOnly),
                 onOpen = { onNavigate(FeedRoutes.reports(state.dashboardId, row)) },
                 onMarkAllRead = { onMarkAllRead(row) },
                 onChange = { onChange(row, it) },
@@ -254,7 +257,8 @@ internal fun FeedsMailbox(
             return@FeedPage
         }
         item(key = "unread") {
-            MailboxRow(tr("All unread"), Icons.Rounded.AllInbox, state.unread, state.hasCriticalUnread) {
+            val quiet = state.dotUnread(criticalOnly) == 0
+            MailboxRow(tr("All unread"), Icons.Rounded.AllInbox, state.unread, state.hasCriticalUnread, quiet) {
                 onNavigate(FeedRoutes.reports(state.dashboardId, null))
             }
         }
@@ -372,7 +376,14 @@ internal fun FeedPageNote(title: String, detail: String? = null, action: String?
 }
 
 @Composable
-private fun MailboxRow(title: String, icon: ImageVector, count: Int, critical: Boolean, onOpen: () -> Unit) {
+private fun MailboxRow(
+    title: String,
+    icon: ImageVector,
+    count: Int,
+    critical: Boolean,
+    quiet: Boolean = false,
+    onOpen: () -> Unit,
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -390,18 +401,24 @@ private fun MailboxRow(title: String, icon: ImageVector, count: Int, critical: B
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.weight(1f),
         )
-        FeedUnreadBadge(count, critical)
+        FeedUnreadBadge(count, critical, quiet)
         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, Modifier.size(20.dp), tint = ConduitColors.TextSecondary)
     }
     ConduitHairlineDivider(insetStart = 66.dp, insetEnd = ConduitSpacing.ScreenHorizontal)
 }
 
 @Composable
-internal fun FeedUnreadBadge(count: Int, critical: Boolean) = ConduitCountBadge(
+internal fun FeedUnreadBadge(count: Int, critical: Boolean, quiet: Boolean = false) = ConduitCountBadge(
     count = count,
-    containerColor = if (critical) ConduitColors.Destructive else ConduitColors.Accent,
+    // Grey for a count that doesn't light the Inbox dot.
+    containerColor = when {
+        critical -> ConduitColors.Destructive
+        quiet -> ConduitColors.TextSecondary
+        else -> ConduitColors.Accent
+    },
     maxCount = 999,
-    contentDescription = trf("%s unread", count),
+    // Grey says it to the eye only; TalkBack gets the words.
+    contentDescription = if (quiet && !critical) trf("%s unread, not lighting the Inbox dot", count) else trf("%s unread", count),
 )
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -409,6 +426,7 @@ internal fun FeedUnreadBadge(count: Int, critical: Boolean) = ConduitCountBadge(
 private fun FeedListRow(
     row: FeedRow,
     look: FeedLook,
+    quiet: Boolean,
     onOpen: () -> Unit,
     onMarkAllRead: () -> Unit,
     onChange: (JsonObject) -> Unit,
@@ -459,7 +477,7 @@ private fun FeedListRow(
                         maxLines = 1,
                     )
                 }
-                FeedUnreadBadge(feed.unread, feed.criticalUnread > 0)
+                FeedUnreadBadge(feed.unread, feed.criticalUnread > 0, quiet)
             }
         }
         ConduitDropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {

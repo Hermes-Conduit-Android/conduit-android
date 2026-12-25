@@ -71,6 +71,7 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Inbox
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LocationOn
@@ -95,6 +96,7 @@ import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
@@ -166,6 +168,7 @@ import app.conduit.android.data.CategorizedChats
 import app.conduit.android.data.ChatCategories
 import app.conduit.android.data.ChatListSections
 import app.conduit.android.data.ChatMutes
+import app.conduit.android.data.FeedDots
 import app.conduit.android.data.FeedsState
 import app.conduit.android.data.HermesInboxState
 import app.conduit.android.data.HermesInboxStore
@@ -176,8 +179,10 @@ import app.conduit.android.data.NeedsYouKind
 import app.conduit.android.data.NeedsYouStore
 import app.conduit.android.data.ProfileSettingsPage
 import app.conduit.android.data.SessionManagement
+import app.conduit.android.data.SessionSource
 import app.conduit.android.data.SessionSubtitle
 import app.conduit.android.data.SessionsFilter
+import app.conduit.android.data.chatSource
 import app.conduit.android.launch.ShortcutInboxLocalState
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
@@ -387,7 +392,8 @@ fun SessionsScreen(
     val feedsStore = remember(appInstance) { appInstance?.let { app -> runCatching { app.feedsStore }.getOrNull() } }
     val feedsState by (feedsStore?.state ?: EMPTY_FEEDS_STATE_FLOW).collectAsStateWithLifecycle()
     val inboxAvailable = inboxState.available || pluginCaps.servesFeeds
-    val inboxUnread = inboxState.unreadCount + feedsState.unread
+    val criticalOnlyFeeds by FeedDots.criticalOnly.collectAsStateWithLifecycle()
+    val inboxUnread = feedsState.dotUnread(criticalOnlyFeeds, scheduled = inboxState.unreadCount)
     val inboxUnsupported = inboxState.unsupported && !pluginCaps.servesFeeds &&
         pluginCaps.state != NotifierPluginCapabilities.State.Unknown
     val unavailableTabs = if (inboxUnsupported) setOf(V2Tab.INBOX) else emptySet()
@@ -851,6 +857,19 @@ fun SessionsScreen(
                     BackHandler { openInfoPage = null }
                     CapabilitiesScreen(connection = connection, onBack = { openInfoPage = null })
                 }
+                openInfoPage == "vault" -> {
+                    BackHandler { openInfoPage = null }
+                    val vaultProfile = connection.dashboardProfile.collectAsStateWithLifecycle().value ?: state.currentProfile
+                    val vault = remember(dashboardUrl, vaultProfile) {
+                        connection.credentialVault(dashboardUrl, vaultProfile, (botContext.applicationContext as? ConduitApp)?.chatCache?.vaults)
+                    }
+                    vault?.let {
+                        CredentialVaultScreen(
+                            it, connection.reconnected, profileDisplayName(vaultProfile, botsByName),
+                            onBack = { openInfoPage = null },
+                        )
+                    }
+                }
                 openInfoPage == "directory" -> {
                     BackHandler { openInfoPage = null }
                     BotDirectorySettingsScreen(connection = connection, onBack = { openInfoPage = null })
@@ -966,6 +985,7 @@ fun SessionsScreen(
                                         chats = state,
                                         onShowAllChats = {
                                             viewModel.setFilter(SessionsFilter.All)
+                                            viewModel.setSources(emptySet())
                                             localFilterName = LocalChatFilter.None.name
                                             searchQuery = ""
                                             searchExpanded = false
@@ -1059,7 +1079,13 @@ fun SessionsScreen(
                                             onSelectFilter = { filter, local ->
                                                 viewModel.setFilter(filter)
                                                 localFilterName = local.name
+                                                // All clears the rest.
+                                                if (filter == SessionsFilter.All && local == LocalChatFilter.None) {
+                                                    viewModel.setSources(emptySet())
+                                                }
                                             },
+                                            onSelectSources = viewModel::setSources,
+                                            onHideSources = viewModel::setHiddenSources,
                                             onToggleSearch = {
                                                 searchExpanded = !searchExpanded
                                                 if (!searchExpanded) searchQuery = ""
@@ -1580,6 +1606,8 @@ internal fun V2ChatsTab(
     onOpenProfiles: () -> Unit,
     onOpenDashboards: () -> Unit,
     onSelectFilter: (SessionsFilter, LocalChatFilter) -> Unit,
+    onSelectSources: (Set<SessionSource>) -> Unit,
+    onHideSources: (Set<SessionSource>) -> Unit,
     onToggleSearch: () -> Unit,
     onSearchChange: (String) -> Unit,
     onOpenNeedsYou: () -> Unit,
@@ -1604,8 +1632,14 @@ internal fun V2ChatsTab(
 ) {
     val bottomChrome = LocalShellBottomChrome.current
     val bottomPadding = maxOf(bottomChrome + 16.dp, 96.dp)
-    val activeFilterLabel = if (localFilter != LocalChatFilter.None) localFilter.label else state.filter.label
-    val isFilterActive = state.filter != SessionsFilter.All || localFilter != LocalChatFilter.None
+    // Sources add to the other choice; on their own they stand instead of All.
+    val otherFilter = when {
+        localFilter != LocalChatFilter.None -> localFilter.label
+        state.filter != SessionsFilter.All || state.sources.isEmpty() -> state.filter.label
+        else -> null
+    }
+    val activeFilterLabel = (listOfNotNull(otherFilter) + state.sources.sorted().map { it.label }).joinToString(", ")
+    val isFilterActive = state.filter != SessionsFilter.All || localFilter != LocalChatFilter.None || state.sources.isNotEmpty()
     val currentStatus = botStatuses[state.currentProfile]
     val profileHasUnread = remember(state.sessions) { state.sessions.any { it.unread == true } }
     // Settings > Appearance > Show chat preview in session list (issue #150):
@@ -1625,7 +1659,7 @@ internal fun V2ChatsTab(
             botPictures = botPictures,
             profilePictures = profilePictures,
             activeProfileHasUnread = profileHasUnread,
-            filter = state.filter,
+            state = state,
             localFilter = localFilter,
             activeFilterLabel = activeFilterLabel,
             isFilterActive = isFilterActive,
@@ -1639,6 +1673,8 @@ internal fun V2ChatsTab(
             onOpenProfiles = onOpenProfiles,
             onOpenDashboards = onOpenDashboards,
             onSelectFilter = onSelectFilter,
+            onSelectSources = onSelectSources,
+            onHideSources = onHideSources,
             onToggleSearch = onToggleSearch,
             onOpenNeedsYou = onOpenNeedsYou,
             onOpenInbox = onOpenInbox,
@@ -1737,18 +1773,20 @@ internal fun V2ChatsTab(
                 textOk && localOk
             }
             val pinnedRows = if (localFilter == LocalChatFilter.Pinned) {
-                state.pinnedAll.filter(matches)
+                state.pinnedAll.filter { matches(it) && (state.sources.isEmpty() || it.chatSource in state.sources) }
             } else {
                 state.pinned.filter(matches)
             }
             val recentRows = if (localFilter == LocalChatFilter.Pinned) {
                 emptyList()
             } else {
-                state.recent.filter(matches)
+                // A search finds a hidden source's chats too.
+                (if (searchQuery.isBlank()) state.recent else state.searched).filter(matches)
             }
             val showProjectsShelf = projects.isNotEmpty() &&
                 state.filter == SessionsFilter.All &&
                 localFilter == LocalChatFilter.None &&
+                state.sources.isEmpty() &&
                 searchQuery.isBlank()
 
             val activeProfileRunning = currentStatus is BotPortraitStatus.Working ||
@@ -1833,18 +1871,22 @@ internal fun V2ChatsTab(
                             }
                         } else {
                             val isDefaultView = !isFilterActive && searchQuery.isBlank()
+                            // With every source shown, the list wouldn't be empty. Pinned chats are never hidden.
+                            val hidesAll = localFilter != LocalChatFilter.Pinned && state.searched.any(matches)
                             val emptyTitle = when {
+                                hidesAll -> tr("No chats to show")
                                 searchQuery.isNotBlank() -> tr("No matching chats")
                                 localFilter == LocalChatFilter.Pinned -> tr("No pinned chats")
                                 localFilter == LocalChatFilter.Unread -> tr("All caught up")
-                                state.filter == SessionsFilter.All -> tr("No chats here yet.")
+                                !isFilterActive -> tr("No chats here yet.")
                                 else -> filterEmptyState(state.filter, searching = false).substringBefore('\n')
                             }
                             val emptyDesc = when {
+                                hidesAll -> tr("The chats here are hidden in Filter > Sources > Show in Chats. Tick them again to show them.")
                                 searchQuery.isNotBlank() -> tr("Try another filter or clear your search query.")
                                 localFilter == LocalChatFilter.Pinned -> tr("Touch and hold a chat to pin it to the top.")
                                 localFilter == LocalChatFilter.Unread -> tr("No unread chats in this profile right now.")
-                                state.filter == SessionsFilter.All -> trf(
+                                !isFilterActive -> trf(
                                     "Start a conversation with %s or switch profiles above.",
                                     profileDisplayName(state.currentProfile, botsByName),
                                 )
@@ -1855,14 +1897,20 @@ internal fun V2ChatsTab(
                                 icon = if (isDefaultView) Icons.Rounded.Forum else Icons.Rounded.Search,
                                 title = emptyTitle,
                                 description = emptyDesc,
-                                actionLabel = if (isDefaultView) tr("New chat") else tr("Show all"),
-                                actionIcon = if (isDefaultView) Icons.Rounded.Add else Icons.Rounded.FilterList,
+                                actionLabel = when {
+                                    hidesAll -> tr("Show all sources")
+                                    isDefaultView -> tr("New chat")
+                                    else -> tr("Show all")
+                                },
+                                actionIcon = if (isDefaultView && !hidesAll) Icons.Rounded.Add else Icons.Rounded.FilterList,
                                 onAction = {
-                                    if (isDefaultView) {
-                                        onNewChat()
-                                    } else {
-                                        onSelectFilter(SessionsFilter.All, LocalChatFilter.None)
-                                        onSearchChange("")
+                                    when {
+                                        hidesAll -> onHideSources(emptySet())
+                                        isDefaultView -> onNewChat()
+                                        else -> {
+                                            onSelectFilter(SessionsFilter.All, LocalChatFilter.None)
+                                            onSearchChange("")
+                                        }
                                     }
                                 },
                             )
@@ -1904,7 +1952,8 @@ internal fun V2ChatsTab(
                             chatRow(session, session.id in state.pinnedIds || session.pinned, state.categoryOf(session))
                         }
                     } else {
-                        // A search or a filter looks chats up, so it lists every match by day.
+                        // A search or a filter looks chats up, so it lists every match by day. A source
+                        // alone only narrows the list, so it keeps the headings, as on iOS.
                         val lists = CategorizedChats.of(
                             days = groupByDay(recentRows),
                             categories = if (state.filter == SessionsFilter.All && searchQuery.isBlank()) {
@@ -2002,7 +2051,7 @@ private fun V2ChatsTopBar(
     botPictures: Map<String, ImageBitmap>,
     profilePictures: BotPictureCache,
     activeProfileHasUnread: Boolean,
-    filter: SessionsFilter,
+    state: SessionsUiState,
     localFilter: LocalChatFilter,
     activeFilterLabel: String,
     isFilterActive: Boolean,
@@ -2016,6 +2065,8 @@ private fun V2ChatsTopBar(
     onOpenProfiles: () -> Unit,
     onOpenDashboards: () -> Unit,
     onSelectFilter: (SessionsFilter, LocalChatFilter) -> Unit,
+    onSelectSources: (Set<SessionSource>) -> Unit,
+    onHideSources: (Set<SessionSource>) -> Unit,
     onToggleSearch: () -> Unit,
     onOpenNeedsYou: () -> Unit,
     onOpenInbox: () -> Unit,
@@ -2030,6 +2081,7 @@ private fun V2ChatsTopBar(
     onOpenReorderPinned: () -> Unit,
 ) {
     var filterMenuOpen by remember { mutableStateOf(false) }
+    var showInChatsOpen by remember { mutableStateOf(false) }
     var overflowMenuOpen by remember { mutableStateOf(false) }
 
     ClampedFontScale(maxFontScale = 1.35f) {
@@ -2062,7 +2114,7 @@ private fun V2ChatsTopBar(
                     .padding(horizontal = ConduitSpacing.ScreenHorizontal),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(modifier = Modifier.weight(1f, fill = false)) {
+                Box(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                     ConduitGlassControl(
                         cornerRadius = ConduitRadius.ControlCapsule,
                         onClick = { filterMenuOpen = true },
@@ -2084,7 +2136,16 @@ private fun V2ChatsTopBar(
                                 color = if (isFilterActive) ConduitColors.Accent else ConduitColors.TextPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
                             )
+                            hiddenSourcesLabel(state.hiddenSources)?.let { hidden ->
+                                Icon(
+                                    imageVector = Icons.Rounded.VisibilityOff,
+                                    contentDescription = hidden,
+                                    tint = ConduitColors.TextSecondary,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                            }
                             Icon(
                                 imageVector = Icons.Rounded.KeyboardArrowDown,
                                 contentDescription = tr("Filter chats"),
@@ -2106,46 +2167,35 @@ private fun V2ChatsTopBar(
                             Triple(tr("Done"), Icons.Rounded.CheckCircle, Pair(SessionsFilter.Done, LocalChatFilter.None)),
                             Triple(tr("Scheduled"), Icons.Rounded.Schedule, Pair(SessionsFilter.Scheduled, LocalChatFilter.None)),
                         )
+                        val all = options.first().third
                         options.forEach { (label, icon, target) ->
-                            val isSelected = target.first == filter && target.second == localFilter
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = label,
-                                        color = if (isSelected) ConduitColors.Accent else ConduitColors.TextPrimary,
-                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                                    )
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = icon,
-                                        contentDescription = null,
-                                        tint = if (isSelected) ConduitColors.Accent else ConduitColors.TextSecondary,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                },
-                                trailingIcon = if (isSelected) {
-                                    {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Check,
-                                            contentDescription = null,
-                                            tint = ConduitColors.Accent,
-                                            modifier = Modifier.size(16.dp),
-                                        )
-                                    }
-                                } else {
-                                    null
-                                },
+                            FilterMenuItem(
+                                label = label,
+                                icon = icon,
+                                selected = target == Pair(state.filter, localFilter) &&
+                                    (target != all || state.sources.isEmpty()),
                                 onClick = {
                                     filterMenuOpen = false
                                     onSelectFilter(target.first, target.second)
                                 },
                             )
                         }
+                        ChatSourceFilters(
+                            state = state,
+                            onSelect = onSelectSources,
+                            onShowInChats = {
+                                filterMenuOpen = false
+                                showInChatsOpen = true
+                            },
+                        )
                     }
+                    ShowInChatsMenu(
+                        expanded = showInChatsOpen,
+                        state = state,
+                        onHide = onHideSources,
+                        onDismiss = { showInChatsOpen = false },
+                    )
                 }
-
-                Spacer(Modifier.weight(1f))
 
                 Box {
                     ConduitControlCapsule {
@@ -3045,9 +3095,8 @@ private fun sessionSourceIcon(session: SessionSummary): ImageVector {
     val src = session.source?.trim()?.lowercase(Locale.ROOT)
     return when (src) {
         "voice" -> Icons.Rounded.Mic
-        "cron" -> Icons.Rounded.Schedule
         "desktop", "gui" -> Icons.Rounded.Computer
-        else -> Icons.Rounded.Forum
+        else -> session.chatSource.icon
     }
 }
 
@@ -3255,6 +3304,14 @@ private fun SettingsTab(
                                 icon = Icons.Rounded.Psychology,
                                 iconTint = ConduitColors.AccentSoft,
                                 onClick = { onOpenPage(ProfileSettingsPage.MEMORY) },
+                            )
+                            ConduitHairlineDivider()
+                            SettingsBadgeRow(
+                                title = tr("Passwords & logins"),
+                                subtitle = tr("Logins, cards and password managers Hermes signs in with"),
+                                icon = Icons.Rounded.Key,
+                                iconTint = ConduitColors.Accent,
+                                onClick = { onOpenInfo("vault") },
                             )
                             ConduitHairlineDivider()
                             SettingsBadgeRow(

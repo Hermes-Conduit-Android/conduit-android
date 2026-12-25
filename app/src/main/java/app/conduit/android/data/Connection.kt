@@ -44,6 +44,9 @@ import app.conduit.android.proto.ReactionTarget
 import app.conduit.android.proto.RedirectOutcome
 import app.conduit.android.proto.ReviewRounds
 import app.conduit.android.proto.SessionCompress
+import app.conduit.android.proto.SessionControlAction
+import app.conduit.android.proto.SessionControlAnswer
+import app.conduit.android.proto.SessionControlSnapshot
 import app.conduit.android.proto.SessionSummary
 import app.conduit.android.proto.SessionUsageParse
 import app.conduit.android.proto.SessionUsageReadout
@@ -1926,6 +1929,24 @@ class Connection(
         return Parse.slashExecResult(result)
     }
 
+    /** `session.control.read {session_id (LIVE)}`: the chat's goal, loop and heartbeat. */
+    suspend fun sessionControl(id: String): SessionControlSnapshot? = SessionControlSnapshot.from(
+        socket.call(METHOD_SESSION_CONTROL_READ, buildJsonObject { put("session_id", liveIdFor(id)) }),
+    )
+
+    /** `session.control {session_id (LIVE), action[, args: {index}]}`; [index] is a criterion's place, from 1. */
+    suspend fun runSessionControl(id: String, action: SessionControlAction, index: Int? = null): SessionControlAnswer =
+        SessionControlAnswer.from(
+            socket.call(
+                METHOD_SESSION_CONTROL,
+                buildJsonObject {
+                    put("session_id", liveIdFor(id))
+                    put("action", action.wire)
+                    if (index != null) putJsonObject("args") { put("index", index) }
+                },
+            ),
+        )
+
     /**
      * `session.interrupt {session_id (LIVE)[, execution_generation]}`: like
      * [redirect], a canonical gateway fences the interrupt on the running
@@ -2539,11 +2560,13 @@ class Connection(
         useConduitProfileParam: Boolean = usesConduitProfileParam &&
             path.startsWith(NotifierPluginCapabilities.CONDUIT_PUSH_PREFIX) &&
             path != "${NotifierPluginCapabilities.CONDUIT_PUSH_PREFIX}waiting",
+        callTimeoutMs: Long? = null,
     ): JsonObject = restClient().json(
         method,
         path,
         BotWorkApi.profileQuery(profile, useConduitProfileParam) + query,
         body,
+        callTimeoutMs = callTimeoutMs,
     )
 
     /** [dashboardPluginRequest] on the dashboard signed in to now, even if the call is made after switching to another. */
@@ -3194,6 +3217,20 @@ class Connection(
     suspend fun installConnector(entry: ConnectorCatalogEntry, env: Map<String, String>) =
         connectorsApi().install(profileName(), entry, env)
 
+    /**
+     * The apps signed in through Nous Portal, for [profile] (the one in use when null). Bound to the dashboard signed in
+     * to now: its calls fail while another one is, so a sign-in is never given up on a Hermes that didn't start it.
+     */
+    fun hostedAppsApi(profile: String? = null): HostedAppsApi? {
+        val dashboard = normalizeDashboardScope((credentials ?: store.load())?.baseUrl).ifEmpty { return null }
+        val owner = profile?.trim()?.ifEmpty { null } ?: profileName()
+        return HostedAppsApi("$dashboard|$owner") { method, params ->
+            val generation = openSocketGeneration(dashboard) ?: throw IOException(tr("Connect to Hermes to manage its apps."))
+            val named = if (owner == DEFAULT_PROFILE) params else JsonObject(params + ("profile" to JsonPrimitive(owner)))
+            socket.call(method, named, timeoutMs = CONNECTION_ANSWER_TIMEOUT_MS, scoped = false, expectedGeneration = generation)
+        }
+    }
+
     private fun pluginsApi(): PluginsApi = PluginsApi(restClient())
     fun canManagePlugins(): Boolean = pluginsApi().canManage(profileName())
     suspend fun agentPlugins(): List<AgentPluginRow> = pluginsApi().installed(profileName())
@@ -3247,12 +3284,31 @@ class Connection(
         return PagesApi(http) {
             // A page's save can outlast a switch to another dashboard, whose answer isn't this one's.
             if (dashboard() == own) conduitProfile = usesConduitProfileParam
-            BotWorkApi.profileQuery(profile, conduitProfile)
+            // "default" is named too: left out, the host reads the profile its dashboard was started with.
+            val parameter = if (conduitProfile) BotWorkApi.CONDUIT_PROFILE_PARAM else BotWorkApi.PROFILE_PARAM
+            if (profile.isEmpty()) emptyList() else listOf(parameter to profile)
         }
     }
 
     /** Hosted Group Chat calls, unscoped: rooms are gateway-wide, so no profile is added. */
     fun groupsApi(): GroupsApi = GroupsApi { method, params -> socket.call(method, params, scoped = false) }
+
+    /**
+     * [profile]'s credential vault on [dashboard]. Each call goes only onto the socket opened for that
+     * dashboard while that profile is in use, so what is typed for one Hermes never reaches another.
+     */
+    fun credentialVault(dashboard: String, profile: String, kept: KeptVaults?): CredentialVault {
+        fun generation(): Int? = synchronized(lifecycleLock) {
+            openSocketGeneration(dashboard)?.takeIf { credentials?.profile == profile }
+        }
+        return CredentialVault(dashboard, profile, kept, isInUse = { generation() != null }) { method, params, timeoutMs ->
+            // "default" is named too: left out, Hermes uses the profile its dashboard was started with.
+            socket.call(
+                method, JsonObject(params + ("profile" to JsonPrimitive(profile))), timeoutMs, scoped = false,
+                expectedGeneration = generation() ?: throw RpcSocketClosedException("connection changed"),
+            )
+        }
+    }
 
     /** The `display.*` calls of a bot's screen, unscoped: each names its profile. */
     fun botScreenApi(): BotScreenApi = BotScreenApi(
@@ -3618,7 +3674,7 @@ class Connection(
         }
 
     private fun isTransientPasswordAuthFailure(e: AuthError): Boolean =
-        e is AuthError.Network || e is AuthError.RateLimited || (e is AuthError.Server && e.status >= 500)
+        e is AuthError.Network || e is AuthError.AccessDenied || e is AuthError.RateLimited || (e is AuthError.Server && e.status >= 500)
 
     private fun clearPasswordAuthCache() { passwordAuthGen++; passwordAuthCache = null }
 
@@ -4027,6 +4083,8 @@ class Connection(
         private const val METHOD_COMMANDS_CATALOG = "commands.catalog"
         private const val METHOD_SLASH_EXEC = "slash.exec"
         private const val METHOD_COMMAND_DISPATCH = "command.dispatch"
+        private const val METHOD_SESSION_CONTROL_READ = "session.control.read"
+        private const val METHOD_SESSION_CONTROL = "session.control"
         private const val METHOD_APPROVAL_RESPOND = "approval.respond"
         private const val METHOD_CONFIG_SET = "config.set"
         private const val METHOD_SESSION_TITLE = "session.title"

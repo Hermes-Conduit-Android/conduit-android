@@ -25,6 +25,7 @@ import app.conduit.android.data.CredentialStore
 import app.conduit.android.data.ChatDeviceSettings
 import app.conduit.android.data.DeviceChatCategoriesStorage
 import app.conduit.android.data.CronPins
+import app.conduit.android.data.FeedDots
 import app.conduit.android.data.FeedIcons
 import app.conduit.android.data.FeedOrders
 import app.conduit.android.data.DashboardRegistry
@@ -34,6 +35,7 @@ import app.conduit.android.data.EncryptedRegistryStorage
 import app.conduit.android.data.FeedSource
 import app.conduit.android.data.FeedsStore
 import app.conduit.android.data.HermesInboxStore
+import app.conduit.android.data.HiddenChatSources
 import app.conduit.android.data.ModelPickerPrefs
 import app.conduit.android.data.NeedsYouStore
 import app.conduit.android.data.NotifierPluginCapabilities
@@ -43,6 +45,7 @@ import app.conduit.android.data.InstallationId
 import app.conduit.android.data.PinnedReplies
 import app.conduit.android.data.ReplySpeedSetting
 import app.conduit.android.data.WorkspaceTextCache
+import app.conduit.android.assistant.AssistantActivity
 import app.conduit.android.assistant.AssistantContextStore
 import app.conduit.android.assistant.AssistantPrefs
 import app.conduit.android.data.normalizeDashboardScope
@@ -301,6 +304,8 @@ class ConduitApp : Application() {
     @Volatile private var startedMainActivities: Int = 0
     @Volatile private var mainActivityRotating: Boolean = false
     @Volatile private var resumedActivities: Int = 0
+    @Volatile private var resumedMainActivities: Int = 0
+    @Volatile private var resumedAssistantActivities: Int = 0
 
     fun hasForegroundActivity(): Boolean = startedActivities > 0
 
@@ -309,6 +314,10 @@ class ConduitApp : Application() {
     /** True while [MainActivity] is visible and unlocked (excludes [AssistantActivity] overlay). */
     fun isMainAppInForeground(): Boolean =
         (startedMainActivities > 0 || mainActivityRotating) && !appLock.locked.value
+
+    /** True while [MainActivity] is resumed and unlocked without [AssistantActivity] overlaid. */
+    fun canPromptForUpdates(): Boolean =
+        resumedMainActivities > 0 && resumedAssistantActivities == 0 && !appLock.locked.value
 
     /** This phone's voice choices (Settings > Voice). */
     lateinit var voicePrefs: app.conduit.android.voice.VoicePrefs
@@ -359,6 +368,20 @@ class ConduitApp : Application() {
             profile = { connection.savedCredentials()?.profile ?: "default" },
         )
     }
+
+    /** GPT-Live's host routes for [profile], whose ChatGPT sign-in or API key on the host starts and pays for each call. */
+    fun gptLiveClient(profile: () -> String): app.conduit.android.voice.live.GptLiveClient =
+        app.conduit.android.voice.live.GptLiveClient(
+            request = DashboardRequest { method, path, profile, query, body ->
+                val timeout = if (path == app.conduit.android.voice.live.GptLiveClient.SESSION_PATH) {
+                    app.conduit.android.voice.live.GptLiveClient.SESSION_TIMEOUT_MS
+                } else {
+                    app.conduit.android.voice.live.GptLiveClient.STATUS_TIMEOUT_MS
+                }
+                connection.dashboardPluginRequest(method, path, profile, query, body, callTimeoutMs = timeout)
+            },
+            profile = profile,
+        )
 
     /** The token client for a live provider. */
     fun liveTokens(provider: app.conduit.android.voice.live.DirectLiveProvider) = when (provider) {
@@ -563,6 +586,7 @@ class ConduitApp : Application() {
         PinnedReplies.init(this)
         CronPins.init(this)
         FeedIcons.init(this)
+        FeedDots.init(this)
         FeedOrders.init(this)
         voicePrefs = app.conduit.android.voice.VoicePrefs(this)
         assistantPrefs = AssistantPrefs(this)
@@ -579,6 +603,7 @@ class ConduitApp : Application() {
             context = this,
             scope = appScope,
             currentVersionName = appVersionName(),
+            isAppInForeground = ::canPromptForUpdates,
         )
 
         connection = Connection(
@@ -628,6 +653,7 @@ class ConduitApp : Application() {
             shortcutInbox.forgetDashboard(removed.id)
             phoneSyncController.forgetDashboard(removed.id)
             ModelPickerPrefs.forgetDashboard(this, removed.id)
+            HiddenChatSources.forgetDashboard(HiddenChatSources.prefs(this), removed.id)
             CustomHeaderStore.shared.forget(removed.baseUrl, remaining = dashboardRegistry.dashboards().map { it.baseUrl })
             chatCategories.forgetDashboard(removed.id)
             FeedOrders.forgetDashboard(this, removed.id)
@@ -1268,11 +1294,12 @@ class ConduitApp : Application() {
                 if (activity is MainActivity) {
                     val wasRotating = mainActivityRotating
                     mainActivityRotating = false
-                    if (++startedMainActivities == 1 && !wasRotating && !appLock.locked.value) liveTurnController.onForegroundChanged(true)
+                    if (++startedMainActivities == 1 && !wasRotating && !appLock.locked.value) {
+                        liveTurnController.onForegroundChanged(true)
+                        if (resumedAssistantActivities == 0) appUpdater.onAppOpened()
+                    }
                 }
                 if (startedActivities == 1) {
-                    appUpdater.setAppInForeground(true)
-                    appUpdater.onAppOpened()
                     hermesInboxStore.onForegroundChanged(true)
                     feedsStore.sync()
                     // A config change recreates the sole activity (stop to
@@ -1306,9 +1333,13 @@ class ConduitApp : Application() {
             override fun onActivityCreated(activity: android.app.Activity, savedInstanceState: android.os.Bundle?) {}
             override fun onActivityResumed(activity: android.app.Activity) {
                 resumedActivities += 1
+                if (activity is MainActivity) resumedMainActivities += 1
+                if (activity is AssistantActivity) resumedAssistantActivities += 1
             }
             override fun onActivityPaused(activity: android.app.Activity) {
                 resumedActivities = (resumedActivities - 1).coerceAtLeast(0)
+                if (activity is MainActivity) resumedMainActivities = (resumedMainActivities - 1).coerceAtLeast(0)
+                if (activity is AssistantActivity) resumedAssistantActivities = (resumedAssistantActivities - 1).coerceAtLeast(0)
             }
             override fun onActivityStopped(activity: android.app.Activity) {
                 startedActivities = (startedActivities - 1).coerceAtLeast(0)
@@ -1318,7 +1349,6 @@ class ConduitApp : Application() {
                     if (startedMainActivities == 0 && !mainActivityRotating) liveTurnController.onForegroundChanged(false)
                 }
                 if (startedActivities == 0) {
-                    appUpdater.setAppInForeground(false)
                     hermesInboxStore.onForegroundChanged(false)
                     feedsStore.sync()
                     chatOnScreenSync.clear()
