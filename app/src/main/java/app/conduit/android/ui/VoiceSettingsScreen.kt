@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Mic
@@ -111,6 +112,7 @@ import app.conduit.android.voice.VoiceSpeechOutput
 import app.conduit.android.voice.WakePhraseMatcher
 import app.conduit.android.voice.live.DirectLiveProvider
 import app.conduit.android.voice.live.GeminiLiveAvailability
+import app.conduit.android.voice.live.GptLiveProvider
 import app.conduit.android.voice.live.LiveAnswerLength
 import app.conduit.android.voice.live.LocalLiveStatus
 import kotlinx.coroutines.CancellationException
@@ -147,6 +149,11 @@ fun VoiceSettingsScreen(onBack: () -> Unit, profile: String? = null) {
     var pushToTalk by remember(agentRevision) { mutableStateOf(prefs.pushToTalk) }
     var turnPause by remember(agentRevision) { mutableStateOf(prefs.turnPause) }
     var answerLength by remember(agentRevision) { mutableStateOf(LiveAnswerLength.of(prefs.liveAnswerLength)) }
+    fun pickAnswerLength(picked: LiveAnswerLength) {
+        answerLength = picked
+        prefs.liveAnswerLength = picked.key
+    }
+    val liveConsent by prefs.liveConsent.collectAsStateWithLifecycle()
     var openScreenQuestion by rememberSaveable { mutableStateOf(false) }
     var openAssistant by rememberSaveable { mutableStateOf(false) }
     val pluginCapabilities by app.connection.pluginCapabilities.collectAsStateWithLifecycle()
@@ -255,49 +262,16 @@ fun VoiceSettingsScreen(onBack: () -> Unit, profile: String? = null) {
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         val status = geminiStatus
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            when {
-                                status == null -> CircularProgressIndicator(
-                                    modifier = Modifier.size(18.dp),
-                                    strokeWidth = 2.dp,
-                                    color = ConduitColors.Accent,
-                                )
-                                status.isAvailable -> Icon(
-                                    imageVector = Icons.Rounded.CheckCircle,
-                                    contentDescription = null,
-                                    tint = ConduitColors.Success,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                                else -> Icon(
-                                    imageVector = Icons.Rounded.WarningAmber,
-                                    contentDescription = null,
-                                    tint = ConduitColors.Attention,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
-                            Text(
-                                text = when (status) {
-                                    null -> tr("Checking with Hermes…")
-                                    is GeminiLiveAvailability.Available -> liveProviderReadyText(status)
-                                    else -> status.userFacingReason(liveProvider)
-                                        ?: GeminiLiveAvailability.notAvailable(liveProvider)
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = ConduitColors.TextPrimary,
-                                modifier = Modifier.weight(1f),
-                            )
-                            ConduitAccentButton(
-                                label = tr("Check"),
-                                icon = Icons.Rounded.Refresh,
-                                style = AccentButtonStyle.TONAL,
-                                enabled = status != null,
-                                onClick = { readinessTick += 1 },
-                            )
-                        }
+                        LiveStatusRow(
+                            text = when (status) {
+                                null -> tr("Checking with Hermes…")
+                                is GeminiLiveAvailability.Available -> liveProviderReadyText(status)
+                                else -> status.userFacingReason(liveProvider)
+                                    ?: GeminiLiveAvailability.notAvailable(liveProvider)
+                            },
+                            isAvailable = status?.isAvailable,
+                            onCheck = { readinessTick += 1 },
+                        )
                         if (liveProvider == DirectLiveProvider.Gemini &&
                             status is GeminiLiveAvailability.Unavailable &&
                             status.reason == "no_api_key"
@@ -307,22 +281,11 @@ fun VoiceSettingsScreen(onBack: () -> Unit, profile: String? = null) {
                             )
                         }
                         ConduitHairlineDivider(insetStart = 0.dp, insetEnd = 0.dp)
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(
-                                text = tr("Answer length"),
-                                style = MaterialTheme.typography.titleSmall,
-                                color = ConduitColors.TextPrimary,
-                            )
-                            SettingsSegmentedBar(
-                                options = LiveAnswerLength.entries,
-                                selectedOption = answerLength,
-                                labelOf = { tr(it.label) },
-                                onSelect = { picked ->
-                                    answerLength = picked
-                                    prefs.liveAnswerLength = picked.key
-                                },
-                            )
+                        LiveVoiceConsentRow(liveProvider, granted = liveProvider in liveConsent) {
+                            prefs.setLiveConsent(liveProvider, granted = false)
                         }
+                        ConduitHairlineDivider(insetStart = 0.dp, insetEnd = 0.dp)
+                        AnswerLengthPicker(answerLength, ::pickAnswerLength)
                         Footnote(
                             when (liveProvider) {
                                 DirectLiveProvider.Qwen -> tr("Qwen Live credentials stay on your Hermes server (DASHSCOPE_API_KEY), which mints a short-lived token for each call.")
@@ -332,6 +295,13 @@ fun VoiceSettingsScreen(onBack: () -> Unit, profile: String? = null) {
                         )
                     }
                 }
+            }
+        }
+
+        if (mode == VoiceMode.GptLive) {
+            item(key = "gpt-live") {
+                val client = remember(speakingProfile) { app.gptLiveClient { speakingProfile } }
+                GptLiveSettingsSection(client, prefs, granted = GptLiveProvider in liveConsent, answerLength, ::pickAnswerLength)
             }
         }
 
@@ -571,7 +541,68 @@ fun VoiceSettingsScreen(onBack: () -> Unit, profile: String? = null) {
     }
 }
 
-/** Radio-card selector for all 5 Voice modes with circular icon badges & accent wash. */
+/** What the Hermes host says about a live mode; [isAvailable] is null while it is being asked. */
+@Composable
+internal fun LiveStatusRow(text: String, isAvailable: Boolean?, onCheck: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        when (isAvailable) {
+            null -> CircularProgressIndicator(
+                modifier = Modifier.size(18.dp),
+                strokeWidth = 2.dp,
+                color = ConduitColors.Accent,
+            )
+            true -> Icon(
+                imageVector = Icons.Rounded.CheckCircle,
+                contentDescription = null,
+                tint = ConduitColors.Success,
+                modifier = Modifier.size(20.dp),
+            )
+            false -> Icon(
+                imageVector = Icons.Rounded.WarningAmber,
+                contentDescription = null,
+                tint = ConduitColors.Attention,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodySmall,
+            color = ConduitColors.TextPrimary,
+            modifier = Modifier.weight(1f),
+        )
+        ConduitAccentButton(
+            label = tr("Check"),
+            icon = Icons.Rounded.Refresh,
+            style = AccentButtonStyle.TONAL,
+            enabled = isAvailable != null,
+            onClick = onCheck,
+        )
+    }
+}
+
+/** How long a live call's answers run; every live mode shares the setting. */
+@Composable
+internal fun AnswerLengthPicker(selected: LiveAnswerLength, onSelect: (LiveAnswerLength) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = tr("Answer length"),
+            style = MaterialTheme.typography.titleSmall,
+            color = ConduitColors.TextPrimary,
+        )
+        SettingsSegmentedBar(
+            options = LiveAnswerLength.entries,
+            selectedOption = selected,
+            labelOf = { tr(it.label) },
+            onSelect = onSelect,
+        )
+    }
+}
+
+/** Radio-card selector for all 6 Voice modes with circular icon badges & accent wash. */
 @Composable
 private fun VoiceModeSelectorCard(
     selectedMode: VoiceMode,
@@ -653,6 +684,7 @@ private fun voiceModeIcon(mode: VoiceMode): ImageVector = when (mode) {
     VoiceMode.Classic -> Icons.Rounded.Mic
     VoiceMode.GeminiLive -> Icons.Rounded.AutoAwesome
     VoiceMode.QwenLive -> Icons.Rounded.GraphicEq
+    VoiceMode.GptLive -> Icons.Rounded.Forum
     VoiceMode.GrokLive -> Icons.Rounded.RecordVoiceOver
     VoiceMode.LocalLive -> Icons.Rounded.Dns
 }
@@ -692,6 +724,7 @@ private fun voiceModeDescription(mode: VoiceMode): String = when (mode) {
     VoiceMode.Classic -> tr("Hermes listens and replies with the speech to text and assistant voice set up above. Works with any Hermes server.")
     VoiceMode.GeminiLive -> tr("A real-time conversation with Gemini that hands the work to Hermes. Needs the Hermes notifier plugin and Gemini Live credentials on your Hermes server.")
     VoiceMode.QwenLive -> tr("A real-time conversation with Qwen that hands the work to Hermes. Needs the Hermes notifier plugin and a DashScope key on your Hermes server.")
+    VoiceMode.GptLive -> tr("A real-time conversation on your Hermes server's ChatGPT sign-in that hands the work to Hermes. Needs the Hermes notifier plugin.")
     VoiceMode.GrokLive -> tr("A real-time conversation with Grok that hands the work to Hermes. Needs the Hermes notifier plugin and a signed-in xAI account or key on your Hermes server.")
     VoiceMode.LocalLive -> tr("A hands-free call through a speech server you run, such as Hugging Face speech-to-speech. Everything you say goes to Hermes as a turn in the call's chat, and Hermes' reply is spoken as it is written.")
 }

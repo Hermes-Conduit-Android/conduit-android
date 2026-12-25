@@ -156,6 +156,7 @@ import app.conduit.android.data.rowsIn
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
 import android.widget.Toast
+import app.conduit.android.launch.ScreenQuestionPolicy
 import app.conduit.android.launch.SharedPictureKind
 import app.conduit.android.net.SocketState
 import app.conduit.android.proto.ApprovalStatus
@@ -408,6 +409,7 @@ fun ChatScreen(
      * and its folder for the Folder screen's way in.
      */
     onOpenArtifacts: (sessionIds: List<String>, folder: String?) -> Unit = { _, _ -> },
+    onBrowseApps: (suggested: List<String>) -> Unit = {},
     /** Reactive workstreams store (`ConduitApp.botWorkStore`); null disables workstream panels/bars. */
     botWorkStore: BotWorkStore? = null,
     /** Reactive waiting/asked-questions store (`ConduitApp.needsYouStore`). */
@@ -463,6 +465,9 @@ fun ChatScreen(
     val chatTitle by viewModel.title.collectAsStateWithLifecycle()
     val pinned by viewModel.pinned.collectAsStateWithLifecycle()
     val done by viewModel.done.collectAsStateWithLifecycle()
+    val listRow by viewModel.listRow.collectAsStateWithLifecycle()
+    val categories by viewModel.categories.collectAsStateWithLifecycle()
+    var categoryPrompt by remember { mutableStateOf<ChatCategoryPrompt?>(null) }
     val closed by viewModel.closed.collectAsStateWithLifecycle()
     val replyReference by viewModel.replyReference.collectAsStateWithLifecycle()
     val busyInputMode by viewModel.busyInputMode.collectAsStateWithLifecycle()
@@ -520,7 +525,7 @@ fun ChatScreen(
     var contextSheetOpen by remember { mutableStateOf(false) }
     var modelPickerOpen by remember { mutableStateOf(false) }
     var botScreenOpen by rememberSaveable { mutableStateOf(false) }
-    var workspaceOpen by remember { mutableStateOf(false) }
+    var workspaceOpen by rememberSaveable { mutableStateOf(false) }
     val attachMenu = remember(viewModel) { AttachMenuState() }
     LaunchedEffect(voiceOpen) { if (voiceOpen) attachMenu.close() }
     var viewer by remember { mutableStateOf<ViewerRequest?>(null) }
@@ -620,7 +625,7 @@ fun ChatScreen(
     val screenQuestionHandoff = screenQuestions?.handoff?.collectAsStateWithLifecycle()?.value
     LaunchedEffect(screenQuestionHandoff, resolvedIds) {
         val taken = screenQuestions?.takeHandoff(viewModel.trackedSessionIds()) ?: return@LaunchedEffect
-        taken.prefillText?.let { viewModel.onComposerChange(it) }
+        taken.prefillText?.let { viewModel.onComposerChange(ScreenQuestionPolicy.besideDraft(viewModel.composer.value, it)) }
         if (!taken.autoSendQuestion.isNullOrBlank()) {
             viewModel.send(taken.autoSendQuestion)
         } else if (taken.focusComposer) {
@@ -1011,6 +1016,10 @@ fun ChatScreen(
         { path: String -> viewModel.readPreview(path) }
     }
     val pagesApi = remember(connection, viewModel.activeProfile) { connection.pagesApi(viewModel.activeProfile) }
+    val pageStores = remember(connection, viewModel.activeProfile) {
+        val profile = viewModel.activeProfile
+        suspend { connection.pageStores(profile) }
+    }
     val plugin by connection.pluginCapabilities.collectAsStateWithLifecycle()
     val keepsCardState = plugin.reports(CardStateAccess.CAPABILITY)
     val cardState = remember(viewModel, viewModel.cardChat, keepsCardState) {
@@ -1347,6 +1356,15 @@ fun ChatScreen(
                                             colors = menuColors,
                                             onClick = { menuOpen = false; viewModel.toggleDone() },
                                         )
+                                        // A workstream's chat isn't in the Chats list, where the headings are.
+                                        listRow?.takeIf { viewModel.canFile(it) && activeWorkstream == null }?.let { row ->
+                                            DropdownMenuItem(
+                                                leadingIcon = { Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                                                text = { Text(tr("Category")) },
+                                                colors = menuColors,
+                                                onClick = { menuOpen = false; categoryPrompt = ChatCategoryPrompt.File(row) },
+                                            )
+                                        }
                                         if (allowsSessionMutate) {
                                             DropdownMenuItem(
                                                 leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(18.dp)) },
@@ -1564,10 +1582,10 @@ fun ChatScreen(
                                         }
                                     } else if (msg.role == Role.Connection) {
                                         msg.connection?.let { card ->
-                                            ConnectionCard(card, onAnswer = { viewModel.answerConnection(card.opId, it) })
+                                            ConnectionCard(card, onAnswer = { viewModel.answerConnection(card.opId, it) }, onBrowseApps = onBrowseApps)
                                         }
                                     } else {
-                                        ProvideCardActions(cardActions, pagesApi) {
+                                        ProvideCardActions(cardActions, pagesApi, pageStores) {
                                             MessageItem(
                                                 message = msg,
                                                 canReact = ChatReducer.canReact(state, msg),
@@ -1721,6 +1739,15 @@ fun ChatScreen(
                                 plan = checklistPlan,
                                 workRef = activeWorkstream!!.ref,
                                 initiallyExpanded = activeWorkstream.isWorking,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                            )
+                        }
+
+                        // Out of the way while an approval or suggestions need the room above the composer.
+                        if (state.approval == null && slashSuggestions.isEmpty() && mentionSuggestions.isEmpty()) {
+                            SessionControlDock(
+                                controls = viewModel.sessionControls,
+                                connected = connectionStatus.connected,
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                             )
                         }
@@ -1990,6 +2017,16 @@ fun ChatScreen(
             },
         )
     }
+
+    ChatCategoryPrompts(
+        prompt = categoryPrompt,
+        names = categories.names,
+        categoryOf = viewModel::categoryOf,
+        onPrompt = { categoryPrompt = it },
+        onFile = viewModel::fileChat,
+        onRename = viewModel::renameCategory,
+        onDelete = viewModel::deleteCategory,
+    )
 
     if (deleteOpen) {
         DeleteSessionDialog(

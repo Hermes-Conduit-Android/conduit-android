@@ -1,7 +1,11 @@
 package app.conduit.android.ui
 
 import android.Manifest
+import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -22,7 +26,9 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -31,20 +37,23 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.VolumeOff
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.MicOff
+import androidx.compose.material.icons.outlined.PhotoCamera
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -54,6 +63,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -78,6 +88,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.conduit.android.ConduitApp
 import app.conduit.android.calls.AnsweredCall
 import app.conduit.android.data.Attachment
@@ -86,6 +97,8 @@ import app.conduit.android.launch.PendingScreenshot
 import app.conduit.android.launch.PendingVoiceLaunch
 import app.conduit.android.launch.SharedPictureKind
 import app.conduit.android.data.trf
+import app.conduit.android.proto.ApprovalStatus
+import app.conduit.android.ui.theme.ClampedFontScale
 import app.conduit.android.ui.theme.ConduitBackdrop
 import app.conduit.android.ui.theme.ConduitColors
 import app.conduit.android.ui.theme.ConduitGlassControl
@@ -100,16 +113,27 @@ import app.conduit.android.voice.VoiceState
 import app.conduit.android.voice.VoiceStatusCopy
 import app.conduit.android.voice.live.GeminiLiveConversationController
 import app.conduit.android.voice.live.GeminiLiveInstructions
+import app.conduit.android.voice.live.GptLiveAudioRoute
+import app.conduit.android.voice.live.GptLiveConversationController
+import app.conduit.android.voice.live.GptLiveInstructions
+import app.conduit.android.voice.live.GptLiveProvider
+import app.conduit.android.voice.live.LiveVoiceProvider
 import app.conduit.android.voice.live.LocalLiveConversationController
 import app.conduit.android.voice.live.LocalLiveRedirectResult
+import app.conduit.android.voice.live.WebRtcGptLivePeer
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlin.math.hypot
 
 /** A [ChatViewModel] as the chat a voice conversation talks through. */
 class ChatVoicePort(private val vm: ChatViewModel, private val classic: Boolean = false) : VoiceChatPort {
     override val updates = vm.state.map { it.messages to it.busy }
+    override val waitsForUser = vm.state.map { state ->
+        state.approval?.status == ApprovalStatus.Pending || state.clarifies.any { it.needsAnswer } ||
+            state.inputPrompts.any { it.isAnswerable } || state.connections.any { it.needsUser }
+    }
     override fun send(text: String) = vm.send(text, voiceTurn = classic, spoken = true)
     override fun stop() = vm.stop()
 }
@@ -120,7 +144,7 @@ internal fun voiceStatusCopy(controller: VoiceCall, voiceMode: VoiceMode, botNam
     val paused = controller.isMicrophonePaused
     val interrupt = controller.interruptAvailable
     val connecting = controller.isConnecting
-    val live = voiceMode == VoiceMode.LocalLive || voiceMode.liveProvider != null
+    val live = voiceMode.isLive
     val connectingTitle = if (voiceMode == VoiceMode.GeminiLive) {
         tr("Connecting to Gemini Live…")
     } else {
@@ -144,7 +168,7 @@ internal fun voiceStatusCopy(controller: VoiceCall, voiceMode: VoiceMode, botNam
         state is VoiceState.Failed -> tr(state.detail)
         controller.isPushToTalk && state == VoiceState.Idle ->
             tr("Hold to talk, let go to send. Close ends the voice session.")
-        live -> ""
+        live -> controller.note
         else -> VoiceStatusCopy.detail(state, paused, interrupt, botName)
     }
     return title to detail
@@ -156,6 +180,8 @@ internal fun createVoiceCall(
     app: ConduitApp,
     viewModel: ChatViewModel,
     pendingPictureKind: () -> SharedPictureKind? = { null },
+    answeredCall: AnsweredCall? = null,
+    onEnded: () -> Unit = {},
 ): VoiceCall {
     val mode = app.voicePrefs.voiceMode
     val liveProvider = mode.liveProvider
@@ -176,11 +202,28 @@ internal fun createVoiceCall(
                 }
             },
         )
+    } else if (mode == VoiceMode.GptLive) {
+        GptLiveConversationController(
+            prefs = app.voicePrefs,
+            client = app.gptLiveClient { viewModel.activeProfile },
+            chat = chatPort,
+            hasConsent = { GptLiveProvider in app.voicePrefs.liveConsent.value },
+            makePeer = { listener ->
+                WebRtcGptLivePeer(context, listener, route = if (answeredCall?.connection == null) GptLiveAudioRoute(context) else null)
+            },
+            personality = { app.geminiLiveTokens.personality(viewModel.activeProfile) },
+            languageTag = { java.util.Locale.getDefault().toLanguageTag() },
+            isCallFromHermes = answeredCall != null,
+            pendingPictureKind = pendingPictureKind,
+            isAttended = { app.hasForegroundActivity() || answeredCall?.connection != null },
+            onEnded = onEnded,
+        )
     } else if (liveProvider != null) {
         GeminiLiveConversationController(
             prefs = app.voicePrefs,
             tokens = app.liveTokens(liveProvider),
             chat = chatPort,
+            hasConsent = { liveProvider in app.voicePrefs.liveConsent.value },
             languageTag = { java.util.Locale.getDefault().toLanguageTag() },
             openRelay = { listener -> app.openGrokRelay(listener) },
             pendingPictureKind = pendingPictureKind,
@@ -288,27 +331,35 @@ fun VoiceConversationSheet(
     val context = LocalContext.current
     val app = context.applicationContext as ConduitApp
     val latestPendingScreenshot = rememberUpdatedState(pendingScreenshot)
+    val latestClose = rememberUpdatedState(onClose)
     val controller: VoiceCall = remember(viewModel) {
-        createVoiceCall(context, app, viewModel) { latestPendingScreenshot.value?.kind }
+        createVoiceCall(
+            context, app, viewModel,
+            pendingPictureKind = { latestPendingScreenshot.value?.kind },
+            answeredCall = answeredCall,
+            onEnded = { latestClose.value() },
+        )
     }
-    val liveController = controller as? GeminiLiveConversationController
     var lastNotifiedScreenshotUri by remember(controller) { mutableStateOf(pendingScreenshot?.attachment?.uri) }
     LaunchedEffect(pendingScreenshot?.attachment?.uri) {
         val current = pendingScreenshot ?: return@LaunchedEffect
         val uri = current.attachment.uri
         if (uri != lastNotifiedScreenshotUri) {
             lastNotifiedScreenshotUri = uri
-            liveController?.notePendingPicture(GeminiLiveInstructions.pendingPictureNotice(current.kind))
+            // The Camera tells the call about its own photo.
+            if (current.kind == SharedPictureKind.SCREENSHOT) when (controller) {
+                is GeminiLiveConversationController -> controller.notePendingPicture(GeminiLiveInstructions.pendingPictureNotice(current.kind))
+                is GptLiveConversationController -> controller.notePendingPicture(GptLiveInstructions.pictureNotice(current.kind))
+            }
         }
     }
     val discardScreenshot: () -> Unit = {
         val kind = pendingScreenshot?.kind ?: SharedPictureKind.SCREENSHOT
         lastNotifiedScreenshotUri = null
-        liveController?.notePendingPicture(GeminiLiveInstructions.pictureRemovedNotice(kind))
+        controller.notePendingPicture(GeminiLiveInstructions.pictureRemovedNotice(kind))
         onDiscardScreenshot?.invoke()
     }
     val moveScreenshotToNewChat: (() -> Unit)? = onMoveScreenshotToNewChat?.let { move -> { controller.close(); move() } }
-    val latestClose = rememberUpdatedState(onClose)
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted && answeredCall?.isLive != false) controller.start() else latestClose.value()
     }
@@ -319,7 +370,16 @@ fun VoiceConversationSheet(
         }
     }
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(controller) {
+    val allowedProviders by app.voicePrefs.liveConsent.collectAsStateWithLifecycle()
+    // The mode this call runs on: Hermes may change the setting while it goes on.
+    val voiceMode = remember(controller) { app.voicePrefs.voiceMode }
+    val consentNeeded = voiceMode.voiceGoesTo?.takeIf { it !in allowedProviders }
+    LaunchedEffect(controller, consentNeeded) {
+        if (consentNeeded != null) {
+            // Taking the OK back ends a running call.
+            controller.close()
+            return@LaunchedEffect
+        }
         if (answeredCall != null) {
             lifecycle.currentStateFlow.first { it == androidx.lifecycle.Lifecycle.State.RESUMED }
             if (!answeredCall.isLive) return@LaunchedEffect
@@ -344,12 +404,11 @@ fun VoiceConversationSheet(
         view.keepScreenOn = app.voicePrefs.keepScreenAwake
         onDispose { view.keepScreenOn = false }
     }
+    KeepScreenOrientation()
     val close = { controller.close(); onClose() }
     BackHandler(onBack = close)
 
-    // The mode this call runs on: Hermes may change the setting while it goes on.
-    val voiceMode = remember(controller) { app.voicePrefs.voiceMode }
-    val live = voiceMode == VoiceMode.LocalLive || voiceMode.liveProvider != null
+    val live = voiceMode.isLive
     val animateOrb = app.voicePrefs.animateCallOrb
     var showTranscript by remember { mutableStateOf(false) }
 
@@ -358,8 +417,8 @@ fun VoiceConversationSheet(
 
     // Call clock ticks once per second while the session is open and not failed (iOS V2CallHeaderTitle).
     var elapsedSeconds by remember(controller) { mutableIntStateOf(0) }
-    LaunchedEffect(controller, state is VoiceState.Failed) {
-        if (state is VoiceState.Failed) return@LaunchedEffect
+    LaunchedEffect(controller, state is VoiceState.Failed, consentNeeded) {
+        if (state is VoiceState.Failed || consentNeeded != null) return@LaunchedEffect
         while (true) {
             delay(1_000L)
             elapsedSeconds += 1
@@ -397,6 +456,18 @@ fun VoiceConversationSheet(
         }
     }
 
+    val scope = rememberCoroutineScope()
+    val hasCamera = remember {
+        listOf(PackageManager.FEATURE_CAMERA, PackageManager.FEATURE_CAMERA_FRONT).any(context.packageManager::hasSystemFeature)
+    }
+    var cameraOpen by remember(controller) { mutableStateOf(false) }
+    var addingPhoto by remember(controller) { mutableStateOf(false) }
+    var photoFailure by remember(controller) { mutableStateOf<String?>(null) }
+    var cameraDenied by remember(controller) { mutableStateOf(false) }
+    val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) cameraOpen = true else cameraDenied = true
+    }
+
     // The sheet shares the chat's window: a live handler here keeps the node in the hit test
     // so presses between controls do not fall through to the chat below.
     ConduitBackdrop(modifier = Modifier.blockTouches()) {
@@ -419,6 +490,10 @@ fun VoiceConversationSheet(
                 showTranscript = showTranscript,
                 onToggleTranscript = { showTranscript = !showTranscript },
                 onClose = close,
+                consentNeeded = consentNeeded,
+                onAllowConsent = { consentNeeded?.let { app.voicePrefs.setLiveConsent(it, granted = true) } },
+                onCamera = if (hasCamera) { { cameraPermission.launch(Manifest.permission.CAMERA) } } else null,
+                cameraEnabled = !connecting && !addingPhoto,
                 banner = {
                     ScreenQuestionVoiceBanner(
                         screenshot = pendingScreenshot?.attachment,
@@ -433,11 +508,74 @@ fun VoiceConversationSheet(
                     .widthIn(max = 560.dp),
             )
         }
+        if (cameraOpen) {
+            CallCamera(
+                onUse = { photo ->
+                    cameraOpen = false
+                    addingPhoto = true
+                    scope.launch {
+                        try {
+                            photoFailure = addCallPhoto(context, photo, viewModel, controller)
+                            if (photoFailure == null) Haptics.selection(view)
+                        } finally {
+                            addingPhoto = false
+                        }
+                    }
+                },
+                onFailed = {
+                    cameraOpen = false
+                    photoFailure = photoNotSavedMessage()
+                },
+                onClose = { cameraOpen = false },
+            )
+        }
+    }
+    photoFailure?.let { reason ->
+        AlertDialog(
+            onDismissRequest = { photoFailure = null },
+            title = { Text(tr("The photo wasn't added")) },
+            text = { Text(reason) },
+            confirmButton = { TextButton(onClick = { photoFailure = null }) { Text(tr("OK")) } },
+        )
+    }
+    if (cameraDenied) CameraDeniedDialog(onDismiss = { cameraDenied = false })
+}
+
+/** Turning the phone, for a photo say, would recreate the activity and end the call. */
+@Composable
+internal fun KeepScreenOrientation() {
+    val context = LocalContext.current
+    DisposableEffect(Unit) {
+        val activity = context.findActivity()
+        val previous = activity?.requestedOrientation
+        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LOCKED
+        onDispose { previous?.let { activity.requestedOrientation = it } }
     }
 }
 
+/** Android stops asking after the second no, so the way on is this app's page in Android's Settings. */
 @Composable
-private fun VoiceCallScreen(
+internal fun CameraDeniedDialog(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(tr("The photo wasn't added")) },
+        text = { Text(tr("Taking a photo or video needs camera access. You can allow it in Settings.")) },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    onDismiss()
+                    val settings = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
+                    runCatching { context.startActivity(settings) }
+                },
+            ) { Text(tr("Open Settings")) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Not Now")) } },
+    )
+}
+
+@Composable
+internal fun VoiceCallScreen(
     controller: VoiceCall,
     profileName: String,
     voiceMode: VoiceMode,
@@ -449,6 +587,12 @@ private fun VoiceCallScreen(
     showTranscript: Boolean,
     onToggleTranscript: () -> Unit,
     onClose: () -> Unit,
+    /** The provider the user hasn't allowed yet: the screen asks in place of the call. */
+    consentNeeded: LiveVoiceProvider? = null,
+    onAllowConsent: () -> Unit = {},
+    /** Null on a device without a camera. */
+    onCamera: (() -> Unit)? = null,
+    cameraEnabled: Boolean = true,
     banner: @Composable () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -498,7 +642,7 @@ private fun VoiceCallScreen(
     val headerSubtitle = buildList {
         add(displayProfile)
         add(tr(voiceMode.title))
-        add(formatCallClock(elapsedSeconds))
+        if (consentNeeded == null) add(formatCallClock(elapsedSeconds))
     }.joinToString(" · ")
 
     Column(modifier = modifier) {
@@ -553,6 +697,11 @@ private fun VoiceCallScreen(
             }
             // Mirrors the 44dp leading button so the centered title stays optically centered (iOS LiveVoiceCallSheet).
             Spacer(Modifier.size(44.dp))
+        }
+
+        if (consentNeeded != null) {
+            LiveVoiceConsentPanel(consentNeeded, onAllow = onAllowConsent, onNotNow = onClose, modifier = Modifier.weight(1f))
+            return@Column
         }
 
         banner()
@@ -675,6 +824,16 @@ private fun VoiceCallScreen(
                     enabled = interruptAvailable,
                     onClick = { controller.interrupt() },
                 )
+
+                if (onCamera != null) {
+                    CallControlButton(
+                        label = tr("Camera"),
+                        icon = Icons.Outlined.PhotoCamera,
+                        style = CallControlStyle.Normal,
+                        enabled = cameraEnabled,
+                        onClick = onCamera,
+                    )
+                }
 
                 CallControlButton(
                     label = tr("Transcript"),
@@ -946,13 +1105,32 @@ private enum class CallControlStyle {
     Destructive,
 }
 
+/** A control's circle: 60 dp, or what its share of the row leaves when a narrow phone has six (iOS `LiveVoiceCallButtonRowFit`). */
+private val CallControlCircle = Modifier.padding(horizontal = 3.dp).widthIn(max = 60.dp).fillMaxWidth().aspectRatio(1f)
+
+/** A control's name: a long word shrinks rather than breaks (iOS `minimumScaleFactor`). */
+@Composable
+private fun CallControlCaption(label: String) {
+    ClampedFontScale {
+        Text(
+            text = label,
+            color = ConduitColors.TextSecondary,
+            autoSize = TextAutoSize.StepBased(minFontSize = 7.sp, maxFontSize = 11.sp),
+            lineHeight = 13.sp,
+            maxLines = if (' ' in label) 2 else 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
 /**
  * One circular control in the call screen's bottom row, matching iOS `LiveVoiceCallButtonIcon`:
  * frosted `ConduitGlassControl` when normal, high-contrast inverted circle when selected,
  * and destructive red for End.
  */
 @Composable
-private fun CallControlButton(
+private fun RowScope.CallControlButton(
     label: String,
     icon: ImageVector,
     style: CallControlStyle,
@@ -961,14 +1139,14 @@ private fun CallControlButton(
 ) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.width(66.dp).alpha(if (enabled) 1f else 0.4f),
+        modifier = Modifier.weight(1f).alpha(if (enabled) 1f else 0.4f),
     ) {
         if (style == CallControlStyle.Normal) {
             ConduitGlassControl(
                 onClick = onClick,
                 enabled = enabled,
                 cornerRadius = 30.dp,
-                modifier = Modifier.size(60.dp).semantics { contentDescription = label },
+                modifier = CallControlCircle.semantics { contentDescription = label },
             ) {
                 Icon(icon, contentDescription = null, tint = ConduitColors.TextPrimary, modifier = Modifier.size(24.dp))
             }
@@ -976,8 +1154,7 @@ private fun CallControlButton(
             val fill = if (style == CallControlStyle.Destructive) ConduitColors.Destructive else ConduitColors.TextPrimary
             val tint = if (style == CallControlStyle.Destructive) Color.White else ConduitColors.Background
             Box(
-                modifier = Modifier
-                    .size(60.dp)
+                modifier = CallControlCircle
                     .clip(CircleShape)
                     .background(fill, CircleShape)
                     .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
@@ -989,15 +1166,7 @@ private fun CallControlButton(
             }
         }
         Spacer(Modifier.height(6.dp))
-        Text(
-            text = label,
-            color = ConduitColors.TextSecondary,
-            fontSize = 11.sp,
-            lineHeight = 13.sp,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center,
-        )
+        CallControlCaption(label)
     }
 }
 
@@ -1006,7 +1175,7 @@ private fun CallControlButton(
  * press and hold to listen, release to send, slide more than 72 dp away to cancel.
  */
 @Composable
-private fun CallPushToTalkControl(
+private fun RowScope.CallPushToTalkControl(
     held: Boolean,
     enabled: Boolean,
     onPress: () -> Unit,
@@ -1032,15 +1201,14 @@ private fun CallPushToTalkControl(
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
-            .width(66.dp)
+            .weight(1f)
             .alpha(if (enabled) 1f else 0.4f),
     ) {
         // The gesture lives on one stable outer Box: pressing changes `style`, and
         // switching the composable that carries `pointerInput` would cancel the
         // active gesture before release or drag-to-cancel could run.
         Box(
-            modifier = Modifier
-                .size(60.dp)
+            modifier = CallControlCircle
                 .pointerInput(enabled) {
                     if (!enabled) return@pointerInput
                     awaitEachGesture {
@@ -1084,14 +1252,6 @@ private fun CallPushToTalkControl(
             }
         }
         Spacer(Modifier.height(6.dp))
-        Text(
-            text = label,
-            color = ConduitColors.TextSecondary,
-            fontSize = 11.sp,
-            lineHeight = 13.sp,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center,
-        )
+        CallControlCaption(label)
     }
 }
