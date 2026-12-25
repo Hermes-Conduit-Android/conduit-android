@@ -968,7 +968,8 @@ scheduled jobs' list.
   (the default) or **Critical only**, for a feed you only check now and then. Its
   ordinary reports wait, unread and in **All unread** and search as before; an
   unread critical one lights the dot until it is read. Its count is grey, not the
-  accent colour, and so is **All unread**'s when nothing in it lights the dot.
+  accent colour, and so is **All unread**'s when nothing in it lights the dot;
+  TalkBack says a grey count is not lighting the Inbox dot.
   Scheduled jobs light the dot as before, and notifications and **Muted** are
   unchanged. The choice is kept on this phone for each dashboard, profile and
   feed, not synced. iOS doesn't have it.
