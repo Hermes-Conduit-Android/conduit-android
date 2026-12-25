@@ -1178,8 +1178,10 @@ and doesn't send it again. An upload has no time limit, but two minutes without
 progress end it. It survives rotation and a screen opened on top. It ends,
 without a summary, when Android ends the app or the screen that holds the Folder
 closes: the Folder's own page, or the chat or Sessions when it was opened inside
-one of them. After a switch to another dashboard only the file being sent goes
-on, to the first one. A proxy in front of Hermes may take less than 25 MB. On an
+one of them. After a switch to another dashboard at most the file being sent goes
+on, to the first one, and the summary may not be seen. The plugin takes 240 file
+requests a minute for each profile and an upload uses two for each file, so a
+large pick of small files can end early, with the files left named. A proxy in front of Hermes may take less than 25 MB. On an
 SSH profile the host gives each file 25 seconds to reach the other machine, so a
 large one may end up unconfirmed. An unconfirmed file there may also be
 incomplete, because the plugin can leave a part of it when its connection to the
