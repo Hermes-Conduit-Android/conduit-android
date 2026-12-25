@@ -236,6 +236,19 @@ fun VoiceSettingsScreen(onBack: () -> Unit, profile: String? = null) {
         title = tr("Voice"),
         subtitle = tr(mode.title),
         onBack = onBack,
+        anchorItemKeys = mapOf(
+            tr("Voice mode") to "voice-mode",
+            tr("GPT-Live") to "gpt-live",
+            tr("Speech server & Local Live") to "speech-server",
+            tr("Classic") to "classic-voice",
+            tr("Call audio & screen") to "call-audio-screen",
+            tr("Read Aloud") to "read-aloud",
+            tr("Wake phrase") to "wake-phrase",
+            tr("Hermes and your settings") to "agent-settings",
+            tr("Dictation & voice messages") to "dictation",
+            tr("Ask Hermes About Screen") to "screen-question",
+            tr("Digital assistant") to "digital-assistant",
+        ),
     ) {
         // 1. Voice mode radio card
         item(key = "voice-mode") {

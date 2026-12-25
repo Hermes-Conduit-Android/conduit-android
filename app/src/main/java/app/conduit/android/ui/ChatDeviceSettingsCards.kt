@@ -173,7 +173,8 @@ private fun DeviceSettingsCard(
     help: String,
     content: @Composable () -> Unit,
 ) {
-    Column {
+    val label = tr(title)
+    Column(modifier = Modifier.fillMaxWidth().settingsSearchAnchor(label)) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(horizontal = 16.dp),
@@ -181,7 +182,7 @@ private fun DeviceSettingsCard(
             Box(Modifier.size(6.dp).background(ConduitColors.Aura, CircleShape))
             Spacer(Modifier.width(7.dp))
             Text(
-                text = tr(title),
+                text = label,
                 color = ConduitColors.TextSecondary,
                 fontSize = 13.sp,
                 lineHeight = 16.sp,

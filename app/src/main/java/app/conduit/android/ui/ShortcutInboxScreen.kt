@@ -207,7 +207,16 @@ fun ShortcutInboxScreen(onBack: () -> Unit) {
         }
     }
 
-    SettingsSubpageScaffold(title = tr("Shortcuts inbox"), onBack = onBack) {
+    SettingsSubpageScaffold(
+        title = tr("Shortcuts inbox"),
+        onBack = onBack,
+        anchorItemKeys = mapOf(
+            tr("Shortcuts inbox") to "shortcuts-overview",
+            tr("Broadcast access") to "shortcuts-broadcast",
+            tr("Logged") to "shortcuts-logged-header",
+            tr("Delete") to "shortcuts-delete",
+        ),
+    ) {
         item(key = "shortcuts-overview-header") { ConduitSectionHeader(title = tr("Shortcuts inbox"), horizontalPadding = 0.dp) }
         item(key = "shortcuts-overview") {
             ConduitSettingsCard(Modifier.fillMaxWidth()) {

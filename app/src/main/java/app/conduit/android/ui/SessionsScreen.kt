@@ -112,6 +112,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -177,11 +178,14 @@ import app.conduit.android.data.InstallationId
 import app.conduit.android.data.NeedsYouItem
 import app.conduit.android.data.NeedsYouKind
 import app.conduit.android.data.NeedsYouStore
+import app.conduit.android.data.ProfileConfigSchema
 import app.conduit.android.data.ProfileSettingsPage
 import app.conduit.android.data.SessionManagement
 import app.conduit.android.data.SessionSource
 import app.conduit.android.data.SessionSubtitle
 import app.conduit.android.data.SessionsFilter
+import app.conduit.android.data.SettingsDestination
+import app.conduit.android.data.SettingsLandingController
 import app.conduit.android.data.chatSource
 import app.conduit.android.launch.ShortcutInboxLocalState
 import app.conduit.android.data.tr
@@ -256,6 +260,19 @@ import java.util.Locale
 private val EMPTY_INBOX_STATE_FLOW = MutableStateFlow(HermesInboxState())
 private val EMPTY_FEEDS_STATE_FLOW = MutableStateFlow(FeedsState())
 
+private val INFO_KEY_TO_DESTINATION: Map<String, SettingsDestination> = mapOf(
+    "help" to SettingsDestination.HELP_PRIVACY, "diagnostics" to SettingsDestination.DIAGNOSTICS,
+    "connection" to SettingsDestination.CONNECTION, "desktop" to SettingsDestination.CONDUIT_DESKTOP,
+    "calls" to SettingsDestination.CALLS, "health" to SettingsDestination.HEALTH,
+    "phone" to SettingsDestination.PHONE, "location" to SettingsDestination.LOCATION,
+    "shortcuts" to SettingsDestination.SHORTCUT_INBOX, "screen-question" to SettingsDestination.SCREEN_QUESTION,
+    "mini-apps" to SettingsDestination.MINI_APPS, "skills" to SettingsDestination.CAPABILITIES,
+    "vault" to SettingsDestination.CREDENTIAL_VAULT, "directory" to SettingsDestination.BOT_DIRECTORY,
+    "appearance" to SettingsDestination.APPEARANCE, "updates" to SettingsDestination.UPDATES,
+    "setup" to SettingsDestination.CONNECTION_SETUP, "dashboards" to SettingsDestination.SAVED_DASHBOARDS,
+)
+private val DESTINATION_TO_INFO_KEY = INFO_KEY_TO_DESTINATION.entries.associate { (k, v) -> v to k }
+
 /** Local UI refinement over [SessionsFilter] for Pinned and Unread slices without altering the ViewModel. */
 internal enum class LocalChatFilter(private val labelEn: String) {
     None(""),
@@ -312,6 +329,9 @@ fun SessionsScreen(
     /** Opens Edit Bot > Work settings for a bot profile (`profile`, `botName`). */
     onOpenBotWorkSettings: ((profile: String, botName: String) -> Unit)? = null,
     onPairComputer: () -> Unit = {},
+    /** Active Settings search landing controller shared with NavHost destinations (e.g. Pulse). */
+    activeSettingsLanding: SettingsLandingController? = null,
+    onSetSettingsLanding: ((SettingsDestination?, List<String>) -> Unit)? = null,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val stateHolder = rememberSaveableStateHolder()
@@ -639,6 +659,37 @@ fun SessionsScreen(
 
     val openPage = openSettingsPage
     val editor = botEditor
+    val sessionsScope = rememberCoroutineScope()
+    var localSettingsLanding by remember { mutableStateOf<SettingsLandingController?>(null) }
+    val currentSettingsLanding = if (onSetSettingsLanding != null) activeSettingsLanding else localSettingsLanding
+    fun setSettingsLanding(destination: SettingsDestination?, anchors: List<String>) {
+        if (onSetSettingsLanding != null) {
+            onSetSettingsLanding(destination, anchors)
+        } else {
+            localSettingsLanding?.cancel()
+            localSettingsLanding = if (destination != null && anchors.isNotEmpty()) {
+                SettingsLandingController(destination, anchors, sessionsScope)
+            } else {
+                null
+            }
+        }
+    }
+
+    var settingsConfigSchema by remember(dashboardUrl, state.currentProfile) {
+        mutableStateOf(ProfileConfigSchema())
+    }
+    LaunchedEffect(selectedTab, dashboardUrl, state.currentProfile, socketState) {
+        if (selectedTab != V2Tab.SETTINGS || socketState != SocketState.Open) return@LaunchedEffect
+        if (!settingsConfigSchema.isEmpty) return@LaunchedEffect
+        settingsConfigSchema = try {
+            connection.profileConfigSchema()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            ProfileConfigSchema()
+        }
+    }
+
     val hasSubscreen = editor != null ||
         botReorderOpen ||
         openGroups ||
@@ -650,6 +701,61 @@ fun SessionsScreen(
         openAppLanguage ||
         openInfoPage != null ||
         openPage != null
+
+    LaunchedEffect(hasSubscreen) {
+        if (!hasSubscreen && currentSettingsLanding?.page != SettingsDestination.PULSE) {
+            setSettingsLanding(null, emptyList())
+        }
+    }
+
+    val activeSubscreenDestination: SettingsDestination? = when {
+        editor != null -> SettingsDestination.PROFILE
+        openVoice -> SettingsDestination.VOICE
+        openNotifications && pushClient != null -> SettingsDestination.NOTIFICATIONS
+        openWorkspace -> SettingsDestination.WORKSPACE_FILES
+        openArtifacts -> SettingsDestination.ARTIFACTS
+        openScheduledJobs -> SettingsDestination.SCHEDULED_JOBS
+        openAppLanguage -> SettingsDestination.APP_LANGUAGE
+        openInfoPage != null -> INFO_KEY_TO_DESTINATION[openInfoPage]
+        openPage == ProfileSettingsPage.CHAT -> SettingsDestination.CHAT
+        openPage == ProfileSettingsPage.MODEL -> SettingsDestination.MODEL
+        openPage == ProfileSettingsPage.MEMORY -> SettingsDestination.MEMORY
+        openPage == ProfileSettingsPage.WORKSPACE -> SettingsDestination.WORKSPACE_SAFETY
+        openPage == ProfileSettingsPage.ADVANCED -> SettingsDestination.ADVANCED
+        else -> null
+    }
+
+    fun openSettingsDestination(destination: SettingsDestination, anchors: List<String>) {
+        setSettingsLanding(destination, anchors)
+        DESTINATION_TO_INFO_KEY[destination]?.let { key ->
+            openInfoPage = key
+            return
+        }
+        when (destination) {
+            SettingsDestination.CHAT -> openSettingsPage = ProfileSettingsPage.CHAT
+            SettingsDestination.VOICE -> openVoice = true
+            SettingsDestination.MODEL -> openSettingsPage = ProfileSettingsPage.MODEL
+            SettingsDestination.PROFILE -> {
+                val targetBot = activeBot?.name
+                if (targetBot != null) {
+                    setBotEditor(BotEditorTarget.Edit(targetBot))
+                } else {
+                    profileSheetOpen = true
+                }
+            }
+            SettingsDestination.MEMORY -> openSettingsPage = ProfileSettingsPage.MEMORY
+            SettingsDestination.WORKSPACE_SAFETY -> openSettingsPage = ProfileSettingsPage.WORKSPACE
+            SettingsDestination.ADVANCED -> openSettingsPage = ProfileSettingsPage.ADVANCED
+            SettingsDestination.PULSE -> onPulseSettings()
+            SettingsDestination.SCHEDULED_JOBS -> openScheduledJobs = true
+            SettingsDestination.PROJECTS -> onProjects()
+            SettingsDestination.WORKSPACE_FILES -> openWorkspace = true
+            SettingsDestination.ARTIFACTS -> openArtifacts = true
+            SettingsDestination.NOTIFICATIONS -> if (pushClient != null) openNotifications = true
+            SettingsDestination.APP_LANGUAGE -> openAppLanguage = true
+            else -> Unit
+        }
+    }
 
     // Return to the first tab when pressing Back from another root tab.
     BackHandler(enabled = !hasSubscreen && selectedTab != firstTab) {
@@ -671,6 +777,11 @@ fun SessionsScreen(
     }
 
     ConduitBackdrop(drifts = true, glowTint = backdropGlowTint) {
+        CompositionLocalProvider(
+            LocalSettingsLanding provides currentSettingsLanding?.takeIf {
+                activeSubscreenDestination != null && it.page == activeSubscreenDestination
+            },
+        ) {
         Box(modifier = Modifier.fillMaxSize()) {
             when {
                 editor != null -> {
@@ -836,10 +947,6 @@ fun SessionsScreen(
                 openInfoPage == "location" -> {
                     BackHandler { openInfoPage = null }
                     LocationSettingsScreen(onBack = { openInfoPage = null })
-                }
-                openInfoPage == "phone" -> {
-                    BackHandler { openInfoPage = null }
-                    PhoneSettingsScreen(onBack = { openInfoPage = null })
                 }
                 openInfoPage == "shortcuts" -> {
                     BackHandler { openInfoPage = null }
@@ -1175,17 +1282,22 @@ fun SessionsScreen(
                                 }
 
                                 V2Tab.SETTINGS -> {
-                                    SettingsTab(
+                                    SettingsHomeTab(
                                         state = state,
                                         botsByName = botsByName,
                                         dashboardUrl = dashboardUrl,
                                         activeDashboardName = activeDashboardName,
-                                        connected = socketState == SocketState.Open,
+                                        socketState = socketState,
                                         savedDashboardsCount = viewModel.savedDashboards().size,
                                         biometricOn = biometricOn,
                                         notificationsAvailable = pushClient != null,
+                                        updatesAvailable = appUpdater != null,
+                                        showsCallsSettings = pluginCaps.mayServe(NotifierPluginCapabilities.CAPABILITY_HERMES_CALLS),
+                                        showsPulseSettings = pluginCaps.mayServe(NotifierPluginCapabilities.CAPABILITY_PULSE),
+                                        showsBotDirectory = pluginCaps.mayServe(NotifierPluginCapabilities.CAPABILITY_BOT_DIRECTORY),
                                         showsPhoneSettings = showsPhoneSettings,
                                         showsShortcutInbox = showsShortcutInbox,
+                                        configSchema = settingsConfigSchema,
                                         updateState = updateState,
                                         hasAvailableUpdate = hasAvailableUpdate,
                                         currentVersionName = appUpdater?.currentVersionName.orEmpty(),
@@ -1194,16 +1306,7 @@ fun SessionsScreen(
                                         onCancelUpdateDownload = { appUpdater?.cancelDownload() },
                                         onOpenProfiles = { profileSheetOpen = true },
                                         onSignOut = onSignOut,
-                                        onOpenPage = { openSettingsPage = it },
-                                        onOpenNotifications = { openNotifications = true },
-                                        onOpenInfo = { openInfoPage = it },
-                                        onOpenVoice = { openVoice = true },
-                                        onOpenPulse = onPulseSettings,
-                                        onOpenProjects = onProjects,
-                                        onOpenWorkspace = { openWorkspace = true },
-                                        onOpenArtifacts = { openArtifacts = true },
-                                        onOpenScheduledJobs = { openScheduledJobs = true },
-                                        onOpenAppLanguage = { openAppLanguage = true },
+                                        onOpenDestination = ::openSettingsDestination,
                                     )
                                 }
                             }
@@ -1212,6 +1315,7 @@ fun SessionsScreen(
                     }
                 }
             }
+        }
         }
 
         // Profiles bottom sheet (accessible from Profile Strip & Settings > Edit Profile)
@@ -3100,543 +3204,6 @@ private fun sessionSourceIcon(session: SessionSummary): ImageVector {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Settings Tab (SettingsHome 1:1)
-// ---------------------------------------------------------------------------
-
-@Composable
-private fun SettingsTab(
-    state: SessionsUiState,
-    botsByName: Map<String, BotProfile>,
-    dashboardUrl: String,
-    activeDashboardName: String,
-    connected: Boolean,
-    savedDashboardsCount: Int,
-    biometricOn: Boolean,
-    notificationsAvailable: Boolean,
-    showsPhoneSettings: Boolean = false,
-    showsShortcutInbox: Boolean = false,
-    updateState: UpdateState = UpdateState.Idle,
-    hasAvailableUpdate: Boolean = false,
-    currentVersionName: String = "",
-    onDownloadUpdate: (AppRelease) -> Unit = {},
-    onInstallUpdate: () -> Unit = {},
-    onCancelUpdateDownload: () -> Unit = {},
-    onOpenProfiles: () -> Unit,
-    onSignOut: () -> Unit,
-    onOpenPage: (ProfileSettingsPage) -> Unit,
-    onOpenNotifications: () -> Unit = {},
-    onOpenInfo: (String) -> Unit = {},
-    onOpenVoice: () -> Unit = {},
-    onOpenPulse: () -> Unit = {},
-    onOpenProjects: () -> Unit = {},
-    onOpenWorkspace: () -> Unit = {},
-    onOpenArtifacts: () -> Unit = {},
-    onOpenScheduledJobs: () -> Unit = {},
-    onOpenAppLanguage: () -> Unit = {},
-) {
-    val bottomChrome = LocalShellBottomChrome.current
-    val bottomPadding = maxOf(SettingsBottomClearance, bottomChrome + 20.dp)
-
-    val host = remember(dashboardUrl) {
-        runCatching { Uri.parse(dashboardUrl).host }.getOrNull()
-            ?: dashboardUrl.removePrefix("https://").removePrefix("http://").trimEnd('/')
-    }
-    val activeProfileLabel = profileDisplayName(state.currentProfile, botsByName)
-    val dashboardLabel = activeDashboardName.ifBlank { host.ifBlank { tr("Hermes dashboard") } }
-    val topSubtitle = if (connected) {
-        if (host.isNotBlank()) "$activeProfileLabel · $host" else trf("%s profile", activeProfileLabel)
-    } else {
-        tr("Offline")
-    }
-    val accentDisplay = when (val acc = AppearanceSettings.accent) {
-        is AccentChoice -> acc.title
-        is CustomAccentColorPick -> acc.custom.hex
-    }
-    val currentLanguageDisplay = remember(AppLanguageController.selection) {
-        if (AppLanguageController.selection == AppLanguages.SYSTEM) {
-            tr("System")
-        } else {
-            AppLanguages.shipped.firstOrNull { it.tag == AppLanguageController.selection }?.name
-                ?: AppLanguageController.selection
-        }
-    }
-
-    Column(modifier = Modifier.fillMaxSize()) {
-        ConduitTopBar(
-            title = tr("Settings"),
-            subtitle = topSubtitle,
-            actions = {
-                SettingsStatusPill(
-                    label = if (connected) tr("Connected") else tr("Offline"),
-                    color = if (connected) ConduitColors.Success else ConduitColors.TextSecondary,
-                )
-            },
-        )
-
-        ReadableContentWidth(
-            maxWidth = ConduitReadableWidth.SETTINGS_BASE,
-            modifier = Modifier.weight(1f),
-        ) {
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .conduitSoftEdgeFade(top = 10.dp, bottom = 32.dp),
-                contentPadding = PaddingValues(
-                    start = ConduitSpacing.ScreenHorizontal,
-                    end = ConduitSpacing.ScreenHorizontal,
-                    top = 4.dp,
-                    bottom = bottomPadding,
-                ),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (updateState.hasPendingUpdate()) {
-                    item(key = "sec-update-banner") {
-                        UpdateAvailableBanner(
-                            state = updateState,
-                            onDownload = onDownloadUpdate,
-                            onInstall = onInstallUpdate,
-                            onCancelDownload = onCancelUpdateDownload,
-                            modifier = Modifier.padding(top = 6.dp, bottom = 4.dp),
-                        )
-                    }
-                }
-
-                // 1. Profile
-                item(key = "sec-profile") {
-                    ConduitSectionHeader(
-                        title = tr("Profile"),
-                        horizontalPadding = 0.dp,
-                    )
-                    ConduitSettingsCard(modifier = Modifier.fillMaxWidth()) {
-                        Column {
-                            SettingsBadgeRow(
-                                title = tr("Connection"),
-                                subtitle = dashboardUrl.ifBlank { tr("No active dashboard") },
-                                icon = Icons.Rounded.CloudDone,
-                                iconTint = if (connected) ConduitColors.Success else ConduitColors.TextSecondary,
-                                trailingValue = if (connected) tr("Live") else tr("Offline"),
-                                onClick = { onOpenInfo("connection") },
-                            )
-                            ConduitHairlineDivider()
-                            SettingsBadgeRow(
-                                title = tr("Approvals & safety"),
-                                subtitle = tr("Working directory, approvals, and privacy"),
-                                icon = Icons.Rounded.Shield,
-                                iconTint = ConduitColors.Attention,
-                                onClick = { onOpenPage(ProfileSettingsPage.WORKSPACE) },
-                            )
-                            ConduitHairlineDivider()
-                            SettingsBadgeRow(
-                                title = tr("Chat"),
-                                subtitle = tr("Response behavior, visibility, and timezone"),
-                                icon = Icons.AutoMirrored.Rounded.Chat,
-                                iconTint = ConduitColors.Accent,
-                                onClick = { onOpenPage(ProfileSettingsPage.CHAT) },
-                            )
-                            ConduitHairlineDivider()
-                            SettingsBadgeRow(
-                                title = tr("Edit Profile"),
-                                subtitle = trf("Active profile: %s", activeProfileLabel),
-                                icon = Icons.Rounded.AccountCircle,
-                                iconTint = ConduitColors.Accent,
-                                trailingValue = activeProfileLabel,
-                                onClick = onOpenProfiles,
-                            )
-                        }
-                    }
-                }
-
-                // 2. Voice
-                item(key = "sec-voice") {
-                    ConduitSectionHeader(
-                        title = tr("Voice"),
-                        horizontalPadding = 0.dp,
-                    )
-                    ConduitSettingsCard(modifier = Modifier.fillMaxWidth()) {
-                        Column {
-                            SettingsBadgeRow(
-                                title = tr("Voice"),
-                                subtitle = tr("Classic, Live, dictation & Read Aloud"),
-                                icon = Icons.Rounded.GraphicEq,
-                                iconTint = ConduitColors.Voice,
-                                onClick = onOpenVoice,
-                            )
-                            ConduitHairlineDivider()
-                            SettingsBadgeRow(
-                                title = tr("Calls from Hermes"),
-                                subtitle = tr("Incoming rings, ringtones & auto-answer"),
-                                icon = Icons.Rounded.PhoneInTalk,
-                                iconTint = ConduitColors.Voice,
-                                onClick = { onOpenInfo("calls") },
-                            )
-                        }
-                    }
-                }
-
-                // 3. Hermes
-                item(key = "sec-hermes") {
-                    ConduitSectionHeader(
-                        title = tr("Hermes"),
-                        horizontalPadding = 0.dp,
-                    )
-                    ConduitSettingsCard(modifier = Modifier.fillMaxWidth()) {
-                        Column {
-                            SettingsBadgeRow(
-                                title = tr("Models & Providers"),
-                                subtitle = tr("Default model, reasoning, and providers"),
-                                icon = Icons.Rounded.AutoAwesome,
-                                iconTint = ConduitColors.Accent,
-                                onClick = { onOpenPage(ProfileSettingsPage.MODEL) },
-                            )
-                            ConduitHairlineDivider()
-                            SettingsBadgeRow(
-                                title = tr("Capabilities"),
-                                subtitle = tr("Skills, tools, connectors & plugins"),
-                                icon = Icons.Rounded.Extension,
-                                iconTint = ConduitColors.Scheduled,
-                                onClick = { onOpenInfo("skills") },
-                            )
-                            ConduitHairlineDivider()
-                            SettingsBadgeRow(
-                                title = tr("Memory & Delegation"),
-                                subtitle = tr("Memory, compression, and child agents"),
-                                icon = Icons.Rounded.Psychology,
-                                iconTint = ConduitColors.AccentSoft,
-                                onClick = { onOpenPage(ProfileSettingsPage.MEMORY) },
-                            )
-                            ConduitHairlineDivider()
-                            SettingsBadgeRow(
-                                title = tr("Passwords & logins"),
-                                subtitle = tr("Logins, cards and password managers Hermes signs in with"),
-                                icon = Icons.Rounded.Key,
-                                iconTint = ConduitColors.Accent,
-                                onClick = { onOpenInfo("vault") },
-                            )
-                            ConduitHairlineDivider()
-                            SettingsBadgeRow(
-                                title = tr("Scheduled Jobs"),
-                                subtitle = tr("Recurring runs, blueprints & schedules"),
-                                icon = Icons.Rounded.Schedule,
-                                iconTint = ConduitColors.Scheduled,
-                                onClick = onOpenScheduledJobs,
-                            )
-                            ConduitHairlineDivider()
-                            SettingsBadgeRow(
-                                title = tr("Projects"),
-                                subtitle = tr("Server-owned workspaces & project folders"),
-                                icon = Icons.Rounded.Folder,
-                                iconTint = ConduitColors.AuraText,
-                                onClick = onOpenProjects,
-                            )
-                            ConduitHairlineDivider()
-                            SettingsBadgeRow(
-                                title = tr("Workspace"),
-                                subtitle = tr("Browse host files & folders"),
-                                icon = Icons.Rounded.FolderOpen,
-                                iconTint = ConduitColors.AuraText,
-                                onClick = onOpenWorkspace,
-                            )
-                            ConduitHairlineDivider()
-                            SettingsBadgeRow(
-                                title = tr("Artifacts"),
-                                subtitle = tr("Files, images & outputs from chats"),
-                                icon = Icons.Rounded.CollectionsBookmark,
-                                iconTint = ConduitColors.Accent,
-                                onClick = onOpenArtifacts,
-                            )
-                            ConduitHairlineDivider()
-                            SettingsBadgeRow(
-                                title = tr("Bot Directory"),
-                                subtitle = tr("Who can find what your bots hold"),
-                                icon = Icons.Rounded.SmartToy,
-                                iconTint = ConduitColors.Accent,
-                                onClick = { onOpenInfo("directory") },
-                            )
-                            ConduitHairlineDivider()
-                            SettingsBadgeRow(
-                                title = tr("Advanced"),
-                                subtitle = tr("Turn limits, terminal, and tool output"),
-                                icon = Icons.Rounded.Tune,
-                                iconTint = ConduitColors.TextSecondary,
-                                onClick = { onOpenPage(ProfileSettingsPage.ADVANCED) },
-                            )
-                            ConduitHairlineDivider()
-                            SettingsBadgeRow(
-                                title = tr("Pulse"),
-                                subtitle = tr("Briefings, quiet hours & pulse memory"),
-                                icon = Icons.Rounded.WbSunny,
-                                iconTint = ConduitColors.Attention,
-                                onClick = onOpenPulse,
-                            )
-                        }
-                    }
-                }
-
-                // 4. App
-                item(key = "sec-app") {
-                    ConduitSectionHeader(
-                        title = tr("App"),
-                        horizontalPadding = 0.dp,
-                    )
-                    ConduitSettingsCard(modifier = Modifier.fillMaxWidth()) {
-                        Column {
-                            SettingsBadgeRow(
-                                title = tr("Appearance"),
-                                subtitle = tr("Theme, accent color & avatar shape"),
-                                icon = Icons.Rounded.Palette,
-                                iconTint = ConduitColors.Accent,
-                                trailingValue = accentDisplay,
-                                onClick = { onOpenInfo("appearance") },
-                            )
-                            ConduitHairlineDivider()
-                            SettingsBadgeRow(
-                                title = tr("Notifications"),
-                                subtitle = tr("Delivery status, pairing & E2EE keys"),
-                                icon = Icons.Rounded.NotificationsActive,
-                                iconTint = ConduitColors.Success,
-                                enabled = notificationsAvailable,
-                                onClick = onOpenNotifications,
-                            )
-                            ConduitHairlineDivider()
-                            SettingsBadgeRow(
-                                title = tr("App Language"),
-                                subtitle = tr("Per-app locale (instant switch)"),
-                                icon = Icons.Rounded.Language,
-                                iconTint = ConduitColors.AuraText,
-                                trailingValue = currentLanguageDisplay,
-                                onClick = onOpenAppLanguage,
-                            )
-                            ConduitHairlineDivider()
-                            SettingsBadgeRow(
-                                title = tr("Biometric Lock"),
-                                subtitle = tr("Protect saved dashboards with fingerprint or face"),
-                                icon = Icons.Rounded.Fingerprint,
-                                iconTint = ConduitColors.Scheduled,
-                                statusPill = if (biometricOn) {
-                                    {
-                                        SettingsStatusPill(
-                                            label = tr("On"),
-                                            color = ConduitColors.Success,
-                                        )
-                                    }
-                                } else {
-                                    null
-                                },
-                                onClick = { onOpenInfo("connection") },
-                            )
-                            ConduitHairlineDivider()
-                            SettingsBadgeRow(
-                                title = tr("Updates"),
-                                subtitle = tr("Auto-update, release channel & Wi-Fi preference"),
-                                icon = Icons.Rounded.SystemUpdate,
-                                iconTint = ConduitColors.AuraText,
-                                statusPill = if (hasAvailableUpdate) {
-                                    {
-                                        SettingsStatusPill(
-                                            label = tr("Update"),
-                                            color = ConduitColors.AuraText,
-                                        )
-                                    }
-                                } else {
-                                    null
-                                },
-                                trailingValue = if (!hasAvailableUpdate && currentVersionName.isNotBlank()) {
-                                    "v$currentVersionName"
-                                } else {
-                                    null
-                                },
-                                onClick = { onOpenInfo("updates") },
-                            )
-                        }
-                    }
-                }
-
-                // 5. On this device
-                item(key = "sec-device") {
-                    ConduitSectionHeader(
-                        title = tr("On this device"),
-                        horizontalPadding = 0.dp,
-                    )
-                    ConduitSettingsCard(modifier = Modifier.fillMaxWidth()) {
-                        Column {
-                            SettingsBadgeRow(
-                                title = tr("Location"),
-                                subtitle = tr("On-demand locate, maps & precision consent"),
-                                icon = Icons.Rounded.LocationOn,
-                                iconTint = ConduitColors.Success,
-                                onClick = { onOpenInfo("location") },
-                            )
-                            ConduitHairlineDivider()
-                            SettingsBadgeRow(
-                                title = tr("Health"),
-                                subtitle = tr("Share what Health Connect holds"),
-                                icon = Icons.Rounded.Favorite,
-                                iconTint = ConduitColors.Destructive,
-                                onClick = { onOpenInfo("health") },
-                            )
-                            if (showsPhoneSettings) {
-                                ConduitHairlineDivider()
-                                SettingsBadgeRow(
-                                    title = tr("Calendar & phone"),
-                                    subtitle = tr("Calendar, reminders, alarms, Focus, people & shortcuts"),
-                                    icon = Icons.Rounded.CalendarMonth,
-                                    iconTint = ConduitColors.Accent,
-                                    onClick = { onOpenInfo("phone") },
-                                )
-                            }
-                            if (showsShortcutInbox) {
-                                ConduitHairlineDivider()
-                                SettingsBadgeRow(
-                                    title = tr("Shortcuts inbox"),
-                                    subtitle = tr("Events logged by Log to Hermes"),
-                                    icon = Icons.Rounded.NotificationsActive,
-                                    iconTint = ConduitColors.Scheduled,
-                                    onClick = { onOpenInfo("shortcuts") },
-                                )
-                            }
-                            ConduitHairlineDivider()
-                            SettingsBadgeRow(
-                                title = tr("Ask Hermes About Screen"),
-                                subtitle = tr("Quick Settings tile for screenshots"),
-                                icon = Icons.Rounded.PhotoCamera,
-                                iconTint = ConduitColors.Accent,
-                                onClick = { onOpenInfo("screen-question") },
-                            )
-                            ConduitHairlineDivider()
-                            SettingsBadgeRow(
-                                title = tr("Mini apps"),
-                                subtitle = tr("Apps your agent made for this phone"),
-                                icon = Icons.Rounded.Apps,
-                                iconTint = ConduitColors.Accent,
-                                onClick = { onOpenInfo("mini-apps") },
-                            )
-                        }
-                    }
-                }
-
-                // 6. Server
-                item(key = "sec-server") {
-                    ConduitSectionHeader(
-                        title = tr("Server"),
-                        horizontalPadding = 0.dp,
-                    )
-                    ConduitSettingsCard(modifier = Modifier.fillMaxWidth()) {
-                        Column {
-                            SettingsBadgeRow(
-                                title = tr("Saved Dashboards"),
-                                subtitle = tr("Switch, rename or sign out dashboards"),
-                                icon = Icons.Rounded.Dns,
-                                iconTint = ConduitColors.Accent,
-                                trailingValue = if (savedDashboardsCount > 0) savedDashboardsCount.toString() else null,
-                                onClick = { onOpenInfo("dashboards") },
-                            )
-                            ConduitHairlineDivider()
-                            SettingsBadgeRow(
-                                title = tr("Connection Setup"),
-                                subtitle = tr("Test, troubleshoot, or change your connection"),
-                                icon = Icons.Rounded.SettingsEthernet,
-                                iconTint = ConduitColors.AuraText,
-                                onClick = { onOpenInfo("setup") },
-                            )
-                            ConduitHairlineDivider()
-                            SettingsBadgeRow(
-                                title = tr("Sign Out of This Dashboard"),
-                                subtitle = dashboardLabel,
-                                icon = Icons.AutoMirrored.Rounded.Logout,
-                                iconTint = ConduitColors.Destructive,
-                                showChevron = false,
-                                onClick = onSignOut,
-                            )
-                        }
-                    }
-                }
-
-                // 7. About + Footer Trust Strip
-                item(key = "sec-about") {
-                    ConduitSectionHeader(
-                        title = tr("About"),
-                        horizontalPadding = 0.dp,
-                    )
-                    ConduitSettingsCard(modifier = Modifier.fillMaxWidth()) {
-                        Column {
-                            SettingsBadgeRow(
-                                title = tr("About Hermes Conduit"),
-                                subtitle = tr("App information, privacy & saved chats"),
-                                icon = Icons.Rounded.Info,
-                                iconTint = ConduitColors.TextSecondary,
-                                onClick = { onOpenInfo("help") },
-                            )
-                            ConduitHairlineDivider()
-                            SettingsBadgeRow(
-                                title = tr("Conduit for desktop"),
-                                subtitle = tr("Windows, Mac and Linux"),
-                                icon = Icons.Rounded.Computer,
-                                iconTint = ConduitColors.Accent,
-                                onClick = { onOpenInfo("desktop") },
-                            )
-                            ConduitHairlineDivider()
-                            SettingsBadgeRow(
-                                title = tr("Diagnostics"),
-                                subtitle = tr("Recent app events, for troubleshooting"),
-                                icon = Icons.Rounded.BugReport,
-                                iconTint = ConduitColors.TextSecondary,
-                                onClick = { onOpenInfo("diagnostics") },
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 6.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = tr("Hermes Conduit for Android"),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = ConduitColors.TextTertiary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            TrustBadgeHint(icon = Icons.Rounded.VerifiedUser, label = tr("Keystore E2EE"))
-                            TrustBadgeHint(icon = Icons.Rounded.Lock, label = tr("Write-only secrets"))
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun TrustBadgeHint(icon: ImageVector, label: String) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = ConduitColors.TextTertiary,
-            modifier = Modifier.size(13.dp),
-        )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = ConduitColors.TextTertiary,
-            maxLines = 1,
-        )
-    }
-}
-
 @Composable
 private fun AppLanguageSubpage(onBack: () -> Unit) {
     val context = LocalContext.current
@@ -3650,6 +3217,7 @@ private fun AppLanguageSubpage(onBack: () -> Unit) {
         title = tr("App Language"),
         subtitle = tr("Instant locale switch"),
         onBack = onBack,
+        anchorItemKeys = mapOf(tr("App Language") to "language-card"),
     ) {
         item(key = "language-card") {
             ConduitSettingsCard(modifier = Modifier.fillMaxWidth()) {

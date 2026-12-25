@@ -81,6 +81,8 @@ import app.conduit.android.data.InstallationId
 import app.conduit.android.data.ModelPickerPrefs
 import app.conduit.android.data.ProviderInfo
 import app.conduit.android.data.SessionManagement
+import app.conduit.android.data.SettingsDestination
+import app.conduit.android.data.SettingsLandingController
 import app.conduit.android.data.tr
 import app.conduit.android.net.AuthError
 import app.conduit.android.net.SocketState
@@ -853,6 +855,23 @@ fun AppNav(
         }
     }
 
+    var settingsLanding by remember { mutableStateOf<SettingsLandingController?>(null) }
+    fun updateSettingsLanding(destination: SettingsDestination?, anchors: List<String>) {
+        settingsLanding?.cancel()
+        settingsLanding = if (destination != null && anchors.isNotEmpty()) {
+            SettingsLandingController(destination, anchors, navScope)
+        } else {
+            null
+        }
+    }
+    LaunchedEffect(currentRoute?.destination?.route) {
+        if (currentRoute?.destination?.route == ROUTE_SESSIONS &&
+            settingsLanding?.page == SettingsDestination.PULSE
+        ) {
+            updateSettingsLanding(null, emptyList())
+        }
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
         NavHost(
             navController = nav,
@@ -1082,6 +1101,8 @@ fun AppNav(
                     nav.navigate(botWorkSettingsRoute(botProfile, botName))
                 },
                 onPairComputer = { nav.navigate(ROUTE_PAIR_COMPUTER) { launchSingleTop = true } },
+                activeSettingsLanding = settingsLanding,
+                onSetSettingsLanding = ::updateSettingsLanding,
             )
         }
 
@@ -1147,16 +1168,20 @@ fun AppNav(
             ),
         ) { entry ->
             val showSettings = entry.arguments?.getBoolean(ARG_SETTINGS) ?: false
-            PulseScreen(
-                connection = connection,
-                onBack = { nav.popBackStack() },
-                onOpenChat = { stored, chatProfile ->
-                    nav.navigate(ChatStoredRoute.build(stored, chatProfile))
-                },
-                onNewChat = { nav.navigate(ROUTE_CHAT_NEW) },
-                initialShowSettings = showSettings,
-                onOpenPhoneSettings = { nav.navigate(ROUTE_PHONE_SETTINGS) { launchSingleTop = true } },
-            )
+            CompositionLocalProvider(
+                LocalSettingsLanding provides settingsLanding?.takeIf { it.page == SettingsDestination.PULSE },
+            ) {
+                PulseScreen(
+                    connection = connection,
+                    onBack = { nav.popBackStack() },
+                    onOpenChat = { stored, chatProfile ->
+                        nav.navigate(ChatStoredRoute.build(stored, chatProfile))
+                    },
+                    onNewChat = { nav.navigate(ROUTE_CHAT_NEW) },
+                    initialShowSettings = showSettings,
+                    onOpenPhoneSettings = { nav.navigate(ROUTE_PHONE_SETTINGS) { launchSingleTop = true } },
+                )
+            }
         }
 
         // --- Settings > Calendar & phone (reachable from Pulse suggestion cards) ---

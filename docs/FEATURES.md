@@ -2,7 +2,7 @@
 
 This guide describes what Conduit for Android does today, screen by screen, for
 people who run or use a Hermes dashboard. Settings paths are written the way
-the app writes them (for example **Settings > App > Updates**). Where a
+the app writes them (for example **Settings > This app > Updates**). Where a
 capability exists on iOS but is not built yet on Android, the text says so
 inline instead of leaving you to discover it. For the machinery under the
 screens, see [Architecture](ARCHITECTURE.md); for the dated gap list against
@@ -2021,9 +2021,39 @@ for it alone. It shows waiting events, the latest 50 events per page with
 page never opens a chat and lists only the current dashboard and profile's
 inbox.
 
+## Settings home and indexed search
+
+Settings home uses iOS's six-group layout with a pinned **Search settings** bar
+at the top:
+
+- **Talk to Hermes** — **Chat**, **Voice**, and **Calls from Hermes**
+  (capability-gated).
+- **How Hermes works** — **Models & providers**, **Edit profile**, **Memory &
+  delegation**, **Skills & tools**, **Approvals & safety**, **Passwords &
+  logins**, and **Advanced**.
+- **What Hermes can see & do** — **Pulse**, **Health**, **Location**,
+  **Calendar & phone**, **Shortcuts inbox**, **Ask Hermes About Screen**,
+  **Mini apps**, plus quick access to **Scheduled Jobs**, **Projects**,
+  **Workspace**, and **Artifacts**.
+- **People** — **Bot directory** (group hidden when empty).
+- **This app** — **Profiles**, **Appearance**, **Notifications**, plus
+  Android-only **App Language**, **Biometric Lock**, and **Updates**.
+- **Server & help** — **Connection** (with live status dot), **Saved
+  Dashboards**, **Connection Setup**, **Help & privacy**, **Conduit for
+  desktop**, **Diagnostics**, and **Sign Out of This Dashboard**.
+
+Typing in **Search settings** matches home rows, subpage cards and rows,
+picker options, and active `ProfileConfigSchema` fields (case-, accent-, and
+width-insensitive across multi-word queries), ranked by label prefix, word
+prefix, label substring, and breadcrumb/help/choice match. Tapping a result
+opens the target page, scrolls to the matching card or row (including
+off-screen `LazyColumn` items and async-loaded profile settings), briefly
+highlights it with an accent border (honoring Reduce Motion), and moves
+accessibility focus to it.
+
 ## In-App Updates
 
-**Settings > App > Updates** checks [GitHub Releases](https://github.com/Hermes-Conduit-Android/conduit-android/releases)
+**Settings > This app > Updates** checks [GitHub Releases](https://github.com/Hermes-Conduit-Android/conduit-android/releases)
 for `Hermes-Conduit-Android/conduit-android` and can download and install the signed APK
 for you (Android asks once for install permission; the system installer
 still confirms). Two channels: **Stable** follows the latest non-draft,
@@ -2051,7 +2081,7 @@ prerelease.
 
 ## Diagnostics
 
-**Settings > About > Diagnostics** (also reachable while signed out under
+**Settings > Server & help > Diagnostics** (also reachable while signed out under
 **Need help connecting?** on the sign-in screen) shows a 500-entry redacted
 event log for troubleshooting without ADB, with **Copy**, **Save to file**,
 **Share**, and **Clear**.

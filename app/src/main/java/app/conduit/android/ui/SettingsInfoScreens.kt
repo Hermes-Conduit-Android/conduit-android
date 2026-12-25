@@ -246,6 +246,13 @@ fun HelpPrivacyScreen(
         title = tr("Help & privacy"),
         subtitle = trf("v%s", version),
         onBack = onBack,
+        anchorItemKeys = mapOf(
+            tr("Hermes Conduit") to "about-app",
+            tr("Data handling") to "data-handling",
+            tr("Links") to "links",
+            tr("Open source") to "open-source",
+            tr("Disclaimer") to "disclaimer",
+        ),
     ) {
         item(key = "about-app") {
             ConduitSectionHeader(title = tr("Hermes Conduit"), horizontalPadding = 0.dp)
@@ -395,6 +402,13 @@ fun ConnectionSettingsScreen(
         subtitle = server.ifBlank { null },
         onBack = onBack,
         listState = listState,
+        anchorItemKeys = mapOf(
+            tr("Sign-in") to "conn-biometrics",
+            tr("Connection") to "conn-details",
+            tr("Pair a Computer") to "conn-pair-computer",
+            tr("Cloudflare Access") to "conn-cloudflare-access",
+            tr("Extra headers") to "conn-extra-headers",
+        ),
         actions = {
             SettingsStatusPill(label = statusText, color = statusColor)
         },
@@ -612,6 +626,7 @@ fun SavedDashboardsScreen(
         title = tr("Saved Dashboards"),
         subtitle = if (dashboards.isEmpty()) null else trf("%s saved", dashboards.size),
         onBack = onBack,
+        anchorItemKeys = mapOf(tr("Saved Dashboards") to if (dashboards.isEmpty()) "dashboards-empty" else "dashboards-note"),
         actions = {
             ConduitAddButton(
                 contentDescription = tr("Add Dashboard"),
