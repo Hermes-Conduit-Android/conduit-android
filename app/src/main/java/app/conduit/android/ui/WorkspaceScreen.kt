@@ -50,6 +50,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -82,7 +83,6 @@ import app.conduit.android.data.WorkspaceTextCache
 import app.conduit.android.data.WorkspaceRootOption
 import app.conduit.android.data.tr
 import app.conduit.android.net.dashboardErrorMessage
-import app.conduit.android.proto.ProjectSummary
 import app.conduit.android.proto.WorkspaceEntry
 import app.conduit.android.ui.theme.ConduitBackdrop
 import app.conduit.android.ui.theme.ConduitCapsuleIconButton
@@ -100,6 +100,7 @@ import app.conduit.android.ui.theme.ConduitTopBar
 import app.conduit.android.ui.theme.conduitSoftEdgeFade
 import coil3.ImageLoader
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
 /**
@@ -247,7 +248,7 @@ fun WorkspaceScreen(
                                 .clickable(role = Role.Tab) {
                                     Haptics.tap(view)
                                     focusedFolder = null
-                                    scope.launch { controller.open(option.path) }
+                                    scope.launch { controller.pick(option.path) }
                                 }
                                 .semantics { selected = isSelected }
                                 .padding(horizontal = 12.dp, vertical = 7.dp),
@@ -288,6 +289,16 @@ fun WorkspaceScreen(
             }
 
             when {
+                controller.root == null && controller.starting -> Box(
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 160.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(22.dp),
+                        color = ConduitColors.Accent,
+                        strokeWidth = 2.dp,
+                    )
+                }
                 controller.root == null -> ConduitEmptyState(
                     icon = Icons.Rounded.FolderOpen,
                     title = tr("No Folder Yet"),
@@ -477,30 +488,61 @@ private class WorkspaceController(
     var canChange by mutableStateOf(false)
         private set
 
+    /** The person chose [root], so the chat's folder doesn't replace it. */
+    private var picked = false
+    private var projectsRead = false
+    private var starts by mutableIntStateOf(0)
+    /** The folders to show aren't known yet. */
+    val starting get() = starts > 0
+
+    /** Runs again when the chat's folder becomes known, which cancels the run before it, reads and all. */
     suspend fun start(initialPath: String?) {
-        if (roots.isEmpty()) roots = loadRoots(initialPath)
-        roots.firstOrNull()?.let { if (root == null) open(it.path) }
+        starts++
+        try {
+            val chat = initialPath?.trim()?.takeIf { it.isNotEmpty() }
+            if (chat != null) {
+                roots = listOf(WorkspaceRootOption(chat, tr("This chat's folder"), isChat = true)) +
+                    roots.filterNot { it.isChat || samePath(it.path, chat) }
+            }
+            coroutineScope {
+                // The chat's folder doesn't need the projects, which may take long or fail.
+                val opening = if (roots.isNotEmpty()) launch { openFirst() } else null
+                if (!projectsRead) readProjects()
+                if (opening == null) openFirst()
+            }
+        } finally {
+            starts--
+        }
     }
 
-    private suspend fun loadRoots(initialPath: String?): List<WorkspaceRootOption> {
-        val options = ArrayList<WorkspaceRootOption>()
-        val chat = initialPath?.trim()?.takeIf { it.isNotEmpty() }
-        if (chat != null) options += WorkspaceRootOption(chat, tr("This chat's folder"), isChat = true)
-        val projects: List<ProjectSummary> = try {
+    private suspend fun readProjects() {
+        val projects = try {
             connection.projects(profile)
         } catch (t: CancellationException) {
             throw t
         } catch (t: Throwable) {
-            if (options.isEmpty()) error = message(t)
-            emptyList()
+            if (roots.isEmpty()) error = message(t)
+            return
         }
+        projectsRead = true
+        if (root == null) error = null
         projects.forEach { project ->
             val path = project.primaryPath?.trim().orEmpty()
-            if (path.isEmpty()) return@forEach
-            val seen = options.any { WorkspacePaths.normalized(it.path) == WorkspacePaths.normalized(path) }
-            if (!seen) options += WorkspaceRootOption(path, project.title)
+            if (path.isNotEmpty() && roots.none { samePath(it.path, path) }) roots = roots + WorkspaceRootOption(path, project.title)
         }
-        return options
+    }
+
+    private fun samePath(a: String, b: String) = WorkspacePaths.normalized(a) == WorkspacePaths.normalized(b)
+
+    /** The first folder, unless the person is already in another; one whose read was cancelled is read again. */
+    private suspend fun openFirst() {
+        val current = root?.takeIf { picked || expanded.isNotEmpty() }
+        (current ?: roots.firstOrNull()?.path)?.let { open(it) }
+    }
+
+    suspend fun pick(path: String) {
+        picked = true
+        open(path)
     }
 
     suspend fun open(path: String) {
