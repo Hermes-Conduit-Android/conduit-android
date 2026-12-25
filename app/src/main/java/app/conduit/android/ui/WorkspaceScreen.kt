@@ -53,6 +53,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -189,6 +190,12 @@ fun WorkspaceScreen(
     var revealed by remember { mutableStateOf<String?>(null) }
     var revealing by remember { mutableStateOf<Job?>(null) }
     val list = rememberLazyListState()
+    val offersUpdate = !controller.canChange && !plugin.mayServe(NotifierPluginCapabilities.CAPABILITY_WORKSPACE_FILES)
+    // What loads above the first row would else be out of sight: a list stays at the row it showed.
+    DisposableEffect(controller.canChange, offersUpdate, controller.recent.isEmpty()) {
+        if (list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0) list.requestScrollToItem(0)
+        onDispose {}
+    }
     val target = remember(controller, controller.root, controller.realRoot, controller.canChange) {
         controller.root?.takeIf { controller.canChange }?.let { root ->
             api?.let { WorkspaceTarget(it, dashboard, profile, root, controller.realRoot ?: root) }
@@ -462,7 +469,7 @@ fun WorkspaceScreen(
                                 leftQuery = null
                             }
                         }
-                    } else if (!plugin.mayServe(NotifierPluginCapabilities.CAPABILITY_WORKSPACE_FILES)) {
+                    } else if (offersUpdate) {
                         item(key = "update") {
                             WorkspaceNote(tr("Update the Conduit plugin on your Hermes host to search this folder and make, move or delete files here. Settings › Conduit plugin can update it."))
                         }

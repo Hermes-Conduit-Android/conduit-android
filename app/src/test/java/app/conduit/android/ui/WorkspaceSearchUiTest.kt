@@ -401,6 +401,27 @@ class WorkspaceSearchUiTest {
 
     @Test
     @Config(qualifiers = "w400dp-h500dp")
+    fun `the search and Recently Changed are in sight when they load after a long folder's first row`() {
+        host.folders += (10..40).map { "/w/hit $it" }
+        host.put("/w/hit 10/r.txt", "one")
+        host.recent += "/w/hit 10/r.txt"
+        val gates = mapOf("list" to CountDownLatch(1), "recent" to CountDownLatch(1))
+        host.afterGet = { gates[it]?.await(10, TimeUnit.SECONDS) }
+        show("Files")
+        compose.waitForIdle()
+        gates.getValue("list").countDown()
+        waitFor("hit 10")
+        compose.waitForIdle()
+        field.assertIsDisplayed()
+        gates.getValue("recent").countDown()
+        waitFor("Recently Changed")
+        compose.waitForIdle()
+        field.assertIsDisplayed()
+        compose.onNodeWithText("Recently Changed").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "w400dp-h500dp")
     fun `a folder found scrolls into view past a long Recently Changed`() {
         showLong("hit 20")
         compose.onAllNodesWithText("hit 20").onLast().performClick()
@@ -417,7 +438,8 @@ class WorkspaceSearchUiTest {
         compose.onNodeWithText("hit 20").performScrollTo()
         val before = compose.onNodeWithText("hit 20").getBoundsInRoot()
         compose.onNodeWithText("hit 20").performClick()
-        waitForNo("Names")
+        // "Names" is out of sight here: the folder is open once the breadcrumb ends in it too.
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("hit 20").fetchSemanticsNodes().size == 2 }
         back()
         compose.onNodeWithText("hit 20").assertIsDisplayed()
         assertEquals(before, compose.onNodeWithText("hit 20").getBoundsInRoot())
