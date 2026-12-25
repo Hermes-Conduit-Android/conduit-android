@@ -7,6 +7,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -66,6 +68,11 @@ class WorkspaceStartUiTest {
     private fun waitFor(text: String) = compose.waitUntil(10_000) {
         compose.waitForIdle()
         compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+    }
+
+    private fun waitForSelected(root: String) = compose.waitUntil(10_000) {
+        compose.waitForIdle()
+        compose.onAllNodes(hasText(root) and isSelected()).fetchSemanticsNodes().isNotEmpty()
     }
 
     @Test
@@ -150,6 +157,42 @@ class WorkspaceStartUiTest {
         connection.projectsError = null
         compose.onNodeWithText("Try Again").performClick()
         waitFor("project.txt")
+    }
+
+    @Test
+    fun `a picked folder stays as it is when the chat's is the same with a slash at the end`() {
+        host.folders += "/p/sub"
+        host.put("/p/sub/inner.txt", "one")
+        show("/w")
+        waitFor("Other")
+        compose.onNodeWithText("Other").performClick()
+        waitFor("sub")
+        compose.onNodeWithText("sub").performClick()
+        waitFor("inner.txt")
+        compose.runOnUiThread { chatFolder = "/p/" }
+        waitForSelected("This chat's folder")
+        compose.onNodeWithText("inner.txt").assertExists()
+        compose.onNode(hasText("This chat's folder") and isSelected()).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("inner.txt").assertExists()
+        compose.runOnUiThread { chatFolder = "/w" }
+        waitForSelected("Other")
+        compose.onNodeWithText("inner.txt").assertExists()
+    }
+
+    @Test
+    fun `projects that answer after a refresh don't replace the ones it got`() {
+        val late = CompletableDeferred<Unit>()
+        connection.projectsGate = late
+        show("/w")
+        waitFor("chat.txt")
+        connection.projectsGate = null
+        compose.onNodeWithContentDescription("Refresh").performClick()
+        waitFor("Other")
+        connection.projectsResult = emptyList()
+        late.complete(Unit)
+        compose.waitForIdle()
+        compose.onNodeWithText("Other").assertExists()
     }
 
     /** What a Hermes call throws when no answer comes in time. */

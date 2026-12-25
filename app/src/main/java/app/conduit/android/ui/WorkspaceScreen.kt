@@ -213,7 +213,7 @@ fun WorkspaceScreen(
         }
     }
 
-    val root = controller.roots.firstOrNull { it.path == controller.root }
+    val root = controller.roots.firstOrNull { controller.samePath(it.path, controller.root) }
     val rows = controller.rows()
     val breadcrumbPath = focusedFolder?.takeIf { it in controller.expanded } ?: controller.realRoot
 
@@ -265,7 +265,7 @@ fun WorkspaceScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     controller.roots.forEach { option ->
-                        val isSelected = option.path == controller.root
+                        val isSelected = controller.samePath(option.path, controller.root)
                         val shape = CircleShape
                         Row(
                             modifier = Modifier
@@ -559,15 +559,20 @@ private class WorkspaceController(
             if (roots.isEmpty()) error = message(t)
             return
         }
+        // A refresh meanwhile may have got them first: a folder opened from its list has to stay in it.
+        if (projectRoots != null) return
         if (root == null) error = null
         projectRoots = projects.mapNotNull { project ->
             project.primaryPath?.trim()?.takeIf { it.isNotEmpty() }?.let { WorkspaceRootOption(it, project.title) }
         }
     }
 
+    /** Hermes may name a folder with or without a slash at the end. */
+    fun samePath(a: String, b: String?) = b != null && WorkspacePaths.normalized(a) == WorkspacePaths.normalized(b)
+
     /** The first folder, unless the person is already in another; one whose read was cancelled is read again. */
     private suspend fun openFirst() {
-        val current = root?.takeIf { open -> (open == picked || expanded.isNotEmpty()) && roots.any { it.path == open } }
+        val current = root?.takeIf { open -> (samePath(open, picked) || expanded.isNotEmpty()) && roots.any { samePath(it.path, open) } }
         (current ?: roots.firstOrNull()?.path)?.let { open(it) }
     }
 
@@ -577,7 +582,7 @@ private class WorkspaceController(
     }
 
     suspend fun open(path: String) {
-        if (root == path && entries[path] != null) return
+        if (samePath(path, root) && entries[root] != null) return
         root = path
         realRoot = path
         entries = emptyMap()
