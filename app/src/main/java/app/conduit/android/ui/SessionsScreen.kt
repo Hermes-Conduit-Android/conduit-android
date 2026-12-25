@@ -71,6 +71,7 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Inbox
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LocationOn
@@ -855,6 +856,19 @@ fun SessionsScreen(
                 openInfoPage == "skills" -> {
                     BackHandler { openInfoPage = null }
                     CapabilitiesScreen(connection = connection, onBack = { openInfoPage = null })
+                }
+                openInfoPage == "vault" -> {
+                    BackHandler { openInfoPage = null }
+                    val vaultProfile = connection.dashboardProfile.collectAsStateWithLifecycle().value ?: state.currentProfile
+                    val vault = remember(dashboardUrl, vaultProfile) {
+                        connection.credentialVault(dashboardUrl, vaultProfile, (botContext.applicationContext as? ConduitApp)?.chatCache?.vaults)
+                    }
+                    vault?.let {
+                        CredentialVaultScreen(
+                            it, connection.reconnected, profileDisplayName(vaultProfile, botsByName),
+                            onBack = { openInfoPage = null },
+                        )
+                    }
                 }
                 openInfoPage == "directory" -> {
                     BackHandler { openInfoPage = null }
@@ -3290,6 +3304,14 @@ private fun SettingsTab(
                                 icon = Icons.Rounded.Psychology,
                                 iconTint = ConduitColors.AccentSoft,
                                 onClick = { onOpenPage(ProfileSettingsPage.MEMORY) },
+                            )
+                            ConduitHairlineDivider()
+                            SettingsBadgeRow(
+                                title = tr("Passwords & logins"),
+                                subtitle = tr("Logins, cards and password managers Hermes signs in with"),
+                                icon = Icons.Rounded.Key,
+                                iconTint = ConduitColors.Accent,
+                                onClick = { onOpenInfo("vault") },
                             )
                             ConduitHairlineDivider()
                             SettingsBadgeRow(

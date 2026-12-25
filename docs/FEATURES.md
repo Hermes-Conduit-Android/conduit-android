@@ -1328,6 +1328,37 @@ also reachable from the chat menu and Bots tab) lets you:
   **Not built**: plugin settings pages, the catalog detail page with
   screenshots, sign-in commands, and restarting the gateway from here.
 
+### Passwords & logins
+
+**Settings > Passwords & logins** shows the credential vault of the profile in
+use: the logins, payment cards and postal addresses Hermes can fill in for you.
+
+- **Items.** Each shows its kind, site or login name, and the password manager
+  it comes from. Hermes sends no password, card number or address back, so
+  Conduit never shows one. Items saved in Hermes' own vault can be edited and
+  removed; one of a kind this version doesn't know can be removed but not
+  edited. In an edit, leave a hidden field empty to keep what is saved. A
+  password manager's items, whatever their kind, are only listed here: change or
+  remove them in that manager.
+- **Password managers.** The list is the one Hermes sends, so a manager Hermes
+  adds later shows up without a new Conduit. Each can be turned on or off,
+  unlocked with its master password, and locked. If Hermes is signed in to a
+  manager with a token, Lock doesn't end that, and the page says so. A manager
+  shows as locked only once Hermes lists it that way.
+- **What you type** goes to Hermes once and is not kept on the phone. The add,
+  edit and unlock forms are left out of screenshots, screen recordings and the
+  recent apps picture. Turning or folding the phone closes an open form and
+  clears it. The login form takes the login name and password from your
+  autofill app; the master password, cards and addresses don't use autofill.
+  You can paste into a hidden field, but copy or cut only while it is shown.
+- **When a change is refused**, for example because the item was changed
+  somewhere else first, nothing you typed is added to the list. The form stays
+  open with what Hermes said, and the list is read again. If that read fails, the
+  last list stays, and an item you just saved can't be edited until the list is
+  read.
+- The last list (labels, sites and login names) is kept with the profile's saved
+  chats, so the page opens at once. A Hermes without a vault says to update.
+
 ### Rendering: Markdown, math, diagrams, and HTML previews
 
 Replies render natively in Compose: Markdown blocks (headings, lists,
