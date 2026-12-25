@@ -8,7 +8,7 @@
     android:layout_height="match_parent"
     android:orientation="vertical"
     android:padding="14dp"
-    android:background="@drawable/widget_background">
+    android:background="@drawable/widget_agent_background">
 
     <TextView
         android:id="@+id/widget_agent_title"
@@ -16,7 +16,7 @@
         android:layout_height="wrap_content"
         android:ellipsize="end"
         android:maxLines="1"
-        android:textColor="@android:color/white"
+        android:textColor="@color/widget_agent_text"
         android:textSize="15sp"
         android:textStyle="bold" />
 
@@ -33,8 +33,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="4dp"
-        android:ellipsize="end"
-        android:maxLines="1"
-        android:textColor="#99FFFFFF"
+        style="@style/AgentWidgetNote"
+        android:maxLines="2"
         android:textSize="11sp" />
 </LinearLayout>

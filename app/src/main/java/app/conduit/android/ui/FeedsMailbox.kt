@@ -417,7 +417,8 @@ internal fun FeedUnreadBadge(count: Int, critical: Boolean, quiet: Boolean = fal
         else -> ConduitColors.Accent
     },
     maxCount = 999,
-    contentDescription = trf("%s unread", count),
+    // Grey says it to the eye only; TalkBack gets the words.
+    contentDescription = if (quiet && !critical) trf("%s unread, not lighting the Inbox dot", count) else trf("%s unread", count),
 )
 
 @OptIn(ExperimentalFoundationApi::class)

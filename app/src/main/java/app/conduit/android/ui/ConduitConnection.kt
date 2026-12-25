@@ -112,6 +112,12 @@ interface ConduitConnection {
     suspend fun sessions(): List<SessionSummary>
     suspend fun profiles(): List<String>
 
+    /** The newest [limit] chats of any profile here (Chats > All). */
+    suspend fun profileChats(profile: String, limit: Int): List<SessionSummary> = emptyList()
+
+    /** Renames a chat of [profile], which need not be the profile this connection runs as. */
+    suspend fun renameProfileChat(sessionId: String, title: String, profile: String): String = renameSession(sessionId, title)
+
     /** `profiles.list` as the bot roster; null when this connection has none. */
     suspend fun botRoster(): BotRosterSnapshot? = null
 
@@ -533,6 +539,9 @@ class ConnectionAdapter(val inner: Connection) : ConduitConnection {
 
     override suspend fun sessions(): List<SessionSummary> = inner.sessions()
     override suspend fun profiles(): List<String> = inner.profiles()
+    override suspend fun profileChats(profile: String, limit: Int): List<SessionSummary> = inner.profileChats(profile, limit)
+    override suspend fun renameProfileChat(sessionId: String, title: String, profile: String): String =
+        inner.renameSession(sessionId, title, profile)
     override suspend fun botRoster(): BotRosterSnapshot? = inner.botRoster()
     override suspend fun findBotChatSession(profile: String): List<BotChatLookupRow>? =
         inner.findBotChatSession(profile)

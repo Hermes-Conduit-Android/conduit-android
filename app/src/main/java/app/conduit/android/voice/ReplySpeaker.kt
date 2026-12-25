@@ -37,7 +37,8 @@ import kotlin.coroutines.resumeWithException
  */
 class ReplySpeaker(
     context: Context,
-    private val backend: () -> VoiceBackend?,
+    /** Asked at the start of each reply; [ReadAloudController] sets its own on a speaker it takes over. */
+    internal var backend: () -> VoiceBackend?,
     private val audioUsage: Int = AudioAttributes.USAGE_MEDIA,
 ) {
     constructor(context: Context, backend: () -> VoiceBackend?) : this(context, backend, AudioAttributes.USAGE_MEDIA)
