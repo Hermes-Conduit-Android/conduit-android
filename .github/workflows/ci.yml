@@ -161,12 +161,13 @@ jobs:
             "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0"
           fi
 
-      - name: Cache Robolectric SDK jars
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      # Saved under a name made from the jars themselves (see below), so the newest set is the one to restore.
+      - name: Restore Robolectric SDK jars
+        id: robolectric
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.m2/repository/org/robolectric
-          # Every SDK the tests use. Change this when a test adds one, or its jar is downloaded on every run.
-          key: robolectric-${{ runner.os }}-sdk28-31-32-33-35-${{ hashFiles('gradle/libs.versions.toml') }}
+          key: robolectric-${{ runner.os }}-newest
           restore-keys: robolectric-${{ runner.os }}-
 
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
@@ -174,6 +175,19 @@ jobs:
       - name: Run unit tests
         run: |
           ./gradlew :app:testDebugUnitTest --console=plain -Dorg.gradle.jvmargs=-Xmx4g "-Pkotlin.daemon.jvmargs=-Xmx3g"
+
+      # A test for another SDK downloads its jar, which changes the name and saves the fuller set.
+      # A run that reuses earlier test results downloads nothing and saves nothing.
+      - name: List Robolectric SDK jars
+        id: jars
+        run: echo "key=robolectric-${{ runner.os }}-$(ls ~/.m2/repository/org/robolectric/android-all-instrumented | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+
+      - name: Save Robolectric SDK jars
+        if: steps.jars.outputs.key != steps.robolectric.outputs.cache-matched-key
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: ${{ steps.jars.outputs.key }}
 
   android-lint:
     name: Android lint
