@@ -36,6 +36,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -88,6 +89,8 @@ class BotPictureCache internal constructor(
             val reading = inFlight[name]
             if (reading != null && (revision == null || reading.first == revision)) return
             if (name in done && (revision == null || done[name] == revision)) return
+            // An older picture must not arrive after the newer one.
+            reading?.second?.cancel()
             // Lazy, so the read finds its own entry here when it is done.
             val job = scope.launch(start = CoroutineStart.LAZY) { readWithRetry(name, revision) }
             inFlight[name] = revision to job
@@ -118,8 +121,11 @@ class BotPictureCache internal constructor(
                     val bitmap = bytes?.let { decode(it) }
                     if (bitmap != null) {
                         pictures = pictures + (name to bitmap)
-                        synchronized(lock) { done[name] = revision }
-                        return
+                        // The store answers with the old picture when the new one can't be read: show it, and try again.
+                        if (withContext(Dispatchers.IO) { store?.isOutdated(name, revision) } != true) {
+                            synchronized(lock) { done[name] = revision }
+                            return
+                        }
                     }
                 } catch (e: CancellationException) {
                     throw e
@@ -131,7 +137,8 @@ class BotPictureCache internal constructor(
             Log.w(TAG, "No picture for $name after $MAX_ATTEMPTS attempts", lastError)
         } finally {
             // A newer read may have taken its place.
-            synchronized(lock) { if (inFlight[name]?.first == revision) inFlight -= name }
+            val job = currentCoroutineContext()[Job]
+            synchronized(lock) { if (inFlight[name]?.second == job) inFlight -= name }
         }
     }
 

@@ -75,9 +75,9 @@ class BotPictureStore(
         return Stored(bytes, fetchedAt, lines.getOrNull(1))
     }
 
-    /** Whether the copy kept for [name] is another picture than [revision] names. */
+    /** Whether the picture [revision] names isn't the copy kept for [name]. */
     fun isOutdated(name: String, revision: String?): Boolean =
-        revision != null && read(name).let { it != null && it.revision != revision }
+        enabled && revision != null && read(name)?.revision != revision
 
     /** Keeps [bytes] as [name]'s picture [revision], fetched now (or at [fetchedAt]). */
     @Synchronized
@@ -133,7 +133,7 @@ class BotPictureStore(
         wanted()?.let { cached ->
             // Serve a stale copy now; the re-read happens behind it.
             if (isStale(cached)) {
-                scope.launch { refreshInBackground(name, revision ?: cached.revision, cached.bytes, fetch, onRefreshed) }
+                scope.launch { refreshInBackground(name, cached, fetch, onRefreshed) }
             }
             return cached.bytes
         }
@@ -150,16 +150,19 @@ class BotPictureStore(
 
     private suspend fun refreshInBackground(
         name: String,
-        revision: String?,
-        staleBytes: ByteArray,
+        stale: Stored,
         fetch: suspend () -> ByteArray?,
         onRefreshed: suspend (ByteArray) -> Unit,
     ) {
-        val fresh = fetchQuietly(fetch)
-        if (fresh == null || fresh.isEmpty()) return
-        val changed = !fresh.contentEquals(staleBytes)
-        withContext(ioDispatcher) { put(name, fresh, revision = revision) }
-        if (!changed) return
+        val fresh = fetching.getOrPut(name, ::Mutex).withLock {
+            // A newer picture may have replaced the stale one while this waited.
+            val kept = withContext(ioDispatcher) { read(name) }
+            if (kept?.fetchedAt != stale.fetchedAt || kept.revision != stale.revision) return
+            val read = fetchQuietly(fetch)?.takeIf { it.isNotEmpty() } ?: return
+            withContext(ioDispatcher) { put(name, read, revision = stale.revision) }
+            read
+        }
+        if (fresh.contentEquals(stale.bytes)) return
         try {
             onRefreshed(fresh)
         } catch (e: CancellationException) {

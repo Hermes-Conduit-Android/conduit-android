@@ -360,7 +360,7 @@ fun BotsScreen(
 
     // Read workstreams/live statuses once on tab show, connect, roster load, or capability change
     // (iOS `V2BotsHome.swift:1549`, `BotRosterView.swift:2868` — never polled on Bots Home).
-    val botNames = remember(state.roster) { state.roster.map { it.name } }
+    val botNames = remember(state.roster) { shownNames(state.roster) }
     LaunchedEffect(botNames, socketState, servesBotWorkstreams) {
         if (socketState == SocketState.Open && botNames.isNotEmpty()) {
             viewModel.refreshStatuses()
@@ -402,10 +402,18 @@ fun BotsScreen(
         }
         // Bots renamed or given a new picture on another device: read as the tab shows, then with each round below.
         viewModel.recheckRoster()
+        suspend fun nextRound() {
+            delay(ROOMS_POLL_INTERVAL_MS)
+            if (homeLifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) viewModel.recheckRoster()
+        }
+        // No group chats on this Hermes: the rounds go on for the bots alone.
+        suspend fun botRoundsOnly(): Nothing {
+            isRefreshing = false
+            while (true) nextRound()
+        }
         val api = conn.groupsApi() ?: run {
             roomsState = roomsState.copy(supported = false, loading = false, error = null)
-            isRefreshing = false
-            return@LaunchedEffect
+            botRoundsOnly()
         }
 
         var talkingTracker = BotLiveStatus.Talking(roomsState.talkingRoomIds, emptyMap())
@@ -420,8 +428,7 @@ fun BotsScreen(
                         val caps = api.capabilities()
                         if (caps == null || !caps.foundationSupported) {
                             roomsState = BotsHomeRoomsState(supported = false, loading = false)
-                            isRefreshing = false
-                            return@LaunchedEffect
+                            botRoundsOnly()
                         }
                     }
                 }
@@ -492,8 +499,7 @@ fun BotsScreen(
                 }
             }
             firstPass = false
-            delay(ROOMS_POLL_INTERVAL_MS)
-            if (homeLifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) viewModel.recheckRoster()
+            nextRound()
         }
     }
 

@@ -13,6 +13,8 @@ import app.conduit.android.push.NotificationAvatarCache
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.file.Files
+import java.time.Duration
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -127,6 +129,15 @@ class BotLookRefreshTest {
         waitUntil("the new picture") { colorOf(vm.state.value.pictures["atlas"]) == Color.BLUE }
     }
 
+    @Test fun `a picture removed after its new one couldn't be read goes too`() {
+        val vm = showing(BotPictureStore(root))
+        connection.botAvatars -= "atlas"
+        arrives(atlas("2"))
+        settle()
+        arrives(atlas(null, hasAvatar = false))
+        waitUntil("no picture") { vm.state.value.pictures.isEmpty() }
+    }
+
     @Test fun `a pull reads every picture again`() {
         val vm = showing(BotPictureStore(root))
         connection.botAvatars["atlas"] = blue
@@ -164,6 +175,37 @@ class BotLookRefreshTest {
             assertNull(pictures.pictures["atlas"])
             pictures.load(atlas("3"))
             waitUntil("a picture given back") { pictures.pictures["atlas"] != null }
+        } finally {
+            pictures.close()
+        }
+    }
+
+    @Test fun `a chat's face tries again while the new picture can't be read`() {
+        val store = BotPictureStore(root).apply { put("atlas", red, revision = "1") }
+        val pictures = BotPictureCache({ name -> reads += name; if (reads.size < 2) null else blue }, store)
+        try {
+            pictures.load(atlas("2"))
+            waitUntil("the last picture meanwhile") { colorOf(pictures.pictures["atlas"]) == Color.RED }
+            waitUntil("the new picture") {
+                shadowOf(android.os.Looper.getMainLooper()).idleFor(Duration.ofSeconds(1)) // the wait between two tries
+                colorOf(pictures.pictures["atlas"]) == Color.BLUE
+            }
+        } finally {
+            pictures.close()
+        }
+    }
+
+    @Test fun `an older picture that arrives late doesn't replace the newer one`() {
+        val old = CompletableDeferred<ByteArray>()
+        val pictures = BotPictureCache({ name -> reads += name; if (reads.size == 1) old.await() else blue }, null)
+        try {
+            pictures.load(atlas("1"))
+            waitUntil("the first read") { reads.size == 1 }
+            pictures.load(atlas("2"))
+            waitUntil("the new picture") { colorOf(pictures.pictures["atlas"]) == Color.BLUE }
+            old.complete(red)
+            settle()
+            assertEquals(Color.BLUE, colorOf(pictures.pictures["atlas"]))
         } finally {
             pictures.close()
         }

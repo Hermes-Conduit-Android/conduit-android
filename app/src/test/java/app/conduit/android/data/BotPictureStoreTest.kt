@@ -138,9 +138,11 @@ class BotPictureStoreTest {
     @Test
     fun `a fresh copy of another revision is replaced, and one of the same revision is served`() = runTest {
         store().resolve("atlas", fetch = { byteArrayOf(1) }, scope = this, revision = "png:1")
-        val unread: suspend () -> ByteArray? = { error("the copy is current") }
+        var reads = 0
+        val unread: suspend () -> ByteArray? = { reads += 1; null }
         assertArrayEquals(byteArrayOf(1), store().resolve("atlas", unread, this, revision = "png:1"))
         assertArrayEquals("not known yet", byteArrayOf(1), store().resolve("atlas", unread, this))
+        assertEquals(0, reads)
 
         assertTrue(store().isOutdated("atlas", "png:2"))
         assertArrayEquals(byteArrayOf(2), store().resolve("atlas", { byteArrayOf(2) }, this, revision = "png:2"))
@@ -154,6 +156,26 @@ class BotPictureStoreTest {
         val served = store().resolve("atlas", { throw RuntimeException("offline") }, this, revision = "png:2")
         assertArrayEquals(byteArrayOf(1), served)
         assertTrue(store().isOutdated("atlas", "png:2"))
+    }
+
+    @Test
+    fun `a picture without a copy here is outdated once its revision is known`() {
+        assertTrue(store().isOutdated("atlas", "png:1"))
+        assertFalse(store().isOutdated("atlas", null))
+    }
+
+    @Test
+    fun `a day-old copy read again behind the screen never replaces a newer picture`() = runTest {
+        val store = store().apply { put("atlas", byteArrayOf(1), fetchedAt = 0, revision = "png:1") }
+        val shown = mutableListOf<ByteArray>()
+        val late: suspend () -> ByteArray? = { delay(50); byteArrayOf(1, 1) }
+        // Two screens: one gets the old copy with a read behind it, the other knows of the new picture.
+        launch { store.resolve("atlas", { delay(10); byteArrayOf(2) }, this, revision = "png:2") }
+        launch { store.resolve("atlas", late, this) { shown += it } }
+        advanceUntilIdle()
+        assertArrayEquals(byteArrayOf(2), store.read("atlas")!!.bytes)
+        assertEquals("png:2", store.read("atlas")!!.revision)
+        assertTrue(shown.isEmpty())
     }
 
     @Test

@@ -23,6 +23,7 @@ import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.SocketPolicy
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -40,7 +41,7 @@ class BotPictureRevisionsTest {
     private val rosters = CopyOnWriteArrayList<BotRosterSnapshot>()
     private val asked = CopyOnWriteArrayList<String>()
 
-    @Volatile private var capabilities = """"bot-picture-revisions""""
+    @Volatile private var capabilities: String? = """"bot-picture-revisions""""
     @Volatile private var pictures: String? = """{"revisions":{"atlas":"png:1:10","nova":null}}"""
     @Volatile private var atlas = """"ui_meta":{"hermes-bots":{"title":"Atlas"}},"ui_meta_revisions":{"hermes-bots":4}"""
 
@@ -66,7 +67,7 @@ class BotPictureRevisionsTest {
         }
     }
 
-    private suspend fun signIn() {
+    private suspend fun signIn(readsCapabilities: Boolean = true) {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = request.path.orEmpty()
@@ -76,8 +77,9 @@ class BotPictureRevisionsTest {
                     path == "/auth/password-login" -> MockResponse().setHeader("Set-Cookie", "session=1; Path=/").setBody("{}")
                     path == "/api/auth/ws-ticket" -> MockResponse().setBody("""{"ticket":"t"}""")
                     path.startsWith("/api/ws") -> MockResponse().withWebSocketUpgrade(socket)
-                    path.startsWith(NotifierPluginCapabilities.PATH) ->
-                        MockResponse().setBody("""{"ok":true,"version":"0.343.0","capabilities":[$capabilities]}""")
+                    path.startsWith(NotifierPluginCapabilities.PATH) -> capabilities
+                        ?.let { MockResponse().setBody("""{"ok":true,"version":"0.343.0","capabilities":[$it]}""") }
+                        ?: MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE)
                     path.startsWith(BotPictureRevisions.PATH) -> {
                         asked += path
                         pictures?.let { MockResponse().setBody(it) } ?: MockResponse().setResponseCode(500)
@@ -89,7 +91,7 @@ class BotPictureRevisionsTest {
         server.start()
         connection.onBotRosterLoaded = { snapshot, _ -> rosters += snapshot }
         connection.signIn(Credentials(server.url("/").toString().trimEnd('/'), AuthMode.Password("alice", "secret"), "default"))
-        connection.refreshPluginCapabilities()
+        if (readsCapabilities) connection.refreshPluginCapabilities()
     }
 
     private suspend fun waitFor(what: String, done: () -> Boolean) = withTimeout(10_000) {
@@ -136,6 +138,25 @@ class BotPictureRevisionsTest {
         waitFor("the moved revision") { revision() != first }
         assertNotEquals(first, revision())
         assertEquals(emptyList<String>(), asked)
+    }
+
+    @Test fun `a check left waiting never sends its bots to the dashboard opened next`() = runBlocking {
+        capabilities = null
+        signIn(readsCapabilities = false)
+        connection.botRoster()
+        delay(100)
+
+        val next = MockWebServer().apply { dispatcher = server.dispatcher; start() }
+        try {
+            capabilities = """"bot-picture-revisions""""
+            connection.signIn(Credentials(next.url("/").toString().trimEnd('/'), AuthMode.Password("alice", "secret"), "default"))
+            connection.refreshPluginCapabilities()
+            delay(300)
+            assertEquals(emptyList<String>(), asked)
+        } finally {
+            runCatching { connection.signOut() }
+            runCatching { next.shutdown() }
+        }
     }
 
     @Test fun `an answer without revisions is none`() {

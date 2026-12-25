@@ -92,6 +92,9 @@ data class CombinedBots(
         return order.arrange(bySaved, ::orderKey)
     }
 }
+/** The bots whose statuses are read, by name: a changed one means reading them again. */
+internal fun shownNames(roster: List<BotProfile>): List<String> = roster.filterNot { it.isHiddenByMeta }.map { it.name }
+
 /** Where an Ask goes: a bot's profile and its Bot Chat's stored id, on another combined dashboard when one is named. */
 data class AskedChat(val profile: String, val stored: String, val dashboardId: String? = null)
 
@@ -528,6 +531,7 @@ class BotsViewModel(
 
     /** The pictures being fetched or fetched already, each with its revision; null when that wasn't known. */
     private val pictureRequested = HashMap<String, String?>()
+    private val pictureJobs = HashMap<String, kotlinx.coroutines.Job>()
     private var rosterJob: kotlinx.coroutines.Job? = null
 
     /** Whether this Hermes injects the bot-to-bot protocol into every session itself. */
@@ -548,8 +552,10 @@ class BotsViewModel(
         // A chat, the app coming back to the front or a picture that changed on the host brings a newer one.
         viewModelScope.launch {
             connection.botRosters.collect { snapshot ->
+                val before = shownNames(_state.value.roster)
                 _state.update { it.copy(roster = snapshot.bots, loading = false, loadFailed = false) }
                 loadPictures(snapshot.bots)
+                if (readsStatusesWithRoster && shownNames(snapshot.bots) != before) refreshStatuses()
             }
         }
         // React live to shared workstream snapshots, waiting items, and plugin capability updates.
@@ -707,8 +713,9 @@ class BotsViewModel(
         for (bot in bots) {
             if (!bot.hasAvatar) {
                 // A picture removed elsewhere stops showing, on disk too.
-                if (bot.name in pictureRequested) dropPicture(bot.name)
+                pictureJobs.remove(bot.name)?.cancel()
                 pictureRequested -= bot.name
+                dropPicture(bot.name)
                 pictureStore?.let { store ->
                     viewModelScope.launch(Dispatchers.IO) { store.remove(bot.name) }
                 }
@@ -731,7 +738,9 @@ class BotsViewModel(
 
     /** [replaced]: the person just gave the bot a new picture here, so the stored one must not come back. */
     private fun fetchPicture(name: String, revision: String?, forceRefresh: Boolean = false, replaced: Boolean = false) {
-        viewModelScope.launch {
+        // An older picture must not arrive after the newer one.
+        pictureJobs.remove(name)?.cancel()
+        pictureJobs[name] = viewModelScope.launch {
             val store = pictureStore
             val bytes = if (store == null) {
                 try {
@@ -754,8 +763,7 @@ class BotsViewModel(
                     onRefreshed = { fresh -> publishPicture(name, fresh) },
                 )
             }
-            // Not one that was removed while it was read.
-            val shown = bytes != null && name in pictureRequested && publishPicture(name, bytes)
+            val shown = bytes != null && publishPicture(name, bytes)
             val outdated = withContext(Dispatchers.IO) { pictureStore?.isOutdated(name, revision) == true }
             if (!shown || outdated) {
                 // Read again with the next roster.
@@ -783,8 +791,10 @@ class BotsViewModel(
         return true
     }
 
-    private fun dropPicture(name: String) =
+    private fun dropPicture(name: String) {
+        if (name !in _state.value.pictures) return
         _state.update { it.copy(pictures = it.pictures - name, moving = it.moving - name) }
+    }
 
     /** Reads [name]'s picture again after the person changed it. */
     fun reloadPicture(name: String) {

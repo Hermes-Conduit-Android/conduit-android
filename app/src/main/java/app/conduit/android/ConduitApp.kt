@@ -1472,7 +1472,9 @@ class ConduitApp : Application() {
                 ) { name ->
                     // Without a revision the stored copy could be another dashboard's bot of that name.
                     val revision = revisions[name] ?: return@readMissing connection.botProfilesApi().avatar(name)
+                    // Nor may that one stand in when this picture can't be read.
                     botPictureStore.resolve(name, { connection.botAvatar(name) }, appScope, revision = revision)
+                        ?.takeUnless { botPictureStore.isOutdated(name, revision) }
                 }
             }
         }
