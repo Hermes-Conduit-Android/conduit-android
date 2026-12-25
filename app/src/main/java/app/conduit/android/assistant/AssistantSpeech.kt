@@ -81,8 +81,10 @@ internal class AssistantSpeech(private var speaker: AssistantReplySpeaker) {
     fun pause() { if (isHeld && state != State.Paused) { speaker.pause(); change(State.Paused) } }
     fun resume() {
         if (state != State.Paused) return
+        val current = reply
         speaker.resume()
-        change(if (reply?.hasSound == true) State.Playing else State.Preparing)
+        // The phone's voice can fail at once, and then there is no reply left.
+        if (current != null && reply === current) change(if (current.hasSound) State.Playing else State.Preparing)
     }
     fun togglePause() = if (state == State.Paused) resume() else pause()
     fun stop() { if (isHeld && !detached) speaker.stop() }

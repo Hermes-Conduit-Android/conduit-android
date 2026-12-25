@@ -208,7 +208,7 @@ class AssistantActivity : FragmentActivity() {
         super.onResume()
         app?.connection?.foregrounded()
         isBehind = false
-        if (isAway) {
+        if (isAway || reopens) {
             returns++
             activeDictation?.comeBack(listens = assistantPrefs.startWith == AssistantStart.Voice) // Back before Android called it stopped.
         }
@@ -354,13 +354,14 @@ class AssistantActivity : FragmentActivity() {
      */
     private fun returnsToChat(intent: Intent): Boolean {
         val leadsBack = intent.getBooleanExtra(EXTRA_RETURN, false)
-        val bubbleWaits = isAway && bubble?.isShown == true && AssistantBubble.isAllowed(this, assistantPrefs)
+        val bubbleWaits = (isAway || isLeaving) && bubble?.isShown == true && AssistantBubble.isAllowed(this, assistantPrefs)
         if (!leadsBack && !bubbleWaits) return false
         if (gate != AssistantGate.Ready || lockScreenMode || session == null || isFinishing || isAppLocked()) return false
         if (!leadsBack && isKeyguardLocked() && assistantPrefs.lockScreenAllowed(appLockEnabled())) return false
         asksToUnlock = isKeyguardLocked()
         token = intent.getStringExtra(EXTRA_TOKEN)
         token?.let { contextStore?.extendSession(it) }
+        if (isLeaving) reopens = true // Still shrinking away: that stops, and it fades in again.
         return true
     }
 

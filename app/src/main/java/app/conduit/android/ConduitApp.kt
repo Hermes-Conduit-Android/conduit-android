@@ -489,6 +489,9 @@ class ConduitApp : Application() {
     lateinit var replies: app.conduit.android.voice.ReplyPlayback
         private set
 
+    /** With App Lock on, no reply plays on behind it, whoever is reading it. */
+    fun endReplies() { AssistantActivity.endMinimised(); stopReadAloudOnMain() }
+
     private fun stopReadAloudOnMain() {
         if (!::readAloud.isInitialized) return
         if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
@@ -1245,7 +1248,7 @@ class ConduitApp : Application() {
         appScope.launch { connection.lastError.drop(1).collect { syncOutboxSchedule() } }
         appScope.launch {
             appLock.locked.drop(1).collect { locked ->
-                if (locked) AssistantActivity.endMinimised()
+                if (locked) endReplies()
                 app.conduit.android.launch.AgentWidgetProvider.refreshAll(this@ConduitApp)
                 syncOutboxSchedule()
                 syncHealthSchedule()

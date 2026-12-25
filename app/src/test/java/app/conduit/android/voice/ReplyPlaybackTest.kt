@@ -74,6 +74,18 @@ class ReplyPlaybackTest {
         assertTrue(voice.calls.isEmpty()); assertEquals(ReplyState.Playing, replies.now.value.state)
     }
 
+    @Test fun `a reply stopped while it waits for the sound asks for it no longer`() {
+        audio.setNextFocusRequestResponse(AudioManager.AUDIOFOCUS_REQUEST_DELAYED)
+        val voice = Voice("Hermes"); voice.report(ReplyState.Preparing); assertNull(audio.lastAbandonedAudioFocusRequest)
+        replies.stop(); assertNotNull(audio.lastAbandonedAudioFocusRequest)
+    }
+
+    @Test fun `a reply paused by the person during a prompt asks for the sound no longer`() {
+        val voice = Voice("Hermes"); voice.report(ReplyState.Playing)
+        focusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT); assertNull(audio.lastAbandonedAudioFocusRequest)
+        replies.pause(); assertNotNull(audio.lastAbandonedAudioFocusRequest)
+    }
+
     @Test fun `one voice ends the other, but not a reply still on its way`() {
         val assistant = Voice("Hermes"); val reading = Voice("Read Aloud")
         reading.report(ReplyState.Playing); assistant.report(ReplyState.Thinking)

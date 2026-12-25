@@ -60,6 +60,8 @@ class ReplyPlayback(
         .setOnAudioFocusChangeListener(::onFocusChange, Handler(Looper.getMainLooper()))
         .build()
     private var hasFocus = false
+    /** Android still has the request, though a call or a prompt may have the focus for now. */
+    private var asksForFocus = false
     /** Paused by a call or a prompt, not by the person: it goes on when that ends. */
     private var resumeOnGain = false
 
@@ -96,7 +98,9 @@ class ReplyPlayback(
 
     private fun requestFocus() {
         resumeOnGain = false
-        when (audio.requestAudioFocus(focus)) {
+        val answer = audio.requestAudioFocus(focus)
+        asksForFocus = answer != AudioManager.AUDIOFOCUS_REQUEST_FAILED
+        when (answer) {
             AudioManager.AUDIOFOCUS_REQUEST_GRANTED -> hasFocus = true
             // A phone call has it: the reply starts when that ends.
             AudioManager.AUDIOFOCUS_REQUEST_DELAYED -> { resumeOnGain = true; source?.pause() }
@@ -107,8 +111,9 @@ class ReplyPlayback(
 
     private fun abandonFocus() {
         resumeOnGain = false
-        if (!hasFocus) return
         hasFocus = false
+        if (!asksForFocus) return
+        asksForFocus = false
         audio.abandonAudioFocusRequest(focus)
     }
 

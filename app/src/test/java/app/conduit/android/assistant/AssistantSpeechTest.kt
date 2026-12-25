@@ -64,6 +64,13 @@ class AssistantSpeechTest {
         speech.resume(); assertEquals(AssistantSpeech.State.Playing, speech.state)
     }
 
+    @Test fun `a voice that fails as it resumes leaves no reply held`() {
+        val speaker = FakeSpeaker(); val speech = AssistantSpeech(speaker)
+        speech.speak("One", useHermes = false, rate = 1f); speech.pause()
+        speaker.onResume = { speaker.finish(ReplySpeaker.Outcome.Failed("no voice")) }
+        speech.resume(); assertFalse(speech.isHeld)
+    }
+
     @Test fun `pause and resume do nothing without a reply`() {
         val speaker = FakeSpeaker(); val speech = AssistantSpeech(speaker)
         speech.togglePause(); speech.pause(); speech.resume(); speech.stop()

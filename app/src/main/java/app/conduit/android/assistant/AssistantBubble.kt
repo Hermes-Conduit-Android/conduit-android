@@ -4,13 +4,17 @@ import android.animation.Animator
 import android.animation.ObjectAnimator
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.res.Configuration
 import android.graphics.*
 import android.graphics.drawable.GradientDrawable
 import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.provider.Settings
 import android.util.Log
 import android.view.*
@@ -21,6 +25,7 @@ import android.widget.ImageView
 import android.widget.TextView
 import androidx.annotation.VisibleForTesting
 import androidx.compose.ui.graphics.toArgb
+import androidx.core.content.ContextCompat
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.drawable.toBitmap
 import app.conduit.android.data.tr
@@ -150,6 +155,7 @@ internal class AssistantBubble(
         private val slop = ViewConfiguration.get(context).scaledTouchSlop
         private var look: BubbleLook? = null
         private var motion: Animator? = null
+        @VisibleForTesting internal val isMoving: Boolean get() = motion != null
         private var slide: ValueAnimator? = null
         private var screenOn = true
         private var density = context.resources.displayMetrics.densityDpi
@@ -201,6 +207,18 @@ internal class AssistantBubble(
         }
 
         fun still() { motion?.cancel(); motion = null; slide?.cancel(); slide = null }
+
+        private val powerSave = object : BroadcastReceiver() { override fun onReceive(context: Context?, intent: Intent?) = settle() }
+
+        override fun onAttachedToWindow() {
+            super.onAttachedToWindow()
+            ContextCompat.registerReceiver(context, powerSave, IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED)
+        }
+
+        override fun onDetachedFromWindow() {
+            super.onDetachedFromWindow()
+            runCatching { context.unregisterReceiver(powerSave) }
+        }
 
         override fun onScreenStateChanged(screenState: Int) {
             super.onScreenStateChanged(screenState)

@@ -5,6 +5,7 @@ import android.app.Notification
 import android.content.Intent
 import android.os.Bundle
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.speech.RecognitionListener
 import android.speech.SpeechRecognizer
@@ -16,6 +17,7 @@ import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import app.conduit.android.*
 import app.conduit.android.data.AppStrings
 import app.conduit.android.data.ChatIds
+import app.conduit.android.data.Credentials
 import app.conduit.android.proto.StreamEvent
 import app.conduit.android.ui.*
 import app.conduit.android.ui.orbs.OrbClock
@@ -280,6 +282,26 @@ class AssistantSpeechWiringTest {
         tap("Close"); pass(1_000); assertTrue(controller.get().isFinishing)
     }
 
+    @Test fun `the assistant button while it is still shrinking brings the same chat back`() = whileSpeaking { controller, _ ->
+        allowBubble(); ask(controller); answer(); comeBack(controller); pass(500)
+        val chat = controller.get().session; val speech = controller.get().activeSpeech!!
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithContentDescription("Minimize to bubble").performClick(); rule.mainClock.advanceTimeByFrame()
+        assertNotNull(label(controller)); assertFalse(controller.get().isAway)
+        controller.pause().newIntent(button).resume(); rule.mainClock.autoAdvance = true; pass(1_000)
+        assertSame(chat, controller.get().session); assertTrue(speech.isHeld)
+        assertFalse(controller.get().isAway); assertNull(label(controller))
+        tap("Close"); pass(1_000); assertTrue(controller.get().isFinishing)
+    }
+
+    @Test fun `coming back keeps waiting for the answer to words not sent yet`() = whileSpeaking { controller, speech ->
+        allowBubble(); app.assistantPrefs.startWith = AssistantStart.Voice
+        speech.stop(); val turn = controller.get().activeTurn!!; turn.start(send = {}) {}; pass(100)
+        assertTrue(turn.isWaiting); assertFalse(controller.get().session!!.chat.state.value.busy)
+        leave(controller); comeBack(controller); pass(500)
+        assertTrue(turn.isWaiting); assertSame(turn, controller.get().activeTurn)
+    }
+
     /** Swipes up into Conduit, then presses the assistant button. */
     private fun openAgain(from: ActivityController<AssistantActivity>, between: () -> Unit = {}, block: (ActivityController<AssistantActivity>) -> Unit) {
         from.get().openInConduit(); pass(300)
@@ -302,6 +324,22 @@ class AssistantSpeechWiringTest {
     @Test fun `a paused reply comes back paused`() = whileSpeaking { controller, _ ->
         allowBubble()
         openAgain(controller, between = { app.readAloud.togglePause() }) { next -> assertEquals(AssistantSpeech.State.Paused, next.get().activeSpeech!!.state) }
+    }
+
+    @Test fun `App Lock coming on ends a reply that was taken along into Conduit`() = whileSpeaking { controller, _ ->
+        controller.get().openInConduit(); pass(300); assertTrue(app.readAloud.holdsAdopted)
+        app.appLock.lockIfNeeded(Credentials("https://hermes.example", mode = null, requireBiometric = true))
+        rule.waitUntil(5_000) { pass(20); !app.readAloud.holdsAdopted } // The lock is noticed off the main thread.
+        assertEquals(ReplyState.None, now.state)
+    }
+
+    @Test fun `Battery Saver stills the ring of a bubble already showing`() = whileSpeaking { controller, _ ->
+        allowBubble(); ask(controller); assertTrue(controller.get().bubble!!.view!!.isMoving)
+        val power = shadowOf(app.getSystemService(PowerManager::class.java))
+        try {
+            power.setIsPowerSaveMode(true); app.sendBroadcast(Intent(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)); pass(100)
+            assertFalse(controller.get().bubble!!.view!!.isMoving)
+        } finally { power.setIsPowerSaveMode(false) }
     }
 
     @Test fun `without the bubble Read Aloud keeps the reply and the assistant starts again`() = whileSpeaking { controller, _ ->
