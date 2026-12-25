@@ -4,7 +4,8 @@ import androidx.compose.runtime.*
 import app.conduit.android.voice.ReplySpeaker
 
 internal interface AssistantReplySpeaker {
-    fun speak(text: String, useHermes: Boolean, rate: Float, onEnd: (ReplySpeaker.Outcome) -> Unit)
+    /** [onStart] runs when sound begins, [onEnd] once the reply is over. */
+    fun speak(text: String, useHermes: Boolean, rate: Float, onStart: () -> Unit, onEnd: (ReplySpeaker.Outcome) -> Unit)
     fun pause()
     fun resume()
     fun stop()
@@ -14,8 +15,8 @@ internal interface AssistantReplySpeaker {
 
 internal fun ReplySpeaker.forAssistant() = object : AssistantReplySpeaker {
     private val speaker = this@forAssistant
-    override fun speak(text: String, useHermes: Boolean, rate: Float, onEnd: (ReplySpeaker.Outcome) -> Unit) =
-        speaker.speak(text = text, useHermes = useHermes, rate = rate, onEnd = onEnd)
+    override fun speak(text: String, useHermes: Boolean, rate: Float, onStart: () -> Unit, onEnd: (ReplySpeaker.Outcome) -> Unit) =
+        speaker.speak(text = text, useHermes = useHermes, rate = rate, onStart = onStart, onEnd = onEnd)
     override fun pause() = speaker.pause()
     override fun resume() = speaker.resume()
     override fun stop() = speaker.stop()
@@ -29,9 +30,10 @@ internal fun ReplySpeaker.forAssistant() = object : AssistantReplySpeaker {
  * words are sent, or the overlay closes.
  */
 internal class AssistantSpeech(private val speaker: AssistantReplySpeaker) {
-    enum class State { None, Playing, Paused }
+    /** Preparing until the first sound, which a Hermes voice can take seconds to send. */
+    enum class State { None, Preparing, Playing, Paused }
 
-    private class Reply(val text: String, val messageId: String?)
+    private class Reply(val text: String, val messageId: String?) { var hasSound = false }
 
     private var reply: Reply? = null
     /** Set once Read Aloud has taken the speaker over: it is no longer the overlay's to stop. */
@@ -46,16 +48,28 @@ internal class AssistantSpeech(private val speaker: AssistantReplySpeaker) {
     fun speak(text: String, useHermes: Boolean, rate: Float, messageId: String? = null) {
         if (detached) return
         val current = Reply(text, messageId)
-        reply = current; state = State.Playing
-        speaker.speak(text, useHermes, rate) { outcome ->
-            if (reply !== current) return@speak
-            clear()
-            onEnd?.invoke(outcome)
-        }
+        reply = current; state = State.Preparing
+        speaker.speak(
+            text, useHermes, rate,
+            onStart = {
+                current.hasSound = true
+                if (reply === current && state == State.Preparing) state = State.Playing
+            },
+            onEnd = { outcome ->
+                if (reply === current) {
+                    clear()
+                    onEnd?.invoke(outcome)
+                }
+            },
+        )
     }
 
-    fun pause() { if (state == State.Playing) { state = State.Paused; speaker.pause() } }
-    fun resume() { if (state == State.Paused) { state = State.Playing; speaker.resume() } }
+    fun pause() { if (isHeld && state != State.Paused) { state = State.Paused; speaker.pause() } }
+    fun resume() {
+        if (state != State.Paused) return
+        state = if (reply?.hasSound == true) State.Playing else State.Preparing
+        speaker.resume()
+    }
     fun togglePause() = if (state == State.Paused) resume() else pause()
     fun stop() { if (isHeld) speaker.stop() }
     fun shutdown() { if (!detached) speaker.shutdown() }

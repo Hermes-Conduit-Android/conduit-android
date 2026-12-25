@@ -1621,7 +1621,10 @@ private fun SystemMessage(text: String, modifier: Modifier = Modifier) {
     )
 }
 
-/** A finished scheduled report: job name, time and a preview that opens to the full Markdown. */
+/**
+ * A finished scheduled report: job name, time and a preview that opens to the full Markdown. One the
+ * bot acted on has its reply right below, so folded it is a single line (iOS `CronReportCard`).
+ */
 @Composable
 private fun ScheduledReportCard(
     message: ChatMessage,
@@ -1636,48 +1639,103 @@ private fun ScheduledReportCard(
 ) {
     val device by ChatDeviceSettings.values.collectAsStateWithLifecycle()
     var expandedOverride by rememberSaveable(message.id) { mutableStateOf<Boolean?>(null) }
-    val expanded = expandedOverride ?: device.openReportsInFull
+    val empty = report.body.isEmpty()
+    val expanded = !empty && (expandedOverride ?: device.openReportsInFull)
     val expansionState = if (expanded) tr("Expanded") else tr("Collapsed")
+    val time = message.timestamp?.let { formatMessageTime(it) }
+    val selected = remember { SelectedQuote() }
+    val context = LocalContext.current
     @Composable
     fun scaled(style: TextStyle) = style.copy(
         fontFamily = device.fontStyle.fontFamily(),
         fontSize = style.fontSize * device.textSize.scale,
     )
+    val icon = @Composable {
+        Icon(
+            imageVector = Icons.Rounded.Schedule,
+            contentDescription = null,
+            tint = ConduitColors.Scheduled,
+            modifier = Modifier.size(16.dp),
+        )
+    }
+    if (report.acted && !expanded) {
+        ConduitChatCard(modifier = modifier.fillMaxWidth()) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(enabled = !empty, role = SemanticsRole.Button) { expandedOverride = true }
+                    .semantics { if (!empty) stateDescription = expansionState }
+                    .defaultMinSize(minHeight = 48.dp)
+                    .padding(horizontal = 14.dp),
+            ) {
+                val stacked = LocalDensity.current.fontScale >= 1.35f
+                val timeText = @Composable {
+                    if (time != null) {
+                        Text(
+                            text = time,
+                            style = scaled(MaterialTheme.typography.bodySmall),
+                            color = ConduitColors.TextSecondary,
+                            maxLines = 1,
+                        )
+                    }
+                }
+                icon()
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = report.name,
+                        style = scaled(MaterialTheme.typography.titleSmall),
+                        maxLines = if (stacked) 2 else 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (stacked) timeText()
+                }
+                if (!stacked) timeText()
+                if (!empty) {
+                    Icon(
+                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = null,
+                        tint = ConduitColors.TextTertiary,
+                        modifier = Modifier.size(17.dp),
+                    )
+                }
+            }
+        }
+        return
+    }
     ConduitChatCard(modifier = modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 4.dp)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Schedule,
-                    contentDescription = null,
-                    tint = ConduitColors.Scheduled,
-                    modifier = Modifier.size(16.dp),
-                )
+                icon()
                 Text(
                     text = report.name,
                     style = scaled(MaterialTheme.typography.titleSmall),
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            val time = message.timestamp?.let { " · " + formatMessageTime(it) }.orEmpty()
             Text(
-                text = tr("Scheduled job report") + time,
+                text = listOfNotNull(tr("Scheduled job report"), time).joinToString(" · "),
                 style = scaled(MaterialTheme.typography.bodySmall),
                 color = ConduitColors.TextSecondary,
                 modifier = Modifier.padding(bottom = 6.dp),
             )
             if (expanded) {
-                MarkdownContent(
-                    content = report.body,
-                    imageLoader = imageLoader,
-                    resolvePicture = resolvePicture,
-                    pictureBaseUrl = pictureBaseUrl,
-                    onOpenPicture = onOpenPicture,
-                    allowFileCards = true,
-                )
+                QuotableSelection(onQuote, selected) {
+                    MarkdownContent(
+                        content = report.shown,
+                        imageLoader = imageLoader,
+                        resolvePicture = resolvePicture,
+                        pictureBaseUrl = pictureBaseUrl,
+                        onOpenPicture = onOpenPicture,
+                        allowFileCards = true,
+                        inReport = true,
+                    )
+                }
             } else {
                 Text(
                     text = remember(report) { report.preview },
@@ -1687,14 +1745,15 @@ private fun ScheduledReportCard(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            FlowRow(itemVerticalAlignment = Alignment.CenterVertically) {
                 TextButton(
                     onClick = { expandedOverride = !expanded },
                     modifier = Modifier.semantics { stateDescription = expansionState },
                 ) {
                     Text(tr(if (expanded) "Show less" else "Show all"))
                 }
-                TextButton(onClick = { onQuote(report.quote) }) { Text(tr("Quote")) }
+                TextButton(onClick = { if (!selected.quote()) onQuote(report.quote) }) { Text(tr("Quote")) }
+                CopyButton(tr("Copy")) { copyMessageText(context, report.body) }
                 if (player != null) {
                     ReadAloudButton(player.faceOf(message.id)) {
                         if (player.isPaused && player.isActive(message.id)) player.togglePause()

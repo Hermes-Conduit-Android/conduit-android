@@ -3289,6 +3289,23 @@ class Connection(
     /** Hosted Group Chat calls, unscoped: rooms are gateway-wide, so no profile is added. */
     fun groupsApi(): GroupsApi = GroupsApi { method, params -> socket.call(method, params, scoped = false) }
 
+    /**
+     * [profile]'s credential vault on [dashboard]. Each call goes only onto the socket opened for that
+     * dashboard while that profile is in use, so what is typed for one Hermes never reaches another.
+     */
+    fun credentialVault(dashboard: String, profile: String, kept: KeptVaults?): CredentialVault {
+        fun generation(): Int? = synchronized(lifecycleLock) {
+            openSocketGeneration(dashboard)?.takeIf { credentials?.profile == profile }
+        }
+        return CredentialVault(dashboard, profile, kept, isInUse = { generation() != null }) { method, params, timeoutMs ->
+            // "default" is named too: left out, Hermes uses the profile its dashboard was started with.
+            socket.call(
+                method, JsonObject(params + ("profile" to JsonPrimitive(profile))), timeoutMs, scoped = false,
+                expectedGeneration = generation() ?: throw RpcSocketClosedException("connection changed"),
+            )
+        }
+    }
+
     /** The `display.*` calls of a bot's screen, unscoped: each names its profile. */
     fun botScreenApi(): BotScreenApi = BotScreenApi(
         events = botScreenEvents,

@@ -62,7 +62,7 @@ class AssistantSpeechWiringTest {
     private fun pass(millis: Long) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(millis)); rule.waitForIdle() }
     private fun tap(label: String) { rule.onNodeWithContentDescription(label).performClick(); rule.waitForIdle() }
 
-    /** Opens the keyboard view with a reply being read. The phone's voice never starts here, so the reply stays held. */
+    /** Opens the keyboard view with a reply being read. The phone's voice never starts here, so the reply stays held and is still being prepared. */
     private fun whileSpeaking(block: (ActivityController<AssistantActivity>, AssistantSpeech) -> Unit) {
         val controller = Robolectric.buildActivity(AssistantActivity::class.java, Intent(app, AssistantActivity::class.java).setAction(Intent.ACTION_ASSIST)).setup()
         try {
@@ -72,7 +72,7 @@ class AssistantSpeechWiringTest {
             pass(1_500)
             val speech = activity.activeSpeech!!
             speech.speak("Water, a light rain jacket and something to eat.", useHermes = false, rate = 1f); rule.waitForIdle()
-            rule.onNodeWithText("Speaking · Tap to pause").assertIsDisplayed()
+            rule.onNodeWithText(PREPARING_TO_SPEAK).assertIsDisplayed()
             block(controller, speech)
         } finally { controller.pause().stop().destroy() }
     }
@@ -88,13 +88,13 @@ class AssistantSpeechWiringTest {
 
     @Test fun `Talk holds the reply until new words are sent`() = whileSpeaking { _, speech ->
         tap("Voice"); pass(300)
-        assertEquals(AssistantSpeech.State.Playing, speech.state); assertNull(ShadowSpeechRecognizer.getLatestSpeechRecognizer())
+        assertEquals(AssistantSpeech.State.Preparing, speech.state); assertNull(ShadowSpeechRecognizer.getLatestSpeechRecognizer())
 
         talk(speech); tap("Stop listening")
         rule.onNodeWithText("Paused · Tap to resume").assertIsDisplayed(); assertEquals(AssistantSpeech.State.Paused, speech.state)
 
         talk(speech); tap("Resume reading response")
-        rule.onNodeWithText("Speaking · Tap to pause").assertIsDisplayed(); assertEquals(AssistantSpeech.State.Playing, speech.state)
+        rule.onNodeWithText(PREPARING_TO_SPEAK).assertIsDisplayed(); assertEquals(AssistantSpeech.State.Preparing, speech.state)
 
         talk(speech); pass(5_000); recognizer().onError(SpeechRecognizer.ERROR_SPEECH_TIMEOUT); pass(1_000)
         rule.onNodeWithText("Paused · Tap to resume").assertIsDisplayed(); assertTrue(connection.sendCalls.isEmpty())
@@ -106,7 +106,7 @@ class AssistantSpeechWiringTest {
 
     @Test fun `typing leaves the reply playing and Send ends it`() = whileSpeaking { _, speech ->
         rule.onNode(hasSetTextAction()).performTextInput("What about shoes?"); rule.waitForIdle()
-        assertEquals(AssistantSpeech.State.Playing, speech.state)
+        assertEquals(AssistantSpeech.State.Preparing, speech.state)
         tap("Send"); pass(300)
         assertEquals(listOf("What about shoes?"), connection.sendCalls.map { it.second }); assertFalse(speech.isHeld)
     }

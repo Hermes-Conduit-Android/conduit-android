@@ -13,12 +13,17 @@ internal class FakeSpeaker(private val handedOver: ReplySpeaker? = null) : Assis
     data class Call(val text: String, val useHermes: Boolean, val rate: Float)
     val calls = mutableListOf<Call>(); var stopCount = 0; var shutdownCount = 0; var pauseCount = 0; var resumeCount = 0
     var onResume: () -> Unit = {}
+    /** Off, sound starts only with [startSound], as when a Hermes voice is still being made. */
+    var startsAtOnce = true
+    private var onStart: (() -> Unit)? = null
     private var onEnd: ((ReplySpeaker.Outcome) -> Unit)? = null
 
-    override fun speak(text: String, useHermes: Boolean, rate: Float, onEnd: (ReplySpeaker.Outcome) -> Unit) {
+    override fun speak(text: String, useHermes: Boolean, rate: Float, onStart: () -> Unit, onEnd: (ReplySpeaker.Outcome) -> Unit) {
         finish(ReplySpeaker.Outcome.Stopped) // As ReplySpeaker, a new reply ends the last one first.
-        calls += Call(text, useHermes, rate); this.onEnd = onEnd
+        calls += Call(text, useHermes, rate); this.onEnd = onEnd; this.onStart = onStart
+        if (startsAtOnce) startSound()
     }
+    fun startSound() { val cb = onStart; onStart = null; cb?.invoke() }
     override fun pause() { pauseCount++ }
     override fun resume() { resumeCount++; onResume() }
     override fun stop() { stopCount++; finish(ReplySpeaker.Outcome.Stopped) }
@@ -40,6 +45,23 @@ class AssistantSpeechTest {
         assertEquals(AssistantSpeech.State.Playing, speech.state); assertTrue(ended.isEmpty())
         speaker.finish()
         assertFalse(speech.isHeld); assertEquals(listOf<ReplySpeaker.Outcome>(ReplySpeaker.Outcome.Finished), ended)
+    }
+
+    @Test fun `a reply is being prepared until its sound starts, also across a pause`() {
+        val speaker = FakeSpeaker().apply { startsAtOnce = false }; val speech = AssistantSpeech(speaker)
+        speech.speak("One", useHermes = true, rate = 1f)
+        assertEquals(AssistantSpeech.State.Preparing, speech.state); assertTrue(speech.isHeld)
+        speech.togglePause(); assertEquals(AssistantSpeech.State.Paused, speech.state); assertEquals(1, speaker.pauseCount)
+        speech.togglePause(); assertEquals(AssistantSpeech.State.Preparing, speech.state); assertEquals(1, speaker.resumeCount)
+        speaker.startSound(); assertEquals(AssistantSpeech.State.Playing, speech.state)
+        speech.pause(); speech.resume(); assertEquals(AssistantSpeech.State.Playing, speech.state)
+    }
+
+    @Test fun `sound that starts just after a pause leaves the reply paused`() {
+        val speaker = FakeSpeaker().apply { startsAtOnce = false }; val speech = AssistantSpeech(speaker)
+        speech.speak("One", useHermes = true, rate = 1f); speech.pause(); speaker.startSound()
+        assertEquals(AssistantSpeech.State.Paused, speech.state)
+        speech.resume(); assertEquals(AssistantSpeech.State.Playing, speech.state)
     }
 
     @Test fun `pause and resume do nothing without a reply`() {
