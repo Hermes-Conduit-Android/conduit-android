@@ -3,6 +3,7 @@ package app.conduit.android.data
 import android.content.Context
 import app.conduit.android.net.AuthError
 import app.conduit.android.net.AuthMode
+import app.conduit.android.net.CloudflareAccessCell
 import app.conduit.android.net.CloudflareAccessHolder
 import app.conduit.android.net.CloudflareAccessToken
 import app.conduit.android.net.DashboardAuth
@@ -188,6 +189,8 @@ class Connection(
      * Defaults to false so unit tests asserting exact socket/HTTP request counts are unaffected.
      */
     private val autoRefreshPluginCapabilities: Boolean = false,
+    /** Where this connection's Cloudflare Access token goes, for the client it sends through. */
+    private val access: CloudflareAccessCell = CloudflareAccessHolder,
     /** Whether Read replies aloud will read the replies of the chat with this id ([TurnSurface]). */
     private val readsReplyAloud: (id: String) -> Boolean = { false },
 ) {
@@ -681,6 +684,26 @@ class Connection(
     /** Stop reconnecting, close the socket, end the saved sign-in (its address and username stay). */
     fun signOut() {
         log("signOut")
+        close(endsSignIn = true)
+        onSignedOut?.invoke()
+    }
+
+    /** Lets a kept combined dashboard's connection go for good. Its saved sign-in stays. */
+    fun release() {
+        log("release")
+        close(endsSignIn = false)
+    }
+
+    /** This dashboard's sign-in [from] was renewed by a connection let go meanwhile: go on with [renewed]. */
+    fun adoptRenewal(from: AuthMode?, renewed: Credentials) = synchronized(lifecycleLock) {
+        val current = credentials ?: return@synchronized
+        if (current.mode != from || current.baseUrl != renewed.baseUrl) return@synchronized
+        credentials = current.copy(mode = renewed.mode)
+        rest = null
+        configApi = null
+    }
+
+    private fun close(endsSignIn: Boolean) {
         synchronized(lifecycleLock) {
             ++lifecycleGen
             manualClose = true
@@ -699,21 +722,20 @@ class Connection(
             }
             socket.close()
             sendsChangeEvents = false
-            store.clear()
+            if (endsSignIn) store.clear()
             _dashboardProfile.value = null
             // The token goes with the sign-in; the client must not carry it.
-            CloudflareAccessHolder.current = null
+            access.current = null
             clearPasswordAuthCache()
             rest = null
             configApi = null
             _pluginCapabilities.value = NotifierPluginCapabilities()
             _lastError.value = null
             pendingDisplaySudo.clear()
-            BotScreenModel.clearAllForSignOut()
+            if (endsSignIn) BotScreenModel.clearAllForSignOut()
         }
         endQuietReturn()
         publishStatus()
-        onSignedOut?.invoke()
     }
 
     /**
@@ -903,7 +925,7 @@ class Connection(
      * dashboard's own origin (iOS binds them to the gateway's origin).
      */
     private fun applyCloudflareAccess(c: Credentials?) {
-        CloudflareAccessHolder.current = c?.let {
+        access.current = c?.let {
             CloudflareAccessToken.ofAny(
                 it.baseUrl, it.cfClientId, it.cfClientSecret, it.cfCookieHeader,
             )
@@ -950,12 +972,30 @@ class Connection(
         Parse.sessions(socket.call(METHOD_SESSION_LIST))
     }
 
+    /** The newest [limit] chats of [profile], whichever profile this connection runs as: Chats > All. */
+    suspend fun profileChats(profile: String, limit: Int): List<SessionSummary> = try {
+        val generation = synchronized(lifecycleLock) { lifecycleGen }
+        val answer = dashboardPluginRequest(
+            method = "GET",
+            path = PROFILE_SESSIONS_PATH,
+            profile = profile,
+            query = SESSION_LIST_CHAT_QUERY + listingProfileQuery(profile) + ("limit" to limit.toString()),
+        )
+        withVisibleUnread(Parse.dashboardSessions(answer, profile), profile, generation, ofActiveProfile = false)
+    } catch (e: DashboardHttpException) {
+        // A host older than the route lists one profile's chats, as for [sessions]: the one this runs as.
+        if (e.status != 404 || profile != profileName()) throw e
+        Parse.sessions(socket.call(METHOD_SESSION_LIST)).filterNot(SessionManagement::isCron)
+            .sortedByDescending { it.updatedAt ?: 0.0 }.take(limit)
+    }
+
     // Like iOS ChatReadState, check whether anything visible arrived after the read.
     // Keep the answer local to this listing. A shared read could clear a newer reply.
     private suspend fun withVisibleUnread(
         rows: List<SessionSummary>,
         profile: String,
         generation: Long,
+        ofActiveProfile: Boolean = true,
     ): List<SessionSummary> {
         val ids = rows.asSequence().filter { row ->
             val read = row.lastReadAt ?: return@filter false
@@ -963,7 +1003,7 @@ class Connection(
         }.map { it.id }.take(200).toSet()
         if (ids.isEmpty()) return rows
         val client = synchronized(lifecycleLock) {
-            if (generation != lifecycleGen || profileName() != profile) return rows
+            if (generation != lifecycleGen || (ofActiveProfile && profileName() != profile)) return rows
             restClient()
         }
         val answer = try {
@@ -1461,10 +1501,14 @@ class Connection(
         }
     }
 
-    /** `session.create {"source": "gui", "profile"?}` -> ChatIds(live = session_id, stored = stored_session_id). */
-    suspend fun createSession(profile: String? = null, expectedGeneration: Int? = null): ChatIds {
+    /**
+     * `session.create {"source": "gui", "profile"?, "hidden"?}` -> ChatIds(live = session_id, stored = stored_session_id).
+     * A [hidden] chat stays out of the chat list.
+     */
+    suspend fun createSession(profile: String? = null, expectedGeneration: Int? = null, hidden: Boolean = false): ChatIds {
         val params = buildJsonObject {
             put("source", "gui")
+            if (hidden) put("hidden", true)
             val named = profile?.trim()
             if (!named.isNullOrEmpty()) put("profile", named)
         }
@@ -3105,20 +3149,25 @@ class Connection(
         val c = credentials ?: store.load()
             ?: throw IllegalStateException(RECONNECT_NOTICE)
         lateinit var client: DashboardHttp
+        var grant = c.mode
         client = DashboardHttp(
             c.baseUrl,
             c.mode,
             http,
             onTokensRotated = { rotated ->
-                synchronized(lifecycleLock) {
+                val from = grant.also { grant = rotated }
+                val late = synchronized(lifecycleLock) {
                     // A late refresh must not restore a previous sign-in or profile.
-                    if (manualClose || rest !== client) return@synchronized
-                    val current = credentials ?: store.load() ?: return@synchronized
-                    if (current.baseUrl != c.baseUrl || current.mode !is AuthMode.Bearer) return@synchronized
+                    if (manualClose || rest !== client) return@synchronized true
+                    val current = credentials ?: store.load() ?: return@synchronized false
+                    if (current.baseUrl != c.baseUrl || current.mode !is AuthMode.Bearer) return@synchronized false
                     val updated = current.copy(mode = rotated)
                     credentials = updated
                     store.save(updated)
+                    false
                 }
+                // Outside the lock: a kept dashboard's store tells the connection that has taken over.
+                if (late) store.saveLate(from, c.copy(mode = rotated))
             },
             onCookiesRotated = { rotated ->
                 onCookieSessionRotated(c, rotated, resetClient = false)
@@ -3452,14 +3501,19 @@ class Connection(
     ): DashboardAuth {
         val auth = DashboardAuth(c.baseUrl, http)
         // ...and becomes the credentials the next reconnect starts from.
+        var grant = c.mode
         auth.onTokensRotated = { rotated ->
-            synchronized(lifecycleLock) {
+            val from = grant.also { grant = rotated }
+            val late = synchronized(lifecycleLock) {
+                if (manualClose) return@synchronized true
                 val current = credentials
                 val base = current?.takeIf { it.baseUrl == c.baseUrl && it.mode is AuthMode.Bearer } ?: c
                 val updated = base.copy(mode = rotated)
                 credentials = updated
                 store.save(updated)
+                false
             }
+            if (late) store.saveLate(from, c.copy(mode = rotated))
             onAttemptModeRotated?.invoke(rotated)
             rest = null
             configApi = null

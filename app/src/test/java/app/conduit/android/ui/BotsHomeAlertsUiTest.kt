@@ -18,10 +18,17 @@ import app.conduit.android.data.BotPortraitStatus
 import app.conduit.android.data.BotWorkItem
 import app.conduit.android.data.BotWorkSnapshot
 import app.conduit.android.data.BotWorkStore
+import app.conduit.android.data.CombinedDashboard
+import app.conduit.android.data.Connection
+import app.conduit.android.data.DashboardMark
+import app.conduit.android.data.DashboardRegistry
 import app.conduit.android.data.FakeFeedsHost
 import app.conduit.android.data.FeedSeverity
 import app.conduit.android.data.FeedSource
 import app.conduit.android.data.FeedsStore
+import app.conduit.android.data.InMemoryRegistryStorage
+import app.conduit.android.data.KeptCredentialStore
+import app.conduit.android.data.KeptDashboard
 import app.conduit.android.data.NeedsYouApi
 import app.conduit.android.data.NeedsYouItem
 import app.conduit.android.data.NeedsYouKind
@@ -34,9 +41,12 @@ import app.conduit.android.proto.SessionSummary
 import app.conduit.android.proto.StreamEvent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
+import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -102,9 +112,9 @@ class BotsHomeAlertsUiTest {
                     chats = list,
                     botWorkStore = work,
                     needsYouStore = waiting,
-                    onOpenWait = { calls += "wait ${it.waitId}" },
+                    onOpenWait = { _, item -> calls += "wait ${item.waitId}" },
                     onOpenNeedsYouChat = { id, _ -> calls += "asking $id" },
-                    onOpenWaiting = { calls += "all for $it" },
+                    onOpenWaiting = { calls += "all for ${it.name}" },
                     feeds = feeds,
                     onOpenReport = { dashboard, row -> calls += "report ${row.report.title} on $dashboard" },
                 )
@@ -314,5 +324,45 @@ class BotsHomeAlertsUiTest {
         assertEquals(BotWaits(listed[0], 2, allListed = true), BotsWorkstreamsLogic.waits("atlas", listed, BotPortraitStatus.NeedsYou(1)))
         assertEquals(BotWaits(listed[0], 3, allListed = false), BotsWorkstreamsLogic.waits("atlas", listed, BotPortraitStatus.NeedsYou(2)))
         assertEquals(BotWaits(null, 1, allListed = false), BotsWorkstreamsLogic.waits("nova", listed, BotPortraitStatus.NeedsYou(1)))
+    }
+
+    @Test fun `a lone bot of another combined dashboard names that dashboard's waits`() {
+        val here = FakeConnection().apply { botRosterResult = BotRosterSnapshot(emptyList()) }
+        val there = FakeConnection().apply { botRosterResult = BotRosterSnapshot(listOf(BotProfile("atlas"))) }
+        val scope = CoroutineScope(Dispatchers.Default)
+        val store = KeptCredentialStore(DashboardRegistry(InMemoryRegistryStorage()), "work")
+        val kept = KeptDashboard("work", "https://work.example", Connection(store, OkHttpClient(), scope), work, store, scope)
+        val group = listOf(
+            CombinedDashboard(DashboardMark("home", "Home", "H", 0), here),
+            CombinedDashboard(DashboardMark("work", "Work", "W", 1), there, kept),
+        )
+        // This dashboard has a bot of the same name, with a wait and a critical report of its own.
+        waiting.apply(listOf(wait("w1", "This dashboard's")), "atlas")
+        host.report(host.feed(1, "Home monitoring", "atlas"), 1, "Disk almost full", "atlas", severity = FeedSeverity.CRITICAL)
+        runBlocking { feeds.refresh() }
+        kept.needsYou.apply(listOf(wait("w2", "Which day suits?", title = "Van hire")), "atlas", "work")
+        try {
+            val bots = BotsViewModel(here, needsYouStore = waiting, group = MutableStateFlow(group), botsOf = { BotsViewModel(there, needsYouStore = it.needsYou) })
+            compose.setContent {
+                MaterialTheme {
+                    BotsScreen(
+                        bots, onOpenChat = { id, _ -> calls += "open $id" }, connection = here, botWorkStore = BotWorkStore(), needsYouStore = waiting,
+                        group = group, feeds = feeds,
+                        onOpenWait = { bot, item -> calls += "wait ${item.waitId} on ${bot.dashboardId}" },
+                        onOpenWaiting = { calls += "all for ${it.name} on ${it.dashboardId}" },
+                    )
+                }
+            }
+            node("Needs you · Van hire").assertExists()
+            node("This dashboard's").assertDoesNotExist()
+            node("Disk almost full").assertDoesNotExist()
+            node("Which day suits?").performClick()
+            compose.runOnUiThread { kept.needsYou.apply(listOf(wait("w3", "One more"), wait("w2", "Which day suits?")), "atlas", "work") }
+            compose.waitForIdle()
+            node("Needs you · Kitchen quotes · 1 more waiting").performClick()
+            assertEquals(listOf("wait w2 on work", "all for atlas on work"), calls)
+        } finally {
+            scope.cancel()
+        }
     }
 }

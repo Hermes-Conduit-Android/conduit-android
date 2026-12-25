@@ -64,6 +64,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -91,12 +92,17 @@ import app.conduit.android.data.ArtifactItem
 import app.conduit.android.data.ArtifactKind
 import app.conduit.android.data.ArtifactLogic
 import app.conduit.android.data.ArtifactOpenKind
+import app.conduit.android.data.ArtifactPage
 import app.conduit.android.data.ArtifactParse
 import app.conduit.android.data.ArtifactSource
 import app.conduit.android.data.ArtifactsApi
+import app.conduit.android.data.CombinedDashboard
+import app.conduit.android.data.DashboardMark
 import app.conduit.android.data.DataURLLimits
 import app.conduit.android.data.HtmlPreviewDocument
 import app.conduit.android.data.tr
+import app.conduit.android.data.trf
+import app.conduit.android.net.SocketState
 import app.conduit.android.net.dashboardErrorMessage
 import app.conduit.android.proto.WorkspaceEntry
 import app.conduit.android.ui.theme.ConduitBackdrop
@@ -115,7 +121,9 @@ import app.conduit.android.ui.theme.conduitSoftEdgeFade
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import java.util.Date
 
@@ -139,33 +147,46 @@ fun ArtifactsScreen(
     onOpenFolder: (String?) -> Unit,
     /** Read one chat's artifacts ([sessionIds]); false reads the profile's every chat. */
     chatScoped: Boolean = true,
+    /** The connected combined group: the page then lists every dashboard's, with a chip each. */
+    group: List<CombinedDashboard> = emptyList(),
+    /** Offers the Folder screen, which is this page's own dashboard's. */
+    showsFolder: Boolean = true,
     /** False as a tab, where there is no page to go back to. */
     showBackButton: Boolean = true,
 ) {
-    val api = remember(connection) { connection.artifactsApi() }
-    val workspace = remember(connection) { connection.workspaceApi() }
-    val controller = remember(connection, profile, sessionIds, chatScoped) {
-        ArtifactsController(api, profile, sessionIds, chatScoped)
+    var pickedDashboard by rememberSaveable { mutableStateOf<String?>(null) }
+    val picked = group.firstOrNull { it.id == pickedDashboard }
+    val feeds = remember(connection, profile, group, picked) {
+        if (group.isEmpty()) {
+            listOf(ArtifactFeed(connection, profile))
+        } else {
+            (picked?.let(::listOf) ?: group).map { member ->
+                val own = if (member.kept == null) profile else member.link.savedCredentials()?.profile ?: "default"
+                ArtifactFeed(member.link, own, member.mark)
+            }
+        }
     }
+    val offersFolder = showsFolder && picked?.kept == null
+    val controller = remember(feeds, sessionIds, chatScoped) { ArtifactsController(feeds, sessionIds, chatScoped) }
+    fun feedOf(item: ArtifactItem) = feeds.firstOrNull { it.mark?.dashboardId == item.dashboardId } ?: feeds.first()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val view = LocalView.current
     val bottomChrome = LocalShellBottomChrome.current
     val chatIsOpen = chatScoped && sessionIds.isNotEmpty()
 
-    val imageLoader = remember(api, profile, context) {
-        ImageLoader.Builder(context)
-            .components {
-                add(GatewayPictureFetcherFactory { path ->
-                    api?.dataUrl(path, profile)?.let { DataURLLimits.decodeBase64DataUrl(it) }
-                })
-            }
-            .build()
+    val imageLoaders = remember(feeds, context) {
+        feeds.associateWith { feed ->
+            ImageLoader.Builder(context)
+                .components { add(GatewayPictureFetcherFactory { path -> feed.bytes(path) }) }
+                .build()
+        }
     }
+    fun imageLoaderOf(item: ArtifactItem) = imageLoaders.getValue(feedOf(item))
 
     var showsPages by rememberSaveable { mutableStateOf(false) }
     var preferGrid by rememberSaveable { mutableStateOf(true) }
-    var viewing by remember { mutableStateOf<WorkspaceEntry?>(null) }
+    var viewing by remember { mutableStateOf<Pair<ArtifactFeed, WorkspaceEntry>?>(null) }
     var gallery by remember { mutableStateOf<ArtifactGalleryRequest?>(null) }
     var pageView by remember { mutableStateOf<ArtifactPageView?>(null) }
     var busyId by remember { mutableStateOf<String?>(null) }
@@ -191,7 +212,7 @@ fun ArtifactsScreen(
         busyId = item.id
         scope.launch {
             val bytes = try {
-                api?.dataUrl(path, profile)?.let { DataURLLimits.decodeBase64DataUrl(it) }
+                feedOf(item).bytes(path)
             } catch (t: CancellationException) {
                 throw t
             } catch (_: Throwable) {
@@ -209,7 +230,7 @@ fun ArtifactsScreen(
         busyId = item.id
         scope.launch {
             val html = try {
-                api?.dataUrl(path, profile)?.let { HtmlPreviewDocument.decodedDocument(it) }
+                feedOf(item).dataUrl(path)?.let { HtmlPreviewDocument.decodedDocument(it) }
             } catch (t: CancellationException) {
                 throw t
             } catch (_: Throwable) {
@@ -254,10 +275,11 @@ fun ArtifactsScreen(
         when (ArtifactLogic.openKind(item.kind, item.name)) {
             ArtifactOpenKind.Image -> {
                 val pictures = controller.items.filter { other ->
-                    other.kind == ArtifactKind.Image && other.openPath != null
+                    other.kind == ArtifactKind.Image && other.openPath != null && other.dashboardId == item.dashboardId
                 }
                 val listed = pictures.ifEmpty { listOf(item) }
                 gallery = ArtifactGalleryRequest(
+                    feed = feedOf(item),
                     pictures = listed.map { Picture(it.openPath ?: it.path.orEmpty(), it.name) },
                     index = listed.indexOfFirst { it.id == item.id }.coerceAtLeast(0),
                 )
@@ -265,7 +287,7 @@ fun ArtifactsScreen(
             ArtifactOpenKind.Page -> openPage(item)
             ArtifactOpenKind.Markdown, ArtifactOpenKind.Text -> {
                 val path = item.openPath ?: return
-                viewing = WorkspaceEntry(
+                viewing = feedOf(item) to WorkspaceEntry(
                     name = item.name,
                     path = path,
                     isDirectory = false,
@@ -323,9 +345,14 @@ fun ArtifactsScreen(
         if (controller.loaded && controller.query != controller.loadedQuery) delay(350)
         controller.reload()
     }
+    // A combined dashboard that connects adds its own; one alone is read again by a pull, as before.
+    LaunchedEffect(controller) {
+        if (group.isNotEmpty()) feeds.map { it.link.reconnected }.merge().collect { controller.reload() }
+    }
 
     if (showsPages) {
-        PagesScreen(connection, profile, onBack = { showsPages = false })
+        val feed = if (picked == null) ArtifactFeed(connection, profile) else feeds.first()
+        PagesScreen(feed.link, feed.profile, onBack = { showsPages = false })
         return
     }
 
@@ -344,27 +371,47 @@ fun ArtifactsScreen(
                                 showsPages = true
                             },
                         )
-                        ConduitCapsuleIconButton(
-                            icon = Icons.Rounded.FolderOpen,
-                            contentDescription = tr("Folder"),
-                            onClick = {
-                                Haptics.tap(view)
-                                onOpenFolder(chatFolder)
-                            },
-                        )
+                        if (offersFolder) {
+                            ConduitCapsuleIconButton(
+                                icon = Icons.Rounded.FolderOpen,
+                                contentDescription = tr("Folder"),
+                                onClick = {
+                                    Haptics.tap(view)
+                                    onOpenFolder(chatFolder)
+                                },
+                            )
+                        }
                     }
                 },
             )
 
             // 2-tab glass switcher chrome (Artifacts / Folder)
-            WorkspaceModeBar(
-                selectedFolder = false,
-                onSelectArtifacts = {},
-                onSelectFolder = { onOpenFolder(chatFolder) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = ConduitSpacing.ScreenHorizontal, vertical = 4.dp),
-            )
+            if (offersFolder) {
+                WorkspaceModeBar(
+                    selectedFolder = false,
+                    onSelectArtifacts = {},
+                    onSelectFolder = { onOpenFolder(chatFolder) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = ConduitSpacing.ScreenHorizontal, vertical = 4.dp),
+                )
+            }
+            if (group.isNotEmpty()) {
+                DashboardChips(
+                    marks = group.map { it.mark },
+                    selectedId = picked?.id,
+                    onPick = { pickedDashboard = it },
+                    showsAll = true,
+                )
+                if (controller.unread.isNotEmpty()) {
+                    Text(
+                        text = trf("%s couldn't be read.", controller.unread.joinToString()),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ConduitColors.TextSecondary,
+                        modifier = Modifier.padding(horizontal = ConduitSpacing.ScreenHorizontal, vertical = 4.dp),
+                    )
+                }
+            }
 
             // Grounded Search Pill + Grid/List Toggle
             Row(
@@ -547,13 +594,14 @@ fun ArtifactsScreen(
                                                         Box(modifier = Modifier.weight(1f)) {
                                                             ArtifactTile(
                                                                 item = item,
-                                                                imageLoader = imageLoader,
+                                                                imageLoader = imageLoaderOf(item),
                                                                 busy = busyId == item.id,
                                                                 onOpen = { open(item) },
                                                                 onSave = { saveToFiles(item) },
                                                                 onShare = { share(item) },
                                                                 onCopy = { copy(item) },
                                                             )
+                                                            feedOf(item).mark?.let { DashboardBadge(it, Modifier.padding(6.dp)) }
                                                         }
                                                     }
                                                     repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
@@ -565,31 +613,37 @@ fun ArtifactsScreen(
                                 val listItems = day.items.filter { !it.isVisual }
                                 listItems.forEach { item ->
                                     item(key = "row-${day.day}-${item.id}") {
-                                        ArtifactCardRow(
-                                            item = item,
-                                            detail = artifactDetailLine(context, item, chatIsOpen),
-                                            imageLoader = imageLoader,
-                                            busy = busyId == item.id,
-                                            onOpen = { open(item) },
-                                            onSave = { saveToFiles(item) },
-                                            onShare = { share(item) },
-                                            onCopy = { copy(item) },
-                                        )
+                                        Box {
+                                            ArtifactCardRow(
+                                                item = item,
+                                                detail = artifactDetailLine(context, item, chatIsOpen),
+                                                imageLoader = imageLoaderOf(item),
+                                                busy = busyId == item.id,
+                                                onOpen = { open(item) },
+                                                onSave = { saveToFiles(item) },
+                                                onShare = { share(item) },
+                                                onCopy = { copy(item) },
+                                            )
+                                            feedOf(item).mark?.let { DashboardBadge(it, Modifier.padding(4.dp)) }
+                                        }
                                     }
                                 }
                             } else {
                                 day.items.forEach { item ->
                                     item(key = "list-${day.day}-${item.id}") {
-                                        ArtifactCardRow(
-                                            item = item,
-                                            detail = artifactDetailLine(context, item, chatIsOpen),
-                                            imageLoader = imageLoader,
-                                            busy = busyId == item.id,
-                                            onOpen = { open(item) },
-                                            onSave = { saveToFiles(item) },
-                                            onShare = { share(item) },
-                                            onCopy = { copy(item) },
-                                        )
+                                        Box {
+                                            ArtifactCardRow(
+                                                item = item,
+                                                detail = artifactDetailLine(context, item, chatIsOpen),
+                                                imageLoader = imageLoaderOf(item),
+                                                busy = busyId == item.id,
+                                                onOpen = { open(item) },
+                                                onSave = { saveToFiles(item) },
+                                                onShare = { share(item) },
+                                                onCopy = { copy(item) },
+                                            )
+                                            feedOf(item).mark?.let { DashboardBadge(it, Modifier.padding(4.dp)) }
+                                        }
                                     }
                                 }
                             }
@@ -601,10 +655,7 @@ fun ArtifactsScreen(
                                     loading = controller.loadingMore,
                                     error = controller.loadMoreError,
                                     onLoad = { scope.launch { controller.loadMore() } },
-                                    onRetry = {
-                                        controller.loadMoreError = null
-                                        scope.launch { controller.loadMore() }
-                                    },
+                                    onRetry = { scope.launch { controller.retry() } },
                                 )
                             }
                         }
@@ -614,13 +665,16 @@ fun ArtifactsScreen(
         }
     }
 
-    viewing?.let { entry ->
+    val far = LocalFarDashboard.current
+    viewing?.let { (feed, entry) ->
         WorkspaceFileViewer(
-            api = workspace,
-            profile = profile,
+            api = remember(feed) { feed.link.workspaceApi() },
+            profile = feed.profile,
             entry = entry,
             onClose = { viewing = null },
-            cache = (context.applicationContext as? app.conduit.android.ConduitApp)?.workspaceTextCache,
+            // The saved texts are the dashboard on screen's.
+            cache = (context.applicationContext as? app.conduit.android.ConduitApp)?.workspaceTextCache
+                .takeIf { far == null && feed.link === (context.applicationContext as? app.conduit.android.ConduitApp)?.conduitConnection },
         )
     }
 
@@ -628,8 +682,8 @@ fun ArtifactsScreen(
         PictureViewer(
             pictures = request.pictures,
             startIndex = request.index,
-            imageLoader = imageLoader,
-            onBytes = { url -> api?.dataUrl(url, profile)?.let { DataURLLimits.decodeBase64DataUrl(it) } },
+            imageLoader = imageLoaders[request.feed] ?: imageLoaders.values.first(),
+            onBytes = { url -> request.feed.bytes(url) },
             onClose = { gallery = null },
         )
     }
@@ -667,31 +721,79 @@ private fun AlertTextButton(title: String, onClick: () -> Unit) {
     }
 }
 
-private data class ArtifactGalleryRequest(val pictures: List<Picture>, val index: Int)
+private data class ArtifactGalleryRequest(val feed: ArtifactFeed, val pictures: List<Picture>, val index: Int)
 
 private data class ArtifactPageView(val name: String, val html: String)
 
 private data class ArtifactSaveRequest(val bytes: ByteArray, val name: String)
 
-private class ArtifactsController(
-    private val api: ArtifactsApi?,
-    private val profile: String,
+/** One dashboard's artifacts for one profile; [mark] is set where the page lists several dashboards. */
+internal data class ArtifactFeed(val link: ConduitConnection, val profile: String, val mark: DashboardMark? = null) {
+    val api: ArtifactsApi? = link.artifactsApi()
+
+    /** A combined dashboard known to be offline isn't waited for. */
+    val answers: Boolean get() = mark == null || link.state.value == SocketState.Open
+
+    suspend fun dataUrl(path: String): String? = api?.dataUrl(path, profile)
+
+    suspend fun bytes(path: String): ByteArray? = dataUrl(path)?.let { DataURLLimits.decodeBase64DataUrl(it) }
+}
+
+/** The page's lists: every dashboard is read, paged and given up on by itself, so none waits for another. */
+internal class ArtifactsController(
+    private val feeds: List<ArtifactFeed>,
     private val sessionIds: List<String>,
     private val chatScoped: Boolean,
 ) {
-    var items by mutableStateOf<List<ArtifactItem>>(emptyList())
-        private set
-    var nextBefore by mutableStateOf<Int?>(null)
-        private set
+    /** What each dashboard has answered. */
+    private var pages by mutableStateOf<Map<ArtifactFeed, ArtifactPage>>(emptyMap())
+
+    /** Why a dashboard's last read failed. It is left out of paging until the list is read again, or [retry]. */
+    private var failures by mutableStateOf<Map<ArtifactFeed, String>>(emptyMap())
+
+    /** The dashboards asked and not heard from yet. */
+    private var asked by mutableStateOf<Set<ArtifactFeed>>(emptySet())
+
+    val items: List<ArtifactItem> by derivedStateOf {
+        ArtifactParse.combine(
+            feeds.mapNotNull { feed ->
+                // One that can't be read has no older page to wait for.
+                pages[feed]?.let { if (feed in failures && pages.size > 1) it.copy(nextBefore = null) else it }
+            },
+        )
+    }
+
+    /** Where the next page starts, over every dashboard with more; null once all are read to their start. */
+    val nextBefore: Int? by derivedStateOf {
+        pages.values.mapNotNull { it.nextBefore }.takeIf { it.isNotEmpty() }?.sum()
+    }
+
+    /** The dashboards whose next page can be asked for now. */
+    private val open: List<ArtifactFeed> by derivedStateOf {
+        pages.filter { (feed, page) -> page.nextBefore != null && feed !in asked && feed !in failures }.keys.toList()
+    }
     var loaded by mutableStateOf(false)
         private set
     var loading by mutableStateOf(false)
         private set
-    var loadingMore by mutableStateOf(false)
-        private set
+
+    /** Waiting for the next page, with no other dashboard to go on with. */
+    val loadingMore: Boolean by derivedStateOf { asked.isNotEmpty() && open.isEmpty() }
+
+    /** Why nothing is listed: no dashboard answered. */
     var error by mutableStateOf<String?>(null)
         private set
-    var loadMoreError by mutableStateOf<String?>(null)
+
+    /** The combined dashboards that didn't answer while another did. */
+    val unread: List<String> by derivedStateOf {
+        if (error != null) emptyList() else feeds.filter { it in failures }.mapNotNull { it.mark?.name }
+    }
+
+    /** Why the list goes no further, once no dashboard can. */
+    val loadMoreError: String? by derivedStateOf {
+        if (open.isNotEmpty() || asked.isNotEmpty()) null
+        else failures.entries.firstOrNull { (feed, _) -> pages[feed]?.nextBefore != null }?.value
+    }
 
     var filter by mutableStateOf(ArtifactFilter.All)
     var query by mutableStateOf("")
@@ -705,41 +807,36 @@ private class ArtifactsController(
     private var generation = 0
 
     suspend fun reload() {
+        error = null
         if (chatScoped && sessionIds.isEmpty()) {
-            items = emptyList()
-            nextBefore = null
-            error = null
-            loadMoreError = null
+            pages = emptyMap()
             loaded = true
             loading = false
-            return
-        }
-        val client = api ?: run {
-            error = tr("Conduit isn't connected to Hermes right now. It reconnects on its own, so try again in a moment.")
-            loaded = true
             return
         }
         generation += 1
         val ticket = generation
         val key = ListKey(filter, query.trim(), showMissing)
+        // A list read for other filters goes with the first answer, or when none comes.
+        var stale = loadedKey != key
         loading = true
-        error = null
-        loadMoreError = null
+        failures = emptyMap()
+        asked = feeds.toSet()
         try {
-            val page = client.page(profile, sessionIds, key.filter, key.query, key.showMissing)
+            coroutineScope {
+                for (feed in feeds) launch {
+                    read(feed, key, before = null, ticket)?.let { page ->
+                        pages = (if (stale) emptyMap() else pages) + (feed to page)
+                        stale = false
+                        loadedKey = key
+                        loaded = true
+                    }
+                }
+            }
             if (ticket != generation) return
-            items = page.items
-            nextBefore = page.nextBefore
-            loadedKey = key
-            loaded = true
-        } catch (t: CancellationException) {
-            throw t
-        } catch (t: Throwable) {
-            if (ticket != generation) return
-            if (loadedKey != key) {
-                items = emptyList()
-                nextBefore = null
-                error = message(t)
+            if (stale) {
+                pages = emptyMap()
+                error = failures.values.firstOrNull()
             }
             loaded = true
         } finally {
@@ -747,29 +844,50 @@ private class ArtifactsController(
         }
     }
 
+    /** Asks every dashboard that can go on for its next page. */
     suspend fun loadMore() {
-        val before = nextBefore ?: return
-        val client = api ?: return
         val key = loadedKey ?: return
-        if (loading || loadingMore) return
         val ticket = generation
-        loadingMore = true
-        loadMoreError = null
-        try {
-            val page = client.page(profile, sessionIds, key.filter, key.query, key.showMissing, before)
-            if (ticket != generation) return
-            items = ArtifactParse.merge(items, page.items)
-            nextBefore = page.nextBefore
-        } catch (t: CancellationException) {
-            throw t
-        } catch (t: Throwable) {
-            if (ticket == generation) loadMoreError = message(t)
-        } finally {
-            if (ticket == generation) loadingMore = false
+        val next = open
+        asked = asked + next
+        coroutineScope {
+            for (feed in next) launch {
+                val shown = pages[feed] ?: return@launch
+                read(feed, key, shown.nextBefore, ticket)?.let { page ->
+                    pages = pages + (feed to ArtifactPage(ArtifactParse.merge(shown.items, page.items), page.nextBefore))
+                }
+            }
         }
     }
 
-    private fun message(t: Throwable): String = dashboardErrorMessage(t)
+    suspend fun retry() {
+        failures = emptyMap()
+        loadMore()
+    }
+
+    /** One page of [feed]; null when it can't be read, or when the list has been read again since [ticket]. */
+    private suspend fun read(feed: ArtifactFeed, key: ListKey, before: Int?, ticket: Int): ArtifactPage? = try {
+        val api = feed.api?.takeIf { feed.answers } ?: throw IllegalStateException(
+            tr("Conduit isn't connected to Hermes right now. It reconnects on its own, so try again in a moment."),
+        )
+        val page = api.page(
+            feed.profile, sessionIds, key.filter, key.query, key.showMissing, before,
+            callTimeoutMs = ANSWER_LIMIT_MS.takeIf { feeds.size > 1 },
+        )
+        page.copy(items = page.items.map { it.copy(dashboardId = feed.mark?.dashboardId) }).takeIf { ticket == generation }
+    } catch (t: CancellationException) {
+        throw t
+    } catch (t: Throwable) {
+        if (ticket == generation) failures = failures + (feed to dashboardErrorMessage(t))
+        null
+    } finally {
+        if (ticket == generation) asked = asked - feed
+    }
+
+    private companion object {
+        /** A combined dashboard that takes the request and never answers is given up on, and named as unread. */
+        const val ANSWER_LIMIT_MS = 30_000L
+    }
 }
 
 private fun filterIcon(filter: ArtifactFilter): ImageVector = when (filter) {

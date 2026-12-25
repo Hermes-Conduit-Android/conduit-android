@@ -167,6 +167,9 @@ import app.conduit.android.data.BotWorkFeed
 import app.conduit.android.data.BotWorkStore
 import app.conduit.android.data.CategorizedChats
 import app.conduit.android.data.ChatCategories
+import app.conduit.android.data.CombinedDashboard
+import app.conduit.android.data.CombinedWait
+import app.conduit.android.data.DashboardMark
 import app.conduit.android.data.ChatListSections
 import app.conduit.android.data.ChatMutes
 import app.conduit.android.data.FeedDots
@@ -187,18 +190,16 @@ import app.conduit.android.data.SessionsFilter
 import app.conduit.android.data.SettingsDestination
 import app.conduit.android.data.SettingsLandingController
 import app.conduit.android.data.chatSource
+import app.conduit.android.data.distinctWaits
 import app.conduit.android.launch.ShortcutInboxLocalState
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
 import app.conduit.android.launch.ShortcutSendRuntime
-import app.conduit.android.location.LocationHooks
 import app.conduit.android.net.SocketState
 import app.conduit.android.proto.BotMode
 import app.conduit.android.proto.BotProfile
-import app.conduit.android.proto.Parse
 import app.conduit.android.proto.ProjectSummary
 import app.conduit.android.proto.SessionSummary
-import app.conduit.android.push.ChatReplyHandoff
 import app.conduit.android.push.PushPairingClient
 import app.conduit.android.ui.orbs.ConduitOrb
 import app.conduit.android.ui.orbs.OrbState
@@ -250,6 +251,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
@@ -259,6 +261,8 @@ import java.util.Locale
 
 private val EMPTY_INBOX_STATE_FLOW = MutableStateFlow(HermesInboxState())
 private val EMPTY_FEEDS_STATE_FLOW = MutableStateFlow(FeedsState())
+private val EMPTY_GROUP_FLOW = MutableStateFlow(emptyList<CombinedDashboard>())
+private val EMPTY_WAITS_FLOW = MutableStateFlow(emptyList<CombinedWait>())
 
 private val INFO_KEY_TO_DESTINATION: Map<String, SettingsDestination> = mapOf(
     "help" to SettingsDestination.HELP_PRIVACY, "diagnostics" to SettingsDestination.DIAGNOSTICS,
@@ -328,6 +332,10 @@ fun SessionsScreen(
     onOpenGroupRoom: ((roomId: String) -> Unit)? = null,
     /** Opens Edit Bot > Work settings for a bot profile (`profile`, `botName`). */
     onOpenBotWorkSettings: ((profile: String, botName: String) -> Unit)? = null,
+    /** Opens a chat of another combined dashboard in place: its dashboard, stored id and profile. */
+    onOpenFarChat: (dashboardId: String, sessionId: String, profile: String?) -> Unit = { _, _, _ -> },
+    /** Opens a group room of another combined dashboard in place. */
+    onOpenFarRoom: (dashboardId: String, roomId: String) -> Unit = { _, _ -> },
     onPairComputer: () -> Unit = {},
     /** Active Settings search landing controller shared with NavHost destinations (e.g. Pulse). */
     activeSettingsLanding: SettingsLandingController? = null,
@@ -347,7 +355,7 @@ fun SessionsScreen(
     var profileSheetOpen by remember { mutableStateOf(false) }
     var needsYouSheetOpen by remember { mutableStateOf(false) }
     /** The one bot the sheet lists waits for; null lists every bot's, and unread chats. */
-    var needsYouSheetProfile by remember { mutableStateOf<String?>(null) }
+    var needsYouSheetBot by remember { mutableStateOf<BotProfile?>(null) }
     val prefsContext = LocalContext.current.applicationContext
     val collapsedSections = remember { mutableStateOf(ChatListSections.load(prefsContext)) }
     val profileSheetState = rememberModalBottomSheetState()
@@ -369,6 +377,8 @@ fun SessionsScreen(
     var workspaceInitialPath by rememberSaveable { mutableStateOf<String?>(null) }
     var openArtifacts by rememberSaveable { mutableStateOf(false) }
     var artifactsProfile by rememberSaveable { mutableStateOf<String?>(null) }
+    /** The combined dashboard whose bot's artifacts are open; null for the one on screen. */
+    var artifactsDashboard by rememberSaveable { mutableStateOf<String?>(null) }
     var openScheduledJobs by rememberSaveable { mutableStateOf(false) }
     var openAppLanguage by rememberSaveable { mutableStateOf(false) }
     var biometricOn by remember { mutableStateOf(viewModel.requiresBiometric()) }
@@ -377,6 +387,7 @@ fun SessionsScreen(
 
     // Bots tab editors & modals
     var botEditorToken by rememberSaveable { mutableStateOf<String?>(null) }
+    var botEditorDashboard by rememberSaveable { mutableStateOf<String?>(null) }
     val botEditor: BotEditorTarget? = botEditorToken?.let { token ->
         when {
             token == "__new__" -> BotEditorTarget.New
@@ -392,7 +403,7 @@ fun SessionsScreen(
         }
     }
     var botReorderOpen by remember { mutableStateOf(false) }
-    var screenBotProfile by rememberSaveable { mutableStateOf<String?>(null) }
+    var screenBot by remember { mutableStateOf<BotProfile?>(null) }
     var holdsBot by remember { mutableStateOf<BotProfile?>(null) }
     var botNotice by remember { mutableStateOf<String?>(null) }
 
@@ -404,6 +415,16 @@ fun SessionsScreen(
     val effectiveNeedsYouStore = remember(needsYouStore, appInstance) {
         needsYouStore ?: appInstance?.needsYouStore
     }
+    val combined = remember(appInstance) { appInstance?.let { app -> runCatching { app.combinedDashboards }.getOrNull() } }
+    val group by (combined?.group ?: EMPTY_GROUP_FLOW).collectAsStateWithLifecycle()
+    val farWaits by (combined?.waits ?: EMPTY_WAITS_FLOW).collectAsStateWithLifecycle()
+
+    /**
+     * The connection of the dashboard a bot is on. Null once that dashboard isn't connected any more:
+     * its screen closes then, as this dashboard may have a bot of the same name.
+     */
+    fun linkOf(dashboardId: String?): ConduitConnection? =
+        if (dashboardId == null) connection else group.firstOrNull { it.id == dashboardId }?.kept?.link
     val effectiveInboxStore = remember(hermesInboxStore, appInstance) {
         hermesInboxStore ?: appInstance?.let { app -> runCatching { app.hermesInboxStore }.getOrNull() }
     }
@@ -460,6 +481,13 @@ fun SessionsScreen(
         }
     }
 
+    fun openFarWait(dashboardId: String, item: NeedsYouItem) {
+        when (val action = BotsWorkstreamsLogic.resolveNeedsYouTap(item)) {
+            is NeedsYouTapAction.OpenGroupRoom -> onOpenFarRoom(dashboardId, action.roomId)
+            is NeedsYouTapAction.OpenChat -> onOpenFarChat(dashboardId, action.sessionId, action.profile)
+            null -> Unit
+        }
+    }
     val openWait: (NeedsYouItem) -> Unit = { item ->
         when (val action = BotsWorkstreamsLogic.resolveNeedsYouTap(item)) {
             is NeedsYouTapAction.OpenGroupRoom -> handleOpenGroupRoom(action.roomId)
@@ -510,17 +538,12 @@ fun SessionsScreen(
                     onBotsIndexed = { bots -> app.chatShortcuts.updateBots(bots) },
                     rosterCache = app.chatCache,
                     rosterDashboard = { (connection.savedCredentials() ?: app.credentialStore.load())?.baseUrl },
+                    group = combined?.group,
+                    groupOrderStore = DeviceBotOrderStore(botContext, DeviceBotOrderStore.COMBINED_KEY),
+                    botsOf = { kept -> farBotsViewModel(app, kept) },
                     onBotDeleted = app.chatCategories::forgetProfile,
                     lastReply = { stored, profile -> ShortcutSendRuntime.lastReply(app.connection, stored, profile) },
-                    sendToChat = { stored, text ->
-                        // A command waits in the chat's composer: the handoff that sends would send it as plain words.
-                        if (Parse.parseSlashCommand(text) != null) {
-                            ChatComposerHandoff.put(app.dashboardRegistry.activeId(), stored, text)
-                        } else {
-                            LocationHooks.messageSent?.invoke()
-                            ChatReplyHandoff.put(stored, text)
-                        }
-                    },
+                    sendToChat = { stored, text -> sendAskToChat(app.dashboardRegistry.activeId(), stored, text) },
                 )
             }
         },
@@ -629,15 +652,45 @@ fun SessionsScreen(
         }
         store.forgetProfilesOtherThan(stripProfiles.toSet())
     }
+    // One Hermes saved at two addresses lists a wait on both: it shows once, as this dashboard's.
+    val otherWaits = remember(farWaits, needsYouItems) { distinctWaits(farWaits, here = needsYouItems) }
     val uncoveredNeedsYouBots = remember(needsYouItems, botsState.statuses) {
         BotsWorkstreamsLogic.uncoveredNeedsYouBots(needsYouItems, botsState.statuses)
     }
     val unreadSessions = remember(state.sessions) {
         state.sessions.filter { it.unread == true }
     }
-    val totalNeedsYou = remember(needsYouItems, botsState.statuses, unreadSessions) {
-        BotsWorkstreamsLogic.totalNeedsYouCount(needsYouItems, botsState.statuses, unreadSessions.size)
+    val totalNeedsYou = remember(needsYouItems, botsState.statuses, unreadSessions, otherWaits) {
+        BotsWorkstreamsLogic.totalNeedsYouCount(needsYouItems, botsState.statuses, unreadSessions.size) + otherWaits.size
     }
+
+    // Chats > All: the combined group's every profile. Picking a profile goes back to its own list.
+    var allChatsPicked by rememberSaveable { mutableStateOf(false) }
+    val allChatsVm: CombinedChatsViewModel? = if (allChatsPicked && combined != null && group.isNotEmpty()) {
+        viewModel(
+            key = "combined-chats",
+            factory = viewModelFactory {
+                initializer {
+                    CombinedChatsViewModel(
+                        group = combined.group,
+                        workOf = { member -> if (member.kept == null) effectiveWorkStore else member.kept.botWork },
+                        onCleared = { member, chat, gone ->
+                            if (member.kept == null) viewModel.onChatCleared(chat.profile, chat.session.id, gone)
+                            val dashboard = member.link.savedCredentials()?.baseUrl
+                            if (gone && dashboard != null) appInstance?.chatCache?.removeTranscript(dashboard, chat.profile, chat.session.id)
+                        },
+                        onDeleted = { chat ->
+                            appInstance?.chatCategories?.forgetChat(chat.session.pinIds, chat.profile, chat.mark.dashboardId)
+                        },
+                    )
+                }
+            },
+        )
+    } else {
+        null
+    }
+    var renameFarTarget by remember { mutableStateOf<CombinedChat?>(null) }
+    var deleteFarTarget by remember { mutableStateOf<CombinedChat?>(null) }
 
     fun perform(session: SessionSummary, action: SessionAction) {
         when (action) {
@@ -658,7 +711,10 @@ fun SessionsScreen(
     }
 
     val openPage = openSettingsPage
-    val editor = botEditor
+    val editorBots = botsVm.on(botEditorDashboard)
+    val editorLink = linkOf(botEditorDashboard)
+    val editor = botEditor.takeIf { editorBots != null && editorLink != null }
+    val artifactsLink = linkOf(artifactsDashboard).takeIf { openArtifacts }
     val sessionsScope = rememberCoroutineScope()
     var localSettingsLanding by remember { mutableStateOf<SettingsLandingController?>(null) }
     val currentSettingsLanding = if (onSetSettingsLanding != null) activeSettingsLanding else localSettingsLanding
@@ -689,14 +745,13 @@ fun SessionsScreen(
             ProfileConfigSchema()
         }
     }
-
     val hasSubscreen = editor != null ||
         botReorderOpen ||
         openGroups ||
         openVoice ||
         (openNotifications && pushClient != null) ||
         openWorkspace ||
-        openArtifacts ||
+        artifactsLink != null ||
         openScheduledJobs ||
         openAppLanguage ||
         openInfoPage != null ||
@@ -713,7 +768,7 @@ fun SessionsScreen(
         openVoice -> SettingsDestination.VOICE
         openNotifications && pushClient != null -> SettingsDestination.NOTIFICATIONS
         openWorkspace -> SettingsDestination.WORKSPACE_FILES
-        openArtifacts -> SettingsDestination.ARTIFACTS
+        artifactsLink != null -> SettingsDestination.ARTIFACTS
         openScheduledJobs -> SettingsDestination.SCHEDULED_JOBS
         openAppLanguage -> SettingsDestination.APP_LANGUAGE
         openInfoPage != null -> INFO_KEY_TO_DESTINATION[openInfoPage]
@@ -750,7 +805,10 @@ fun SessionsScreen(
             SettingsDestination.SCHEDULED_JOBS -> openScheduledJobs = true
             SettingsDestination.PROJECTS -> onProjects()
             SettingsDestination.WORKSPACE_FILES -> openWorkspace = true
-            SettingsDestination.ARTIFACTS -> openArtifacts = true
+            SettingsDestination.ARTIFACTS -> {
+                artifactsDashboard = null
+                openArtifacts = true
+            }
             SettingsDestination.NOTIFICATIONS -> if (pushClient != null) openNotifications = true
             SettingsDestination.APP_LANGUAGE -> openAppLanguage = true
             else -> Unit
@@ -784,22 +842,22 @@ fun SessionsScreen(
         ) {
         Box(modifier = Modifier.fillMaxSize()) {
             when {
-                editor != null -> {
+                editor != null && editorBots != null && editorLink != null -> {
                     BackHandler { setBotEditor(null) }
                     val editProfile = (editor as? BotEditorTarget.Edit)?.name
                     val editBotName = editProfile?.let { p ->
                         botsByName[p]?.botTitle?.takeIf { it.isNotBlank() } ?: p
                     }
                     BotEditorScreen(
-                        viewModel = botsVm,
-                        connection = connection,
+                        viewModel = editorBots,
+                        connection = editorLink,
                         target = editor,
                         onClose = { notice ->
                             setBotEditor(null)
                             botNotice = notice
                         },
                         onOpenChat = onOpenChat,
-                        servesBotWorkSettings = pluginCaps.servesBotWorkSettings &&
+                        servesBotWorkSettings = botEditorDashboard == null && pluginCaps.servesBotWorkSettings &&
                             editProfile != null &&
                             onOpenBotWorkSettings != null,
                         onOpenWorkSettings = {
@@ -844,27 +902,28 @@ fun SessionsScreen(
                         },
                     )
                 }
-                openArtifacts -> {
-                    BackHandler {
+                artifactsLink != null -> {
+                    fun closeArtifacts() {
                         openArtifacts = false
                         artifactsProfile = null
+                        artifactsDashboard = null
                     }
+                    BackHandler { closeArtifacts() }
                     ArtifactsScreen(
-                        connection = connection,
+                        connection = artifactsLink,
                         profile = artifactsProfile ?: state.currentProfile,
                         sessionIds = emptyList(),
                         chatFolder = null,
-                        onBack = {
-                            openArtifacts = false
-                            artifactsProfile = null
-                        },
+                        onBack = { closeArtifacts() },
                         onOpenFolder = { path ->
                             workspaceInitialPath = path
-                            openArtifacts = false
-                            artifactsProfile = null
+                            closeArtifacts()
                             openWorkspace = true
                         },
                         chatScoped = false,
+                        // One bot's artifacts are its own dashboard's; the page itself lists the group's.
+                        group = if (artifactsProfile == null) group else emptyList(),
+                        showsFolder = artifactsDashboard == null,
                     )
                 }
                 openScheduledJobs -> {
@@ -1007,8 +1066,28 @@ fun SessionsScreen(
                     val appLock = (botContext.applicationContext as ConduitApp).appLock
                     val dashboardScope = rememberCoroutineScope()
                     var dashboardsVersion by remember { mutableIntStateOf(0) }
+                    val keptStatuses by remember(group) {
+                        val kept = group.mapNotNull { it.kept }
+                        if (kept.isEmpty()) MutableStateFlow(emptyMap())
+                        else combine(kept.map { it.status }) { statuses -> kept.map { it.id }.zip(statuses).toMap() }
+                    }.collectAsStateWithLifecycle(emptyMap())
                     dashboardsVersion.let {
                         SavedDashboardsScreen(
+                            keptStatuses = keptStatuses,
+                            onCombine = { id, on ->
+                                viewModel.setDashboardCombined(id, on)
+                                dashboardsVersion++
+                                val guarded = viewModel.savedDashboards().firstOrNull { it.id == id }?.credentials()
+                                // The person is here: one unlock lets the group connect now, not first on a switch to it.
+                                if (on && appLock.needsUnlock(guarded)) {
+                                    dashboardScope.launch {
+                                        val activity = botContext.findFragmentActivity() ?: return@launch
+                                        if (!BiometricAuth.authenticate(activity, tr("Unlock Conduit"))) return@launch
+                                        appLock.unlocked()
+                                        combined?.refresh()
+                                    }
+                                }
+                            },
                             dashboards = viewModel.savedDashboards(),
                             activeId = viewModel.activeDashboardId(),
                             socketState = socketState,
@@ -1099,9 +1178,11 @@ fun SessionsScreen(
                                             selectedTabToken = V2Tab.CHATS.token
                                         },
                                         onRefreshChats = viewModel::reload,
-                                        onOpenWait = openWait,
-                                        onOpenWaiting = { profile ->
-                                            needsYouSheetProfile = profile
+                                        onOpenWait = { bot, item ->
+                                            if (bot.dashboardId == null) openWait(item) else openFarWait(bot.dashboardId, item)
+                                        },
+                                        onOpenWaiting = { bot ->
+                                            needsYouSheetBot = bot
                                             needsYouSheetOpen = true
                                         },
                                         feeds = feedsStore,
@@ -1109,11 +1190,17 @@ fun SessionsScreen(
                                             onOpenInboxPage(FeedRoutes.report(dashboard, row.profile, row.report.feedId, row.report.id))
                                         },
                                         onOpenGroups = { openGroups = true },
-                                        onNewBot = { setBotEditor(BotEditorTarget.New) },
-                                        onEditBot = { setBotEditor(BotEditorTarget.Edit(it.name)) },
+                                        onNewBot = {
+                                            botEditorDashboard = null
+                                            setBotEditor(BotEditorTarget.New)
+                                        },
+                                        onEditBot = {
+                                            botEditorDashboard = it.dashboardId
+                                            setBotEditor(BotEditorTarget.Edit(it.name))
+                                        },
                                         onReorder = { botReorderOpen = true },
                                         onDirectory = { holdsBot = it },
-                                        onScreen = { screenBotProfile = it.name },
+                                        onScreen = { screenBot = it },
                                         onOpenPulse = onPulse,
                                         onOpenArtifacts = {
                                             artifactsProfile = null
@@ -1129,25 +1216,32 @@ fun SessionsScreen(
                                         onOpenWorkstreamSession = handleOpenWorkstream,
                                         onOpenNeedsYouChat = handleOpenNeedsYouChat,
                                         onOpenBotScreen = { profile ->
-                                            screenBotProfile = profile
+                                            screenBot = botsByName[profile] ?: BotProfile(name = profile)
                                         },
                                         onOpenGroupRoom = handleOpenGroupRoom,
-                                        onOpenBotArtifacts = { profile ->
-                                            artifactsProfile = profile
+                                        onOpenBotArtifacts = { bot ->
+                                            artifactsProfile = bot.name
+                                            artifactsDashboard = bot.dashboardId
                                             openArtifacts = true
                                         },
+                                        group = group,
+                                        onOpenFarChat = onOpenFarChat,
                                     )
-                                    screenBotProfile?.let { profile ->
-                                        ChatBotScreenDialog(
-                                            connection = connection,
-                                            bot = botsByName[profile] ?: BotProfile(name = profile),
-                                            onDismiss = { screenBotProfile = null },
-                                            botWorkStore = effectiveWorkStore,
-                                        )
+                                    screenBot?.let { bot ->
+                                        val link = linkOf(bot.dashboardId) ?: return@let
+                                        val far = group.firstOrNull { it.id == bot.dashboardId }?.kept
+                                        CompositionLocalProvider(LocalFarDashboard provides far) {
+                                            ChatBotScreenDialog(
+                                                connection = link,
+                                                bot = bot,
+                                                onDismiss = { screenBot = null },
+                                                botWorkStore = far?.botWork ?: effectiveWorkStore,
+                                            )
+                                        }
                                     }
                                     holdsBot?.let { bot ->
                                         BotHoldsSheet(
-                                            connection = connection,
+                                            connection = linkOf(bot.dashboardId) ?: return@let,
                                             profile = bot.name,
                                             botName = bot.displayLabel,
                                             onDismiss = { holdsBot = null },
@@ -1174,8 +1268,42 @@ fun SessionsScreen(
                                             inboxAvailable = inboxAvailable,
                                             inboxUnreadCount = inboxUnread,
                                             collapsedSections = collapsedSections.value,
+                                            allChats = allChatsVm?.let { vm ->
+                                                AllChats(
+                                                    viewModel = vm,
+                                                    marks = group.map { it.mark },
+                                                    faceOf = { chat ->
+                                                        val onScreen = group.firstOrNull { it.id == chat.mark.dashboardId }?.kept == null
+                                                        val bots = if (onScreen) botsState.roster else botsState.combined?.bots.orEmpty()
+                                                        bots.firstOrNull { bot ->
+                                                            bot.name == chat.profile &&
+                                                                (onScreen || bot.dashboardId == chat.mark.dashboardId)
+                                                        }?.let { it to botsState.pictureOf(it) }
+                                                    },
+                                                    onOpen = { chat ->
+                                                        val kept = group.firstOrNull { it.id == chat.mark.dashboardId }?.kept
+                                                        if (kept == null) onOpenChat(chat.session.id, chat.profile)
+                                                        else onOpenFarChat(kept.id, chat.session.id, chat.profile)
+                                                    },
+                                                    onRename = { renameFarTarget = it },
+                                                    onDelete = { deleteFarTarget = it },
+                                                    hiddenOf = { viewModel.hiddenSourcesOf(it.mark.dashboardId, it.profile) },
+                                                )
+                                            },
+                                            onOpenAll = {
+                                                if (group.isEmpty()) {
+                                                    profileSheetOpen = true
+                                                } else {
+                                                    if (state.filter == SessionsFilter.Scheduled) viewModel.setFilter(SessionsFilter.All)
+                                                    allChatsPicked = true
+                                                }
+                                            },
+                                            combinesDashboards = group.isNotEmpty(),
                                             onPickProfile = { profile ->
-                                                if (profile == state.currentProfile) {
+                                                if (allChatsVm != null) {
+                                                    allChatsPicked = false
+                                                    if (profile != state.currentProfile) viewModel.switchProfile(profile)
+                                                } else if (profile == state.currentProfile) {
                                                     profileSheetOpen = true
                                                 } else {
                                                     viewModel.switchProfile(profile)
@@ -1184,6 +1312,8 @@ fun SessionsScreen(
                                             onOpenProfiles = { profileSheetOpen = true },
                                             onOpenDashboards = { openInfoPage = "dashboards" },
                                             onSelectFilter = { filter, local ->
+                                                // Scheduled runs are listed for one profile, not for All.
+                                                if (filter == SessionsFilter.Scheduled) allChatsPicked = false
                                                 viewModel.setFilter(filter)
                                                 localFilterName = local.name
                                                 // All clears the rest.
@@ -1199,7 +1329,7 @@ fun SessionsScreen(
                                             },
                                             onSearchChange = { searchQuery = it },
                                             onOpenNeedsYou = {
-                                                needsYouSheetProfile = null
+                                                needsYouSheetBot = null
                                                 needsYouSheetOpen = true
                                             },
                                             onOpenInbox = onOpenInbox,
@@ -1237,14 +1367,18 @@ fun SessionsScreen(
                                 }
 
                                 V2Tab.TASKS -> {
-                                    TasksScreen(connection, hermesInboxStore = effectiveInboxStore)
+                                    DashboardPicker(group, connection) { link, far, chips ->
+                                        TasksScreen(link, hermesInboxStore = effectiveInboxStore.takeIf { far == null }, chips = chips)
+                                    }
                                 }
 
                                 V2Tab.PULSE -> {
-                                    PulseScreen(
+                                    CombinedPulseScreen(
+                                        group = group,
                                         connection = connection,
                                         onBack = { selectedTabToken = firstTab.token },
                                         onOpenChat = onOpenChat,
+                                        onOpenFarChat = onOpenFarChat,
                                         onNewChat = onNewChat,
                                         showBackButton = false,
                                         onOpenPhoneSettings = { openInfoPage = "phone" },
@@ -1263,6 +1397,7 @@ fun SessionsScreen(
                                             openWorkspace = true
                                         },
                                         chatScoped = false,
+                                        group = group,
                                         showBackButton = false,
                                     )
                                 }
@@ -1362,6 +1497,7 @@ fun SessionsScreen(
                                         .fillMaxWidth()
                                         .clickable {
                                             profileSheetOpen = false
+                                            allChatsPicked = false
                                             viewModel.switchProfile(profile)
                                         }
                                         .padding(horizontal = 14.dp, vertical = 12.dp),
@@ -1416,11 +1552,14 @@ fun SessionsScreen(
 
         // Needs You modal bottom sheet (from Chats header NotificationsActive control)
         if (needsYouSheetOpen) {
-            val only = needsYouSheetProfile
-            val listed = needsYouItems.filter { only == null || it.profile.equals(only, ignoreCase = true) }
-            val uncovered = uncoveredNeedsYouBots.filter { (profile, _) -> only == null || profile.equals(only, ignoreCase = true) }
+            val only = needsYouSheetBot
+            fun isOf(profile: String, dashboardId: String?) =
+                only == null || (only.dashboardId == dashboardId && profile.equals(only.name, ignoreCase = true))
+            val listed = needsYouItems.filter { isOf(it.profile, null) }
+            val others = (if (only == null) otherWaits else farWaits).filter { (mark, item) -> isOf(item.profile, mark.dashboardId) }
+            val uncovered = uncoveredNeedsYouBots.filter { (profile, _) -> isOf(profile, null) }
             val unread = if (only == null) unreadSessions else emptyList()
-            val waiting = listed.size + uncovered.sumOf { it.second } + unread.size
+            val waiting = listed.size + others.size + uncovered.sumOf { it.second } + unread.size
             ModalBottomSheet(
                 onDismissRequest = { needsYouSheetOpen = false },
                 sheetState = needsYouSheetState,
@@ -1434,7 +1573,7 @@ fun SessionsScreen(
                         onDismiss = { needsYouSheetOpen = false },
                     )
                     Spacer(Modifier.height(8.dp))
-                    if (listed.isEmpty() && uncovered.isEmpty() && unread.isEmpty()) {
+                    if (listed.isEmpty() && others.isEmpty() && uncovered.isEmpty() && unread.isEmpty()) {
                         ConduitEmptyState(
                             icon = Icons.Rounded.NotificationsActive,
                             title = tr("All caught up"),
@@ -1451,40 +1590,37 @@ fun SessionsScreen(
                                 Column {
                                     listed.forEachIndexed { index, item ->
                                         if (index > 0) ConduitHairlineDivider(insetStart = 58.dp, insetEnd = 14.dp)
-                                        val who = profileDisplayName(item.profile, botsByName)
-                                        val timeLabel = if (item.hasTimestamp) BotsListTime.label(item.since) else null
-                                        val subtitleLine = buildString {
-                                            append(who)
-                                            append(" · ")
-                                            append(item.kindLine)
-                                            if (item.summary.isNotBlank()) {
-                                                append(" — ")
-                                                append(item.summary)
-                                            }
-                                        }
-                                        val rowIcon = when (item.kind) {
-                                            NeedsYouKind.WORKSTREAM -> Icons.Rounded.Hub
-                                            NeedsYouKind.QUESTION -> Icons.Rounded.NotificationsActive
-                                            NeedsYouKind.APPROVAL -> Icons.Rounded.Shield
-                                        }
-                                        SettingsBadgeRow(
-                                            title = item.title.ifBlank { tr("Untitled chat") },
-                                            subtitle = subtitleLine,
-                                            icon = rowIcon,
-                                            iconTint = ConduitColors.Attention,
-                                            statusPill = timeLabel?.let { label ->
-                                                {
-                                                    Text(
-                                                        text = label,
-                                                        style = MaterialTheme.typography.labelSmall.tabularNumbers(),
-                                                        color = ConduitColors.TextTertiary,
-                                                        maxLines = 1,
-                                                    )
-                                                }
-                                            },
+                                        NeedsYouRow(
+                                            item = item,
+                                            who = profileDisplayName(item.profile, botsByName),
                                             onClick = {
                                                 needsYouSheetOpen = false
                                                 openWait(item)
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.height(8.dp))
+                        }
+                        if (others.isNotEmpty()) {
+                            ConduitSectionHeader(title = tr("Other dashboards"), count = others.size)
+                            ConduitSettingsCard(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = ConduitSpacing.ScreenHorizontal),
+                            ) {
+                                Column {
+                                    others.forEachIndexed { index, (mark, item) ->
+                                        if (index > 0) ConduitHairlineDivider(insetStart = 58.dp, insetEnd = 14.dp)
+                                        val bots = botsState.combined?.bots.orEmpty().filter { it.dashboardId == mark.dashboardId }
+                                        NeedsYouRow(
+                                            item = item,
+                                            who = profileDisplayName(item.profile, bots.associateBy { it.name }),
+                                            mark = mark,
+                                            onClick = {
+                                                needsYouSheetOpen = false
+                                                openFarWait(mark.dashboardId, item)
                                             },
                                         )
                                     }
@@ -1581,6 +1717,26 @@ fun SessionsScreen(
             onDelete = {
                 deleteTarget = null
                 viewModel.delete(session)
+            },
+        )
+    }
+
+    renameFarTarget?.let { chat ->
+        RenameSessionDialog(
+            initialTitle = chat.session.title,
+            onDismiss = { renameFarTarget = null },
+            onRename = { title ->
+                renameFarTarget = null
+                allChatsVm?.rename(chat, title)
+            },
+        )
+    }
+    deleteFarTarget?.let { chat ->
+        DeleteSessionDialog(
+            onDismiss = { deleteFarTarget = null },
+            onDelete = {
+                deleteFarTarget = null
+                allChatsVm?.delete(chat)
             },
         )
     }
@@ -1688,6 +1844,139 @@ internal fun orderProfilesForStrip(
 // Chats Tab (V2ChatsView 1:1)
 // ---------------------------------------------------------------------------
 
+/** One wait in the Needs you sheet; [mark] names the combined dashboard it is on when that isn't this one. */
+@Composable
+private fun NeedsYouRow(item: NeedsYouItem, who: String, onClick: () -> Unit, mark: DashboardMark? = null) {
+    val timeLabel = if (item.hasTimestamp) BotsListTime.label(item.since) else null
+    val subtitleLine = buildString {
+        append(who)
+        append(" · ")
+        append(item.kindLine)
+        if (item.summary.isNotBlank()) {
+            append(" — ")
+            append(item.summary)
+        }
+    }
+    SettingsBadgeRow(
+        title = item.title.ifBlank { tr("Untitled chat") },
+        subtitle = subtitleLine,
+        icon = when (item.kind) {
+            NeedsYouKind.WORKSTREAM -> Icons.Rounded.Hub
+            NeedsYouKind.QUESTION -> Icons.Rounded.NotificationsActive
+            NeedsYouKind.APPROVAL -> Icons.Rounded.Shield
+        },
+        iconTint = ConduitColors.Attention,
+        statusPill = if (timeLabel == null && mark == null) null else {
+            {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (timeLabel != null) {
+                        Text(
+                            text = timeLabel,
+                            style = MaterialTheme.typography.labelSmall.tabularNumbers(),
+                            color = ConduitColors.TextTertiary,
+                            maxLines = 1,
+                        )
+                    }
+                    if (mark != null) DashboardBadge(mark)
+                }
+            }
+        },
+        onClick = onClick,
+    )
+}
+
+/** What Chats > All draws and does while it is picked. */
+internal class AllChats(
+    val viewModel: CombinedChatsViewModel,
+    val marks: List<DashboardMark>,
+    /** The bot whose profile a chat is in, with its picture. */
+    val faceOf: (CombinedChat) -> Pair<BotProfile, ImageBitmap?>?,
+    val onOpen: (CombinedChat) -> Unit,
+    val onRename: (CombinedChat) -> Unit,
+    val onDelete: (CombinedChat) -> Unit,
+    /** What Show in Chats leaves out for a chat's own dashboard and profile. */
+    val hiddenOf: (CombinedChat) -> Set<SessionSource> = { emptySet() },
+)
+
+@Composable
+private fun AllChatsContent(
+    all: AllChats,
+    choice: SessionsUiState,
+    localFilter: LocalChatFilter,
+    query: String,
+    showPreview: Boolean,
+    bottomPadding: Dp,
+) {
+    val state by all.viewModel.state.collectAsStateWithLifecycle()
+    var pickedId by rememberSaveable { mutableStateOf<String?>(null) }
+    val dashboardId = pickedId?.takeIf { id -> all.marks.any { it.dashboardId == id } }
+    Column(Modifier.fillMaxSize()) {
+        DashboardChips(marks = all.marks, selectedId = dashboardId, onPick = { pickedId = it }, showsAll = true)
+        state.error?.let { message ->
+            SettingsNoticeBanner(
+                message = message,
+                isError = true,
+                modifier = Modifier.padding(horizontal = ConduitSpacing.ScreenHorizontal, vertical = 4.dp),
+                trailing = {
+                    TextButton(onClick = all.viewModel::clearError) { Text(tr("Dismiss"), color = ConduitColors.Accent) }
+                },
+            )
+        }
+        CombinedChatList(
+            chats = remember(state, choice.filter, choice.sources, choice.hiddenSources, localFilter, query, dashboardId) {
+                state.shown(choice.filter, localFilter, query, dashboardId, choice.sources, all.hiddenOf)
+            },
+            state = state,
+            bottomPadding = bottomPadding,
+            onRefresh = all.viewModel::refresh,
+        ) { chat ->
+            SessionRowWithMenu(
+                session = chat.session,
+                pinned = chat.session.pinned,
+                done = chat.done,
+                muted = false,
+                isRunning = false,
+                needsApproval = false,
+                subtitle = SessionSubtitle.derive(chat.session, cachedSnippet = null, showPreview = showPreview),
+                showSubtitle = showPreview,
+                onOpen = { all.onOpen(chat) },
+                onAction = { action ->
+                    when (action) {
+                        SessionAction.Pin -> all.viewModel.setPinned(chat, true)
+                        SessionAction.Unpin -> all.viewModel.setPinned(chat, false)
+                        SessionAction.MarkDone -> all.viewModel.setDone(chat, true)
+                        SessionAction.MarkNotDone -> all.viewModel.setDone(chat, false)
+                        SessionAction.Rename -> all.onRename(chat)
+                        SessionAction.Archive -> all.viewModel.archive(chat)
+                        SessionAction.Delete -> all.onDelete(chat)
+                        else -> Unit
+                    }
+                },
+                managesList = false,
+                leading = {
+                    Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                        val face = all.faceOf(chat)
+                        if (face != null) BotFace(face.first, size = 36.dp, picture = face.second)
+                        else ProfileInitial(chat.profile)
+                        DashboardBadge(chat.mark, Modifier.align(Alignment.BottomEnd))
+                    }
+                },
+            )
+        }
+    }
+}
+
+/** A profile with no bot listed for it: its initial on a plain circle. */
+@Composable
+private fun ProfileInitial(profile: String) {
+    Box(
+        modifier = Modifier.size(36.dp).clip(CircleShape).background(ConduitColors.SurfaceVariant),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(profile.take(1).uppercase(), color = ConduitColors.TextPrimary, fontWeight = FontWeight.Bold)
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun V2ChatsTab(
@@ -1706,6 +1995,10 @@ internal fun V2ChatsTab(
     inboxAvailable: Boolean,
     inboxUnreadCount: Int,
     collapsedSections: Set<String>,
+    /** The combined group's chats while All is picked, else null. */
+    allChats: AllChats? = null,
+    combinesDashboards: Boolean = false,
+    onOpenAll: () -> Unit = {},
     onPickProfile: (String) -> Unit,
     onOpenProfiles: () -> Unit,
     onOpenDashboards: () -> Unit,
@@ -1744,6 +2037,10 @@ internal fun V2ChatsTab(
     }
     val activeFilterLabel = (listOfNotNull(otherFilter) + state.sources.sorted().map { it.label }).joinToString(", ")
     val isFilterActive = state.filter != SessionsFilter.All || localFilter != LocalChatFilter.None || state.sources.isNotEmpty()
+    // In All the filter menu offers every dashboard's sources, and no one profile's hidden ones.
+    val combinedChats = allChats?.viewModel?.state?.collectAsStateWithLifecycle()?.value
+    val menuState = if (combinedChats == null) state
+    else state.copy(listedSources = combinedChats.listedSources, hiddenSources = emptySet())
     val currentStatus = botStatuses[state.currentProfile]
     val profileHasUnread = remember(state.sessions) { state.sessions.any { it.unread == true } }
     // Settings > Appearance > Show chat preview in session list (issue #150):
@@ -1757,13 +2054,16 @@ internal fun V2ChatsTab(
         V2ChatsTopBar(
             profiles = stripProfiles,
             currentProfile = state.currentProfile,
+            allPicked = allChats != null,
+            combinesDashboards = combinesDashboards,
+            onOpenAll = onOpenAll,
             botsByName = botsByName,
             botStatuses = botStatuses,
             needsYouItems = needsYouItems,
             botPictures = botPictures,
             profilePictures = profilePictures,
             activeProfileHasUnread = profileHasUnread,
-            state = state,
+            state = menuState,
             localFilter = localFilter,
             activeFilterLabel = activeFilterLabel,
             isFilterActive = isFilterActive,
@@ -1800,7 +2100,7 @@ internal fun V2ChatsTab(
                 onValueChange = onSearchChange,
                 placeholder = {
                     Text(
-                        text = trf("Search %s", profileDisplayName(state.currentProfile, botsByName)),
+                        text = trf("Search %s", if (allChats != null) tr("All") else profileDisplayName(state.currentProfile, botsByName)),
                         color = ConduitColors.TextSecondary,
                     )
                 },
@@ -1854,6 +2154,13 @@ internal fun V2ChatsTab(
                     }
                 },
             )
+        }
+
+        if (allChats != null) {
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                AllChatsContent(allChats, state, localFilter, searchQuery, showChatPreview, bottomPadding)
+            }
+            return@Column
         }
 
         PullToRefreshBox(
@@ -2149,6 +2456,9 @@ internal fun V2ChatsTab(
 private fun V2ChatsTopBar(
     profiles: List<String>,
     currentProfile: String,
+    allPicked: Boolean,
+    combinesDashboards: Boolean,
+    onOpenAll: () -> Unit,
     botsByName: Map<String, BotProfile>,
     botStatuses: Map<String, BotPortraitStatus>,
     needsYouItems: List<NeedsYouItem>,
@@ -2199,7 +2509,8 @@ private fun V2ChatsTopBar(
             // Row 1: Full-bleed edge-faded horizontal profile strip (V2ProfileStrip 1:1)
             V2ProfileStripRow(
                 profiles = profiles,
-                currentProfile = currentProfile,
+                currentProfile = currentProfile.takeUnless { allPicked },
+                combinesDashboards = combinesDashboards,
                 botsByName = botsByName,
                 botStatuses = botStatuses,
                 needsYouItems = needsYouItems,
@@ -2207,7 +2518,7 @@ private fun V2ChatsTopBar(
                 profilePictures = profilePictures,
                 activeProfileHasUnread = activeProfileHasUnread,
                 onPickProfile = onPickProfile,
-                onOpenAllProfiles = onOpenProfiles,
+                onOpenAllProfiles = onOpenAll,
                 onLongPressActive = onOpenDashboards,
             )
 
@@ -2290,7 +2601,7 @@ private fun V2ChatsTopBar(
                             onShowInChats = {
                                 filterMenuOpen = false
                                 showInChatsOpen = true
-                            },
+                            }.takeUnless { allPicked },
                         )
                     }
                     ShowInChatsMenu(
@@ -2398,7 +2709,9 @@ private fun V2ChatsTopBar(
 @Composable
 private fun V2ProfileStripRow(
     profiles: List<String>,
-    currentProfile: String,
+    /** Null while All is picked. */
+    currentProfile: String?,
+    combinesDashboards: Boolean,
     botsByName: Map<String, BotProfile>,
     botStatuses: Map<String, BotPortraitStatus>,
     needsYouItems: List<NeedsYouItem>,
@@ -2422,13 +2735,26 @@ private fun V2ProfileStripRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // "All" stack pill when multiple profiles exist
-        if (profiles.size > 1) {
+        // "All" stack pill when multiple profiles exist, here or on another combined dashboard
+        if (profiles.size > 1 || combinesDashboards) {
             val allLabel = tr("All")
+            val allPicked = currentProfile == null
             Box(
                 modifier = Modifier
                     .heightIn(min = 44.dp)
-                    .semantics(mergeDescendants = true) { contentDescription = allLabel }
+                    .semantics(mergeDescendants = true) {
+                        contentDescription = allLabel
+                        selected = allPicked
+                    }
+                    .then(
+                        if (allPicked) {
+                            Modifier
+                                .clip(RoundedCornerShape(ConduitRadius.SettingsCard))
+                                .background(ConduitColors.GlassBarFill)
+                        } else {
+                            Modifier
+                        },
+                    )
                     .combinedClickable(
                         onClick = {
                             Haptics.tap(view)
@@ -2436,7 +2762,7 @@ private fun V2ProfileStripRow(
                         },
                     )
                     .padding(3.dp)
-                    .alpha(0.76f),
+                    .alpha(if (allPicked) 1f else 0.76f),
                 contentAlignment = Alignment.Center,
             ) {
                 AllProfilesAvatarStack(
@@ -2763,6 +3089,9 @@ private fun SessionRowWithMenu(
     category: String? = null,
     onOpen: () -> Unit,
     onAction: (SessionAction) -> Unit,
+    /** Offers Mute, Reorder pinned chats and Category, which only one profile's own list has. */
+    managesList: Boolean = true,
+    leading: (@Composable () -> Unit)? = null,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     var muteMenuOpen by remember { mutableStateOf(false) }
@@ -2782,13 +3111,16 @@ private fun SessionRowWithMenu(
             needsApproval = needsApproval,
             subtitle = subtitle,
             showSubtitle = showSubtitle,
+            leading = leading,
             category = category,
         )
         ConduitDropdownMenu(
             expanded = menuOpen,
             onDismissRequest = { menuOpen = false },
         ) {
-            if (muted) {
+            if (!managesList) {
+                // Neither is offered here.
+            } else if (muted) {
                 DropdownMenuItem(
                     text = { Text(tr("Unmute")) },
                     leadingIcon = {
@@ -2836,7 +3168,7 @@ private fun SessionRowWithMenu(
                     onAction(if (pinned) SessionAction.Unpin else SessionAction.Pin)
                 },
             )
-            if (pinned) {
+            if (pinned && managesList) {
                 DropdownMenuItem(
                     text = { Text(tr("Reorder pinned chats")) },
                     leadingIcon = {
@@ -2868,7 +3200,7 @@ private fun SessionRowWithMenu(
                     onAction(if (done) SessionAction.MarkNotDone else SessionAction.MarkDone)
                 },
             )
-            if (SessionManagement.canFile(session)) {
+            if (managesList && SessionManagement.canFile(session)) {
                 DropdownMenuItem(
                     text = { Text(tr("Category")) },
                     leadingIcon = {
@@ -2984,6 +3316,8 @@ internal fun SessionRow(
     subtitle: String? = null,
     /** Settings > Appearance > Show chat preview in session list. */
     showSubtitle: Boolean = true,
+    /** Drawn in place of the source icon: Chats > All shows whose chat it is. */
+    leading: (@Composable () -> Unit)? = null,
     /** The category the chat is filed under, named before the preview. */
     category: String? = null,
     showDivider: Boolean = true,
@@ -3016,12 +3350,16 @@ internal fun SessionRow(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(modifier = Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-                ConduitSourceCircle(
-                    icon = sourceIcon,
-                    tint = sourceTint.copy(alpha = if (done) 0.55f else 1f),
-                    size = 38.dp,
-                    iconSize = 19.dp,
-                )
+                if (leading != null) {
+                    leading()
+                } else {
+                    ConduitSourceCircle(
+                        icon = sourceIcon,
+                        tint = sourceTint.copy(alpha = if (done) 0.55f else 1f),
+                        size = 38.dp,
+                        iconSize = 19.dp,
+                    )
+                }
                 if (session.unread == true) {
                     ConduitUnreadDot(
                         size = 9.dp,
@@ -3300,7 +3638,7 @@ fun daySectionKey(epochSeconds: Double, nowMillis: Long): String {
 }
 
 /** A day bucket's header text, in the app language. */
-private fun daySectionTitle(key: String): String = when (key) {
+internal fun daySectionTitle(key: String): String = when (key) {
     "today" -> tr("Today")
     "yesterday" -> tr("Yesterday")
     "lastSevenDays" -> tr("Last 7 days")

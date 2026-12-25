@@ -19,4 +19,10 @@
         <item name="android:backgroundDimEnabled">false</item>
         <item name="android:windowAnimationStyle">@null</item>
     </style>
+    <!-- Labels, captions and the footer of an agent-built home-screen widget. -->
+    <style name="AgentWidgetNote">
+        <item name="android:ellipsize">end</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:textColor">@color/widget_agent_text_secondary</item>
+    </style>
 </resources>

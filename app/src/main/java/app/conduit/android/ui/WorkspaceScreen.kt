@@ -115,7 +115,9 @@ fun WorkspaceScreen(
     initialPath: String?,
     onBack: () -> Unit,
     onOpenArtifacts: (() -> Unit)? = null,
-    cache: WorkspaceTextCache? = (LocalContext.current.applicationContext as? app.conduit.android.ConduitApp)?.workspaceTextCache,
+    /** The saved texts are those of the dashboard on screen: another one's folder keeps none. */
+    cache: WorkspaceTextCache? = (LocalContext.current.applicationContext as? app.conduit.android.ConduitApp)?.workspaceTextCache
+        .takeIf { LocalFarDashboard.current == null },
 ) {
     // The connection object outlives a dashboard switch, so the dashboard is a key of its own.
     // Reading it decrypts the sign-in, so only a socket change, which every switch brings, reads it again.

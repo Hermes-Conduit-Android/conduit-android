@@ -11,6 +11,7 @@ object SettingsSearchIndexRegistry {
         PULSE to tr("Pulse"),
         CREDENTIAL_VAULT to tr("Saved"),
         SHORTCUT_INBOX to tr("Shortcuts inbox"),
+        SAVED_DASHBOARDS to tr("Saved Dashboards"),
     )
 
     fun cards(): List<SettingsSearchCard> = buildList {
@@ -115,7 +116,10 @@ object SettingsSearchIndexRegistry {
             card(tr("Cloudflare Access"), tr("Cloudflare Client ID"), tr("Cloudflare Client Secret"))
             card(tr("Extra headers"), tr("Add headers"), tr("Edit headers"))
         }
-        SAVED_DASHBOARDS.card(tr("Saved Dashboards"), tr("Add Dashboard"))
+        with(SAVED_DASHBOARDS) {
+            card(tr("Saved Dashboards"), tr("Add Dashboard"))
+            card(tr("Combine Dashboards"))
+        }
         with(HELP_PRIVACY) {
             card(tr("Hermes Conduit"), tr("Active profile"), tr("Version"))
             card(tr("Data handling"), tr("Delete Saved Chats"))

@@ -8,6 +8,8 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
+import android.view.View
 import android.widget.RemoteViews
 import app.conduit.android.ConduitApp
 import app.conduit.android.MainActivity
@@ -18,13 +20,14 @@ import app.conduit.android.data.AgentWidgetLogic
 import app.conduit.android.data.AgentWidgetRecord
 import app.conduit.android.data.AgentWidgetStore
 import app.conduit.android.data.tr
+import kotlin.math.roundToInt
 
 /**
  * The agent-built widget provider (#365). Each placement shows one
- * [AgentWidgetRecord]: its title, its blocks (text, list, counter, button,
- * input) and when its bindings last refreshed. Taps go back here as
- * broadcasts: counters update on device, buttons run their action, and the
- * title opens the widget's page in Conduit.
+ * [AgentWidgetRecord]: its title, its blocks (numbers, charts, text, lists,
+ * counters, buttons, input) and when its bindings last refreshed. Taps go back
+ * here as broadcasts: counters update on device, buttons run their action, and
+ * a tap anywhere else opens the widget's page in Conduit.
  */
 class AgentWidgetProvider : AppWidgetProvider() {
 
@@ -34,6 +37,11 @@ class AgentWidgetProvider : AppWidgetProvider() {
             manager.updateAppWidget(id, views(context, id))
         }
         AgentWidgetJobService.schedulePeriodic(context)
+    }
+
+    /** A resized placement: charts are drawn to its width. */
+    override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, appWidgetId: Int, newOptions: Bundle) {
+        manager.updateAppWidget(appWidgetId, views(context, appWidgetId))
     }
 
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {
@@ -100,7 +108,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
                     AgentWidgetAction.Refresh -> AgentWidgetJobService.refreshNow(context, widgetId)
                     is AgentWidgetAction.Open -> openUrl(context, action.url)
                     is AgentWidgetAction.Prompt -> {
-                        val key = AgentWidgetStore.confirmKey(appWidgetId, widgetId, blockId, action)
+                        val key = AgentWidgetStore.confirmKey(appWidgetId, record, blockId, action)
                         if (action.confirm != null && !AgentWidgetStore.consumeConfirm(context, key)) {
                             AgentWidgetStore.armConfirm(context, key)
                             refreshRecord(context, widgetId)
@@ -130,35 +138,24 @@ class AgentWidgetProvider : AppWidgetProvider() {
         const val TAP_COUNTER_MINUS = "counter-"
         const val TAP_COUNTER_PLUS = "counter+"
 
+        /** A chart's height in `widget_agent_chart.xml`, and the widget's side padding in `widget_agent.xml`. */
+        private const val CHART_HEIGHT_DP = 72
+        private const val PADDING_DP = 14
+        private const val DEFAULT_WIDTH_DP = 250
+
         /** The RemoteViews for one placement: placeholder when unbound, locked when App Lock is on. */
         fun views(context: Context, appWidgetId: Int): RemoteViews {
             val record = AgentWidgetStore.recordForAppWidget(context, appWidgetId)
+                ?: return notice(context, tr("Ask your agent in chat to make a widget, then pin it."))
+            // Nothing the agent wrote, not even the title, while App Lock is up.
+            if (isLocked(context)) return notice(context, tr("Locked — tap to open Conduit"))
             val views = RemoteViews(context.packageName, R.layout.widget_agent)
-            if (record == null) {
-                views.setTextViewText(R.id.widget_agent_title, tr("Conduit widget"))
-                views.removeAllViews(R.id.widget_agent_blocks)
-                views.addView(R.id.widget_agent_blocks, emptyRow(context, tr("Ask your agent in chat to make a widget, then pin it.")))
-                views.setTextViewText(R.id.widget_agent_footer, "")
-                views.setOnClickPendingIntent(R.id.widget_agent_title, openApp(context, 9001))
-                return views
-            }
             views.removeAllViews(R.id.widget_agent_blocks)
-            if (isLocked(context)) {
-                // Nothing the agent wrote, not even the title, while App Lock is up.
-                val open = openApp(context, 9001)
-                views.setTextViewText(R.id.widget_agent_title, tr("Conduit widget"))
-                views.setOnClickPendingIntent(R.id.widget_agent_title, open)
-                views.addView(
-                    R.id.widget_agent_blocks,
-                    emptyRow(context, tr("Locked — tap to open Conduit")).apply { setOnClickPendingIntent(R.id.agent_empty_text, open) },
-                )
-                views.setTextViewText(R.id.widget_agent_footer, "")
-                views.setOnClickPendingIntent(R.id.widget_agent_footer, open)
-                return views
-            }
-            views.setTextViewText(R.id.widget_agent_title, record.spec.title)
-            views.setOnClickPendingIntent(R.id.widget_agent_title, tap(context, appWidgetId, record.id, "", TAP_TITLE))
-            for (block in record.spec.blocks) {
+            val shown = record.shown
+            views.setTextViewText(R.id.widget_agent_title, shown.title)
+            views.setViewVisibility(R.id.widget_agent_title, if (shown.showTitle) View.VISIBLE else View.GONE)
+            views.setOnClickPendingIntent(R.id.widget_agent_root, tap(context, appWidgetId, record.id, "", TAP_TITLE))
+            for (block in shown.blocks) {
                 views.addView(R.id.widget_agent_blocks, blockView(context, appWidgetId, record, block))
             }
             val updated = AgentWidgetLogic.updatedLabel(record.state.updatedAt)
@@ -175,18 +172,40 @@ class AgentWidgetProvider : AppWidgetProvider() {
         private fun blockView(context: Context, appWidgetId: Int, record: AgentWidgetRecord, block: AgentWidgetBlock): RemoteViews =
             when (block) {
                 is AgentWidgetBlock.Text -> RemoteViews(context.packageName, R.layout.widget_agent_text).apply {
-                    setTextViewText(R.id.agent_text_label, block.label.orEmpty())
-                    setViewVisibility(R.id.agent_text_label, if (block.label == null) android.view.View.GONE else android.view.View.VISIBLE)
+                    setTextOrHide(R.id.agent_text_label, block.label)
                     setTextViewText(R.id.agent_text_value, AgentWidgetLogic.textValue(block, record.state).ifBlank { "…" })
                 }
                 is AgentWidgetBlock.ListBlock -> RemoteViews(context.packageName, R.layout.widget_agent_list).apply {
-                    setTextViewText(R.id.agent_list_label, block.label.orEmpty())
-                    setViewVisibility(R.id.agent_list_label, if (block.label == null) android.view.View.GONE else android.view.View.VISIBLE)
-                    val items = AgentWidgetLogic.listItems(block, record.state)
-                    setTextViewText(
-                        R.id.agent_list_items,
-                        if (items.isEmpty()) "…" else items.joinToString("\n") { "• $it" },
-                    )
+                    setTextOrHide(R.id.agent_list_label, block.label)
+                    setTextViewText(R.id.agent_list_items, AgentWidgetLogic.listText(block, record.state).ifEmpty { "…" })
+                }
+                is AgentWidgetBlock.Stat -> RemoteViews(context.packageName, R.layout.widget_agent_stat).apply {
+                    setTextOrHide(R.id.agent_stat_label, block.label)
+                    setTextViewText(R.id.agent_stat_value, block.value.ifEmpty { "…" })
+                    setTextOrHide(R.id.agent_stat_unit, block.unit)
+                    val delta = AgentWidgetLogic.delta(block)
+                    setTextOrHide(R.id.agent_stat_delta, delta?.text)
+                    setContentDescription(R.id.agent_stat_delta, delta?.spoken)
+                    delta?.good?.let { setColorRes(context, R.id.agent_stat_delta, "setTextColor", if (it) R.color.widget_agent_good else R.color.widget_agent_bad) }
+                    setTextOrHide(R.id.agent_stat_caption, block.caption)
+                }
+                is AgentWidgetBlock.Progress -> RemoteViews(context.packageName, R.layout.widget_agent_progress).apply {
+                    setTextViewText(R.id.agent_progress_label, block.label.orEmpty())
+                    setTextViewText(R.id.agent_progress_percent, AgentWidgetLogic.percent(block))
+                    setProgressBar(R.id.agent_progress_bar, 100, ((AgentWidgetLogic.fraction(block) ?: 0.0) * 100).roundToInt(), false)
+                    val ends = listOf(block.startLabel, block.caption, block.endLabel)
+                    setViewVisibility(R.id.agent_progress_ends, if (ends.all { it == null }) View.GONE else View.VISIBLE)
+                    setTextViewText(R.id.agent_progress_start, block.startLabel.orEmpty())
+                    setTextViewText(R.id.agent_progress_caption, block.caption.orEmpty())
+                    setTextViewText(R.id.agent_progress_end, block.endLabel.orEmpty())
+                }
+                is AgentWidgetBlock.Chart -> RemoteViews(context.packageName, R.layout.widget_agent_chart).apply {
+                    setTextOrHide(R.id.agent_chart_label, block.label)
+                    val density = context.resources.displayMetrics.density
+                    setImageViewBitmap(R.id.agent_chart_image, AgentWidgetChart.bitmap(block, contentWidthDp(context, appWidgetId), CHART_HEIGHT_DP, density))
+                    setColorRes(context, R.id.agent_chart_image, "setColorFilter", R.color.widget_agent_accent)
+                    setContentDescription(R.id.agent_chart_image, AgentWidgetLogic.chartDescription(block))
+                    setTextOrHide(R.id.agent_chart_caption, block.caption)
                 }
                 is AgentWidgetBlock.Counter -> RemoteViews(context.packageName, R.layout.widget_agent_counter).apply {
                     setTextViewText(R.id.agent_counter_label, block.label)
@@ -200,7 +219,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
                         block.action.confirm != null &&
                         AgentWidgetStore.isConfirmArmed(
                             context,
-                            AgentWidgetStore.confirmKey(appWidgetId, record.id, block.id, block.action),
+                            AgentWidgetStore.confirmKey(appWidgetId, record, block.id, block.action),
                         )
                     setTextViewText(
                         R.id.agent_button_label,
@@ -208,8 +227,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
                     )
                     setOnClickPendingIntent(R.id.agent_button_label, tap(context, appWidgetId, record.id, block.id, TAP_BUTTON))
                     val result = AgentWidgetLogic.buttonResult(block.id, record.state) ?: tr("Didn't finish — check the chat")
-                    setTextViewText(R.id.agent_button_result, result)
-                    setViewVisibility(R.id.agent_button_result, if (result.isEmpty()) android.view.View.GONE else android.view.View.VISIBLE)
+                    setTextOrHide(R.id.agent_button_result, result)
                 }
                 is AgentWidgetBlock.Input -> RemoteViews(context.packageName, R.layout.widget_agent_input).apply {
                     setTextViewText(R.id.agent_input_hint, block.placeholder)
@@ -217,9 +235,37 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 }
             }
 
-        private fun emptyRow(context: Context, text: String): RemoteViews =
-            RemoteViews(context.packageName, R.layout.widget_agent_empty).apply {
-                setTextViewText(R.id.agent_empty_text, text)
+        private fun RemoteViews.setTextOrHide(id: Int, text: String?) {
+            setTextViewText(id, text.orEmpty())
+            setViewVisibility(id, if (text.isNullOrEmpty()) View.GONE else View.VISIBLE)
+        }
+
+        /** From Android 12 the launcher reads the colour itself, so it follows dark mode without a redraw. */
+        private fun RemoteViews.setColorRes(context: Context, id: Int, method: String, color: Int) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) setColor(id, method, color)
+            else setInt(id, method, context.getColor(color))
+        }
+
+        /** How wide a block is in this placement; a launcher that hasn't said yet gets the default size. */
+        private fun contentWidthDp(context: Context, appWidgetId: Int): Int {
+            val width = AppWidgetManager.getInstance(context).getAppWidgetOptions(appWidgetId)
+                .getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH)
+            return (if (width > 0) width else DEFAULT_WIDTH_DP).coerceIn(100, 600) - 2 * PADDING_DP
+        }
+
+        /** A widget with nothing of the agent's: just [text], and a tap anywhere opens Conduit. */
+        private fun notice(context: Context, text: String): RemoteViews =
+            RemoteViews(context.packageName, R.layout.widget_agent).apply {
+                val row = RemoteViews(context.packageName, R.layout.widget_agent_empty)
+                row.setTextViewText(R.id.agent_empty_text, text)
+                val open = openApp(context, 9001)
+                setViewVisibility(R.id.widget_agent_title, View.VISIBLE)
+                setTextViewText(R.id.widget_agent_title, tr("Conduit widget"))
+                removeAllViews(R.id.widget_agent_blocks)
+                addView(R.id.widget_agent_blocks, row)
+                setTextViewText(R.id.widget_agent_footer, "")
+                setOnClickPendingIntent(R.id.widget_agent_root, open)
+                setOnClickPendingIntent(R.id.widget_agent_footer, open)
             }
 
         private fun tap(

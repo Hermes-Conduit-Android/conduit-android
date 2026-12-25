@@ -164,8 +164,45 @@ hues beyond that. Tapping a dashboard switches to it; long-press renames it;
   store, so you can sign in again later.
 - **Remove** deletes the entry from the list entirely and clears the WebView
   cookie store.
-- The merged multi-dashboard view (one combined feed across dashboards) is
-  **not built yet**. The badges above exist; there is no combined screen.
+
+#### Combine Dashboards
+
+**Settings > Saved Dashboards > Combine Dashboards** has a switch per saved
+dashboard. With two or more switched on, and one of them on screen, the others
+stay connected beside it, up to four in all. Each has a connection, sign-in,
+Cloudflare token, extra headers and retry loop of its own, so one that is
+offline, slow or needs a new sign-in holds no other up. Its row says how it is
+doing: *Connected in the background*, *Connecting…*, *Can't connect. Trying
+again.* or *Sign In required*.
+
+- **Bots Home** lists every combined dashboard's bots in one order, each with
+  its dashboard's letter and color. That order is kept on this phone; the
+  order each Hermes keeps for its own bots doesn't change.
+- **Chats > All** lists the 50 newest chats of every profile on every combined
+  dashboard. Pinning, Done, renaming, archiving and deleting go to the chat's
+  own dashboard and profile. Picking a profile, or the Scheduled filter, goes
+  back to one profile's list. **Sources** in the filter covers every
+  dashboard's chats, and each chat follows **Show in Chats** as set on this
+  phone for its own dashboard and profile.
+- **Needs you** adds the other dashboards' waits, **Artifacts** lists every
+  dashboard's with a chip for each, and **Pulse** and **Tasks** have a chip per
+  dashboard. Pulse's chips count its new cards.
+- A chat, group room, bot or Pulse card of another dashboard **opens in
+  place**, over that dashboard's own connection, without switching to it. When
+  Hermes reads replies aloud or transcribes there, or Browse Apps is opened
+  from a chat, it is that dashboard's.
+- When the only bot is on another dashboard, its page (see Bots Home) shows
+  that dashboard's last reply, waits and work.
+- What belongs to the dashboard on screen stays with it: calls and Talk,
+  Pulse's settings and what it adds to the calendar or reminders, location and
+  phone sharing, widgets, the Inbox, chat categories, new chats and
+  notification taps. Folder
+  shows its files alone too, except from a chat that is open in place.
+
+The other connections open when Conduit does, after the one on screen, and
+close 30 seconds after Conduit leaves the screen. Nothing connects behind the
+app lock. A dashboard's connection also closes when it signs out, is removed,
+is switched off here or comes on screen.
 
 ### Conduit for desktop: Pair a Computer and Sign In from Your Computer
 
@@ -373,15 +410,64 @@ minutes (JobScheduler), and runs its buttons without opening the app.
 }
 ```
 
-Blocks: `text`, `list`, `counter`, `button`, `input` (opens the widget's
-page to type to the agent). Bindings: `prompt` (one-shot session to the
-agent), `cron` (latest run of a Hermes job), `pulse` (top Pulse card),
+Blocks: `text`, `list` (`"bullets": false` for plain lines), `stat`,
+`progress`, `chart`, `counter`, `button`, `input` (opens the widget's page to
+type to the agent). Bindings: `prompt` (one-shot session to the agent),
+`cron` (what the job's latest run said: a script's output, or the agent's
+final reply; runs that said nothing are skipped; a script's output can't be
+read from a profile whose workspace is on another machine over SSH), `pulse`
+(top Pulse card),
 `url` (an http/https URL listed on the card before you add it; fetched
-without dashboard credentials or redirects, first 4 KB only), `local`.
+without dashboard credentials or redirects, first 16 KB only), `local`.
 Actions: `prompt` (with optional `confirm` for a second tap), `refresh`,
 `open`.
 
-Each widget has a page (tap its title on the widget, or **Open** on the chat
+One answer can fill the whole widget. Give the widget itself a `prompt`,
+`cron` or `url` binding that answers with a JSON object, and write `$.path`
+wherever a text or number belongs: the title, a text, list, stat, progress or
+chart block, or an item of an array. Paths can go deeper: `$.days[0].steps`. A cron
+job that only runs a script is the cheapest source, because no refresh calls
+the agent. `data` holds the values to show until the first refresh, so the
+chat card is a true preview.
+
+```conduit-widget
+{
+  "title": "Weight",
+  "show_title": false,
+  "refresh_minutes": 60,
+  "binding": {"kind": "cron", "job": "weight-widget"},
+  "data": {"trend": 73.2, "change": -0.8, "progress": 0.6, "to_go": "3.2 kg to go",
+           "scale": [75.1, 74.2, null, 73.3], "smooth": [74.8, 74.4, 73.9, 73.2],
+           "workout": ["Run 6 x 3 min", "Stretch"]},
+  "blocks": [
+    {"type": "stat", "label": "Trend", "value": "$.trend", "unit": "kg",
+     "delta": "$.change", "delta_good": "down", "caption": "since 1 Dec"},
+    {"type": "progress", "value": "$.progress", "start_label": "78",
+     "end_label": "70 kg", "caption": "$.to_go"},
+    {"type": "chart", "goal": 72,
+     "series": [{"points": "$.scale", "style": "dots"}, {"points": "$.smooth", "style": "line"}]},
+    {"type": "list", "label": "Today", "bullets": false, "items": "$.workout"}
+  ]
+}
+```
+
+- `stat`: `value`, and optionally `label`, `unit`, `caption`, and `delta`, a
+  change such as `-0.8` or `▼ 0.8`, drawn as ▼ 0.8. `delta_good` (`up` or `down`)
+  says which direction is green; without it the change has no colour.
+- `progress`: `value` from 0 to 1, and optionally `label`, `start_label`,
+  `end_label` and `caption`.
+- `chart`: up to 3 `series` of up to 120 `points`, each a `line` or `dots`,
+  with an optional `label`, `goal` line and `caption`. `null` is a day without
+  a number. Series that differ in length end at the same, latest point.
+
+An answer only ever fills in values: a `$.path` in a button or a binding is
+not replaced. When a source fails, the widget keeps its last values and its
+footer says why. Refresh prompts run in hidden chats, so they don't fill the
+chat list. On Android 12 and later the widget takes its colours from the
+wallpaper and follows dark mode. A new widget is three cells tall; if its last
+blocks are cut off, make it taller.
+
+Each widget has a page (tap the widget anywhere but on a control, or **Open** on the chat
 card) with a preview, **Tell the agent what to change** (the agent replies
 with an updated spec, keeping the widget's `id`; the page shows the proposed
 widget and what it would do, and nothing changes until you tap **Apply
@@ -968,7 +1054,8 @@ scheduled jobs' list.
   (the default) or **Critical only**, for a feed you only check now and then. Its
   ordinary reports wait, unread and in **All unread** and search as before; an
   unread critical one lights the dot until it is read. Its count is grey, not the
-  accent colour, and so is **All unread**'s when nothing in it lights the dot.
+  accent colour, and so is **All unread**'s when nothing in it lights the dot;
+  TalkBack says a grey count is not lighting the Inbox dot.
   Scheduled jobs light the dot as before, and notifications and **Muted** are
   unchanged. The choice is kept on this phone for each dashboard, profile and
   feed, not synced. iOS doesn't have it.

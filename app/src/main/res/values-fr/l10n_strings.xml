@@ -200,6 +200,7 @@
     <string name="l_10e144b35710" formatted="false">"Arrêter la boucle"</string>
     <string name="l_10eeedd1ae22" formatted="false">"C'est venu dans ma discussion « %1$s » (session %2$s). Regarde là-bas si tu as besoin de plus de ce qui a été dit."</string>
     <string name="l_10f19ca8e968" formatted="false">"Conduit n'a pas pu confirmer cette discussion sur Hermes, rien n'a donc été envoyé. Réessayez."</string>
+    <string name="l_1105f64ce0f5" formatted="false">"Autres tableaux de bord"</string>
     <string name="l_114f63780c16" formatted="false">"En suspens (ne s'exécutera pas)"</string>
     <string name="l_1153a58d5762" formatted="false">"Les discussions d’ici sont masquées dans Filtre &gt; Sources &gt; Afficher dans Discussions. Recochez-les pour les afficher."</string>
     <string name="l_117d69e9358a" formatted="false">"Hermes souhaite ajouter un événement"</string>
@@ -634,6 +635,7 @@
     <string name="l_35c56cb4c1ee" formatted="false">"%s vous a invité · Répondre avant : %s"</string>
     <string name="l_35d83eb13d42" formatted="false">"Connectez-vous à Conduit sur votre PC Windows ou Mac sans rien saisir. Ouvrez Conduit sur l’ordinateur, choisissez « Associer avec votre iPhone » et scannez le code affiché."</string>
     <string name="l_35f49dcfbfb2" formatted="false">"Envoyé"</string>
+    <string name="l_35fbb7ab67f7" formatted="false">"Connexion requise"</string>
     <string name="l_3606d0275a9e" formatted="false">"Hermes souhaite ajouter un rappel"</string>
     <string name="l_364519ea990b" formatted="false">"Lieux enregistrés"</string>
     <string name="l_364e701f18f5" formatted="false">"Nouvelle discussion"</string>
@@ -868,6 +870,7 @@
     <string name="l_4b857b1dfe4d" formatted="false">"Par défaut du système"</string>
     <string name="l_4b892fe0c040" formatted="false">"Dossier"</string>
     <string name="l_4bab2d8fe13f" formatted="false">"Plus"</string>
+    <string name="l_4bb69fc60139" formatted="false">"Connecté en arrière-plan"</string>
     <string name="l_4bb80e0eb189" formatted="false">"Ouvrir l’écran"</string>
     <string name="l_4bed336194a9" formatted="false">"Sortie"</string>
     <string name="l_4bf18e376494" formatted="false">"ENVOI DE LA RÉPONSE"</string>
@@ -1470,6 +1473,7 @@
     <string name="l_82b34a3a0241" formatted="false">"L’installation ajoute un petit bureau et ses paquets sur l’hôte Hermes (environ 1 Go de disque). Hermes demande le mot de passe de l’hôte s’il en a besoin."</string>
     <string name="l_82bd72a326cc" formatted="false">"Pas encore vérifié"</string>
     <string name="l_82e4590b852c" formatted="false">"Attente au démarrage des délégués"</string>
+    <string name="l_82ed5a674ffb" formatted="false">"Connexion impossible. Nouvel essai bientôt."</string>
     <string name="l_82fb1d5144a8" formatted="false">"À jour"</string>
     <string name="l_83024eb858bf" formatted="false">"Repéré"</string>
     <string name="l_8324f3399655" formatted="false">"Vous avez dit : mauvais moment"</string>
@@ -1863,6 +1867,7 @@
     <string name="l_a4af3b2ceab3" formatted="false">"Comme les discussions"</string>
     <string name="l_a4e29452eacd" formatted="false">"Rien n’a sonné : quelque chose devant le relais de notifications, comme un pare-feu ou une liste de blocage, a refusé votre hôte Hermes."</string>
     <string name="l_a4eb7cdda5cc" formatted="false">"Nouveau jeton…"</string>
+    <string name="l_a5034a6be7d2" formatted="false">"Les tableaux de bord combinés se connectent à l'ouverture de Conduit, jusqu'à quatre à la fois, et restent connectés pendant que vous en utilisez un autre : passer de l'un à l'autre est rapide. Celui qui demande de vous connecter attend que vous l'ouvriez. Activez-en deux ou plus."</string>
     <string name="l_a52c203d8fee" formatted="false">"Hermes veut modifier %s"</string>
     <string name="l_a56516589a39" formatted="false">"Pas ajouté"</string>
     <string name="l_a56961d6ca74" formatted="false">"· arrêté"</string>
@@ -1941,6 +1946,7 @@
     <string name="l_ab23fbe6eeaf" formatted="false">"Tout marquer comme lu"</string>
     <string name="l_ab2e26dd8b88" formatted="false">"Plugins"</string>
     <string name="l_ab2f3d277345" formatted="false">"Impossible de recharger cette page. La copie précédente reste affichée."</string>
+    <string name="l_ab45a568cb42" formatted="false">"Impossible de lire %s."</string>
     <string name="l_ab45ae5b415e" formatted="false">"Saisir le code"</string>
     <string name="l_ab5641bb2a70" formatted="false">"%s a fini de répondre."</string>
     <string name="l_ab76fcb41a8e" formatted="false">"Slug : %s"</string>
@@ -2303,6 +2309,7 @@
     <string name="l_cb68e3136f65" formatted="false">"Afficher l'utilisation des jetons de cette session"</string>
     <string name="l_cb715b87a2a7" formatted="false">"Plein écran"</string>
     <string name="l_cb79cdf92800" formatted="false">"Ignoré plus tôt"</string>
+    <string name="l_cba5b48143ab" formatted="false">"Combiner les tableaux de bord"</string>
     <string name="l_cc11b3a28fa3" formatted="false">"Contexte"</string>
     <string name="l_cc22d984c3b1_many" formatted="false">"%s d’outils"</string>
     <string name="l_cc22d984c3b1_one" formatted="false">"%s outil"</string>
