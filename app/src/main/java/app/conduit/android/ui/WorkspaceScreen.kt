@@ -114,6 +114,7 @@ import app.conduit.android.ui.theme.ConduitTopBar
 import app.conduit.android.ui.theme.conduitSoftEdgeFade
 import coil3.ImageLoader
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -186,6 +187,7 @@ fun WorkspaceScreen(
     var focusedFolder by remember { mutableStateOf<String?>(null) }
     /** The folder a search found, until its row has scrolled into view. */
     var revealed by remember { mutableStateOf<String?>(null) }
+    var revealing by remember { mutableStateOf<Job?>(null) }
     val list = rememberLazyListState()
     val target = remember(controller, controller.root, controller.realRoot, controller.canChange) {
         controller.root?.takeIf { controller.canChange }?.let { root ->
@@ -236,10 +238,11 @@ fun WorkspaceScreen(
             .build()
     }
 
-    /** Leaves the search for the tree, with [folder] open in it. */
+    /** Leaves the search for the tree, with [folder] open in it. A second tap takes over from the first. */
     fun reveal(folder: String) {
         val root = controller.root
-        scope.launch {
+        revealing?.cancel()
+        revealing = scope.launch {
             val shown = controller.reveal(folder)
             when {
                 // Another folder or search came first.

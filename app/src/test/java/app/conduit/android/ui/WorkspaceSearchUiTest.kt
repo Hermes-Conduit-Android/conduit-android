@@ -45,6 +45,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowDialog
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 /** The Folder screen's search, against an in-memory host. */
 @RunWith(RobolectricTestRunner::class)
@@ -434,6 +435,27 @@ class WorkspaceSearchUiTest {
         waitFor("This folder couldn't load")
         compose.onNodeWithText("Search finds the rest.", substring = true).assertExists()
         compose.onNodeWithText("Names").assertExists()
+    }
+
+    @Test
+    fun `a second tap on a folder found opens it without a warning`() {
+        host.folders += listOf("/w/src", "/w/src/deep")
+        show("src")
+        search("deep")
+        waitFor("Names")
+        // Each listing waits for a later one to be asked for, so that two taps' reads would overtake each other.
+        val lists = AtomicInteger()
+        val waits = mapOf(1 to 2, 2 to 5, 5 to 7, 7 to 9)
+        host.afterGet = { action ->
+            if (action == "list") {
+                val later = waits[lists.incrementAndGet()] ?: 0
+                val end = System.nanoTime() + 2_000_000_000
+                while (lists.get() < later && System.nanoTime() < end) Thread.sleep(5)
+            }
+        }
+        repeat(2) { compose.onAllNodesWithText("deep").onLast().performClick() }
+        waitForNo("Names")
+        compose.onNodeWithText("This folder couldn't load").assertDoesNotExist()
     }
 
     @Test
