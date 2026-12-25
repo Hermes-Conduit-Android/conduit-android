@@ -5,8 +5,10 @@ import app.conduit.android.data.BusyInputMode
 import app.conduit.android.data.ChatIds
 import app.conduit.android.data.Connection
 import app.conduit.android.data.ConnectionStatus
+import app.conduit.android.data.CredentialVault
 import app.conduit.android.data.Credentials
 import app.conduit.android.data.HermesInboxListResponse
+import app.conduit.android.data.KeptVaults
 import app.conduit.android.data.ModelSwitchOutcome
 import app.conduit.android.data.NeedsYouApi
 import app.conduit.android.data.NotifierPluginCapabilities
@@ -403,6 +405,9 @@ interface ConduitConnection {
     /** Hosted Group Chat calls; null when there is no connection. */
     fun groupsApi(): app.conduit.android.data.GroupsApi? = null
 
+    /** Settings > Passwords & logins: [profile]'s credential vault on [dashboard], with the lists [kept] on this phone. */
+    fun credentialVault(dashboard: String, profile: String, kept: KeptVaults?): CredentialVault? = null
+
     /** The `display.*` calls of a bot's screen; null when there is no connection. */
     fun botScreenApi(): app.conduit.android.data.BotScreenApi? = null
 
@@ -720,6 +725,8 @@ class ConnectionAdapter(val inner: Connection) : ConduitConnection {
         try { inner.pagesApi(profile) } catch (e: IllegalStateException) { null }
 
     override fun groupsApi(): app.conduit.android.data.GroupsApi? = inner.groupsApi()
+
+    override fun credentialVault(dashboard: String, profile: String, kept: KeptVaults?) = inner.credentialVault(dashboard, profile, kept)
 
     override fun botScreenApi(): app.conduit.android.data.BotScreenApi = inner.botScreenApi()
 
