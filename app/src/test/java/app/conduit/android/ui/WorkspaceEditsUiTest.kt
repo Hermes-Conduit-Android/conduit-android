@@ -6,6 +6,7 @@ import androidx.activity.ComponentDialog
 import androidx.activity.compose.setContent
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -16,6 +17,7 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import app.conduit.android.data.Credentials
+import app.conduit.android.data.NotifierPluginCapabilities
 import app.conduit.android.data.WorkspaceTextCache
 import app.conduit.android.net.AuthMode
 import org.junit.After
@@ -126,6 +128,135 @@ class WorkspaceEditsUiTest {
         show()
         compose.onNodeWithContentDescription("More, a.txt").assertExists()
         compose.onNodeWithContentDescription("More, b.txt ").assertDoesNotExist()
+    }
+
+    @Test
+    fun `the move sheet walks the folders without the one that moves`() {
+        host.links["/alias"] = "/w"
+        host.folders += listOf("/w/src", "/w/out", "/w/out/deep", "/w/bad ")
+        show(waitFor = "src", root = "/alias")
+        menu("src", "Move")
+        waitForText("Move src")
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("out").fetchSemanticsNodes().size == 2 }
+        // The sheet's own rows: neither the folder that moves nor one the host would read as another.
+        compose.onAllNodesWithText("src").assertCountEquals(1)
+        compose.onAllNodesWithText("bad ").assertCountEquals(1)
+        compose.onNodeWithText("Up One Folder").assertDoesNotExist()
+        compose.onNodeWithText("Move Here").assertIsNotEnabled()
+        compose.onAllNodesWithText("out").onLast().performClick()
+        waitForText("deep")
+        compose.activityRule.scenario.recreate()
+        show(waitFor = "deep", root = "/alias")
+        compose.onNodeWithText("Up One Folder").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("out").fetchSemanticsNodes().size == 2 }
+        compose.onNodeWithText("Up One Folder").assertDoesNotExist()
+        compose.onAllNodesWithText("out").onLast().performClick()
+        waitForText("deep")
+        compose.onNodeWithText("Move Here").performClick()
+        waitForNo("Move Here")
+        assertEquals(listOf("move"), host.actions())
+        assertTrue("/w/out/src" in host.folders)
+    }
+
+    @Test
+    fun `a late listing doesn't replace the folder the sheet shows`() {
+        host.folders += listOf("/w/slow", "/w/slow/late", "/w/out")
+        host.put("/w/a.txt", "one")
+        show()
+        menu("a.txt", "Move")
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("slow").fetchSemanticsNodes().size == 2 }
+        val release = CountDownLatch(1)
+        val answered = CountDownLatch(1)
+        val held = AtomicBoolean(true)
+        host.afterGet = {
+            if (it == "list" && held.getAndSet(false)) {
+                release.await(10, TimeUnit.SECONDS)
+                answered.countDown()
+            }
+        }
+        compose.onAllNodesWithText("slow").onLast().performClick()
+        compose.waitUntil(10_000) { !held.get() }
+        compose.onNodeWithText("Move Here").assertIsNotEnabled()
+        compose.onNodeWithText("Up One Folder").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("out").fetchSemanticsNodes().size == 2 }
+        release.countDown()
+        assertTrue(answered.await(10, TimeUnit.SECONDS))
+        compose.waitForIdle()
+        compose.onNodeWithText("late").assertDoesNotExist()
+        compose.onAllNodesWithText("out").assertCountEquals(2)
+    }
+
+    @Test
+    fun `no other change is offered while a copy is being made`() {
+        host.put("/w/a.txt", "one")
+        show()
+        val release = CountDownLatch(1)
+        host.onPost = { _, apply -> release.await(10, TimeUnit.SECONDS); apply() }
+        menu("a.txt", "Duplicate")
+        compose.waitUntil(10_000) { compose.waitForIdle(); host.posts.size == 1 }
+        compose.onNodeWithContentDescription("More, a.txt").performClick()
+        listOf("Rename", "Move", "Duplicate", "Delete").forEach { compose.onNodeWithText(it).assertIsNotEnabled() }
+        compose.onNodeWithContentDescription("Add to Folder").performClick()
+        listOf("New Folder", "New File").forEach { compose.onNodeWithText(it).assertIsNotEnabled() }
+        release.countDown()
+        waitForText("a copy.txt")
+        assertEquals(listOf("duplicate"), host.actions())
+    }
+
+    @Test
+    fun `a plugin turned off under the move sheet takes Move Here away`() {
+        host.folders += "/w/out"
+        host.put("/w/a.txt", "one")
+        show()
+        host.plugin = false
+        menu("a.txt", "Move")
+        waitForNo("Move Here")
+        assertTrue(host.posts.isEmpty())
+    }
+
+    @Test
+    fun `a name starting with a space offers a rename but no move or copy`() {
+        pluginPastes()
+        host.put("/w/ b", "one")
+        show(waitFor = " b")
+        compose.onNodeWithContentDescription("More,  b").performClick()
+        compose.onNodeWithText("Rename").assertExists()
+        listOf("Move", "Duplicate", "Copy").forEach { compose.onNodeWithText(it).assertDoesNotExist() }
+    }
+
+    private fun pluginPastes() {
+        connection.pluginCapabilities.value =
+            NotifierPluginCapabilities.reported(setOf(NotifierPluginCapabilities.CAPABILITY_WORKSPACE_COPY))
+    }
+
+    @Test
+    fun `a copied file pastes into another folder and beside itself`() {
+        pluginPastes()
+        host.folders += "/w/out"
+        host.put("/w/a.txt", "one")
+        show()
+        menu("a.txt", "Copy")
+        menu("out", "Paste a.txt")
+        compose.waitUntil(10_000) {
+            compose.waitForIdle()
+            "/w/out/a.txt" in host.files.keys && host.gets.count { it == "recent" } == 2
+        }
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Add to Folder").performClick()
+        compose.onNodeWithText("Paste a.txt").performClick()
+        waitForText("a copy.txt")
+        assertEquals(listOf("duplicate", "duplicate"), host.actions())
+    }
+
+    @Test
+    fun `a plugin that can't paste still duplicates`() {
+        host.put("/w/a.txt", "one")
+        show()
+        compose.onNodeWithContentDescription("More, a.txt").performClick()
+        compose.onNodeWithText("Copy").assertDoesNotExist()
+        compose.onNodeWithText("Duplicate").performClick()
+        waitForText("a copy.txt")
+        assertTrue("to" !in host.posts.single().second)
     }
 
     /** Recent is read last: once when the folder opens, then once for each refresh. */

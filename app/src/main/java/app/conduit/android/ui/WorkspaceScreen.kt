@@ -50,6 +50,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -75,14 +76,15 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import app.conduit.android.data.NotifierPluginCapabilities
 import app.conduit.android.data.WorkspaceApi
 import app.conduit.android.data.WorkspaceFileKind
 import app.conduit.android.data.WorkspacePaths
 import app.conduit.android.data.WorkspaceTextCache
 import app.conduit.android.data.WorkspaceRootOption
 import app.conduit.android.data.tr
+import app.conduit.android.data.trf
 import app.conduit.android.net.dashboardErrorMessage
-import app.conduit.android.proto.ProjectSummary
 import app.conduit.android.proto.WorkspaceEntry
 import app.conduit.android.ui.theme.ConduitBackdrop
 import app.conduit.android.ui.theme.ConduitCapsuleIconButton
@@ -100,6 +102,9 @@ import app.conduit.android.ui.theme.ConduitTopBar
 import app.conduit.android.ui.theme.conduitSoftEdgeFade
 import coil3.ImageLoader
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
 /**
@@ -131,6 +136,7 @@ fun WorkspaceScreen(
             initializer { WorkspaceEditsViewModel(cache) { connection.savedCredentials()?.baseUrl } }
         },
     )
+    val plugin by connection.pluginCapabilities.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val view = LocalView.current
@@ -146,8 +152,35 @@ fun WorkspaceScreen(
     var gallery by remember { mutableStateOf<GalleryRequest?>(null) }
     var showsRecent by remember { mutableStateOf(false) }
     var focusedFolder by remember { mutableStateOf<String?>(null) }
-    val target = remember(controller, controller.root, controller.canChange) {
-        controller.root?.takeIf { controller.canChange }?.let { root -> api?.let { WorkspaceTarget(it, dashboard, profile, root) } }
+    val target = remember(controller, controller.root, controller.realRoot, controller.canChange) {
+        controller.root?.takeIf { controller.canChange }?.let { root ->
+            api?.let { WorkspaceTarget(it, dashboard, profile, root, controller.realRoot ?: root) }
+        }
+    }
+
+    val canPaste = plugin.reports(NotifierPluginCapabilities.CAPABILITY_WORKSPACE_COPY)
+
+    /** Paste for [folder], when something copied can go there. */
+    fun paste(folder: String): WorkspaceRowAction? {
+        val into = target?.takeIf { canPaste } ?: return null
+        val copied = edits.pasteable(into, folder) ?: return null
+        return WorkspaceRowAction(trf("Paste %s", copied.name), enabled = !edits.busy) { edits.duplicate(into, copied, folder) }
+    }
+
+    /** What [entry]'s menu offers, in iOS' order. */
+    fun actions(entry: WorkspaceEntry): List<WorkspaceRowAction> {
+        val changes = target?.takeIf { it.canChange(entry) } ?: return emptyList()
+        val carries = changes.canCarry(entry)
+        return buildList {
+            if (carries && canPaste) add(WorkspaceRowAction(tr("Copy")) { edits.copy(entry, changes) })
+            if (entry.isDirectory) paste(entry.path)?.let(::add)
+            add(WorkspaceRowAction(tr("Rename"), enabled = !edits.busy) { edits.ask(WorkspaceDialog.Rename(changes, entry)) })
+            if (carries) {
+                add(WorkspaceRowAction(tr("Move"), enabled = !edits.busy) { edits.ask(WorkspaceDialog.Move(changes, entry)) })
+                add(WorkspaceRowAction(tr("Duplicate"), enabled = !edits.busy) { edits.duplicate(changes, entry) })
+            }
+            add(WorkspaceRowAction(tr("Delete"), enabled = !edits.busy, destructive = true) { edits.ask(WorkspaceDialog.Delete(changes, entry)) })
+        }
     }
 
     val images = remember(controller.entries) {
@@ -180,7 +213,7 @@ fun WorkspaceScreen(
         }
     }
 
-    val root = controller.roots.firstOrNull { it.path == controller.root }
+    val root = controller.roots.firstOrNull { controller.samePath(it.path, controller.root) }
     val rows = controller.rows()
     val breadcrumbPath = focusedFolder?.takeIf { it in controller.expanded } ?: controller.realRoot
 
@@ -195,7 +228,7 @@ fun WorkspaceScreen(
                         if (target != null && breadcrumbPath != null &&
                             WorkspacePaths.isExact(target.root) && WorkspacePaths.isExact(breadcrumbPath)
                         ) {
-                            WorkspaceAddButton { isDirectory ->
+                            WorkspaceAddButton(!edits.busy, paste(breadcrumbPath)) { isDirectory ->
                                 edits.ask(WorkspaceDialog.Create(target, breadcrumbPath, isDirectory))
                             }
                         }
@@ -232,7 +265,7 @@ fun WorkspaceScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     controller.roots.forEach { option ->
-                        val isSelected = option.path == controller.root
+                        val isSelected = controller.samePath(option.path, controller.root)
                         val shape = CircleShape
                         Row(
                             modifier = Modifier
@@ -249,7 +282,7 @@ fun WorkspaceScreen(
                                 .clickable(role = Role.Tab) {
                                     Haptics.tap(view)
                                     focusedFolder = null
-                                    scope.launch { controller.open(option.path) }
+                                    scope.launch { controller.pick(option.path) }
                                 }
                                 .semantics { selected = isSelected }
                                 .padding(horizontal = 12.dp, vertical = 7.dp),
@@ -290,6 +323,16 @@ fun WorkspaceScreen(
             }
 
             when {
+                controller.root == null && controller.starting -> Box(
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 160.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(22.dp),
+                        color = ConduitColors.Accent,
+                        strokeWidth = 2.dp,
+                    )
+                }
                 controller.root == null -> ConduitEmptyState(
                     icon = Icons.Rounded.FolderOpen,
                     title = tr("No Folder Yet"),
@@ -348,8 +391,7 @@ fun WorkspaceScreen(
                                                     expanded = false,
                                                     loading = false,
                                                     detail = controller.relativeLocation(entry),
-                                                    target = target,
-                                                    onAsk = edits::ask,
+                                                    actions = actions(entry),
                                                     onClick = { open(entry) },
                                                 )
                                             }
@@ -405,8 +447,7 @@ fun WorkspaceScreen(
                                                 expanded = controller.expanded.contains(entry.path),
                                                 loading = controller.loading.contains(entry.path),
                                                 detail = controller.detail(entry, context),
-                                                target = target,
-                                                onAsk = edits::ask,
+                                                actions = actions(entry),
                                                 onClick = { open(entry) },
                                             )
                                         }
@@ -456,8 +497,12 @@ private class WorkspaceController(
     private val api: WorkspaceApi?,
     private val profile: String,
 ) {
-    var roots by mutableStateOf<List<WorkspaceRootOption>>(emptyList())
-        private set
+    private var chatRoot by mutableStateOf<WorkspaceRootOption?>(null)
+    /** Null until Hermes answers. */
+    private var projectRoots by mutableStateOf<List<WorkspaceRootOption>?>(null)
+    /** The chat's folder, then the projects' others. */
+    val roots: List<WorkspaceRootOption>
+        get() = (listOfNotNull(chatRoot) + projectRoots.orEmpty()).distinctBy { WorkspacePaths.normalized(it.path) }
     var root by mutableStateOf<String?>(null)
         private set
     /** [root] as the host names it, which its rows' paths start with: the root may be a link or `~`. */
@@ -479,34 +524,65 @@ private class WorkspaceController(
     var canChange by mutableStateOf(false)
         private set
 
+    /** The folder the person chose, which the chat's doesn't replace. */
+    private var picked: String? = null
+    private var starts by mutableIntStateOf(0)
+    /** The folders to show aren't known yet. */
+    val starting get() = starts > 0
+
+    /** Runs again when the chat's folder becomes known, which cancels the run before it, reads and all. */
     suspend fun start(initialPath: String?) {
-        if (roots.isEmpty()) roots = loadRoots(initialPath)
-        roots.firstOrNull()?.let { if (root == null) open(it.path) }
+        starts++
+        try {
+            initialPath?.trim()?.takeIf { it.isNotEmpty() }?.let {
+                chatRoot = WorkspaceRootOption(it, tr("This chat's folder"), isChat = true)
+            }
+            coroutineScope {
+                // The chat's folder doesn't need the projects, which may take long or fail.
+                val opening = if (roots.isNotEmpty()) launch { openFirst() } else null
+                readProjects()
+                if (opening == null) openFirst()
+            }
+        } finally {
+            starts--
+        }
     }
 
-    private suspend fun loadRoots(initialPath: String?): List<WorkspaceRootOption> {
-        val options = ArrayList<WorkspaceRootOption>()
-        val chat = initialPath?.trim()?.takeIf { it.isNotEmpty() }
-        if (chat != null) options += WorkspaceRootOption(chat, tr("This chat's folder"), isChat = true)
-        val projects: List<ProjectSummary> = try {
+    /** Reads the projects unless they are known; a refresh asks again after a failure. */
+    private suspend fun readProjects() {
+        if (projectRoots != null) return
+        val projects = try {
             connection.projects(profile)
-        } catch (t: CancellationException) {
-            throw t
         } catch (t: Throwable) {
-            if (options.isEmpty()) error = message(t)
-            emptyList()
+            // Hermes not answering in time is a CancellationException too: only this screen's own ends here.
+            currentCoroutineContext().ensureActive()
+            if (roots.isEmpty()) error = message(t)
+            return
         }
-        projects.forEach { project ->
-            val path = project.primaryPath?.trim().orEmpty()
-            if (path.isEmpty()) return@forEach
-            val seen = options.any { WorkspacePaths.normalized(it.path) == WorkspacePaths.normalized(path) }
-            if (!seen) options += WorkspaceRootOption(path, project.title)
+        // A refresh meanwhile may have got them first: a folder opened from its list has to stay in it.
+        if (projectRoots != null) return
+        if (root == null) error = null
+        projectRoots = projects.mapNotNull { project ->
+            project.primaryPath?.trim()?.takeIf { it.isNotEmpty() }?.let { WorkspaceRootOption(it, project.title) }
         }
-        return options
+    }
+
+    /** Hermes may name a folder with or without a slash at the end. */
+    fun samePath(a: String, b: String?) = b != null && WorkspacePaths.normalized(a) == WorkspacePaths.normalized(b)
+
+    /** The first folder, unless the person is already in another; one whose read was cancelled is read again. */
+    private suspend fun openFirst() {
+        val current = root?.takeIf { open -> (samePath(open, picked) || expanded.isNotEmpty()) && roots.any { samePath(it.path, open) } }
+        (current ?: roots.firstOrNull()?.path)?.let { open(it) }
+    }
+
+    suspend fun pick(path: String) {
+        picked = path
+        open(path)
     }
 
     suspend fun open(path: String) {
-        if (root == path && entries[path] != null) return
+        if (samePath(path, root) && entries[root] != null) return
         root = path
         realRoot = path
         entries = emptyMap()
@@ -530,6 +606,7 @@ private class WorkspaceController(
             }
         }
         if (root == scope) loadRecent()
+        readProjects()
     }
 
     /** Forgets the folders no listing leads to any more, and the rows of closed ones, which are read again on opening. */
@@ -822,7 +899,7 @@ private fun workspaceEntryIcon(entry: WorkspaceEntry, expanded: Boolean): Pair<I
 
 /** The top bar's +, for the folder the breadcrumb ends in (iOS `actions(in:)`). */
 @Composable
-private fun WorkspaceAddButton(onCreate: (isDirectory: Boolean) -> Unit) {
+private fun WorkspaceAddButton(enabled: Boolean, paste: WorkspaceRowAction?, onCreate: (isDirectory: Boolean) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         ConduitCapsuleIconButton(
@@ -831,13 +908,24 @@ private fun WorkspaceAddButton(onCreate: (isDirectory: Boolean) -> Unit) {
             onClick = { open = true },
         )
         ConduitDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            DropdownMenuItem(text = { Text(tr("New Folder")) }, onClick = { open = false; onCreate(true) })
-            DropdownMenuItem(text = { Text(tr("New File")) }, onClick = { open = false; onCreate(false) })
+            DropdownMenuItem(text = { Text(tr("New Folder")) }, enabled = enabled, onClick = { open = false; onCreate(true) })
+            DropdownMenuItem(text = { Text(tr("New File")) }, enabled = enabled, onClick = { open = false; onCreate(false) })
+            paste?.let {
+                DropdownMenuItem(text = { Text(it.label) }, enabled = it.enabled, onClick = { open = false; it.run() })
+            }
         }
     }
 }
 
-/** Opens on a tap. With a [target], a long press or the ⋯ button offers Rename and Delete. */
+/** One line of a row's menu. */
+private class WorkspaceRowAction(
+    val label: String,
+    val enabled: Boolean = true,
+    val destructive: Boolean = false,
+    val run: () -> Unit,
+)
+
+/** Opens on a tap. A long press or the ⋯ button offers [actions], when there are any. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun WorkspaceTreeRow(
@@ -846,18 +934,14 @@ private fun WorkspaceTreeRow(
     expanded: Boolean,
     loading: Boolean,
     detail: String,
-    target: WorkspaceTarget?,
-    onAsk: (WorkspaceDialog) -> Unit,
+    actions: List<WorkspaceRowAction>,
     onClick: () -> Unit,
 ) {
     val (icon, tint) = workspaceEntryIcon(entry, expanded)
     val view = LocalView.current
-    val changes = target?.takeIf { it.canChange(entry) }
-    // The questions are made when the menu opens, so a refresh under it can't point them at another file.
-    fun questions(): List<Pair<String, WorkspaceDialog>> = changes?.let {
-        listOf(tr("Rename") to WorkspaceDialog.Rename(it, entry), tr("Delete") to WorkspaceDialog.Delete(it, entry))
-    }.orEmpty()
-    var menu by remember { mutableStateOf<List<Pair<String, WorkspaceDialog>>>(emptyList()) }
+    // Kept as they were when the menu opened, so a refresh under it can't point them at another file.
+    var menu by remember { mutableStateOf<List<WorkspaceRowAction>>(emptyList()) }
+    val openMenu = { menu = actions }.takeIf { actions.isNotEmpty() }
     val indent = (14 + depth * 18).dp
 
     Row(
@@ -867,20 +951,20 @@ private fun WorkspaceTreeRow(
             .combinedClickable(
                 role = Role.Button,
                 onClick = onClick,
-                onLongClickLabel = changes?.let { tr("More") },
-                onLongClick = changes?.let {
+                onLongClickLabel = openMenu?.let { tr("More") },
+                onLongClick = openMenu?.let {
                     {
                         Haptics.longPress(view)
-                        menu = questions()
+                        it()
                     }
                 },
             )
             .semantics {
-                customActions = questions().map { (label, question) ->
-                    CustomAccessibilityAction(label) { onAsk(question); true }
+                customActions = actions.filter { it.enabled }.map { action ->
+                    CustomAccessibilityAction(action.label) { action.run(); true }
                 }
             }
-            .padding(start = indent, end = if (changes == null) 12.dp else 2.dp, top = 2.dp, bottom = 2.dp),
+            .padding(start = indent, end = if (openMenu == null) 12.dp else 2.dp, top = 2.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -926,27 +1010,28 @@ private fun WorkspaceTreeRow(
                 strokeWidth = 1.5.dp,
             )
         }
-        if (changes != null) {
+        if (openMenu != null) {
             Box {
                 Box(
                     modifier = Modifier
                         .size(48.dp)
                         .clip(CircleShape)
-                        .clickable(role = Role.Button) { menu = questions() }
+                        .clickable(role = Role.Button, onClick = openMenu)
                         .semantics { contentDescription = tr("More") + ", " + entry.name },
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(Icons.Rounded.MoreHoriz, null, Modifier.size(18.dp), tint = ConduitColors.TextSecondary)
                 }
                 ConduitDropdownMenu(expanded = menu.isNotEmpty(), onDismissRequest = { menu = emptyList() }) {
-                    menu.forEach { (label, question) ->
+                    menu.forEach { action ->
                         DropdownMenuItem(
                             text = {
-                                Text(label, color = if (question is WorkspaceDialog.Delete) ConduitColors.Destructive else Color.Unspecified)
+                                Text(action.label, color = if (action.destructive) ConduitColors.Destructive else Color.Unspecified)
                             },
+                            enabled = action.enabled,
                             onClick = {
                                 menu = emptyList()
-                                onAsk(question)
+                                action.run()
                             },
                         )
                     }

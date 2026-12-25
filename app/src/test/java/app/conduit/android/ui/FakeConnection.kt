@@ -567,6 +567,7 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
     // projects (plan 2, task 2.7 slice B)
     var projectsResult: List<ProjectSummary> = emptyList()
     var projectsError: Throwable? = null
+    var projectsGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
     val projectsCalls = mutableListOf<String?>()
     var projectSessionsResult: ProjectSessionDetail? = null
     var projectSessionsError: Throwable? = null
@@ -643,6 +644,7 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
 
     override suspend fun projects(profile: String?): List<ProjectSummary> {
         projectsCalls += profile
+        projectsGate?.await()
         projectsError?.let { throw it }
         return projectsResult
     }
