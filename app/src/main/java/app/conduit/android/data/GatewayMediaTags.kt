@@ -237,7 +237,7 @@ internal object GatewayMediaTags {
                     // The dashboard can't fetch a link, and a bracket would end the Markdown destination.
                     if (path.any { it in "<>" } || !inline && (unfinished || "://" in path)) return null
                     val name = segment.alt?.filterNot { it in "[]" } ?: pictureName(path)
-                    if (inline && (videos || !isVideo(path))) "![$name](<$path>)" else "![](<MEDIA:$path>)"
+                    if (inline && (videos || !isVideo(path))) markdownPicture(path, name) else "![](<MEDIA:$path>)"
                 }
             }
         }
@@ -257,6 +257,13 @@ internal object GatewayMediaTags {
         path.substringBefore('?').substringBefore('#').substringAfterLast('.', "").lowercase()
 
     fun isVideo(path: String): Boolean = AttachmentTypePolicy.videoExtension(extension(path))
+
+    /** Whether [path] is a picture on the Hermes host that the chat can draw. */
+    fun isHostPicture(path: String): Boolean =
+        path.startsWith("/") && isInline(path, files = true) && !isVideo(path) && path.none { it in "<>" }
+
+    /** [path] as the Markdown picture the chat draws. */
+    fun markdownPicture(path: String, name: String = pictureName(path)): String = "![$name](<$path>)"
 
     /** Whether the chat draws [path] itself. With [files], what it can't draw (SVG, `~/`, `C:/`) is a card instead. */
     private fun isInline(path: String, files: Boolean): Boolean {

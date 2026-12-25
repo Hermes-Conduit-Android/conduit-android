@@ -160,10 +160,11 @@ object VoiceStatusCopy {
     }
 
     /**
-     * iOS translates these titles only with "Hermes" written in, so the name goes in after translating. Around
-     * it, Portuguese and Korean read as in iOS's sentences that take a name: no article, and 이(가) for 가.
+     * [title] with the bot's name for "Hermes". iOS translates these titles only with "Hermes" written in, so the
+     * name goes in after translating. Around it, Portuguese and Korean read as in iOS's sentences that take a name:
+     * no article, and 이(가) for 가.
      */
-    private fun named(title: String, botName: String): String =
+    fun named(title: String, botName: String): String =
         if (botName == "Hermes") tr(title)
         else tr(title).replace("O Hermes", "Hermes").replace("Hermes가", "Hermes이(가)").replace("Hermes", botName)
 }
