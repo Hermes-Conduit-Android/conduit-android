@@ -627,6 +627,9 @@ internal fun ChatWorkingLine(
     }
 }
 
+/** Past this many characters a sent bubble takes the full width without measuring its words. */
+private const val MAX_HUGGED_CHARS = 1_000
+
 /**
  * User bubble content:
  * leading 44.dp gap, 21.dp gradient bubble with 1.dp white@20% rim, optional steered pill,
@@ -727,7 +730,8 @@ private fun UserBubble(
                     if (displayText.isNotEmpty()) {
                         MarkdownContent(
                             content = displayText,
-                            modifier = Modifier.width(IntrinsicSize.Max),
+                            // A long line is wider than Compose can lay out, and it fills the bubble anyway.
+                            modifier = if (displayText.length > MAX_HUGGED_CHARS) Modifier.fillMaxWidth() else Modifier.width(IntrinsicSize.Max),
                             textColor = ConduitColors.OnUserBubble,
                             usesAccentSurface = true,
                             readPreview = readPreview,

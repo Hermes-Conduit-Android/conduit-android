@@ -325,7 +325,8 @@ characters (and 400,000 UTF-8 bytes), and a shared subject not already in
 the text is placed on a line above it. Files over the size limit or
 unreadable are skipped, and the reasons are shown once in the chat.
 Picking an existing chat to share into is not built yet, so every share
-lands in a new chat.
+lands in a new chat. A sent message of more than 16,000 characters is
+shown as typed, without Markdown, so a long one does not stall the chat.
 
 ### App shortcuts, App Actions, home-screen widget, and Quick Settings tile
 
@@ -494,7 +495,7 @@ cache or marking caller-supplied labels as unverified), the profile, and
 the full scrollable message with its character count before anything is
 sent; no app can send silently. In-flight sends live in a `ViewModel` so
 rotation does not cancel or duplicate a send. If App Lock is set, the saved
-sign-in must be unlocked first. The sender trims and caps text at 20,000
+sign-in must be unlocked first. The sender trims and caps text at 100,000
 characters, can wait up to 25 seconds for a reply, reuses named chats
 (including case-insensitively, up to 40 remembered per profile), and
 recovers from dropped connections and reaped runtimes without duplicating a
@@ -1075,7 +1076,7 @@ scheduled jobs' list.
   long to draw whole, shows as text.
   **Ask Hermes** starts a new chat on the report's own profile (while its
   dashboard is still the signed-in one) with the report
-  in the composer (up to 4,000 characters); nothing is sent until you send it.
+  in the composer, in full; nothing is sent until you send it.
   The speaker reads the title and text with Read Aloud, not the links, only on a
   tap and while the report's dashboard is the signed-in one; reading carries on
   after you leave the report, as it does after leaving a chat.
@@ -1858,7 +1859,7 @@ releases that hold.
   OTP/payment autofill fields, and hidden views are skipped in **extracted
   screen text** when apps mark their input type or autofill hints;
   **screenshots are not redacted** and may contain anything visible on screen.
-  Only `http`/`https` URLs are kept, and screen text is capped at 8,000
+  Only `http`/`https` URLs are kept, and screen text is capped at 100,000
   characters. Submitted screen text and screenshots go to your Hermes server
   with your prompt, and your server may pass them on to its configured model
   providers under their policies (submitted screen text also becomes part of

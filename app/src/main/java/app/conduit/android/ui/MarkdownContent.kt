@@ -370,6 +370,9 @@ private data object StayOnSelection : ModifierNodeElement<StayOnSelection.Node>(
     }
 }
 
+/** Sent text past this (a shared page, screen text) is drawn as typed: its links and emphasis would take seconds to lay out. */
+private const val MAX_SENT_MARKDOWN_CHARS = 16_000
+
 @Composable
 private fun RenderSegment(
     seg: MarkdownSegment,
@@ -426,6 +429,7 @@ private fun RenderSegment(
     )
 
     when (seg) {
+        is TextSegment if usesAccentSurface && seg.text.length > MAX_SENT_MARKDOWN_CHARS -> Text(seg.text, style = bodyStyle)
         is TextSegment -> {
             val blocks = remember(seg.text, cutOff) { MarkdownDocumentParser.parse(seg.text, cutOff) }
             RenderMarkdownBlocks(

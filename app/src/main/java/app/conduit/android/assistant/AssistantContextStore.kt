@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.Build
 import android.view.View
+import app.conduit.android.launch.ShareDraftLimits
 import kotlinx.coroutines.flow.*
 
 data class AssistantScreenContext(val appLabel: String, val url: String?, val text: String, val truncated: Boolean) {
@@ -20,8 +21,10 @@ data class AssistNode(
 
 /** Extracts visible, non-sensitive text and an http/https URL from an assist view tree. */
 object AssistContextExtractor {
-    const val MAX_TEXT_CHARS = 8_000
-    const val MAX_URL_CHARS = 512
+    /** As much as a share carries. Hermes takes any length, but a whole book of screen text would fill its context. */
+    const val MAX_TEXT_CHARS = ShareDraftLimits.MAXIMUM_TEXT_CHARACTERS
+    /** The length every server should take (RFC 9110). A longer URL is left out, since a cut one opens another page. */
+    const val MAX_URL_CHARS = 8_000
     // InputType values inlined so the extractor unit-tests on the plain JVM.
     private const val TYPE_CLASS_TEXT = 0x00000001
     private const val TYPE_CLASS_NUMBER = 0x00000002

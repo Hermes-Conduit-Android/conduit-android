@@ -362,7 +362,8 @@ class ShortcutSender(
     }
 
     companion object {
-        const val MAXIMUM_TEXT_LENGTH = 20_000
+        /** As much as a share carries. Hermes takes any length; iOS stops at 20,000. */
+        const val MAXIMUM_TEXT_LENGTH = ShareDraftLimits.MAXIMUM_TEXT_CHARACTERS
         const val MAXIMUM_RECONNECTS = 2
         const val POLL_INTERVAL_SECONDS = 1.5
 

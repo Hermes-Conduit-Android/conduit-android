@@ -65,7 +65,7 @@ object AskScreenIntent {
     const val START_KEYBOARD = "keyboard"
     const val CHAT_NEW = "new"
 
-    internal const val MAX_QUESTION_CHARS = 4_000
+    internal const val MAX_QUESTION_CHARS = ShareDraftLimits.MAXIMUM_TEXT_CHARACTERS
     private const val EXTRA_INTERNAL_TOKEN = "app.conduit.android.internal.capture_token"
     private val internalCaptureToken = UUID.randomUUID().toString()
 

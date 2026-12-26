@@ -97,6 +97,7 @@ data class ShortcutEvent private constructor(
     }
 
     companion object {
+        // The host cuts at these lengths itself (inbox_store.py), so sending more gains nothing.
         const val MAX_SOURCE = 120
         const val MAX_TITLE = 200
         const val MAX_TEXT = 4_000
@@ -300,6 +301,7 @@ class ShortcutInboxQueue(
     }
 
     companion object {
+        /** One batch, and the host refuses a larger one. */
         const val CAPACITY = 50
         const val KEEP_DAYS = 30
         const val KEEP_MS = KEEP_DAYS * 86_400_000L

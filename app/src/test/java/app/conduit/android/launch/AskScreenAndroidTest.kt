@@ -232,12 +232,12 @@ class AskScreenAndroidTest {
         val forged = Intent(AskScreenIntent.ACTION_ASK_ABOUT_SCREEN).apply {
             putExtra("app.conduit.android.internal.capture_token", "forged-token")
             putExtra(AskScreenIntent.EXTRA_START_WITH, AskScreenIntent.START_VOICE)
-            putExtra(AskScreenIntent.EXTRA_QUESTION, "q".repeat(AskScreenIntent.MAX_QUESTION_CHARS + 250))
+            putExtra(AskScreenIntent.EXTRA_QUESTION, "q".repeat(100_250))
         }
         val parsed = AskScreenIntent.parse(forged)
         assertFalse("Forged token must never be trusted", parsed.trustedInternal)
         assertFalse(parsed.preferVoice)
-        assertEquals(AskScreenIntent.MAX_QUESTION_CHARS, parsed.question?.length)
+        assertEquals(100_000, parsed.question?.length)
     }
 
     @Test
