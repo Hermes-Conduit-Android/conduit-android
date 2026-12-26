@@ -914,18 +914,19 @@ private fun Modifier.hearingGlow(hearsVoice: Boolean): Modifier {
     return drawBehind {
         if (glow <= 0f) return@drawBehind
         val rim = size.minDimension / 2f * LiquidOrbPresets.LISTENING.radius
-        val reach = size.minDimension / 2f * 1.12f
+        val reach = size.minDimension / 2f * 0.98f
         drawCircle(
             brush = Brush.radialGradient(
-                (rim / reach) * 0.94f to Color.Transparent,
-                rim / reach to accent.copy(alpha = 0.55f * glow),
+                (rim / reach) * 0.96f to Color.Transparent,
+                rim / reach to accent.copy(alpha = 0.45f * glow),
+                (1f + rim / reach) / 2f to accent.copy(alpha = 0.14f * glow),
                 1f to Color.Transparent,
                 center = center,
                 radius = reach,
             ),
             radius = reach,
         )
-        drawCircle(color = accent.copy(alpha = 0.9f * glow), radius = rim * 1.03f, style = Stroke(width = rim * 0.025f))
+        drawCircle(color = accent.copy(alpha = 0.9f * glow), radius = rim * 1.005f, style = Stroke(width = rim * 0.03f))
     }
 }
 
