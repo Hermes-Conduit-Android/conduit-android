@@ -58,10 +58,12 @@ class VoiceConversationController(
     private val now: () -> Long = System::currentTimeMillis,
 ) : VoiceCall {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val listener = VoiceListener(context, backend, preferCommunication)
+    private val route = if (answeredCall) null else ClassicAudioRoute(context)
+    // Call audio is on for the whole conversation, and some phones give the
+    // recognition microphone little or no sound while it is.
+    private val listener = VoiceListener(context, backend, { preferCommunication() || route?.isActive == true })
     private val speaker = ReplySpeaker(context, backend, AudioAttributes.USAGE_VOICE_COMMUNICATION)
 
-    private val route = if (answeredCall) null else ClassicAudioRoute(context)
     override val speakerOn get() = route?.speakerOn
     override fun toggleSpeaker() { route?.toggle() }
 

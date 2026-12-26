@@ -27,6 +27,9 @@ internal class ClassicAudioRoute(context: Context) : AudioDeviceCallback() {
     var speakerOn by mutableStateOf<Boolean?>(null)
         private set
 
+    /** Whether this route holds call audio, so capture must use the call microphone too. */
+    val isActive: Boolean get() = previousMode != null
+
     fun start() {
         if (previousMode != null) return
         previousMode = audio.mode

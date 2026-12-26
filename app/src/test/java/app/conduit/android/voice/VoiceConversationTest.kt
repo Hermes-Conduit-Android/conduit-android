@@ -3,6 +3,7 @@ package app.conduit.android.voice
 import android.app.Application
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
+import android.media.MediaRecorder
 import android.os.Looper
 import android.speech.RecognizerIntent
 import app.conduit.android.data.VoiceBackend
@@ -76,6 +77,26 @@ class VoiceConversationTest {
         assertEquals(AudioManager.MODE_IN_COMMUNICATION, audio.mode)
         call.close()
         assertEquals(before, audio.mode)
+    }
+
+    @Suppress("DEPRECATION")
+    @Test fun `Hermes listens through the call microphone while Classic holds call audio`() {
+        prefs.pushToTalk = false
+        prefs.voiceMessageEngineChoice = DictationEngine.Hermes
+        val gate = CountDownLatch(1)
+        feedGate = gate
+        val sources = java.util.concurrent.LinkedBlockingQueue<Int>()
+        ShadowAudioRecord.setSourceProvider { record ->
+            sources += record.audioSource
+            blockingAudioSource(gate)
+        }
+        val backend = object : VoiceBackend {
+            override suspend fun transcribe(dataUrl: String) = ""
+            override suspend fun speak(text: String) = byteArrayOf()
+        }
+        val call = voice(backend = { backend })
+        call.start()
+        assertEquals(MediaRecorder.AudioSource.VOICE_COMMUNICATION, sources.poll(5, java.util.concurrent.TimeUnit.SECONDS))
     }
 
     @Test fun `capture failure gives back audio and answered calls never take it`() {
