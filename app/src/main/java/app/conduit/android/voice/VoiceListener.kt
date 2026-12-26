@@ -639,13 +639,12 @@ class VoiceListener(
         val feed = liveFeed
         liveFeed = null
         onTranscribing?.invoke()
-        val dataUrl = HermesSpeech.wavDataUrl(audio, PcmRecorder.SAMPLE_RATE)
         job = scope.launch {
             try {
                 // Words heard live come first; an error, an empty result or no answer
                 // sends the whole recording to the upload, as iOS does.
                 val live = withContext(Dispatchers.Default) { feed?.finish() }
-                val text = live ?: withContext(Dispatchers.Default) { hermes.transcribe(dataUrl) }
+                val text = live ?: withContext(Dispatchers.Default) { hermes.transcribe(audio) }
                 finish(gen, if (text.isEmpty()) Result.Silence else Result.Words(text))
             } catch (e: CancellationException) {
                 throw e

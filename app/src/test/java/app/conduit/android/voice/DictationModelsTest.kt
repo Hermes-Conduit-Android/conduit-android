@@ -10,9 +10,9 @@ class DictationModelsTest {
     @Test fun customWordsCollapseSpacesDropRepeatsAndCap() {
         assertEquals("Open AI", DictationCustomWords.canonicalized("Open  AI\n"))
         assertEquals(listOf("Acme", "Zed"), DictationCustomWords.canonicalized(listOf(" Acme ", "", "acme", "Zed")))
-        assertEquals(60, DictationCustomWords.canonicalized("x".repeat(80)).length)
-        val many = (1..150).map { "w$it" }
-        assertEquals(100, DictationCustomWords.canonicalized(many).size)
+        assertEquals(100, DictationCustomWords.canonicalized("x".repeat(120)).length)
+        val many = (1..550).map { "w$it" }
+        assertEquals(500, DictationCustomWords.canonicalized(many).size)
     }
 
     @Test fun draftGoesAfterThePrefix() {

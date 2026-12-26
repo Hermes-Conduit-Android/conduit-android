@@ -110,6 +110,9 @@ class GptLiveConversationController(
     /** The ids seen on this call: one that comes again must not take new words with it. */
     private val delegations = mutableSetOf<String>()
 
+    /** The lines Hermes has already, as a request or as the conversation around one. */
+    private val knownToHermes = mutableSetOf<Line>()
+
     /**
      * A delegation that came before the words it is about, which must begin by [until]. Only the speech that had begun
      * by then may say it in [anyWords]; any other turn has to say the same [words] (iOS `waitForWords`).
@@ -196,11 +199,11 @@ class GptLiveConversationController(
         live.start()
     }
 
-    /** The newest turns of this call that fit in what the host makes room for, oldest first. */
+    /** The newest turns of this call that a new session takes, oldest first. */
     private fun history(): List<JsonObject> {
         var size = 0
         return lines.filter { it.text.isNotBlank() }.asReversed()
-            .takeWhile { size += it.text.length; size <= HISTORY_CHARS }
+            .takeWhile { size += it.text.toByteArray().size; size <= HISTORY_BYTES }
             .asReversed()
             .map { GptLiveProtocol.historyItem(it.isUser, it.text.trim()) }
     }
@@ -465,6 +468,7 @@ class GptLiveConversationController(
             chat.updates.first { (messages, busy) -> watcher.observe(messages, busy) != null || busy }
         }
         if (started == null) {
+            knownToHermes.clear()
             notices += Notice(GptLiveInstructions.relay(GptLiveInstructions.NOT_STARTED), GptLiveProtocol.Channel.Speakable, delegation)
             return
         }
@@ -473,6 +477,7 @@ class GptLiveConversationController(
             (watcher.observe(messages, busy) as? VoiceTurnWatcher.Result.Reply)?.text
         }.first()
         val answer = if (reply.isBlank()) {
+            knownToHermes.clear()
             GptLiveInstructions.relay("The request ended without a reply. The chat in Conduit shows what happened.")
         } else {
             GptLiveInstructions.reply(reply)
@@ -488,19 +493,25 @@ class GptLiveConversationController(
         notices += Notice(GptLiveInstructions.relay(reason), GptLiveProtocol.Channel.Speakable, delegation)
     }
 
-    /** The last few lines before the request, for what it refers to; empty when it opened the conversation. */
+    /**
+     * What was said before the request, for what it refers to: the last few lines, and any before them that Hermes
+     * hasn't been given yet. Empty when the request opened the conversation.
+     */
     private fun recentConversation(): String {
         val fresh = freshLines()
         val earlier = lines.takeWhile { it !== fresh.lastOrNull() }.filter { it !in fresh && hasWords(it.text) }
         val picked = ArrayDeque<String>()
         var size = 0
-        for (line in earlier.takeLast(CONTEXT_LINES).asReversed()) {
+        val context = earlier.filterIndexed { index, line -> index >= earlier.size - CONTEXT_LINES || line !in knownToHermes }
+        for (line in context.asReversed()) {
             val speaker = if (!line.isUser) "Assistant: " else if (line.handled) "User (handled separately): " else "User: "
             val entry = speaker + line.text.trim() + "\n"
             size += entry.length
             if (size > CONTEXT_CHARS) break
             picked.addFirst(entry)
         }
+        // Not the lines that may still grow.
+        knownToHermes += earlier + fresh - setOfNotNull(userLine, modelLine)
         return if (picked.isEmpty()) "" else GptLiveInstructions.CONTEXT_MARKER + picked.joinToString("")
     }
 
@@ -591,6 +602,7 @@ class GptLiveConversationController(
         hangUp()
         lines.clear()
         delegations.clear()
+        knownToHermes.clear()
         handledUntil = NEVER
         notices.clear()
         note = ""
@@ -654,12 +666,17 @@ class GptLiveConversationController(
         const val END_GRACE_MS = 1_500L
         const val END_TIMEOUT_MS = 8_000L
 
-        /** The host keeps room for about this much (`CODEX_HISTORY_MAX_TOKENS` in `gpt_live.py`). */
-        const val HISTORY_CHARS = 6_000
+        /**
+         * OpenAI takes at most 8,192 tokens of history, and a token is rarely less than three bytes in any language.
+         * On the ChatGPT plan the host cuts it to what fits there (`_seeded_items` in `gpt_live.py`).
+         */
+        const val HISTORY_BYTES = 24_000
 
         val NOT_IN_WORDS = Regex("""[^\p{L}\p{M}\p{N}]+""")
+
+        /** iOS sends only these last lines, at most 4,000 characters. */
         const val CONTEXT_LINES = 8
-        const val CONTEXT_CHARS = 4_000
+        const val CONTEXT_CHARS = 24_000
 
         const val RESULT_AFTER_USER_NOTE = "[The user kept talking after asking for this, so this result waited until they finished. If anything they said since hasn't been answered or passed on yet, deal with that first (delegate it if it needs work done). Then say that you have the answer to the earlier request and give what follows, as it asks.]\n\n"
     }

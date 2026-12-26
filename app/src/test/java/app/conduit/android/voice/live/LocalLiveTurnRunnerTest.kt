@@ -282,6 +282,13 @@ class LocalLiveTurnRunnerTest {
     }
 
     @Test
+    fun leavesALongNarratedActionOut() {
+        val filter = SpokenActionFilter()
+        val reply = "Well. *" + "looks out over the harbour ".repeat(30).trim() + "* Yes."
+        assertEquals("Well. Yes.", (reply.chunked(7).joinToString("") { filter.feed(it) } + filter.finish()).replace("  ", " "))
+    }
+
+    @Test
     fun saysHeldWordsBeforeTheCallsOwnLine() {
         val harness = Harness()
         harness.runner.start("t1", "Clear the old logs")

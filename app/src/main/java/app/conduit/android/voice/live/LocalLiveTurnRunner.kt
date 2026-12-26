@@ -1,5 +1,6 @@
 package app.conduit.android.voice.live
 
+import app.conduit.android.voice.SpokenText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -843,6 +844,6 @@ internal class SpokenActionFilter {
     companion object {
         /** An emphasised word or two ("*really*") is speech; an action is longer. */
         const val MINIMUM_ACTION_WORDS = 3
-        const val MAXIMUM_HELD_CHARACTERS = 400
+        const val MAXIMUM_HELD_CHARACTERS = SpokenText.MAXIMUM_HELD_CHARACTERS
     }
 }

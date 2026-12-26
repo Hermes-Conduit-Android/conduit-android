@@ -93,7 +93,8 @@ object DictationFallback {
 object SpokenText {
     /** An emphasised word or two ("*really*") is speech; an action is longer. */
     const val MINIMUM_ACTION_WORDS = 3
-    const val MAXIMUM_HELD_CHARACTERS = 400
+    /** How long an action may be. A `*` that never closes holds the speech back for as many characters (iOS: 400). */
+    const val MAXIMUM_HELD_CHARACTERS = 1_000
 
     fun filter(text: String): String = speakable(dropActions(dropMediaTags(text)))
 

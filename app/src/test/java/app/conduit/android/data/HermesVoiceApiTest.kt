@@ -3,7 +3,9 @@ package app.conduit.android.data
 import app.conduit.android.push.DashboardRequest
 import app.conduit.android.voice.VoiceSpeechOutput
 import app.conduit.android.voice.VoiceSpeechStream
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -52,6 +54,15 @@ class HermesVoiceApiTest {
             HermesVoiceApi(Fake(buildJsonObject { }), { "p" }).transcribe("x")
             fail()
         } catch (e: IOException) { assertEquals("Hermes didn't send back what you said. Try again.", e.message) }
+    }
+
+    @Test fun aTranscriptionThatTakesTooLongFailsInsteadOfCountingAsCancelled() = runTest {
+        val silent = object : DashboardRequest {
+            override suspend fun request(method: String, path: String, profile: String, query: List<Pair<String, String>>, body: JsonObject?): JsonObject =
+                awaitCancellation()
+        }
+        val error = runCatching { HermesVoiceApi(silent, { "p" }).transcribe("x") }.exceptionOrNull()
+        assertTrue("$error", error is IOException)
     }
 
     @Test fun speakDecodesTheAudio() = runBlocking {

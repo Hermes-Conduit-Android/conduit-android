@@ -79,6 +79,18 @@ class VoiceModelsTest {
         assertEquals("Keep *this open", flushed)
     }
 
+    @Test fun aLongNarratedActionIsLeftOutAndAnUnclosedOneIsSaidAfterAThousandCharacters() {
+        val narration = "looks out over the harbour ".repeat(30).trim()
+        assertEquals("Well. Yes.", SpokenText.filter("Well. *$narration* Yes."))
+        val filter = SpokenText.StreamFilter()
+        val out = "Well. *$narration* Yes.".chunked(7).joinToString("") { filter.append(it) } + filter.finish()
+        assertEquals("Well. Yes.", out)
+
+        val unclosed = SpokenText.StreamFilter()
+        assertEquals("", unclosed.append("*" + "a".repeat(998)))
+        assertEquals("*" + "a".repeat(999), unclosed.append("a"))
+    }
+
     @Test fun streamFilterMatchesWholeTextAcrossSplitMediaTagsAndBoundaries() {
         fun stream(vararg chunks: String): String {
             val f = SpokenText.StreamFilter()
