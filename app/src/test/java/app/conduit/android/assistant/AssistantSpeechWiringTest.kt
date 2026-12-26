@@ -3,6 +3,7 @@ package app.conduit.android.assistant
 import android.Manifest
 import android.app.Notification
 import android.content.Intent
+import android.media.AudioManager
 import android.os.Bundle
 import android.os.Looper
 import android.os.PowerManager
@@ -320,6 +321,61 @@ class AssistantSpeechWiringTest {
             app.replies.stop(); pass(100); assertFalse(next.get().activeSpeech!!.isHeld)
         }
     }
+
+    private fun focusChange(change: Int) {
+        shadowOf(app.getSystemService(AudioManager::class.java)).lastAudioFocusRequest.listener.onAudioFocusChange(change)
+    }
+
+    @Test fun `an interrupted reply resumes in Read Aloud after a swipe up`() = whileSpeaking { controller, _ ->
+        focusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
+        controller.get().openInConduit(); pass(300)
+        assertTrue(app.readAloud.holdsAdopted); assertTrue(app.readAloud.isPaused)
+        focusChange(AudioManager.AUDIOFOCUS_GAIN)
+        assertEquals(ReplyState.Playing, now.state); assertFalse(app.readAloud.isPaused)
+    }
+
+    @Test fun `an interrupted reply resumes when handed back to the assistant`() = whileSpeaking { controller, _ ->
+        allowBubble()
+        openAgain(controller, between = { focusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) }) { next ->
+            val speech = next.get().activeSpeech!!
+            assertEquals(AssistantSpeech.State.Paused, speech.state)
+            focusChange(AudioManager.AUDIOFOCUS_GAIN)
+            assertEquals(AssistantSpeech.State.Preparing, speech.state)
+        }
+    }
+
+    @Test fun `Pause during a prompt keeps the reply paused across both moves`() = whileSpeaking { controller, _ ->
+        allowBubble()
+        focusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
+        openAgain(controller, between = { app.replies.pause() }) { _ ->
+            focusChange(AudioManager.AUDIOFOCUS_GAIN)
+            assertEquals(ReplyState.Paused, now.state)
+        }
+    }
+
+    @Test fun `unplugging headphones during a prompt cancels resume in Read Aloud`() = whileSpeaking { controller, _ ->
+        val service = Robolectric.buildService(ReplyMediaService::class.java).create().startCommand(0, 1)
+        try {
+            focusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
+            controller.get().openInConduit(); pass(300)
+            app.sendBroadcast(Intent(AudioManager.ACTION_AUDIO_BECOMING_NOISY)); pass(100)
+            focusChange(AudioManager.AUDIOFOCUS_GAIN)
+            assertTrue(app.readAloud.isPaused)
+            app.replies.resume(); assertEquals(ReplyState.Playing, now.state)
+        } finally { service.destroy() }
+    }
+
+    private fun endsInterruptedReading(end: () -> Unit) = whileSpeaking { controller, _ ->
+        focusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
+        controller.get().openInConduit(); pass(300); assertTrue(app.readAloud.holdsAdopted)
+        end()
+        focusChange(AudioManager.AUDIOFOCUS_GAIN)
+        assertFalse(app.readAloud.holdsAdopted); assertEquals(ReplyState.None, now.state)
+    }
+
+    @Test fun `signing out ends the interrupted reading`() = endsInterruptedReading { app.connection.onSignedOut!!() }
+    @Test fun `switching dashboards ends the interrupted reading`() = endsInterruptedReading { app.connection.onDashboardChanged!!("other") }
+    @Test fun `switching profiles ends the interrupted reading`() = endsInterruptedReading { app.connection.onProfileChanged!!("other") }
 
     @Test fun `a paused reply comes back paused`() = whileSpeaking { controller, _ ->
         allowBubble()

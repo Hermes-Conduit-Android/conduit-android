@@ -65,13 +65,22 @@ class ReplyPlayback(
     /** Paused by a call or a prompt, not by the person: it goes on when that ends. */
     private var resumeOnGain = false
 
+    private var handoffTo: Source? = null
+
+    /** Only the same reply changing hands can take a pending resume with it. */
+    fun handoff(from: Source, to: Source, take: () -> Boolean): Boolean {
+        if (source !== from || !resumeOnGain) return take()
+        handoffTo = to
+        return try { take() } finally { handoffTo = null }
+    }
+
     fun report(from: Source, name: String, state: ReplyState) {
         if (state == ReplyState.None) reports.remove(from) ?: return else reports[from] = Now(name, state)
         // One voice at a time. A reply still being thought about isn't one yet, so it waits its turn.
         val replaced = if (state.isHeld) reports.filter { it.key !== from && it.value.state.isHeld }.keys else emptySet()
         reports.keys.removeAll(replaced)
         val shown = reports.entries.lastOrNull { it.value.state.isHeld } ?: reports.entries.lastOrNull()
-        if (shown?.key !== source) resumeOnGain = false
+        if (shown?.key !== source && !(from === handoffTo && state == ReplyState.Paused)) resumeOnGain = false
         source = shown?.key
         val before = _now.value.state
         _now.value = shown?.value ?: Now()

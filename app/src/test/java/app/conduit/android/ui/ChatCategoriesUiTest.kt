@@ -1,13 +1,22 @@
 package app.conduit.android.ui
 
 import android.app.Application
+import android.provider.Settings
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Flight
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -17,9 +26,13 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
+import androidx.test.core.app.ApplicationProvider
 import app.conduit.android.data.AppStrings
 import app.conduit.android.data.ChatCategoriesScope
 import app.conduit.android.data.ChatCategoriesStorage
@@ -28,9 +41,15 @@ import app.conduit.android.data.CombinedDashboard
 import app.conduit.android.data.Credentials
 import app.conduit.android.data.DashboardMark
 import app.conduit.android.data.InMemoryCredentialStore
+import app.conduit.android.data.NeedsYouItem
+import app.conduit.android.data.NeedsYouKind
 import app.conduit.android.data.SessionSource
 import app.conduit.android.net.AuthMode
 import app.conduit.android.proto.SessionSummary
+import app.conduit.android.ui.theme.AccentChoice
+import app.conduit.android.ui.theme.ConduitColors
+import app.conduit.android.ui.theme.CustomAccentColor
+import app.conduit.android.ui.theme.CustomAccentColorPick
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -44,6 +63,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowToast
 
 /**
@@ -91,6 +111,7 @@ class ChatCategoriesUiTest {
 
     private fun show(
         vararg rows: SessionSummary, search: String = "", sources: Set<SessionSource> = emptySet(), all: AllChats? = null,
+        waits: List<NeedsYouItem> = emptyList(), local: LocalChatFilter = LocalChatFilter.None,
     ) {
         connection.sessionsResult = rows.toList()
         connection.saved = credentials.load()
@@ -99,22 +120,23 @@ class ChatCategoriesUiTest {
             MaterialTheme {
                 val state by viewModel.state.collectAsState()
                 var prompt by remember { mutableStateOf<ChatCategoryPrompt?>(null) }
+                var collapsed by remember { mutableStateOf(emptySet<String>()) }
                 V2ChatsTab(
                     state = state,
                     stripProfiles = listOf("default"),
                     botsByName = emptyMap(),
                     botStatuses = emptyMap(),
-                    needsYouItems = emptyList(),
+                    needsYouItems = waits,
                     botPictures = emptyMap(),
                     profilePictures = rememberBotPictures({ null }),
                     projects = emptyList(),
                     searchQuery = search,
                     searchExpanded = false,
-                    localFilter = LocalChatFilter.None,
+                    localFilter = local,
                     needsYouCount = 0,
                     inboxAvailable = false,
                     inboxUnreadCount = 0,
-                    collapsedSections = emptySet(),
+                    collapsedSections = collapsed,
                     allChats = all,
                     onPickProfile = {},
                     onOpenProfiles = {},
@@ -135,8 +157,10 @@ class ChatCategoriesUiTest {
                     onOpenArtifacts = {},
                     onOpenScheduledJobs = {},
                     onOpenReorderPinned = {},
-                    onToggleSection = {},
+                    onToggleSection = { collapsed = if (it in collapsed) collapsed - it else collapsed + it },
                     categoryActions = ChatCategoryActions(
+                        onUseFolders = viewModel::setUseFolders,
+                        onToggleFolder = viewModel::toggleFolder,
                         onToggleFold = { viewModel.toggleCategoryFold(it) },
                         onMove = { name, step, shown -> viewModel.moveCategory(name, step, shown) },
                         onPrompt = { prompt = it },
@@ -153,6 +177,8 @@ class ChatCategoriesUiTest {
                 ChatCategoryPrompts(
                     prompt = prompt,
                     names = state.categories.names,
+                    useFolders = state.useFolders,
+                    onUseFolders = viewModel::setUseFolders,
                     categoryOf = state::categoryOf,
                     onPrompt = { prompt = it },
                     onFile = viewModel::fileChat,
@@ -318,5 +344,196 @@ class ChatCategoriesUiTest {
         compose.onNodeWithContentDescription("Filter chats", useUnmergedTree = true).performClick()
         compose.onNodeWithText("Sources").assertExists()
         compose.onNodeWithText("Show in Chats").assertDoesNotExist()
+    }
+
+    @Test fun `folders keep filed chats together below pins and above today`() {
+        file("Travel", "pin", "now", "last")
+        show(chat("pin", 0, pinned = true), chat("now", 0).copy(preview = "Flight options"),
+            chat("loose", 0), chat("old", 1), chat("last", 2))
+        compose.onNodeWithContentDescription("Filter chats", useUnmergedTree = true).performClick()
+        text("Category display").assertExists()
+        text("Folders").performClick()
+        assertOrder("Pinned", "Chat pin", "Folders", "Travel", "Chat now · Flight options", "Today", "Chat loose", "Yesterday", "Chat old")
+        assertGone("Chat last")
+        compose.onNodeWithContentDescription("Travel folder, 2 chats, Closed").assertExists()
+        text("Travel").performClick()
+        assertOrder("Chat pin", "Travel", "Chat now", "Chat last", "Today", "Chat loose", "Yesterday", "Chat old")
+    }
+
+    @Test fun `hidden marks move from closed folder to show more and folded group`() {
+        store.setUseFolders(true)
+        val rows = (1..7).map { chat("r$it", it, unread = it == 7) }
+        file("Travel", *rows.map { it.id }.toTypedArray())
+        val wait = NeedsYouItem("wait", "default", NeedsYouKind.APPROVAL, listOf("r7"))
+        show(*rows.toTypedArray(), waits = listOf(wait))
+        fun marks() {
+            compose.onNodeWithContentDescription("Unread", useUnmergedTree = true).assertExists()
+            compose.onNodeWithContentDescription("1 waiting", useUnmergedTree = true).assertExists()
+        }
+        text("Chat r7 · Awaiting your approval").assertExists()
+        marks()
+        text("Travel").performClick()
+        text("Chat r5").assertExists()
+        assertGone("Chat r6")
+        marks()
+        val dot = compose.onNodeWithContentDescription("Unread", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertTrue(dot.left > text("Show 2 more").getUnclippedBoundsInRoot().right)
+        text("Show 2 more").performClick()
+        text("Chat r7").assertExists()
+        text("Folders").performClick()
+        assertGone("Travel")
+        marks()
+    }
+
+    @Test fun `search ignores folders`() {
+        store.setUseFolders(true)
+        file("Travel", "a")
+        show(chat("a", 1), search = "chat A")
+        assertGone("Folders")
+        assertOrder("Yesterday", "Chat a")
+    }
+
+    @Test fun `unread stays flat with folders on`() {
+        store.setUseFolders(true)
+        file("Travel", "a", "b")
+        show(chat("a", 1, unread = true), chat("b", 1), local = LocalChatFilter.Unread)
+        assertGone("Folders")
+        assertGone("Chat b")
+        text("Chat a").assertExists()
+    }
+
+    @Test fun `source alone keeps folders and last filing leaving removes its folder`() {
+        store.setUseFolders(true)
+        file("Travel", "a", "b")
+        show(chat("a", 1), chat("b", 1, source = "telegram").copy(model = "example"),
+            sources = setOf(SessionSource.Telegram))
+        assertOrder("Travel", "Chat b")
+        compose.onNodeWithContentDescription("Travel folder, 1 chat, Closed").assertExists()
+        compose.runOnIdle { store.file(setOf("b"), "b", "default", null) }
+        assertGone("Folders")
+        assertOrder("Yesterday", "Chat b")
+    }
+
+    @Test fun `manage categories switches the list and the folder menu follows a rename`() {
+        file("Shopping", "a")
+        show(chat("loose", 0), chat("a", 1))
+        text("Chat loose").performTouchInput { longClick() }
+        text("Category").performClick()
+        text("Manage Categories…").performClick()
+        text("Folders").performClick()
+        compose.onNodeWithContentDescription("Close Manage Categories").performClick()
+        compose.onNodeWithContentDescription("Shopping, Category options").performClick()
+        text("Rename").performClick()
+        compose.onNode(hasSetTextAction()).performTextReplacement("Travel")
+        text("Save").performClick()
+        text("Travel").assertExists()
+        assertEquals(Icons.Rounded.Flight, folderIcon(store.categories.value.names.single()))
+        compose.onNodeWithContentDescription("Travel, Category options").performClick()
+        text("Delete").performClick()
+        text("Delete").performClick()
+        assertGone("Folders")
+        assertOrder("Yesterday", "Chat a")
+    }
+
+    @Test fun `folder icons share feed matches and use a plain fallback`() {
+        assertEquals(Icons.Rounded.ShoppingCart, folderIcon("Shopping"))
+        assertEquals(Icons.Rounded.Folder, folderIcon("Reports"))
+        assertEquals(Icons.Rounded.Flight, folderIcon("Flights"))
+    }
+
+    @Test fun `folder tint stays separate from teal accents`() {
+        assertEquals(ConduitColors.feed(3), ConduitColors.folder(AccentChoice.AMBER))
+        assertEquals(ConduitColors.feed(6), ConduitColors.folder(AccentChoice.TEAL))
+        val custom = CustomAccentColorPick(CustomAccentColor.fromHex("#39B6BF")!!)
+        assertEquals(ConduitColors.feed(6), ConduitColors.folder(custom))
+    }
+
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test fun `long folder name yields to count waiting badge and time at 150 percent`() {
+        val name = "Travel plans and flight options"
+        val rows = listOf(chat("a", 1), chat("b", 2, unread = true))
+        val time = sessionTime(ApplicationProvider.getApplicationContext<Application>(), rows.first().updatedAt!!)
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.5f)) {
+                ChatFolderRow(
+                    name, rows, true, { it.id == "b" }, { false }, emptyMap(), true, listOf(name), ChatCategoryActions(),
+                )
+            }
+        }
+        fun layout(label: String): TextLayoutResult {
+            val results = mutableListOf<TextLayoutResult>()
+            text(label).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
+            return results.single()
+        }
+        fun bounds(label: String) = compose.onNodeWithContentDescription(label, useUnmergedTree = true)
+            .assertIsDisplayed().getUnclippedBoundsInRoot()
+        val title = text(name).assertIsDisplayed().getUnclippedBoundsInRoot()
+        val count = text("2").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val badge = bounds("1 waiting")
+        val stamp = text(time).assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue(layout(name).isLineEllipsized(0))
+        for (label in listOf("2", time)) {
+            val result = layout(label)
+            assertTrue(
+                "$label at ${result.layoutInput.style.fontSize} in ${result.size} needs ${result.multiParagraph.maxIntrinsicWidth}",
+                !result.hasVisualOverflow,
+            )
+        }
+        assertTrue(bounds("Unread").right < title.left)
+        assertTrue(title.right < count.left && count.right < badge.left && badge.right < stamp.left)
+        assertTrue(stamp.top < title.bottom && stamp.bottom > title.top)
+        assertEquals(68f, title.left.value, 1f)
+        assertEquals(304f, bounds("$name, Category options").right.value, 1f)
+    }
+
+    @Test fun `large text folder speaks its state and fits a narrow screen`() {
+        val rows = listOf(chat("a", 0), chat("b", 1, unread = true))
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 2f)) {
+                var closed by remember { mutableStateOf(true) }
+                ChatFolderRow(
+                    "Travel", rows, closed, { it.id == "b" }, { true }, emptyMap(), true, listOf("Travel"),
+                    ChatCategoryActions(onToggleFolder = { closed = !closed }),
+                )
+            }
+        }
+        compose.onNodeWithContentDescription("Travel folder, 2 chats, Closed").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Unread").assertExists()
+        compose.onNodeWithContentDescription("1 waiting").assertExists()
+        val preview = text("Chat b · Awaiting your approval").assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue(preview.left.value >= 0 && preview.right.value <= 320 && preview.bottom.value <= 900)
+        text("Travel").performClick()
+        compose.onNodeWithContentDescription("Travel folder, 2 chats, Open").assertIsDisplayed()
+    }
+
+    @Test fun `working takes priority over a newer cached preview and the preview switch hides text`() {
+        val rows = listOf(chat("a", 0), chat("b", 1))
+        // Keep the working orb still so Compose can reach idle between updates.
+        Settings.Global.putFloat(
+            ApplicationProvider.getApplicationContext<Application>().contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 0f,
+        )
+        var running by mutableStateOf(true)
+        var previews by mutableStateOf(true)
+        compose.setContent {
+            ChatFolderRow(
+                "Travel", rows, true, { false }, { running && it.id == "b" },
+                mapOf("a" to "Flight options"), previews, listOf("Travel"), ChatCategoryActions(),
+            )
+        }
+        text("Chat b · Working").assertExists()
+        compose.runOnIdle { running = false }
+        text("Chat a · Flight options").assertExists()
+        compose.runOnIdle { previews = false }
+        text("Chat a").assertExists()
+    }
+
+    @Test fun `folder sorts same day updates newest first`() {
+        file("Travel", "a", "b")
+        store.setUseFolders(true)
+        val latest = chat("b", 0).copy(preview = "Flight options")
+        show(chat("a", 0).copy(updatedAt = latest.updatedAt!! - 1), latest)
+        text("Chat b · Flight options").assertExists()
+        text("Travel").performClick()
+        assertOrder("Chat b", "Chat a")
     }
 }

@@ -12,6 +12,8 @@ import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Flight
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.ForkRight
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LocalShipping
@@ -71,6 +73,9 @@ internal fun FeedMarkCircle(look: FeedLook, modifier: Modifier = Modifier, muted
     }
 }
 
+internal fun folderIcon(name: String): ImageVector =
+    FeedIcon.suggested(name, "").image ?: Icons.Rounded.Folder
+
 /** Null for the letter. */
 private val FeedIcon.image: ImageVector?
     get() = when (this) {
@@ -91,4 +96,5 @@ private val FeedIcon.image: ImageVector?
         FeedIcon.CAR -> Icons.Rounded.DirectionsCar
         FeedIcon.SHOPPING -> Icons.Rounded.ShoppingCart
         FeedIcon.SENSOR -> Icons.Rounded.Sensors
+        FeedIcon.TRAVEL -> Icons.Rounded.Flight
     }

@@ -256,4 +256,36 @@ class ChatCategoriesStoreTest {
         advanceUntilIdle()
         assertTrue(Phone(this, host, memory).store.folded.value.isEmpty())
     }
+
+    @Test fun `display and open folders survive restart independently from sections and sync`() = runTest {
+        val host = Host()
+        val phone = Phone(this, host)
+        assertEquals(false, phone.store.useFolders.value)
+        phone.memory.values["display"] = "unknown"
+        assertEquals(false, Phone(this, host, phone.memory).store.useFolders.value)
+        phone.file("a", "Travel")
+        phone.store.toggleFold("Travel")
+        phone.store.setUseFolders(true)
+        phone.store.toggleFolder("Travel")
+        phone.store.rename("Travel", "Reports")
+        settle()
+        val restored = Phone(this, host, phone.memory).store
+        assertTrue(restored.useFolders.value)
+        assertEquals(setOf("reports"), restored.openFolders.value)
+        restored.setUseFolders(false)
+        restored.toggleFold("Reports")
+        assertTrue(restored.folded.value.isEmpty())
+        assertEquals(setOf("reports"), restored.openFolders.value)
+        val other = Phone(this, host).store
+        other.sync()
+        assertEquals(listOf("Reports"), other.categories.value.names)
+        assertEquals(false, other.useFolders.value)
+        assertTrue(other.openFolders.value.isEmpty())
+        restored.delete("Reports")
+        assertTrue(restored.openFolders.value.isEmpty())
+        phone.file("b", "Shopping")
+        phone.store.toggleFolder("Shopping")
+        phone.file("b", null)
+        assertTrue("shopping" !in phone.store.openFolders.value)
+    }
 }

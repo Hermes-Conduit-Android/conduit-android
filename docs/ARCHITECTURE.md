@@ -582,8 +582,9 @@ plus the translucent `AssistantActivity` (`ACTION_ASSIST`/`ACTION_VOICE_COMMAND`
   `NotificationAvatarCache` and is drawn once; only the ring redraws, and only while thinking or speaking with motion allowed.
   Android hides the window on the lock screen and wherever an app refuses overlays.
 - **Reply playback.** `voice/ReplyPlayback.kt` is the one owner in front of the assistant's reply and `ReadAloudController`:
-  audio focus (pause on loss, resume only after a short interruption), one voice at a time, and the state that
-  `voice/ReplyMediaService.kt` shows. That is a `mediaPlayback` foreground service with a platform `MediaSession`; it starts
+  audio focus, one voice at a time, and the state that
+  `voice/ReplyMediaService.kt` shows. After a temporary focus loss, only an explicit handoff of the same
+  paused reply carries the pending resume to a new source. The service is a `mediaPlayback` foreground service with a platform `MediaSession`; it starts
   while the overlay is still visible, stops itself when there is nothing to control or the chat waits for the person, and puts
   only the bot's name (or "Read Aloud") in its metadata. If Android refuses it, the reply plays on without controls.
 

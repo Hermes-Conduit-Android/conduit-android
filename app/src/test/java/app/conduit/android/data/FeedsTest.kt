@@ -164,4 +164,14 @@ class FeedsTest {
         assertEquals(4_000, prompt.count { it == '~' })
         assertTrue(prompt.contains("Run: https://example.com/1"))
     }
+
+    @Test fun `travel suggestions leave every existing feed keyword intact`() {
+        for (icon in FeedIcon.entries) {
+            for (word in icon.words) assertEquals(word, icon, FeedIcon.suggested(word, ""))
+        }
+        for (word in listOf("travel", "trips", "flight", "holidays", "vacation", "itinerary")) {
+            assertEquals(FeedIcon.TRAVEL, FeedIcon.suggested(word, ""))
+        }
+        assertEquals(FeedIcon.SHOPPING, FeedIcon.suggested("Travel deals", ""))
+    }
 }

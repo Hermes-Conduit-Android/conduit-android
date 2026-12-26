@@ -83,7 +83,9 @@ data class SessionsUiState(
     val mutes: ChatMutes = ChatMutes(),
     /** The dashboard's chat categories; the Chats list draws a heading for each. */
     val categories: ChatCategories = ChatCategories(),
-    /** Folded headings, by `BotCategories.key`. */
+    val useFolders: Boolean = false,
+    /** Open folders and folded sections are independent, both keyed by `BotCategories.key`. */
+    val openFolders: Set<String> = emptySet(),
     val foldedCategories: Set<String> = emptySet(),
 ) {
     /** The category [session] is filed under. */
@@ -161,6 +163,9 @@ class SessionsViewModel(
 
     /** Pins drawn from the saved list: a live listing drops those the host no longer reports. */
     private var savedPins: Set<String> = emptySet()
+
+    /** How many times each chat was pinned or unpinned here, so a late answer can tell it is old. */
+    private val pinTurns = mutableMapOf<String, Int>()
 
     /** Pulse's home chat (iOS `pulseHomeChat`): its row never lists as a chat. */
     private var pulseHomeChatId: String? = null
@@ -244,7 +249,14 @@ class SessionsViewModel(
             }
         }
         categoryStore?.let { store ->
-            _state.update { it.copy(categories = store.categories.value, foldedCategories = store.folded.value) }
+            _state.update {
+                it.copy(
+                    categories = store.categories.value, foldedCategories = store.folded.value,
+                    useFolders = store.useFolders.value, openFolders = store.openFolders.value,
+                )
+            }
+            viewModelScope.launch { store.useFolders.collect { enabled -> _state.update { it.copy(useFolders = enabled) } } }
+            viewModelScope.launch { store.openFolders.collect { keys -> _state.update { it.copy(openFolders = keys) } } }
             viewModelScope.launch { store.categories.collect { filed -> _state.update { it.copy(categories = filed) } } }
             viewModelScope.launch { store.folded.collect { keys -> _state.update { it.copy(foldedCategories = keys) } } }
         }
@@ -503,7 +515,7 @@ class SessionsViewModel(
     }
 
     private fun dropRow(id: String) {
-        (rows + cronRows).firstOrNull { it.id == id }?.let(::dropFromPinOrder)
+        (rows + cronRows).firstOrNull { it.id == id }?.let { dropFromPinOrder(it) }
         rows = rows.filterNot { it.id == id }
         cronRows = cronRows.filterNot { it.id == id }
         profileSnapshots.remove(_state.value.currentProfile)
@@ -536,12 +548,18 @@ class SessionsViewModel(
         val pinned = session.id !in _state.value.pinnedIds
         val order = SessionManagement.withPin(_state.value.pinnedIds, session.id, pinned)
         profileSnapshots.remove(_state.value.currentProfile)
+        val profile = _state.value.currentProfile
+        val dashboard = activeDashboardId()
+        val turn = (pinTurns[session.id] ?: 0) + 1
+        pinTurns[session.id] = turn
+        // A new pin goes on top. An unpinned chat loses its place only once Hermes takes the unpin.
         if (pinned) savedPins -= session.id
-        dropFromPinOrder(session)
+        if (pinned) dropFromPinOrder(session)
         publish(order = order)
         viewModelScope.launch {
             try {
-                connection.setPinned(session.id, pinned, _state.value.currentProfile)
+                connection.setPinned(session.id, pinned, profile)
+                if (!pinned && pinTurns[session.id] == turn) dropFromPinOrder(session, profile, dashboard)
                 reloadInternal(clearError = false)
             } catch (t: Throwable) {
                 val where = if (pinned) "Pinned on this phone only." else "Unpinned on this phone only."
@@ -555,6 +573,8 @@ class SessionsViewModel(
      * pins can be in the order too (Pulse's home chat, a workstream's), so places there don't count.
      */
     fun movePinned(id: String, to: Int) {
+        // Until a profile switch commits, the chats shown can still be the last profile's.
+        if (_state.value.currentProfile != committedProfile) return
         val shown = _state.value.pinnedAll.map { it.id }
         val moved = SessionManagement.moved(shown, shown.indexOf(id), to)
         if (moved == shown) return
@@ -566,8 +586,12 @@ class SessionsViewModel(
     private fun arranged(pins: List<String>, sessions: List<SessionSummary>, profile: String): List<String> =
         pinOrders?.arrange(activeDashboardId(), profile, pins, sessions) ?: pins
 
-    private fun dropFromPinOrder(chat: SessionSummary) {
-        pinOrders?.drop(activeDashboardId(), _state.value.currentProfile, chat)
+    private fun dropFromPinOrder(
+        chat: SessionSummary,
+        profile: String = _state.value.currentProfile,
+        dashboard: String? = activeDashboardId(),
+    ) {
+        pinOrders?.drop(dashboard, profile, chat)
     }
 
     // --- archive / delete ---
@@ -692,6 +716,10 @@ class SessionsViewModel(
 
     /** Moves a heading one place ([step] -1 or 1) among the [shown] ones. */
     fun moveCategory(name: String, step: Int, shown: List<String>) = categoryStore?.move(name, step, shown)
+
+    fun setUseFolders(enabled: Boolean) { categoryStore?.setUseFolders(enabled) }
+
+    fun toggleFolder(name: String) { categoryStore?.toggleFolder(name) }
 
     fun toggleCategoryFold(name: String) = categoryStore?.toggleFold(name)
 
