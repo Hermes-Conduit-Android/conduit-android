@@ -18,10 +18,18 @@ internal class FakeSpeaker(private val handedOver: ReplySpeaker? = null) : Assis
     private var onStart: (() -> Unit)? = null
     private var onEnd: ((ReplySpeaker.Outcome) -> Unit)? = null
 
-    override fun speak(text: String, useHermes: Boolean, rate: Float, onStart: () -> Unit, onEnd: (ReplySpeaker.Outcome) -> Unit) {
+    /** The last call still takes words. */
+    var takesWords = false; private set
+
+    override fun begin(useHermes: Boolean, rate: Float, onStart: () -> Unit, onEnd: (ReplySpeaker.Outcome) -> Unit): AssistantReplySpeaker.Words {
         finish(ReplySpeaker.Outcome.Stopped) // As ReplySpeaker, a new reply ends the last one first.
-        calls += Call(text, useHermes, rate); this.onEnd = onEnd; this.onStart = onStart
+        val mine = calls.size
+        calls += Call("", useHermes, rate); this.onEnd = onEnd; this.onStart = onStart; takesWords = true
         if (startsAtOnce) startSound()
+        return object : AssistantReplySpeaker.Words {
+            override fun append(text: String) { if (takesWords) calls[mine] = calls[mine].copy(text = calls[mine].text + text) }
+            override fun finish() { if (mine == calls.lastIndex) takesWords = false }
+        }
     }
     fun startSound() { val cb = onStart; onStart = null; cb?.invoke() }
     override fun pause() { pauseCount++ }
@@ -45,6 +53,37 @@ class AssistantSpeechTest {
         assertEquals(AssistantSpeech.State.Playing, speech.state); assertTrue(ended.isEmpty())
         speaker.finish()
         assertFalse(speech.isHeld); assertEquals(listOf<ReplySpeaker.Outcome>(ReplySpeaker.Outcome.Finished), ended)
+    }
+
+    @Test fun `words written after a pause in writing follow the ones before, paused if those were`() {
+        val speaker = FakeSpeaker(); val speech = AssistantSpeech(speaker); val ended = mutableListOf<ReplySpeaker.Outcome>()
+        speech.onEnd = { ended += it }
+        val reply = speech.speak("One.", useHermes = true, rate = 1f, isWhole = false)
+        reply.append(" Two."); reply.pauseWriting(); assertFalse(speaker.takesWords)
+        reply.append(" Three."); assertEquals(listOf("One. Two."), speaker.calls.map { it.text })
+        speech.pause(); speaker.finish()
+        assertEquals(listOf("One. Two.", " Three."), speaker.calls.map { it.text }); assertTrue(ended.isEmpty())
+        assertEquals(AssistantSpeech.State.Paused, speech.state); assertEquals(2, speaker.pauseCount)
+        reply.finish(); assertFalse(speaker.takesWords)
+        speech.resume(); speaker.finish(); assertFalse(speech.isHeld); assertEquals(1, ended.size)
+    }
+
+    @Test fun `words read to the end leave no reply held until more are written`() {
+        val speaker = FakeSpeaker(); val speech = AssistantSpeech(speaker); var begun = 0
+        speech.onBegin = { begun++ }
+        val reply = speech.speak("One.", useHermes = true, rate = 1f, isWhole = false)
+        reply.pauseWriting(); speaker.finish(); assertFalse(speech.isHeld); assertFalse(reply.isHeld)
+        reply.append(" Two."); assertTrue(reply.isHeld); assertEquals(2, begun)
+        speech.stop(); reply.append(" Three."); reply.finish()
+        assertFalse(speech.isHeld); assertEquals(listOf("One.", " Two."), speaker.calls.map { it.text })
+    }
+
+    @Test fun `a reply handed over half written is told to finish`() {
+        val speaker = FakeSpeaker(handedOver = real); val speech = AssistantSpeech(speaker)
+        val reply = speech.speak("Here is", useHermes = true, rate = 1f, isWhole = false); reply.append(" your note.")
+        assertTrue(speech.handoff { _, text, _ -> text == "Here is your note." })
+        reply.append(" Late."); reply.finish()
+        assertFalse(speaker.takesWords); assertEquals(listOf("Here is your note."), speaker.calls.map { it.text })
     }
 
     @Test fun `a reply is being prepared until its sound starts, also across a pause`() {

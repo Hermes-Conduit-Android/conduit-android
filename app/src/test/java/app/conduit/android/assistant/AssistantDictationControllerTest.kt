@@ -29,6 +29,7 @@ class AssistantDictationControllerTest {
     private class FakeChatPort : VoiceChatPort {
         val state = MutableStateFlow(emptyList<ChatMessage>() to false)
         override val updates = state
+        override val waitsForUser = MutableStateFlow(false)
         val sent = mutableListOf<String>(); var onSend: () -> Unit = {}
         override fun send(text: String) { sent += text; onSend() }
         override fun stop() = Unit
@@ -45,11 +46,11 @@ class AssistantDictationControllerTest {
         speech: AssistantSpeech = AssistantSpeech(speaker),
         onBeforeSpeak: () -> Unit = {},
     ) = AssistantDictationController(
-        chat, listener, speech, { DictationEngine.Android }, { speaksWithHermes }, { speechRate },
-        onBeforeSpeak = onBeforeSpeak,
+        chat, listener, speech,
+        AssistantTurn(chat, Dispatchers.Unconfined) { onBeforeSpeak(); speech.speak(it, speaksWithHermes, speechRate, isWhole = false) },
+        { DictationEngine.Android },
         onConfirmationWords = onConfirmationWords,
         onBusyChatWords = onBusyChatWords,
-        dispatcher = Dispatchers.Unconfined,
     )
 
     private fun driveToSpeaking(chat: FakeChatPort, listener: FakeListener, controller: AssistantDictationController, prompt: String = "Tell me a story", reply: String = "Once upon a time...") {
@@ -160,6 +161,100 @@ class AssistantDictationControllerTest {
         }
         fun assertListeningWithReplyHeld() {
             assertEquals(AssistantDictationPhase.Listening, controller.phase); assertEquals(AssistantSpeech.State.Paused, speech.state)
+        }
+    }
+
+    /** A voice loop whose first reply is being read while Hermes still writes it. */
+    private inner class Writing(
+        onConfirmationWords: (Any?, String) -> AssistantConfirmationOutcome = { _, _ -> AssistantConfirmationOutcome.NotMatched },
+    ) {
+        val chat = FakeChatPort(); val listener = FakeListener(); val speaker = FakeSpeaker(); val speech = AssistantSpeech(speaker)
+        val queued = mutableListOf<String>()
+        val controller = buildController(chat, listener, speaker, onConfirmationWords = onConfirmationWords, onBusyChatWords = { speech.stop(); queued += it }, speech = speech)
+        val heard get() = speaker.calls.map { it.text }
+        private val user = ChatMessage(id = "u1", role = Role.User, text = "Tell me a story")
+
+        init {
+            controller.start(); listener.emit(VoiceListener.Result.Words(user.text)); write("Once upon")
+            assertEquals(AssistantDictationPhase.Speaking, controller.phase); assertEquals(listOf("Once upon"), heard)
+        }
+
+        fun write(text: String, busy: Boolean = true) { chat.state.value = listOf(user, ChatMessage(id = "a1", role = Role.Assistant, text = text)) to busy }
+    }
+
+    @Test fun `a reply is read while it is written and the mic opens only after its last words`() = with(Writing()) {
+        write("Once upon a time"); write("Once upon a time.", busy = false)
+        assertEquals(listOf("Once upon a time."), heard); assertFalse(speaker.takesWords); assertEquals(1, listener.listenCount)
+        speaker.finish(); assertEquals(AssistantDictationPhase.Listening, controller.phase)
+        controller.release()
+    }
+
+    @Test fun `Talk holds a half-written reply, which goes on with what was written meanwhile`() = with(Writing()) {
+        controller.toggleMic(); val cancels = listener.cancelCount
+        write("Once upon a time"); assertEquals(AssistantDictationPhase.Listening, controller.phase)
+        assertEquals(AssistantSpeech.State.Paused, speech.state); assertEquals(cancels, listener.cancelCount)
+        listener.emit(VoiceListener.Result.Silence); assertEquals(AssistantDictationPhase.Speaking, controller.phase)
+        controller.toggleMic(); write("Once upon a time.", busy = false); assertEquals(AssistantDictationPhase.Listening, controller.phase)
+        controller.toggleSpeech(); assertEquals(AssistantSpeech.State.Playing, speech.state)
+        assertEquals(listOf("Once upon a time."), heard)
+        controller.release()
+    }
+
+    @Test fun `new words over a half-written reply end it, wait for it to be done and get their own answer read`() = with(Writing()) {
+        controller.toggleMic(); listener.emit(VoiceListener.Result.Words("And shoes?"))
+        assertFalse(speech.isHeld); assertEquals(AssistantDictationPhase.Thinking, controller.phase)
+        assertEquals("And shoes?", controller.pendingUserText); assertEquals(1, chat.sent.size)
+        write("Once upon a time"); assertEquals(1, chat.sent.size)
+        write("Once upon a time.", busy = false); assertEquals(listOf("Tell me a story", "And shoes?"), chat.sent)
+
+        val asked = chat.state.value.first + ChatMessage(id = "u2", role = Role.User, text = "And shoes?")
+        chat.state.value = asked to true; assertEquals("", controller.pendingUserText)
+        chat.state.value = asked + ChatMessage(id = "a2", role = Role.Assistant, text = "Red ones") to true
+        assertEquals(listOf("Once upon", "Red ones"), heard); assertEquals(AssistantDictationPhase.Speaking, controller.phase); assertTrue(queued.isEmpty())
+        controller.release()
+    }
+
+    @Test fun `new words still waiting are queued when the assistant closes`() = with(Writing()) {
+        controller.toggleMic(); listener.emit(VoiceListener.Result.Words("And shoes?")); controller.release()
+        assertEquals(listOf("And shoes?"), queued); assertEquals(1, chat.sent.size)
+    }
+
+    @Test fun `a card in the middle of a reply is listened for once the words before it are read`() = with(Writing { _, _ -> AssistantConfirmationOutcome.Handled }) {
+        chat.waitsForUser.value = true; controller.setConfirmationKey("a:req-1")
+        assertEquals(AssistantDictationPhase.Speaking, controller.phase)
+        speaker.finish(); assertEquals(AssistantDictationPhase.Listening, controller.phase)
+        listener.emit(VoiceListener.Result.Words("Yes.")); assertEquals(AssistantDictationPhase.Thinking, controller.phase)
+
+        chat.waitsForUser.value = false; controller.setConfirmationKey(null); val restores = listener.restoreCount
+        write("Once upon a time"); assertEquals(AssistantDictationPhase.Speaking, controller.phase); assertEquals(restores + 1, listener.restoreCount)
+        write("Once upon a time.", busy = false); assertEquals(listOf("Once upon", " a time."), heard)
+        speaker.finish(); assertEquals(AssistantDictationPhase.Listening, controller.phase)
+        controller.release()
+    }
+
+    @Test fun `a question the voice loop can't answer leaves it waiting, and it listens again once the turn is over`() = with(Writing()) {
+        chat.waitsForUser.value = true; speaker.finish()
+        assertEquals(AssistantDictationPhase.Thinking, controller.phase); assertEquals(1, listener.listenCount)
+        write("Once upon", busy = false); assertEquals(AssistantDictationPhase.Listening, controller.phase)
+        controller.release()
+    }
+
+    @Test fun `a voice that fails halfway says why and doesn't start again`() = with(Writing()) {
+        speaker.finish(ReplySpeaker.Outcome.Failed("Connection lost"))
+        write("Once upon a time"); write("Once upon a time.", busy = false)
+        assertEquals(AssistantDictationPhase.Failed("Connection lost"), controller.phase); assertEquals(listOf("Once upon"), heard)
+        controller.toggleMic(); assertEquals(AssistantDictationPhase.Listening, controller.phase)
+        controller.release()
+    }
+
+    @Test fun `leaving, or opening the keyboard, reads the rest of a half-written reply`() {
+        with(Writing()) {
+            controller.leave(); write("Once upon a time.", busy = false); assertEquals(listOf("Once upon a time."), heard)
+            speaker.finish(); assertEquals(AssistantDictationPhase.Idle, controller.phase); controller.release()
+        }
+        with(Writing()) {
+            controller.release(); write("Once upon a time.", busy = false)
+            assertEquals(listOf("Once upon a time."), heard); assertTrue(speech.isHeld); assertFalse(speaker.takesWords)
         }
     }
 

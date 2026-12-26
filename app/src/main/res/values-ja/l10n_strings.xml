@@ -1358,6 +1358,7 @@
     <string name="l_7bcc0159564e" formatted="false">"この通知は、このデバイスが認識していないダッシュボードからのものです。続けるには、そのダッシュボードをもう一度追加してください。"</string>
     <string name="l_7bed9c48efa7" formatted="false">"上で設定した音声認識とアシスタントの音声を使って、Hermesが聞き取りと返答を行います。どのHermesサーバでも使えます。"</string>
     <string name="l_7c18bba3cd74" formatted="false">"画面についてHermesに質問"</string>
+    <string name="l_7c23b0d99698" formatted="false">"スピーカー"</string>
     <string name="l_7c2525a1d421" formatted="false">"一致するものはありません。"</string>
     <string name="l_7c46e4b072a2" formatted="false">"Hermesに送信"</string>
     <string name="l_7c62a1424469" formatted="false">"利用可能"</string>

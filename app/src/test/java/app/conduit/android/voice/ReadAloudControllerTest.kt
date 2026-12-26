@@ -6,6 +6,8 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import app.conduit.android.assistant.AssistantSpeech
+import app.conduit.android.assistant.forAssistant
 import app.conduit.android.data.BotWorkStore
 import app.conduit.android.data.Connection
 import app.conduit.android.data.DashboardRegistry
@@ -122,6 +124,54 @@ class ReadAloudControllerTest {
             ShadowLooper.idleMainLooper()
             assertEquals(listOf("From there"), there)
             assertEquals(emptyList<String>(), here)
+        } finally {
+            controller.release()
+        }
+    }
+
+    @Test fun `a reply taken over half written is read as far as it was written, never again from the top`() {
+        val app = RuntimeEnvironment.getApplication()
+        val spoken = mutableListOf<String>(); val later = mutableListOf<String>()
+        val assistant = ReplySpeaker(app) { hermes(spoken) }
+        val controller = controller(app, later, mutableListOf())
+        try {
+            val stream = assistant.beginStream(VoiceSpeechOutput.Hermes, rate = 1f) {}
+            stream.append("Take the")
+            assertTrue(controller.adopt("m1", "Take the", assistant))
+            stream.finish(); ShadowLooper.idleMainLooper()
+            assertEquals(listOf("Take the"), spoken); assertEquals(ReadAloudController.State.Idle, controller.state)
+
+            controller.readReplyUpdate("m1", "Take the sturdy", complete = false)
+            controller.readReplyUpdate("m1", "Take the sturdy ones.", complete = true)
+            ShadowLooper.idleMainLooper()
+            assertEquals(ReadAloudController.State.Idle, controller.state)
+            controller.readReplyUpdate("m2", "Take the hat", complete = false); ShadowLooper.idleMainLooper()
+            assertEquals(listOf("Take the", "Take the hat"), spoken + later)
+        } finally {
+            controller.release()
+        }
+    }
+
+    @Test fun `a reply taken over at an approval card reads what was written since, never again from the top`() {
+        val app = RuntimeEnvironment.getApplication()
+        val spoken = mutableListOf<String>(); val later = mutableListOf<String>(); val read = CompletableDeferred<Boolean>()
+        val overlay = ReplySpeaker(app) { hermes(spoken, onFinish = { read.await() }) }
+        val speech = AssistantSpeech(overlay.forAssistant())
+        val controller = controller(app, later, mutableListOf())
+        try {
+            val reply = speech.speak("Take the", useHermes = true, rate = 1f, messageId = "m1", isWhole = false)
+            reply.pauseWriting(); reply.append(" sturdy")
+            assertTrue(speech.handoff { id, text, speaker -> controller.adopt(id!!, text, speaker) })
+            ShadowLooper.idleMainLooper()
+            assertEquals(listOf("Take the"), spoken); assertTrue(later.isEmpty())
+            controller.togglePause()
+
+            read.complete(true); ShadowLooper.idleMainLooper()
+            assertEquals(listOf("Take the"), spoken); assertEquals(listOf(" sturdy"), later.map { it.trimEnd() })
+            assertEquals(ReadAloudController.State.Idle, controller.state)
+            controller.readReplyUpdate("m1", "Take the sturdy ones", complete = false)
+            controller.readReplyUpdate("m1", "Take the sturdy ones.", complete = true); ShadowLooper.idleMainLooper()
+            assertEquals(1, later.size); assertEquals(ReadAloudController.State.Idle, controller.state)
         } finally {
             controller.release()
         }

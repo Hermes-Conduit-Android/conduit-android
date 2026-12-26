@@ -1801,6 +1801,7 @@
     <string name="l_7bf096dd8b42" formatted="false">"A downloaded app update is ready to install."</string>
     <string name="l_7c04482980f3" formatted="false">"Couldn't load your bots."</string>
     <string name="l_7c18bba3cd74" formatted="false">"Ask Hermes About Screen"</string>
+    <string name="l_7c23b0d99698" formatted="false">"Speaker"</string>
     <string name="l_7c2525a1d421" formatted="false">"Nothing here matches."</string>
     <string name="l_7c305ef3718e" formatted="false">"Checking GitHub Releases…"</string>
     <string name="l_7c34811b76fb" formatted="false">"Hermes answered the Pulse feed without a cards list."</string>
