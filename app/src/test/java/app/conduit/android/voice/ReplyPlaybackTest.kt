@@ -62,6 +62,15 @@ class ReplyPlaybackTest {
         assertTrue(other.calls.isEmpty())
     }
 
+    @Test fun `a different paused reply never inherits an interrupted reply's resume`() {
+        val voice = Voice("Hermes"); voice.report(ReplyState.Playing)
+        focusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
+        val other = Voice("Read Aloud"); other.report(ReplyState.Paused)
+        assertNotNull(audio.lastAbandonedAudioFocusRequest)
+        focusChange(AudioManager.AUDIOFOCUS_GAIN)
+        assertTrue(other.calls.isEmpty()); assertEquals(ReplyState.Paused, replies.now.value.state)
+    }
+
     @Test fun `during a phone call the reply waits, and refused outright it plays`() {
         audio.setNextFocusRequestResponse(AudioManager.AUDIOFOCUS_REQUEST_DELAYED)
         val voice = Voice("Hermes"); voice.report(ReplyState.Preparing)
