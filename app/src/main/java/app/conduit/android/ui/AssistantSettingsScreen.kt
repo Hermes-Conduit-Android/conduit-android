@@ -123,7 +123,7 @@ fun AssistantSettingsScreen(onBack: () -> Unit) {
                 ConduitHairlineDivider(insetStart = 14.dp)
                 SettingsToggleRow(
                     title = tr("Floating bubble"),
-                    subtitle = tr("Leave a chat and a small bubble with the bot's picture stays on top of other apps. Tap it to come back, or drag it to the bottom to close it. Some screens, such as Android's permission pages and some banking apps, hide it."),
+                    subtitle = tr("Leave a chat and a small bubble with the bot's picture stays on top of other apps. Tap it to talk and tap again to stop, hold it to open the chat, or drag it to the bottom to close it. Some screens, such as Android's permission pages and some banking apps, hide it."),
                     icon = Icons.Rounded.BubbleChart, iconTint = ConduitColors.Voice, checked = bubble,
                     onCheckedChange = { bubble = it; prefs.bubble = it; AssistantActivity.bubbleChanged() },
                 )

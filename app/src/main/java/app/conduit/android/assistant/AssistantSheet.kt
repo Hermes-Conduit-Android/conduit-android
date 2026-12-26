@@ -327,17 +327,17 @@ private fun AssistantReadyContent(activity: AssistantActivity, reduceMotion: Boo
         onDispose { turn.end(); if (activity.activeTurn === turn) activity.activeTurn = null }
     }
     DisposableEffect(turn, mode) { onDispose { if (!turn.isReading) turn.end() } }
-    val controller = remember(chat, mode) {
-        if (mode == AssistantMode.Voice) {
-            AssistantDictationController.create(
-                context, app.voicePrefs, { app.voiceBackend }, voicePort, speech, turn,
-                { DictationCustomWords.load(context) },
-                onConfirmationWords = { key, raw -> latestConfirm.value(key, raw) },
-                onBusyChatWords = { text -> latestBusyChat.value(text) },
-            )
-        } else null
+    val dictation = remember(chat, mode) {
+        AssistantDictationController.create(
+            context, app.voicePrefs, { app.voiceBackend }, voicePort, speech, turn,
+            { DictationCustomWords.load(context) },
+            onConfirmationWords = { key, raw -> latestConfirm.value(key, raw) },
+            onBusyChatWords = { text -> latestBusyChat.value(text) },
+        )
     }
-    dictationRef = controller
+    // Left in the keyboard view, only the bubble uses it.
+    val controller = dictation.takeIf { mode == AssistantMode.Voice }
+    dictationRef = dictation
     LaunchedEffect(controller, confirmationKey) { controller?.setConfirmationKey(confirmationKey) }
 
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -359,11 +359,13 @@ private fun AssistantReadyContent(activity: AssistantActivity, reduceMotion: Boo
         // The activity ends the loop if there is no reply to keep.
         onStopOrDispose { controller?.leave() }
     }
-    DisposableEffect(controller) {
+    DisposableEffect(dictation) {
         activity.activeDictation = controller
+        activity.follow(dictation)
         onDispose {
             if (activity.activeDictation === controller) activity.activeDictation = null
-            controller?.release()
+            if (activity.bubbleDictation === dictation) activity.bubbleDictation = null
+            dictation.release()
         }
     }
 

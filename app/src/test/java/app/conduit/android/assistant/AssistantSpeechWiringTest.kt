@@ -1,17 +1,20 @@
 package app.conduit.android.assistant
 
 import android.Manifest
+import android.app.AppOpsManager
 import android.app.Notification
 import android.content.Intent
 import android.media.AudioManager
 import android.os.Bundle
 import android.os.Looper
 import android.os.PowerManager
+import android.os.Process
 import android.os.SystemClock
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.view.MotionEvent
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
@@ -20,6 +23,7 @@ import app.conduit.android.*
 import app.conduit.android.data.AppStrings
 import app.conduit.android.data.ChatIds
 import app.conduit.android.data.Credentials
+import app.conduit.android.proto.Approval
 import app.conduit.android.proto.StreamEvent
 import app.conduit.android.ui.*
 import app.conduit.android.ui.orbs.OrbClock
@@ -439,6 +443,103 @@ class AssistantSpeechWiringTest {
             power.setIsPowerSaveMode(true); app.sendBroadcast(Intent(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)); pass(100)
             assertFalse(controller.get().bubble!!.view!!.isMoving)
         } finally { power.setIsPowerSaveMode(false) }
+    }
+
+    private val bubble get() = shown!!.get().bubble!!.view!!
+    private var shown: ActivityController<AssistantActivity>? = null
+
+    /** A chat with something in it, left behind its bubble with nothing being said. */
+    private fun behindBubble(block: (AssistantActivity, AssistantSpeech) -> Unit) = whileSpeaking { controller, speech ->
+        shown = controller; allowBubble(); ask(controller); answer(); app.replies.stop(); pass(100)
+        assertEquals("Hermes", label(controller)); assertNull(ShadowSpeechRecognizer.getLatestSpeechRecognizer())
+        while (nextService() != null) Unit
+        opened(); block(controller.get(), speech)
+    }
+    private fun touch(action: Int, y: Float = 100f) = SystemClock.uptimeMillis().let { bubble.onTouchEvent(MotionEvent.obtain(it, it, action, 10f, y, 0)) }
+    private fun tapBubble() { touch(MotionEvent.ACTION_DOWN); touch(MotionEvent.ACTION_UP) }
+    /** What a screen reader says a tap does. */
+    private fun tapAction() = bubble.createAccessibilityNodeInfo().actionList.last { it.id == AccessibilityNodeInfo.ACTION_CLICK }.label.toString()
+    private fun nextService() = shadowOf(app).nextStartedService?.component?.className
+    /** Android's answer to the microphone service that the tap asked for. */
+    private fun answerMic(hears: Boolean = true) {
+        assertEquals(BubbleMicrophoneService::class.java.name, nextService())
+        shadowOf(app.getSystemService(AppOpsManager::class.java)).setMode(
+            AppOpsManager.OPSTR_RECORD_AUDIO, Process.myUid(), app.packageName, if (hears) AppOpsManager.MODE_ALLOWED else AppOpsManager.MODE_IGNORED,
+        )
+        val service = Robolectric.buildService(BubbleMicrophoneService::class.java).create().startCommand(0, 1).get(); pass(300)
+        assertEquals(!hears, shadowOf(service).isStoppedBySelf)
+    }
+    private fun says(words: String) {
+        recognizer().onResults(Bundle().apply { putStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION, arrayListOf(words)) }); pass(1_000)
+    }
+    /** Whether the tap asked for the assistant itself. The intent only shows in tests, where the task can't be moved. */
+    private fun opened() = generateSequence { shadowOf(app).nextStartedActivity }.any { it.component?.className == AssistantActivity::class.java.name }
+
+    @Test fun `a tap on the bubble hears one turn, sends it and reads the answer, all out of sight`() = behindBubble { activity, speech ->
+        assertEquals("Talk", tapAction()); tapBubble()
+        assertEquals("Hermes · Starting microphone…", label(shown!!)); assertEquals("Stop", tapAction()) // At once, before Android answers.
+        answerMic(); recognizer().onReadyForSpeech(Bundle()); pass(100); assertEquals("Hermes · Listening", label(shown!!))
+        says("And socks?"); assertEquals("Hermes · Thinking", label(shown!!)); assertEquals("And socks?", connection.sendCalls.last().second)
+        assertTrue(generateSequence { shadowOf(app).nextStoppedService }.any { it.component?.className == BubbleMicrophoneService::class.java.name })
+        answer(); assertTrue(speech.isHeld); assertTrue(activity.isAway); assertFalse(opened())
+        val last = ShadowSpeechRecognizer.getLatestSpeechRecognizer()
+        app.replies.stop(); pass(5_000); assertSame(last, ShadowSpeechRecognizer.getLatestSpeechRecognizer()); assertEquals("Hermes", label(shown!!))
+    }
+
+    @Test fun `a tap while it is speaking pauses the reply, and another or silence leaves it paused`() = behindBubble { _, speech ->
+        speech.speak("Water, a light rain jacket.", useHermes = false, rate = 1f); pass(100); while (nextService() != null) Unit
+        tapBubble(); assertEquals(AssistantSpeech.State.Paused, speech.state); answerMic()
+        tapBubble(); assertEquals("Hermes · Paused", label(shown!!)); assertEquals(AssistantSpeech.State.Paused, speech.state)
+        tapBubble(); answerMic(); recognizer().onReadyForSpeech(Bundle()); pass(5_000); recognizer().onError(SpeechRecognizer.ERROR_SPEECH_TIMEOUT); pass(1_000)
+        assertEquals("Hermes · Paused", label(shown!!)); assertNull(nextService()); assertFalse(opened())
+    }
+
+    @Test fun `an answer that comes while the person talks waits, paused`() = behindBubble { activity, speech ->
+        activity.activeTurn!!.start(send = { activity.sendPrompt("What about shoes?", false, false, {}) }); pass(100)
+        while (nextService() != null) Unit
+        tapBubble(); answerMic(); write("Take the"); assertEquals(AssistantSpeech.State.Paused, speech.state)
+        assertTrue(activity.bubbleDictation!!.isCapturing)
+    }
+
+    @Test fun `a hold opens the assistant and a drag does neither`() = behindBubble { activity, _ ->
+        touch(MotionEvent.ACTION_DOWN); touch(MotionEvent.ACTION_MOVE, 180f); pass(2_000); touch(MotionEvent.ACTION_UP, 180f)
+        assertFalse(opened()); assertNull(nextService())
+        touch(MotionEvent.ACTION_DOWN); pass(1_000); assertTrue(opened()); touch(MotionEvent.ACTION_UP)
+        assertFalse(opened()); assertNull(nextService()); assertTrue(activity.isAway)
+    }
+
+    @Test fun `a tap opens the assistant when Hermes needs an answer`() = behindBubble { _, _ ->
+        connection.events.tryEmit(StreamEvent.MessageStart("live-7"))
+        connection.events.tryEmit(StreamEvent.ApprovalRequest("live-7", Approval("live-7", "r1", "water the roses", null))); pass(300)
+        assertEquals("Hermes · Needs you", label(shown!!)); assertEquals("Open", tapAction())
+        tapBubble(); assertTrue(opened()); assertNull(nextService())
+    }
+
+    @Test fun `a tap opens the assistant when the microphone can't be heard out of sight`() = behindBubble { activity, _ ->
+        tapBubble(); answerMic(hears = false)
+        assertTrue(opened()); assertNull(ShadowSpeechRecognizer.getLatestSpeechRecognizer()); assertEquals("Hermes", label(shown!!))
+        tapBubble(); answerMic(); assertFalse(opened()); recognizer().onError(SpeechRecognizer.ERROR_AUDIO); pass(5_000)
+        assertTrue(opened()); assertNotNull(activity.errorMessage)
+    }
+
+    @Test fun `a tap opens the assistant without the microphone permission, behind the lock screen and behind App Lock`() = behindBubble { _, _ ->
+        shadowOf(app).denyPermissions(Manifest.permission.RECORD_AUDIO); tapBubble(); assertTrue(opened())
+        shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        AssistantActivityTestHooks.keyguardLocked = true; tapBubble(); assertTrue(opened()); AssistantActivityTestHooks.keyguardLocked = false
+        AssistantActivityTestHooks.locked = true; tapBubble(); assertTrue(opened())
+        assertNull(nextService())
+    }
+
+    @Test fun `the screen going off, closing the bubble and coming back all turn the microphone off`() = behindBubble { activity, _ ->
+        fun listens() = activity.bubbleDictation!!.isCapturing
+        tapBubble(); answerMic(); assertEquals(AssistantDictationPhase.Listening, activity.bubbleDictation!!.phase)
+        app.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF)); pass(100); assertFalse(listens()); assertEquals("Hermes", label(shown!!))
+        tapBubble(); answerMic(); assertTrue(listens())
+        comeBack(shown!!, button); assertFalse(listens()) // It was left in the keyboard view.
+        leave(shown!!); tapBubble(); answerMic(); assertTrue(listens())
+        app.assistantPrefs.bubble = false; AssistantActivity.bubbleChanged(); assertFalse(listens())
+        allowBubble(); AssistantActivity.bubbleChanged(); tapBubble(); answerMic(); assertTrue(listens())
+        activity.closeOverlay(); assertFalse(listens()); assertNull(label(shown!!))
     }
 
     @Test fun `without the bubble Read Aloud keeps the reply and the assistant starts again`() = whileSpeaking { controller, _ ->

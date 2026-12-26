@@ -77,6 +77,11 @@ class AssistantManifestTest {
         assertFalse(info.exported); assertEquals(ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK, info.foregroundServiceType)
     }
 
+    @Test fun `the bubble's microphone service is private and only for the microphone`() {
+        val info = serviceInfo(BubbleMicrophoneService::class.java.name)
+        assertFalse(info.exported); assertEquals(ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE, info.foregroundServiceType)
+    }
+
     @Test fun `assistant activity is translucent exported and excluded from recents`() {
         val resolved = resolveActivity(Intent.ACTION_ASSIST)
         assertNotNull("AssistantActivity must handle ACTION_ASSIST", resolved); assertTrue(resolved!!.exported)

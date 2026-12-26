@@ -45,10 +45,20 @@ internal class AssistantDictationController(
     private val hasActiveTurn: Boolean get() = turn.isWaiting
     internal val isCapturing: Boolean get() = phase == AssistantDictationPhase.Listening || phase == AssistantDictationPhase.Transcribing
 
-    var phase by mutableStateOf<AssistantDictationPhase>(AssistantDictationPhase.Idle); private set
+    /** Told after each change of [phase] and of [isListeningReady], for the bubble. */
+    var onChange: () -> Unit = {}
+    /** Told how loud the voice is while listening. */
+    var onLevel: (Float) -> Unit = {}
+    /** Listening out of sight failed, and why. */
+    var onAwayFailure: (String) -> Unit = {}
+
+    private var _phase by mutableStateOf<AssistantDictationPhase>(AssistantDictationPhase.Idle)
+    var phase: AssistantDictationPhase
+        get() = _phase
+        private set(value) { _phase = value; onChange() }
     var isManuallyMuted by mutableStateOf(false); private set
     var isActive by mutableStateOf(false); private set
-    /** Out of sight: the microphone stays off, while a reply held or on its way carries on. */
+    /** Out of sight: the microphone is on only for [talk], while a reply held or on its way carries on. */
     var isAway = false; private set
     var isListeningReady by mutableStateOf(false); private set
     var level by mutableFloatStateOf(0f); private set
@@ -59,19 +69,33 @@ internal class AssistantDictationController(
     val isMicMuted: Boolean get() = isManuallyMuted || phase != AssistantDictationPhase.Listening
 
     init {
-        listener.onLevel = { if (phase == AssistantDictationPhase.Listening) level = it }
+        listener.onLevel = { if (phase == AssistantDictationPhase.Listening) { level = it; onLevel(it) } }
         listener.onPartial = { if (phase == AssistantDictationPhase.Listening && it.isNotBlank()) liveTranscript = it }
         listener.onTranscribing = { if (phase == AssistantDictationPhase.Listening) { isListeningReady = false; level = 0f; phase = AssistantDictationPhase.Transcribing } }
-        listener.onReady = { if (phase == AssistantDictationPhase.Listening) isListeningReady = true }
+        listener.onReady = { if (phase == AssistantDictationPhase.Listening) { isListeningReady = true; onChange() } }
     }
 
     /** Starts listening, unless a reply is still held: then the mic stays off until it ends or the person taps Talk. */
     fun start() {
         if (isActive) return
-        isActive = true; isManuallyMuted = false; silences = 0
-        speech.onBegin = ::speechBegins; speech.onEnd = ::speechEnded; turn.onOver = ::turnOver
+        activate()
         if (speech.isHeld) phase = AssistantDictationPhase.Speaking else listen()
     }
+
+    private fun activate() {
+        isActive = true; isManuallyMuted = false; silences = 0
+        speech.onBegin = ::speechBegins; speech.onEnd = ::speechEnded; turn.onOver = ::turnOver
+    }
+
+    /** Listens once out of sight, whatever Hermes is doing. The microphone doesn't open again by itself. */
+    fun talk() {
+        if (!isActive) { activate(); isAway = true } // The keyboard view has no voice loop running.
+        if (!isAway || isCapturing) return
+        isManuallyMuted = false; capture()
+    }
+
+    /** Ends [talk] early. A reply it paused stays paused. */
+    fun stopTalking() { if (isAway && isCapturing) { listener.cancel(); resetCapture(); rest() } }
 
     /** The overlay goes out of sight. A paused reply stays paused. */
     fun leave() {
@@ -87,6 +111,7 @@ internal class AssistantDictationController(
     /** Back in sight. It listens again if it [listens], unless a reply is held or on its way. */
     fun comeBack(listens: Boolean) {
         if (!isActive || !isAway) return
+        stopTalking()
         isAway = false; isManuallyMuted = false; silences = 0
         if (!listens || speech.isHeld || (hasActiveTurn && confirmationKey == null)) rest() else listen()
     }
@@ -176,8 +201,12 @@ internal class AssistantDictationController(
     }
 
     private fun listen() {
-        if (!isActive || isAway || isManuallyMuted) return
-        speech.pause(); resetCapture(); val gen = captureGen; captureConfirmationKey = confirmationKey; phase = AssistantDictationPhase.Listening
+        if (isActive && !isAway && !isManuallyMuted) capture()
+    }
+
+    private fun capture() {
+        // A card can't be read out of sight, so nothing said there answers one.
+        speech.pause(); resetCapture(); val gen = captureGen; captureConfirmationKey = confirmationKey.takeUnless { isAway }; phase = AssistantDictationPhase.Listening
         listener.listen(dictationEngine(), words()) { result -> handleResult(gen, result) }
     }
 
@@ -206,8 +235,8 @@ internal class AssistantDictationController(
                             else -> rest()
                         }
                     }
-                    // Over a reply still being written, new words are a turn of their own.
-                    hasActiveTurn && (confirmationKey != null || !turn.isReading) -> {
+                    // Over a reply still being written, or out of sight, new words are a turn of their own.
+                    !isAway && hasActiveTurn && (confirmationKey != null || !turn.isReading) -> {
                         silences = 0; liveTranscript = ""
                         onBusyChatWords(spoken)
                         if (confirmationKey != null && !isManuallyMuted) listen() else phase = AssistantDictationPhase.Thinking
@@ -216,13 +245,13 @@ internal class AssistantDictationController(
                 }
             }
             VoiceListener.Result.Silence -> handleSilence()
-            is VoiceListener.Result.Failed -> { liveTranscript = ""; if (speech.isHeld) rest() else phase = AssistantDictationPhase.Failed(result.message) }
+            is VoiceListener.Result.Failed -> { liveTranscript = ""; if (speech.isHeld) rest() else phase = AssistantDictationPhase.Failed(result.message); if (isAway) onAwayFailure(result.message) }
         }
     }
 
     private fun handleSilence() {
         liveTranscript = ""; silences++
-        if (speech.isHeld) rest()
+        if (speech.isHeld || isAway) rest()
         else if (!isManuallyMuted && silences < MAXIMUM_SILENCES) listen() else phase = AssistantDictationPhase.Idle
     }
 
@@ -233,6 +262,7 @@ internal class AssistantDictationController(
     }
 
     private fun speechBegins() {
+        if (isAway && isCapturing) return // The person is talking: the activity holds the reply until they are done.
         if (isCapturing) { listener.cancel(); resetCapture() }
         listener.restoreAudioNow(); pendingUserText = ""; phase = AssistantDictationPhase.Speaking
     }

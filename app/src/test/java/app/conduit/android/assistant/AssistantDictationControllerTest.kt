@@ -147,6 +147,53 @@ class AssistantDictationControllerTest {
         controller.release()
     }
 
+    @Test fun `out of sight one talk hears one turn, and nothing else opens the mic`() {
+        val chat = FakeChatPort(); val listener = FakeListener(); val speaker = FakeSpeaker()
+        val controller = buildController(chat, listener, speaker)
+        controller.start(); controller.leave(); assertEquals(1, listener.listenCount)
+        controller.setConfirmationKey("card"); controller.setConfirmationKey(null); assertEquals(1, listener.listenCount)
+
+        controller.talk(); assertEquals(AssistantDictationPhase.Listening, controller.phase); assertEquals(2, listener.listenCount)
+        listener.emit(VoiceListener.Result.Silence)
+        assertEquals(AssistantDictationPhase.Idle, controller.phase); assertEquals(2, listener.listenCount)
+
+        controller.talk(); listener.emit(VoiceListener.Result.Words("Tell me a story")); assertEquals(listOf("Tell me a story"), chat.sent)
+        val user = ChatMessage(id = "u1", role = Role.User, text = "Tell me a story")
+        chat.state.value = listOf(user) to true
+        chat.state.value = listOf(user, ChatMessage(id = "a1", role = Role.Assistant, text = "Once upon a time")) to false
+        assertEquals(listOf("Once upon a time"), speaker.calls.map { it.text }); speaker.finish()
+        assertEquals(AssistantDictationPhase.Idle, controller.phase); assertEquals(3, listener.listenCount)
+
+        controller.comeBack(listens = true); assertEquals(AssistantDictationPhase.Listening, controller.phase); assertEquals(4, listener.listenCount)
+        listener.emit(VoiceListener.Result.Silence); assertEquals(5, listener.listenCount) // In sight, silence listens again as before.
+        controller.release()
+    }
+
+    @Test fun `out of sight, talking pauses the reply, and stopping, silence and errors leave it paused`() = with(Speaking()) {
+        val failures = mutableListOf<String>(); controller.onAwayFailure = { failures += it }
+        controller.leave(); controller.talk(); assertListeningWithReplyHeld()
+        controller.stopTalking(); assertPaused(); assertNull(listener.callback)
+        controller.talk(); listener.emit(VoiceListener.Result.Silence); assertPaused(); assertTrue(failures.isEmpty())
+        controller.talk(); listener.emit(VoiceListener.Result.Failed("No microphone")); assertPaused(); assertEquals(listOf("No microphone"), failures)
+        controller.release()
+    }
+
+    @Test fun `talking out of sight over a reply being written sends a turn of its own`() = with(Writing()) {
+        controller.leave(); controller.talk(); listener.emit(VoiceListener.Result.Words("Another one"))
+        assertEquals(listOf("Tell me a story"), chat.sent); write("Once upon a time.", busy = false)
+        assertEquals(listOf("Tell me a story", "Another one"), chat.sent); assertTrue(queued.isEmpty())
+        controller.release()
+    }
+
+    @Test fun `coming back ends a talk, and one started from the keyboard never listens by itself`() {
+        val listener = FakeListener(); val controller = buildController(listener = listener)
+        controller.talk(); assertEquals(AssistantDictationPhase.Listening, controller.phase); assertTrue(controller.isAway)
+        listener.emit(VoiceListener.Result.Silence); assertEquals(1, listener.listenCount)
+        controller.talk(); controller.comeBack(listens = false)
+        assertEquals(AssistantDictationPhase.Idle, controller.phase); assertNull(listener.callback)
+        controller.release()
+    }
+
     /** A voice loop that has just started reading its first reply aloud. */
     private inner class Speaking(
         onConfirmationWords: (Any?, String) -> AssistantConfirmationOutcome = { _, _ -> AssistantConfirmationOutcome.NotMatched },
