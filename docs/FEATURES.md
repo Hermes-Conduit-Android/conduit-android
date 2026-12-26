@@ -1046,7 +1046,7 @@ scheduled jobs' list.
 - **Telling feeds apart:** In the mailbox and in **All unread** each feed has an
   icon and a colour (eight, so more feeds than that share some). The icon is
   suggested by the feed's name, then its folder (in English: Transactions gets a
-  card, Backups a cloud), and is the name's first letter when nothing fits.
+  card, Backups a cloud, Travel a plane), and is the name's first letter when nothing fits.
   **Icon** in the feed's settings changes it, on this phone only. Red is kept
   for critical: a feed with an unread critical report has a red count and an
   icon beside its latest report.
@@ -1346,8 +1346,8 @@ and pinned again.
 ### Chat categories
 
 Touch and hold a chat (or open its ⋯ menu) and pick **Category** to file it
-under a name of your own, such as Work or Home. Once a chat is filed, the Chats
-list has a heading for each category:
+under a name of your own, such as Work or Home. In the Chats filter menu or
+**Manage Categories…**, choose **Category display**. **Sections** is the default.
 
 - Pinned comes first, then every chat active today, filed or not, then the
   headings with their older chats, then the older chats in no category by day.
@@ -1362,6 +1362,23 @@ list has a heading for each category:
 - Filing a pinned chat unpins it, and a notice says so. Scheduled runs can't be
   filed. A search or a filter lists by day, without headings; a choice under
   **Sources** alone keeps them.
+
+Choose **Folders** to keep today's filed chats with the older ones. Between
+Pinned and Today, tap **Folders** to fold the group or tap a folder to see its
+five newest chats. **Show more** reveals the rest. Only folders with listed
+chats appear. Pinning takes a chat out of its folder until you unpin it.
+Use the folder's ⋯ menu to change the order, rename it or delete it.
+
+A folder takes its icon from its name using the same English keywords as
+Inbox feeds. Shopping gets a cart and Travel a plane. Other names get a
+plain folder when no keyword matches. Renaming updates the icon.
+
+A closed folder shows the newest chat and its preview if enabled. A chat
+waiting for approval takes priority, followed by one that's working. Unread
+dots and waiting counts follow the chats hidden behind **Show more**, a
+closed folder or the folded group. The display choice applies across the
+app on this phone. Folders start closed and remember which ones you open
+separately from Sections.
 
 A category exists while a chat is in it. Names, order and filings are shared
 with Conduit on your other devices through the Conduit plugin's preferences on
@@ -1843,9 +1860,10 @@ releases that hold.
   animations off, and hides while the phone is locked and on screens that
   don't allow bubbles. Without the permission, replies carry on as above.
 - **One voice at a time.** A spoken reply, from the assistant or Read Aloud,
-  pauses other apps' music and gives it back, waits for a phone call or a
-  navigation prompt and then goes on, and stays paused when another app takes
-  over or the headphones are unplugged. Read Aloud has the same media controls.
+  pauses other apps' music and gives it back. After a phone call or navigation
+  prompt, the reply resumes even if you moved between the assistant and Read
+  Aloud during the interruption. It stays paused if you press Pause, another
+  app takes over or you unplug the headphones. Read Aloud has the same media controls.
 - **Ask about the screen (opt-in per turn).** When **Offer screen context** is
   on, both the voice and keyboard views show **Screenshot** and **Screen text**
   buttons above the chat for content delivered by the system assist framework

@@ -477,7 +477,7 @@ class AssistantActivity : FragmentActivity() {
         session = chat.copy(speech = speech)
         activeSpeech = speech; speech.onChange = ::syncReply
         voiceHeld = true; app.wake.microphoneHeld = true // First, or the wake phrase would listen in between.
-        app.readAloud.handBack(speech::adopt)
+        app.replies.handoff(app.readAloud, reply) { app.readAloud.handBack(speech::adopt) }
         return true
     }
 
@@ -639,11 +639,15 @@ class AssistantActivity : FragmentActivity() {
     }
 
     private fun handoffSpeakingToReadAloud(chat: ChatViewModel?): Boolean {
-        val adopt = AssistantActivityTestHooks.onAdoptSpeech ?: app?.readAloud?.let { it::adopt } ?: return false
         val id = chat?.state?.value?.messages
             ?.lastOrNull { it.role == Role.Assistant && it.clarify == null && it.text.isNotBlank() }
             ?.id?.ifBlank { null } ?: "assistant-reply"
-        return activeSpeech?.handoff { messageId, text, speaker -> adopt(messageId ?: id, text, speaker) } == true
+        return activeSpeech?.handoff { messageId, text, speaker ->
+            val adopt = AssistantActivityTestHooks.onAdoptSpeech
+            if (adopt != null) return@handoff adopt(messageId ?: id, text, speaker)
+            val app = app ?: return@handoff false
+            app.replies.handoff(reply, app.readAloud) { app.readAloud.adopt(messageId ?: id, text, speaker) }
+        } == true
     }
 
     internal fun stopVoiceForDismiss() { activeDictation?.close(); activeTurn?.end(); activeSpeech?.stop(); setVoiceActive(false); endAway() }
