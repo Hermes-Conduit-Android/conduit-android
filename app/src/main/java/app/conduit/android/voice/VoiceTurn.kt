@@ -24,12 +24,14 @@ sealed class VoiceState {
 
 /**
  * Decides, from the microphone level, when a person began and finished
- * speaking. The iOS detector (`VoiceSpeechDetector`) adapts to the room and
- * keeps hysteresis between starting and continuing; this one keeps the same
- * shape with a noise floor that follows quiet input: speech starts when the
- * level rises [START_RATIO] above the floor (and over [MINIMUM_START]), and
- * ends once it has stayed under the lower continuation level for
- * [trailingSilenceMillis]. Feed it one level per slice of audio.
+ * speaking. As iOS' `VoiceSpeechDetector`, it learns the room's noise floor
+ * and keeps hysteresis between starting and continuing: speech starts when
+ * two slices in a row rise [START_RATIO] above the floor (and over
+ * [MINIMUM_START]), or one is plainly loud, and ends once the level has
+ * stayed under the lower continuation level for [trailingSilenceMillis].
+ * iOS' levels are peaks; [PcmRecorder]'s are RMS, several times lower for
+ * the same voice, so the thresholds here are lower too. Feed it one level
+ * per slice of audio.
  */
 class SpeechDetector(
     private val trailingSilenceMillis: Long = TRAILING_SILENCE_MILLIS,
@@ -39,30 +41,44 @@ class SpeechDetector(
 
     private var floor = INITIAL_FLOOR
     private var speaking = false
+    private var candidate = false
     private var silentFor = 0L
     private var waited = 0L
     private var spokeMillis = 0L
+
+    /** The run of slices, while speaking, whose level has held steady. */
+    private var steadyFor = 0L
+    private var steadyLow = 0f
+    private var steadyHigh = 0f
 
     val isSpeaking: Boolean get() = speaking
 
     /** [level] is 0…1 (RMS level of the slice) and [millis] its length. */
     fun feed(level: Float, millis: Long): Event {
-        val start = maxOf(MINIMUM_START, floor * START_RATIO)
-        val keep = maxOf(MINIMUM_KEEP, floor * KEEP_RATIO)
         if (!speaking) {
             waited += millis
+            val start = maxOf(MINIMUM_START, floor * START_RATIO)
             if (level >= start) {
-                speaking = true
-                silentFor = 0
-                spokeMillis = 0
-                return Event.SpeechStarted
+                if (candidate || level >= maxOf(CERTAIN_START, start)) {
+                    speaking = true
+                    candidate = false
+                    silentFor = 0
+                    spokeMillis = 0
+                    steadyFor = 0
+                    steadyLow = level
+                    steadyHigh = level
+                    return Event.SpeechStarted
+                }
+                candidate = true
+            } else {
+                candidate = false
+                floor += (level - floor) * if (level < floor) FLOOR_FALL else FLOOR_RISE
             }
-            // Ambient input only: the floor follows it, slowly down, quickly up.
-            floor = floor * 0.95f + level * 0.05f
             return if (waited >= noSpeechTimeoutMillis) Event.NoSpeech else Event.None
         }
         spokeMillis += millis
-        if (level >= keep) {
+        followRoomWhileSpeaking(level, millis)
+        if (level >= maxOf(MINIMUM_KEEP, floor * KEEP_RATIO)) {
             silentFor = 0
             return Event.None
         }
@@ -79,15 +95,43 @@ class SpeechDetector(
         return Event.None
     }
 
+    /**
+     * A voice dips between words; a fan or traffic holds. A level that holds
+     * for [STEADY_ROOM_MILLIS] is the room, so it can't keep a turn open
+     * (iOS `activeRunHeldSteady`).
+     */
+    private fun followRoomWhileSpeaking(level: Float, millis: Long) {
+        if (level < floor) floor += (level - floor) * FLOOR_FALL
+        val low = minOf(steadyLow, level)
+        val high = maxOf(steadyHigh, level)
+        if (high - low < maxOf(STEADY_ROOM_RANGE, high / 3)) {
+            steadyLow = low
+            steadyHigh = high
+            steadyFor += millis
+            if (steadyFor >= STEADY_ROOM_MILLIS) floor = maxOf(floor, low)
+        } else {
+            steadyLow = level
+            steadyHigh = level
+            steadyFor = 0
+        }
+    }
+
     companion object {
         const val TRAILING_SILENCE_MILLIS = 1_300L
         const val NO_SPEECH_TIMEOUT_MILLIS = 12_000L
         const val MINIMUM_SPEECH_MILLIS = 250L
-        const val MINIMUM_START = 0.04f
-        const val MINIMUM_KEEP = 0.02f
-        const val START_RATIO = 3f
+        const val MINIMUM_START = 0.006f
+        const val MINIMUM_KEEP = 0.004f
+
+        /** Loud enough to be speech on its own; a click's RMS stays under it. */
+        const val CERTAIN_START = 0.04f
+        const val START_RATIO = 2f
         const val KEEP_RATIO = 1.6f
-        const val INITIAL_FLOOR = 0.01f
+        const val INITIAL_FLOOR = 0.006f
+        const val FLOOR_FALL = 0.2f
+        const val FLOOR_RISE = 0.05f
+        const val STEADY_ROOM_MILLIS = 1_500L
+        const val STEADY_ROOM_RANGE = 0.002f
     }
 }
 
