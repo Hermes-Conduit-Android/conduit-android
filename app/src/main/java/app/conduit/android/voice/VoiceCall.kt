@@ -10,6 +10,9 @@ interface VoiceCall {
     val state: VoiceState
     val isMicrophonePaused: Boolean
     val isOutputMuted: Boolean
+    /** Null when the call has no speaker/earpiece switch. */
+    val speakerOn: Boolean? get() = null
+    fun toggleSpeaker() {}
     val isActive: Boolean
     /** 0…1, the microphone's level while it is live. */
     val level: Float

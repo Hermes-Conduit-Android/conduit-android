@@ -1358,6 +1358,7 @@
     <string name="l_7bcc0159564e" formatted="false">"이 알림은 이 기기가 인식하지 못하는 대시보드에서 온 거예요. 계속하려면 해당 대시보드를 다시 추가하세요."</string>
     <string name="l_7bed9c48efa7" formatted="false">"위에서 설정한 음성 텍스트 변환과 어시스턴트 목소리로 Hermes가 듣고 답해요. 모든 Hermes 서버에서 작동해요."</string>
     <string name="l_7c18bba3cd74" formatted="false">"화면에 대해 Hermes에게 묻기"</string>
+    <string name="l_7c23b0d99698" formatted="false">"스피커"</string>
     <string name="l_7c2525a1d421" formatted="false">"일치하는 항목이 없습니다."</string>
     <string name="l_7c46e4b072a2" formatted="false">"Hermes에 보내기"</string>
     <string name="l_7c62a1424469" formatted="false">"사용 가능"</string>

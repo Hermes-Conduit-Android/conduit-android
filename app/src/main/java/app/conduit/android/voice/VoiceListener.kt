@@ -73,6 +73,7 @@ class VoiceListener(
     private var liveFeed: HermesLiveFeed? = null
     private var activeCustomWords: List<String> = emptyList()
 
+    private var hermesPauseMillis = HERMES_TURN_TRAILING_SILENCE_MILLIS
     /** The pause that ends this turn when the person chose a longer one than the engine's own. */
     private var longPauseMillis: Long? = null
     private val cueSuppressor = SpeechCueSuppressor.forContext(appContext)
@@ -84,13 +85,14 @@ class VoiceListener(
 
     /**
      * [manual] is push to talk: no pause ends the turn, the caller's
-     * [finishManual] does, when the button is let go. Otherwise [pause] does.
+     * [finishManual] does, when the button is let go. Classic supplies [pause]
+     * even for Standard. The assistant omits it to keep its own Hermes timing.
      */
     fun listen(
         engine: DictationEngine,
         words: List<String>,
         manual: Boolean = false,
-        pause: TurnPause = TurnPause.Standard,
+        pause: TurnPause? = null,
         onResult: (Result) -> Unit,
     ) {
         // Hermes when this phone's recognizer was found not to work here.
@@ -107,7 +109,11 @@ class VoiceListener(
         isListening = true
         isManual = manual
         activeCustomWords = words
-        longPauseMillis = pause.silenceMillis.takeUnless { manual }
+        longPauseMillis = pause?.silenceMillis.takeUnless { manual }
+        hermesPauseMillis = when (pause) {
+            null -> ASSISTANT_TRAILING_SILENCE_MILLIS
+            else -> longPauseMillis ?: HERMES_TURN_TRAILING_SILENCE_MILLIS
+        }
         done = onResult
         val gen = ++generation
         if (chosen == DictationEngine.Hermes) listenHermes(gen, manual) else listenAndroid(gen, words, manual)
@@ -590,7 +596,7 @@ class VoiceListener(
             finish(gen, Result.Failed(tr("Connect to Hermes before dictating with Hermes.")))
             return
         }
-        val detector = SpeechDetector(trailingSilenceMillis = longPauseMillis ?: HERMES_TURN_TRAILING_SILENCE_MILLIS)
+        val detector = SpeechDetector(trailingSilenceMillis = hermesPauseMillis)
         var last = SystemClock.elapsedRealtime()
         val feed = HermesLiveFeed(scope, hermes, PcmRecorder.SAMPLE_RATE) { partial ->
             handler.post { if (gen == generation && job == null) onPartial?.invoke(partial) }
@@ -667,6 +673,7 @@ class VoiceListener(
         const val MAX_SETTLE_MILLIS = 1_500L
         const val PARTIAL_IDLE_STOP_MILLIS = 1_800L
         const val RECOGNIZER_PAUSE_MARGIN_MILLIS = 1_000L
-        const val HERMES_TURN_TRAILING_SILENCE_MILLIS = 2_200L
+        const val HERMES_TURN_TRAILING_SILENCE_MILLIS = 1_250L
+        const val ASSISTANT_TRAILING_SILENCE_MILLIS = 2_200L
     }
 }

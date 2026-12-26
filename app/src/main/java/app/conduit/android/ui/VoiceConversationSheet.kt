@@ -81,6 +81,8 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -229,7 +231,8 @@ internal fun createVoiceCall(
         )
     } else {
         VoiceConversationController(
-            context = context,
+            context = context.findActivity() ?: context,
+            answeredCall = answeredCall != null,
             prefs = app.voicePrefs,
             backend = { app.voiceBackend },
             chat = ChatVoicePort(viewModel, classic = true),
@@ -652,7 +655,7 @@ internal fun VoiceCallScreen(
     }.joinToString(" · ")
 
     Column(modifier = modifier) {
-        // Header: 44dp circular glass Close on left, centered title + ticking clock, 44dp balance spacer on right.
+        // Header: 44dp circular glass Close on left, centered title + ticking clock, 44dp speaker or spacer on right.
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -702,7 +705,22 @@ internal fun VoiceCallScreen(
                 )
             }
             // Mirrors the 44dp leading button so the centered title stays optically centered (iOS LiveVoiceCallSheet).
-            Spacer(Modifier.size(44.dp))
+            val speakerOn = controller.speakerOn
+            if (speakerOn == null) {
+                Spacer(Modifier.size(44.dp))
+            } else {
+                ConduitGlassControl(
+                    onClick = controller::toggleSpeaker,
+                    prominent = speakerOn,
+                    cornerRadius = 22.dp,
+                    modifier = Modifier.size(44.dp).semantics {
+                        contentDescription = tr("Speaker")
+                        toggleableState = ToggleableState(speakerOn)
+                    },
+                ) {
+                    Icon(Icons.AutoMirrored.Outlined.VolumeUp, contentDescription = null, modifier = Modifier.size(20.dp))
+                }
+            }
         }
 
         if (consentNeeded != null) {

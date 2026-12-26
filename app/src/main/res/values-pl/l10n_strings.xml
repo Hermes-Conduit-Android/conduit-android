@@ -1427,6 +1427,7 @@
     <string name="l_7bcc0159564e" formatted="false">"To powiadomienie należy do panelu, którego to urządzenie nie rozpoznaje. Dodaj ten panel ponownie, aby kontynuować."</string>
     <string name="l_7bed9c48efa7" formatted="false">"Hermes słucha i odpowiada, korzystając ze skonfigurowanej powyżej zamiany mowy na tekst i głosu asystenta. Działa z każdym serwerem Hermes."</string>
     <string name="l_7c18bba3cd74" formatted="false">"Zapytaj Hermesa o ekran"</string>
+    <string name="l_7c23b0d99698" formatted="false">"Głośnik"</string>
     <string name="l_7c2525a1d421" formatted="false">"Nic nie pasuje."</string>
     <string name="l_7c46e4b072a2" formatted="false">"Wyślij do Hermesa"</string>
     <string name="l_7c62a1424469" formatted="false">"Dostępne"</string>

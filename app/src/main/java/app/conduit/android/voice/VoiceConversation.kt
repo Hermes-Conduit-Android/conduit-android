@@ -54,11 +54,16 @@ class VoiceConversationController(
     private val words: () -> List<String> = { emptyList() },
     private val preferCommunication: () -> Boolean = { ConduitCallManager.hasAnsweredTelecomCall() },
     private val pendingCallAudio: () -> (suspend () -> Boolean)? = { ConduitCallManager.pendingAudioWait() },
+    answeredCall: Boolean = false,
     private val now: () -> Long = System::currentTimeMillis,
 ) : VoiceCall {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val listener = VoiceListener(context, backend, preferCommunication)
     private val speaker = ReplySpeaker(context, backend, AudioAttributes.USAGE_VOICE_COMMUNICATION)
+
+    private val route = if (answeredCall) null else ClassicAudioRoute(context)
+    override val speakerOn get() = route?.speakerOn
+    override fun toggleSpeaker() { route?.toggle() }
 
     override var state: VoiceState by mutableStateOf(VoiceState.Idle)
         private set
@@ -104,6 +109,7 @@ class VoiceConversationController(
     override fun start() {
         if (isActive) return
         isActive = true
+        if (!preferCommunication()) route?.start()
         isMicrophonePaused = false
         silences = 0
         // With push to talk every turn starts on a press.
@@ -155,6 +161,7 @@ class VoiceConversationController(
     /** Listen (from Idle or a paused microphone). */
     override fun listen() {
         if (!isActive) return
+        if (state is VoiceState.Failed && !preferCommunication()) route?.start()
         isMicrophonePaused = false
         speaker.stop()
         level = 0f
@@ -190,6 +197,11 @@ class VoiceConversationController(
         }
     }
 
+    private fun fail(message: String) {
+        route?.stop()
+        state = VoiceState.Failed(message)
+    }
+
     private fun handle(result: VoiceListener.Result, manual: Boolean) {
         level = 0f
         isPushToTalkHeld = false
@@ -205,7 +217,7 @@ class VoiceConversationController(
                 silences++
                 if (!manual && prefs.continuousConversation && !prefs.pushToTalk && silences < MAXIMUM_SILENCES) listen() else state = VoiceState.Idle
             }
-            is VoiceListener.Result.Failed -> state = VoiceState.Failed(result.message)
+            is VoiceListener.Result.Failed -> fail(result.message)
         }
     }
 
@@ -232,7 +244,7 @@ class VoiceConversationController(
                     rate = 1f,
                     onEnd = { outcome ->
                         when (outcome) {
-                            is ReplySpeaker.Outcome.Failed -> state = VoiceState.Failed(outcome.message)
+                            is ReplySpeaker.Outcome.Failed -> fail(outcome.message)
                             ReplySpeaker.Outcome.Stopped -> stream = null
                             ReplySpeaker.Outcome.Finished -> afterSpeech()
                         }
@@ -339,6 +351,7 @@ class VoiceConversationController(
         watcherJob = null
         listener.cancel()
         speaker.stop()
+        route?.stop()
         level = 0f
         state = VoiceState.Idle
     }

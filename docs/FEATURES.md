@@ -1634,6 +1634,13 @@ chat uses the same choice):
   replaying anything already heard. Quiet sockets use 10-second WebSocket
   pings and a 20-second post-finish idle window (60 seconds after audio
   starts on Hermes).
+  Classic calls you start in Conduit use the loudspeaker unless a wired,
+  USB, Bluetooth or hearing-aid output is connected. Plugging in or
+  disconnecting a headset updates the route during the call. On phones,
+  **Speaker** opposite Close switches between speaker and earpiece when
+  both are available. The choice lasts for this call. The volume keys
+  adjust call volume even between replies. Android handles routing for
+  calls you answer from Hermes.
 - **Gemini Live, Qwen Live, Grok Live.** Real-time voice conversations
   that hand work to Hermes. All three run over one Gemini-shaped live
   session with a per-provider adapter, using short-lived tokens your
@@ -1925,8 +1932,8 @@ speech detection with a 10 s pause window and a 300 ms manual-stop tail).
 In hands-free assistant and Classic voice turns, Android (`VoiceTurn`) uses
 single-utterance low-latency endpointing (1.2 s silence, 1.5 s minimum length,
 no segmented hold, plus a client-side silence/end-of-speech settle guard so
-stalling on-device services finalize promptly), while Hermes uses a 2.2 s
-trailing-silence cutoff. In Classic turns, **Settings > Voice > Classic >
+stalling on-device services finalize promptly), while Hermes waits for 1.25 s of
+silence in Classic and 2.2 s in the assistant. In Classic turns, **Settings > Voice > Classic >
 Pause before sending** replaces those timings with 3.5 s (Longer) or 5 s
 (Longest) on both engines; if Android's recognizer stops before that, the
 words so far are kept and it starts again (what is said in that gap of a

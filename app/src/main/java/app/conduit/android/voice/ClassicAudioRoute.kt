@@ -1,0 +1,134 @@
+package app.conduit.android.voice
+
+import android.app.Activity
+import android.content.Context
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import app.conduit.android.voice.live.GptLiveAudioRoute
+
+/** Hold one communication route across capture, silence and every piece of a Classic reply. */
+@Suppress("DEPRECATION") // Speakerphone and SCO switches are needed before Android 12.
+internal class ClassicAudioRoute(context: Context) : AudioDeviceCallback() {
+    private val audio = context.getSystemService(AudioManager::class.java)
+    private val activity = context as? Activity
+    private var previousMode: Int? = null
+    private var previousStream: Int? = null
+    private var previousSpeaker = false
+    private var previousSco = false
+    private var selected: AudioDeviceInfo? = null
+    private var wantsSpeaker = true
+    var speakerOn by mutableStateOf<Boolean?>(null)
+        private set
+
+    fun start() {
+        if (previousMode != null) return
+        previousMode = audio.mode
+        previousStream = activity?.volumeControlStream
+        if (Build.VERSION.SDK_INT < 31) {
+            previousSpeaker = audio.isSpeakerphoneOn
+            previousSco = audio.isBluetoothScoOn
+        }
+        try {
+            audio.mode = AudioManager.MODE_IN_COMMUNICATION
+            activity?.volumeControlStream = AudioManager.STREAM_VOICE_CALL
+            audio.registerAudioDeviceCallback(this, Handler(Looper.getMainLooper()))
+            update()
+        } catch (_: RuntimeException) {
+            stop()
+        }
+    }
+
+    fun stop() {
+        val mode = previousMode ?: return
+        previousMode = null
+        wantsSpeaker = true
+        speakerOn = null
+        runCatching { audio.unregisterAudioDeviceCallback(this) }
+        runCatching {
+            if (Build.VERSION.SDK_INT >= 31) {
+                if (selected != null) audio.clearCommunicationDevice()
+            } else legacy(previousSpeaker, previousSco)
+        }
+        selected = null
+        runCatching { audio.mode = mode }
+        previousStream?.let { activity?.volumeControlStream = it }
+    }
+
+    fun toggle() {
+        wantsSpeaker = !(speakerOn ?: return)
+        update()
+    }
+
+    override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>) = update()
+    override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>) = update()
+
+    private fun update() {
+        if (previousMode == null) return
+        try {
+            val outputs = audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).map { it.type }
+            val types: List<Int>
+            val type: Int?
+            if (Build.VERSION.SDK_INT >= 31) {
+                val devices = audio.availableCommunicationDevices
+                types = devices.map { it.type }
+                // An output can appear before Android offers it for calls. Don't force
+                // the phone speaker while Android is connecting the headset.
+                type = external(types) ?: external(outputs) ?: builtIn(types)
+                val device = devices.firstOrNull { it.type == type }
+                if (device == null || device.type != selected?.type || device.id != selected?.id) {
+                    if (device == null || !audio.setCommunicationDevice(device)) {
+                        if (selected != null) audio.clearCommunicationDevice()
+                        selected = null
+                        speakerOn = null
+                        return
+                    }
+                    selected = device
+                }
+            } else {
+                types = outputs
+                type = external(types) ?: builtIn(types)
+                legacy(type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO)
+            }
+            speakerOn = when {
+                AudioDeviceInfo.TYPE_BUILTIN_EARPIECE !in types || AudioDeviceInfo.TYPE_BUILTIN_SPEAKER !in types -> null
+                type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> true
+                type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> false
+                else -> null
+            }
+        } catch (_: RuntimeException) {
+            stop()
+        }
+    }
+
+    private fun legacy(speaker: Boolean, sco: Boolean) {
+        if (sco != audio.isBluetoothScoOn) {
+            if (sco) audio.startBluetoothSco() else audio.stopBluetoothSco()
+            audio.isBluetoothScoOn = sco
+        }
+        if (speaker != audio.isSpeakerphoneOn) audio.isSpeakerphoneOn = speaker
+    }
+
+    private fun builtIn(types: List<Int>): Int? = when {
+        !wantsSpeaker && AudioDeviceInfo.TYPE_BUILTIN_EARPIECE in types -> AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
+        AudioDeviceInfo.TYPE_BUILTIN_SPEAKER in types -> AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+        else -> null
+    }
+
+    companion object {
+        fun external(types: List<Int>): Int? {
+            val first = GptLiveAudioRoute.preferred(types)
+            if (first != null && first != AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) return first
+            return types.firstOrNull {
+                it == AudioDeviceInfo.TYPE_USB_DEVICE || it == AudioDeviceInfo.TYPE_USB_ACCESSORY ||
+                    it == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || (Build.VERSION.SDK_INT >= 31 && it == AudioDeviceInfo.TYPE_BLE_SPEAKER)
+            }
+        }
+    }
+}

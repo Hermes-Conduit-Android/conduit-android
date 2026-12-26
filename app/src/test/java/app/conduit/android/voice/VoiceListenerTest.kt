@@ -172,22 +172,22 @@ class VoiceListenerTest {
         })
         fun hear(speech: Boolean, millis: Int) {
             loud = speech
-            repeat(millis / 100) {
+            repeat(millis / 50) {
                 slices.release()
                 read.acquire()
-                pass(100)
+                pass(50)
             }
         }
         try {
-            for ((pause, millis) in listOf(TurnPause.Standard to 2_200, TurnPause.Longer to 3_500, TurnPause.Longest to 5_000)) {
+            for ((pause, millis) in listOf(null to 2_200, TurnPause.Standard to 1_250, TurnPause.Longer to 3_500, TurnPause.Longest to 5_000)) {
                 var ended = false
                 listener.onTranscribing = { ended = true }
                 listener.listen(DictationEngine.Hermes, emptyList(), pause = pause) {}
                 read.acquire()
                 hear(speech = true, millis = 500)
-                hear(speech = false, millis = millis - 100)
+                hear(speech = false, millis = millis - 50)
                 assertFalse("$pause ended early", ended)
-                hear(speech = false, millis = 100)
+                hear(speech = false, millis = 50)
                 assertTrue("$pause did not end", ended)
                 listener.cancel()
                 slices.release()
