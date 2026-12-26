@@ -29,6 +29,9 @@ object RoomFiles {
     /** The largest file the host's plugin takes. */
     const val MAXIMUM_MEGABYTES = 50
 
+    /** The largest file the picker stages: its upload is one JSON body, held in memory several times over. */
+    const val STAGING_MEGABYTES = 16
+
     /** The largest file Linked Rooms carry to other people's hosts. */
     const val LINKED_MAXIMUM_MEGABYTES = 16
 

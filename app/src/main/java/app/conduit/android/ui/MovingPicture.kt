@@ -98,8 +98,9 @@ internal sealed interface PickedPicture {
 
 /** Turns a picked GIF, APNG or video into the looping square APNG Hermes stores (iOS `AnimatedAvatar`). */
 internal object MovingPicturePicker {
-    private const val MAX_PICKED_BYTES = 32 * 1024 * 1024
-    private const val MAX_PICKED_EDGE = 2048
+    /** A picked GIF or PNG is read whole, so these two are bounds on memory. A video is not: it is read by Uri. */
+    private const val MAX_PICKED_BYTES = 64 * 1024 * 1024
+    private const val MAX_PICKED_EDGE = 4096
     private const val VIDEO_EDGE = 512
     private const val VIDEO_FRAME_MS = 100
 
@@ -120,7 +121,7 @@ internal object MovingPicturePicker {
         } catch (e: Exception) {
             PickedPicture.Unreadable
         } catch (e: OutOfMemoryError) {
-            PickedPicture.Unreadable
+            PickedPicture.TooLarge
         }
     }
 

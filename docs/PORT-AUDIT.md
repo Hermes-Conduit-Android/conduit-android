@@ -69,6 +69,7 @@ stay local. Both views share the same category order and filings.
 **Chat composer**
 
 - **Pasting a link to a picture.** iOS downloads a copied picture link and attaches the picture. Android attaches copied pictures (`ui/ImagePasteField.kt`, after v0.3.0), but a link goes into the field as text.
+- **Larger defaults than iOS, on purpose.** The attachment limit starts at 100 MB (iOS 16 MB), a sent picture keeps up to 4096 px within 5 MB of base64 (iOS 2048 px), a mosaic shows nine pictures (iOS four), a picture a reply links to or embeds may be 32 MB (iOS 16 MB; one on the host stays at Hermes' 16 MB), and a moving bot picture runs 6 seconds in 2 MB (iOS 3 seconds in 1.5 MB).
 - **Attachments over 100 MB.** iOS offers up to 256 MB, sent as base64 in one socket message. OkHttp allows 16 MB per message, so Android uploads larger files to `/api/files/upload-stream`, which takes 100 MB (`Connection.uploadFile`).
 
 **Workspace folder**

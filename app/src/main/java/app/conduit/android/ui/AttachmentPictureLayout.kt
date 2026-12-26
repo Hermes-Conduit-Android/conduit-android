@@ -40,9 +40,10 @@ object AttachmentPictureLayout {
 /**
  * Two or more pictures in one message as one fixed mosaic, copied from iOS
  * `PictureGrid` (`Components/PictureGrid.swift:9-116`): two side by side,
- * three as one wide over two, four as a 2 × 2 square, and past four the
- * fourth tile says "+N" for itself and the rest. The mosaic at most 300 pt
- * wide whatever the chat's width.
+ * three as one wide over two and four as a 2 × 2 square. iOS stops there;
+ * here five to nine come in rows of three, and past nine the ninth tile says
+ * "+N" for itself and the rest. The mosaic is at most 300 pt wide whatever the
+ * chat's width.
  *
  * Pure geometry, so the tile frames are unit tested on the JVM.
  */
@@ -51,7 +52,7 @@ object PictureGridLayout {
     const val SPACING = 2f
 
     /** Tiles shown at most; the last one shown carries the "+N". */
-    const val MAX_SHOWN = 4
+    const val MAX_SHOWN = 9
 
     /** The widest a mosaic gets, however wide the chat. */
     const val MAX_WIDTH = 300f
@@ -115,7 +116,7 @@ object PictureGridLayout {
                     ),
                 )
             }
-            else -> {
+            4 -> {
                 val below = half + SPACING
                 Plan(
                     w, w,
@@ -126,6 +127,20 @@ object PictureGridLayout {
                         Tile(half + SPACING, below, right, w - below),
                     ),
                 )
+            }
+            else -> {
+                // The first rows hold two when the count doesn't fill every row with three.
+                val rows = (shown + 2) / 3
+                val h = floor((w - 2 * SPACING) / 3f)
+                val tiles = (0 until rows).flatMap { row ->
+                    val columns = if (row < rows * 3 - shown) 2 else 3
+                    val each = floor((w - (columns - 1) * SPACING) / columns)
+                    List(columns) { column ->
+                        val x = column * (each + SPACING)
+                        Tile(x, row * (h + SPACING), if (column == columns - 1) w - x else each, h)
+                    }
+                }
+                Plan(w, rows * (h + SPACING) - SPACING, tiles)
             }
         }
     }

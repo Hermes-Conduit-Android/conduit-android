@@ -94,10 +94,10 @@ internal fun CallCamera(onUse: (Bitmap) -> Unit, onFailed: () -> Unit, onClose: 
         LifecycleCameraController(context).apply {
             setEnabledUseCases(CameraController.IMAGE_CAPTURE)
             cameraSelector = if (hasBack) CameraSelector.DEFAULT_BACK_CAMERA else CameraSelector.DEFAULT_FRONT_CAMERA
-            // Hermes is sent no more than this many pixels anyway.
+            // The size that goes to Hermes untouched; a larger photo would stay in memory next to the call.
             imageCaptureResolutionSelector = ResolutionSelector.Builder().setResolutionStrategy(
                 ResolutionStrategy(
-                    Size(PictureUpload.MAX_PIXEL_SIZE, PictureUpload.MAX_PIXEL_SIZE * 3 / 4),
+                    Size(PictureUpload.UNTOUCHED_PIXEL_SIZE, PictureUpload.UNTOUCHED_PIXEL_SIZE * 3 / 4),
                     ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER,
                 ),
             ).build()

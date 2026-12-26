@@ -47,13 +47,15 @@ class AnimatedPicture private constructor(val width: Int, val height: Int, val f
         maxOf(width, height) <= edge && frames.all { maxOf(it.area.width(), it.area.height()) <= edge }
 
     companion object {
-        /** Under Hermes' 2 MB cap, with room for the base64 every fetch sends. */
-        const val MAX_BYTES = 1_500_000
-        const val MAX_DURATION_MS = 3_000
-        const val MAX_FRAMES = 36
+        /** All that Hermes' `profiles.set_asset` takes. */
+        const val MAX_BYTES = 2_000_000
+
+        /** Twice iOS' 3 seconds and 36 frames. A longer clip fits [MAX_BYTES] only at 128 px, which looks blurred. */
+        const val MAX_DURATION_MS = 6_000
+        const val MAX_FRAMES = 72
 
         /** Edge and frame count, tried in order until the picture fits: a smaller face before fewer frames. */
-        private val ATTEMPTS = listOf(256 to 36, 192 to 36, 160 to 36, 192 to 18, 160 to 18, 128 to 18)
+        private val ATTEMPTS = listOf(256, 192, 160).map { it to MAX_FRAMES } + listOf(192, 160, 128).map { it to MAX_FRAMES / 2 }
         private val PNG_SIGNATURE = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
 
         fun isGif(bytes: ByteArray): Boolean = bytes.size > 6 && String(bytes, 0, 4, Charsets.ISO_8859_1) == "GIF8"

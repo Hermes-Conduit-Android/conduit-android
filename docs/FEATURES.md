@@ -893,14 +893,19 @@ chat reloads and offline restores.
 ### Composer: attachment size
 
 **Settings > Chat > Attachments** sets the largest file the composer takes: 8,
-16 (the default), 32, 64 or 100 MB. A file up to 11 MB goes to Hermes inside
+16, 32, 64 or 100 MB (the default). A file up to 11 MB goes to Hermes inside
 one chat message; a larger one is uploaded to the dashboard first
 (`/api/files/upload-stream`), read from storage as it goes out. 100 MB is what
 that route takes. If Hermes is behind a proxy, the proxy's own upload limit
 applies as well (nginx allows 1 MB unless `client_max_body_size` says
 otherwise), and Conduit says so when an upload is refused for its size.
-Leaving the chat stops an upload that is still running. A picture is scaled
-down to 2048 px before it is sent; a GIF too large for one message goes as a
+Leaving the chat stops an upload that is still running. A picture over
+2048 px is sent as a JPEG (a PNG if it is see-through) of at most 4096 px and
+about 3.75 MB, or 3072 or 2048 px when it would be larger than that. With more
+than 34 pictures in a message, those over 2048 px are made smaller still, to
+help the message stay within the 128 MB Hermes takes.
+Sent pictures show as one mosaic of up to nine; past nine the last tile says
+how many more there are. A GIF too large for one message goes as a
 file. Files in group rooms have their own limit, see below.
 
 ### Composer: pasted pictures
@@ -1117,9 +1122,10 @@ a crown in the status strip), turn limits that pause the discussion until you
 continue it, and room
 settings for purpose, notes, and routing. Room files are uploaded through
 the host's notifier plugin and inserted above your message as an `@file:`
-line: up to 50 MB per file, or 16 MB in a linked room whose agents belong
-to other people's hosts. Receiving and answering room invites is built
-(an invites section and a join card). Still **not built**: creating and
+line. The host takes 50 MB per file, or 16 MB in a linked room whose agents
+belong to other people's hosts; the app's picker stops at 16 MB in every room.
+Receiving and answering room invites is built (an invites section and a join
+card). Still **not built**: creating and
 managing Links with friends' Conduits, sending or drafting invites from
 Android, per-room pictures, reading room pictures back, and Hermes' own
 native room-attachment route (the plugin route is used for every upload).
@@ -1246,7 +1252,7 @@ change it. Needs a Conduit plugin with the `pages` capability.
 **Choose GIF or Video** in New Bot and Edit Bot takes a GIF, an animated PNG or
 a video from the system photo picker and turns it, on the phone, into a looping
 square animated PNG, which Hermes stores and syncs like any picture. It keeps
-the frames that start in the first 3 seconds, at most 36 of them and 1.5 MB,
+the frames that start in the first 6 seconds, at most 72 of them and 2 MB,
 without sound. **Save** and
 the other picture buttons wait while it is prepared, and leaving the editor
 stops the work. A still picked there is used as a photo. Animated WebP, HEIF

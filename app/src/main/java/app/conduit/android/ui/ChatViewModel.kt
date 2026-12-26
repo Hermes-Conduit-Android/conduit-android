@@ -1947,6 +1947,7 @@ class ChatViewModel(
     private suspend fun stageUploads(target: String, attachments: List<Attachment>): StagedUploads {
         val references = mutableListOf<String>()
         val images = mutableListOf<String>()
+        val pictures = attachments.count { it.kind == AttachmentKind.Image }
         val limitMegabytes = app.conduit.android.data.ChatDeviceSettings.attachmentLimitMegabytes()
         try {
             for (attachment in attachments) {
@@ -1956,7 +1957,7 @@ class ChatViewModel(
                 if (!AttachmentSizeLimit.allows(size, limitMegabytes)) {
                     throw AttachmentTooLarge(AttachmentSizeLimit.tooLargeMessage(listOf(attachment.name), limitMegabytes))
                 }
-                val prepared = if (attachment.kind == AttachmentKind.Image) AttachmentStaging.preparePicture(attachment) else null
+                val prepared = if (attachment.kind == AttachmentKind.Image) AttachmentStaging.preparePicture(attachment, pictures) else null
                 if (prepared != null) {
                     val base64 = Base64.getEncoder().encodeToString(prepared.bytes)
                     try {
