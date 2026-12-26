@@ -320,7 +320,8 @@ Sharing text, links, pictures, or files **to Conduit** from any app
 `video/*`, `application/*`) copies the files into Conduit right away (since
 the sender's read permission ends with the share) and places the result in a
 new chat's composer as a draft. Nothing is sent until you tap Send.
-One share can carry at most 10 files; shared text is cut at 100,000
+A share carries every file it brings (Hermes's own limit on a message's
+attachments still applies when you send); shared text is cut at 100,000
 characters (and 400,000 UTF-8 bytes), and a shared subject not already in
 the text is placed on a line above it. Files over the size limit or
 unreadable are skipped, and the reasons are shown once in the chat.
@@ -902,6 +903,20 @@ otherwise), and Conduit says so when an upload is refused for its size.
 Leaving the chat stops an upload that is still running. A picture is scaled
 down to 2048 px before it is sent; a GIF too large for one message goes as a
 file. Files in group rooms have their own limit, see below.
+
+Conduit sets no limit of its own on how many files and photos one message
+carries: **Photo library** takes as many as the system picker allows in one
+go (100 on Android 13, 150 on Android 14 and later), **Document or file**
+takes several at once, picking again adds to what is already attached, and a
+share keeps every file it brings. What Hermes admits is a separate limit:
+stock Hermes takes at most 10 pictures, audio files or video clips as
+attachments in one message (`prompt.submit` attachments, and the staged
+`image.attach_bytes` / `media.attach_bytes` queue;
+`gateway/session_ingress_media.py` `_ATTACHMENT_LIMIT`), and bounds their
+total size (`gateway.max_inbound_media_bytes`, 128 MiB by default). Other
+files travel as `@file:` references in the message text, which Hermes does
+not count. Sending more than 10 pictures or clips in one message needs the
+host's limit raised.
 
 ### Composer: pasted pictures
 

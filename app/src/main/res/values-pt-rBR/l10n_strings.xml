@@ -802,9 +802,6 @@
     <string name="l_45d2b734167f" formatted="false">"Este arquivo mudou no seu host do Hermes"</string>
     <string name="l_45dba83ab457" formatted="false">"Nada resolvido ainda"</string>
     <string name="l_45dbdd70502e" formatted="false">"Expressiva"</string>
-    <string name="l_45ddf4aabf44_many" formatted="false">"Mais %s de arquivos ficaram de fora."</string>
-    <string name="l_45ddf4aabf44_one" formatted="false">"Mais %s arquivo ficou de fora."</string>
-    <string name="l_45ddf4aabf44_other" formatted="false">"Mais %s arquivos ficaram de fora."</string>
     <string name="l_45dfa907c938" formatted="false">"ID do Cliente Cloudflare"</string>
     <string name="l_45e118d0563e" formatted="false">"Normal"</string>
     <string name="l_45e36dd93e0f" formatted="false">"Prestativo"</string>
@@ -927,9 +924,6 @@
     <string name="l_4ffc67b62aae" formatted="false">"Dias úteis"</string>
     <string name="l_50050d5b621c" formatted="false">"Ultra"</string>
     <string name="l_5005f7557ce2" formatted="false">"A cada minuto"</string>
-    <string name="l_5014c9f9f9f1_many" formatted="false">"Um compartilhamento pode levar %s de arquivos."</string>
-    <string name="l_5014c9f9f9f1_one" formatted="false">"Um compartilhamento pode levar %s arquivo."</string>
-    <string name="l_5014c9f9f9f1_other" formatted="false">"Um compartilhamento pode levar %s arquivos."</string>
     <string name="l_5019d0963166" formatted="false">"Enviado ao Hermes."</string>
     <string name="l_50213704433e" formatted="false">"Executando código"</string>
     <string name="l_502b0d6570a8" formatted="false">"Buscar habilidades"</string>

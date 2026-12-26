@@ -802,9 +802,6 @@
     <string name="l_45d2b734167f" formatted="false">"Ce fichier a changé sur votre hôte Hermes"</string>
     <string name="l_45dba83ab457" formatted="false">"Rien de résolu pour l’instant"</string>
     <string name="l_45dbdd70502e" formatted="false">"Animée"</string>
-    <string name="l_45ddf4aabf44_many" formatted="false">"%s d’autres fichiers ont été laissés de côté."</string>
-    <string name="l_45ddf4aabf44_one" formatted="false">"%s autre fichier a été laissé de côté."</string>
-    <string name="l_45ddf4aabf44_other" formatted="false">"%s autres fichiers ont été laissés de côté."</string>
     <string name="l_45dfa907c938" formatted="false">"ID client Cloudflare"</string>
     <string name="l_45e118d0563e" formatted="false">"Normale"</string>
     <string name="l_45e36dd93e0f" formatted="false">"Serviable"</string>
@@ -927,9 +924,6 @@
     <string name="l_4ffc67b62aae" formatted="false">"En semaine"</string>
     <string name="l_50050d5b621c" formatted="false">"Ultra"</string>
     <string name="l_5005f7557ce2" formatted="false">"Toutes les minutes"</string>
-    <string name="l_5014c9f9f9f1_many" formatted="false">"Un partage peut contenir %s de fichiers."</string>
-    <string name="l_5014c9f9f9f1_one" formatted="false">"Un partage peut contenir %s fichier."</string>
-    <string name="l_5014c9f9f9f1_other" formatted="false">"Un partage peut contenir %s fichiers."</string>
     <string name="l_5019d0963166" formatted="false">"Envoyé à Hermes."</string>
     <string name="l_50213704433e" formatted="false">"Exécute du code"</string>
     <string name="l_502b0d6570a8" formatted="false">"Rechercher des compétences"</string>

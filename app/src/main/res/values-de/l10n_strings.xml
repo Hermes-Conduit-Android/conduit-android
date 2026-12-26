@@ -788,8 +788,6 @@
     <string name="l_45d2b734167f" formatted="false">"Diese Datei wurde auf deinem Hermes-Host geändert"</string>
     <string name="l_45dba83ab457" formatted="false">"Noch nichts erledigt"</string>
     <string name="l_45dbdd70502e" formatted="false">"Lebendig"</string>
-    <string name="l_45ddf4aabf44_one" formatted="false">"%s weitere Datei wurde weggelassen."</string>
-    <string name="l_45ddf4aabf44_other" formatted="false">"%s weitere Dateien wurden weggelassen."</string>
     <string name="l_45dfa907c938" formatted="false">"Cloudflare-Client-ID"</string>
     <string name="l_45e118d0563e" formatted="false">"Normal"</string>
     <string name="l_45e36dd93e0f" formatted="false">"Hilfsbereit"</string>
@@ -910,8 +908,6 @@
     <string name="l_4ffc67b62aae" formatted="false">"Werktags"</string>
     <string name="l_50050d5b621c" formatted="false">"Ultra"</string>
     <string name="l_5005f7557ce2" formatted="false">"Jede Minute"</string>
-    <string name="l_5014c9f9f9f1_one" formatted="false">"Eine Freigabe kann %s Datei enthalten."</string>
-    <string name="l_5014c9f9f9f1_other" formatted="false">"Eine Freigabe kann %s Dateien enthalten."</string>
     <string name="l_5019d0963166" formatted="false">"An Hermes gesendet."</string>
     <string name="l_50213704433e" formatted="false">"Führt Code aus"</string>
     <string name="l_502b0d6570a8" formatted="false">"Skills durchsuchen"</string>

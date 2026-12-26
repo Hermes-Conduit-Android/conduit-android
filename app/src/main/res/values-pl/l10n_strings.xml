@@ -816,10 +816,6 @@
     <string name="l_45d2b734167f" formatted="false">"Ten plik zmienił się na hoście Hermes"</string>
     <string name="l_45dba83ab457" formatted="false">"Nic jeszcze nie rozwiązano"</string>
     <string name="l_45dbdd70502e" formatted="false">"Ożywiony"</string>
-    <string name="l_45ddf4aabf44_few" formatted="false">"Pominięto jeszcze %s pliki."</string>
-    <string name="l_45ddf4aabf44_many" formatted="false">"Pominięto jeszcze %s plików."</string>
-    <string name="l_45ddf4aabf44_one" formatted="false">"Pominięto jeszcze %s plik."</string>
-    <string name="l_45ddf4aabf44_other" formatted="false">"Pominięto jeszcze %s pliku."</string>
     <string name="l_45dfa907c938" formatted="false">"ID klienta Cloudflare"</string>
     <string name="l_45e118d0563e" formatted="false">"Normalny"</string>
     <string name="l_45e36dd93e0f" formatted="false">"Pomocna"</string>
@@ -944,10 +940,6 @@
     <string name="l_4ffc67b62aae" formatted="false">"Dni robocze"</string>
     <string name="l_50050d5b621c" formatted="false">"Ultra"</string>
     <string name="l_5005f7557ce2" formatted="false">"Co minutę"</string>
-    <string name="l_5014c9f9f9f1_few" formatted="false">"Jedno udostępnienie może zawierać %s pliki."</string>
-    <string name="l_5014c9f9f9f1_many" formatted="false">"Jedno udostępnienie może zawierać %s plików."</string>
-    <string name="l_5014c9f9f9f1_one" formatted="false">"Jedno udostępnienie może zawierać %s plik."</string>
-    <string name="l_5014c9f9f9f1_other" formatted="false">"Jedno udostępnienie może zawierać %s pliku."</string>
     <string name="l_5019d0963166" formatted="false">"Wysłano do Hermesa."</string>
     <string name="l_50213704433e" formatted="false">"Uruchamia kod"</string>
     <string name="l_502b0d6570a8" formatted="false">"Szukaj umiejętności"</string>
