@@ -1071,8 +1071,10 @@ scheduled jobs' list.
   stays unread, and it isn't offered while a severity or search hides reports it
   would mark.
 - **A report:** Markdown from outside Conduit. Pictures are links, only web
-  links open, and only on a tap. A body too heavy to lay out, or with a table cell too
-  long to draw whole, shows as text.
+  links open, and only on a tap. A body too heavy to lay out (about 1,500 paragraphs, list
+  items and table rows before any **Show more**, a paragraph over 16,000 characters or a
+  table over 40 columns), or with a table cell too long to draw whole, shows as text, with
+  nothing left out.
   **Ask Hermes** starts a new chat on the report's own profile (while its
   dashboard is still the signed-in one) with the report
   in the composer (up to 4,000 characters); nothing is sent until you send it.
@@ -1545,8 +1547,17 @@ status) dispatched by type. A selection can run across a message's blocks.
 It takes the words on screen, not buttons, cards, list numbers or what is
 still behind **Show more**. A quote also has its own Copy button, which copies
 the whole quote as plain text, also when a collapsed long reply shows only its
-start. Two kinds of content render in a sandboxed
-WebView instead, using only bundled assets:
+start.
+
+Something very long shows a page at a time, and **Show more** adds the next one:
+code by 800 lines or 32,000 characters, a table by 100 rows (fewer from 11 columns
+on, at least 40). A thought and what a tool was given or answered start with 200
+lines and go on like code. Copy on a code block also takes what is still behind
+its **Show more**. Only a table cell over 8,000 characters is cut, with an
+ellipsis; the message's own Copy has it whole.
+
+Two kinds of content render in a sandboxed WebView instead, using only bundled
+assets:
 
 - **Math and diagrams.** KaTeX 0.19.1 draws `$…$`, `$$…$$`, `\(…\)`, and
   `\[…\]`; Mermaid 12.4.0 draws diagrams. Both run in the shared

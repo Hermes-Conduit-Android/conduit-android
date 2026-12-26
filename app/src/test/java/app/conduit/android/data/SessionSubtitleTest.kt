@@ -138,4 +138,10 @@ class SessionSubtitleTest {
         assertTrue(long.length <= SessionSubtitle.MAX_CHARS + 3)
         assertTrue(long.endsWith("..."))
     }
+
+    @Test
+    fun `three hundred characters are kept and the next one is not`() {
+        assertEquals("x".repeat(300), SessionSubtitle.snippet("x".repeat(300)))
+        assertEquals("x".repeat(300) + "...", SessionSubtitle.snippet("x".repeat(301)))
+    }
 }

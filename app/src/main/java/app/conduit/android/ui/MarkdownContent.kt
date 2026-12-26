@@ -108,6 +108,7 @@ import app.conduit.android.ui.render.CodePalette
 import app.conduit.android.ui.render.HtmlSegment
 import app.conduit.android.ui.render.InlineMarkdownPalette
 import app.conduit.android.ui.render.InlineMarkdownParser
+import app.conduit.android.ui.render.LongText
 import app.conduit.android.ui.render.MarkdownBlock
 import app.conduit.android.ui.render.MarkdownDocumentParser
 import app.conduit.android.ui.render.MarkdownListItem
@@ -146,12 +147,6 @@ private val MESSAGE_TEXT_SIZE = 17.sp
 private val MESSAGE_LINE_HEIGHT = 23.sp
 private val CODE_TEXT_SIZE = 13.sp
 private val CODE_LINE_HEIGHT = 18.sp
-
-private const val CODE_PREVIEW_LINES = 120
-private const val CODE_SLICE_LINES = 120
-private const val CODE_PREVIEW_CHARS = 12_000
-private const val TABLE_PAGE_SIZE = 40
-internal const val MAX_TABLE_CELL_CHARS = 2_000
 
 /** One heading level's type, already multiplied by the user's text-size scale. */
 internal data class MarkdownHeadingType(
@@ -1116,10 +1111,10 @@ private fun ConduitTableBlock(
     mentionMembers: List<GroupMember> = emptyList(),
     mentionColor: Color = ConduitColors.Accent,
 ) {
-    val paged = block.rows.size > TABLE_PAGE_SIZE
-    var visibleRows by remember(block) {
-        mutableIntStateOf(if (paged) TABLE_PAGE_SIZE else block.rows.size)
-    }
+    val pageRows = LongText.pageRows(block.headers.size)
+    // Not keyed by the block, which changes with every word of a streaming reply.
+    var taps by remember { mutableIntStateOf(0) }
+    val visibleRows = pageRows * (taps + 1)
     val shownRows = remember(block, visibleRows) { block.rows.take(visibleRows) }
     val shape = RoundedCornerShape(14.dp)
     val headerFill = if (usesAccentSurface) Color.Black.copy(alpha = 0.18f) else ConduitColors.CardFill
@@ -1161,11 +1156,7 @@ private fun ConduitTableBlock(
             Column {
                 Row(modifier = Modifier.background(headerFill)) {
                     block.headers.forEachIndexed { colIdx, header ->
-                        val safe = if (header.length > MAX_TABLE_CELL_CHARS) {
-                            header.substring(0, MAX_TABLE_CELL_CHARS) + "…"
-                        } else {
-                            header
-                        }
+                        val safe = LongText.cell(header)
                         val annotated = remember(safe, palette, mentionMembers, mentionColor) {
                             val codeSpans = mutableListOf<IntRange>()
                             InlineMarkdownParser.parse(safe, palette, codeSpans)
@@ -1186,11 +1177,7 @@ private fun ConduitTableBlock(
                     val bg = if (rIdx % 2 == 1) stripeFill else Color.Transparent
                     Row(modifier = Modifier.background(bg)) {
                         row.forEachIndexed { colIdx, cell ->
-                            val safe = if (cell.length > MAX_TABLE_CELL_CHARS) {
-                                cell.substring(0, MAX_TABLE_CELL_CHARS) + "…"
-                            } else {
-                                cell
-                            }
+                            val safe = LongText.cell(cell)
                             val annotated = remember(safe, palette, mentionMembers, mentionColor) {
                                 val codeSpans = mutableListOf<IntRange>()
                                 InlineMarkdownParser.parse(safe, palette, codeSpans)
@@ -1213,34 +1200,40 @@ private fun ConduitTableBlock(
             }
         }
         if (visibleRows < block.rows.size) {
-            val remaining = block.rows.size - visibleRows
-            DisableSelection {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(headerFill)
-                        .clickable(role = Role.Button) {
-                            visibleRows = (visibleRows + TABLE_PAGE_SIZE).coerceAtMost(block.rows.size)
-                        }
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.ExpandMore,
-                        contentDescription = null,
-                        tint = moreColor,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        text = trf("Show more (%s rows remaining)", remaining),
-                        style = MaterialTheme.typography.labelMedium.tabularNumbers(),
-                        color = moreColor,
-                    )
-                }
-            }
+            ShowMoreRow(
+                label = trf("Show more (%s rows remaining)", block.rows.size - visibleRows),
+                color = moreColor,
+                modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(headerFill),
+            ) { taps++ }
+        }
+    }
+}
+
+/** Shows the next page of something long ([LongText]). */
+@Composable
+internal fun ShowMoreRow(label: String, color: Color, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    DisableSelection {
+        Row(
+            modifier = modifier
+                .fillMaxWidth()
+                .clickable(role = Role.Button, onClick = onClick)
+                .heightIn(min = 48.dp)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.ExpandMore,
+                contentDescription = null,
+                tint = color,
+                modifier = Modifier.size(16.dp),
+            )
+            Spacer(Modifier.width(4.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium.tabularNumbers(),
+                color = color,
+            )
         }
     }
 }
@@ -1600,33 +1593,13 @@ private fun ConduitCodeBlock(
     var copyPulse by rememberCopyPulse(code)
     val copied = copyPulse > 0
 
-    val allLines = remember(code) { code.split('\n') }
-    val needsPreview = remember(code, allLines) {
-        allLines.size > CODE_PREVIEW_LINES || code.length > CODE_PREVIEW_CHARS
-    }
-    var shownLineLimit by remember(code) {
-        mutableIntStateOf(if (needsPreview) CODE_PREVIEW_LINES else allLines.size)
-    }
-    var shownCharLimit by remember(code) {
-        mutableIntStateOf(if (needsPreview) CODE_PREVIEW_CHARS else code.length)
-    }
-    val displayedCode = remember(code, allLines, shownLineLimit, shownCharLimit, needsPreview) {
-        val lineSliced = if (!needsPreview || shownLineLimit >= allLines.size) {
-            code
-        } else {
-            allLines.take(shownLineLimit).joinToString("\n")
-        }
-        if (!needsPreview || lineSliced.length <= shownCharLimit) {
-            lineSliced
-        } else {
-            lineSliced.substring(0, shownCharLimit)
-        }
-    }
-    val hasMoreCode = displayedCode.length < code.length
+    // Not keyed by the code, which changes with every word of a streaming reply.
+    var taps by remember { mutableIntStateOf(0) }
+    val displayedCode = remember(code, taps) { LongText.shown(code, taps) }
 
     val palette = if (usesAccentSurface || isDark) CodePalette.Dark else CodePalette.Light
-    val highlighted = remember(displayedCode, language, palette) {
-        CodeHighlighter.highlight(displayedCode, language, palette)
+    val slices = remember(displayedCode, language, palette) {
+        LongText.slices(CodeHighlighter.highlight(displayedCode, language, palette))
     }
     val shape = RoundedCornerShape(14.dp)
     val bodyFill = when {
@@ -1702,56 +1675,26 @@ private fun ConduitCodeBlock(
             }
         }
         HorizontalDivider(thickness = 0.5.dp, color = dividerColor)
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
                 .padding(12.dp),
         ) {
-            Text(
-                text = highlighted,
-                fontFamily = FontFamily.Monospace,
-                fontSize = CODE_TEXT_SIZE * device.textSize.scale,
-                lineHeight = CODE_LINE_HEIGHT * device.textSize.scale,
-                softWrap = false,
-                color = palette.plain,
-            )
+            slices.forEach { slice ->
+                Text(
+                    text = slice,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = CODE_TEXT_SIZE * device.textSize.scale,
+                    lineHeight = CODE_LINE_HEIGHT * device.textSize.scale,
+                    softWrap = false,
+                    color = palette.plain,
+                )
+            }
         }
-        if (hasMoreCode) {
+        if (displayedCode.length < code.length) {
             HorizontalDivider(thickness = 0.5.dp, color = dividerColor)
-            val remainingLines = (allLines.size - shownLineLimit).coerceAtLeast(0)
-            val remainingKb = ((code.length - displayedCode.length) / 1024).coerceAtLeast(1)
-            val moreLabel = if (remainingLines > 0) {
-                trf("Show more (%s lines remaining)", remainingLines)
-            } else {
-                trf("Show more (~%s KB remaining)", remainingKb)
-            }
-            DisableSelection {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(role = Role.Button) {
-                            shownLineLimit = (shownLineLimit + CODE_SLICE_LINES).coerceAtMost(allLines.size)
-                            shownCharLimit = (shownCharLimit + CODE_PREVIEW_CHARS).coerceAtMost(code.length)
-                        }
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.ExpandMore,
-                        contentDescription = null,
-                        tint = moreColor,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        text = moreLabel,
-                        style = MaterialTheme.typography.labelMedium.tabularNumbers(),
-                        color = moreColor,
-                    )
-                }
-            }
+            ShowMoreRow(remember(code, taps) { LongText.moreLabel(code, displayedCode.length) }, moreColor) { taps++ }
         }
     }
 }
