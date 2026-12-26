@@ -46,7 +46,8 @@ class LongUserMessageTest {
         var text by mutableStateOf("**bold** " + "word ".repeat(1_000))
         compose.setContent { ConduitTheme { MessageItem(ChatMessage("u1", Role.User, text)) } }
         compose.onNodeWithText("**bold**", substring = true).assertDoesNotExist()
-        text = "**bold** " + "word ".repeat(4_000)
+        // A formula splits the Markdown, but the message is as long.
+        text = "**bold** " + "word ".repeat(2_000) + "\$x\$ " + "word ".repeat(2_000)
         compose.onNodeWithText("**bold**", substring = true).assertExists()
     }
 

@@ -158,10 +158,10 @@ class FeedsTest {
 
     @Test fun askHermesCarriesTheWholeReport() {
         val prompt = feedReportPrompt(
-            FeedReport(reportId(1), feedId(1), "Backups", 1.0, "Nightly failed", "~".repeat(64 * 1024), FeedSeverity.CRITICAL, listOf(FeedLink("Run", "https://example.com/1")), false),
+            FeedReport(reportId(1), feedId(1), "Backups", 1.0, "Nightly failed", "~😀".repeat(32 * 1024), FeedSeverity.CRITICAL, listOf(FeedLink("Run", "https://example.com/1")), false),
         )
         assertTrue(prompt.startsWith("About this report from my Backups feed:\n\nNightly failed (Critical)\n\n"))
-        assertEquals(64 * 1024, prompt.count { it == '~' })
+        assertTrue(prompt.contains("~😀".repeat(32 * 1024)))
         assertTrue(prompt.contains("Run: https://example.com/1"))
     }
 

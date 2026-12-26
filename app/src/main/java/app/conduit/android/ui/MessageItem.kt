@@ -730,7 +730,7 @@ private fun UserBubble(
                     if (displayText.isNotEmpty()) {
                         MarkdownContent(
                             content = displayText,
-                            // A long line is wider than Compose can lay out, and it fills the bubble anyway.
+                            // Long text measured as one line is wider than Compose can lay out.
                             modifier = if (displayText.length > MAX_HUGGED_CHARS) Modifier.fillMaxWidth() else Modifier.width(IntrinsicSize.Max),
                             textColor = ConduitColors.OnUserBubble,
                             usesAccentSurface = true,

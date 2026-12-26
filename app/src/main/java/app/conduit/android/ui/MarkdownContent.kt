@@ -291,7 +291,8 @@ fun MarkdownContent(
 ) {
     val files = LocalReplyFiles.current.takeIf { allowFileCards }
     val segments = remember(content, files != null, isComplete) {
-        splitMarkdown(content, files = files != null, complete = isComplete)
+        if (usesAccentSurface && content.length > MAX_SENT_MARKDOWN_CHARS) listOf(TextSegment(content))
+        else splitMarkdown(content, files = files != null, complete = isComplete)
     }
     val colModifier = if (usesAccentSurface) modifier else modifier.fillMaxWidth()
     // Compose hands a tap on a link to this first. No activity takes the Voice settings link.
