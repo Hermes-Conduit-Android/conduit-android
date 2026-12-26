@@ -816,6 +816,7 @@ class ConduitApp : Application() {
         }
         val isSignedIn = { connection.savedCredentials() != null || credentialStore.load() != null }
         feedsStore = FeedsStore(
+            dotContext = this,
             scope = appScope,
             dashboardId = { pushService.signedInDashboardId() },
             bind = { id ->

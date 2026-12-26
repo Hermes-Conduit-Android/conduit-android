@@ -40,7 +40,8 @@ class FakeFeedsHost : DashboardRequest {
         severity: FeedSeverity = FeedSeverity.INFO,
         body: String = "",
         read: Boolean = false,
-    ): FeedReport = FeedReport(reportId(n), feed.id, feed.name, at, title, body, severity, emptyList(), read)
+        byHermes: Boolean = false,
+    ): FeedReport = FeedReport(reportId(n), feed.id, feed.name, at, title, body, severity, emptyList(), read, byHermes)
         .also { reports.getOrPut(profile) { mutableListOf() } += it }
 
     fun reads(path: String) = calls.count { it.method == "GET" && it.path == FeedsApi.PATH + path }
@@ -115,6 +116,8 @@ class FakeFeedsHost : DashboardRequest {
                 pinned = body["pinned"]?.jsonPrimitive?.boolean ?: owned[at].pinned,
                 muted = body["muted"]?.jsonPrimitive?.boolean ?: owned[at].muted,
                 push = body["push"]?.jsonPrimitive?.content?.let(FeedPush::of) ?: owned[at].push,
+                hermesReports = body["hermes_reports"]?.jsonPrimitive?.boolean ?: owned[at].hermesReports,
+                inboxDot = body["inbox_dot"]?.jsonPrimitive?.content?.let(FeedDot::of) ?: owned[at].inboxDot,
                 keepDays = body["keep_days"]?.jsonPrimitive?.int ?: owned[at].keepDays,
             )
         }
@@ -161,6 +164,16 @@ class FakeFeedsHost : DashboardRequest {
         put("pinned", feed.pinned)
         put("muted", feed.muted)
         put("push", feed.push.wire)
+        feed.hermesReports?.let { put("hermes_reports", it) }
+        feed.inboxDot?.let { dot ->
+            put("inbox_dot", dot.wire)
+            put("dot_unread", mine.count { !it.read && when (dot) {
+                FeedDot.ALL -> true
+                FeedDot.WARNING -> it.severity != FeedSeverity.INFO
+                FeedDot.CRITICAL -> it.severity == FeedSeverity.CRITICAL
+                FeedDot.NEVER -> false
+            } })
+        }
         put("token", token)
         put("keep_days", feed.keepDays)
         put("path", "/p/$profile/feeds/${feed.id}")
@@ -176,6 +189,7 @@ class FakeFeedsHost : DashboardRequest {
         put("at", report.at)
         put("title", report.title)
         put("body", report.body)
+        if (report.byHermes) put("by", "hermes")
         put("severity", report.severity.wire)
         put("read", report.read)
         put("links", JsonArray(report.links.map { buildJsonObject { put("title", it.title); put("url", it.url) } }))

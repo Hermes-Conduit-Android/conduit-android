@@ -18,8 +18,8 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.io.IOException
 
 /*
- * Inbox feeds (notifier capability `feeds`): the streams a user's own scripts and services post
- * reports to. Port of iOS `Feeds.swift`. A feed's sender token never enters these models.
+ * Inbox feeds (notifier capability `feeds`) receive reports from scripts, services and Hermes.
+ * Port of iOS `Feeds.swift`. A feed's sender token never enters these models.
  */
 
 enum class FeedSeverity(val wire: String) {
@@ -73,6 +73,9 @@ data class Feed(
     val criticalUnread: Int = 0,
     val latestTitle: String? = null,
     val latestAt: Double? = null,
+    val hermesReports: Boolean? = null,
+    val inboxDot: FeedDot? = null,
+    val dotUnread: Int? = null,
 ) {
     /** How hard a new report interrupts, as the notifier's own pushes do; null for not at all. */
     fun pushLevel(severity: FeedSeverity): String? = when {
@@ -104,6 +107,9 @@ data class Feed(
                 criticalUnread = raw.int("critical_unread") ?: 0,
                 latestTitle = latest?.string("title"),
                 latestAt = latest?.number("at"),
+                hermesReports = raw.primitive("hermes_reports")?.takeUnless { it.isString }?.booleanOrNull,
+                inboxDot = FeedDot.of(raw.string("inbox_dot")),
+                dotUnread = raw.int("dot_unread")?.takeIf { it >= 0 },
             )
         }
     }
@@ -171,10 +177,25 @@ data class FeedReport(
     val severity: FeedSeverity,
     val links: List<FeedLink>,
     val read: Boolean,
+    val byHermes: Boolean = false,
 ) {
+    val filedBy: String? get() = if (byHermes) tr("Filed by Hermes") else null
+
+    /** Only the host marks authorship. Remove its fallback line before making an excerpt. */
+    val shownBody: String
+        get() {
+            if (!byHermes) return body
+            val text = body.trimEnd()
+            return if (text.substringAfterLast('\n').trim() == "*Filed by Hermes*") {
+                text.substringBeforeLast('\n', "").trim()
+            } else body
+        }
+
+    val readAloudText: String get() = listOfNotNull(title, filedBy, shownBody).joinToString("\n\n")
+
     /** A list keeps the body's first line of words, still Markdown, not up to 64K for every row. */
     fun forList(): FeedReport = copy(
-        body = body.take(EXCERPT_SOURCE).lineSequence().map { it.trim() }
+        body = shownBody.take(EXCERPT_SOURCE).lineSequence().map { it.trim() }
             .firstOrNull { line -> !line.startsWith("```") && line.any(Char::isLetterOrDigit) }.orEmpty()
             .let { if (it.length > EXCERPT) it.take(EXCERPT) + "..." else it },
     )
@@ -199,6 +220,7 @@ data class FeedReport(
                 FeedLink(link.string("title")?.ifBlank { null } ?: url, url)
             },
             read = raw.flag("read"),
+            byHermes = raw.string("by") == "hermes",
         )
     }
 }
@@ -244,7 +266,7 @@ class FeedsApi(private val request: DashboardRequest) {
     suspend fun create(profile: String, name: String, push: FeedPush): Feed =
         feed(send("POST", profile, body = buildJsonObject { put("name", name); put("push", push.wire) }))
 
-    /** Changes only the fields named: name, group, pinned, muted, push, keep_days. */
+    /** Changes only the fields named by the caller. */
     suspend fun update(profile: String, id: String, changes: JsonObject): Feed =
         feed(send("PATCH", profile, "/$id", body = changes))
 
@@ -430,7 +452,8 @@ fun feedReportPrompt(report: FeedReport): String = buildString {
     appendLine(trf("About this report from my %s feed:", report.feedName))
     appendLine()
     appendLine("${report.title} (${report.severity.title})")
-    val body = report.body.trim()
+    report.filedBy?.let { appendLine(it) }
+    val body = report.shownBody.trim()
     if (body.isNotEmpty()) appendLine().appendLine(body.take(PROMPT_BODY_CHARS))
     report.links.forEach { appendLine(if (it.title == it.url) it.url else "${it.title}: ${it.url}") }
 }

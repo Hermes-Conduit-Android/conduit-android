@@ -693,6 +693,7 @@
     <string name="l_301386bd1708_other" formatted="false">"%s 个版本"</string>
     <string name="l_302190228652" formatted="false">"较小"</string>
     <string name="l_3023052e77fe" formatted="false">"机器人目录"</string>
+    <string name="l_30454fe387ed" formatted="false">"Hermes 可以从聊天和定时任务中将自己的报告添加到此订阅源，无需每次询问。关闭即可停止。"</string>
     <string name="l_304a27041d47" formatted="false">"安静时段"</string>
     <string name="l_30744b88fd55" formatted="false">"网络"</string>
     <string name="l_3082bbc66d17" formatted="false">"Pulse 还无法读取你的位置：请在“设置 &gt; 位置”中开启“在后台共享”，如果已暂停，请轻点“恢复共享”。"</string>
@@ -908,6 +909,8 @@
     <string name="l_3fdfdede01f7" formatted="false">"此聊天的文件夹"</string>
     <string name="l_3fea948b49f8" formatted="false">"定时任务"</string>
     <string name="l_3fec8f491f88" formatted="false">"Hermes 返回了 Conduit 无法识别的看板回复。更新 Hermes 和 Conduit 通常可以解决。"</string>
+    <string name="l_40061bc604c6" formatted="false">"全部报告"</string>
+    <string name="l_401858ff057f" formatted="false">"收件箱圆点"</string>
     <string name="l_4029703e9194" formatted="false">"已暂停：%s"</string>
     <string name="l_402a93d1164b" formatted="false">"圆角方形"</string>
     <string name="l_40343dab3a33" formatted="false">"保留"</string>
@@ -965,6 +968,7 @@
     <string name="l_4476bb4369ad" formatted="false">"请在 Hermes 服务器上添加 DashScope API 密钥。"</string>
     <string name="l_4481948392a8" formatted="false">"都不共享"</string>
     <string name="l_44866bbfe29a" formatted="false">"铃声与自动接听"</string>
+    <string name="l_4486f059ac86" formatted="false">"哪些未读报告会点亮收件箱上的圆点。订阅源自身的计数和通知不变。"</string>
     <string name="l_448ab73ba1c2" formatted="false">"设置"</string>
     <string name="l_44961bce9ce8" formatted="false">"多云"</string>
     <string name="l_44c57abd888a" formatted="false">"重置"</string>
@@ -1786,11 +1790,13 @@
     <string name="l_80761b5c800c" formatted="false">"应用信息与数据处理"</string>
     <string name="l_807baa9fd814" formatted="false">"只有当此指纹与你的服务器为此证书报告的指纹一致时才安装。你与服务器之间的任何人都可能出示另一个证书。"</string>
     <string name="l_807d46226067" formatted="false">"为 Hermes 连接"</string>
+    <string name="l_8085887292c8" formatted="false">"由 Hermes 添加"</string>
     <string name="l_8088b06464a8" formatted="false">"你的晨间简报"</string>
     <string name="l_808d7dca8a74" formatted="false">"默认"</string>
     <string name="l_80a24f00798a" formatted="false">"超出上限 %s"</string>
     <string name="l_80b792c442b9" formatted="false">"引导当前运行"</string>
     <string name="l_80b7b7bbb980" formatted="false">"通过你自己运行的语音服务器（例如 Hugging Face speech-to-speech）进行免提通话。你说的每句话都会作为通话聊天中的一轮发给 Hermes，Hermes 的回复会边写边读出来。"</string>
+    <string name="l_80c3052d33cc" formatted="false">"永不"</string>
     <string name="l_80c4b43d7849" formatted="false">"正在交谈"</string>
     <string name="l_80c557e536b8" formatted="false">"所有人回答"</string>
     <string name="l_80d7dc789e70" formatted="false">"本轮失败"</string>
@@ -2747,6 +2753,7 @@
     <string name="l_c4adf51afcf0" formatted="false">"每次运行都会保存为单独的对话，显示在聊天的“已排期”筛选中。可以让 Hermes 添加或更改计划。"</string>
     <string name="l_c4ae720bc8ab" formatted="false">"你的语音服务器"</string>
     <string name="l_c4c91fe6c2aa" formatted="false">"为什么这条内容没有帮助？"</string>
+    <string name="l_c4c9ff64315d" formatted="false">"警告和严重"</string>
     <string name="l_c4d92aa09791" formatted="false">"已存储的密码"</string>
     <string name="l_c4eec92ed178" formatted="false">"Hermes 返回了无效的 Gemini Live 令牌。"</string>
     <string name="l_c4f8d16b02c5" formatted="false">"点“新建”即可在群聊中聚集机器人。"</string>
@@ -3156,6 +3163,7 @@
     <string name="l_e0cfd8f9603c" formatted="false">"需要确认，上次确认于%s"</string>
     <string name="l_e0d73143de80" formatted="false">"加入"</string>
     <string name="l_e11e37a9253b" formatted="false">"会话"</string>
+    <string name="l_e1206b7cdecc" formatted="false">"仅严重"</string>
     <string name="l_e140d0ced246" formatted="false">"仅地点"</string>
     <string name="l_e1746f2c11b3" formatted="false">"编辑地点"</string>
     <string name="l_e175a5f059e5" formatted="false">"现有 HTTPS 域名"</string>
@@ -3407,6 +3415,7 @@
     <string name="l_f3055fc93a90" formatted="false">"无法暂停定时任务：%s"</string>
     <string name="l_f32d5a3b17e6" formatted="false">"支持"</string>
     <string name="l_f341ad9a2b93" formatted="false">"记住它"</string>
+    <string name="l_f3472c9a0a6e" formatted="false">"允许 Hermes 添加报告"</string>
     <string name="l_f3624da2d495" formatted="false">"房间设置已更改。"</string>
     <string name="l_f3711784577f" formatted="false">"需要选择登录方式"</string>
     <string name="l_f386ee535d29" formatted="false">"此仪表盘使用浏览器登录。返回登录界面后，Conduit 将打开登录页面。"</string>

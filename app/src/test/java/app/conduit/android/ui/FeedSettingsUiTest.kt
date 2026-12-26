@@ -1,5 +1,6 @@
 package app.conduit.android.ui
 
+import app.conduit.android.data.FeedDot
 import org.robolectric.Shadows.shadowOf
 import android.os.Looper
 import android.app.Application
@@ -368,5 +369,34 @@ class FeedSettingsUiTest {
         compose.onNodeWithText("A profile keeps at most 500 feeds").assertIsDisplayed()
         reveal("Create")
         compose.onNodeWithText("Create").assertIsEnabled()
+    }
+
+    @Test fun theSwitchSendsOnlyPermissionAndARefusalLeavesItOff() {
+        host.feed(1, "Backups") { it.copy(hermesReports = false, inboxDot = FeedDot.WARNING) }
+        settings()
+        val title = "Let Hermes file reports"
+        tap(title)
+        assertEquals(true, store.state.value.rows.single().feed.hermesReports)
+        tap(title)
+        host.before = { if (it.method == "PATCH") throw DashboardHttpException(409, "Change refused") }
+        tap(title)
+        compose.onNodeWithText("Change refused").assertIsDisplayed()
+        assertEquals(false, store.state.value.rows.single().feed.hermesReports)
+        assertEquals(FeedDot.WARNING, store.state.value.rows.single().feed.inboxDot)
+        assertEquals(listOf(true, false, true).map { """{"hermes_reports":$it}""" }, changes("PATCH"))
+    }
+
+    @Test fun theFourChoicesChangeOnlyTheDot() {
+        host.feed(1, "Backups") { it.copy(inboxDot = FeedDot.ALL) }
+        settings()
+        val choices = listOf(FeedDot.WARNING, FeedDot.CRITICAL, FeedDot.NEVER, FeedDot.ALL)
+        for (choice in choices) {
+            tap("Inbox dot")
+            tap(choice.title)
+            assertEquals(choice, store.state.value.rows.single().feed.inboxDot)
+        }
+        assertEquals(choices.map { """{"inbox_dot":"${it.wire}"}""" }, changes("PATCH"))
+        reveal("Sending reports")
+        compose.onNodeWithText("Let Hermes file reports").assertDoesNotExist()
     }
 }

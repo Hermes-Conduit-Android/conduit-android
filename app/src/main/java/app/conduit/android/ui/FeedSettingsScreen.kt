@@ -45,6 +45,7 @@ import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Sensors
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenuItem
@@ -205,6 +206,17 @@ internal fun FeedSettingsScreen(
         fun save(change: JsonObject) = changes.change<Feed> { update(profile, feedId, change) }
         val dotKey = feeds.dotKey(row)
         item(key = "feed") { FeedSection(feeds, row, rememberFeedLooks(feeds.rows).of(row.feed), folders, !state.busy, ::save) }
+        row.feed.hermesReports?.let { allowed ->
+            item(key = "hermes") {
+                ConduitSettingsCard(Modifier.fillMaxWidth()) {
+                    SettingsToggleRow(
+                        tr("Let Hermes file reports"), allowed, { save(buildJsonObject { put("hermes_reports", it) }) },
+                        icon = Icons.Rounded.SmartToy, enabled = !state.busy,
+                    )
+                }
+                Note(tr("Hermes can add its own reports to this feed without asking each time, from chats and scheduled jobs. Turn this off to stop it."))
+            }
+        }
         section("sending", tr("Sending reports")) { SendingSection(row, listener, dashboardUrl, !state.busy, changes) }
         if (listener != null) section("listener", tr("Listener")) {
             ListenerSection(listener, !state.busy) { changes.saveListener(profile, it) }
@@ -262,8 +274,17 @@ private fun FeedSection(
                 subtitle = tr("A muted feed sends no notifications and stays out of All unread."),
             )
             ConduitHairlineDivider()
-            DotRow(feeds, row)
-            ConduitHairlineDivider()
+            if (feed.inboxDot != null) {
+                ChoiceRow(
+                    tr("Inbox dot"), Icons.Rounded.MarkEmailUnread, feed.inboxDot.wire,
+                    FeedDot.entries.map { it.wire to it.title }, enabled, stackValue = true,
+                ) { save(buildJsonObject { put("inbox_dot", it) }) }
+                Note(tr("Which unread reports light the dot on Inbox. The feed's own count and its notifications don't change."))
+                ConduitHairlineDivider()
+            } else if (feed.dotUnread == null) {
+                DotRow(feeds, row)
+                ConduitHairlineDivider()
+            }
             PushRow(feed.push, enabled) { save(buildJsonObject { put("push", it.wire) }) }
             ConduitHairlineDivider()
             EditRow(
@@ -575,9 +596,9 @@ private fun DotRow(feeds: FeedsState, row: FeedRow) {
     val saved by FeedDots.criticalOnly.collectAsStateWithLifecycle()
     val dot = if (feeds.isCriticalOnly(row, saved)) FeedDot.CRITICAL else FeedDot.ALL
     ChoiceRow(
-        tr("Inbox dot"), Icons.Rounded.MarkEmailUnread, dot.wire, FeedDot.entries.map { it.wire to it.title },
+        tr("Inbox dot"), Icons.Rounded.MarkEmailUnread, dot.wire, listOf(FeedDot.ALL, FeedDot.CRITICAL).map { it.wire to it.title },
         enabled = true, subtitle = tr("Critical only leaves ordinary reports waiting without lighting the dot."),
-    ) { picked -> FeedDots.choose(context, feeds.dotKey(row), FeedDot.entries.first { it.wire == picked }) }
+    ) { picked -> FeedDots.choose(context, feeds.dotKey(row), FeedDot.of(picked)) }
 }
 
 @Composable
@@ -593,16 +614,18 @@ private fun ChoiceRow(
     choices: List<Pair<String, String>>,
     enabled: Boolean,
     subtitle: String? = null,
+    stackValue: Boolean = false,
     onPick: (String) -> Unit,
 ) {
+    val label = choices.firstOrNull { it.first == value }?.second ?: value
     var open by remember { mutableStateOf(false) }
     Box {
         SettingsBadgeRow(
             title, icon, { open = true },
-            subtitle = subtitle,
+            subtitle = if (stackValue) label else subtitle,
             // The chosen value narrows the row: let the line under the title wrap in full.
             subtitleMaxLines = Int.MAX_VALUE,
-            trailingValue = choices.firstOrNull { it.first == value }?.second ?: value,
+            trailingValue = label.takeUnless { stackValue },
             enabled = enabled,
         )
         ConduitDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
