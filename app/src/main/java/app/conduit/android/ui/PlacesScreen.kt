@@ -9,12 +9,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -24,6 +27,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.conduit.android.data.ArtifactFilter
@@ -45,12 +49,14 @@ import app.conduit.android.data.listPages
 import app.conduit.android.data.tr
 import app.conduit.android.proto.BotProfile
 import app.conduit.android.ui.theme.AppearanceSettings
+import app.conduit.android.ui.theme.ClampedFontScale
 import app.conduit.android.ui.theme.ConduitCapsuleIconButton
 import app.conduit.android.ui.theme.ConduitColors
 import app.conduit.android.ui.theme.ConduitControlCapsule
 import app.conduit.android.ui.theme.ConduitCountBadge
 import app.conduit.android.ui.theme.ConduitHairlineDivider
 import app.conduit.android.ui.theme.ConduitRadius
+import app.conduit.android.ui.theme.ConduitReadableWidth
 import app.conduit.android.ui.theme.ConduitSettingsCard
 import app.conduit.android.ui.theme.ConduitSpacing
 import app.conduit.android.ui.theme.ConduitLiveDot
@@ -209,16 +215,20 @@ internal fun PlacesScreen(
             val name = card.profile.ifBlank { profile }
             val label = profileDisplayName(name, bots)
             val bot = bots[name]
-            if (bot == null) NamedFace(name, label, ConduitSpacing.LG, pictures)
-            else BotPictureFace(bot, ConduitSpacing.LG, pictures)
+            ClampedFontScale() {
+                ProvideTextStyle(MaterialTheme.typography.labelSmall.copy(textAlign = TextAlign.Center)) {
+                    if (bot == null) NamedFace(name, label, ConduitSpacing.LG, pictures, fillInitialWidth = true)
+                    else BotPictureFace(bot, ConduitSpacing.LG, pictures)
+                }
+            }
             if (card.seenAt == null) {
                 Text(tr("New"), style = MaterialTheme.typography.labelMedium, color = ConduitColors.Accent)
             }
             Text(
                 listOfNotNull(label, card.createdAt?.let { PulseText.relative(it) }).joinToString(" · "),
                 style = MaterialTheme.typography.labelMedium,
-                color = ConduitColors.TextSecondary,
-                maxLines = if (LocalDensity.current.fontScale > 1.35f) 2 else 1,
+                color = previewTextColor,
+                maxLines = if (LocalDensity.current.fontScale >= 1.35f) Int.MAX_VALUE else 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
@@ -303,24 +313,36 @@ internal fun PlacesContent(
     }
 }
 
+// Any preview can sit over the brightest part of the backdrop after a move.
+private val previewTextColor: Color
+    get() = lerp(ConduitColors.TextSecondary, ConduitColors.TextPrimary, 0.2f)
+
 @Composable
 private fun PulsePreview(state: PlacesState, byline: @Composable RowScope.(PulseCard) -> Unit) {
-    Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(ConduitSpacing.SM)) {
-        for (card in state.cards.orEmpty()) {
-            ConduitSettingsCard(
-                Modifier.weight(1f).fillMaxHeight(),
-                onClick = { state.opening = PlaceOpening(PULSE, cardId = card.id) },
-            ) {
+    BoxWithConstraints {
+        val narrow = maxWidth < ConduitReadableWidth.SOLO_BOT_SPLIT
+        val cards = state.cards.orEmpty()
+        val card = @Composable { item: PulseCard, modifier: Modifier ->
+            ConduitSettingsCard(modifier, onClick = { state.opening = PlaceOpening(PULSE, cardId = item.id) }) {
                 Column(Modifier.padding(ConduitSpacing.MD), verticalArrangement = Arrangement.spacedBy(ConduitSpacing.SM)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(ConduitSpacing.XS),
-                    ) { byline(card) }
-                    PreviewTitle(card.title.ifBlank { card.heading })
+                    ) { byline(item) }
+                    PreviewTitle(item.title.ifBlank { item.heading }, maxLines = if (narrow) 3 else 2)
                 }
             }
         }
-        if (state.cards?.size == 1) Spacer(Modifier.weight(1f))
+        if (narrow && LocalDensity.current.fontScale >= 1.35f) {
+            Column(verticalArrangement = Arrangement.spacedBy(ConduitSpacing.SM)) {
+                for (item in cards) card(item, Modifier.fillMaxWidth())
+            }
+        } else {
+            Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(ConduitSpacing.SM)) {
+                for (item in cards) card(item, Modifier.weight(1f).fillMaxHeight())
+                if (cards.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
     }
 }
 
@@ -382,7 +404,7 @@ private fun InboxPreview(
                         val critical = feed.criticalUnread > 0
                         val unread = critical || (feed.unread > 0 && !feeds.isCriticalOnly(report.row, criticalOnly))
                         val title = feed.latestTitle?.takeIf { it.isNotBlank() }
-                        ReportRow(title ?: feed.name, if (title == null) "" else feed.name, unread, critical) {
+                        ReportRow(title ?: feed.name, if (title == null) "" else feed.name, unread, critical, previewTextColor) {
                             onNavigate(FeedRoutes.reports(feeds.dashboardId, report.row))
                         }
                     }
@@ -393,7 +415,14 @@ private fun InboxPreview(
 }
 
 @Composable
-private fun ReportRow(title: String, detail: String, unread: Boolean, critical: Boolean = false, onClick: () -> Unit) {
+private fun ReportRow(
+    title: String,
+    detail: String,
+    unread: Boolean,
+    critical: Boolean = false,
+    detailColor: Color = ConduitColors.TextSecondary,
+    onClick: () -> Unit,
+) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 54.dp).clickable(onClick = onClick).padding(ConduitSpacing.MD),
         horizontalArrangement = Arrangement.spacedBy(ConduitSpacing.SM),
@@ -409,7 +438,7 @@ private fun ReportRow(title: String, detail: String, unread: Boolean, critical: 
         }
         Column {
             PreviewTitle(title)
-            PreviewDetail(detail)
+            PreviewDetail(detail, color = detailColor)
         }
     }
 }
@@ -439,13 +468,13 @@ private fun PagesPreview(state: PlacesState) {
 }
 
 @Composable
-private fun PreviewTitle(title: String) {
-    Text(title, style = MaterialTheme.typography.titleSmall, color = ConduitColors.TextPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+private fun PreviewTitle(title: String, maxLines: Int = 2) {
+    Text(title, style = MaterialTheme.typography.titleSmall, color = ConduitColors.TextPrimary, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
 }
 
 @Composable
-private fun PreviewDetail(detail: String, maxLines: Int = 2) {
-    if (detail.isNotBlank()) Text(detail, style = MaterialTheme.typography.bodySmall, color = ConduitColors.TextSecondary,
+private fun PreviewDetail(detail: String, maxLines: Int = 2, color: Color = previewTextColor) {
+    if (detail.isNotBlank()) Text(detail, style = MaterialTheme.typography.bodySmall, color = color,
         maxLines = maxLines, overflow = TextOverflow.Ellipsis)
 }
 
