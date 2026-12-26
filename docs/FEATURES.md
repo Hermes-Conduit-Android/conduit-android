@@ -1110,7 +1110,9 @@ scheduled jobs' list.
 ### Groups and rooms
 
 Hosted group rooms are listed, created, opened, stopped, and disbanded
-from Bots Home and from chat links (gateway `groups.*` calls). Room bubbles
+from Bots Home and from chat links (gateway `groups.*` calls). A room opens on
+up to 500 of its newest events (iOS: 200), or fewer if the host gives fewer at
+once, and keeps up to 1,000 while it's open. Room bubbles
 support whole-message text selection and plain-text copy (via the quiet action
 menu beside each message). A room has a lead bot that routes turns (shown with
 a crown in the status strip), turn limits that pause the discussion until you
@@ -1328,6 +1330,18 @@ model chip before the socket opens; the live roster replaces them once the
 connection is up. Tapping a bot before then opens the chat the roster names
 for it, so a message typed there waits ("Sends when connected") and goes out
 as soon as the connection is up.
+
+### How many chats are listed and kept
+
+The Chats list shows a profile's newest 5,000 chats, as on iOS. The first read
+fetches all of them; after that a change on the host fetches only the newest
+200, and the older ones again when one of them changed, on pull to refresh or
+after 30 minutes. Scheduled runs show their newest 200.
+
+For offline use the phone keeps, for each profile, the newest 1,000 rows of that
+list with every pinned chat, and the last 500 chats opened, up to 64 MB (iOS
+keeps 200 rows and 100 chats). All dashboards together keep up to 512 MB. The
+chats saved longest ago go first.
 
 ### Chats before the connection is up
 

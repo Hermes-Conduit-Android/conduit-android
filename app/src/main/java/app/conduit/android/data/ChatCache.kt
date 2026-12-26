@@ -9,7 +9,7 @@ import app.conduit.android.proto.Role
 import app.conduit.android.proto.SessionSummary
 import app.conduit.android.proto.ToolStep
 import java.io.File
-import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -23,6 +23,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
+import okio.ByteString.Companion.encodeUtf8
 
 /**
  * Offline copy of the Chats list and the transcripts opened from it, ported
@@ -41,9 +42,10 @@ import kotlinx.serialization.json.put
  * [ChatCacheMigration]), and a failed migration keeps reading the old
  * location rather than losing chats.
  *
- * Bounded like the iOS store: at most [maxSessions] list rows and
- * [maxTranscripts] chats / [maxScopeBytes] per scope, plus [maxTotalBytes]
- * across every scope, the least recently saved chats going first. A
+ * Bounded like the iOS store: at most [maxSessions] list rows (and every
+ * pinned one) and [maxTranscripts] chats / [maxScopeBytes] per scope, plus
+ * [maxTotalBytes] across every scope, the least recently saved chats going
+ * first. A
  * corrupt file is deleted and reads as missing.
  */
 class ChatCache(
@@ -134,12 +136,12 @@ class ChatCache(
         return SavedList(savedAt = savedAt, sessions = sessions)
     }
 
-    /** Saves the list shown for the scope, capped at [maxSessions] rows. */
+    /** Saves the list shown for the scope: the newest [maxSessions] rows, and any pinned one past them (iOS `SavedChatList.capture`). */
     @Synchronized
     fun saveList(dashboard: String, profile: String, sessions: List<SessionSummary>) {
         ensureMigrated()
         val file = listFile(dashboard, profile) ?: return
-        val kept = sessions.take(maxSessions)
+        val kept = sessions.take(maxSessions) + sessions.drop(maxSessions).filter { it.pinned }
         val json = buildJsonObject {
             put("version", FORMAT_VERSION)
             put("saved_at", clock())
@@ -202,11 +204,25 @@ class ChatCache(
         val file = transcriptFile(dashboard, profile, sessionId) ?: return null
         val key = file.absolutePath
         if (latestSnippets.containsKey(key)) return latestSnippets[key]
-        loadTranscript(dashboard, profile, sessionId) // remembers the snippet when a copy exists
-        if (latestSnippets.containsKey(key)) return latestSnippets[key]
-        latestSnippets[key] = null
-        return null
+        if (file.isFile) {
+            val saved = savedSnippet(file)
+            if (saved != null) latestSnippets[key] = saved.ifEmpty { null }
+            else loadTranscript(dashboard, profile, sessionId) // an older build's copy: remembers the snippet
+        }
+        return latestSnippets.getOrPut(key) { null }
     }
+
+    /**
+     * The snippet a saved copy starts with, read without its rows: the Chats
+     * list asks for every chat's at launch, and the copies add up to
+     * [maxScopeBytes]. Null when an older build wrote the copy. The key that
+     * ends the head can't be part of the snippet, where quotes are escaped.
+     */
+    private fun savedSnippet(file: File): String? = runCatching {
+        val head = CharArray(SNIPPET_HEAD_CHARS).let { String(it, 0, file.reader().use { r -> r.read(it) }) }
+        val end = head.indexOf(",\"messages\":")
+        if (end < 0) null else (Json.parseToJsonElement(head.substring(0, end) + "}") as JsonObject).string("snippet")
+    }.getOrNull()
 
     /**
      * Saves a conversation's rows. Returns false when the copy on disk is
@@ -236,10 +252,12 @@ class ChatCache(
             if (onDisk != null && incoming != null && onDisk > incoming + TIMESTAMP_SLACK) return false
             if (existing.messages == storable && savedAt - existing.savedAt < UNCHANGED_REWRITE_MS) return true
         }
+        val snippet = SessionSubtitle.fromMessages(storable)
         val json = buildJsonObject {
             put("version", FORMAT_VERSION)
             put("session_id", sessionId)
             put("saved_at", savedAt)
+            put("snippet", snippet.orEmpty()) // before the rows: [savedSnippet]
             put("messages", JsonArray(storable.map(::encodeMessage)))
         }
         if (!writeAtomically(file, json.toString())) {
@@ -248,7 +266,7 @@ class ChatCache(
             }
             return false
         }
-        latestSnippets[file.absolutePath] = SessionSubtitle.fromMessages(storable)
+        latestSnippets[file.absolutePath] = snippet
         trimScope(file.parentFile ?: return true, keep = file)
         trimTotal(keep = file)
         _snippetRevision.value += 1
@@ -338,12 +356,11 @@ class ChatCache(
 
     /** Keeps the scope under its chat and byte budget, oldest file first. */
     private fun trimScope(directory: File, keep: File) {
-        val files = directory.listFiles { f -> f.isFile && f.name.startsWith("chat-") }
-            ?.sortedBy { it.lastModified() }
-            ?: return
+        val files = directory.listFiles { f -> f.isFile && f.name.startsWith("chat-") } ?: return
         var bytes = files.sumOf { it.length() }
         var count = files.size
-        for (file in files) {
+        if (count <= maxTranscripts && bytes <= maxScopeBytes) return
+        for (file in files.sortedBy { it.lastModified() }) {
             if (file == keep) continue
             if (count <= maxTranscripts && bytes <= maxScopeBytes) break
             val length = file.length()
@@ -563,21 +580,21 @@ class ChatCache(
 
     companion object {
         const val FORMAT_VERSION = 1
-        const val MAX_SESSIONS = 200
-        const val MAX_TRANSCRIPTS = 50
-        const val MAX_SCOPE_BYTES = 4L * 1024 * 1024
-        /**
-         * Every scope together. Transcripts are text JSON (a scope already
-         * holds at most 4 MB), so 512 MB is a safety net against years of
-         * accumulated dashboards, not a limit anyone should feel: at the
-         * per-scope cap it is over a hundred full scopes before the
-         * oldest whole transcript is evicted.
-         */
+        /** The list is written whole after each read: 1,000 rows are about half a megabyte (iOS keeps 200). */
+        const val MAX_SESSIONS = 1_000
+        /** Fewer than [MAX_SESSIONS], so a kept copy has a row to open it from (iOS keeps 100). */
+        const val MAX_TRANSCRIPTS = 500
+        /** As iOS. One copy at a time is read into memory, so this is disk alone. */
+        const val MAX_SCOPE_BYTES = 64L * 1024 * 1024
+        /** Every scope together: eight full ones, a safety net against years of accumulated dashboards. */
         const val MAX_TOTAL_BYTES = 512L * 1024 * 1024
         /** A copy saved again with the same rows within this long keeps its file. */
         const val UNCHANGED_REWRITE_MS = 5 * 60 * 1000L
         /** Clock skew allowed when comparing row times. */
         const val TIMESTAMP_SLACK = 0.5
+
+        /** Enough for the ids and a [SessionSubtitle.MAX_CHARS] snippet with every character escaped. */
+        private const val SNIPPET_HEAD_CHARS = 4_096
 
         private const val LIST_FILE = "list.json"
         private const val BOTS_FILE = "bots.json"
@@ -587,8 +604,10 @@ class ChatCache(
 
         /** A filesystem-safe, collision-resistant name for a dashboard, profile or chat id. */
         internal fun scopeKey(value: String): String =
-            MessageDigest.getInstance("SHA-256").digest(value.toByteArray())
-                .joinToString("") { "%02x".format(it) }.take(32)
+            scopeKeys.getOrPut(value) { value.encodeUtf8().sha256().hex().take(32) }
+
+        /** The names worked out so far: the Chats list needs every row's each time it's drawn up. */
+        private val scopeKeys = ConcurrentHashMap<String, String>()
 
         internal fun writeAtomically(file: File, text: String): Boolean = try {
             file.parentFile?.mkdirs()

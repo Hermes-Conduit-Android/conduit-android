@@ -112,6 +112,9 @@ interface ConduitConnection {
     fun endQuietReturn()
 
     suspend fun sessions(): List<SessionSummary>
+
+    /** Pull to refresh: the next [sessions] reads every page again, not the newest alone. */
+    fun forgetWholeChatList() {}
     suspend fun profiles(): List<String>
 
     /** The newest [limit] chats of any profile here (Chats > All). */
@@ -543,6 +546,7 @@ class ConnectionAdapter(val inner: Connection) : ConduitConnection {
     override fun clearCloudflareAccess() = inner.clearCloudflareAccess()
 
     override suspend fun sessions(): List<SessionSummary> = inner.sessions()
+    override fun forgetWholeChatList() = inner.forgetWholeChatList()
     override suspend fun profiles(): List<String> = inner.profiles()
     override suspend fun profileChats(profile: String, limit: Int): List<SessionSummary> = inner.profileChats(profile, limit)
     override suspend fun renameProfileChat(sessionId: String, title: String, profile: String): String =
