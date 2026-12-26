@@ -137,6 +137,14 @@ class ShortcutSenderTest {
         assertEquals("a".repeat(100_000), hermes.submitted.single().second)
     }
 
+    @Test fun `an emoji counts as one character and is never cut in half`() = runBlocking {
+        val hermes = FakeHermes()
+        val text = "a" + "😀".repeat(100_000)
+        sender(hermes).send(req(text), hermes.now + 25_000)
+        assertEquals("a" + "😀".repeat(99_999), hermes.submitted.single().second)
+        assertEquals(hermes.submitted.single().second, SendToHermesAction.messagePreview(text))
+    }
+
     @Test fun `new chat titles use newChatTitle or the first line of the text`() = runBlocking {
         val hermes = FakeHermes()
         val chats = store()

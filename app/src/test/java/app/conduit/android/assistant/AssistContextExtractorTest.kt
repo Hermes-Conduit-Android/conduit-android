@@ -37,6 +37,12 @@ class AssistContextExtractorTest {
         assertEquals(longLine, context.text.substring(0, 60_000)); assertTrue(context.text.substring(60_001).all { it == 'b' })
     }
 
+    @Test fun `counts an emoji as one character and never cuts it in half`() {
+        val fits = "😀".repeat(60_000)
+        assertEquals(fits, AssistContextExtractor.extract(AssistNode(text = fits), "Notes").text)
+        assertEquals("a" + "😀".repeat(99_999), AssistContextExtractor.extract(AssistNode(text = "a" + "😀".repeat(100_000)), "Notes").text)
+    }
+
     @Test fun `scrubs password fields, pin fields, otp hints and hidden nodes`() {
         listOf(0x1 or 0x80, 0x1 or 0x90, 0x1 or 0xe0, 0x2 or 0x10).forEach { assertTrue("inputType=0x${it.toString(16)}", AssistContextExtractor.isSensitiveInputType(it)) }
         listOf(0x1 or 0x10, 0x1, 0x2).forEach { assertFalse(AssistContextExtractor.isSensitiveInputType(it)) }

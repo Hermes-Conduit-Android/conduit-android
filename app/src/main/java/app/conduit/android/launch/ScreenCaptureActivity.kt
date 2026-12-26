@@ -155,7 +155,7 @@ object AskScreenIntent {
     }
 
     private fun readString(intent: Intent?, key: String, maxChars: Int): String? =
-        runCatching { intent?.getStringExtra(key) }.getOrNull()?.trim()?.takeIf { it.isNotEmpty() }?.take(maxChars)
+        runCatching { intent?.getStringExtra(key) }.getOrNull()?.trim()?.takeIf { it.isNotEmpty() }?.let { ShareDraftLimits.truncated(it, maxChars) }
 }
 
 /**

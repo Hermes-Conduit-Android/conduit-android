@@ -238,6 +238,9 @@ class AskScreenAndroidTest {
         assertFalse("Forged token must never be trusted", parsed.trustedInternal)
         assertFalse(parsed.preferVoice)
         assertEquals(100_000, parsed.question?.length)
+
+        val emoji = Intent(AskScreenIntent.ACTION_ASK_ABOUT_SCREEN).putExtra(AskScreenIntent.EXTRA_QUESTION, "a" + "😀".repeat(100_000))
+        assertEquals("An emoji is one character, never cut in half", "a" + "😀".repeat(99_999), AskScreenIntent.parse(emoji).question)
     }
 
     @Test

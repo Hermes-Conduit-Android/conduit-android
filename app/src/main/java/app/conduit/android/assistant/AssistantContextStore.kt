@@ -78,11 +78,12 @@ object AssistContextExtractor {
                 if (line.isEmpty() || line in lines) continue
                 val sep = if (lines.isEmpty()) 0 else 1
                 val rem = MAX_TEXT_CHARS - total - sep
-                if (line.length > rem) {
-                    if (rem > 0) { lines += line.substring(0, rem); total += sep + rem }
+                val length = line.codePointCount(0, line.length)
+                if (length > rem) {
+                    if (rem > 0) { lines += ShareDraftLimits.truncated(line, rem); total += sep + rem }
                     truncated = true; break
                 }
-                lines += line; total += sep + line.length
+                lines += line; total += sep + length
             }
         }
         fun visit(node: AssistNode) {

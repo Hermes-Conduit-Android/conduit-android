@@ -227,7 +227,7 @@ class ShortcutSender(
 
     suspend fun send(request: ShortcutSendRequest, deadline: Long): ShortcutSendOutcome {
         val drops = DropBudget()
-        val text = request.text.trim().take(MAXIMUM_TEXT_LENGTH)
+        val text = ShareDraftLimits.truncated(request.text.trim())
         if (text.isEmpty()) throw ShortcutSendError.empty
         if (!backend.connect(deadline)) throw ShortcutSendError.notConnected
         val profile = request.profile.cleanOrNull() ?: backend.activeProfile()

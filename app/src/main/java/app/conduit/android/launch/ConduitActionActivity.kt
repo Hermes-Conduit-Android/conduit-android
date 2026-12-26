@@ -116,7 +116,7 @@ object SendToHermesAction {
 
     /** Exact text [ShortcutSender] will submit (trimmed, capped at [ShortcutSender.MAXIMUM_TEXT_LENGTH]). */
     fun messagePreview(text: String, maxChars: Int = ShortcutSender.MAXIMUM_TEXT_LENGTH): String =
-        text.trim().take(maxChars)
+        ShareDraftLimits.truncated(text.trim(), maxChars)
 
     fun successResult(outcome: ShortcutSendOutcome): Intent = successResult(outcome.text, outcome.key)
 
@@ -384,7 +384,7 @@ class ConduitActionActivity : FragmentActivity() {
                                             color = ConduitColors.TextSecondary,
                                         )
                                     }
-                                    if (trimmedLength > ShortcutSender.MAXIMUM_TEXT_LENGTH) {
+                                    if (messageText.length < trimmedLength) {
                                         Text(
                                             trf("The text was cut to its first %s characters.", ShortcutSender.MAXIMUM_TEXT_LENGTH.toString()),
                                             style = MaterialTheme.typography.labelMedium,
