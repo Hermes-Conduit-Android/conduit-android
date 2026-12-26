@@ -47,7 +47,7 @@ android {
     buildTypes {
         debug {
             // Installs beside the release build, so testing a debug APK (for
-            // example a PR's CI artifact) leaves the release install and its
+            // example a CI artifact) leaves the release install and its
             // pairing untouched. No versionNameSuffix: the in-app updater
             // would rank "-debug" below the release and offer a broken update.
             applicationIdSuffix = ".debug"
@@ -69,13 +69,13 @@ android {
     lint {
         // Untranslated strings intentionally stay in English until iOS has a translation (tools/l10n/l10n.py).
         disable += "MissingTranslation"
-        // Keep PR lint fast by focusing on shipping code/resources rather than test fixtures.
+        // Keep lint fast by focusing on shipping code/resources rather than test fixtures.
         ignoreTestSources = true
         // Skip unused report formats in CI; console/text output and baseline checks stay active.
         htmlReport = false
         xmlReport = false
         sarifReport = false
-        // Track pre-existing findings so PRs fail only on newly introduced lint errors.
+        // Track pre-existing findings so lint fails only on newly introduced lint errors.
         baseline = file("lint-baseline.xml")
     }
 

@@ -92,9 +92,11 @@ any stray copy before it runs the unit tests.
 
 ### `./tools/check.sh`
 
-`tools/check.sh` is the local gate. It runs the same check groups as CI (repo/l10n, relay,
-Android), though Gradle is invoked differently (see below). The script header calls it "the same
-automated checks CI runs", meaning the same groups.
+`tools/check.sh` is the gate for a pull request: run it locally before you push. `--quick` runs the
+repo/l10n checks and the relay tests, `--android` runs the unit tests, lint and debug build. CI on
+a pull request runs only the fast checks (repo/l10n and relay), so a green `CI` there does not mean
+that the Android tests, lint or build passed. Those run on `master`. Put your local results in the
+pull request.
 
 Usage:
 
@@ -124,7 +126,9 @@ What each group runs:
 ### CI (`.github/workflows/ci.yml`)
 
 Triggers: `pull_request`, `push` to `master`, and manual `workflow_dispatch`. Permissions are
-`contents: read`; a concurrency group cancels superseded runs on the same ref.
+`contents: read`. A new push to a pull request cancels its superseded run. Each push to `master`
+keeps its own run, because the path filter compares only that push: a cancelled run would leave its
+Android changes untested.
 
 Jobs:
 
@@ -133,9 +137,9 @@ Jobs:
 | `changes` (`Detect changed areas`, 5 min) | Classifies changed paths into `repo_checks`, `relay`, and `android` outputs | Always |
 | `repo-checks` (`Repo, l10n & manifest checks`, 5 min) | `check_repo.py` plus the `tools/ci` and `tools/l10n` Python unit tests (same commands as the local repo group) | `repo_checks` output is `true` |
 | `relay` (`Push relay tests`, 10 min) | `actions/setup-node` with Node 22, then `npm test` in `relay/` | `relay` output is `true` |
-| `android-tests` (`Android unit tests`, 15 min) | Temurin JDK 17; installs/caches `platforms;android-36` and `build-tools;36.0.0`; caches Robolectric SDK 35 jars; runs `:app:testDebugUnitTest` | `android` output is `true` |
-| `android-lint` (`Android lint`, 15 min) | Temurin JDK 17; installs/caches `platforms;android-36` and `build-tools;36.0.0`; runs `:app:lintDebug` in parallel with tests and build | `android` output is `true` |
-| `android-build` (`Android debug build`, 15 min) | Temurin JDK 17; installs/caches `platforms;android-36` and `build-tools;36.0.0`; runs `:app:assembleDebug` and uploads the debug APK as a `conduit-debug-pr-<number>` artifact (commit SHA outside PRs, kept 14 days) | `android` output is `true` |
+| `android-tests` (`Android unit tests`, 15 min) | Temurin JDK 17; installs/caches `platforms;android-36` and `build-tools;36.0.0`; caches Robolectric SDK 35 jars; runs `:app:testDebugUnitTest` | `android` output is `true`, not on pull requests |
+| `android-lint` (`Android lint`, 15 min) | Temurin JDK 17; installs/caches `platforms;android-36` and `build-tools;36.0.0`; runs `:app:lintDebug` in parallel with tests and build | `android` output is `true`, not on pull requests |
+| `android-build` (`Android debug build`, 15 min) | Temurin JDK 17; installs/caches `platforms;android-36` and `build-tools;36.0.0`; runs `:app:assembleDebug` and uploads the debug APK as a `conduit-debug-<commit SHA>` artifact (kept 14 days) | `android` output is `true`, not on pull requests |
 | `ci` (`CI` aggregator, 5 min) | Fails if any needed job ended in a state other than `success` or `skipped` | Always (`if: always()`) |
 
 The `changes` job maps each changed path to outputs (`.github/workflows/ci.yml`):
@@ -154,10 +158,18 @@ Workflow and documentation changes are mapped to `repo_checks` on purpose: they 
 build, but they must not show a green board that ran nothing. The repo checks parse the workflow
 YAML (group 3 above), which is the only place that happens.
 
-That is why relay-only and tooling-only PRs skip the Android Gradle jobs: the
-`android-*` jobs' `if` condition is false, so those jobs are skipped, and the single stable `CI` check
-still reports success (it treats `skipped` as passing). Manual `workflow_dispatch` runs (and
-pushes whose `before` SHA is unavailable) set all three outputs to `true` and run everything.
+The `android-*` jobs are skipped on every pull request, and on pushes to `master` that change no
+Android path. The single stable `CI` check still reports success then (it treats `skipped` as
+passing). So a green docs-only push does not clear an Android failure from an earlier push: look at
+the last run that had the Android jobs.
+
+Manual `workflow_dispatch` runs (and pushes whose `before` SHA is unavailable) set all three outputs
+to `true` and run everything. To run the Android jobs before a merge, start the workflow by hand on
+the branch. In a fork, enable Actions first:
+
+```sh
+gh workflow run ci.yml --repo <owner>/conduit-android --ref <branch>
+```
 
 Exact Gradle differences vs local `./tools/check.sh --android`:
 
@@ -336,13 +348,13 @@ Lint is configured in `app/build.gradle.kts` (`lint { ... }`); CI and local chec
 `:app:lintDebug`:
 
 - `baseline = file("lint-baseline.xml")`: pre-existing findings are recorded in the committed
-  `app/lint-baseline.xml`, so **PR lint fails only on newly introduced lint errors**. Regenerate
+  `app/lint-baseline.xml`, so **lint fails only on newly introduced lint errors**. Regenerate
   the baseline with `./gradlew :app:updateLintBaseline` when you intentionally change the set of
   baselined findings, and review the resulting diff; never hand-edit the baseline to hide a new
   error.
 - `MissingTranslation` is disabled: untranslated strings intentionally stay in English until iOS
   has a translation (see [Localization Pipeline](#localization-pipeline-toolsl10n)).
-- `ignoreTestSources = true`: skips test sources and fixtures to keep PR lint fast.
+- `ignoreTestSources = true`: skips test sources and fixtures to keep lint fast.
 
 ### Fixture inventory
 
