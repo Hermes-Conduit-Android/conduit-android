@@ -96,6 +96,27 @@ class VoiceCallScreenUiTest {
         }
     }
 
+    /** Words said before the recognizer is ready are lost, so the screen must not say "Listening" yet (#548). */
+    @Test fun `Classic says Listening once the microphone is ready`() {
+        fun title(ready: Boolean, mode: VoiceMode = VoiceMode.Classic, paused: Boolean = false, held: Boolean = false) =
+            voiceStatusCopy(
+                object : VoiceCall by Call {
+                    override val isListeningReady = ready
+                    override val isMicrophonePaused = paused
+                    override val isPushToTalk = held
+                    override val isPushToTalkHeld = held
+                },
+                mode,
+                "Luna",
+            ).first
+
+        assertEquals("Starting microphone…", title(ready = false))
+        assertEquals("Listening", title(ready = true))
+        assertEquals("Starting microphone…", title(ready = false, held = true))
+        assertEquals("Microphone paused", title(ready = false, paused = true))
+        assertEquals("Listening", title(ready = false, mode = VoiceMode.GeminiLive))
+    }
+
     @Test fun `the screen names the company and asks in place of the call`() {
         consentNeeded = DirectLiveProvider.Qwen
         show()

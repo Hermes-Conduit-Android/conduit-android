@@ -1699,7 +1699,8 @@ The voice sheet's orb (`LiquidOrb`) shows the conversation state: calm at
 rest, cool blue while listening, connecting, or thinking, and fast bright
 gold while speaking, honoring reduced-motion settings. Under it, Classic says
 what the bot is doing by name ("Luna is thinking"), or calls it Hermes if it
-has no name.
+has no name. It says "Starting microphone…" until the phone is ready to hear
+you, then "Listening".
 
 ### Let Hermes change settings
 

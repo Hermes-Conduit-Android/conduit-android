@@ -149,6 +149,8 @@ internal fun voiceStatusCopy(controller: VoiceCall, voiceMode: VoiceMode, botNam
     }
     val title = when {
         connecting -> connectingTitle
+        // Words said before the recognizer is ready are lost, so don't invite them yet.
+        !live && state == VoiceState.Listening && !paused && !controller.isListeningReady -> tr("Starting microphone…")
         controller.isPushToTalk && controller.isPushToTalkHeld && state == VoiceState.Listening -> tr("Listening")
         controller.isPushToTalk && state == VoiceState.Idle -> tr("Hold to talk")
         live -> when {
