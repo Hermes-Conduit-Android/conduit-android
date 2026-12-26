@@ -14,6 +14,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -25,9 +26,11 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.test.core.app.ApplicationProvider
 import app.conduit.android.data.AppStrings
@@ -60,6 +63,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowToast
 
 /**
@@ -372,6 +376,8 @@ class ChatCategoriesUiTest {
         text("Chat r5").assertExists()
         assertGone("Chat r6")
         marks()
+        val dot = compose.onNodeWithContentDescription("Unread", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertTrue(dot.left > text("Show 2 more").getUnclippedBoundsInRoot().right)
         text("Show 2 more").performClick()
         text("Chat r7").assertExists()
         text("Folders").performClick()
@@ -440,6 +446,44 @@ class ChatCategoriesUiTest {
         assertEquals(ConduitColors.feed(6), ConduitColors.folder(AccentChoice.TEAL))
         val custom = CustomAccentColorPick(CustomAccentColor.fromHex("#39B6BF")!!)
         assertEquals(ConduitColors.feed(6), ConduitColors.folder(custom))
+    }
+
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test fun `long folder name yields to count waiting badge and time at 150 percent`() {
+        val name = "Travel plans and flight options"
+        val rows = listOf(chat("a", 1), chat("b", 2, unread = true))
+        val time = sessionTime(ApplicationProvider.getApplicationContext<Application>(), rows.first().updatedAt!!)
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.5f)) {
+                ChatFolderRow(
+                    name, rows, true, { it.id == "b" }, { false }, emptyMap(), true, listOf(name), ChatCategoryActions(),
+                )
+            }
+        }
+        fun layout(label: String): TextLayoutResult {
+            val results = mutableListOf<TextLayoutResult>()
+            text(label).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
+            return results.single()
+        }
+        fun bounds(label: String) = compose.onNodeWithContentDescription(label, useUnmergedTree = true)
+            .assertIsDisplayed().getUnclippedBoundsInRoot()
+        val title = text(name).assertIsDisplayed().getUnclippedBoundsInRoot()
+        val count = text("2").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val badge = bounds("1 waiting")
+        val stamp = text(time).assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue(layout(name).isLineEllipsized(0))
+        for (label in listOf("2", time)) {
+            val result = layout(label)
+            assertTrue(
+                "$label at ${result.layoutInput.style.fontSize} in ${result.size} needs ${result.multiParagraph.maxIntrinsicWidth}",
+                !result.hasVisualOverflow,
+            )
+        }
+        assertTrue(bounds("Unread").right < title.left)
+        assertTrue(title.right < count.left && count.right < badge.left && badge.right < stamp.left)
+        assertTrue(stamp.top < title.bottom && stamp.bottom > title.top)
+        assertEquals(68f, title.left.value, 1f)
+        assertEquals(304f, bounds("$name, Category options").right.value, 1f)
     }
 
     @Test fun `large text folder speaks its state and fits a narrow screen`() {

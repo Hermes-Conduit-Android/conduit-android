@@ -2256,6 +2256,20 @@ internal fun V2ChatsTab(
                 )
             }
 
+            val grouped = state.filter == SessionsFilter.All && searchQuery.isBlank()
+            val folders = grouped && state.useFolders && localFilter == LocalChatFilter.None
+            val folderLists = if (folders) {
+                val days = groupByDay(recentRows)
+                remember(days, state.categories, state.currentProfile) {
+                    val lists = CategorizedChats.folders(days, state.categories, state::categoryOf)
+                    lists.copy(headings = lists.headings.map { heading ->
+                        heading.copy(items = heading.items.sortedByDescending { chat ->
+                            chat.updatedAt?.let { if (it > 1e12) it / 1000 else it }
+                        })
+                    })
+                }
+            } else null
+
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
@@ -2383,19 +2397,12 @@ internal fun V2ChatsTab(
                     } else {
                         // A search or a filter looks chats up, so it lists every match by day. A source
                         // alone only narrows the list, so it keeps the headings, as on iOS.
-                        val grouped = state.filter == SessionsFilter.All && searchQuery.isBlank()
-                        val folders = grouped && state.useFolders
-                        val byDay = groupByDay(recentRows)
-                        val lists = if (folders) {
-                            CategorizedChats.folders(byDay, state.categories, state::categoryOf)
-                        } else {
-                            CategorizedChats.of(
-                                days = byDay,
-                                categories = if (grouped) state.categories else ChatCategories(),
-                                isToday = { it.key == "today" },
-                                category = state::categoryOf,
-                            )
-                        }
+                        val lists = folderLists ?: CategorizedChats.of(
+                            days = groupByDay(recentRows),
+                            categories = if (grouped) state.categories else ChatCategories(),
+                            isToday = { it.key == "today" },
+                            category = state::categoryOf,
+                        )
                         fun days(sections: List<Pair<DaySection, List<SessionSummary>>>) =
                             sections.forEach { (section, sessions) ->
                                 val isCollapsed = section.key in collapsedSections
@@ -2432,9 +2439,7 @@ internal fun V2ChatsTab(
                             }
                         }
                         if (!foldersCollapsed) lists.headings.forEach { heading ->
-                            val chats = if (folders) heading.items.sortedByDescending { chat ->
-                                chat.updatedAt?.let { if (it > 1e12) it / 1000 else it }
-                            } else heading.items
+                            val chats = heading.items
                             val folded = if (folders) heading.id !in state.openFolders else heading.id in state.foldedCategories
                             val inFull = heading.id in categoriesShownInFull
                             val listed = when {
@@ -2481,7 +2486,10 @@ internal fun V2ChatsTab(
                                             color = ConduitColors.Accent,
                                             style = MaterialTheme.typography.labelLarge,
                                         )
-                                        if (folders && !inFull) HiddenChatMarks(hidden, needsApproval)
+                                        if (folders && !inFull) {
+                                            Spacer(Modifier.width(ConduitSpacing.SM))
+                                            HiddenChatMarks(hidden, needsApproval)
+                                        }
                                     }
                                 }
                             }
