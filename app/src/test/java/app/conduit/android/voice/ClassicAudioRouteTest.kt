@@ -103,7 +103,7 @@ class ClassicAudioRouteTest {
             val activity = owner.get()
             val manager = activity.getSystemService(AudioManager::class.java)
             val devices = shadowOf(manager)
-            devices.setOutputDevices(listOf(device(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER)))
+            devices.setOutputDevices(listOf(device(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER), device(AudioDeviceInfo.TYPE_BUILTIN_EARPIECE)))
             activity.volumeControlStream = AudioManager.STREAM_MUSIC
             val route = ClassicAudioRoute(activity)
             route.start()
@@ -114,6 +114,10 @@ class ClassicAudioRouteTest {
             assertEquals(false, manager.isSpeakerphoneOn)
             devices.removeOutputDevice(headset, true)
             assertEquals(true, manager.isSpeakerphoneOn)
+            // Music-only Bluetooth can't carry a call, so the loudspeaker and its button stay.
+            devices.addOutputDevice(device(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP), true)
+            assertEquals(true, manager.isSpeakerphoneOn)
+            assertEquals(true, route.speakerOn)
             route.stop()
             assertEquals(false, manager.isSpeakerphoneOn)
             assertEquals(AudioManager.STREAM_MUSIC, activity.volumeControlStream)

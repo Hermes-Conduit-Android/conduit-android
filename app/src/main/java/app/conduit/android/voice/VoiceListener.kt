@@ -347,7 +347,11 @@ class VoiceListener(
         onHearing?.invoke(hears)
     }
 
+    /** Words can arrive after the last level: hearing still has to end by itself. */
+    private val hearingEnds = Runnable { reportHearing(speaking, RECOGNIZER_HEARING_HOLD_MILLIS) }
+
     private fun stopHearing() {
+        handler.removeCallbacks(hearingEnds)
         speaking = false
         lastVoiceAt = 0L
         reportHearing(false)
@@ -430,6 +434,8 @@ class VoiceListener(
                 if (partial.isNotEmpty()) {
                     reportReady(true)
                     reportHearing(true, RECOGNIZER_HEARING_HOLD_MILLIS)
+                    handler.removeCallbacks(hearingEnds)
+                    handler.postDelayed(hearingEnds, RECOGNIZER_HEARING_HOLD_MILLIS)
                     heardWords = true
                     transcript.receive(partial, endsUtterance = false)
                     if (emitPartialIfChanged() && !manual) {

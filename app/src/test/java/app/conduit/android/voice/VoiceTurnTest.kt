@@ -79,6 +79,20 @@ class VoiceTurnTest {
         )
     }
 
+    @Test fun wordsAfterARewriteAreGivenOutButTheRewrittenOnesAreNot() {
+        fun given(vararg replies: String): List<String> { val pieces = ReplyPieces(); return replies.map(pieces::next) }
+        assertEquals(listOf("The answer is 4.", "", " More detail.", " Bye."),
+            given("The answer is 4.", "The answer is 5.", "The answer is 5. More detail.", "The answer is 5. More detail. Bye."))
+        // Reworded while its last sentence was half written.
+        assertEquals(listOf("Let me check. I", " found it."), given("Let me check. I", "Let me check! I found it."))
+        // A step's words dropped from the final reply.
+        assertEquals(listOf("Let me check.\n\nIt is", " noon."), given("Let me check.\n\nIt is", "It is noon."))
+        // A new sentence much like one already given is still new.
+        assertEquals(listOf("It is noon.", " It is sunny."), given("It is noon.", "It's noon! It is sunny."))
+        assertEquals(listOf("答えは四です。", " 続きです。"), given("答えは四です。", "答えは五です。続きです。"))
+        assertEquals(listOf("Let me check.", " Noon."), given("Let me check.", "Noon."))
+    }
+
     @Test fun aTurnThatEndsWithNothingSaidIsEmpty() {
         val w = VoiceTurnWatcher(0)
         assertNull(w.observe(listOf(row("1", Role.User, "x")), busy = true))

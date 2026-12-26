@@ -152,7 +152,12 @@ internal class AssistantSpeech(private var speaker: AssistantReplySpeaker) {
         val current = reply?.takeIf { it.isHeld } ?: return false
         // First, as the new owner ends the old one, and that is now the same reply.
         detached = true
-        if (!speaker.handoff { adopt(current.messageId, current.text, it) }) { detached = false; return false }
+        val taken = speaker.handoff {
+            it.isPart = !current.isWhole
+            // Written after the words being read were told to finish, as at an approval card.
+            adopt(current.messageId, current.text, it).also { ok -> if (ok) it.readAfterwards(current.later) }
+        }
+        if (!taken) { detached = false; return false }
         reply = null; state = State.None
         onChange()
         return true

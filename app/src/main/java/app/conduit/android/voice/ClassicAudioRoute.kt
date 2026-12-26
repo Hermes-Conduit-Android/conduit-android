@@ -106,7 +106,8 @@ internal class ClassicAudioRoute(context: Context) : AudioDeviceCallback() {
                     selected = null
                 }
             } else {
-                types = outputs
+                // Calls can't play over a music-only Bluetooth output: they would move to the earpiece.
+                types = outputs.filter { it != AudioDeviceInfo.TYPE_BLUETOOTH_A2DP }
                 type = external(types) ?: builtIn(types)
                 legacy(type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO)
             }

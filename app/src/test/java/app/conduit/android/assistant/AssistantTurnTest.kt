@@ -51,8 +51,13 @@ class AssistantTurnTest {
     }
 
     @Test fun `words the bot rewrites are not read again`() {
-        ask(); write("Let me check."); write("It is noon.", busy = false)
-        assertEquals(listOf("Let me check."), heard); assertFalse(speaker.takesWords); assertFalse(turn.isWaiting)
+        ask(); write("The answer is 4."); write("The answer is 5.", busy = false)
+        assertEquals(listOf("The answer is 4."), heard); assertFalse(speaker.takesWords); assertFalse(turn.isWaiting)
+    }
+
+    @Test fun `new words after rewritten ones are read`() {
+        ask(); write("The answer is 4."); write("The answer is 5. More detail.", busy = false)
+        assertEquals(listOf("The answer is 4. More detail."), heard); assertFalse(speaker.takesWords); assertFalse(turn.isWaiting)
     }
 
     @Test fun `older messages that arrive while the chat opens are not the reply`() {

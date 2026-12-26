@@ -249,7 +249,7 @@ class ReadAloudController(
         ) ?: return false
         InlineAudio.pause()
         if (autoId != null) { autoStoppedId = autoId; clearAuto() }
-        adoptedPart = if (incoming.takesWords) content else ""
+        adoptedPart = if (incoming.takesWords || incoming.isPart) content else ""
         activeSerial = serial; adoptedSerial = serial; activeStream = null
         if (speaker !== incoming) { val prev = speaker; speaker = incoming; prev.shutdown() }
         // It reads later replies too, each through its own chat's Hermes.

@@ -127,14 +127,51 @@ class VoiceTurnWatcher(private val messageCountBeforeSend: Int) {
     }
 }
 
-/** A reply as it is being written, given out piece by piece. Words already given that the bot then rewrites are not given again. */
+/**
+ * A reply as it is being written, given out piece by piece. When the bot rewrites words already given, those are
+ * not given again, but anything new after them is.
+ */
 class ReplyPieces {
     private var given = ""
 
     /** What [reply], the whole text so far, adds to the last one. */
     fun next(reply: String): String {
-        if (!reply.startsWith(given)) return ""
-        return reply.substring(given.length).also { given = reply }
+        if (reply.startsWith(given)) return reply.substring(given.length).also { given = reply }
+        val more = afterRewrite(reply)
+        if (more.isBlank()) return ""
+        given = reply
+        return if (more.first().isWhitespace()) more else " $more"
+    }
+
+    /** The words after the last sentence that was given before, the same or reworded. Each given one counts once. */
+    private fun afterRewrite(reply: String): String {
+        val before = SENTENCE.findAll(given).map { it.value }.toList()
+        var next = 0
+        var end = 0
+        for (now in SENTENCE.findAll(reply)) {
+            val left = before.subList(next, before.size)
+            val at = left.indexOf(now.value).takeIf { it >= 0 } ?: left.indexOfFirst { isReworded(it, now.value) }
+            if (at < 0) continue
+            next += at + 1
+            // The last one given may have been only half written.
+            val isHalf = next == before.size && now.value.startsWith(left[at])
+            end = if (isHalf) now.range.first + left[at].length else now.range.last + 1
+        }
+        return reply.substring(end)
+    }
+
+    private fun isReworded(old: String, new: String): Boolean {
+        val a = words(old)
+        val b = words(new)
+        return new.startsWith(old) || (a intersect b).size * 2 > minOf(a.size, b.size)
+    }
+
+    private fun words(sentence: String) = WORD.findAll(sentence.lowercase()).map { it.value }.toSet()
+
+    private companion object {
+        val SENTENCE = Regex("""\S[^\n]*?(?:[.!?…]+(?=\s|$)|[。！？]+|(?=\n)|$)""")
+        /** Chinese and Japanese put no spaces between words, so each character counts as one. */
+        val WORD = Regex("""[぀-ヿ㐀-鿿]|[\p{L}\p{N}&&[^぀-ヿ㐀-鿿]]+""")
     }
 }
 

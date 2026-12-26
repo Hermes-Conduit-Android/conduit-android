@@ -70,6 +70,12 @@ class ReplySpeaker(
     @Volatile private var generation = 0L
     private var onStart: (() -> Unit)? = null
     private var onEnd: ((Outcome) -> Unit)? = null
+    private var output = VoiceSpeechOutput.OnDevice
+    /** Read, as the same reply, once the words being read have ended. */
+    private var afterwards = ""
+
+    /** Whoever hands this over says whether more of its reply is still to be written. */
+    var isPart = false
     private var current: Stream? = null
     private var activeVoiceStream: VoiceSpeechStream? = null
     private val playerLock = Any()
@@ -247,6 +253,7 @@ class ReplySpeaker(
     ): Stream {
         stop()
         this.rate = rate
+        this.output = output
         this.onStart = onStart
         this.onEnd = onEnd
         isSpeaking = true
@@ -354,6 +361,9 @@ class ReplySpeaker(
         startedSpeaking || pcm?.hasPlaybackStarted() == true
     }
 
+    /** Reads [text] after the words being read, under the same callbacks. */
+    fun readAfterwards(text: String) { if (isSpeaking) afterwards += text }
+
     fun shutdown() {
         stop()
         tts?.shutdown(); tts = null; ttsReady = false; ttsWaiting.clear()
@@ -381,6 +391,7 @@ class ReplySpeaker(
     private fun clear() {
         onStart = null; onEnd = null
         isSpeaking = false; isPaused = false
+        afterwards = ""; isPart = false
         synchronized(playerLock) {
             startedSpeaking = false
             pcmDiscarded = false
@@ -392,7 +403,10 @@ class ReplySpeaker(
             if (gen != generation) return
             generation++
         }
+        val begun = onStart
         val done = onEnd
+        val more = if (outcome == Outcome.Finished) afterwards else ""
+        val paused = isPaused
         current = null
         activeVoiceStream = null
         deviceStream?.let { runCatching { it.cancelInternal() } }
@@ -400,6 +414,13 @@ class ReplySpeaker(
         releasePlayer()
         releasePcm()
         clear()
+        if (more.isNotBlank()) {
+            val next = beginStream(output, rate, { begun?.invoke() }) { done?.invoke(it) }
+            next.append(more)
+            next.finish()
+            if (paused) pause()
+            return
+        }
         done?.invoke(outcome)
     }
 

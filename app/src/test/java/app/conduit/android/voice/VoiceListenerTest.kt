@@ -92,6 +92,19 @@ class VoiceListenerTest {
         listener.onHearing = null
     }
 
+    @Test fun `hearing ends after late words even without another level`() {
+        val hearing = mutableListOf<Boolean>()
+        listener.onHearing = { hearing += it }
+        listen(TurnPause.Longer)
+        callbacks.onBeginningOfSpeech()
+        callbacks.onEndOfSpeech()
+        callbacks.onPartialResults(heard("about dinner"))
+        assertEquals(listOf(true, false, true), hearing)
+        pass(1_000)
+        assertEquals(listOf(true, false, true, false), hearing)
+        listener.onHearing = null
+    }
+
     @Test fun `hearing lasts until speech ends even without partial results`() {
         val hearing = mutableListOf<Boolean>()
         listener.onHearing = { hearing += it }
