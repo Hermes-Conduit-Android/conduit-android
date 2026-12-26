@@ -3221,7 +3221,7 @@ class ChatViewModel(
         _pinned.value = pinned
         viewModelScope.launch {
             try {
-                connection.setPinned(target, pinned, activeProfile)
+                connection.setPinnedFromChat(target, pinned, activeProfile)
             } catch (t: Throwable) {
                 val where = if (pinned) "Pinned on this phone only." else "Unpinned on this phone only."
                 applyImmediate { it.copy(error = "$where ${reason(t)}") }

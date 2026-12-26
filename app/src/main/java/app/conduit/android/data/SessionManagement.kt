@@ -278,13 +278,13 @@ object SessionManagement {
     /**
      * Pins after a listing: a row the host reports pinned that this phone
      * doesn't list yet joins the top (it was just pinned), and the order the
-     * person set is kept for every chat still pinned. [saved] pins came from
-     * the saved list, so they stay only if the host still reports them.
+     * person set is kept for every chat still pinned. A [local] pin stays
+     * until the host has listed it at least once.
      */
-    fun reconcilingPins(rows: List<SessionSummary>, order: List<String>, saved: Set<String>): List<String> {
+    fun reconcilingPins(rows: List<SessionSummary>, order: List<String>, local: Set<String>): List<String> {
         val listed = rows.filter { it.pinned }.map { it.id }
         val added = listed.filter { it !in order }
-        return added + order.filter { it !in saved || it in listed }
+        return added + order.filter { it in local || it in listed }
     }
 
     /**

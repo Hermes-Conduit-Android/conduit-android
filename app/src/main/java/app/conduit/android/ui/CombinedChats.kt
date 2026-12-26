@@ -241,7 +241,7 @@ class CombinedChatsViewModel(
 
     fun setPinned(chat: CombinedChat, pinned: Boolean) =
         change(chat, { it.copy(session = it.session.copy(pinned = pinned)) }) {
-            setPinned(chat.session.id, pinned, chat.profile)
+            setPinnedFromChat(chat.session.id, pinned, chat.profile)
         }
 
     fun setDone(chat: CombinedChat, done: Boolean) =

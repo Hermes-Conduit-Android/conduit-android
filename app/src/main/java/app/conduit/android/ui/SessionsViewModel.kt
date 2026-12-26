@@ -161,8 +161,9 @@ class SessionsViewModel(
     /** The listing's scheduled (cron) runs, split off so they list under Scheduled alone (iOS `cronSessions`). */
     private var cronRows: List<SessionSummary> = emptyList()
 
-    /** Pins drawn from the saved list: a live listing drops those the host no longer reports. */
-    private var savedPins: Set<String> = emptySet()
+    /** Pin changes the listing hasn't caught up with, by profile and chat. */
+    private val pendingPinsByProfile = mutableMapOf<String, MutableMap<String, Boolean>>()
+    private fun pendingPins(profile: String) = pendingPinsByProfile.getOrPut(profile) { mutableMapOf() }
 
     /** How many times each chat was pinned or unpinned here, so a late answer can tell it is old. */
     private val pinTurns = mutableMapOf<String, Int>()
@@ -200,6 +201,18 @@ class SessionsViewModel(
         // is asked again (iOS `SavedChatList`, OfflineChatCache.swift:211-232).
         seedFromCache(committedProfile)
         seedProfilesFromCache()
+        viewModelScope.launch {
+            connection.chatPinChanges.collect { change ->
+                if (change.dashboard != connection.savedCredentials()?.baseUrl) return@collect
+                profileSnapshots.remove(change.profile)
+                if (change.profile != currentProfile) return@collect
+                val row = (rows + cronRows).firstOrNull { change.id in it.pinIds } ?: return@collect
+                pendingPins(currentProfile)[row.id] = change.pinned
+                dropFromPinOrder(row)
+                val order = SessionManagement.withPin(_state.value.pinnedIds, row.id, change.pinned)
+                replaceRow(row.id, order) { it.copy(pinned = change.pinned) }
+            }
+        }
         // reload on StreamEvent.SessionsChanged, debounced 500 ms
         viewModelScope.launch {
             connection.events
@@ -301,10 +314,22 @@ class SessionsViewModel(
         val extras = viewModelScope.launch { readExtras(current, includeProfiles, includePulse) }
         extrasJob = extras
         try {
-            val sessions = connection.sessions()
+            val listed = connection.sessions()
             if (generation != listingGeneration) return
             val fetchedAtMs = nowMs()
-            val pins = SessionManagement.reconcilingPins(sessions, _state.value.pinnedIds, savedPins)
+            val previous = _state.value.pinnedIds
+            val pending = pendingPins(current)
+            val sessions = listed.map { row ->
+                // Ignore one stale answer after an unpin. Keep a new pin until Hermes lists it.
+                val change = pending[row.id]
+                if (row.pinned || change == false) pending.remove(row.id)
+                when {
+                    change == false && row.pinned -> row.copy(pinned = false)
+                    !row.pinReported && change == null && row.id in previous -> row.copy(pinned = true)
+                    else -> row
+                }
+            }
+            val pins = SessionManagement.reconcilingPins(sessions, previous, pending.keys)
             pinOrders?.dropUnpinned(activeDashboardId(), current, pins, sessions)
             val order = arranged(pins, sessions, current)
             // iOS fetches cron runs apart from the main list (`source=cron` vs
@@ -383,8 +408,7 @@ class SessionsViewModel(
     /**
      * Draws the last saved list for this (dashboard, profile) until the live
      * listing lands. Presentation only: [reloadInternal]'s answer replaces
-     * it. Its pins show only while no others are known (iOS `isSessionPinned`),
-     * and [savedPins] lets that answer drop them.
+     * it. Its pins show only while no others are known (iOS `isSessionPinned`).
      */
     private fun seedFromCache(profile: String = profileName()): Boolean {
         val cached = cache?.loadList(dashboardKey(), profile) ?: return false
@@ -398,7 +422,7 @@ class SessionsViewModel(
             )
         }
         val order = _state.value.pinnedIds.ifEmpty {
-            cached.sessions.filter { it.pinned }.map { it.id }.also { savedPins = it.toSet() }
+            cached.sessions.filter { it.pinned }.map { it.id }
         }
         publish(order = arranged(order, cached.sessions, profile))
         return true
@@ -493,11 +517,15 @@ class SessionsViewModel(
     }
 
     /** The current rows with one changed, then the sections worked out again. */
-    private fun replaceRow(id: String, change: (SessionSummary) -> SessionSummary) {
+    private fun replaceRow(
+        id: String,
+        order: List<String> = _state.value.pinnedIds,
+        change: (SessionSummary) -> SessionSummary,
+    ) {
         rows = rows.map { if (it.id == id) change(it) else it }
         cronRows = cronRows.map { if (it.id == id) change(it) else it }
         profileSnapshots.remove(_state.value.currentProfile)
-        publish()
+        publish(order = order)
     }
 
     private fun dropRow(id: String) {
@@ -539,8 +567,12 @@ class SessionsViewModel(
         val turn = (pinTurns[session.id] ?: 0) + 1
         pinTurns[session.id] = turn
         // A new pin goes on top. An unpinned chat loses its place only once Hermes takes the unpin.
-        if (pinned) savedPins -= session.id
-        if (pinned) dropFromPinOrder(session)
+        if (pinned) {
+            pendingPins(profile)[session.id] = true
+            dropFromPinOrder(session)
+        } else {
+            pendingPins(profile).remove(session.id)
+        }
         publish(order = order)
         viewModelScope.launch {
             try {

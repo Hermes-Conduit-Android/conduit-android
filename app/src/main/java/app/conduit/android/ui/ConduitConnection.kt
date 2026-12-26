@@ -41,10 +41,14 @@ import app.conduit.android.proto.SlashExecResult
 import app.conduit.android.proto.StreamEvent
 import app.conduit.android.proto.WorkspaceFolders
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
+
+/** A pin change accepted in the chat menu or Chats > All. */
+data class ChatPinChange(val dashboard: String?, val profile: String, val id: String, val pinned: Boolean)
 
 /**
  * The slice of [Connection] the ViewModels need, behind an interface so tests
@@ -276,6 +280,14 @@ interface ConduitConnection {
 
     /** `PATCH /api/sessions/{id} {pinned}`. */
     suspend fun setPinned(sessionId: String, pinned: Boolean, profile: String)
+
+    val chatPinChanges: MutableSharedFlow<ChatPinChange>
+
+    suspend fun setPinnedFromChat(sessionId: String, pinned: Boolean, profile: String) {
+        val change = ChatPinChange(savedCredentials()?.baseUrl, profile, sessionId, pinned)
+        setPinned(sessionId, pinned, profile)
+        chatPinChanges.emit(change)
+    }
 
     /** `PATCH /api/sessions/{id} {archived}`. */
     suspend fun setArchived(sessionId: String, archived: Boolean, profile: String)
@@ -526,6 +538,7 @@ class ConnectionAdapter(val inner: Connection) : ConduitConnection {
     override val dashboardProfile get() = inner.dashboardProfile
     override val status: StateFlow<ConnectionStatus> get() = inner.status
     override val events: SharedFlow<StreamEvent> get() = inner.events
+    override val chatPinChanges = MutableSharedFlow<ChatPinChange>()
     override val reconnected: SharedFlow<Unit> get() = inner.reconnected
     override val lastError: StateFlow<app.conduit.android.net.AuthError?> get() = inner.lastError
     override val pluginCapabilities: StateFlow<NotifierPluginCapabilities> get() = inner.pluginCapabilities

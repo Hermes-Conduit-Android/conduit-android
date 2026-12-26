@@ -1333,8 +1333,11 @@ as soon as the connection is up.
 
 A cold launch shows the profile's last saved chat list, with its Pinned
 section, until Hermes sends the live one. If Hermes answers with an error, the
-saved list and pins stay on screen and the error shows. The next successful load
-replaces them, so a chat unpinned on another device leaves Pinned then.
+saved list and pins stay on screen and the error shows. Unpinning from inside a
+chat or from Chats > All removes it from the profile's Pinned section as soon as
+Hermes accepts the change. An unpin on another device takes effect when Hermes
+next lists the chat as unpinned. Older listings that omit pin flags keep known
+pins.
 
 ### Pinned chat order
 
