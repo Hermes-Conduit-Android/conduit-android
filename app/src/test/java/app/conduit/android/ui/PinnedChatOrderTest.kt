@@ -8,12 +8,16 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.performClick
 import app.conduit.android.data.ChatCache
 import app.conduit.android.data.Credentials
+import app.conduit.android.data.DashboardRegistry
 import app.conduit.android.data.InMemoryCredentialStore
+import app.conduit.android.data.InMemoryRegistryStorage
 import app.conduit.android.data.PinnedChatOrders
+import app.conduit.android.data.RegistryCredentialStore
 import app.conduit.android.net.AuthMode
 import app.conduit.android.net.DashboardHttpException
 import app.conduit.android.net.SocketState
 import app.conduit.android.proto.SessionSummary
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Rule
@@ -218,6 +222,48 @@ class PinnedChatOrderTest {
         connection.pinError = null
 
         assertEquals(listOf("c", "a", "b"), open(chat("a"), chat("b"), chat("c")).shown())
+    }
+
+    @Test
+    fun `a late answer to an older unpin leaves a newer place alone`() {
+        val vm = open(chat("a"), chat("b"), chat("c"))
+        vm.movePinned("c", 0)
+        val answer = CompletableDeferred<Unit>()
+        connection.pinGate = answer
+        vm.togglePin(chat("b"))
+        compose.waitForIdle()
+        connection.pinGate = null
+        vm.togglePin(chat("b"))
+        compose.waitForIdle()
+        vm.movePinned("b", 1)
+
+        answer.complete(Unit)
+        compose.waitForIdle()
+
+        assertEquals(listOf("c", "b", "a"), open(chat("a"), chat("b"), chat("c")).shown())
+    }
+
+    @Test
+    fun `an unpin answered after a dashboard switch leaves its own dashboard's order`() {
+        var made = 0
+        val registry = DashboardRegistry(InMemoryRegistryStorage()) { "id${++made}" }
+        val signIns = RegistryCredentialStore(store, registry)
+        registry.upsert(Credentials("https://other.example", AuthMode.Token("t"), "default"))
+        signIns.save(Credentials("https://dash.example", AuthMode.Token("t"), "default"))
+        connection.sessionsResult = listOf(chat("a"), chat("b"), chat("c"))
+        val vm = SessionsViewModel(connection, signIns, pinOrders = PinnedChatOrders(prefs))
+        compose.waitForIdle()
+        vm.movePinned("c", 0)
+        val answer = CompletableDeferred<Unit>()
+        connection.pinGate = answer
+        vm.togglePin(chat("c"))
+        compose.waitForIdle()
+
+        registry.setActive("id1")
+        answer.complete(Unit)
+        compose.waitForIdle()
+
+        assertEquals("a\nb", prefs.getString("id2|default", null))
     }
 
     @Test
