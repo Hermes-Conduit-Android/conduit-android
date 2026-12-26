@@ -258,13 +258,20 @@ this device. A dashboard without Inbox or Live Pages leaves that tab out.
 
 **Places** shows the two newest open Pulse cards, up to four Artifacts
 (pictures first, then files), the two newest Inbox reports and the three
-most recently updated Live Pages across your bots. They stay in
-that order. Empty sections share a card with their empty neighbours.
+most recently updated Live Pages across your bots. That's the starting
+order on Android and the fixed order on iPhone. Empty sections share a
+card with their empty neighbours.
 Sections your dashboard doesn't support stay out. Tap a heading for the
 whole list or an item to open it. Back returns to Places. Pull down to
 refresh. A failed read keeps the last preview for this dashboard and profile.
 Previews use the current dashboard. Opening a heading keeps the same
 dashboard choices as opening that page elsewhere.
+
+On Android, when at least two sections are available, tap **Reorder** at
+the top of Places. Drag a handle or tap it for move options. TalkBack
+offers the same moves. The order applies to all dashboards on this phone.
+Unavailable sections keep their positions, and new content never moves a
+section. **Reset to automatic order** restores the starting order.
 
 The Inbox preview takes the latest report from each unmuted feed and
 mixes them with scheduled runs by time. A feed report shows its feed name

@@ -3,17 +3,22 @@ package app.conduit.android.ui
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -39,7 +44,10 @@ import app.conduit.android.data.PulseText
 import app.conduit.android.data.listPages
 import app.conduit.android.data.tr
 import app.conduit.android.proto.BotProfile
+import app.conduit.android.ui.theme.AppearanceSettings
+import app.conduit.android.ui.theme.ConduitCapsuleIconButton
 import app.conduit.android.ui.theme.ConduitColors
+import app.conduit.android.ui.theme.ConduitControlCapsule
 import app.conduit.android.ui.theme.ConduitCountBadge
 import app.conduit.android.ui.theme.ConduitHairlineDivider
 import app.conduit.android.ui.theme.ConduitRadius
@@ -237,8 +245,24 @@ internal fun PlacesContent(
         if (reports.isNotEmpty()) add(INBOX)
         if (!state.pages.isNullOrEmpty()) add(PAGES)
     }
-    SettingsSubpageScaffold(title = tr("Places"), onBack = null) {
-        for (group in placeGroups(available, full)) item(key = group.first().token) {
+    val view = LocalView.current
+    val shown = AppearanceSettings.placeOrder.filter { it in available }
+    var reordering by rememberSaveable(shown.size > 1) { mutableStateOf(false) }
+    if (reordering && shown.size > 1) {
+        ReorderPlacesSheet(shown) { reordering = false }
+    }
+    SettingsSubpageScaffold(
+        title = tr("Places"),
+        onBack = null,
+        // After a move, show the new first section even when the old one was the scroll anchor.
+        listState = key(AppearanceSettings.placeOrder) { rememberLazyListState() },
+        actions = {
+            if (shown.size > 1) ConduitControlCapsule {
+                ConduitCapsuleIconButton(Icons.Rounded.SwapVert, tr("Reorder"), { Haptics.selection(view); reordering = true })
+            }
+        },
+    ) {
+        for (group in placeGroups(shown, full)) item(key = group.first().token) {
             val tab = group.first()
             val compact = tab !in full
             val headings = @Composable {
