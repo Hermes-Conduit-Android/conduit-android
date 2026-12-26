@@ -192,6 +192,14 @@ class AssistantSpeechWiringTest {
         tap("Stop"); pass(300); assertFalse(speech.isHeld)
     }
 
+    @Test fun `Stop before the first words keeps late ones quiet`() = whileSpeaking { controller, speech ->
+        type("What about shoes?"); connection.events.tryEmit(StreamEvent.MessageStart("live-7")); pass(300)
+        assertTrue(controller.get().session!!.chat.state.value.busy); assertFalse(speech.isHeld)
+        tap("Stop")
+        connection.events.tryEmit(StreamEvent.MessageDelta("live-7", "Take the sturdy ones.")); pass(300); assertFalse(speech.isHeld)
+        connection.events.tryEmit(StreamEvent.MessageComplete("live-7", "a9", "Take the sturdy ones.")); pass(300); assertFalse(speech.isHeld)
+    }
+
     @Test fun `Stop in the media controls ends a half-written answer for good`() = whileSpeaking { controller, speech ->
         type("What about shoes?"); write("Take the"); leave(controller); assertEquals(ReplyState.Preparing, now.state)
         app.replies.stop(); pass(100); assertFalse(speech.isHeld); assertEquals(ReplyState.None, now.state)
