@@ -19,7 +19,7 @@ class AssistantPrefsTest {
     @Test fun `defaults match the privacy and conversation policy`() {
         val prefs = AssistantPrefs(app)
         assertEquals(AssistantStart.Voice, prefs.startWith); assertEquals(AssistantConversationTarget.NewChat, prefs.conversationTarget)
-        assertNull(prefs.conversationProfile); assertFalse(prefs.speakTypedReplies); assertFalse(prefs.offerScreenContext); assertFalse(prefs.allowOnLockScreen)
+        assertNull(prefs.conversationProfile); assertFalse(prefs.speakTypedReplies); assertFalse(prefs.offerScreenContext); assertFalse(prefs.allowOnLockScreen); assertFalse(prefs.bubble)
     }
 
     @Test fun `round trips every choice across instances`() {
@@ -32,6 +32,13 @@ class AssistantPrefsTest {
         assertEquals("Nova", reloaded.conversationProfile); assertTrue(reloaded.speakTypedReplies); assertTrue(reloaded.offerScreenContext); assertTrue(reloaded.allowOnLockScreen)
         reloaded.conversationProfile = "   "
         assertNull(AssistantPrefs(app).conversationProfile)
+    }
+
+    @Test fun `the bubble remembers where it was left`() {
+        AssistantPrefs(app).apply { bubble = true; bubbleOnLeft = true; bubbleHeight = 0.25f }
+        val reloaded = AssistantPrefs(app)
+        assertTrue(reloaded.bubble); assertTrue(reloaded.bubbleOnLeft); assertEquals(0.25f, reloaded.bubbleHeight, 0f)
+        reloaded.bubbleHeight = 3f; assertEquals(1f, reloaded.bubbleHeight, 0f)
     }
 
     @Test fun `lock screen stays disabled while App Lock is enabled`() {

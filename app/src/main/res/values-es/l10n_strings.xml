@@ -342,6 +342,7 @@
     <string name="l_1bf459356ce0" formatted="false">"%1$s dice que se movió a %2$s"</string>
     <string name="l_1bf626046cde" formatted="false">"Disponible (%s)"</string>
     <string name="l_1c1ac13ed072" formatted="false">"No se encontraron problemas"</string>
+    <string name="l_1c5b768c8e72" formatted="false">"Minimizar"</string>
     <string name="l_1ca43e582605" formatted="false">"Subió desde %s, mejor"</string>
     <string name="l_1cc7820a08e2" formatted="false">"Círculo"</string>
     <string name="l_1ccb649bbad1" formatted="false">"Las sesiones aparecerán aquí cuando se creen."</string>

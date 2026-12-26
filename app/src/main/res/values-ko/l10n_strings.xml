@@ -334,6 +334,7 @@
     <string name="l_1bf459356ce0" formatted="false">"%1$s: %2$s(으)로 옮겨졌다고 함"</string>
     <string name="l_1bf626046cde" formatted="false">"사용 가능(%s)"</string>
     <string name="l_1c1ac13ed072" formatted="false">"문제가 발견되지 않았습니다"</string>
+    <string name="l_1c5b768c8e72" formatted="false">"최소화"</string>
     <string name="l_1ca43e582605" formatted="false">"%s에서 상승, 개선"</string>
     <string name="l_1cc7820a08e2" formatted="false">"원"</string>
     <string name="l_1ccb649bbad1" formatted="false">"세션을 만들면 여기에 표시돼요."</string>

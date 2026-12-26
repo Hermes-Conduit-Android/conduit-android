@@ -342,6 +342,7 @@
     <string name="l_1bf459356ce0" formatted="false">"%1$s dice che è stato spostato in %2$s"</string>
     <string name="l_1bf626046cde" formatted="false">"Disponibile (%s)"</string>
     <string name="l_1c1ac13ed072" formatted="false">"Nessun problema trovato"</string>
+    <string name="l_1c5b768c8e72" formatted="false">"Riduci"</string>
     <string name="l_1ca43e582605" formatted="false">"In aumento da %s, meglio"</string>
     <string name="l_1cc7820a08e2" formatted="false">"Cerchio"</string>
     <string name="l_1ccb649bbad1" formatted="false">"Le sessioni appariranno qui una volta create."</string>

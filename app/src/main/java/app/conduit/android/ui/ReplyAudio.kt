@@ -57,8 +57,8 @@ internal val audioExtensions =
     setOf("mp3", "m2a", "m4a", "wav", "aac", "ogg", "oga", "opus", "flac", "caf", "aiff", "aif")
 
 /**
- * The one clip that plays, or will once it is loaded. Read Aloud, voice and dictation take no audio
- * focus, so they pause it here. Wake listening mutes media, so it is held off while a clip plays; it
+ * The one clip that plays, or will once it is loaded. Voice and dictation take no audio focus, so
+ * they pause it here, and so does Read Aloud. Wake listening mutes media, so it is held off while a clip plays; it
  * shares that hold with Read Aloud, so only the [current] clip may release it.
  */
 internal object InlineAudio {

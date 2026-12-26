@@ -747,7 +747,7 @@ when you view or act on the specific thread they belong to:
   screen, including a new chat whose session resolves after the first send. Its
   exact session, profile, and dashboard clear delivered reply notifications and
   suppress new reply/failure notifications while the overlay is active; other
-  chats still notify. Dismissing the overlay, opening the chat or a live call in
+  chats still notify. Closing or leaving the assistant, opening the chat or a live call in
   Conduit, turning the screen off, or a new assistant launch releases that hold,
   so background chats notify normally again.
 - **Approvals and questions:** answering an approval, finishing a clarify
@@ -1725,8 +1725,7 @@ releases that hold.
   finishes (tapping the mic button toggles manual mute).
   The overlay says what the bot is doing by name ("Luna is thinking"), or calls
   it Hermes if it has no name.
-  Dictation releases the microphone when the overlay leaves the foreground and
-  resumes listening when it returns. Swipe up on the overlay (or tap the **Swipe up to open in Conduit** hint) to
+  Dictation releases the microphone as soon as the assistant leaves the screen. Swipe up on the overlay (or tap the **Swipe up to open in Conduit** hint) to
   open the conversation in Conduit (a reply being read aloud carries on, playing
   or paused, in Conduit's Read Aloud player bar with
   pause, resume, speed, and stop controls), or tap **Live** to open a live voice call in
@@ -1744,8 +1743,39 @@ releases that hold.
   while listening resumes the reply. Opening or closing the keyboard never
   interrupts a reply: a small pause control sits above the text box, and going
   back to voice leaves the mic off while a reply is playing or paused. The reply
-  ends when you send something new, by voice or text, or leave the overlay;
+  ends when you send something new, by voice or text, or close the assistant;
   answering a confirmation card does not end it.
+- **Leaving the assistant.** Press Home, switch apps, tap **Minimize** or turn
+  the screen off, and the reply keeps playing, also when it is still on its
+  way; a paused one stays paused. With the bubble below on, tapping outside the
+  assistant does the same. **Close**, Back and swiping it away still end the
+  reply, and so do signing out, switching dashboard or profile, turning App Lock
+  on and starting a call. The microphone goes off at once and stays off, for the
+  wake phrase too, until the reply ends. Android's media controls, also on the
+  lock screen, have **Pause** and **Stop** and show only the bot's name. Tap
+  them to go back to the chat; without the bubble, the assistant button starts a
+  conversation as usual. If Hermes needs
+  an approval or an answer first, its usual notification asks you, and an answer
+  that takes longer than ten minutes arrives as a notification only. A chat
+  opened on the lock screen still ends when the screen goes off.
+- **Floating bubble.** Off by default, under **Digital assistant** settings.
+  With it on and Android's **Display over other apps** allowed, leaving a chat
+  that has something in it leaves a small bubble with the bot's picture on top
+  of other apps, also when no reply is playing. The **Minimize to bubble**
+  button, or a tap outside the assistant, shrinks it into the bubble. Tap the bubble or use the assistant button to
+  come back to the same chat, also after swiping up into Conduit while that reply is still
+  playing or paused; with **Voice** as the starting mode it listens
+  straight away unless a reply is playing or paused. Its ring shows when
+  Hermes is thinking, speaking, paused or needs you, and a dot marks an answer
+  you haven't opened; it never shows the reply. Drag it to either side, where
+  it stays, or to the bottom to close the chat and end the reply. It fades
+  slightly when nothing is happening, stays still with Battery Saver or
+  animations off, and hides while the phone is locked and on screens that
+  don't allow bubbles. Without the permission, replies carry on as above.
+- **One voice at a time.** A spoken reply, from the assistant or Read Aloud,
+  pauses other apps' music and gives it back, waits for a phone call or a
+  navigation prompt and then goes on, and stays paused when another app takes
+  over or the headphones are unplugged. Read Aloud has the same media controls.
 - **Ask about the screen (opt-in per turn).** When **Offer screen context** is
   on, both the voice and keyboard views show **Screenshot** and **Screen text**
   buttons above the chat for content delivered by the system assist framework
@@ -1794,8 +1824,8 @@ releases that hold.
   overlay may open from the lock screen as a voice-only new chat with no
   history, profile switcher, or screen context; otherwise Keyguard is dismissed
   before UI appears. Swiping up to Conduit and tapping **Live** dismiss Keyguard
-  first, and screen-off / lockscreen events stop voice capture and dismiss the
-  overlay. If microphone permission is denied, the mic button retries the
+  first, and screen-off / lockscreen events stop voice capture and, unless a
+  reply carries on, dismiss the overlay. If microphone permission is denied, the mic button retries the
   permission request instead of leaving an inactive control.
 - **Platform limits.** There is no screen-off hardware hotword (privileged
   `AlwaysOnHotwordDetector`), no Circle to Search or OEM overlay, and

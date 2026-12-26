@@ -6,10 +6,12 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.pm.PackageManager.ResolveInfoFlags
+import android.content.pm.ServiceInfo
 import android.service.voice.VoiceInteractionService
 import android.speech.RecognitionService
 import app.conduit.android.MainActivity
 import app.conduit.android.R
+import app.conduit.android.voice.ReplyMediaService
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -70,12 +72,21 @@ class AssistantManifestTest {
         assertEquals("recognition-service", root); assertEquals(MainActivity::class.java.name, attr("settingsActivity"))
     }
 
+    @Test fun `the media controls service is private and only for playback`() {
+        val info = serviceInfo(ReplyMediaService::class.java.name)
+        assertFalse(info.exported); assertEquals(ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK, info.foregroundServiceType)
+    }
+
     @Test fun `assistant activity is translucent exported and excluded from recents`() {
         val resolved = resolveActivity(Intent.ACTION_ASSIST)
         assertNotNull("AssistantActivity must handle ACTION_ASSIST", resolved); assertTrue(resolved!!.exported)
         assertEquals(R.style.Theme_Conduit_AssistantOverlay, resolved.theme); assertEquals(ActivityInfo.LAUNCH_SINGLE_TASK, resolved.launchMode)
         assertTrue(resolved.flags and ActivityInfo.FLAG_EXCLUDE_FROM_RECENTS != 0)
         assertTrue(resolved.flags and ActivityInfo.FLAG_AUTO_REMOVE_FROM_RECENTS != 0)
+        // A fold, a rotation or dark mode mustn't rebuild it, which would end the reply it holds.
+        val kept = ActivityInfo.CONFIG_ORIENTATION or ActivityInfo.CONFIG_SCREEN_SIZE or ActivityInfo.CONFIG_SMALLEST_SCREEN_SIZE or
+            ActivityInfo.CONFIG_SCREEN_LAYOUT or ActivityInfo.CONFIG_DENSITY or ActivityInfo.CONFIG_UI_MODE
+        assertEquals(kept, resolved.configChanges and kept)
         assertNotNull(resolveActivity(Intent.ACTION_VOICE_COMMAND))
     }
 }

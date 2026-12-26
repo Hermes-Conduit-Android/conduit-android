@@ -1,19 +1,29 @@
 package app.conduit.android.assistant
 
 import android.Manifest
+import android.app.Notification
 import android.content.Intent
 import android.os.Bundle
 import android.os.Looper
+import android.os.PowerManager
+import android.os.SystemClock
 import android.speech.RecognitionListener
 import android.speech.SpeechRecognizer
+import android.view.MotionEvent
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import app.conduit.android.*
 import app.conduit.android.data.AppStrings
 import app.conduit.android.data.ChatIds
+import app.conduit.android.data.Credentials
+import app.conduit.android.proto.StreamEvent
 import app.conduit.android.ui.*
 import app.conduit.android.ui.orbs.OrbClock
 import app.conduit.android.voice.DictationEngine
+import app.conduit.android.voice.ReplyMediaService
+import app.conduit.android.voice.ReplyState
 import java.security.Provider
 import java.security.Security
 import java.time.Duration
@@ -28,6 +38,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowSettings
 import org.robolectric.shadows.ShadowSpeechRecognizer
 import org.robolectric.util.ReflectionHelpers
 
@@ -55,11 +66,12 @@ class AssistantSpeechWiringTest {
     @After fun tearDown() {
         val background = app.appScope.coroutineContext.job.apply { cancel() }
         rule.waitUntil(5_000) { pass(20); background.isCompleted } // Before the keystore goes.
-        AssistantActivityTestHooks.reset()
+        AssistantActivityTestHooks.reset(); ShadowSettings.setCanDrawOverlays(false)
         AppStrings.resolver = null; LiquidOrbFramePolicy.isHeldStillForTests = false; OrbClock.isHeldStillForTests = false
     }
 
     private fun pass(millis: Long) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(millis)); rule.waitForIdle() }
+    private fun hasClickLabel(label: String) = SemanticsMatcher("click label $label") { it.config.getOrNull(SemanticsActions.OnClick)?.label == label }
     private fun tap(label: String) { rule.onNodeWithContentDescription(label).performClick(); rule.waitForIdle() }
 
     /** Opens the keyboard view with a reply being read. The phone's voice never starts here, so the reply stays held and is still being prepared. */
@@ -115,9 +127,247 @@ class AssistantSpeechWiringTest {
         tap("Close"); assertFalse(speech.isHeld)
     }
 
-    @Test fun `leaving the overlay ends the reply`() = whileSpeaking { controller, speech ->
-        controller.pause().stop(); pass(100); assertFalse(speech.isHeld)
-        controller.start().resume()
+    private fun leave(controller: ActivityController<AssistantActivity>) { controller.pause().stop(); pass(100) }
+    private fun comeBack(controller: ActivityController<AssistantActivity>, intent: Intent = app.replies.opens!!) {
+        controller.newIntent(intent); controller.restart().start().resume(); pass(300)
+    }
+    private val now get() = app.replies.now.value
+
+    @Test fun `leaving keeps the reply, with media controls that say only who is speaking`() = whileSpeaking { controller, speech ->
+        val chat = controller.get().session
+        leave(controller)
+        assertTrue(speech.isHeld); assertTrue(controller.get().isAway); assertFalse(app.wake.microphoneHeld)
+        assertEquals(ReplyMediaService::class.java.name, shadowOf(app).nextStartedService.component?.className)
+
+        val service = Robolectric.buildService(ReplyMediaService::class.java).create().startCommand(0, 1)
+        fun shown() = shadowOf(service.get()).lastForegroundNotification
+        assertEquals("Hermes", shown().extras.getString(Notification.EXTRA_TITLE))
+        assertFalse(shown().extras.keySet().any { shown().extras.get(it).toString().contains("rain jacket") })
+        assertEquals(listOf("Pause", "Stop"), shown().actions.map { it.title.toString() })
+        app.replies.pause(); assertEquals(AssistantSpeech.State.Paused, speech.state)
+
+        comeBack(controller)
+        assertSame(chat, controller.get().session); assertFalse(controller.get().isAway)
+        rule.onNodeWithText("Paused · Tap to resume").assertIsDisplayed()
+        app.replies.stop(); pass(100)
+        assertFalse(speech.isHeld); assertTrue(shadowOf(service.get()).isStoppedBySelf); service.destroy()
+    }
+
+    @Test fun `minimise keeps the reply and the assistant button starts again without a bubble`() = whileSpeaking { controller, speech ->
+        tap("Minimize"); pass(1_000); assertFalse(controller.get().isFinishing); leave(controller)
+        assertTrue(speech.isHeld)
+        comeBack(controller, Intent(app, AssistantActivity::class.java).setAction(Intent.ACTION_ASSIST))
+        assertFalse(speech.isHeld); assertEquals(ReplyState.None, now.state)
+    }
+
+    @Test fun `a typed question is still answered out loud after leaving`() = whileSpeaking { controller, speech ->
+        val chat = controller.get().session!!.chat
+        rule.onNode(hasSetTextAction()).performTextInput("What about shoes?"); rule.waitForIdle(); tap("Send"); pass(300)
+        assertFalse(speech.isHeld); assertEquals(ReplyState.None, now.state)
+        leave(controller); assertEquals(ReplyState.Thinking, now.state)
+        connection.events.tryEmit(StreamEvent.MessageStart("live-7")); connection.events.tryEmit(StreamEvent.MessageDelta("live-7", "Take the sturdy ones.")); pass(100)
+        connection.events.tryEmit(StreamEvent.MessageComplete("live-7", "a9", "Take the sturdy ones.")); pass(1_000)
+        assertFalse(chat.state.value.busy); assertEquals(ReplyState.Preparing, now.state); assertTrue(speech.isHeld)
+    }
+
+    @Test fun `an answer that never comes is given up on`() = whileSpeaking { controller, _ ->
+        rule.onNode(hasSetTextAction()).performTextInput("What about shoes?"); rule.waitForIdle(); tap("Send"); pass(300)
+        leave(controller); assertEquals(ReplyState.Thinking, now.state)
+        pass(11 * 60_000L); assertEquals(ReplyState.None, now.state)
+    }
+
+    @Test fun `signing out, switching or a call ends a reply out of sight`() = whileSpeaking { controller, speech ->
+        VoiceLaunch.active = true; VoiceLaunch.active = false; assertTrue(speech.isHeld) // On screen, it sees to itself.
+        leave(controller); VoiceLaunch.active = true; VoiceLaunch.active = false
+        assertFalse(speech.isHeld); assertTrue(controller.get().isFinishing); assertEquals(ReplyState.None, now.state)
+    }
+
+    @Test fun `locking the phone keeps the reply`() = whileSpeaking { controller, speech ->
+        app.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF)); pass(100); leave(controller)
+        assertFalse(controller.get().isFinishing); assertTrue(speech.isHeld)
+    }
+
+    @Test fun `an assistant opened another way takes over, unless it leads back to the reply`() = whileSpeaking { controller, speech ->
+        leave(controller)
+        val back = Robolectric.buildActivity(AssistantActivity::class.java, app.replies.opens!!).create()
+        assertTrue(back.get().isFinishing); assertTrue(speech.isHeld); back.destroy()
+        val fresh = Robolectric.buildActivity(AssistantActivity::class.java, Intent(app, AssistantActivity::class.java)).create()
+        assertFalse(fresh.get().isFinishing); assertFalse(speech.isHeld); assertTrue(controller.get().isFinishing); fresh.destroy()
+    }
+
+    private fun allowBubble() { ShadowSettings.setCanDrawOverlays(true); app.assistantPrefs.bubble = true }
+    private fun label(controller: ActivityController<AssistantActivity>) = controller.get().bubble?.view?.contentDescription?.toString()
+    private fun ask(controller: ActivityController<AssistantActivity>) {
+        rule.onNode(hasSetTextAction()).performTextInput("What about shoes?"); rule.waitForIdle(); tap("Send"); pass(300); leave(controller)
+    }
+    private fun answer() {
+        connection.events.tryEmit(StreamEvent.MessageStart("live-7")); connection.events.tryEmit(StreamEvent.MessageDelta("live-7", "Take the sturdy ones.")); pass(100)
+        connection.events.tryEmit(StreamEvent.MessageComplete("live-7", "a9", "Take the sturdy ones.")); pass(1_000)
+    }
+
+    @Test fun `the bubble says what the bot is doing, then that its answer is ready, until the chat is opened`() = whileSpeaking { controller, speech ->
+        allowBubble(); ask(controller); assertEquals("Hermes · Thinking", label(controller))
+        answer(); assertEquals("Hermes · Thinking", label(controller)) // Its voice is being made.
+        app.replies.pause(); assertEquals("Hermes · Paused", label(controller))
+        app.replies.stop(); assertEquals("Hermes", label(controller)) // Stopped by the person, who knows it is there.
+
+        val chat = controller.get().session
+        comeBack(controller, Intent(app, AssistantActivity::class.java).setAction(Intent.ACTION_ASSIST))
+        assertSame(chat, controller.get().session); assertNull(label(controller)); assertFalse(speech.isHeld)
+    }
+
+    @Test fun `a typed answer nobody asked to hear shows as ready`() = whileSpeaking { controller, speech ->
+        allowBubble(); rule.onNodeWithText("Speak replies").performClick(); rule.waitForIdle(); assertFalse(speech.isHeld)
+        ask(controller); assertEquals("Hermes · Thinking", label(controller)); assertEquals(ReplyState.None, now.state)
+        answer(); assertEquals("Hermes · Answer ready", label(controller))
+        comeBack(controller, Intent(app, AssistantActivity::class.java).setAction(Intent.ACTION_ASSIST)); assertNull(label(controller))
+        leave(controller); assertEquals("Hermes", label(controller))
+    }
+
+    @Test fun `tapping outside leaves the bubble only once there is a chat, and dragging it down ends that`() = whileSpeaking { controller, speech ->
+        rule.onNode(hasClickLabel("Close assistant")).assertExists()
+        allowBubble(); ask(controller); comeBack(controller); pass(500)
+        rule.onNode(hasClickLabel("Minimize assistant")).performClick(); pass(1_000); assertFalse(controller.get().isFinishing); leave(controller)
+        val bubble = controller.get().bubble!!.view!!
+        fun touch(action: Int, y: Float) = SystemClock.uptimeMillis().let { bubble.onTouchEvent(MotionEvent.obtain(it, it, action, 10f, y, 0)) }
+        touch(MotionEvent.ACTION_DOWN, 100f); touch(MotionEvent.ACTION_MOVE, 180f); touch(MotionEvent.ACTION_UP, 180f)
+        assertFalse(controller.get().isFinishing); assertNotNull(label(controller))
+        touch(MotionEvent.ACTION_DOWN, 100f); touch(MotionEvent.ACTION_MOVE, 5_000f); touch(MotionEvent.ACTION_UP, 5_000f)
+        assertTrue(controller.get().isFinishing); assertNull(label(controller)); assertFalse(speech.isHeld)
+    }
+
+    private val button get() = Intent(app, AssistantActivity::class.java).setAction(Intent.ACTION_ASSIST)
+
+    @Test fun `minimising shows the bubble at once, and the way back works before Android calls it stopped`() = whileSpeaking { controller, speech ->
+        allowBubble(); ask(controller); answer(); comeBack(controller); pass(500)
+        tap("Voice"); pass(300); assertTrue(speech.isHeld)
+        tap("Minimize to bubble"); assertNotNull(label(controller)); pass(1_000)
+        assertNotNull(label(controller)); assertTrue(speech.isHeld); assertTrue(controller.get().activeDictation!!.isAway)
+
+        val chat = controller.get().session
+        controller.pause().newIntent(button).resume(); pass(500)
+        assertSame(chat, controller.get().session); assertNull(label(controller)); assertTrue(speech.isHeld)
+        talk(speech) // The microphone works again too.
+    }
+
+    /** A chat with something in it, minimized with its button and opened again from the bubble. */
+    private fun minimisedAndBack(block: (ActivityController<AssistantActivity>) -> Unit) = whileSpeaking { controller, _ ->
+        allowBubble(); ask(controller); answer(); comeBack(controller); pass(500)
+        tap("Minimize to bubble"); pass(1_000); assertTrue(controller.get().isAway); leave(controller)
+        comeBack(controller); pass(500); assertFalse(controller.get().isAway); assertFalse(controller.get().isFinishing)
+        block(controller)
+    }
+
+    @Test fun `Close works after minimizing and coming back`() = minimisedAndBack { controller ->
+        tap("Close"); pass(1_000); assertTrue(controller.get().isFinishing); assertNull(label(controller))
+    }
+
+    @Test fun `Minimize works again after coming back`() = minimisedAndBack { controller ->
+        repeat(2) {
+            tap("Minimize to bubble"); pass(1_000); assertTrue(controller.get().isAway); assertNotNull(label(controller)); leave(controller)
+            comeBack(controller); pass(500); assertFalse(controller.get().isAway)
+        }
+    }
+
+    @Test fun `Close works when the assistant is asked for again while open`() = whileSpeaking { controller, _ ->
+        controller.pause().newIntent(button).resume(); rule.waitUntil(5_000) { pass(20); controller.get().session != null }; pass(1_500)
+        tap("Close"); pass(1_000); assertTrue(controller.get().isFinishing)
+    }
+
+    @Test fun `Close works when the assistant is asked for again while closing`() = whileSpeaking { controller, _ ->
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithContentDescription("Close").performClick(); rule.mainClock.advanceTimeByFrame(); assertFalse(controller.get().isFinishing)
+        controller.pause().newIntent(button).resume(); rule.mainClock.autoAdvance = true
+        rule.waitUntil(5_000) { pass(20); controller.get().session != null }; pass(1_500); assertFalse(controller.get().isFinishing)
+        tap("Close"); pass(1_000); assertTrue(controller.get().isFinishing)
+    }
+
+    @Test fun `the assistant button while it is still shrinking brings the same chat back`() = whileSpeaking { controller, _ ->
+        allowBubble(); ask(controller); answer(); comeBack(controller); pass(500)
+        val chat = controller.get().session; val speech = controller.get().activeSpeech!!
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithContentDescription("Minimize to bubble").performClick(); rule.mainClock.advanceTimeByFrame()
+        assertNotNull(label(controller)); assertFalse(controller.get().isAway)
+        controller.pause().newIntent(button).resume(); rule.mainClock.autoAdvance = true; pass(1_000)
+        assertSame(chat, controller.get().session); assertTrue(speech.isHeld)
+        assertFalse(controller.get().isAway); assertNull(label(controller))
+        tap("Close"); pass(1_000); assertTrue(controller.get().isFinishing)
+    }
+
+    @Test fun `coming back keeps waiting for the answer to words not sent yet`() = whileSpeaking { controller, speech ->
+        allowBubble(); app.assistantPrefs.startWith = AssistantStart.Voice
+        speech.stop(); val turn = controller.get().activeTurn!!; turn.start(send = {}) {}; pass(100)
+        assertTrue(turn.isWaiting); assertFalse(controller.get().session!!.chat.state.value.busy)
+        leave(controller); comeBack(controller); pass(500)
+        assertTrue(turn.isWaiting); assertSame(turn, controller.get().activeTurn)
+    }
+
+    /** Swipes up into Conduit, then presses the assistant button. */
+    private fun openAgain(from: ActivityController<AssistantActivity>, between: () -> Unit = {}, block: (ActivityController<AssistantActivity>) -> Unit) {
+        from.get().openInConduit(); pass(300)
+        assertTrue(from.get().isFinishing); assertTrue(app.readAloud.holdsAdopted)
+        between()
+        val next = Robolectric.buildActivity(AssistantActivity::class.java, button).setup()
+        try { rule.waitUntil(5_000) { pass(20); next.get().session != null }; pass(1_500); block(next) } finally { next.pause().stop().destroy() }
+    }
+
+    @Test fun `after a swipe up the assistant button brings the same chat back, still being read`() = whileSpeaking { controller, _ ->
+        allowBubble()
+        openAgain(controller) { next ->
+            assertEquals("stored-7", next.get().session!!.chat.ids.stored)
+            assertTrue(next.get().activeSpeech!!.isHeld); assertTrue(now.state.isHeld); assertNotEquals("Digital assistant", now.name); assertFalse(app.readAloud.holdsAdopted)
+            leave(next); assertNotNull(label(next)); assertTrue(now.state.isHeld)
+            app.replies.stop(); pass(100); assertFalse(next.get().activeSpeech!!.isHeld)
+        }
+    }
+
+    @Test fun `a paused reply comes back paused`() = whileSpeaking { controller, _ ->
+        allowBubble()
+        openAgain(controller, between = { app.readAloud.togglePause() }) { next -> assertEquals(AssistantSpeech.State.Paused, next.get().activeSpeech!!.state) }
+    }
+
+    @Test fun `App Lock coming on ends a reply that was taken along into Conduit`() = whileSpeaking { controller, _ ->
+        controller.get().openInConduit(); pass(300); assertTrue(app.readAloud.holdsAdopted)
+        app.appLock.lockIfNeeded(Credentials("https://hermes.example", mode = null, requireBiometric = true))
+        rule.waitUntil(5_000) { pass(20); !app.readAloud.holdsAdopted } // The lock is noticed off the main thread.
+        assertEquals(ReplyState.None, now.state)
+    }
+
+    @Test fun `Battery Saver stills the ring of a bubble already showing`() = whileSpeaking { controller, _ ->
+        allowBubble(); ask(controller); assertTrue(controller.get().bubble!!.view!!.isMoving)
+        val power = shadowOf(app.getSystemService(PowerManager::class.java))
+        try {
+            power.setIsPowerSaveMode(true); app.sendBroadcast(Intent(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)); pass(100)
+            assertFalse(controller.get().bubble!!.view!!.isMoving)
+        } finally { power.setIsPowerSaveMode(false) }
+    }
+
+    @Test fun `without the bubble Read Aloud keeps the reply and the assistant starts again`() = whileSpeaking { controller, _ ->
+        openAgain(controller) { next ->
+            assertNotEquals("stored-7", next.get().session!!.chat.ids.stored); assertFalse(next.get().activeSpeech!!.isHeld); assertTrue(app.readAloud.holdsAdopted)
+        }
+    }
+
+    @Test fun `once that reply is over the assistant starts again`() = whileSpeaking { controller, _ ->
+        allowBubble()
+        openAgain(controller, between = { app.readAloud.stop() }) { next -> assertNotEquals("stored-7", next.get().session!!.chat.ids.stored) }
+    }
+
+    @Test fun `a reply that ends while the assistant is still opening leaves an ordinary start`() = whileSpeaking { controller, _ ->
+        allowBubble(); controller.get().openInConduit(); pass(300)
+        val next = Robolectric.buildActivity(AssistantActivity::class.java, button).create()
+        try {
+            pass(1_000); assertNull(next.get().session)
+            app.readAloud.stop(); next.start().postCreate(null).resume().visible()
+            rule.waitUntil(5_000) { pass(20); next.get().session != null }
+            assertNotEquals("stored-7", next.get().session!!.chat.ids.stored); assertNull(next.get().session!!.speech)
+        } finally { next.pause().stop().destroy() }
+    }
+
+    @Test fun `without its permission there is no bubble and the reply still carries on`() = whileSpeaking { controller, speech ->
+        allowBubble(); leave(controller); assertNotNull(label(controller))
+        ShadowSettings.setCanDrawOverlays(false); AssistantActivity.bubbleChanged()
+        assertNull(label(controller)); assertTrue(speech.isHeld)
     }
 
     companion object {

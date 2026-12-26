@@ -38,6 +38,14 @@ class AssistantPrefs(context: Context) {
     var offerScreenContext: Boolean get() = bool("offerScreenContext"); set(v) = setBool("offerScreenContext", v)
     var allowOnLockScreen: Boolean get() = bool("allowOnLockScreen"); set(v) = setBool("allowOnLockScreen", v)
 
+    /** The floating bubble while the assistant is minimized; it also needs Android's "Display over other apps". */
+    var bubble: Boolean get() = bool("bubble"); set(v) = setBool("bubble", v)
+    /** Where the bubble was left: which side, and how far down, from 0 to 1. */
+    var bubbleOnLeft: Boolean get() = bool("bubbleOnLeft"); set(v) = setBool("bubbleOnLeft", v)
+    var bubbleHeight: Float
+        get() = prefs.getFloat("bubbleHeight", 0.5f).coerceIn(0f, 1f)
+        set(value) = prefs.edit().putFloat("bubbleHeight", value.coerceIn(0f, 1f)).apply()
+
     /** Lock-screen use stays off whenever biometric App Lock is enabled. */
     fun lockScreenAllowed(appLockEnabled: Boolean): Boolean = allowOnLockScreen && !appLockEnabled
 }

@@ -5,12 +5,13 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.*
 import app.conduit.android.data.AppStrings
 import app.conduit.android.data.ChatState
 import app.conduit.android.phone.PhoneAutoAdded
@@ -82,6 +83,25 @@ class AssistantSheetUiTest {
         composeRule.onNodeWithContentDescription("Close").assertIsDisplayed()
         composeRule.onNode(scrimMatcher).performClick()
         assertEquals(1, closes)
+    }
+
+    @Test fun `Close stays last at the edge, clear of Minimize, in both directions`() {
+        var direction by mutableStateOf(LayoutDirection.Ltr); var minimises by mutableStateOf(true)
+        setOverlay {
+            CompositionLocalProvider(LocalLayoutDirection provides direction) {
+                AssistantReadyStage(AssistantStageState(headerTitle = "Atlas", leavesBubble = true), AssistantStageActions(onMinimise = if (minimises) ({}) else null))
+            }
+        }
+        fun bounds(label: String) = composeRule.onNodeWithContentDescription(label).assertTouchWidthIsEqualTo(48.dp).assertTouchHeightIsEqualTo(48.dp).getUnclippedBoundsInRoot()
+        for (next in LayoutDirection.entries) {
+            direction = next; minimises = true; composeRule.waitForIdle()
+            val (keyboard, minimise, close) = listOf("Keyboard", "Minimize to bubble", "Close").map(::bounds)
+            fun gap(a: DpRect, b: DpRect) = if (next == LayoutDirection.Ltr) b.left - a.right else a.left - b.right
+            // The circles are drawn 2 dp inside their 48 dp touch areas.
+            assertEquals(12f, gap(minimise, close).value, 0.5f); assertEquals(20f, gap(keyboard, minimise).value, 0.5f)
+            minimises = false; composeRule.waitForIdle()
+            assertEquals(close, bounds("Close"))
+        }
     }
 
     @Test fun `parseScreenContextBubble extracts app badge and user question`() {

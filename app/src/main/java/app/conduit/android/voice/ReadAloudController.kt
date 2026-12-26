@@ -1,9 +1,11 @@
 package app.conduit.android.voice
 
 import android.content.Context
+import android.content.Intent
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import app.conduit.android.MainActivity
 import app.conduit.android.data.VoiceBackend
 import app.conduit.android.data.tr
 import app.conduit.android.ui.InlineAudio
@@ -20,15 +22,15 @@ import app.conduit.android.ui.InlineAudio
  * be read from its button or [readFinishedReply]; a group room's queue of new
  * messages is not ported.
  *
- * Playback is a plain [ReplySpeaker]: it carries on with the screen off for
- * as long as the process lives, but there is no media-session or lock-screen
- * control yet (iOS' Now Playing). **Not built or run:** see the PR.
+ * Playback is a plain [ReplySpeaker]. [ReplyPlayback] gives it the audio
+ * focus and the media controls that keep it going with the screen off (iOS'
+ * Now Playing).
  */
 class ReadAloudController(
-    context: Context,
+    private val context: Context,
     private val prefs: VoicePrefs,
     private val backend: () -> VoiceBackend?,
-) {
+) : ReplyPlayback.Source {
     sealed class State {
         data object Idle : State()
         data class Preparing(val messageId: String) : State()
@@ -54,6 +56,7 @@ class ReadAloudController(
     private var speaker = ReplySpeaker(context, voice)
     private var activeStream: ReplySpeaker.Stream? = null
     private var activeSerial = 0L
+    private var adoptedSerial = -1L
 
     // The reply followed automatically as it streams (Read replies aloud).
     private var autoId: String? = null
@@ -69,6 +72,23 @@ class ReadAloudController(
 
     /** Releases the wake-listening pause once reading stops, finishes, or fails. */
     var resumeWake: () -> Unit = {}
+
+    /** Told what this is reading; null only in tests. */
+    var replies: ReplyPlayback? = null
+
+    override val opens: Intent = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+    override fun pause() { if (!isPaused) togglePause() }
+    override fun resume(byPerson: Boolean) { if (isPaused) togglePause() }
+
+    /** The media controls say "Read Aloud", never the chat's title or words. */
+    private fun report() {
+        val now = when (state) {
+            is State.Preparing -> ReplyState.Preparing
+            is State.Playing -> if (isPaused) ReplyState.Paused else ReplyState.Playing
+            else -> ReplyState.None
+        }
+        replies?.report(this, tr("Read Aloud"), now)
+    }
 
     fun isActive(messageId: String): Boolean = when (val s = state) {
         is State.Preparing -> s.messageId == messageId
@@ -191,6 +211,7 @@ class ReadAloudController(
             state = nextState
         }
         resumeWake()
+        report()
     }
 
     private fun start(messageId: String, content: String, from: VoiceBackend?, finish: Boolean = true) {
@@ -204,6 +225,7 @@ class ReadAloudController(
         state = State.Preparing(messageId)
         nowReading = NowReading(messageId, SpokenText.title(content))
         val serial = ++activeSerial
+        report() // Also before [pauseWake]: a reply this replaces releases that hold too.
         pauseWake { beginPlayback(serial, messageId, content, finish) }
     }
 
@@ -211,7 +233,7 @@ class ReadAloudController(
     fun adopt(messageId: String, content: String, incoming: ReplySpeaker): Boolean {
         val serial = activeSerial + 1
         val started = incoming.transferCallbacks(
-            onStart = { if (activeSerial == serial && state is State.Preparing) state = State.Playing(nowReading?.messageId ?: messageId) },
+            onStart = { if (activeSerial == serial) soundStarted(messageId) },
             onEnd = { outcome ->
                 if (activeSerial != serial) return@transferCallbacks
                 val endId = nowReading?.messageId ?: messageId
@@ -220,7 +242,7 @@ class ReadAloudController(
         ) ?: return false
         InlineAudio.pause()
         if (autoId != null) { autoStoppedId = autoId; clearAuto() }
-        activeSerial = serial; activeStream = null
+        activeSerial = serial; adoptedSerial = serial; activeStream = null
         if (speaker !== incoming) { val prev = speaker; speaker = incoming; prev.shutdown() }
         // It reads later replies too, each through its own chat's Hermes.
         source = null
@@ -230,8 +252,25 @@ class ReadAloudController(
         nowReading = NowReading(messageId, SpokenText.title(content))
         // Paused before its first sound, it must still be resumable from the player.
         state = if (started || isPaused) State.Playing(messageId) else State.Preparing(messageId)
+        report()
         pauseWake {}
         return true
+    }
+
+    /** Still on the reply it [adopt]ed: playing or paused, with nothing else read since. */
+    val holdsAdopted: Boolean get() = nowReading != null && adoptedSerial == activeSerial
+
+    /** Gives the [adopt]ed reply back to [take], playing or paused, without interrupting it. */
+    fun handBack(take: (messageId: String, text: String, speaker: ReplySpeaker) -> Boolean): Boolean {
+        val reading = nowReading?.takeIf { holdsAdopted } ?: return false
+        val given = speaker
+        // First, as the new owner ends the old one, and that is now the same reply.
+        speaker = ReplySpeaker(context, voice); activeSerial++
+        given.backend = backend // The assistant's own again, whatever is read here next.
+        val taken = take(reading.messageId, reading.title, given)
+        if (!taken) given.shutdown()
+        finishReading(State.Idle)
+        return taken
     }
 
     private fun beginPlayback(serial: Long, messageId: String, content: String, finish: Boolean) {
@@ -251,9 +290,7 @@ class ReadAloudController(
         val stream = speaker.beginStream(
             output = prefs.speechOutput,
             rate = speed.rate,
-            onStart = {
-                if (activeSerial == serial && state is State.Preparing) state = State.Playing(nowReading?.messageId ?: messageId)
-            },
+            onStart = { if (activeSerial == serial) soundStarted(messageId) },
             onEnd = { outcome ->
                 // A reading taken over by another has already moved on.
                 if (activeSerial != serial) return@beginStream
@@ -269,11 +306,18 @@ class ReadAloudController(
             activeStream = stream
             stream.append(initialText)
             if (shouldFinish) stream.finish()
+            if (isPaused) speaker.pause()
         }
     }
 
+    private fun soundStarted(messageId: String) {
+        if (state !is State.Preparing) return
+        state = State.Playing(nowReading?.messageId ?: messageId)
+        report()
+    }
+
     /** Also what a voice conversation or the assistant calls before it sounds, so an audio clip pauses too. */
-    fun stop() {
+    override fun stop() {
         InlineAudio.pause()
         if (autoId != null) autoStoppedId = autoId
         clearAuto()
@@ -283,8 +327,11 @@ class ReadAloudController(
     }
 
     fun togglePause() {
+        // Paused before its first sound, it counts as playing, so the player can resume it.
+        (state as? State.Preparing)?.let { state = State.Playing(it.messageId) }
         if (state !is State.Playing) return
         if (isPaused) { speaker.resume(); isPaused = false } else { speaker.pause(); isPaused = true }
+        report()
     }
 
     /** The player's speed: retimes the reply playing and becomes the setting for later ones (iOS `setSpeed`). */

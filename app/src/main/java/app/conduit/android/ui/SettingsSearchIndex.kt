@@ -46,7 +46,7 @@ object SettingsSearchIndexRegistry {
             card(tr("Ask Hermes About Screen"), tr("Ask Hermes About Screen"))
             card(tr("Digital assistant"))
             card(tr("Default assistant"), tr("Set as default assistant"))
-            card(tr("Behavior"), tr("Bot / Profile"), tr("Speak typed replies"))
+            card(tr("Behavior"), tr("Bot / Profile"), tr("Speak typed replies"), tr("Floating bubble"))
             card(tr("Screen context & lock screen"), tr("Offer screen context"), tr("Allow on lock screen"))
             card(tr("Preview"), tr("Try assistant overlay"))
         }

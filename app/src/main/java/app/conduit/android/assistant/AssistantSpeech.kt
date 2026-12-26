@@ -29,7 +29,7 @@ internal fun ReplySpeaker.forAssistant() = object : AssistantReplySpeaker {
  * between them never cuts a reply off. It is held, playing or paused, until it finishes, new
  * words are sent, or the overlay closes.
  */
-internal class AssistantSpeech(private val speaker: AssistantReplySpeaker) {
+internal class AssistantSpeech(private var speaker: AssistantReplySpeaker) {
     /** Preparing until the first sound, which a Hermes voice can take seconds to send. */
     enum class State { None, Preparing, Playing, Paused }
 
@@ -44,44 +44,63 @@ internal class AssistantSpeech(private val speaker: AssistantReplySpeaker) {
 
     /** The voice loop's cue that the held reply is over. */
     var onEnd: ((ReplySpeaker.Outcome) -> Unit)? = null
+    /** Told after each change of [state]. */
+    var onChange: () -> Unit = {}
 
     fun speak(text: String, useHermes: Boolean, rate: Float, messageId: String? = null) {
         if (detached) return
         val current = Reply(text, messageId)
         reply = current; state = State.Preparing
-        speaker.speak(
-            text, useHermes, rate,
-            onStart = {
-                current.hasSound = true
-                if (reply === current && state == State.Preparing) state = State.Playing
-            },
-            onEnd = { outcome ->
-                if (reply === current) {
-                    clear()
-                    onEnd?.invoke(outcome)
-                }
-            },
-        )
+        speaker.speak(text, useHermes, rate, onStart = { started(current) }, onEnd = { ended(current, it) })
+        // Once the speaker has it, as whoever hears this may pause it at once.
+        onChange()
     }
 
-    fun pause() { if (isHeld && state != State.Paused) { state = State.Paused; speaker.pause() } }
+    /** Takes over a reply [incoming] is already reading, playing or paused, without interrupting it. */
+    fun adopt(messageId: String?, text: String, incoming: ReplySpeaker): Boolean {
+        val current = Reply(text, messageId)
+        current.hasSound = incoming.transferCallbacks({ started(current) }, { ended(current, it) }) ?: return false
+        speaker.shutdown()
+        speaker = incoming.forAssistant(); reply = current
+        change(if (incoming.isPaused) State.Paused else if (current.hasSound) State.Playing else State.Preparing)
+        return true
+    }
+
+    private fun started(current: Reply) {
+        current.hasSound = true
+        if (reply === current && state == State.Preparing) change(State.Playing)
+    }
+
+    private fun ended(current: Reply, outcome: ReplySpeaker.Outcome) {
+        if (reply !== current) return
+        clear()
+        onEnd?.invoke(outcome)
+        onChange()
+    }
+
+    fun pause() { if (isHeld && state != State.Paused) { speaker.pause(); change(State.Paused) } }
     fun resume() {
         if (state != State.Paused) return
-        state = if (reply?.hasSound == true) State.Playing else State.Preparing
+        val current = reply
         speaker.resume()
+        // The phone's voice can fail at once, and then there is no reply left.
+        if (current != null && reply === current) change(if (current.hasSound) State.Playing else State.Preparing)
     }
     fun togglePause() = if (state == State.Paused) resume() else pause()
-    fun stop() { if (isHeld) speaker.stop() }
+    fun stop() { if (isHeld && !detached) speaker.stop() }
     fun shutdown() { if (!detached) speaker.shutdown() }
 
     /** Hands the held reply to [adopt], playing or paused, without interrupting it. */
     fun handoff(adopt: (messageId: String?, text: String, speaker: ReplySpeaker) -> Boolean): Boolean {
         val current = reply ?: return false
-        if (!speaker.handoff { adopt(current.messageId, current.text, it) }) return false
+        // First, as the new owner ends the old one, and that is now the same reply.
         detached = true
+        if (!speaker.handoff { adopt(current.messageId, current.text, it) }) { detached = false; return false }
         clear()
+        onChange()
         return true
     }
 
+    private fun change(next: State) { state = next; onChange() }
     private fun clear() { reply = null; state = State.None }
 }

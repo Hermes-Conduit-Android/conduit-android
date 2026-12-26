@@ -13,6 +13,10 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING" />
     <!-- Single-frame MediaProjection capture for Ask Hermes About Screen (Android 14+). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <!-- A reply being read aloud goes on, with its media controls, while the phone is locked or another app is open. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- The assistant's floating bubble: off until it is turned on and allowed in Android's settings. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <!-- Restores Direct Connection notifications after device reboot or app update. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- A call from Hermes may take over the screen while it is off (Settings > Calls from Hermes). The app itself never shows over the lock screen. -->
@@ -268,6 +272,7 @@
             android:exported="true"
             android:excludeFromRecents="true"
             android:autoRemoveFromRecents="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode"
             android:launchMode="singleTask"
             android:taskAffinity=""
             android:theme="@style/Theme.Conduit.AssistantOverlay"
@@ -418,6 +423,12 @@
             android:name=".health.HealthSyncJobService"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <!-- Media controls for a reply being read aloud. -->
+        <service
+            android:name=".voice.ReplyMediaService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
 
         <!-- Direct Connection live foreground service for instant background notifications and calls. -->
         <service

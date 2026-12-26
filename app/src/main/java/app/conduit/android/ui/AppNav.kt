@@ -1024,7 +1024,7 @@ fun AppNav(
                                 }
                             },
                             onChatListChanged = { rows, pinnedIds -> app.chatShortcuts.updateSessions(rows, pinnedIds) },
-                            onBiometricLockChanged = { app.chatShortcuts.refresh() },
+                            onBiometricLockChanged = { app.chatShortcuts.refresh(); app.endReplies() },
                             mutesApi = ChatMutesApi(
                                 request = { method, path, body ->
                                     val profile = connection.savedCredentials()?.profile ?: "default"

@@ -58,7 +58,9 @@ object AppLanguageController {
         val stored = AppLanguages.parse(base.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null))
         if (stored == AppLanguages.SYSTEM) return base
         val locale = AppLanguages.localeOf(stored)
-        val configuration = Configuration(base.resources.configuration)
+        // Only the language: a full copy would keep an Activity that handles its own changes as it was
+        // before a rotation, a fold or dark mode.
+        val configuration = Configuration().apply { fontScale = 0f }
         configuration.setLocale(locale)
         configuration.setLayoutDirection(locale)
         return base.createConfigurationContext(configuration)

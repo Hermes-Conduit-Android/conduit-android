@@ -107,6 +107,45 @@ class AssistantDictationControllerTest {
         controller.release()
     }
 
+    @Test fun `leaving turns the mic off and the reply on its way is still spoken`() {
+        val chat = FakeChatPort(); val listener = FakeListener(); val speaker = FakeSpeaker()
+        val controller = buildController(chat, listener, speaker)
+        controller.start(); listener.emit(VoiceListener.Result.Words("Tell me a story"))
+        val user = ChatMessage(id = "u1", role = Role.User, text = "Tell me a story")
+        chat.state.value = listOf(user) to true
+        controller.leave()
+        assertEquals(AssistantDictationPhase.Thinking, controller.phase)
+        chat.state.value = listOf(user, ChatMessage(id = "a1", role = Role.Assistant, text = "Once upon a time")) to false
+        assertEquals(listOf("Once upon a time"), speaker.calls.map { it.text })
+        speaker.finish()
+        assertEquals(AssistantDictationPhase.Idle, controller.phase); assertEquals(1, listener.listenCount)
+
+        controller.comeBack(listens = true)
+        assertEquals(AssistantDictationPhase.Listening, controller.phase); assertEquals(2, listener.listenCount)
+        controller.release()
+    }
+
+    @Test fun `leaving while listening drops the words and keeps a paused reply paused`() {
+        with(Speaking()) {
+            controller.toggleMic(); assertEquals(AssistantDictationPhase.Listening, controller.phase)
+            val cancelled = listener.cancelCount
+            controller.leave()
+            assertEquals(cancelled + 1, listener.cancelCount); assertFalse(listener.mediaMuted); assertPaused()
+            controller.toggleMic(); assertPaused()
+            controller.comeBack(listens = true); assertPaused()
+            controller.release()
+        }
+    }
+
+    @Test fun `coming back to an idle chat that starts with the keyboard doesn't listen`() {
+        val listener = FakeListener(); val controller = buildController(listener = listener)
+        controller.start(); controller.leave(); assertEquals(AssistantDictationPhase.Idle, controller.phase)
+        controller.comeBack(listens = false)
+        assertEquals(AssistantDictationPhase.Idle, controller.phase); assertEquals(1, listener.listenCount)
+        controller.toggleMic(); assertEquals(AssistantDictationPhase.Listening, controller.phase)
+        controller.release()
+    }
+
     /** A voice loop that has just started reading its first reply aloud. */
     private inner class Speaking(
         onConfirmationWords: (Any?, String) -> AssistantConfirmationOutcome = { _, _ -> AssistantConfirmationOutcome.NotMatched },

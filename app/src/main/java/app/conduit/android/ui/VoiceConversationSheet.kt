@@ -130,10 +130,7 @@ import kotlin.math.hypot
 /** A [ChatViewModel] as the chat a voice conversation talks through. */
 class ChatVoicePort(private val vm: ChatViewModel, private val classic: Boolean = false) : VoiceChatPort {
     override val updates = vm.state.map { it.messages to it.busy }
-    override val waitsForUser = vm.state.map { state ->
-        state.approval?.status == ApprovalStatus.Pending || state.clarifies.any { it.needsAnswer } ||
-            state.inputPrompts.any { it.isAnswerable } || state.connections.any { it.needsUser }
-    }
+    override val waitsForUser = vm.state.map { it.needsUser }
     override fun send(text: String) = vm.send(text, voiceTurn = classic, spoken = true)
     override fun stop() = vm.stop()
 }
@@ -246,7 +243,14 @@ internal fun createVoiceCall(
  */
 object VoiceLaunch {
     private val pending = PendingVoiceLaunch()
+    /** Told when a call starts, on whichever thread starts it. */
+    var onCall: () -> Unit = {}
     @Volatile var active = false
+        set(value) {
+            val starts = value && !field
+            field = value
+            if (starts) onCall()
+        }
 
     /** A request for the chat already on screen (a wake phrase said in it). */
     val requests = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
