@@ -253,6 +253,7 @@ internal fun PlacesContent(
     }
     SettingsSubpageScaffold(
         title = tr("Places"),
+        contentTopPadding = ConduitSpacing.XXS,
         onBack = null,
         // After a move, show the new first section even when the old one was the scroll anchor.
         listState = key(AppearanceSettings.placeOrder) { rememberLazyListState() },
@@ -334,7 +335,10 @@ private fun ArtifactsPreview(state: PlacesState, loader: ImageLoader) {
                 onClick = { state.opening = PlaceOpening(ARTIFACTS, artifact = item) },
             ) {
                 if (item.kind == ArtifactKind.Image) {
-                    AsyncImage(item.openPath ?: item.url, item.name, loader, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                    AsyncImage(
+                        item.openPath ?: item.url, item.name, loader, Modifier.fillMaxSize(),
+                        alignment = Alignment.TopCenter, contentScale = ContentScale.Crop,
+                    )
                 } else {
                     Column(
                         Modifier.fillMaxSize().padding(ConduitSpacing.XS).clearAndSetSemantics { contentDescription = item.name },
@@ -412,19 +416,22 @@ private fun ReportRow(title: String, detail: String, unread: Boolean, critical: 
 
 @Composable
 private fun PagesPreview(state: PlacesState) {
+    val pages = state.pages.orEmpty()
+    val single = pages.size == 1
+    val rowModifier = if (single) Modifier else Modifier.horizontalScroll(rememberScrollState())
     Row(
-        Modifier.horizontalScroll(rememberScrollState()).height(IntrinsicSize.Min),
+        rowModifier.height(IntrinsicSize.Min),
         horizontalArrangement = Arrangement.spacedBy(ConduitSpacing.SM),
     ) {
-        for (row in state.pages.orEmpty()) {
+        for (row in pages) {
             ConduitSettingsCard(
-                Modifier.width(170.dp).fillMaxHeight(),
+                if (single) Modifier.fillMaxWidth() else Modifier.width(170.dp).fillMaxHeight(),
                 onClick = { state.opening = PlaceOpening(PAGES, page = row) },
             ) {
                 Column(Modifier.padding(ConduitSpacing.MD), verticalArrangement = Arrangement.spacedBy(ConduitSpacing.XS)) {
                     Icon(PAGES.icon, null, tint = ConduitColors.Accent, modifier = Modifier.size(ConduitSpacing.LG))
                     PreviewTitle(row.page.title)
-                    PreviewDetail(row.page.description.orEmpty())
+                    PreviewDetail(row.page.description.orEmpty(), maxLines = if (single) 4 else 2)
                 }
             }
         }
@@ -437,15 +444,15 @@ private fun PreviewTitle(title: String) {
 }
 
 @Composable
-private fun PreviewDetail(detail: String) {
+private fun PreviewDetail(detail: String, maxLines: Int = 2) {
     if (detail.isNotBlank()) Text(detail, style = MaterialTheme.typography.bodySmall, color = ConduitColors.TextSecondary,
-        maxLines = 2, overflow = TextOverflow.Ellipsis)
+        maxLines = maxLines, overflow = TextOverflow.Ellipsis)
 }
 
 @Composable
 private fun PlaceHeading(tab: V2Tab, count: Int, hint: String?, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).semantics { heading() }.clickable(role = Role.Button, onClick = onClick)
-        .padding(horizontal = ConduitSpacing.MD, vertical = ConduitSpacing.SM),
+        .padding(end = ConduitSpacing.MD, top = ConduitSpacing.SM, bottom = ConduitSpacing.SM),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(ConduitSpacing.SM)) {
         Icon(tab.icon, null, tint = ConduitColors.Accent)
         Column(Modifier.weight(1f)) {

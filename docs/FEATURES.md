@@ -267,6 +267,10 @@ refresh. A failed read keeps the last preview for this dashboard and profile.
 Previews use the current dashboard. Opening a heading keeps the same
 dashboard choices as opening that page elsewhere.
 
+Places crops picture previews from the top so document titles stay in
+view. A single Live Page fills the row and shows up to four lines of its
+description. With several pages, swipe sideways to see the rest.
+
 On Android, when at least two sections are available, tap **Reorder** at
 the top of Places. Drag a handle or tap it for move options. TalkBack
 offers the same moves. The order applies to all dashboards on this phone.

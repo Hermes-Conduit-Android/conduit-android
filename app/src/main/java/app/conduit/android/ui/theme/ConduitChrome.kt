@@ -445,6 +445,7 @@ fun SettingsSubpageScaffold(
     actions: (@Composable RowScope.() -> Unit)? = null,
     listState: LazyListState = rememberLazyListState(),
     anchorItemKeys: Map<String, Any> = emptyMap(),
+    contentTopPadding: Dp = 6.dp,
     content: LazyListScope.() -> Unit,
 ) {
     val bottomChrome = LocalShellBottomChrome.current
@@ -482,7 +483,7 @@ fun SettingsSubpageScaffold(
                     contentPadding = PaddingValues(
                         start = ConduitSpacing.ScreenHorizontal,
                         end = ConduitSpacing.ScreenHorizontal,
-                        top = 6.dp,
+                        top = contentTopPadding,
                         bottom = bottomClearance,
                     ),
                     verticalArrangement = Arrangement.spacedBy(10.dp),

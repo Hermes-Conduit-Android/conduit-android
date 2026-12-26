@@ -2,13 +2,19 @@ package app.conduit.android.ui
 
 import android.app.Application
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.dp
 import app.conduit.android.data.*
 import app.conduit.android.net.AuthMode
 import app.conduit.android.net.DashboardHttp
@@ -87,6 +93,36 @@ class PlacesUiTest {
         compose.onNodeWithText("Rain tonight").performClick()
         assertEquals("inbox/reports?dashboard=home&profile=garden%20bot&feed=f_123456789abc", route)
         assertEquals(null, state.opening)
+        loader.shutdown()
+    }
+
+    @Test fun oneLivePageFillsTheRowAndSeveralKeepTheirScrollingWidth() {
+        val api = PagesApi(DashboardHttp("https://example.invalid", AuthMode.Token("t"), OkHttpClient())) { emptyList() }
+        val store = PageStore(api)
+        val description = "Open\nPlant\nWater\nClose"
+        val first = ListedPage(store, ConduitPage("first", "Planner", description, 1, 1))
+        val second = ListedPage(store, ConduitPage("second", "Journal", null, 1, 1))
+        val state = PlacesState().apply { pages = listOf(first) }
+        val loader = ImageLoader.Builder(RuntimeEnvironment.getApplication()).build()
+        compose.setContent {
+            ConduitTheme {
+                PlacesContent(state, listOf(V2Tab.PAGES), HermesInboxState(), 0, loader, {}, FeedsState(), emptySet(), {}) {}
+            }
+        }
+        fun descriptionLines(): Int {
+            val layouts = mutableListOf<TextLayoutResult>()
+            compose.onNodeWithText(description, useUnmergedTree = true)
+                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            return layouts.single().lineCount
+        }
+        compose.onNodeWithText("Live Pages").assertHeightIsAtLeast(54.dp).assertWidthIsEqualTo(288.dp)
+        assertEquals(4, descriptionLines())
+        compose.onNodeWithText("Planner").assertWidthIsEqualTo(288.dp).performClick()
+        assertEquals(PlaceOpening(V2Tab.PAGES, page = first), state.opening)
+        compose.runOnIdle { state.pages = listOf(first, second) }
+        assertEquals(2, descriptionLines())
+        compose.onNodeWithText("Planner").assertWidthIsEqualTo(170.dp)
+        compose.onNodeWithText("Journal").performScrollTo().assertIsDisplayed()
         loader.shutdown()
     }
 
