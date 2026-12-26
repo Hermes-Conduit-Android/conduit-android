@@ -127,6 +127,9 @@ object AppearanceSettings {
     /** Settings > Appearance > Tabs. */
     var tabs by mutableStateOf(V2TabLayout.standard)
         private set
+    /** The same section order on every dashboard on this phone. */
+    var placeOrder by mutableStateOf(V2Tab.optional)
+        private set
     /** What the device is set to, for the System theme; ConduitTheme keeps it current. */
     var systemDark by mutableStateOf(true)
     /** Whether the system asks for increased contrast; ConduitTheme keeps it current. */
@@ -187,6 +190,14 @@ object AppearanceSettings {
         faceStyle = BotFaceStyle.fromKey(prefs.getString(KEY_FACE, null))
         // Text only: a value of another type under this key reads as unset.
         tabs = V2TabLayout.parse(prefs.all[KEY_TABS] as? String)
+        val saved = prefs.all[KEY_PLACE_ORDER] as? String
+        placeOrder = V2Tab.optional.withPlacesMoved(saved.orEmpty().split(','))
+    }
+
+    internal fun setPlaceOrder(context: Context, order: List<V2Tab>) {
+        placeOrder = order
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(KEY_PLACE_ORDER, order.joinToString(",") { it.token }).apply()
     }
 
     fun setTabs(context: Context, value: V2TabLayout) {
@@ -230,6 +241,7 @@ object AppearanceSettings {
     private const val KEY_LAST_CUSTOM = "accentLastCustomColor"
     private const val KEY_FACE = "botFaceStyle"
     private const val KEY_TABS = "conduit.v2.tabs"
+    private const val KEY_PLACE_ORDER = "conduit.v2.places"
     private const val KEY_CHAT_PREVIEW = "showChatPreview"
     private const val KEY_BACKDROP_DRIFT = "backdropDrift"
 }
@@ -241,3 +253,10 @@ object AppearanceSettings {
  */
 internal fun isHighContrast(uiModeContrast: Float?, highTextContrastSetting: Int): Boolean =
     (uiModeContrast != null && uiModeContrast >= 0.5f) || highTextContrastSetting == 1
+
+/** Only named sections trade slots. Missing sections keep their saved position, or their default on load. */
+internal fun List<V2Tab>.withPlacesMoved(tokens: List<String>): List<V2Tab> {
+    val moved = tokens.mapNotNull { V2Tab.fromToken(it.trim()) }.filter { it in this }.distinct()
+    val next = moved.iterator()
+    return map { if (it in moved) next.next() else it }
+}

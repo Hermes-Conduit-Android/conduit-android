@@ -362,12 +362,12 @@ private fun PageIconButton(
 
 /** Every page Hermes published, [profile]'s and the other bots': open one, or delete it from the host. */
 @Composable
-fun PagesScreen(connection: ConduitConnection, profile: String, onBack: () -> Unit) {
+fun PagesScreen(connection: ConduitConnection, profile: String, onBack: (() -> Unit)?) {
     PagesScreen(remember(connection, profile) { suspend { connection.pageStores(profile) } }, onBack)
 }
 
 @Composable
-internal fun PagesScreen(stores: suspend () -> List<PageStore>, onBack: () -> Unit) {
+internal fun PagesScreen(stores: suspend () -> List<PageStore>, onBack: (() -> Unit)?, initialPage: ListedPage? = null) {
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     var pages by remember(stores) { mutableStateOf<List<ListedPage>?>(null) }
@@ -414,7 +414,10 @@ internal fun PagesScreen(stores: suspend () -> List<PageStore>, onBack: () -> Un
         }
     }
 
-    BackHandler(onBack = onBack)
+    LaunchedEffect(initialPage) {
+        initialPage?.let { row -> run(row) { open = row to it.open(row.page.id) } }
+    }
+    if (onBack != null) BackHandler(onBack = onBack)
     SettingsSubpageScaffold(
         title = tr("Live Pages"),
         onBack = onBack,
@@ -490,7 +493,10 @@ internal fun PagesScreen(stores: suspend () -> List<PageStore>, onBack: () -> Un
     }
 
     open?.let { (row, page) ->
-        PageViewer(row.store.api, row.page.id, page, onPage = { if (open != null) open = row to it }, onClose = { open = null })
+        PageViewer(row.store.api, row.page.id, page, onPage = { if (open != null) open = row to it }, onClose = {
+            open = null
+            if (initialPage != null) onBack?.invoke()
+        })
     }
 
     deleting?.let { row ->

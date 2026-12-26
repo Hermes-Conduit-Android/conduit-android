@@ -431,17 +431,27 @@ fun SessionsScreen(
     val inboxState by (effectiveInboxStore?.state ?: EMPTY_INBOX_STATE_FLOW).collectAsStateWithLifecycle()
     val pluginCaps by connection.pluginCapabilities.collectAsStateWithLifecycle()
     val feedsStore = remember(appInstance) { appInstance?.let { app -> runCatching { app.feedsStore }.getOrNull() } }
-    val feedsState by (feedsStore?.state ?: EMPTY_FEEDS_STATE_FLOW).collectAsStateWithLifecycle()
+    val feedSnapshot by (feedsStore?.state ?: EMPTY_FEEDS_STATE_FLOW).collectAsStateWithLifecycle()
+    val feedsState = feedSnapshot.forSignedInDashboard(feedsStore)
     val inboxAvailable = inboxState.available || pluginCaps.servesFeeds
     val criticalOnlyFeeds by FeedDots.criticalOnly.collectAsStateWithLifecycle()
-    val inboxUnread = feedsState.dotUnread(criticalOnlyFeeds, scheduled = inboxState.unreadCount)
-    val inboxUnsupported = inboxState.unsupported && !pluginCaps.servesFeeds &&
+    val inboxScope = HermesInboxState.scopeKey(appInstance?.activeWorkDashboardScope(), state.currentProfile)
+    val currentInbox = inboxState.takeIf { it.scope == inboxScope } ?: HermesInboxState()
+    val inboxUnread = feedsState.dotUnread(criticalOnlyFeeds, scheduled = currentInbox.unreadCount)
+    val inboxUnsupported = currentInbox.unsupported && !pluginCaps.servesFeeds &&
         pluginCaps.state != NotifierPluginCapabilities.State.Unknown
-    val unavailableTabs = if (inboxUnsupported) setOf(V2Tab.INBOX) else emptySet()
+    val unavailableTabs = buildSet {
+        if (inboxUnsupported) add(V2Tab.INBOX)
+        if (!pluginCaps.mayServe("pages")) add(V2Tab.PAGES)
+    }
+    val availablePlaces = availablePlaces(pluginCaps, unavailableTabs)
+    val places = viewModel.placesFor(viewModel.activeDashboardId() ?: dashboardUrl, state.currentProfile)
+    val opening = places.opening.takeIf { selectedTab == V2Tab.PLACES }
+    val shownTab = opening?.tab ?: selectedTab
     // Where Conduit opens, and where Back from another tab returns.
     val firstTab = tabLayout.first(unavailableTabs)
-    LaunchedEffect(selectedTab, inboxUnsupported) {
-        if (selectedTab == V2Tab.INBOX && inboxUnsupported) {
+    LaunchedEffect(selectedTab, unavailableTabs) {
+        if (selectedTab in unavailableTabs) {
             selectedTabToken = firstTab.token
         }
     }
@@ -817,9 +827,10 @@ fun SessionsScreen(
     }
 
     // Return to the first tab when pressing Back from another root tab.
-    BackHandler(enabled = !hasSubscreen && selectedTab != firstTab) {
-        selectedTabToken = firstTab.token
+    fun leavePage() {
+        if (opening != null) places.close() else selectedTabToken = firstTab.token
     }
+    BackHandler(enabled = !hasSubscreen && (opening != null || selectedTab != firstTab)) { leavePage() }
 
     // Bots Home reads the bots' statuses when it shows; when another tab opens first, read them for the Chats strip.
     val shownBotNames = remember(botsState.roster) { shownNames(botsState.roster) }
@@ -1137,12 +1148,13 @@ fun SessionsScreen(
                 }
                 else -> {
                     ShellBottomChrome(
-                        visible = true,
+                        visible = opening == null,
                         bar = {
                             V2CapsuleTabBar(
                                 tabs = tabLayout.bar(selectedTab, unavailableTabs),
                                 selected = selectedTab,
                                 actionMode = actionMode,
+                                pulseHasUnseen = places.unseen > 0 && V2Tab.PULSE in availablePlaces,
                                 inboxHasUnread = inboxUnread > 0,
                                 inboxHasCritical = feedsState.hasCriticalUnread,
                                 settingsHasUpdate = hasAvailableUpdate,
@@ -1161,8 +1173,9 @@ fun SessionsScreen(
                             )
                         },
                     ) {
-                        stateHolder.SaveableStateProvider(selectedTab.token) {
-                            when (selectedTab) {
+                        val holder = if (opening == null) stateHolder else rememberSaveableStateHolder()
+                        holder.SaveableStateProvider(shownTab.token) {
+                            when (shownTab) {
                                 V2Tab.BOTS -> {
                                     LaunchedEffect(botNotice) {
                                         botNotice?.let { botsVm.showNotice(it); botNotice = null }
@@ -1376,33 +1389,65 @@ fun SessionsScreen(
                                     }
                                 }
 
+                                V2Tab.PLACES -> {
+                                    PlacesScreen(
+                                        state = places,
+                                        connection = connection,
+                                        profile = state.currentProfile,
+                                        connected = socketState == SocketState.Open,
+                                        available = availablePlaces,
+                                        inboxStore = effectiveInboxStore,
+                                        feedsStore = feedsStore,
+                                        feeds = feedsState,
+                                        criticalOnly = criticalOnlyFeeds,
+                                        onNavigate = onOpenInboxPage,
+                                        inbox = currentInbox,
+                                        unread = inboxUnread,
+                                        bots = botsByName,
+                                        pictures = profilePictures,
+                                        onOpenChat = onOpenChat,
+                                    )
+                                }
+
+                                V2Tab.PAGES -> {
+                                    val profile = state.currentProfile
+                                    PagesScreen(
+                                        stores = remember(places) { suspend { connection.pageStores(profile) } },
+                                        onBack = if (opening == null) null else ::leavePage,
+                                        initialPage = opening?.page,
+                                    )
+                                }
+
                                 V2Tab.PULSE -> {
                                     CombinedPulseScreen(
+                                        initialCardId = opening?.cardId,
+                                        onSeen = { places.unseen = 0 },
                                         group = group,
                                         connection = connection,
-                                        onBack = { selectedTabToken = firstTab.token },
+                                        onBack = ::leavePage,
                                         onOpenChat = onOpenChat,
                                         onOpenFarChat = onOpenFarChat,
                                         onNewChat = onNewChat,
-                                        showBackButton = false,
+                                        showBackButton = opening != null,
                                         onOpenPhoneSettings = { openInfoPage = "phone" },
                                     )
                                 }
 
                                 V2Tab.ARTIFACTS -> {
                                     ArtifactsScreen(
+                                        initialArtifact = opening?.artifact,
                                         connection = connection,
                                         profile = state.currentProfile,
                                         sessionIds = emptyList(),
                                         chatFolder = null,
-                                        onBack = { selectedTabToken = firstTab.token },
+                                        onBack = ::leavePage,
                                         onOpenFolder = { path ->
                                             workspaceInitialPath = path
                                             openWorkspace = true
                                         },
                                         chatScoped = false,
                                         group = group,
-                                        showBackButton = false,
+                                        showBackButton = opening != null,
                                     )
                                 }
 
@@ -1414,8 +1459,8 @@ fun SessionsScreen(
                                             connected = socketState == SocketState.Open,
                                             onOpenChat = onOpenChat,
                                             onNavigate = onOpenInboxPage,
-                                            onBack = { selectedTabToken = firstTab.token },
-                                            showBackButton = false,
+                                            onBack = ::leavePage,
+                                            showBackButton = opening != null,
                                         )
                                     }
                                 }

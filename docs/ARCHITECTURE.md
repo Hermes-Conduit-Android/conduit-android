@@ -211,7 +211,8 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
   switch a widget/shortcut link's saved dashboard and profile, including profile-scoped Talk links that match iOS's profile
   parameter on the voice intent, respecting saved credentials and the biometric lock), screens
   (`ChatScreen`, `BotsScreen`, `ProjectsScreen`, `SessionsScreen`, `PulseScreen`, `InboxScreen`, `FeedsMailbox`, `FeedReportsScreen`, `FeedReportScreen`, `FeedSettingsScreen`, `TasksScreen`, `WorkspaceScreen`,
-  `ArtifactsScreen`, `ShortcutInboxScreen`, `SettingsHome` + `SettingsSearchIndex` + `SettingsLanding` for six-group Settings home
+  `PlacesScreen` (previews scoped to the current dashboard and profile in `SessionsViewModel`),
+  `PagesScreen`, `ArtifactsScreen`, `ShortcutInboxScreen`, `SettingsHome` + `SettingsSearchIndex` + `SettingsLanding` for six-group Settings home
   and jump-to-section search landing, settings, sign-in, pairing), ViewModels (`ChatViewModel`, `BotsViewModel`,
   `SignInViewModel`, `WorkspaceEditsViewModel` for the Folder screen's drafts and changes, …), `MarkdownContent`, `LockScreen`, and `ConduitTheme` (`ConduitTheme` lives **directly in `ui/`** at
   `ui/ConduitTheme.kt`, not in `ui/theme/`).

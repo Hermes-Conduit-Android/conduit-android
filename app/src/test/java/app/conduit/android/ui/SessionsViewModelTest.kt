@@ -11,6 +11,8 @@ import app.conduit.android.data.DashboardRegistry
 import app.conduit.android.data.InMemoryCredentialStore
 import app.conduit.android.data.InMemoryRegistryStorage
 import app.conduit.android.data.PulseApi
+import app.conduit.android.data.PulseCard
+import app.conduit.android.data.PulseFeedPage
 import app.conduit.android.data.RegistryCredentialStore
 import app.conduit.android.data.SessionManagement
 import app.conduit.android.data.SessionsFilter
@@ -27,6 +29,7 @@ import app.conduit.android.proto.Parse
 import app.conduit.android.proto.Role
 import app.conduit.android.proto.SessionSummary
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
@@ -85,6 +88,22 @@ class SessionsViewModelTest {
         }
 
     // --- listing ---
+    @Test fun latePlacesReadsCannotCrossDashboardOrProfileChanges() = runTest(dispatcher) {
+        val vm = SessionsViewModel(FakeConnection(), store)
+        for ((dashboard, profile) in listOf("second" to "default", "first" to "other")) {
+            val old = vm.placesFor("first", "default")
+            val answer = CompletableDeferred<PulseFeedPage>()
+            val request = launch { old.readPulse { answer.await() } }
+            advanceUntilIdle()
+            val current = vm.placesFor(dashboard, profile)
+            answer.complete(PulseFeedPage(listOf(PulseCard(1)), unseen = 1))
+            request.join()
+            assertEquals(1, old.unseen)
+            assertNull(current.cards)
+            assertEquals(0, vm.placesFor(dashboard, profile).unseen)
+        }
+    }
+
     @Test
     fun `a late hidden activity check cannot hide a newer reply`() = runTest {
         val chat = fixtureSessions().first { !SessionManagement.isCron(it) }

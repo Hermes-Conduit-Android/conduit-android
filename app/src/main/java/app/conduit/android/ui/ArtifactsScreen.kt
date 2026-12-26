@@ -153,6 +153,7 @@ fun ArtifactsScreen(
     showsFolder: Boolean = true,
     /** False as a tab, where there is no page to go back to. */
     showBackButton: Boolean = true,
+    initialArtifact: ArtifactItem? = null,
 ) {
     var pickedDashboard by rememberSaveable { mutableStateOf<String?>(null) }
     val picked = group.firstOrNull { it.id == pickedDashboard }
@@ -176,11 +177,7 @@ fun ArtifactsScreen(
     val chatIsOpen = chatScoped && sessionIds.isNotEmpty()
 
     val imageLoaders = remember(feeds, context) {
-        feeds.associateWith { feed ->
-            ImageLoader.Builder(context)
-                .components { add(GatewayPictureFetcherFactory { path -> feed.bytes(path) }) }
-                .build()
-        }
+        feeds.associateWith { it.imageLoader(context) }
     }
     fun imageLoaderOf(item: ArtifactItem) = imageLoaders.getValue(feedOf(item))
 
@@ -277,7 +274,7 @@ fun ArtifactsScreen(
                 val pictures = controller.items.filter { other ->
                     other.kind == ArtifactKind.Image && other.openPath != null && other.dashboardId == item.dashboardId
                 }
-                val listed = pictures.ifEmpty { listOf(item) }
+                val listed = pictures.takeIf { rows -> rows.any { it.id == item.id } } ?: listOf(item)
                 gallery = ArtifactGalleryRequest(
                     feed = feedOf(item),
                     pictures = listed.map { Picture(it.openPath ?: it.path.orEmpty(), it.name) },
@@ -296,6 +293,13 @@ fun ArtifactsScreen(
                 )
             }
             ArtifactOpenKind.File, ArtifactOpenKind.Link -> openFile(item)
+        }
+    }
+
+    LaunchedEffect(initialArtifact) {
+        initialArtifact?.let { item ->
+            val own = feeds.firstOrNull { it.link == connection } ?: return@LaunchedEffect
+            open(item.copy(dashboardId = own.mark?.dashboardId))
         }
     }
 
@@ -734,6 +738,10 @@ internal data class ArtifactFeed(val link: ConduitConnection, val profile: Strin
     /** A combined dashboard known to be offline isn't waited for. */
     val answers: Boolean get() = mark == null || link.state.value == SocketState.Open
 
+    fun imageLoader(context: Context) = ImageLoader.Builder(context)
+        .components { add(GatewayPictureFetcherFactory { path -> bytes(path) }) }
+        .build()
+
     suspend fun dataUrl(path: String): String? = api?.dataUrl(path, profile)
 
     suspend fun bytes(path: String): ByteArray? = dataUrl(path)?.let { DataURLLimits.decodeBase64DataUrl(it) }
@@ -900,7 +908,7 @@ private fun filterIcon(filter: ArtifactFilter): ImageVector = when (filter) {
     ArtifactFilter.Links -> Icons.Rounded.Link
 }
 
-private fun artifactKindIcon(kind: ArtifactKind): ImageVector = when (kind) {
+internal fun artifactKindIcon(kind: ArtifactKind): ImageVector = when (kind) {
     ArtifactKind.Image -> Icons.Rounded.Image
     ArtifactKind.Video -> Icons.Rounded.PlayCircleOutline
     ArtifactKind.Audio -> Icons.Rounded.GraphicEq

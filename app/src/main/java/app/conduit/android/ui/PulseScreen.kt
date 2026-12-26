@@ -37,6 +37,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -235,6 +237,8 @@ fun PulseScreen(
     onNewChat: () -> Unit,
     showBackButton: Boolean = true,
     initialShowSettings: Boolean = false,
+    initialCardId: Int? = null,
+    onSeen: () -> Unit = {},
     onOpenPhoneSettings: () -> Unit = {},
     /** The combined dashboards' chips, under the title. */
     chips: @Composable () -> Unit = {},
@@ -338,7 +342,10 @@ fun PulseScreen(
             }
             loadError = null
             errorMessage = null
-            if (loaded.unseen > 0) runCatchingDashboard { client.markSeen(proposals = true) }
+            if (loaded.unseen == 0) onSeen() else runCatchingDashboard {
+                client.markSeen(proposals = true)
+                onSeen()
+            }
             (context.applicationContext as? ConduitApp)?.takeIf { far == null }?.pushNotifier?.clearForPulse(
                 homeChatId = loaded.homeChatId,
                 profile = loaded.profile,
@@ -812,7 +819,18 @@ fun PulseScreen(
                                 modifier = Modifier.fillMaxSize(),
                                 maxWidth = ConduitReadableWidth.CHAT_BASE,
                             ) {
+                                val briefIndex = visibleBriefs.indexOfFirst { brief ->
+                                    initialCardId != null && brief.items.any { it.id == initialCardId }
+                                }
+                                val cardIndex = visibleOpen.indexOfFirst { it.id == initialCardId }
+                                val headers = listOf(current.trouble != null, current.quietNow != null, filters.isNotEmpty()).count { it }
+                                val start = when {
+                                    briefIndex >= 0 -> headers + briefIndex
+                                    cardIndex >= 0 -> headers + visibleBriefs.size + cardIndex
+                                    else -> 0
+                                }
                                 LazyColumn(
+                                    state = rememberLazyListState(initialFirstVisibleItemIndex = start),
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .conduitSoftEdgeFade(bottom = 28.dp),
@@ -862,6 +880,7 @@ fun PulseScreen(
                                             ?: (!brief.isSummary && brief.isHandled)
                                         PulseBriefSectionCard(
                                             brief = brief,
+                                            initialCardId = initialCardId,
                                             folded = folded,
                                             actions = actions,
                                             onToggleFold = {
@@ -1292,6 +1311,7 @@ private fun PulseFilterPill(
 @Composable
 private fun PulseBriefSectionCard(
     brief: PulseLayout.Brief,
+    initialCardId: Int?,
     folded: Boolean,
     actions: PulseCardActions,
     onToggleFold: () -> Unit,
@@ -1383,7 +1403,13 @@ private fun PulseBriefSectionCard(
                     }
                     brief.items.forEach { child ->
                         HorizontalDivider(thickness = 0.5.dp, color = ConduitColors.Divider)
-                        PulseCardItem(card = child, actions = actions)
+                        if (child.id == initialCardId) {
+                            val target = remember { BringIntoViewRequester() }
+                            Box(Modifier.bringIntoViewRequester(target)) { PulseCardItem(child, actions) }
+                            LaunchedEffect(target) { target.bringIntoView() }
+                        } else {
+                            PulseCardItem(child, actions)
+                        }
                     }
                 }
             }

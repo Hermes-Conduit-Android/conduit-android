@@ -15,6 +15,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -39,6 +40,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bolt
@@ -46,10 +48,12 @@ import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Inbox
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.TaskAlt
+import androidx.compose.material.icons.rounded.Web
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -86,6 +90,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
 import app.conduit.android.data.tr
 import app.conduit.android.ui.Haptics
 import kotlinx.coroutines.delay
@@ -103,9 +109,11 @@ enum class V2Tab(
     BOTS("bots", "Bots", Icons.Rounded.SmartToy),
     CHATS("chats", "Chats", Icons.Rounded.Forum),
     TASKS("tasks", "Tasks", Icons.Rounded.TaskAlt),
+    PLACES("places", "Places", Icons.Rounded.GridView),
     PULSE("pulse", "Pulse", Icons.Rounded.Bolt),
     ARTIFACTS("artifacts", "Artifacts", Icons.Rounded.FolderOpen),
     INBOX("inbox", "Inbox", Icons.Rounded.Inbox),
+    PAGES("pages", "Live Pages", Icons.Rounded.Web),
     SETTINGS("settings", "Settings", Icons.Rounded.Settings),
     ;
 
@@ -113,17 +121,17 @@ enum class V2Tab(
     val title: String get() = tr(titleEn)
 
     /** A page made a tab: a chat opened from it is pushed over it and Back returns there. */
-    val isPage: Boolean get() = this == PULSE || this == ARTIFACTS || this == INBOX
+    val isPage: Boolean get() = this == PLACES || this in optional
 
     companion object {
         /** Bots first: picking a bot and talking to it is Conduit's home. */
-        val standardOrder: List<V2Tab> = listOf(BOTS, CHATS, TASKS, SETTINGS)
+        val standardOrder: List<V2Tab> = listOf(BOTS, CHATS, TASKS, PLACES, SETTINGS)
 
         /** Pages that can be pinned as tabs when turned on in Settings > Appearance. */
-        val optional: List<V2Tab> = listOf(PULSE, ARTIFACTS, INBOX)
+        val optional: List<V2Tab> = listOf(PULSE, ARTIFACTS, INBOX, PAGES)
 
         /** Every tab in default display order: optional tabs wait before Settings. */
-        val allTabs: List<V2Tab> = listOf(BOTS, CHATS, TASKS, PULSE, ARTIFACTS, INBOX, SETTINGS)
+        val allTabs: List<V2Tab> = entries
 
         /** Five labelled items are what fit comfortably beside the main action button on phones. */
         const val MAX_SHOWN: Int = 5
@@ -230,7 +238,10 @@ fun V2CapsuleTabBar(
         Row(
             modifier = modifier
                 .navigationBarsPadding()
-                .padding(horizontal = ConduitSpacing.ScreenHorizontal, vertical = 6.dp),
+                .padding(
+                    horizontal = if (tabs.size >= V2Tab.MAX_SHOWN) ConduitSpacing.SM else ConduitSpacing.ScreenHorizontal,
+                    vertical = 6.dp,
+                ),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -276,67 +287,78 @@ fun V2CapsuleTabBar(
                         tabs.forEach { tab ->
                             val isSelected = tab == selected
                             val tint = if (isSelected) ConduitColors.Accent else ConduitColors.TextSecondary
+                            val inbox = tab == V2Tab.INBOX || (tab == V2Tab.PLACES && V2Tab.INBOX !in tabs)
+                            val pulse = tab == V2Tab.PULSE || (tab == V2Tab.PLACES && V2Tab.PULSE !in tabs)
+                            val newPulse = pulse && pulseHasUnseen
                             // Colour is never the only signal: the Inbox's dot is spoken too.
                             val spoken = when {
-                                tab != V2Tab.INBOX -> null
-                                inboxHasCritical -> "${tab.title}, ${tr("critical report unread")}"
-                                inboxHasUnread -> "${tab.title}, ${tr("unread reports")}"
+                                inbox && inboxHasCritical -> "${tab.title}, ${tr("critical report unread")}"
+                                inbox && inboxHasUnread -> "${tab.title}, ${tr("unread reports")}"
+                                newPulse -> "${tab.title}, ${tr("New Pulse cards")}"
                                 else -> null
                             }
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 48.dp)
-                                    .clip(CircleShape)
-                                    .selectable(
-                                        selected = isSelected,
-                                        role = Role.Tab,
-                                        onClick = {
-                                            Haptics.selection(view)
-                                            onSelect(tab)
-                                        },
-                                    )
-                                    .then(if (spoken == null) Modifier else Modifier.semantics { contentDescription = spoken })
-                                    .padding(vertical = 4.dp, horizontal = 2.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = tab.icon,
-                                        contentDescription = null,
-                                        tint = tint,
-                                        modifier = Modifier.size(20.dp),
-                                    )
-                                    if ((tab == V2Tab.PULSE && pulseHasUnseen) || (tab == V2Tab.INBOX && (inboxHasUnread || inboxHasCritical))) {
-                                        Box(
-                                            modifier = Modifier
-                                                .align(Alignment.TopEnd)
-                                                .offset(x = 5.dp, y = (-3).dp)
-                                                .size(7.dp)
-                                                .clip(CircleShape)
-                                                .background(if (tab == V2Tab.INBOX && inboxHasCritical) ConduitColors.Destructive else ConduitColors.Accent),
+                            val presses = remember(tab) { MutableInteractionSource() }
+                            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                                // Clip only the ripple so the label and corner dot keep the full slot.
+                                Box(Modifier.matchParentSize().clip(CircleShape).indication(presses, ripple()))
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp)
+                                        .selectable(
+                                            interactionSource = presses,
+                                            indication = null,
+                                            selected = isSelected,
+                                            role = Role.Tab,
+                                            onClick = {
+                                                Haptics.selection(view)
+                                                onSelect(tab)
+                                            },
                                         )
-                                    }
-                                    if (tab == V2Tab.SETTINGS && settingsHasUpdate) {
-                                        Box(
-                                            modifier = Modifier
-                                                .align(Alignment.TopEnd)
-                                                .offset(x = 5.dp, y = (-3).dp)
-                                                .size(7.dp)
-                                                .clip(CircleShape)
-                                                .background(ConduitColors.AuraText),
+                                        .then(if (spoken == null) Modifier else Modifier.semantics { contentDescription = spoken })
+                                        .padding(vertical = 4.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = tab.icon,
+                                            contentDescription = null,
+                                            tint = tint,
+                                            modifier = Modifier.size(20.dp),
                                         )
+                                        if (newPulse || (inbox && (inboxHasUnread || inboxHasCritical))) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.TopEnd)
+                                                    .offset(x = 5.dp, y = (-3).dp)
+                                                    .size(7.dp)
+                                                    .clip(CircleShape)
+                                                    .background(if (inbox && inboxHasCritical) ConduitColors.Destructive else ConduitColors.Accent),
+                                            )
+                                        }
+                                        if (tab == V2Tab.SETTINGS && settingsHasUpdate) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.TopEnd)
+                                                    .offset(x = 5.dp, y = (-3).dp)
+                                                    .size(7.dp)
+                                                    .clip(CircleShape)
+                                                    .background(ConduitColors.AuraText),
+                                            )
+                                        }
                                     }
+                                    Text(
+                                        text = tab.title,
+                                        autoSize = TextAutoSize.StepBased(minFontSize = 6.sp, maxFontSize = 11.sp),
+                                        lineHeight = 1.15.em,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = tint,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
                                 }
-                                Text(
-                                    text = tab.title,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = tint,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
                             }
                         }
                     }

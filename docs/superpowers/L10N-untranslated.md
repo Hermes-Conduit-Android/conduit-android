@@ -303,7 +303,9 @@ reach them. Wrap them where they are drawn (`Text(tr(item.title))`) or turn the 
 - Bots
 - Chats
 - Tasks
+- Places
 - Pulse
 - Artifacts
 - Inbox
+- Live Pages
 - Settings
