@@ -9,6 +9,15 @@ Sections remains the iOS layout and the default. The folder icon uses the
 teal feed colour, or slate with a teal accent. The choice and open folders
 stay local. Both views share the same category order and filings.
 
+## Android-only: no cap on the files a share keeps (#552)
+
+A share into Conduit keeps every file it brings, and **Document or file**
+picks several at once. iOS' share extension keeps at most 10 files per share
+(`ShareDraftLimits.maximumAttachments`, `Shared/ShareDraft/ShareDraftEnvelope.swift:23`),
+and Android used to. The photo library picker takes the system photo picker's
+own maximum (100 on Android 13, 150 on Android 14 and later). Hermes' own
+limit on a message's attachments still applies when the draft is sent.
+
 ## Corrected since 2026-12-09: now built (removed from the gap list)
 
 | Area | What shipped | Evidence in code |
