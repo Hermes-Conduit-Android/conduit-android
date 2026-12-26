@@ -12,8 +12,10 @@ import app.conduit.android.data.ChatMutes
 import app.conduit.android.data.ChatMutesApi
 import app.conduit.android.data.CredentialStore
 import app.conduit.android.data.Credentials
+import app.conduit.android.data.FeedOrder
 import app.conduit.android.data.HiddenChatSources
 import app.conduit.android.data.NotifierPluginCapabilities
+import app.conduit.android.data.PinnedChatOrders
 import app.conduit.android.data.SessionManagement
 import app.conduit.android.data.SessionSource
 import app.conduit.android.data.SessionsFilter
@@ -130,6 +132,8 @@ class SessionsViewModel(
     private val categoryStore: ChatCategoriesStore? = null,
     /** What Show in Chats leaves out; null = feature off, as tests keep it. */
     private val hiddenSources: HiddenChatSources? = null,
+    /** The order set with Reorder pinned chats; null = not kept, as tests have it. */
+    private val pinOrders: PinnedChatOrders? = null,
 ) : ViewModel() {
 
     private data class ProfileSnapshot(
@@ -288,7 +292,9 @@ class SessionsViewModel(
             val sessions = connection.sessions()
             if (generation != listingGeneration) return
             val fetchedAtMs = nowMs()
-            val order = SessionManagement.reconcilingPins(sessions, _state.value.pinnedIds, savedPins)
+            val pins = SessionManagement.reconcilingPins(sessions, _state.value.pinnedIds, savedPins)
+            pinOrders?.dropUnpinned(activeDashboardId(), current, pins, sessions)
+            val order = arranged(pins, sessions, current)
             // iOS fetches cron runs apart from the main list (`source=cron` vs
             // `exclude_sources=cron`, AppState+SessionCatalog.swift:759-823);
             // Connection's one listing carries both, so split them here.
@@ -382,7 +388,7 @@ class SessionsViewModel(
         val order = _state.value.pinnedIds.ifEmpty {
             cached.sessions.filter { it.pinned }.map { it.id }.also { savedPins = it.toSet() }
         }
-        publish(order = order)
+        publish(order = arranged(order, cached.sessions, profile))
         return true
     }
 
@@ -483,6 +489,7 @@ class SessionsViewModel(
     }
 
     private fun dropRow(id: String) {
+        (rows + cronRows).firstOrNull { it.id == id }?.let(::dropFromPinOrder)
         rows = rows.filterNot { it.id == id }
         cronRows = cronRows.filterNot { it.id == id }
         profileSnapshots.remove(_state.value.currentProfile)
@@ -516,6 +523,7 @@ class SessionsViewModel(
         val order = SessionManagement.withPin(_state.value.pinnedIds, session.id, pinned)
         profileSnapshots.remove(_state.value.currentProfile)
         if (pinned) savedPins -= session.id
+        dropFromPinOrder(session)
         publish(order = order)
         viewModelScope.launch {
             try {
@@ -528,12 +536,24 @@ class SessionsViewModel(
         }
     }
 
-    /** A drag in the Reorder pinned chats sheet: [from] and [to] are places in the Pinned section. */
-    fun movePinned(from: Int, to: Int) {
-        val order = SessionManagement.moved(_state.value.pinnedIds, from, to)
-        if (order == _state.value.pinnedIds) return
+    /**
+     * Reorder pinned chats: the chat [id] goes to place [to] among those the sheet shows. Other
+     * pins can be in the order too (Pulse's home chat, a workstream's), so places there don't count.
+     */
+    fun movePinned(id: String, to: Int) {
+        val shown = _state.value.pinnedAll.map { it.id }
+        val moved = SessionManagement.moved(shown, shown.indexOf(id), to)
+        if (moved == shown) return
         profileSnapshots.remove(_state.value.currentProfile)
-        publish(order = order)
+        publish(order = FeedOrder.merge(_state.value.pinnedIds, moved))
+        pinOrders?.save(activeDashboardId(), _state.value.currentProfile, _state.value.pinnedAll)
+    }
+
+    private fun arranged(pins: List<String>, sessions: List<SessionSummary>, profile: String): List<String> =
+        pinOrders?.arrange(activeDashboardId(), profile, pins, sessions) ?: pins
+
+    private fun dropFromPinOrder(chat: SessionSummary) {
+        pinOrders?.drop(activeDashboardId(), _state.value.currentProfile, chat)
     }
 
     // --- archive / delete ---

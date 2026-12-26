@@ -86,6 +86,7 @@ import app.conduit.android.data.DiagLog
 import app.conduit.android.data.HiddenChatSources
 import app.conduit.android.data.InstallationId
 import app.conduit.android.data.ModelPickerPrefs
+import app.conduit.android.data.PinnedChatOrders
 import app.conduit.android.data.ProviderInfo
 import app.conduit.android.data.SessionManagement
 import app.conduit.android.data.SettingsDestination
@@ -1033,6 +1034,7 @@ fun AppNav(
                                 profile = { connection.savedCredentials()?.profile ?: "default" },
                             ),
                             categoryStore = app.chatCategories,
+                            pinOrders = PinnedChatOrders(PinnedChatOrders.prefs(app)),
                             hiddenSources = HiddenChatSources(HiddenChatSources.prefs(app)) { profile ->
                                 BotOrderSync(
                                     request = { method, path, body ->

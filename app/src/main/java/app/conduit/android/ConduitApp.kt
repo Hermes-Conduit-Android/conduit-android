@@ -45,6 +45,7 @@ import app.conduit.android.data.NotifierPluginCapabilities
 import app.conduit.android.data.OutboxDrainController
 import app.conduit.android.data.RegistryCredentialStore
 import app.conduit.android.data.InstallationId
+import app.conduit.android.data.PinnedChatOrders
 import app.conduit.android.data.SavedDashboardEntry
 import app.conduit.android.data.PinnedReplies
 import app.conduit.android.data.ReplySpeedSetting
@@ -712,6 +713,7 @@ class ConduitApp : Application() {
             phoneSyncController.forgetDashboard(removed.id)
             ModelPickerPrefs.forgetDashboard(this, removed.id)
             HiddenChatSources.forgetDashboard(HiddenChatSources.prefs(this), removed.id)
+            PinnedChatOrders.forgetDashboard(PinnedChatOrders.prefs(this), removed.id)
             CustomHeaderStore.shared.forget(removed.baseUrl, remaining = dashboardRegistry.dashboards().map { it.baseUrl })
             chatCategories.forgetDashboard(removed.id)
             FeedOrders.forgetDashboard(this, removed.id)

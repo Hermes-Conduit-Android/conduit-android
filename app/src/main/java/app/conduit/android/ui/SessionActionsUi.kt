@@ -231,7 +231,7 @@ fun DeleteSessionDialog(onDismiss: () -> Unit, onDelete: () -> Unit) {
 @Composable
 fun ReorderPinnedSheet(
     pinned: List<SessionSummary>,
-    onMove: (from: Int, to: Int) -> Unit,
+    onMove: (id: String, to: Int) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState()
@@ -265,14 +265,14 @@ fun ReorderPinnedSheet(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
-                    IconButton(onClick = { onMove(index, index - 1) }, enabled = index > 0) {
+                    IconButton(onClick = { onMove(session.id, index - 1) }, enabled = index > 0) {
                         Icon(
                             Icons.Filled.ArrowUpward,
                             contentDescription = tr("Move up"),
                             tint = if (index > 0) ConduitColors.TextPrimary else ConduitColors.TextTertiary,
                         )
                     }
-                    IconButton(onClick = { onMove(index, index + 1) }, enabled = index < pinned.lastIndex) {
+                    IconButton(onClick = { onMove(session.id, index + 1) }, enabled = index < pinned.lastIndex) {
                         Icon(
                             Icons.Filled.ArrowDownward,
                             contentDescription = tr("Move down"),
