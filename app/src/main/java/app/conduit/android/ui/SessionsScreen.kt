@@ -1350,6 +1350,8 @@ fun SessionsScreen(
                                                 ChatListSections.save(prefsContext, next)
                                             },
                                             categoryActions = ChatCategoryActions(
+                                                onUseFolders = viewModel::setUseFolders,
+                                                onToggleFolder = viewModel::toggleFolder,
                                                 onToggleFold = { viewModel.toggleCategoryFold(it) },
                                                 onMove = { name, step, shown -> viewModel.moveCategory(name, step, shown) },
                                                 onPrompt = { categoryPrompt = it },
@@ -1756,6 +1758,8 @@ fun SessionsScreen(
     ChatCategoryPrompts(
         prompt = categoryPrompt,
         names = state.categories.names,
+        useFolders = state.useFolders,
+        onUseFolders = viewModel::setUseFolders,
         categoryOf = state::categoryOf,
         onPrompt = { categoryPrompt = it },
         onFile = viewModel::fileChat,
@@ -2059,7 +2063,7 @@ internal fun V2ChatsTab(
     // a Compose-state pick, so flipping it redraws the rows at once.
     val showChatPreview = AppearanceSettings.showChatPreview
     // Categories past Show more, listing every chat until the tab is left.
-    var categoriesShownInFull by remember { mutableStateOf(emptySet<String>()) }
+    var categoriesShownInFull by remember(state.useFolders) { mutableStateOf(emptySet<String>()) }
 
     Column(modifier = Modifier.fillMaxSize()) {
         // Exact 2-row V2TopBar: Row 1 = V2ProfileStrip, Row 2 = Filter pill + ConduitControlCapsule
@@ -2067,6 +2071,7 @@ internal fun V2ChatsTab(
             profiles = stripProfiles,
             currentProfile = state.currentProfile,
             allPicked = allChats != null,
+            onUseFolders = categoryActions.onUseFolders,
             combinesDashboards = combinesDashboards,
             onOpenAll = onOpenAll,
             botsByName = botsByName,
@@ -2230,13 +2235,14 @@ internal fun V2ChatsTab(
             val needsApproval: (SessionSummary) -> Boolean = { session ->
                 (activeProfileNeedsApproval && session.hasUnreadActivity) || session.id in waitingSessionIds
             }
+            val working: (SessionSummary) -> Boolean = { activeProfileRunning && it.hasUnreadActivity }
             val chatRow: @Composable (SessionSummary, Boolean, String?) -> Unit = { session, pinned, category ->
                 SessionRowWithMenu(
                     session = session,
                     pinned = pinned,
                     done = session.id in state.doneIds,
                     muted = isMuted(session),
-                    isRunning = activeProfileRunning && session.hasUnreadActivity,
+                    isRunning = working(session),
                     needsApproval = needsApproval(session),
                     subtitle = SessionSubtitle.derive(
                         session,
@@ -2377,16 +2383,19 @@ internal fun V2ChatsTab(
                     } else {
                         // A search or a filter looks chats up, so it lists every match by day. A source
                         // alone only narrows the list, so it keeps the headings, as on iOS.
-                        val lists = CategorizedChats.of(
-                            days = groupByDay(recentRows),
-                            categories = if (state.filter == SessionsFilter.All && searchQuery.isBlank()) {
-                                state.categories
-                            } else {
-                                ChatCategories()
-                            },
-                            isToday = { it.key == "today" },
-                            category = state::categoryOf,
-                        )
+                        val grouped = state.filter == SessionsFilter.All && searchQuery.isBlank()
+                        val folders = grouped && state.useFolders
+                        val byDay = groupByDay(recentRows)
+                        val lists = if (folders) {
+                            CategorizedChats.folders(byDay, state.categories, state::categoryOf)
+                        } else {
+                            CategorizedChats.of(
+                                days = byDay,
+                                categories = if (grouped) state.categories else ChatCategories(),
+                                isToday = { it.key == "today" },
+                                category = state::categoryOf,
+                            )
+                        }
                         fun days(sections: List<Pair<DaySection, List<SessionSummary>>>) =
                             sections.forEach { (section, sessions) ->
                                 val isCollapsed = section.key in collapsedSections
@@ -2406,20 +2415,49 @@ internal fun V2ChatsTab(
                             }
                         days(lists.above)
                         val shown = lists.headings.mapNotNull { it.name }
-                        lists.headings.forEach { heading ->
-                            val folded = heading.id in state.foldedCategories
+                        val foldersCollapsed = folders && "folders" in collapsedSections
+                        if (folders && shown.isNotEmpty()) {
+                            item(key = "header-folders") {
+                                ConduitSectionHeader(
+                                    title = tr("Folders"),
+                                    count = shown.size,
+                                    collapsed = foldersCollapsed,
+                                    onToggleCollapse = { onToggleSection("folders") },
+                                    trailing = {
+                                        if (foldersCollapsed) {
+                                            HiddenChatMarks(lists.headings.flatMap { it.items }, needsApproval)
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                        if (!foldersCollapsed) lists.headings.forEach { heading ->
+                            val chats = if (folders) heading.items.sortedByDescending { chat ->
+                                chat.updatedAt?.let { if (it > 1e12) it / 1000 else it }
+                            } else heading.items
+                            val folded = if (folders) heading.id !in state.openFolders else heading.id in state.foldedCategories
                             val inFull = heading.id in categoriesShownInFull
                             val listed = when {
                                 folded -> emptyList()
-                                inFull -> heading.items
-                                else -> heading.items.take(CategorizedChats.PREVIEW_COUNT)
+                                inFull -> chats
+                                else -> chats.take(CategorizedChats.PREVIEW_COUNT)
                             }
                             // What a fold or Show more hides still says that it waits.
-                            val hidden = heading.items.drop(listed.size)
+                            val hidden = chats.drop(listed.size)
                             item(key = "category-header-${heading.id}") {
-                                ChatCategoryHeading(
+                                if (folders) ChatFolderRow(
                                     name = heading.name.orEmpty(),
-                                    count = heading.items.size,
+                                    chats = chats,
+                                    closed = folded,
+                                    needsApproval = needsApproval,
+                                    working = working,
+                                    previews = state.chatPreviews,
+                                    showPreview = showChatPreview,
+                                    names = shown,
+                                    actions = categoryActions,
+                                ) else ChatCategoryHeading(
+                                    name = heading.name.orEmpty(),
+                                    count = chats.size,
                                     folded = folded,
                                     hiddenUnread = hidden.any { it.unread == true },
                                     hiddenWaiting = hidden.count(needsApproval),
@@ -2430,7 +2468,7 @@ internal fun V2ChatsTab(
                             items(items = listed, key = { "category-${heading.id}-${it.id}" }) { session ->
                                 chatRow(session, false, null)
                             }
-                            if (!folded && heading.items.size > CategorizedChats.PREVIEW_COUNT) {
+                            if (!folded && chats.size > CategorizedChats.PREVIEW_COUNT) {
                                 item(key = "category-more-${heading.id}") {
                                     TextButton(
                                         onClick = {
@@ -2443,6 +2481,7 @@ internal fun V2ChatsTab(
                                             color = ConduitColors.Accent,
                                             style = MaterialTheme.typography.labelLarge,
                                         )
+                                        if (folders && !inFull) HiddenChatMarks(hidden, needsApproval)
                                     }
                                 }
                             }
@@ -2469,6 +2508,7 @@ private fun V2ChatsTopBar(
     profiles: List<String>,
     currentProfile: String,
     allPicked: Boolean,
+    onUseFolders: (Boolean) -> Unit,
     combinesDashboards: Boolean,
     onOpenAll: () -> Unit,
     botsByName: Map<String, BotProfile>,
@@ -2606,6 +2646,12 @@ private fun V2ChatsTopBar(
                                     onSelectFilter(target.first, target.second)
                                 },
                             )
+                        }
+                        if (!allPicked) {
+                            CategoryDisplay(state.useFolders) {
+                                onUseFolders(it)
+                                filterMenuOpen = false
+                            }
                         }
                         ChatSourceFilters(
                             state = state,
@@ -3676,7 +3722,7 @@ private fun groupByDay(sessions: List<SessionSummary>): List<Pair<DaySection, Li
 /**
  * A row's time: clock time alone today, else abbreviated day and time.
  */
-private fun sessionTime(context: android.content.Context, epochSeconds: Double): String {
+internal fun sessionTime(context: android.content.Context, epochSeconds: Double): String {
     val then = (if (epochSeconds > 1e12) epochSeconds else epochSeconds * 1000.0).toLong()
     val date = Date(then)
     val now = Calendar.getInstance()

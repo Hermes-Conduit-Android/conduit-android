@@ -46,6 +46,11 @@ class ChatListSectionsTest {
         )
     }
 
+    @Test fun `folded folders survive a restart`() {
+        val collapsed = setOf("folders", "today")
+        assertEquals(collapsed, ChatListSections.collapsed(ChatListSections.stored(collapsed)))
+    }
+
     // --- writing it back ---
 
     @Test

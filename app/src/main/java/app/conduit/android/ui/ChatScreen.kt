@@ -2027,6 +2027,8 @@ fun ChatScreen(
     ChatCategoryPrompts(
         prompt = categoryPrompt,
         names = categories.names,
+        useFolders = viewModel.useFolders.collectAsStateWithLifecycle().value,
+        onUseFolders = viewModel::setUseFolders,
         categoryOf = viewModel::categoryOf,
         onPrompt = { categoryPrompt = it },
         onFile = viewModel::fileChat,

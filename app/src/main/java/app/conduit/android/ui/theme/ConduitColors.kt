@@ -53,6 +53,19 @@ object ConduitColors {
 
     // Accent (amber by default; Settings > Appearance picks another)
     val Accent: Color get() = AppearanceSettings.accent.color(dark)
+    /** Keep the folder tile distinct from a teal accent, including custom shades. */
+    fun folder(accent: Accent = AppearanceSettings.accent): Color {
+        val teal = when (accent) {
+            AccentChoice.TEAL -> true
+            is CustomAccentColorPick -> {
+                val (hue, saturation) = CustomAccentColor.hsl(accent.custom.picked)
+                hue in 165.0..205.0 && saturation >= 0.2
+            }
+            else -> false
+        }
+        return feed(if (teal) 6 else 3)
+    }
+
     val AccentSoft: Color get() = AppearanceSettings.accent.softColor(dark)
     val OnAccent: Color get() = markColorOn(Accent)
     val Aura = Color(0xFF6194FA)             // 0.38,0.58,0.98
