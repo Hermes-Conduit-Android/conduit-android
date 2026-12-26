@@ -6,7 +6,11 @@ import app.conduit.android.proto.GroupDecoders
 import app.conduit.android.proto.GroupEvent
 import app.conduit.android.proto.GroupLogPage
 import app.conduit.android.proto.GroupMember
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.Json
@@ -252,6 +256,8 @@ class GroupRoomTest {
         var working = false
         /** Stands in for Hermes' 2 MB page budget. */
         var pageFits = Int.MAX_VALUE
+        /** Runs before a page of the log is answered. */
+        var onLog: suspend () -> Unit = {}
 
         private fun room() = """{"room_id":"r1","name":"Crew","members":[{"member_id":"ann","profile":"ann","handle":"ann","display_name":"Ann"}],"disbanded_at":${if (disbanded) "5.0" else "null"},"latest_seq":$latestSeq}"""
 
@@ -264,6 +270,7 @@ class GroupRoomTest {
 
         override suspend fun call(method: String, params: JsonObject?): JsonElement {
             calls += method to params
+            if (method == "groups.log") onLog()
             return Json.parseToJsonElement(
                 when (method) {
                     "groups.state" -> """{"room":${room()},"driver_status":{"working":$working},"context":{"purpose":"p"}}"""
@@ -333,6 +340,21 @@ class GroupRoomTest {
         val session = GroupRoomSession(api, api.list0())
         session.open()
         assertEquals((201..700).toList(), session.state.value.rows.map { it.seq })
+    }
+
+    @Test
+    fun `two polls at once don't lose events while a room is rebuilt`() = runTest {
+        val gw = FakeGateway().apply { post(100); pageFits = 200 }
+        val api = GroupsApi(gw)
+        val session = GroupRoomSession(api, api.list0())
+        session.open()
+        gw.post(601)
+        gw.log.removeAt(100) // the gap both polls see
+        var asked = 0
+        // One poll's first tail page lands between the other's second and third.
+        gw.onLog = { delay(if (++asked == 4) 25 else 10) }
+        listOf(launch { session.poll() }, launch { session.poll() }).joinAll()
+        assertEquals((202..701).toList(), session.state.value.rows.map { it.seq })
     }
 
     @Test

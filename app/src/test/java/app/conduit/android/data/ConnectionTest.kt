@@ -630,6 +630,8 @@ class ConnectionTest {
     /** Serves [chats] (newest first) as Hermes pages them: each page also carries the pinned ones past it. */
     private inner class ChatHost(var chats: List<String>, var pinned: Set<String> = emptySet(), val saysTotal: Boolean = true) {
         val offsets = CopyOnWriteArrayList<Int>()
+        /** Runs before a page is answered. */
+        var onPage: (Int) -> Unit = {}
         var failsFrom = Int.MAX_VALUE
         /** Hermes couldn't read the store: 200, with no chats and the reason. */
         var unreadableFrom = Int.MAX_VALUE
@@ -654,6 +656,7 @@ class ConnectionTest {
 
         private fun page(offset: Int, limit: Int): MockResponse {
             offsets += offset
+            onPage(offset)
             if (offset >= failsFrom) return MockResponse().setResponseCode(500)
             if (offset >= unreadableFrom) {
                 return MockResponse().setBody("""{"sessions":[],"total":0,"errors":[{"profile":"default","error":"Could not read the session store."}]}""")
@@ -703,6 +706,9 @@ class ConnectionTest {
         val (listed, offsets) = host.read(conn)
         assertEquals(chatIds(5_000), listed)
         assertEquals(25, offsets.size)
+
+        host.chats = listOf("new") + host.chats
+        assertEquals((listOf("new") + chatIds(4_999)) to listOf(0), host.read(conn))
     }
 
     @Test
@@ -741,7 +747,12 @@ class ConnectionTest {
         assertEquals(listOf(0), host.read(conn).second)
 
         conn.forgetWholeChatList()
+        // Pull to refresh again while that walk is still going: it doesn't serve the refresh.
+        host.onPage = { if (it == 200) conn.forgetWholeChatList() }
         assertEquals(everyPage, host.read(conn).second)
+        host.onPage = {}
+        assertEquals(everyPage, host.read(conn).second)
+        assertEquals(listOf(0), host.read(conn).second)
     }
 
     @Test
@@ -757,6 +768,11 @@ class ConnectionTest {
         assertEquals("Could not read the session store.", runCatching { host.read(conn) }.exceptionOrNull()?.message)
         host.unreadableFrom = Int.MAX_VALUE
         assertEquals(chatIds(500) to listOf(0, 200, 400), host.read(conn))
+
+        // With a whole list known, a failed walk leaves none of it out, and isn't taken for a whole one.
+        conn.forgetWholeChatList()
+        host.failsFrom = 200
+        repeat(2) { assertEquals(chatIds(500) to listOf(0, 200), host.read(conn)) }
     }
 
     @Test

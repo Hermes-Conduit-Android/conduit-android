@@ -1033,19 +1033,20 @@ class Connection(
     /** One page of `/api/profiles/sessions`; [total] is how many chats the host counts in the whole list. */
     private class SessionPage(val rows: List<SessionSummary>, val total: Int?, val hasMore: Boolean)
 
-    /** Every chat a walk of the pages found, for the reads after it. */
+    /** Every chat a walk of the pages found, for the reads after it; once [outdated], only for a walk that fails. */
     private class WholeChatList(
         val profile: String,
         val generation: Long,
         val readAt: Long,
         val total: Int?,
         val rows: List<SessionSummary>,
+        var outdated: Boolean = false,
     )
 
     /** One walk at a time: a chat opened while the list is read waits for that walk instead of sending its own. */
     private val chatWalk = Mutex()
 
-    @Volatile
+    /** Read and written under [chatWalk]. */
     private var wholeChatList: WholeChatList? = null
 
     /** Chats changed from this app since the last walk began, so its rows for them are old. */
@@ -1057,7 +1058,7 @@ class Connection(
 
     /** Pull to refresh: the next [sessions] reads every page again. */
     fun forgetWholeChatList() {
-        wholeChatList = null
+        changedChats += "" // on no page, so neither the last walk nor one under way is used again
     }
 
     /**
@@ -1065,7 +1066,8 @@ class Connection(
      * the older ones only when [olderChats] can't vouch for the last walk, as
      * Hermes says the chats changed after every turn and a long list has many
      * pages. The first page's failure is the read's; a later one keeps the
-     * pages already read, as iOS keeps the rows the dashboard gave (issue 4081).
+     * pages already read, as iOS keeps the rows the dashboard gave (issue 4081),
+     * and the last walk's chats past them.
      */
     private suspend fun dashboardSessionPages(profile: String, generation: Long): List<SessionSummary> = chatWalk.withLock {
         wholeChatList = wholeChatList?.takeIf { it.profile == profile && it.generation == generation }
@@ -1074,7 +1076,7 @@ class Connection(
         if (!page.hasMore) return@withLock page.rows
         olderChats(page)?.let { return@withLock page.rows + it }
 
-        wholeChatList = null
+        val before = wholeChatList?.also { it.outdated = true }
         changedChats.clear()
         val rows = page.rows.toMutableList()
         for (index in 1 until SESSION_LIST_MAX_PAGES) {
@@ -1084,7 +1086,7 @@ class Connection(
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Throwable) {
-                return@withLock rows
+                return@withLock rows + before?.rows.orEmpty()
             }
             rows += page.rows
         }
@@ -1100,7 +1102,7 @@ class Connection(
      * on the first page).
      */
     private fun olderChats(newest: SessionPage): List<SessionSummary>? {
-        val whole = wholeChatList ?: return null
+        val whole = wholeChatList?.takeUnless { it.outdated } ?: return null
         if (System.currentTimeMillis() - whole.readAt !in 0 until WHOLE_CHAT_LIST_MAX_AGE_MS) return null
         val grownBy = (newest.total ?: return null) - (whole.total ?: return null)
         val listed = newest.rows.mapTo(HashSet()) { it.id }
@@ -1108,7 +1110,7 @@ class Connection(
         val older = whole.rows.filter { it.id !in listed }
         return older.takeIf {
             listed.count { it !in known } == grownBy && listed.containsAll(changedChats) && older.none { it.pinned }
-        }
+        }?.take(SESSION_LIST_MAX_PAGES * SESSION_LIST_PAGE_SIZE - newest.rows.size)
     }
 
     /**

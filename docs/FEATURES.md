@@ -1111,7 +1111,8 @@ scheduled jobs' list.
 
 Hosted group rooms are listed, created, opened, stopped, and disbanded
 from Bots Home and from chat links (gateway `groups.*` calls). A room opens on
-its newest 500 events (iOS: 200) and keeps up to 1,000 while it's open. Room bubbles
+up to 500 of its newest events (iOS: 200), or fewer if the host gives fewer at
+once, and keeps up to 1,000 while it's open. Room bubbles
 support whole-message text selection and plain-text copy (via the quiet action
 menu beside each message). A room has a lead bot that routes turns (shown with
 a crown in the status strip), turn limits that pause the discussion until you

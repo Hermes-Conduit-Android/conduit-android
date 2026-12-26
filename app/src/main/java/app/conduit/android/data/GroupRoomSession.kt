@@ -14,6 +14,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.UUID
 
 /** What an open room shows. */
@@ -50,6 +52,8 @@ class GroupRoomSession(
     private val mintEventId: () -> String = { "conduit-${UUID.randomUUID().toString().lowercase()}" },
 ) {
     private val replay = GroupRoomReplay(initial.roomId)
+    /** One read of the log at a time: a send or a stop polls beside the screen's own timer. */
+    private val reading = Mutex()
     private val outbox = GroupRoomOutbox()
     private val _state = MutableStateFlow(GroupRoomUiState(initial))
     val state: StateFlow<GroupRoomUiState> = _state.asStateFlow()
@@ -65,16 +69,16 @@ class GroupRoomSession(
             _state.value.driver?.roomContext != null && !_state.value.room.isDisbanded
 
     /** Reads the room's tail and status; the room opens with whatever loaded. */
-    suspend fun open() {
+    suspend fun open() = reading.withLock {
         try {
             val (room, driver) = api.state(replay.roomId)
-            if (room.isDisbanded) return close(room)
+            if (room.isDisbanded) return@withLock close(room)
             readTail(room.latestSeq ?: 0)
             publish(room, driver, loading = false, error = null)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
-            if (isGone(e)) return close(null)
+            if (isGone(e)) return@withLock close(null)
             _state.update { it.copy(loading = false, error = trf("Could not load this group chat: %s", describe(e))) }
         }
     }
@@ -94,7 +98,7 @@ class GroupRoomSession(
     }
 
     /** One poll tick: the log's delta since the cursor, then the driver status. */
-    suspend fun poll() {
+    suspend fun poll() = reading.withLock {
         try {
             val page = api.log(replay.roomId, replay.sinceSeq)
             if (replay.pageSkipsAhead(page)) {
@@ -104,7 +108,7 @@ class GroupRoomSession(
                 replay.adopt(page)
             }
             val (room, driver) = api.state(replay.roomId)
-            if (room.isDisbanded) return close(room)
+            if (room.isDisbanded) return@withLock close(room)
             publish(room, driver, loading = false, error = _state.value.error?.takeUnless { it.startsWith("Could not load") })
         } catch (e: CancellationException) {
             throw e
