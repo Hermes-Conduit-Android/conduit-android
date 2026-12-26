@@ -1,5 +1,6 @@
 package app.conduit.android.ui
 
+import android.content.ClipboardManager
 import android.app.Application
 import android.os.Looper
 import androidx.activity.ComponentDialog
@@ -1016,5 +1017,38 @@ class FeedsUiTest {
         waitFor("Report ${FakeFeedsHost.reportId(1)}")
         tap(2)
         waitFor("Report ${FakeFeedsHost.reportId(2)}")
+    }
+
+    @Test fun aHermesReportCreditsItsAuthorInTheRow() {
+        val feed = host.feed(1, "News")
+        host.report(feed, 1, "Summary", byHermes = true, body = "*Filed by Hermes*")
+        history(feed.id)
+        waitFor("Summary")
+        compose.onNodeWithText("News · Filed by Hermes").assertIsDisplayed()
+        compose.onNodeWithText("Filed by Hermes").assertDoesNotExist()
+    }
+
+    @Test fun aHermesReportCreditsItsAuthorOnThePageInCopyAndWhenAskedOrSpoken() {
+        val feed = host.feed(1, "News")
+        val filed = host.report(feed, 1, "Summary", byHermes = true, body = "Done\n\n*Filed by Hermes*")
+        val spoken = mutableListOf<String>()
+        val app = RuntimeEnvironment.getApplication()
+        val player = ReadAloudControllerTest().controller(app, spoken, mutableListOf())
+        var prompt = ""
+        try {
+            report(FeedReportViewModel(store, "home", "default", feed.id, filed.id), player) { _, words -> prompt = words }
+            waitFor("Done")
+            compose.onNodeWithText("Filed by Hermes").assertIsDisplayed()
+            compose.onNodeWithText("Ask Hermes").performScrollTo().performClick()
+            assertEquals(1, Regex("Filed by Hermes").findAll(prompt).count())
+            compose.onNodeWithText("Copy").performScrollTo().performClick()
+            val expected = "Summary\n\nFiled by Hermes\n\nDone"
+            assertEquals(expected, app.getSystemService(ClipboardManager::class.java).primaryClip!!.getItemAt(0).text)
+            compose.onNodeWithContentDescription("Read response aloud").performScrollTo().performClick()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(expected, spoken.joinToString(""))
+        } finally {
+            player.release()
+        }
     }
 }

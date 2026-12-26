@@ -255,9 +255,9 @@ from another tab returns to it. Chats and Settings can't be hidden, and the bar
 holds up to five tabs. Where a dashboard has no Inbox, its tab stays out. The
 choice is kept on this device. Unlike iOS it isn't synced, there is no Places
 tab, and Live Pages, Studio and Code can't be tabs. The Inbox tab's dot is
-amber (your accent colour) for unread reports and red while a critical one is
-unread; screen readers say which. A feed set to **Critical only** (see Inbox
-feeds) lights it with its critical reports alone.
+your accent colour for unread reports and red when a critical report lights
+it. Screen readers say which. Each feed chooses which reports count toward
+the dot (see Inbox feeds).
 
 ## Entry surfaces: deep links, share sheet, shortcuts, widget, QR
 
@@ -1019,7 +1019,7 @@ Hermes Desktop and Web:
 
 ### Inbox feeds
 
-A feed is a stream your own scripts and services post reports to. When the
+A feed collects reports from your scripts, services and, with permission, Hermes. When the
 notifier plugin serves feeds (capability `feeds`) and at least one exists, the
 Inbox becomes a mailbox; without feeds, or on an older plugin, it stays the
 scheduled jobs' list.
@@ -1050,15 +1050,22 @@ scheduled jobs' list.
   **Icon** in the feed's settings changes it, on this phone only. Red is kept
   for critical: a feed with an unread critical report has a red count and an
   icon beside its latest report.
-- **Inbox dot:** Each feed's settings choose what lights the dot: **All reports**
-  (the default) or **Critical only**, for a feed you only check now and then. Its
-  ordinary reports wait, unread and in **All unread** and search as before; an
-  unread critical one lights the dot until it is read. Its count is grey, not the
-  accent colour, and so is **All unread**'s when nothing in it lights the dot;
-  TalkBack says a grey count is not lighting the Inbox dot.
-  Scheduled jobs light the dot as before, and notifications and **Muted** are
-  unchanged. The choice is kept on this phone for each dashboard, profile and
-  feed, not synced. iOS doesn't have it.
+- **Inbox dot** chooses **All reports** (the default), **Warning and critical**,
+  **Critical only** or **Never**. The feed keeps the choice for all devices.
+  Only matching unread reports from unmuted feeds count toward the dot.
+  **Never** keeps even critical reports off it. Critical counts stay red.
+  Other counts turn grey when none of those reports light the dot, and
+  TalkBack says when a count is quiet. The feed's unread count, **All unread**,
+  search, scheduled jobs and notifications stay the same.
+  Older plugins still offer **All reports** and **Critical only** on this phone.
+  When the plugin gains the setting, Android carries **Critical only** over
+  if the feed still uses **All reports**. Any other feed choice wins.
+- **Let Hermes file reports** allows Hermes to file reports from chats and
+  scheduled jobs without asking each time. Turn it off in the feed's settings
+  to revoke permission. Older plugins omit the switch. Reports the plugin
+  identifies as Hermes' say **Filed by Hermes** in the list, on the page,
+  in **Copy** and **Ask Hermes**, and when read aloud. A script writing the
+  same words gets no attribution.
 - **Reports:** Newest first, one card per day, 50 at a time. A row has the
   title, the body's first line without its Markdown marks, and the time; unread
   ones are bold with a dot, and only a warning or critical report has a severity

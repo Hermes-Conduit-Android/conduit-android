@@ -720,6 +720,7 @@
     <string name="l_301386bd1708_other" formatted="false">"%s versions"</string>
     <string name="l_302190228652" formatted="false">"Smaller"</string>
     <string name="l_3023052e77fe" formatted="false">"Bot directory"</string>
+    <string name="l_30454fe387ed" formatted="false">"Hermes can add its own reports to this feed without asking each time, from chats and scheduled jobs. Turn this off to stop it."</string>
     <string name="l_304a27041d47" formatted="false">"Quiet times"</string>
     <string name="l_30744b88fd55" formatted="false">"the web"</string>
     <string name="l_3082bbc66d17" formatted="false">"Pulse can't read where you are yet: in Settings &gt; Location, turn on Share in the background, or Resume sharing if it's paused."</string>
@@ -947,6 +948,8 @@
     <string name="l_3fdfdede01f7" formatted="false">"This chat's folder"</string>
     <string name="l_3fea948b49f8" formatted="false">"Scheduled jobs"</string>
     <string name="l_3fec8f491f88" formatted="false">"Hermes sent a Kanban reply Conduit didn't understand. Updating Hermes and Conduit usually fixes this."</string>
+    <string name="l_40061bc604c6" formatted="false">"All reports"</string>
+    <string name="l_401858ff057f" formatted="false">"Inbox dot"</string>
     <string name="l_4029703e9194" formatted="false">"Paused: %s"</string>
     <string name="l_402a93d1164b" formatted="false">"Squircle"</string>
     <string name="l_40343dab3a33" formatted="false">"Keep them"</string>
@@ -1004,6 +1007,7 @@
     <string name="l_4476bb4369ad" formatted="false">"Add a DashScope API key on your Hermes server."</string>
     <string name="l_4481948392a8" formatted="false">"Nothing"</string>
     <string name="l_44866bbfe29a" formatted="false">"Ringtones &amp; auto-answer"</string>
+    <string name="l_4486f059ac86" formatted="false">"Which unread reports light the dot on Inbox. The feed's own count and its notifications don't change."</string>
     <string name="l_448ab73ba1c2" formatted="false">"Set"</string>
     <string name="l_44961bce9ce8" formatted="false">"Cloudy"</string>
     <string name="l_44c57abd888a" formatted="false">"Reset"</string>
@@ -1855,11 +1859,13 @@
     <string name="l_80761b5c800c" formatted="false">"App information and data handling"</string>
     <string name="l_807baa9fd814" formatted="false">"Only install it if this fingerprint matches the one your server reports for this certificate. Anyone between you and the server could present a different one."</string>
     <string name="l_807d46226067" formatted="false">"Connect for Hermes"</string>
+    <string name="l_8085887292c8" formatted="false">"Filed by Hermes"</string>
     <string name="l_8088b06464a8" formatted="false">"Your morning brief"</string>
     <string name="l_808d7dca8a74" formatted="false">"Default"</string>
     <string name="l_80a24f00798a" formatted="false">"Past the limit of %s"</string>
     <string name="l_80b792c442b9" formatted="false">"Steer the current run"</string>
     <string name="l_80b7b7bbb980" formatted="false">"A hands-free call through a speech server you run, such as Hugging Face speech-to-speech. Everything you say goes to Hermes as a turn in the call's chat, and Hermes' reply is spoken as it is written."</string>
+    <string name="l_80c3052d33cc" formatted="false">"Never"</string>
     <string name="l_80c4b43d7849" formatted="false">"Talking now"</string>
     <string name="l_80c557e536b8" formatted="false">"Everyone answers"</string>
     <string name="l_80d7dc789e70" formatted="false">"Turn failed"</string>
@@ -2858,6 +2864,7 @@
     <string name="l_c4adf51afcf0" formatted="false">"Each run is saved as its own conversation. Chats lists them under the Scheduled filter. Ask Hermes to add or change a schedule."</string>
     <string name="l_c4ae720bc8ab" formatted="false">"Your speech server"</string>
     <string name="l_c4c91fe6c2aa" formatted="false">"Why wasn't this useful?"</string>
+    <string name="l_c4c9ff64315d" formatted="false">"Warning and critical"</string>
     <string name="l_c4d92aa09791" formatted="false">"Saved password"</string>
     <string name="l_c4eec92ed178" formatted="false">"Hermes returned an invalid Gemini Live token."</string>
     <string name="l_c4f8d16b02c5" formatted="false">"Tap New to bring bots together in a group chat."</string>
@@ -3279,6 +3286,7 @@
     <string name="l_e0cfd8f9603c" formatted="false">"Needs confirmation, last confirmed %s"</string>
     <string name="l_e0d73143de80" formatted="false">"Join"</string>
     <string name="l_e11e37a9253b" formatted="false">"Sessions"</string>
+    <string name="l_e1206b7cdecc" formatted="false">"Critical only"</string>
     <string name="l_e140d0ced246" formatted="false">"Places only"</string>
     <string name="l_e1746f2c11b3" formatted="false">"Edit place"</string>
     <string name="l_e175a5f059e5" formatted="false">"Existing HTTPS domain"</string>
@@ -3536,6 +3544,7 @@
     <string name="l_f3055fc93a90" formatted="false">"Could not pause scheduled job: %s"</string>
     <string name="l_f32d5a3b17e6" formatted="false">"Support"</string>
     <string name="l_f341ad9a2b93" formatted="false">"Remember it"</string>
+    <string name="l_f3472c9a0a6e" formatted="false">"Let Hermes file reports"</string>
     <string name="l_f3624da2d495" formatted="false">"The room's settings changed."</string>
     <string name="l_f3711784577f" formatted="false">"choice of sign-in method"</string>
     <string name="l_f386ee535d29" formatted="false">"This dashboard uses browser-based sign-in. Conduit will open the sign-in page after you return to the login screen."</string>

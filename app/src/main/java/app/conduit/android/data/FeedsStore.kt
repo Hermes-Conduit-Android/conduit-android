@@ -1,5 +1,6 @@
 package app.conduit.android.data
 
+import android.content.Context
 import app.conduit.android.net.BoundDestinationChangedException
 import app.conduit.android.net.DashboardHttpException
 import app.conduit.android.push.DashboardRequest
@@ -17,6 +18,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -42,15 +45,22 @@ data class FeedsState(
     fun dotKey(row: FeedRow): String = "$dashboardId|${row.key}"
 
     /** Whether only [row]'s critical reports light the Inbox dot, [saved] being the phone's choices. */
-    fun isCriticalOnly(row: FeedRow, saved: Set<String>): Boolean = dotKey(row) in saved
+    fun isCriticalOnly(row: FeedRow, saved: Set<String>): Boolean =
+        row.feed.inboxDot?.let { it == FeedDot.CRITICAL } ?: (row.feed.dotUnread == null && dotKey(row) in saved)
 
-    /**
-     * What lights the Inbox dot: the [scheduled] runs to read, and [unread] less the ordinary reports
-     * of the [criticalOnly] feeds.
-     */
-    fun dotUnread(criticalOnly: Set<String>, scheduled: Int = 0): Int = scheduled +
-        rows.filterNot { it.feed.muted }
-            .sumOf { if (isCriticalOnly(it, criticalOnly)) it.feed.criticalUnread else it.feed.unread }
+    /** A newer host may know a choice this build doesn't. Its count still holds. */
+    fun dotUnread(row: FeedRow, saved: Set<String>): Int = when {
+        row.feed.muted || row.feed.inboxDot == FeedDot.NEVER -> 0
+        row.feed.dotUnread != null -> row.feed.dotUnread
+        isCriticalOnly(row, saved) -> row.feed.criticalUnread
+        else -> row.feed.unread
+    }
+
+    fun dotUnread(criticalOnly: Set<String>, scheduled: Int = 0): Int =
+        scheduled + rows.sumOf { dotUnread(it, criticalOnly) }
+
+    fun hasCriticalDot(saved: Set<String>): Boolean =
+        rows.any { it.feed.criticalUnread > 0 && dotUnread(it, saved) > 0 }
 
     /** The Inbox is a mailbox once a feed exists or a profile couldn't be read; until then, the scheduled runs. */
     val showsMailbox: Boolean
@@ -104,6 +114,7 @@ class FeedsStore(
     private val isSupported: () -> Boolean,
     private val sources: () -> List<FeedSource>,
     private val isForeground: () -> Boolean,
+    private val dotContext: Context? = null,
 ) {
     private val lock = Any()
     private val _state = MutableStateFlow(FeedsState())
@@ -121,6 +132,7 @@ class FeedsStore(
     private val pendingMarks = mutableMapOf<String, PendingMark>()
     private val markTokens = AtomicInteger()
     private val markLock = Mutex()
+    private val attemptedDots = mutableSetOf<String>()
 
     fun isSignedInTo(dashboard: String?): Boolean = dashboard != null && dashboard == dashboardId()
 
@@ -160,6 +172,7 @@ class FeedsStore(
     private fun clearLocked(id: String?) {
         generation++
         pendingMarks.clear()
+        attemptedDots.clear()
         _state.value = FeedsState(dashboardId = id)
     }
 
@@ -192,7 +205,9 @@ class FeedsStore(
         val profile = source.profile
         try {
             val listing = api(id).list(profile)
-            val feeds = listing.feeds.map { FeedRow(source, it) }
+            val feeds = listing.feeds.map { feed ->
+                carryDot(id, FeedRow(source, feed), reading)
+            }
             update(reading) { state ->
                 state.copy(
                     rows = state.rows.filterNot { it.source.profile == profile } + feeds,
@@ -217,6 +232,35 @@ class FeedsStore(
                 }
             }
         }
+    }
+
+    /**
+     * Only fresh listings in the app's background scope can move a phone choice. Use the PATCH
+     * answer directly. A failed move waits for the next sign-in instead of retrying every poll.
+     */
+    private suspend fun carryDot(id: String, row: FeedRow, reading: Int): FeedRow {
+        val context = dotContext ?: return row
+        val choice = row.feed.inboxDot ?: return row
+        val key = synchronized(lock) {
+            if (generation != reading || !isSignedInTo(id) || !isSupported()) return row
+            _state.value.dotKey(row)
+        }
+        if (!FeedDots.hasChoice(context, key)) return row
+        if (choice != FeedDot.ALL || key !in FeedDots.criticalOnly.value) {
+            FeedDots.choose(context, key, null)
+            return row
+        }
+        if (!synchronized(lock) { generation == reading && attemptedDots.add(key) }) return row
+        val updated = try {
+            api(id).update(row.source.profile, row.feed.id, buildJsonObject { put("inbox_dot", FeedDot.CRITICAL.wire) })
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return row
+        }
+        if (updated.id != row.feed.id || updated.inboxDot != FeedDot.CRITICAL) return row
+        FeedDots.choose(context, key, null)
+        return row.copy(feed = updated)
     }
 
     /**

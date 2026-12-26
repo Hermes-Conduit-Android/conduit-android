@@ -548,6 +548,7 @@
     <string name="l_301386bd1708_other" formatted="false">"%s versi"</string>
     <string name="l_302190228652" formatted="false">"Lebih Kecil"</string>
     <string name="l_3023052e77fe" formatted="false">"Direktori bot"</string>
+    <string name="l_30454fe387ed" formatted="false">"Hermes dapat menambahkan laporannya sendiri ke feed ini, dari chat dan pekerjaan terjadwal, tanpa bertanya setiap kali. Matikan untuk menghentikannya."</string>
     <string name="l_304a27041d47" formatted="false">"Waktu tenang"</string>
     <string name="l_30744b88fd55" formatted="false">"web"</string>
     <string name="l_3082bbc66d17" formatted="false">"Pulse belum dapat membaca lokasi Anda: di Pengaturan &gt; Lokasi, aktifkan Bagikan di latar belakang, atau ketuk Lanjutkan berbagi jika sedang dijeda."</string>
@@ -716,6 +717,8 @@
     <string name="l_3fdfdede01f7" formatted="false">"Folder chat ini"</string>
     <string name="l_3fea948b49f8" formatted="false">"Pekerjaan terjadwal"</string>
     <string name="l_3fec8f491f88" formatted="false">"Hermes mengirim balasan Kanban yang tidak dipahami Conduit. Memperbarui Hermes dan Conduit biasanya dapat mengatasinya."</string>
+    <string name="l_40061bc604c6" formatted="false">"Semua laporan"</string>
+    <string name="l_401858ff057f" formatted="false">"Titik Kotak Masuk"</string>
     <string name="l_4029703e9194" formatted="false">"Dijeda: %s"</string>
     <string name="l_402a93d1164b" formatted="false">"Squircle"</string>
     <string name="l_40343dab3a33" formatted="false">"Simpan"</string>
@@ -758,6 +761,7 @@
     <string name="l_44236eafd6b4" formatted="false">"Pertanyaan ini sudah dijawab di tempat lain."</string>
     <string name="l_444e71745be9" formatted="false">"Lebih jarang disampaikan"</string>
     <string name="l_4476bb4369ad" formatted="false">"Tambahkan kunci API DashScope di server Hermes Anda."</string>
+    <string name="l_4486f059ac86" formatted="false">"Laporan belum dibaca mana yang menyalakan titik di Kotak Masuk. Jumlah di feed itu sendiri dan notifikasinya tidak berubah."</string>
     <string name="l_448ab73ba1c2" formatted="false">"Pasang"</string>
     <string name="l_44961bce9ce8" formatted="false">"Berawan"</string>
     <string name="l_44c57abd888a" formatted="false">"Atur ulang"</string>
@@ -1398,11 +1402,13 @@
     <string name="l_80761b5c800c" formatted="false">"Informasi app dan penanganan data"</string>
     <string name="l_807baa9fd814" formatted="false">"Instal hanya jika sidik jari ini cocok dengan yang dilaporkan server Anda untuk sertifikat ini. Siapa pun di antara Anda dan server dapat menyajikan sertifikat lain."</string>
     <string name="l_807d46226067" formatted="false">"Hubungkan untuk Hermes"</string>
+    <string name="l_8085887292c8" formatted="false">"Ditambahkan oleh Hermes"</string>
     <string name="l_8088b06464a8" formatted="false">"Ringkasan pagimu"</string>
     <string name="l_808d7dca8a74" formatted="false">"Default"</string>
     <string name="l_80a24f00798a" formatted="false">"Melewati batas %s"</string>
     <string name="l_80b792c442b9" formatted="false">"Arahkan eksekusi saat ini"</string>
     <string name="l_80b7b7bbb980" formatted="false">"Panggilan bebas genggam melalui server suara yang Anda jalankan, seperti Hugging Face speech-to-speech. Semua yang Anda ucapkan dikirim ke Hermes sebagai giliran di chat panggilan, dan balasan Hermes diucapkan saat ditulis."</string>
+    <string name="l_80c3052d33cc" formatted="false">"Tidak pernah"</string>
     <string name="l_80c4b43d7849" formatted="false">"Sedang mengobrol"</string>
     <string name="l_80c557e536b8" formatted="false">"Semua menjawab"</string>
     <string name="l_80d7dc789e70" formatted="false">"Giliran gagal"</string>
@@ -2163,6 +2169,7 @@
     <string name="l_c4a2ddf3b114" formatted="false">"Cara lain untuk menjalankannya"</string>
     <string name="l_c4adf51afcf0" formatted="false">"Setiap eksekusi disimpan sebagai percakapan tersendiri. Obrolan menampilkannya di filter Terjadwal. Minta Hermes untuk menambah atau mengubah jadwal."</string>
     <string name="l_c4ae720bc8ab" formatted="false">"Server suara Anda"</string>
+    <string name="l_c4c9ff64315d" formatted="false">"Peringatan dan kritis"</string>
     <string name="l_c4d92aa09791" formatted="false">"Kata sandi tersimpan"</string>
     <string name="l_c4eec92ed178" formatted="false">"Hermes mengembalikan token Gemini Live yang tidak valid."</string>
     <string name="l_c50108d610fa" formatted="false">"Pilih metode koneksi"</string>
@@ -2484,6 +2491,7 @@
     <string name="l_e0cfd8f9603c" formatted="false">"Perlu dikonfirmasi, terakhir dikonfirmasi %s"</string>
     <string name="l_e0d73143de80" formatted="false">"Bergabung"</string>
     <string name="l_e11e37a9253b" formatted="false">"Sesi"</string>
+    <string name="l_e1206b7cdecc" formatted="false">"Hanya kritis"</string>
     <string name="l_e140d0ced246" formatted="false">"Hanya tempat"</string>
     <string name="l_e1746f2c11b3" formatted="false">"Edit tempat"</string>
     <string name="l_e175a5f059e5" formatted="false">"Domain HTTPS yang ada"</string>
@@ -2684,6 +2692,7 @@
     <string name="l_f3055fc93a90" formatted="false">"Tidak dapat menjeda pekerjaan terjadwal: %s"</string>
     <string name="l_f32d5a3b17e6" formatted="false">"Dukungan"</string>
     <string name="l_f341ad9a2b93" formatted="false">"Ingat"</string>
+    <string name="l_f3472c9a0a6e" formatted="false">"Izinkan Hermes menambahkan laporan"</string>
     <string name="l_f3624da2d495" formatted="false">"Pengaturan ruang berubah."</string>
     <string name="l_f3711784577f" formatted="false">"pilihan cara masuk"</string>
     <string name="l_f386ee535d29" formatted="false">"Dasbor ini menggunakan proses masuk lewat browser. Conduit akan membuka halaman masuk setelah Anda kembali ke layar masuk."</string>

@@ -557,6 +557,7 @@
     <string name="l_301386bd1708_other" formatted="false">"%s Versionen"</string>
     <string name="l_302190228652" formatted="false">"Kleiner"</string>
     <string name="l_3023052e77fe" formatted="false">"Bot-Verzeichnis"</string>
+    <string name="l_30454fe387ed" formatted="false">"Hermes kann eigene Berichte in diesem Feed ablegen, aus Chats und geplanten Jobs, ohne jedes Mal zu fragen. Schalte dies aus, um das zu beenden."</string>
     <string name="l_304a27041d47" formatted="false">"Ruhezeiten"</string>
     <string name="l_30744b88fd55" formatted="false">"das Web"</string>
     <string name="l_3082bbc66d17" formatted="false">"Pulse kann deinen Standort noch nicht lesen: Schalte unter Einstellungen &gt; Standort „Im Hintergrund teilen“ ein oder tippe auf „Freigabe fortsetzen“, falls die Freigabe pausiert ist."</string>
@@ -729,6 +730,8 @@
     <string name="l_3fdfdede01f7" formatted="false">"Ordner dieses Chats"</string>
     <string name="l_3fea948b49f8" formatted="false">"Geplante Jobs"</string>
     <string name="l_3fec8f491f88" formatted="false">"Hermes hat eine Kanban-Antwort gesendet, die Conduit nicht verstanden hat. Meist hilft es, Hermes und Conduit zu aktualisieren."</string>
+    <string name="l_40061bc604c6" formatted="false">"Alle Berichte"</string>
+    <string name="l_401858ff057f" formatted="false">"Punkt am Posteingang"</string>
     <string name="l_4029703e9194" formatted="false">"Pausiert: %s"</string>
     <string name="l_402a93d1164b" formatted="false">"Squircle"</string>
     <string name="l_40343dab3a33" formatted="false">"Behalten"</string>
@@ -771,6 +774,7 @@
     <string name="l_44236eafd6b4" formatted="false">"Diese Frage wurde bereits anderswo beantwortet."</string>
     <string name="l_444e71745be9" formatted="false">"Spricht es seltener an"</string>
     <string name="l_4476bb4369ad" formatted="false">"Füge auf deinem Hermes-Server einen DashScope-API-Schlüssel hinzu."</string>
+    <string name="l_4486f059ac86" formatted="false">"Welche ungelesenen Berichte den Punkt am Posteingang auslösen. Die eigene Zahl des Feeds und seine Mitteilungen ändern sich nicht."</string>
     <string name="l_448ab73ba1c2" formatted="false">"Stellen"</string>
     <string name="l_44961bce9ce8" formatted="false">"Bewölkt"</string>
     <string name="l_44c57abd888a" formatted="false">"Zurücksetzen"</string>
@@ -1421,11 +1425,13 @@
     <string name="l_80761b5c800c" formatted="false">"App-Informationen und Datenverarbeitung"</string>
     <string name="l_807baa9fd814" formatted="false">"Installiere es nur, wenn dieser Fingerabdruck mit dem übereinstimmt, den dein Server für dieses Zertifikat angibt. Jemand zwischen dir und dem Server könnte ein anderes vorlegen."</string>
     <string name="l_807d46226067" formatted="false">"Für Hermes verbinden"</string>
+    <string name="l_8085887292c8" formatted="false">"Von Hermes abgelegt"</string>
     <string name="l_8088b06464a8" formatted="false">"Dein Morgenbriefing"</string>
     <string name="l_808d7dca8a74" formatted="false">"Standard"</string>
     <string name="l_80a24f00798a" formatted="false">"Grenze von %s nicht eingehalten"</string>
     <string name="l_80b792c442b9" formatted="false">"Die laufende Ausführung nachsteuern"</string>
     <string name="l_80b7b7bbb980" formatted="false">"Ein Freisprechanruf über einen Sprachserver, den du betreibst, etwa Hugging Face speech-to-speech. Alles, was du sagst, geht als Zug im Chat des Anrufs an Hermes, und Hermes’ Antwort wird so gesprochen, wie sie geschrieben wird."</string>
+    <string name="l_80c3052d33cc" formatted="false">"Nie"</string>
     <string name="l_80c4b43d7849" formatted="false">"Spricht gerade"</string>
     <string name="l_80c557e536b8" formatted="false">"Alle antworten"</string>
     <string name="l_80d7dc789e70" formatted="false">"Durchgang fehlgeschlagen"</string>
@@ -2200,6 +2206,7 @@
     <string name="l_c4a2ddf3b114" formatted="false">"Weitere Möglichkeiten zum Ausführen"</string>
     <string name="l_c4adf51afcf0" formatted="false">"Jeder Lauf wird als eigene Unterhaltung gespeichert. Chats zeigt sie unter dem Filter „Geplant“. Bitte Hermes, einen Zeitplan hinzuzufügen oder zu ändern."</string>
     <string name="l_c4ae720bc8ab" formatted="false">"Dein Sprachserver"</string>
+    <string name="l_c4c9ff64315d" formatted="false">"Warnungen und kritische"</string>
     <string name="l_c4d92aa09791" formatted="false">"Gespeichertes Passwort"</string>
     <string name="l_c4eec92ed178" formatted="false">"Hermes hat ein ungültiges Gemini-Live-Token zurückgegeben."</string>
     <string name="l_c50108d610fa" formatted="false">"Wähle eine Verbindungsmethode"</string>
@@ -2525,6 +2532,7 @@
     <string name="l_e0cfd8f9603c" formatted="false">"Muss bestätigt werden, zuletzt bestätigt %s"</string>
     <string name="l_e0d73143de80" formatted="false">"Beitreten"</string>
     <string name="l_e11e37a9253b" formatted="false">"Sitzungen"</string>
+    <string name="l_e1206b7cdecc" formatted="false">"Nur kritische"</string>
     <string name="l_e140d0ced246" formatted="false">"Nur Orte"</string>
     <string name="l_e1746f2c11b3" formatted="false">"Ort bearbeiten"</string>
     <string name="l_e175a5f059e5" formatted="false">"Vorhandene HTTPS-Domain"</string>
@@ -2727,6 +2735,7 @@
     <string name="l_f3055fc93a90" formatted="false">"Der geplante Job konnte nicht pausiert werden: %s"</string>
     <string name="l_f32d5a3b17e6" formatted="false">"Support"</string>
     <string name="l_f341ad9a2b93" formatted="false">"Merken"</string>
+    <string name="l_f3472c9a0a6e" formatted="false">"Hermes Berichte ablegen lassen"</string>
     <string name="l_f3624da2d495" formatted="false">"Die Einstellungen des Raums haben sich geändert."</string>
     <string name="l_f3711784577f" formatted="false">"Wahl der Anmeldemethode"</string>
     <string name="l_f386ee535d29" formatted="false">"Dieses Dashboard verwendet die Anmeldung im Browser. Conduit öffnet die Anmeldeseite, sobald du zum Anmeldebildschirm zurückkehrst."</string>

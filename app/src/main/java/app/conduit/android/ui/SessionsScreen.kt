@@ -1144,7 +1144,7 @@ fun SessionsScreen(
                                 selected = selectedTab,
                                 actionMode = actionMode,
                                 inboxHasUnread = inboxUnread > 0,
-                                inboxHasCritical = feedsState.hasCriticalUnread,
+                                inboxHasCritical = feedsState.hasCriticalDot(criticalOnlyFeeds),
                                 settingsHasUpdate = hasAvailableUpdate,
                                 onSelect = { tab -> selectedTabToken = tab.token },
                                 onAction = {
