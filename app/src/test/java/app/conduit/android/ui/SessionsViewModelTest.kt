@@ -282,7 +282,7 @@ class SessionsViewModelTest {
         // Each new pin goes on top.
         assertEquals(listOf(c.id, b.id, a.id), vm.state.value.pinnedIds)
 
-        vm.movePinned(2, 0)
+        vm.movePinned(a.id, 0)
         assertEquals(listOf(a.id, c.id, b.id), vm.state.value.pinnedIds)
         assertEquals(listOf(a, c, b), vm.state.value.pinned)
     }
@@ -305,7 +305,7 @@ class SessionsViewModelTest {
         assertEquals(listOf(b), vm.state.value.pinned)
         assertEquals(listOf(b, a), vm.state.value.pinnedAll)
 
-        vm.movePinned(1, 0)
+        vm.movePinned(a.id, 0)
         assertEquals(listOf(a.id, b.id), vm.state.value.pinnedIds)
         assertEquals(listOf(a, b), vm.state.value.pinnedAll)
     }

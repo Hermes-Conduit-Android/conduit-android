@@ -1297,6 +1297,13 @@ section, until Hermes sends the live one. If Hermes answers with an error, the
 saved list and pins stay on screen and the error shows. The next successful load
 replaces them, so a chat unpinned on another device leaves Pinned then.
 
+### Pinned chat order
+
+**Reorder pinned chats** (with two or more pins) moves them up and down. The
+order is kept on this phone for each dashboard and profile, not synced, and
+follows a compacted chat. A chat pinned since goes on top, as does one unpinned
+and pinned again.
+
 ### Chat categories
 
 Touch and hold a chat (or open its ⋯ menu) and pick **Category** to file it
