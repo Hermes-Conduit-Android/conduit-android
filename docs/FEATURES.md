@@ -1836,9 +1836,10 @@ releases that hold.
   animations off, and hides while the phone is locked and on screens that
   don't allow bubbles. Without the permission, replies carry on as above.
 - **One voice at a time.** A spoken reply, from the assistant or Read Aloud,
-  pauses other apps' music and gives it back, waits for a phone call or a
-  navigation prompt and then goes on, and stays paused when another app takes
-  over or the headphones are unplugged. Read Aloud has the same media controls.
+  pauses other apps' music and gives it back. After a phone call or navigation
+  prompt, the reply resumes even if you moved between the assistant and Read
+  Aloud during the interruption. It stays paused if you press Pause, another
+  app takes over or you unplug the headphones. Read Aloud has the same media controls.
 - **Ask about the screen (opt-in per turn).** When **Offer screen context** is
   on, both the voice and keyboard views show **Screenshot** and **Screen text**
   buttons above the chat for content delivered by the system assist framework

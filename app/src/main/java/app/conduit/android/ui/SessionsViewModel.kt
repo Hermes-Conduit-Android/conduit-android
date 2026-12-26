@@ -164,6 +164,9 @@ class SessionsViewModel(
     /** Pins drawn from the saved list: a live listing drops those the host no longer reports. */
     private var savedPins: Set<String> = emptySet()
 
+    /** How many times each chat was pinned or unpinned here, so a late answer can tell it is old. */
+    private val pinTurns = mutableMapOf<String, Int>()
+
     /** Pulse's home chat (iOS `pulseHomeChat`): its row never lists as a chat. */
     private var pulseHomeChatId: String? = null
     private var pulseHomeProfile: String? = null
@@ -498,7 +501,7 @@ class SessionsViewModel(
     }
 
     private fun dropRow(id: String) {
-        (rows + cronRows).firstOrNull { it.id == id }?.let(::dropFromPinOrder)
+        (rows + cronRows).firstOrNull { it.id == id }?.let { dropFromPinOrder(it) }
         rows = rows.filterNot { it.id == id }
         cronRows = cronRows.filterNot { it.id == id }
         profileSnapshots.remove(_state.value.currentProfile)
@@ -531,12 +534,18 @@ class SessionsViewModel(
         val pinned = session.id !in _state.value.pinnedIds
         val order = SessionManagement.withPin(_state.value.pinnedIds, session.id, pinned)
         profileSnapshots.remove(_state.value.currentProfile)
+        val profile = _state.value.currentProfile
+        val dashboard = activeDashboardId()
+        val turn = (pinTurns[session.id] ?: 0) + 1
+        pinTurns[session.id] = turn
+        // A new pin goes on top. An unpinned chat loses its place only once Hermes takes the unpin.
         if (pinned) savedPins -= session.id
-        dropFromPinOrder(session)
+        if (pinned) dropFromPinOrder(session)
         publish(order = order)
         viewModelScope.launch {
             try {
-                connection.setPinned(session.id, pinned, _state.value.currentProfile)
+                connection.setPinned(session.id, pinned, profile)
+                if (!pinned && pinTurns[session.id] == turn) dropFromPinOrder(session, profile, dashboard)
                 reloadInternal(clearError = false)
             } catch (t: Throwable) {
                 val where = if (pinned) "Pinned on this phone only." else "Unpinned on this phone only."
@@ -550,6 +559,8 @@ class SessionsViewModel(
      * pins can be in the order too (Pulse's home chat, a workstream's), so places there don't count.
      */
     fun movePinned(id: String, to: Int) {
+        // Until a profile switch commits, the chats shown can still be the last profile's.
+        if (_state.value.currentProfile != committedProfile) return
         val shown = _state.value.pinnedAll.map { it.id }
         val moved = SessionManagement.moved(shown, shown.indexOf(id), to)
         if (moved == shown) return
@@ -561,8 +572,12 @@ class SessionsViewModel(
     private fun arranged(pins: List<String>, sessions: List<SessionSummary>, profile: String): List<String> =
         pinOrders?.arrange(activeDashboardId(), profile, pins, sessions) ?: pins
 
-    private fun dropFromPinOrder(chat: SessionSummary) {
-        pinOrders?.drop(activeDashboardId(), _state.value.currentProfile, chat)
+    private fun dropFromPinOrder(
+        chat: SessionSummary,
+        profile: String = _state.value.currentProfile,
+        dashboard: String? = activeDashboardId(),
+    ) {
+        pinOrders?.drop(dashboard, profile, chat)
     }
 
     // --- archive / delete ---
