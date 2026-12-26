@@ -1849,7 +1849,7 @@ releases that hold.
   With it on and Android's **Display over other apps** allowed, leaving a chat
   that has something in it leaves a small bubble with the bot's picture on top
   of other apps, also when no reply is playing. The **Minimize to bubble**
-  button, or a tap outside the assistant, shrinks it into the bubble. Tap the bubble or use the assistant button to
+  button, or a tap outside the assistant, shrinks it into the bubble. Hold the bubble or use the assistant button to
   come back to the same chat, also after swiping up into Conduit while that reply is still
   playing or paused; with **Voice** as the starting mode it listens
   straight away unless a reply is playing or paused. Its ring shows when
@@ -1859,6 +1859,19 @@ releases that hold.
   slightly when nothing is happening, stays still with Battery Saver or
   animations off, and hides while the phone is locked and on screens that
   don't allow bubbles. Without the permission, replies carry on as above.
+- **Tap the bubble to talk.** One tap listens for one turn, sends it to the same
+  chat and reads the answer aloud, while the assistant stays small. The ring
+  turns thick and blue with a microphone beside it from the moment of the tap,
+  at full strength once the microphone is ready, and swells with your voice.
+  Tap again to stop. A tap while a reply is playing pauses it to listen; after
+  stopping or silence it stays paused, for the media controls or the assistant
+  to resume. The microphone never comes back on by itself, and an answer that
+  arrives while you talk waits, paused. Said while Hermes is still answering,
+  new words are sent once it has finished, and only their answer is read. A tap
+  opens the assistant instead when Hermes needs an approval or an answer, or
+  when the microphone can't be used out of sight. Locking the phone, turning the
+  screen off, opening the assistant or closing the bubble stops listening.
+  Android may show a small **Listening** notification while the microphone is on.
 - **One voice at a time.** A spoken reply, from the assistant or Read Aloud,
   pauses other apps' music and gives it back. After a phone call or navigation
   prompt, the reply resumes even if you moved between the assistant and Read
