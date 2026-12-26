@@ -69,8 +69,7 @@ class GroupRoomSession(
         try {
             val (room, driver) = api.state(replay.roomId)
             if (room.isDisbanded) return close(room)
-            val page = api.log(replay.roomId, 0, GroupRoomReplay.TAIL_WINDOW)
-            replay.adoptInitialTail(page)
+            readTail(room.latestSeq ?: 0)
             publish(room, driver, loading = false, error = null)
         } catch (e: CancellationException) {
             throw e
@@ -80,13 +79,27 @@ class GroupRoomSession(
         }
     }
 
+    /**
+     * Reads the newest of a log that ends at [latestSeq]. Hermes pages forward from `since_seq`, so 0 would
+     * bring a long room's oldest events, and it cuts a page at 2 MB, so large ones take more than one.
+     */
+    private suspend fun readTail(latestSeq: Int) {
+        val window = minOf(GroupRoomReplay.TAIL_WINDOW, capabilities?.maxLogLimit ?: GroupRoomReplay.TAIL_WINDOW)
+        var page = api.log(replay.roomId, (latestSeq - window).coerceAtLeast(0), window)
+        replay.adoptInitialTail(page)
+        while (page.hasMore && page.events.isNotEmpty()) {
+            page = api.log(replay.roomId, replay.sinceSeq, window)
+            replay.adopt(page)
+        }
+    }
+
     /** One poll tick: the log's delta since the cursor, then the driver status. */
     suspend fun poll() {
         try {
             val page = api.log(replay.roomId, replay.sinceSeq)
             if (replay.pageSkipsAhead(page)) {
                 // A gap: rebuild from the authoritative tail rather than draw a truncated room.
-                replay.replaceAll(api.log(replay.roomId, 0, GroupRoomReplay.TAIL_WINDOW))
+                readTail(page.latestSeq)
             } else {
                 replay.adopt(page)
             }

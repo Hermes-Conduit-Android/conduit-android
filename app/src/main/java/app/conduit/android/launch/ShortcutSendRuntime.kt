@@ -19,7 +19,8 @@ import kotlinx.serialization.json.*
 object ShortcutSendRuntime {
     const val RUN_TIME_MS = 25_000L
     private const val DEFAULT_PROFILE = "default"
-    private const val MAX_REPLY_PAGES = 4
+    /** 2,400 rows: one long turn can be hundreds of tool calls with no words between them. */
+    private const val MAX_REPLY_PAGES = 20
     private const val REPLY_PAGE_SIZE = 120
 
     fun backend(app: ConduitApp, onlyOnDashboard: String? = null): ShortcutSendBackend {

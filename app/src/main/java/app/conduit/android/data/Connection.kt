@@ -98,6 +98,7 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
@@ -954,12 +955,12 @@ class Connection(
         val generation = synchronized(lifecycleLock) { lifecycleGen }
         coroutineScope {
             val chats = async {
-                dashboardSessionPages(profile, SESSION_LIST_CHAT_QUERY, SESSION_LIST_MAX_PAGES)
+                dashboardSessionPages(profile, generation)
             }
             // A failed cron read keeps the chats, as iOS keeps its cron snapshot
             // and lists on (`timedCronCatalogFetch`, AppState+SessionCatalog.swift:420-440).
             val cron = async {
-                runCatching { dashboardSessionPages(profile, SESSION_LIST_CRON_QUERY, maxPages = 1) }
+                runCatching { dashboardSessionPage(profile, SESSION_LIST_CRON_QUERY).rows }
                     .onFailure { if (it is CancellationException) throw it }
                     .getOrDefault(emptyList())
             }
@@ -1029,43 +1030,118 @@ class Connection(
         }
     }
 
+    /** One page of `/api/profiles/sessions`; [total] is how many chats the host counts in the whole list. */
+    private class SessionPage(val rows: List<SessionSummary>, val total: Int?, val hasMore: Boolean)
+
+    /** Every chat a walk of the pages found, for the reads after it. */
+    private class WholeChatList(
+        val profile: String,
+        val generation: Long,
+        val readAt: Long,
+        val total: Int?,
+        val rows: List<SessionSummary>,
+    )
+
+    /** One walk at a time: a chat opened while the list is read waits for that walk instead of sending its own. */
+    private val chatWalk = Mutex()
+
+    @Volatile
+    private var wholeChatList: WholeChatList? = null
+
+    /** Chats changed from this app since the last walk began, so its rows for them are old. */
+    private val changedChats: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    private fun noteChanged(sessionId: String, profile: String?) {
+        if (profile == null || profile == profileName()) changedChats += sessionId
+    }
+
+    /** Pull to refresh: the next [sessions] reads every page again. */
+    fun forgetWholeChatList() {
+        wholeChatList = null
+    }
+
     /**
-     * Up to [maxPages] pages of `/api/profiles/sessions` for [profile],
-     * [query] being the listing's own parameters. A page shorter than
-     * [SESSION_LIST_PAGE_SIZE] is the list's end (iOS walks the same pages,
-     * AppState+SessionCatalog.swift:527-599). The first page's failure is the
-     * read's; a later one keeps the pages already read, as iOS keeps the rows
-     * the dashboard gave (issue 4081).
+     * Every chat of [profile], newest first. The newest page is always read;
+     * the older ones only when [olderChats] can't vouch for the last walk, as
+     * Hermes says the chats changed after every turn and a long list has many
+     * pages. The first page's failure is the read's; a later one keeps the
+     * pages already read, as iOS keeps the rows the dashboard gave (issue 4081).
      */
-    private suspend fun dashboardSessionPages(
-        profile: String,
-        query: List<Pair<String, String>>,
-        maxPages: Int,
-    ): List<SessionSummary> {
-        val rows = mutableListOf<SessionSummary>()
-        for (page in 0 until maxPages) {
-            val offset = page * SESSION_LIST_PAGE_SIZE
-            val answer = try {
-                dashboardPluginRequest(
-                    method = "GET",
-                    path = PROFILE_SESSIONS_PATH,
-                    profile = profile,
-                    query = query + listingProfileQuery(profile) + listOf(
-                        "limit" to SESSION_LIST_PAGE_SIZE.toString(),
-                        "offset" to offset.toString(),
-                    ),
-                )
+    private suspend fun dashboardSessionPages(profile: String, generation: Long): List<SessionSummary> = chatWalk.withLock {
+        wholeChatList = wholeChatList?.takeIf { it.profile == profile && it.generation == generation }
+        var page = dashboardSessionPage(profile, SESSION_LIST_CHAT_QUERY)
+        val total = page.total
+        if (!page.hasMore) return@withLock page.rows
+        olderChats(page)?.let { return@withLock page.rows + it }
+
+        wholeChatList = null
+        changedChats.clear()
+        val rows = page.rows.toMutableList()
+        for (index in 1 until SESSION_LIST_MAX_PAGES) {
+            if (!page.hasMore) break
+            page = try {
+                dashboardSessionPage(profile, SESSION_LIST_CHAT_QUERY, index)
             } catch (e: CancellationException) {
                 throw e
-            } catch (t: Throwable) {
-                if (page == 0) throw t
-                break
+            } catch (_: Throwable) {
+                return@withLock rows
             }
-            rows += Parse.dashboardSessions(answer, profile)
-            val batch = (answer["sessions"] as? JsonArray)?.size ?: 0
-            if (batch < SESSION_LIST_PAGE_SIZE) break
+            rows += page.rows
         }
-        return rows
+        wholeChatList = WholeChatList(profile, generation, System.currentTimeMillis(), total, rows)
+        rows
+    }
+
+    /**
+     * The last walk's chats past [newest], or null when they have to be read
+     * again: the walk is old, the host's count moved by anything but the chats
+     * new on this page (one was deleted, archived or compacted), or a chat
+     * further back was changed here or unpinned (Hermes puts every pinned chat
+     * on the first page).
+     */
+    private fun olderChats(newest: SessionPage): List<SessionSummary>? {
+        val whole = wholeChatList ?: return null
+        if (System.currentTimeMillis() - whole.readAt !in 0 until WHOLE_CHAT_LIST_MAX_AGE_MS) return null
+        val grownBy = (newest.total ?: return null) - (whole.total ?: return null)
+        val listed = newest.rows.mapTo(HashSet()) { it.id }
+        val known = whole.rows.mapTo(HashSet()) { it.id }
+        val older = whole.rows.filter { it.id !in listed }
+        return older.takeIf {
+            listed.count { it !in known } == grownBy && listed.containsAll(changedChats) && older.none { it.pinned }
+        }
+    }
+
+    /**
+     * Page [index] of the listing [query] asks for. A short page is the
+     * list's end, unless the host counts more: an older one drops rows after
+     * cutting the page (iOS `dashboardSessions`, AppState+SessionCatalog.swift).
+     */
+    private suspend fun dashboardSessionPage(
+        profile: String,
+        query: List<Pair<String, String>>,
+        index: Int = 0,
+    ): SessionPage {
+        val offset = index * SESSION_LIST_PAGE_SIZE
+        val answer = dashboardPluginRequest(
+            method = "GET",
+            path = PROFILE_SESSIONS_PATH,
+            profile = profile,
+            query = query + listingProfileQuery(profile) + listOf(
+                "limit" to SESSION_LIST_PAGE_SIZE.toString(),
+                "offset" to offset.toString(),
+            ),
+            callTimeoutMs = SESSION_LIST_TIMEOUT_MS,
+        )
+        val batch = (answer["sessions"] as? JsonArray)?.size ?: 0
+        // A store Hermes couldn't read answers 200 with no chats and a total of 0: a failure, not the end.
+        val failure = (answer["errors"] as? JsonArray)?.firstOrNull() as? JsonObject
+        if (batch == 0 && failure != null) throw IOException((failure["error"] as? JsonPrimitive)?.contentOrNull)
+        val total = (answer["total"] as? JsonPrimitive)?.intOrNull
+        return SessionPage(
+            rows = Parse.dashboardSessions(answer, profile),
+            total = total,
+            hasMore = batch >= SESSION_LIST_PAGE_SIZE || (batch > 0 && total != null && total > offset + SESSION_LIST_PAGE_SIZE),
+        )
     }
 
     /**
@@ -2393,7 +2469,11 @@ class Connection(
         title: String,
         profile: String? = null,
         expectedGeneration: Int? = null,
-    ): String = setSessionTitle(sessionId, title, profile, expectedGeneration)
+    ): String = try {
+        setSessionTitle(sessionId, title, profile, expectedGeneration)
+    } finally {
+        noteChanged(sessionId, profile)
+    }
 
     /**
      * The title write both shapes share (iOS `setSessionTitle`): the
@@ -3192,6 +3272,8 @@ class Connection(
             val retryable = e.status == 409 &&
                 MUTATION_CONFLICTS.any { e.detail.contains(it, ignoreCase = true) }
             if (retryable) attempt() else throw e
+        } finally {
+            noteChanged(sessionId, profile)
         }
     }
 
@@ -4251,11 +4333,17 @@ class Connection(
         /** The dashboard's profile-scoped session listing (iOS `profileSessionsPath`, AppState+SessionCatalog.swift:759-764). */
         private const val PROFILE_SESSIONS_PATH = "/api/profiles/sessions"
 
-        /** One page of that listing, as iOS asks it (`limit=200`). */
+        /** One page of that listing, as iOS asks it (`limit=200`). Hermes refuses more than 500. */
         private const val SESSION_LIST_PAGE_SIZE = 200
 
-        /** How many chat pages this list reads; iOS walks up to its history budget, a couple is this list's share. */
-        private const val SESSION_LIST_MAX_PAGES = 3
+        /** Where a walk of the chats gives up, at 5,000 (iOS `maximumHistoryPages`): each page costs the host more than the last. */
+        private const val SESSION_LIST_MAX_PAGES = 25
+
+        /** One page's limit: without it a dead connection would hold up every later read of the list. */
+        private const val SESSION_LIST_TIMEOUT_MS = 30_000L
+
+        /** How long the older pages serve again (iOS `fullHistoryRefreshInterval`). */
+        private const val WHOLE_CHAT_LIST_MAX_AGE_MS = 30 * 60_000L
 
         /**
          * The chat list's own parameters (iOS `profileSessionsPath`,

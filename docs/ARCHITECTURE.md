@@ -90,7 +90,8 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
 
 - **`data/`**. App logic and state, no UI: `Connection` is the dashboard client facade (WebSocket RPC plus plugin REST, reconnect,
   profiles, sessions, prompts, approvals; cold-launch `resumeSaved` dials immediately when a network path is usable, and session/catalog
-  reads run chat and cron pages plus `SessionsViewModel` metadata calls in parallel, the chats showing without waiting for the metadata); `ChatReducer` (`data/ChatReducer.kt`) is the pure chat state machine; `ChatCache`
+  reads run chat and cron pages plus `SessionsViewModel` metadata calls in parallel, the chats showing without waiting for the metadata; `Connection.sessions` walks up to 25 pages of 200 chats and keeps
+  that walk, so a change event reads the newest page alone while the host's total and the chats changed here say the rest still stands); `ChatReducer` (`data/ChatReducer.kt`) is the pure chat state machine; `ChatCache`
   (`data/ChatCache.kt`) is the offline copy of the chat list, opened chats, and normalized per-dashboard `bots.json` roster; `LocalChatNoteStore` (`data/LocalChatNoteStore.kt`)
   keeps device-local chat notes (Hermes in-chat notices) per dashboard in the same cache root; `CredentialVault` (`data/CredentialVault.kt`)
   is Settings > Passwords & logins over `vault.*`, each call pinned to its page's dashboard and profile, with typed secrets only in the

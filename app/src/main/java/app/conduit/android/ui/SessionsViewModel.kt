@@ -210,6 +210,8 @@ class SessionsViewModel(
             sessionsChanged
                 .debounce(RELOAD_DEBOUNCE_MS)
                 .collect {
+                    // A read under way finishes first: a long list takes longer than a busy host waits between two changes.
+                    reloadJob?.join()
                     profileSnapshots.remove(_state.value.currentProfile)
                     reload()
                 }
@@ -273,6 +275,7 @@ class SessionsViewModel(
     /** Pull-to-refresh. */
     fun refresh() {
         categoryStore?.refresh()
+        connection.forgetWholeChatList()
         reloadJob?.cancel()
         reloadJob = viewModelScope.launch {
             profileSnapshots.remove(_state.value.currentProfile)

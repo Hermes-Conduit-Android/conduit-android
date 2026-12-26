@@ -90,11 +90,11 @@ class GroupRoomTest {
     @Test
     fun `replay trims to the tail window only past the retained limit`() {
         val r = GroupRoomReplay("r1")
-        r.adopt(page(*(1..400).map { event(it) }.toTypedArray()))
-        assertEquals(400, r.events.size)
-        r.adopt(page(event(401)))
-        assertEquals(GroupRoomReplay.TAIL_WINDOW, r.events.size)
-        assertEquals(401, r.cursor)
+        r.adopt(page(*(1..1_000).map { event(it) }.toTypedArray()))
+        assertEquals(1_000, r.events.size)
+        r.adopt(page(event(1_001)))
+        assertEquals(500, r.events.size)
+        assertEquals(1_001, r.cursor)
     }
 
     @Test
@@ -250,8 +250,17 @@ class GroupRoomTest {
         var disbanded = false
         var sendFails = 0
         var working = false
+        /** Stands in for Hermes' 2 MB page budget. */
+        var pageFits = Int.MAX_VALUE
 
-        private fun room() = """{"room_id":"r1","name":"Crew","members":[{"member_id":"ann","profile":"ann","handle":"ann","display_name":"Ann"}],"disbanded_at":${if (disbanded) "5.0" else "null"}}"""
+        private fun room() = """{"room_id":"r1","name":"Crew","members":[{"member_id":"ann","profile":"ann","handle":"ann","display_name":"Ann"}],"disbanded_at":${if (disbanded) "5.0" else "null"},"latest_seq":$latestSeq}"""
+
+        private val latestSeq get() = log.maxOfOrNull { Json.parseToJsonElement(it).jsonObject["seq"]!!.jsonPrimitive.content.toInt() } ?: 0
+
+        fun post(count: Int) = repeat(count) {
+            val seq = log.size + 1
+            log += """{"room_id":"r1","seq":$seq,"event_id":"e$seq","kind":"message.user","actor":{"kind":"user","id":"u"},"payload":{"text":"m$seq"}}"""
+        }
 
         override suspend fun call(method: String, params: JsonObject?): JsonElement {
             calls += method to params
@@ -260,8 +269,11 @@ class GroupRoomTest {
                     "groups.state" -> """{"room":${room()},"driver_status":{"working":$working},"context":{"purpose":"p"}}"""
                     "groups.log" -> {
                         val since = params!!["since_seq"]!!.jsonPrimitive.content.toInt()
-                        val evs = log.filter { Json.parseToJsonElement(it).jsonObject["seq"]!!.jsonPrimitive.content.toInt() > since }
-                        """{"events":[${evs.joinToString(",")}],"latest_seq":${log.size},"has_more":false}"""
+                        // Hermes pages forward from since_seq, 100 events unless asked for more.
+                        val limit = params["limit"]?.jsonPrimitive?.content?.toInt() ?: 100
+                        val evs = log.filter { Json.parseToJsonElement(it).jsonObject["seq"]!!.jsonPrimitive.content.toInt() > since }.take(minOf(limit, pageFits))
+                        val cursor = evs.lastOrNull()?.let { Json.parseToJsonElement(it).jsonObject["seq"]!!.jsonPrimitive.content.toInt() } ?: since
+                        """{"events":[${evs.joinToString(",")}],"latest_seq":$latestSeq,"has_more":${cursor < latestSeq}}"""
                     }
                     "groups.send" -> {
                         if (sendFails > 0) { sendFails--; throw java.io.IOException("offline") }
@@ -293,6 +305,44 @@ class GroupRoomTest {
         assertTrue(session.send("  second "))
         assertEquals(listOf("first", "second"), session.state.value.rows.map { (it as GroupRow.User).text })
         assertNull(session.state.value.pendingText)
+    }
+
+    @Test
+    fun `a long room opens on its newest events, not its oldest`() = runBlocking {
+        val gw = FakeGateway().apply { post(700) }
+        val api = GroupsApi(gw)
+        val session = GroupRoomSession(api, api.list0())
+        session.open()
+        assertEquals((201..700).toList(), session.state.value.rows.map { it.seq })
+        gw.post(1)
+        session.poll()
+        assertEquals((201..701).toList(), session.state.value.rows.map { it.seq })
+
+        // A gap in the log rebuilds from the newest too.
+        gw.post(2)
+        gw.log.removeAt(701)
+        session.poll()
+        assertEquals(703, session.state.value.rows.last().seq)
+        assertEquals(204, session.state.value.rows.first().seq)
+    }
+
+    @Test
+    fun `a room whose events are too large for one page still opens on its newest`() = runBlocking {
+        val gw = FakeGateway().apply { post(700); pageFits = 200 }
+        val api = GroupsApi(gw)
+        val session = GroupRoomSession(api, api.list0())
+        session.open()
+        assertEquals((201..700).toList(), session.state.value.rows.map { it.seq })
+    }
+
+    @Test
+    fun `a room asks for no more events than its host gives at once`() = runBlocking {
+        val gw = FakeGateway().apply { post(300) }
+        val api = GroupsApi(gw)
+        val capabilities = GroupDecoders.capabilities(json("""{"protocol_version":2,"methods":["groups.log"],"max_log_limit":100}"""))
+        val session = GroupRoomSession(api, api.list0(), capabilities)
+        session.open()
+        assertEquals((201..300).toList(), session.state.value.rows.map { it.seq })
     }
 
     @Test
