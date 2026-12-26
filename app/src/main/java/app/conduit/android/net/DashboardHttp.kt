@@ -526,7 +526,7 @@ class DashboardHttp(
     /**
      * A picture's bytes from an absolute dashboard URL, bounded like iOS'
      * `BoundedRemoteImage` so a reply can't hand the viewer a 300 MB file.
-     * Callers pass `DataURLLimits.MAX_DECODED_BYTES`.
+     * [maxBytes] is the caller's: `DataURLLimits.MAX_DECODED_BYTES` for a picture.
      */
     suspend fun bytes(url: String, maxBytes: Long): ByteArray? = withContext(Dispatchers.IO) {
         val builder = try {

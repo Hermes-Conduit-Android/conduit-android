@@ -218,9 +218,10 @@ class AttachmentsTest {
     @Test
     fun aDataUrlMayHoldThirtyTwoMegabytesAndLineBreaks() {
         assertEquals(32 * 1024 * 1024, DataURLLimits.MAX_DECODED_BYTES)
-        val picture = ByteArray(20 * 1024 * 1024) { it.toByte() }
+        val picture = ByteArray(DataURLLimits.MAX_DECODED_BYTES) { it.toByte() }
         val url = "data:image/png;base64," + Base64.getMimeEncoder().encodeToString(picture)
         assertArrayEquals(picture, DataURLLimits.decodeBase64DataUrl(url, prefix = "DATA:image/"))
+        assertFalse("one group more", DataURLLimits.isBoundedBase64DataUrl(url + "AAAA"))
     }
 
     // --- picture upload (iOS PictureUpload.swift:12-30) ---

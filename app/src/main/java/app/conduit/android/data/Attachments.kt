@@ -361,7 +361,10 @@ object DataURLLimits {
         if (!header.lowercase().startsWith("data:")) return false
         if (!header.contains(";base64", ignoreCase = true)) return false
         if (prefix != null && !value.startsWith(prefix, ignoreCase = true)) return false
-        return isBase64CharacterCountWithinLimit(value.length - comma - 1)
+        val characters = value.length - comma - 1
+        // Line breaks don't count. They are looked for only when they could make the difference.
+        return isBase64CharacterCountWithinLimit(characters) ||
+            isBase64CharacterCountWithinLimit(characters - value.count { it == '\n' || it == '\r' })
     }
 
     fun decodeBase64DataUrl(value: String, prefix: String? = null): ByteArray? {
