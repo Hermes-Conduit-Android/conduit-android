@@ -788,8 +788,6 @@
     <string name="l_45d2b734167f" formatted="false">"Bu dosya Hermes sunucunuzda değişti"</string>
     <string name="l_45dba83ab457" formatted="false">"Henüz çözülen yok"</string>
     <string name="l_45dbdd70502e" formatted="false">"Hareketli"</string>
-    <string name="l_45ddf4aabf44_one" formatted="false">"%s dosya daha dışarıda bırakıldı."</string>
-    <string name="l_45ddf4aabf44_other" formatted="false">"%s dosya daha dışarıda bırakıldı."</string>
     <string name="l_45dfa907c938" formatted="false">"Cloudflare İstemci Kimliği"</string>
     <string name="l_45e118d0563e" formatted="false">"Normal"</string>
     <string name="l_45e36dd93e0f" formatted="false">"Yardımsever"</string>
@@ -910,8 +908,6 @@
     <string name="l_4ffc67b62aae" formatted="false">"Hafta içi"</string>
     <string name="l_50050d5b621c" formatted="false">"Ultra"</string>
     <string name="l_5005f7557ce2" formatted="false">"Her dakika"</string>
-    <string name="l_5014c9f9f9f1_one" formatted="false">"Bir paylaşım %s dosya taşıyabilir."</string>
-    <string name="l_5014c9f9f9f1_other" formatted="false">"Bir paylaşım %s dosya taşıyabilir."</string>
     <string name="l_5019d0963166" formatted="false">"Hermes'e gönderildi."</string>
     <string name="l_50213704433e" formatted="false">"Kod çalıştırıyor"</string>
     <string name="l_502b0d6570a8" formatted="false">"Becerilerde ara"</string>

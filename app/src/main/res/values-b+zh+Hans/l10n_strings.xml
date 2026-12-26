@@ -983,7 +983,6 @@
     <string name="l_45d2b734167f" formatted="false">"此文件已在你的 Hermes 主机上更改"</string>
     <string name="l_45dba83ab457" formatted="false">"还没有已解决的工作"</string>
     <string name="l_45dbdd70502e" formatted="false">"活泼"</string>
-    <string name="l_45ddf4aabf44_other" formatted="false">"另有 %s 个文件未包含。"</string>
     <string name="l_45dfa907c938" formatted="false">"Cloudflare 客户端 ID"</string>
     <string name="l_45e118d0563e" formatted="false">"普通"</string>
     <string name="l_45e36dd93e0f" formatted="false">"乐于助人"</string>
@@ -1136,7 +1135,6 @@
     <string name="l_50050d5b621c" formatted="false">"超高"</string>
     <string name="l_5005f7557ce2" formatted="false">"每分钟"</string>
     <string name="l_500f7927a419" formatted="false">"这个中继器会发送到其他应用，而非 Conduit。请检查中继器的应用 ID。"</string>
-    <string name="l_5014c9f9f9f1_other" formatted="false">"一次共享最多可包含 %s 个文件。"</string>
     <string name="l_5019d0963166" formatted="false">"已发送给 Hermes。"</string>
     <string name="l_50213704433e" formatted="false">"正在运行代码"</string>
     <string name="l_502b0d6570a8" formatted="false">"搜索技能…"</string>

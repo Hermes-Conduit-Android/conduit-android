@@ -802,9 +802,6 @@
     <string name="l_45d2b734167f" formatted="false">"Este archivo cambió en tu host de Hermes"</string>
     <string name="l_45dba83ab457" formatted="false">"Aún no hay nada resuelto"</string>
     <string name="l_45dbdd70502e" formatted="false">"Animada"</string>
-    <string name="l_45ddf4aabf44_many" formatted="false">"Se omitieron %s archivos más."</string>
-    <string name="l_45ddf4aabf44_one" formatted="false">"Se omitió %s archivo más."</string>
-    <string name="l_45ddf4aabf44_other" formatted="false">"Se omitieron %s archivos más."</string>
     <string name="l_45dfa907c938" formatted="false">"ID de cliente de Cloudflare"</string>
     <string name="l_45e118d0563e" formatted="false">"Normal"</string>
     <string name="l_45e36dd93e0f" formatted="false">"Servicial"</string>
@@ -927,9 +924,6 @@
     <string name="l_4ffc67b62aae" formatted="false">"Entre semana"</string>
     <string name="l_50050d5b621c" formatted="false">"Ultra"</string>
     <string name="l_5005f7557ce2" formatted="false">"Cada minuto"</string>
-    <string name="l_5014c9f9f9f1_many" formatted="false">"Se pueden compartir %s archivos a la vez."</string>
-    <string name="l_5014c9f9f9f1_one" formatted="false">"Se puede compartir %s archivo a la vez."</string>
-    <string name="l_5014c9f9f9f1_other" formatted="false">"Se pueden compartir %s archivos a la vez."</string>
     <string name="l_5019d0963166" formatted="false">"Enviado a Hermes."</string>
     <string name="l_50213704433e" formatted="false">"Ejecutando código"</string>
     <string name="l_502b0d6570a8" formatted="false">"Buscar habilidades"</string>

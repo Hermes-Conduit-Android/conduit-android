@@ -65,10 +65,6 @@ object ShareIntentReader {
                 }
             }
         }
-        if (content.droppedFiles > 0) {
-            problems += trf("%s more files were left out.", content.droppedFiles.toString()) + " " +
-                trf("One share can carry %s files.", ShareDraftLimits.MAXIMUM_ATTACHMENTS.toString())
-        }
         if (content.textWasCut) {
             problems += trf("The text was cut to its first %s characters.", ShareDraftLimits.MAXIMUM_TEXT_CHARACTERS.toString())
         }

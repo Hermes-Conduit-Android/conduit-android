@@ -2,11 +2,10 @@ package app.conduit.android.launch
 
 /**
  * What one share into Conduit can carry (iOS `ShareDraftLimits`,
- * Shared/ShareDraft/ShareDraftEnvelope.swift). Pure, so it is unit tested.
+ * Shared/ShareDraft/ShareDraftEnvelope.swift), except that every file a share
+ * brings is kept. Pure, so it is unit tested.
  */
 object ShareDraftLimits {
-    /** Files and pictures in one share. */
-    const val MAXIMUM_ATTACHMENTS = 10
     /** Shared text past this is cut (a whole web page pasted as text). */
     const val MAXIMUM_TEXT_CHARACTERS = 100_000
     /** And past this many bytes of UTF-8, for text heavy in emoji or scripts. */
@@ -32,7 +31,7 @@ object ShareDraftLimits {
  * The words of a share and the files it points at, before any file is read.
  * [text] is the shared text, with a shared subject on top when the text lacks it.
  */
-data class ShareDraftContent(val text: String, val uris: List<String>, val droppedFiles: Int, val textWasCut: Boolean = false)
+data class ShareDraftContent(val text: String, val uris: List<String>, val textWasCut: Boolean = false)
 
 object ShareDraftBuilder {
     /**
@@ -50,13 +49,11 @@ object ShareDraftBuilder {
             else -> title
         }
         val distinct = uris.filter { it.isNotBlank() }.distinct()
-        val kept = distinct.take(ShareDraftLimits.MAXIMUM_ATTACHMENTS)
         val cut = ShareDraftLimits.truncated(joined)
         return ShareDraftContent(
             text = cut,
             textWasCut = cut.length < joined.length,
-            uris = kept,
-            droppedFiles = distinct.size - kept.size,
+            uris = distinct,
         )
     }
 }

@@ -816,10 +816,6 @@
     <string name="l_45d2b734167f" formatted="false">"Этот файл изменился на хосте Hermes"</string>
     <string name="l_45dba83ab457" formatted="false">"Пока ничего не решено"</string>
     <string name="l_45dbdd70502e" formatted="false">"Оживлённый"</string>
-    <string name="l_45ddf4aabf44_few" formatted="false">"Не добавлены ещё %s файла."</string>
-    <string name="l_45ddf4aabf44_many" formatted="false">"Не добавлено ещё %s файлов."</string>
-    <string name="l_45ddf4aabf44_one" formatted="false">"Не добавлен ещё %s файл."</string>
-    <string name="l_45ddf4aabf44_other" formatted="false">"Не добавлено ещё %s файла."</string>
     <string name="l_45dfa907c938" formatted="false">"ID клиента Cloudflare"</string>
     <string name="l_45e118d0563e" formatted="false">"Обычный"</string>
     <string name="l_45e36dd93e0f" formatted="false">"Отзывчивый"</string>
@@ -944,10 +940,6 @@
     <string name="l_4ffc67b62aae" formatted="false">"По будням"</string>
     <string name="l_50050d5b621c" formatted="false">"Ультра"</string>
     <string name="l_5005f7557ce2" formatted="false">"Каждую минуту"</string>
-    <string name="l_5014c9f9f9f1_few" formatted="false">"За один раз можно поделиться %s файлами."</string>
-    <string name="l_5014c9f9f9f1_many" formatted="false">"За один раз можно поделиться %s файлами."</string>
-    <string name="l_5014c9f9f9f1_one" formatted="false">"За один раз можно поделиться %s файлом."</string>
-    <string name="l_5014c9f9f9f1_other" formatted="false">"За один раз можно поделиться %s файла."</string>
     <string name="l_5019d0963166" formatted="false">"Отправлено Hermes."</string>
     <string name="l_50213704433e" formatted="false">"Выполняет код"</string>
     <string name="l_502b0d6570a8" formatted="false">"Поиск навыков"</string>

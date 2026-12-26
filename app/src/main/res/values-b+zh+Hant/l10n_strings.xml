@@ -983,7 +983,6 @@
     <string name="l_45d2b734167f" formatted="false">"此檔案已在你的 Hermes 主機上更改"</string>
     <string name="l_45dba83ab457" formatted="false">"還沒有已解決的工作"</string>
     <string name="l_45dbdd70502e" formatted="false">"生動"</string>
-    <string name="l_45ddf4aabf44_other" formatted="false">"另有 %s 個檔案未包含。"</string>
     <string name="l_45dfa907c938" formatted="false">"Cloudflare 用戶端 ID"</string>
     <string name="l_45e118d0563e" formatted="false">"一般"</string>
     <string name="l_45e36dd93e0f" formatted="false">"樂於助人"</string>
@@ -1136,7 +1135,6 @@
     <string name="l_50050d5b621c" formatted="false">"極致"</string>
     <string name="l_5005f7557ce2" formatted="false">"每分鐘"</string>
     <string name="l_500f7927a419" formatted="false">"這個中繼器會傳送給其他應用程式，而非 Conduit。請檢查中繼器的應用程式 ID。"</string>
-    <string name="l_5014c9f9f9f1_other" formatted="false">"一次分享最多可包含 %s 個檔案。"</string>
     <string name="l_5019d0963166" formatted="false">"已傳送給 Hermes。"</string>
     <string name="l_50213704433e" formatted="false">"正在執行程式碼"</string>
     <string name="l_502b0d6570a8" formatted="false">"搜尋技能"</string>

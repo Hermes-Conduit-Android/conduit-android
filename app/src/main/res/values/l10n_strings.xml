@@ -1025,10 +1025,6 @@
     <string name="l_45d2b734167f" formatted="false">"This file changed on your Hermes host"</string>
     <string name="l_45dba83ab457" formatted="false">"Nothing resolved yet"</string>
     <string name="l_45dbdd70502e" formatted="false">"Animated"</string>
-    <string name="l_45ddf4aabf44_few" formatted="false">"%s more files were left out."</string>
-    <string name="l_45ddf4aabf44_many" formatted="false">"%s more files were left out."</string>
-    <string name="l_45ddf4aabf44_one" formatted="false">"%s more file was left out."</string>
-    <string name="l_45ddf4aabf44_other" formatted="false">"%s more files were left out."</string>
     <string name="l_45dfa907c938" formatted="false">"Cloudflare Client ID"</string>
     <string name="l_45e118d0563e" formatted="false">"Normal"</string>
     <string name="l_45e36dd93e0f" formatted="false">"Helpful"</string>
@@ -1187,10 +1183,6 @@
     <string name="l_50050d5b621c" formatted="false">"Ultra"</string>
     <string name="l_5005f7557ce2" formatted="false">"Every minute"</string>
     <string name="l_500f7927a419" formatted="false">"This relay sends to another app, not Conduit. Check the relay's app id."</string>
-    <string name="l_5014c9f9f9f1_few" formatted="false">"One share can carry %s files."</string>
-    <string name="l_5014c9f9f9f1_many" formatted="false">"One share can carry %s files."</string>
-    <string name="l_5014c9f9f9f1_one" formatted="false">"One share can carry %s file."</string>
-    <string name="l_5014c9f9f9f1_other" formatted="false">"One share can carry %s files."</string>
     <string name="l_5019d0963166" formatted="false">"Sent to Hermes."</string>
     <string name="l_50213704433e" formatted="false">"Running code"</string>
     <string name="l_502b0d6570a8" formatted="false">"Search skills"</string>
