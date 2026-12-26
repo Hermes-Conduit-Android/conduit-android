@@ -11,6 +11,7 @@ import androidx.core.content.FileProvider
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
+import java.nio.ByteBuffer
 import java.util.Base64
 import java.util.Locale
 import java.util.UUID
@@ -49,12 +50,11 @@ data class Attachment(
 }
 
 /**
- * The largest file Conduit stages for upload. Device-only preference, like
- * Hermes Desktop's: 16 MB by default, up to what Hermes takes from a phone.
+ * The largest file Conduit stages for upload. Device-only preference. The
+ * default is all Hermes takes: iOS and Hermes Desktop start at 16 MB because
+ * they hold a file in memory to send it, and here a large one is streamed.
  */
 object AttachmentSizeLimit {
-    const val DEFAULT_MEGABYTES = 16
-
     /**
      * The largest file sent as base64 in one JSON-RPC frame (`Connection.attachFile`). OkHttp
      * closes the socket on a message over 16 MB, which base64 fills with 12 MB of file.
@@ -63,6 +63,7 @@ object AttachmentSizeLimit {
 
     /** What the upload route for larger files takes (`Connection.uploadFile`); iOS sends 256 MB in one frame. */
     const val HOST_MAXIMUM_MEGABYTES = 100
+    const val DEFAULT_MEGABYTES = HOST_MAXIMUM_MEGABYTES
     val CHOICES = listOf(8, 16, 32, 64, 100)
 
     fun clampedMegabytes(value: Int): Int =
@@ -342,11 +343,12 @@ object PastedText {
 
 /**
  * The bounds on base64 data URLs and their decoded bytes. Port of iOS
- * `DataURLLimits.swift`: a picture or page past 16 MB is refused before
- * anything is decoded, so a reply can never OOM the phone.
+ * `DataURLLimits.swift`: a larger picture or page is refused before anything
+ * is decoded, so a reply can never OOM the phone. iOS stops at 16 MB, which is
+ * also all Hermes' own file route (`/api/fs/read-data-url`) sends.
  */
 object DataURLLimits {
-    const val MAX_DECODED_BYTES = 16 * 1024 * 1024
+    const val MAX_DECODED_BYTES = 32 * 1024 * 1024
     const val MAX_BASE64_CHARACTERS = ((MAX_DECODED_BYTES + 2) / 3) * 4
 
     fun isBase64CharacterCountWithinLimit(count: Int): Boolean =
@@ -358,36 +360,69 @@ object DataURLLimits {
         val header = value.substring(0, comma)
         if (!header.lowercase().startsWith("data:")) return false
         if (!header.contains(";base64", ignoreCase = true)) return false
-        if (prefix != null && !value.lowercase().startsWith(prefix.lowercase())) return false
-        val encoded = value.substring(comma + 1)
-        return isBase64CharacterCountWithinLimit(encoded.length)
+        if (prefix != null && !value.startsWith(prefix, ignoreCase = true)) return false
+        return isBase64CharacterCountWithinLimit(value.length - comma - 1)
     }
 
     fun decodeBase64DataUrl(value: String, prefix: String? = null): ByteArray? {
         if (!isBoundedBase64DataUrl(value, prefix)) return null
-        val comma = value.indexOf(',')
-        val encoded = value.substring(comma + 1).filterNot { it == '\n' || it == '\r' }
-        val bytes = try {
-            Base64.getDecoder().decode(encoded)
+        // One copy of the text, its line breaks taken out in place: at the limit each copy is 43 MB.
+        val encoded = value.toByteArray(Charsets.ISO_8859_1)
+        val start = encoded.indexOf(','.code.toByte()) + 1
+        var end = start
+        for (i in start until encoded.size) {
+            if (encoded[i] != '\n'.code.toByte() && encoded[i] != '\r'.code.toByte()) encoded[end++] = encoded[i]
+        }
+        val decoded = try {
+            Base64.getDecoder().decode(ByteBuffer.wrap(encoded, start, end - start))
         } catch (_: IllegalArgumentException) {
             return null
         }
+        val bytes = decoded.array().let { if (it.size == decoded.limit()) it else it.copyOf(decoded.limit()) }
         if (bytes.isEmpty() || bytes.size > MAX_DECODED_BYTES) return null
         return bytes
     }
 }
 
 /**
- * How a picture a message sends is prepared (iOS `PictureUpload.swift:12-80`):
- * models take about 2,000 px per picture, so a larger one goes as a JPEG of
- * that size rather than several megabytes in one socket frame.
+ * How a picture a message sends is prepared (iOS `PictureUpload.swift:12-80`).
+ * One up to 2048 px goes as it is. iOS scales a larger one to that size; here
+ * it keeps up to 4096 px, so Hermes can read smaller print in it, as long as it
+ * stays within [TARGET_BYTES].
  */
 object PictureUpload {
-    const val MAX_PIXEL_SIZE = 2048
+    const val UNTOUCHED_PIXEL_SIZE = 2048
+
+    /** The longest sides a larger picture is tried at, until it is within [TARGET_BYTES]. */
+    val PIXEL_SIZES = listOf(4096, 3072, 2048)
+
+    /**
+     * 5 MB once in base64: providers refuse more (Hermes then shrinks it and asks again), and on
+     * a slow link one long socket message keeps Hermes' ping waiting until it drops the connection.
+     */
+    const val TARGET_BYTES = 5L * 1024 * 1024 * 3 / 4
+
+    /** What one message's pictures may add up to in Hermes (`gateway.max_inbound_media_bytes`). */
+    private const val MESSAGE_BYTES = 128L * 1024 * 1024
+
+    /** [TARGET_BYTES], or less for each of so many large [pictures] that Hermes would refuse the message. */
+    fun targetBytes(pictures: Int): Long = minOf(TARGET_BYTES, MESSAGE_BYTES / max(1, pictures))
+
+    /** The most pixels decoded at once, 100 MB of bitmap: a 24 MP photo whole, a larger one at half its size. */
+    const val MAX_DECODED_PIXELS = 25_000_000L
     const val JPEG_QUALITY = 85
 
     fun shouldResize(width: Int, height: Int): Boolean =
-        max(width, height) > MAX_PIXEL_SIZE
+        max(width, height) > UNTOUCHED_PIXEL_SIZE
+
+    /** The decoder's `inSampleSize`, for a bitmap not far over [pixelSize] and within [MAX_DECODED_PIXELS]. */
+    fun sampleSize(width: Int, height: Int, pixelSize: Int): Int {
+        var sample = 1
+        while (max(width, height) / sample > pixelSize * 3 / 2 ||
+            (width / sample).toLong() * (height / sample) > MAX_DECODED_PIXELS
+        ) sample *= 2
+        return sample
+    }
 
     /** A picture with see-through pixels stays a PNG; anything else is a JPEG. */
     fun outputMimeType(seeThrough: Boolean): String =
@@ -1092,7 +1127,7 @@ object AttachmentStaging {
         if (sniffed != null && AttachmentTypePolicy.needsJpegTranscode(type)) {
             val jpegName = AttachmentTypePolicy.jpegFilename(fileName)
             val jpegFile = destination(current.parentFile!!, jpegName)
-            val jpegMime = writeResized(current, jpegFile, PictureUpload.MAX_PIXEL_SIZE, force = true)
+            val jpegMime = writeForUpload(current, jpegFile)
             if (jpegMime == null) {
                 // Not a picture this phone can decode: it goes as a file.
                 sniffed = null
@@ -1159,6 +1194,17 @@ object AttachmentStaging {
         return mime.takeIf { it.startsWith("image/") }
     }
 
+    /** Writes [source] at the largest of [PictureUpload.PIXEL_SIZES] within [targetBytes]; the last one may be over it. */
+    internal fun writeForUpload(source: File, destination: File, targetBytes: Long = PictureUpload.TARGET_BYTES): String? {
+        var mime: String? = null
+        for (pixelSize in PictureUpload.PIXEL_SIZES) {
+            mime = writeResized(source, destination, pixelSize, force = true)
+            if (mime != null && destination.length() <= targetBytes) break
+        }
+        if (mime == null) destination.delete()
+        return mime
+    }
+
     /**
      * Decodes a picture sampled to [maxPixelSize] and writes it out. Nil when
      * the bytes aren't a picture this phone can read.
@@ -1173,12 +1219,8 @@ object AttachmentStaging {
         BitmapFactory.decodeFile(source.absolutePath, bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
         if (!force && !PictureUpload.shouldResize(bounds.outWidth, bounds.outHeight)) return null
-        // Sample down while the decode would still be well over the target,
-        // so a 12 MP photo never lands in memory at full size.
-        var sample = 1
-        while (max(bounds.outWidth, bounds.outHeight) / sample > maxPixelSize * 3 / 2) sample *= 2
         val options = BitmapFactory.Options().apply {
-            inSampleSize = sample
+            inSampleSize = PictureUpload.sampleSize(bounds.outWidth, bounds.outHeight, maxPixelSize)
             inPreferredConfig = Bitmap.Config.ARGB_8888
         }
         val bitmap = try {
@@ -1223,15 +1265,16 @@ object AttachmentStaging {
     }
 
     /**
-     * A picture prepared for its upload: resized to at most 2048 px when it is
-     * larger (iOS `PictureUpload.resized`, PictureUpload.swift:12-50), its name
-     * typed by the bytes it now holds.
+     * A picture prepared for its upload: re-encoded by [writeForUpload] when it
+     * is over 2048 px (iOS `PictureUpload.resized`, PictureUpload.swift:12-50),
+     * its name typed by the bytes it now holds.
      */
     data class UploadFile(val bytes: ByteArray, val name: String, val mimeType: String)
 
-    /** Null when the picture can't be read, or is still too large for one frame. */
+    /** Null when the picture can't be read, or is still too large for one frame. [pictures] is how many the message has. */
     fun preparePicture(
         attachment: Attachment,
+        pictures: Int = 1,
         limitMegabytes: Int = AttachmentSizeLimit.INLINE_MAXIMUM_MEGABYTES,
     ): UploadFile? {
         val file = fileOf(attachment) ?: return null
@@ -1250,7 +1293,7 @@ object AttachmentStaging {
             return UploadFile(bytes, attachment.name, AttachmentTypePolicy.mimeType(attachment.mimeType))
         }
         val temp = File(file.parentFile ?: return null, "upload-" + UUID.randomUUID())
-        val mime = writeResized(file, temp, PictureUpload.MAX_PIXEL_SIZE, force = true) ?: return null
+        val mime = writeForUpload(file, temp, PictureUpload.targetBytes(pictures)) ?: return null
         val bytes = try {
             if (AttachmentSizeLimit.allows(temp.length(), limitMegabytes)) temp.readBytes() else null
         } catch (_: Throwable) {

@@ -159,7 +159,7 @@ class ChatAttachmentsTest {
             uri = File(folder.root, "clip.mp4").toURI().toString(),
             mimeType = "video/mp4",
             kind = AttachmentKind.Video,
-            byteCount = 20L * 1024 * 1024,
+            byteCount = 101L * 1024 * 1024,
         )
         vm.addAttachment(attachment)
 
@@ -167,7 +167,7 @@ class ChatAttachmentsTest {
         advanceUntilIdle()
 
         assertEquals(
-            "clip.mp4 is larger than the 16 MB attachment limit. You can raise the limit in Settings › Chat.",
+            "clip.mp4 is larger than the 100 MB Hermes takes.",
             vm.state.value.error,
         )
         assertTrue(conn.attachFileCalls.isEmpty())
@@ -178,11 +178,11 @@ class ChatAttachmentsTest {
     }
 
     @Test
-    fun `a twelve megabyte file sends under the sixteen megabyte limit`() = runTest {
+    fun `a ninety megabyte file is uploaded without raising a limit first`() = runTest {
         val conn = FakeConnection()
         val vm = ChatViewModel(conn, ids, ioDispatcher = dispatcher)
         advanceUntilIdle()
-        val attachment = sizedDocument("twelve.bin", 12L * 1024 * 1024)
+        val attachment = sizedDocument("ninety.bin", 90L * 1024 * 1024)
         vm.addAttachment(attachment)
 
         vm.send("send it")
@@ -190,8 +190,8 @@ class ChatAttachmentsTest {
 
         val (id, file, name) = conn.uploadFileCalls.single()
         assertEquals(live, id)
-        assertEquals(12L * 1024 * 1024, file.length())
-        assertEquals("twelve.bin", name)
+        assertEquals(90L * 1024 * 1024, file.length())
+        assertEquals("ninety.bin", name)
         assertTrue(conn.attachFileCalls.isEmpty())
         assertEquals(listOf(live to "@file:/staged/file.txt\n\nsend it"), conn.sendCalls)
         assertTrue(vm.attachments.value.isEmpty())
@@ -288,14 +288,14 @@ class ChatAttachmentsTest {
         val conn = FakeConnection()
         val vm = ChatViewModel(conn, ids, ioDispatcher = dispatcher)
         advanceUntilIdle()
-        val attachment = sizedDocument("grew.bin", 20L * 1024 * 1024, byteCount = 12L * 1024 * 1024)
+        val attachment = sizedDocument("grew.bin", 101L * 1024 * 1024, byteCount = 12L * 1024 * 1024)
         vm.addAttachment(attachment)
 
         vm.send("send it")
         advanceUntilIdle()
 
         assertEquals(
-            "grew.bin is larger than the 16 MB attachment limit. You can raise the limit in Settings › Chat.",
+            "grew.bin is larger than the 100 MB Hermes takes.",
             vm.state.value.error,
         )
         assertTrue(conn.attachFileCalls.isEmpty())

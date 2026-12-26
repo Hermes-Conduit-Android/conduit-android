@@ -36,6 +36,8 @@ import app.conduit.android.data.Attachment
 import app.conduit.android.data.AttachmentKind
 import app.conduit.android.data.AttachmentSizeLimit
 import app.conduit.android.data.AttachmentStaging
+import app.conduit.android.data.ChatDeviceSettings
+import app.conduit.android.data.ChatDeviceSettingsValues
 import app.conduit.android.data.ComposerAction
 import java.io.ByteArrayInputStream
 import java.util.Base64
@@ -76,6 +78,7 @@ class ImagePasteFieldTest {
 
     @Before fun setUp() {
         AppStrings.resolver = null
+        ChatDeviceSettings.update(app) { it.copy(attachmentLimitMegabytes = 16) }
         composeRule.setContent {
             view = LocalView.current
             CompositionLocalProvider(LocalTextContextMenuToolbarProvider provides menuProbe) {
@@ -101,6 +104,7 @@ class ImagePasteFieldTest {
 
     @After fun tearDown() {
         AppStrings.resolver = null
+        ChatDeviceSettings.update(app) { ChatDeviceSettingsValues() }
         attachments.forEach(AttachmentStaging::delete)
     }
 
@@ -225,7 +229,7 @@ class ImagePasteFieldTest {
     }
 
     @Test fun `a picture over the attachment limit is refused`() {
-        copyPicture(ByteArray(AttachmentSizeLimit.byteLimit().toInt() + 1))
+        copyPicture(ByteArray(AttachmentSizeLimit.byteLimit(16).toInt() + 1))
         pressCtrlV()
         composeRule.waitUntil(5_000) { problems.isNotEmpty() }
         assertTrue(problems.single(), "larger than the 16 MB attachment limit" in problems.single())
@@ -235,7 +239,7 @@ class ImagePasteFieldTest {
     @Test fun `a refused picture is still named when another one joins`() {
         val large = Uri.parse("content://test.provider/large")
         shadowOf(app.contentResolver)
-            .registerInputStream(large, ByteArrayInputStream(ByteArray(AttachmentSizeLimit.byteLimit().toInt() + 1)))
+            .registerInputStream(large, ByteArrayInputStream(ByteArray(AttachmentSizeLimit.byteLimit(16).toInt() + 1)))
         shadowOf(app.contentResolver).registerInputStream(picture, ByteArrayInputStream(png))
         copy(ClipData("pictures", arrayOf("image/png"), ClipData.Item(large)).apply { addItem(ClipData.Item(picture)) })
         pressCtrlV()
