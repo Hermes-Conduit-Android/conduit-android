@@ -38,6 +38,9 @@ interface VoiceCall {
     /** True once the microphone / speech recognizer is open and ready to capture speech. */
     val isListeningReady: Boolean get() = true
 
+    /** Whether the microphone hears a voice right now; null when this mode can't tell. */
+    val hearsVoice: Boolean? get() = null
+
     /** Push to talk applies to this call (Settings > Voice > Push to talk): the screen shows a hold button. */
     val isPushToTalk: Boolean get() = false
     val isPushToTalkHeld: Boolean get() = false

@@ -1709,6 +1709,11 @@ what the bot is doing by name ("Luna is thinking"), or calls it Hermes if it
 has no name. It says "Starting microphone…" until the phone is ready to hear
 you, then "Listening".
 
+In Classic, a soft rim in your accent color lights around the orb while the
+microphone hears a voice, and fades when you stop. If it hears none for 6
+seconds, the screen says so. An open microphone that picks up nothing no
+longer looks the same as one that hears you.
+
 ### Let Hermes change settings
 
 Ask Hermes to change Conduit ("turn on Read replies aloud", "keep live

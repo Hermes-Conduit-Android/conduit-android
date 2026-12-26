@@ -10,6 +10,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -71,7 +72,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -125,6 +129,7 @@ import app.conduit.android.voice.live.LocalLiveRedirectResult
 import app.conduit.android.voice.live.WebRtcGptLivePeer
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlin.math.hypot
@@ -635,6 +640,19 @@ internal fun VoiceCallScreen(
             Haptics.selection(view)
         }
     }
+    val hearsVoice = classicListening && controller.hearsVoice == true
+    var noVoiceYet by remember(controller) { mutableStateOf(false) }
+    LaunchedEffect(controller, classicListening) {
+        noVoiceYet = false
+        if (!classicListening || controller.hearsVoice == null) return@LaunchedEffect
+        snapshotFlow { controller.isListeningReady }.first { it }
+        val voice = snapshotFlow { controller.hearsVoice }
+        if (withTimeoutOrNull(NO_VOICE_NOTICE_MILLIS) { voice.first { it == true } } == null) {
+            noVoiceYet = true
+            voice.first { it == true }
+            noVoiceYet = false
+        }
+    }
     val orbConnecting = connecting || (classicListening && !controller.isListeningReady)
     val orbState = state.toLiquidOrbState(paused = paused, connecting = orbConnecting)
     val orbOpacity = orbTargetOpacity(state = state, paused = paused, connecting = orbConnecting)
@@ -645,7 +663,8 @@ internal fun VoiceCallScreen(
     }
 
     val displayProfile = profileName.trim().ifEmpty { "Hermes" }
-    val (statusTitle, statusDetail) = voiceStatusCopy(controller, voiceMode, displayProfile)
+    val (statusTitle, usualDetail) = voiceStatusCopy(controller, voiceMode, displayProfile)
+    val statusDetail = if (noVoiceYet) tr("No voice heard yet. If you're speaking, check the microphone.") else usualDetail
 
     val headerTitle = if (live) tr("Voice call") else tr("Voice conversation")
     val headerSubtitle = buildList {
@@ -748,6 +767,7 @@ internal fun VoiceCallScreen(
             if (transcriptOpen) {
                 CallTranscriptPane(
                     orbState = orbState,
+                    hearsVoice = hearsVoice,
                     failed = failed,
                     statusTitle = statusTitle,
                     statusDetail = statusDetail,
@@ -758,6 +778,7 @@ internal fun VoiceCallScreen(
             } else {
                 CallOrbStage(
                     orbState = orbState,
+                    hearsVoice = hearsVoice,
                     audioLevel = orbAudioLevel,
                     animateOrb = animateOrb,
                     failed = failed,
@@ -877,6 +898,37 @@ internal fun VoiceCallScreen(
     }
 }
 
+/** How long an open microphone may hear no voice before the screen says so. */
+private const val NO_VOICE_NOTICE_MILLIS = 6_000L
+
+/** A soft accent rim around the orb while the microphone hears a voice, so an open but silent microphone looks different. */
+@Composable
+private fun Modifier.hearingGlow(hearsVoice: Boolean): Modifier {
+    val reduceMotion = rememberReduceMotion()
+    val glow by animateFloatAsState(
+        targetValue = if (hearsVoice) 1f else 0f,
+        animationSpec = tween(if (reduceMotion) 0 else if (hearsVoice) 120 else 450),
+        label = "hearingGlow",
+    )
+    val accent = ConduitColors.Accent
+    return drawBehind {
+        if (glow <= 0f) return@drawBehind
+        val rim = size.minDimension / 2f * LiquidOrbPresets.LISTENING.radius
+        val reach = size.minDimension / 2f * 1.12f
+        drawCircle(
+            brush = Brush.radialGradient(
+                (rim / reach) * 0.94f to Color.Transparent,
+                rim / reach to accent.copy(alpha = 0.55f * glow),
+                1f to Color.Transparent,
+                center = center,
+                radius = reach,
+            ),
+            radius = reach,
+        )
+        drawCircle(color = accent.copy(alpha = 0.9f * glow), radius = rim * 1.03f, style = Stroke(width = rim * 0.025f))
+    }
+}
+
 /**
  * The main orb stage matching iOS `LiveVoiceCallSheet.stage`:
  * centered Siri Liquid Glass orb, status title & detail beneath it, and a reserved
@@ -885,6 +937,7 @@ internal fun VoiceCallScreen(
 @Composable
 private fun CallOrbStage(
     orbState: LiquidOrbState,
+    hearsVoice: Boolean,
     audioLevel: Float,
     animateOrb: Boolean,
     failed: Boolean,
@@ -912,7 +965,7 @@ private fun CallOrbStage(
                 animates = animateOrb,
                 failed = failed,
                 targetAlpha = targetAlpha,
-                modifier = Modifier.size(orbSize),
+                modifier = Modifier.size(orbSize).hearingGlow(hearsVoice),
             )
             Spacer(Modifier.height(18.dp))
             Text(
@@ -995,6 +1048,7 @@ private fun CallOrbStage(
 @Composable
 private fun CallTranscriptPane(
     orbState: LiquidOrbState,
+    hearsVoice: Boolean,
     failed: Boolean,
     statusTitle: String,
     statusDetail: String,
@@ -1022,7 +1076,7 @@ private fun CallTranscriptPane(
                 audioLevel = 0f,
                 animates = false,
                 failed = failed,
-                modifier = Modifier.size(34.dp),
+                modifier = Modifier.size(34.dp).hearingGlow(hearsVoice),
             )
             Column(modifier = Modifier.weight(1f)) {
                 Text(

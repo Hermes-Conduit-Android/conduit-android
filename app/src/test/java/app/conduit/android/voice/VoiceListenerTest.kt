@@ -74,6 +74,24 @@ class VoiceListenerTest {
         assertEquals(VoiceListener.Result.Words("I was thinking."), result)
     }
 
+    @Test fun `hearing follows the voice, not the open microphone`() {
+        val hearing = mutableListOf<Boolean>()
+        listener.onHearing = { hearing += it }
+        listen(TurnPause.Longer)
+        callbacks.onRmsChanged(4f)
+        assertEquals(emptyList<Boolean>(), hearing)
+        callbacks.onBeginningOfSpeech()
+        callbacks.onRmsChanged(6f)
+        assertEquals(listOf(true), hearing)
+        callbacks.onEndOfSpeech()
+        assertEquals(listOf(true, false), hearing)
+        callbacks.onPartialResults(heard("about dinner"))
+        pass(1_000)
+        callbacks.onRmsChanged(0f)
+        assertEquals(listOf(true, false, true, false), hearing)
+        listener.onHearing = null
+    }
+
     @Test fun `a longer pause outlasts a recognizer that stops early and keeps every word`() {
         listen(TurnPause.Longer)
         assertEquals(4_500, silenceAskedFor())
@@ -181,11 +199,16 @@ class VoiceListenerTest {
         try {
             for ((pause, millis) in listOf(null to 2_200, TurnPause.Standard to 1_250, TurnPause.Longer to 3_500, TurnPause.Longest to 5_000)) {
                 var ended = false
+                val hearing = mutableListOf<Boolean>()
+                listener.onHearing = { hearing += it }
                 listener.onTranscribing = { ended = true }
                 listener.listen(DictationEngine.Hermes, emptyList(), pause = pause) {}
                 read.acquire()
+                assertEquals(emptyList<Boolean>(), hearing)
                 hear(speech = true, millis = 500)
+                assertEquals(listOf(true), hearing)
                 hear(speech = false, millis = millis - 50)
+                assertEquals(listOf(true, false), hearing)
                 assertFalse("$pause ended early", ended)
                 hear(speech = false, millis = 50)
                 assertTrue("$pause did not end", ended)

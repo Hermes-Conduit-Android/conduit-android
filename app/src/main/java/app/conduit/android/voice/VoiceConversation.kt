@@ -77,6 +77,8 @@ class VoiceConversationController(
         private set
     override var isListeningReady by mutableStateOf(false)
         private set
+    override var hearsVoice by mutableStateOf(false)
+        private set
 
     /** 0…1, the microphone's level while it is live. */
     override var level by mutableFloatStateOf(0f)
@@ -105,6 +107,7 @@ class VoiceConversationController(
         // Words heard live while Hermes transcribes (shown as what was heard so far).
         listener.onPartial = { partial -> if (!prefs.pushToTalk) lastHeard = partial }
         listener.onReadyChanged = { ready -> isListeningReady = ready }
+        listener.onHearing = { hearsVoice = it }
     }
 
     /** Opens the conversation and starts listening. */
@@ -173,6 +176,7 @@ class VoiceConversationController(
 
     private fun startListening(at: String, manual: Boolean) {
         isListeningReady = false
+        hearsVoice = false
         audioReadyJob?.cancel()
         audioReadyJob = null
         val attempt = ++listenAttempt

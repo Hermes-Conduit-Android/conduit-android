@@ -73,6 +73,11 @@ class VoiceListener(
     private var liveFeed: HermesLiveFeed? = null
     private var activeCustomWords: List<String> = emptyList()
 
+    /** Whether a voice was heard within the last moment, not just an open microphone. */
+    var onHearing: ((Boolean) -> Unit)? = null
+    private var hearing = false
+    private var lastVoiceAt = 0L
+
     private var hermesPauseMillis = HERMES_TURN_TRAILING_SILENCE_MILLIS
     /** The pause that ends this turn when the person chose a longer one than the engine's own. */
     private var longPauseMillis: Long? = null
@@ -108,6 +113,7 @@ class VoiceListener(
         resetSession(deferAudioRestore = chosen == DictationEngine.Android)
         isListening = true
         isManual = manual
+        stopHearing()
         activeCustomWords = words
         longPauseMillis = pause?.silenceMillis.takeUnless { manual }
         hermesPauseMillis = when (pause) {
@@ -333,6 +339,21 @@ class VoiceListener(
     private var manualStopped = false
     private var readyReported = false
 
+    /** [voice] is whether this moment has a voice in it; short gaps between words still count as hearing. */
+    private fun reportHearing(voice: Boolean, holdMillis: Long = HEARING_HOLD_MILLIS) {
+        val now = SystemClock.elapsedRealtime()
+        if (voice) lastVoiceAt = now
+        val hears = lastVoiceAt > 0L && now - lastVoiceAt < holdMillis
+        if (hears == hearing) return
+        hearing = hears
+        onHearing?.invoke(hears)
+    }
+
+    private fun stopHearing() {
+        lastVoiceAt = 0L
+        reportHearing(false)
+    }
+
     private fun reportReady(ready: Boolean) {
         if (readyReported == ready) return
         readyReported = ready
@@ -386,13 +407,18 @@ class VoiceListener(
                 reportReady(true)
             }
             override fun onBeginningOfSpeech() {
-                if (gen == generation) reportReady(true)
+                if (gen != generation) return
+                reportReady(true)
+                reportHearing(true, RECOGNIZER_HEARING_HOLD_MILLIS)
             }
             override fun onRmsChanged(rmsdB: Float) {
-                if (gen == generation) onLevel?.invoke(((rmsdB + 2f) / 12f).coerceIn(0f, 1f))
+                if (gen != generation) return
+                onLevel?.invoke(((rmsdB + 2f) / 12f).coerceIn(0f, 1f))
+                reportHearing(false, RECOGNIZER_HEARING_HOLD_MILLIS)
             }
             override fun onBufferReceived(buffer: ByteArray?) = Unit
             override fun onEndOfSpeech() {
+                if (gen == generation) stopHearing()
                 if (gen != generation || manual || !heardWords || longPauseMillis != null) return
                 idleStopRunnable?.let(handler::removeCallbacks); idleStopRunnable = null
                 scheduleSettle(gen, END_OF_SPEECH_SETTLE_MILLIS, bounded = true)
@@ -403,6 +429,7 @@ class VoiceListener(
                 val partial = SpeechRecognizers.extractPartialText(partialResults)
                 if (partial.isNotEmpty()) {
                     reportReady(true)
+                    reportHearing(true, RECOGNIZER_HEARING_HOLD_MILLIS)
                     heardWords = true
                     transcript.receive(partial, endsUtterance = false)
                     if (emitPartialIfChanged() && !manual) {
@@ -610,8 +637,10 @@ class VoiceListener(
                     val now = SystemClock.elapsedRealtime()
                     val millis = (now - last).coerceAtLeast(1)
                     last = now
+                    val event = detector.feed(level, millis)
+                    reportHearing(detector.isSpeaking && level >= SpeechDetector.MINIMUM_KEEP)
                     if (manual) return@post
-                    when (detector.feed(level, millis)) {
+                    when (event) {
                         SpeechDetector.Event.SpeechEnded -> endHermes(gen, hermes)
                         SpeechDetector.Event.NoSpeech -> finish(gen, Result.Silence)
                         else -> Unit
@@ -662,6 +691,9 @@ class VoiceListener(
     }
 
     private companion object {
+        const val HEARING_HOLD_MILLIS = 400L
+        /** Recognizers report words in bursts rather than a steady level. */
+        const val RECOGNIZER_HEARING_HOLD_MILLIS = 1_000L
         const val CHIME_TAIL_MILLIS = 600L
         const val BUSY_RETRY_MILLIS = 200L
         const val READY_TIMEOUT_MILLIS = 5_000L

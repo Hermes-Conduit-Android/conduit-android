@@ -132,6 +132,44 @@ class VoiceCallScreenUiTest {
         assertEquals("Listening", title(ready = false, mode = VoiceMode.GeminiLive))
     }
 
+    @Test fun `Classic says when an open microphone hears no voice, until it hears one`() {
+        composeRule.mainClock.autoAdvance = false
+        var ready by mutableStateOf(false)
+        var hears by mutableStateOf(false)
+        show(call = object : VoiceCall by Call {
+            override val isListeningReady get() = ready
+            override val hearsVoice get() = hears
+        })
+        val notice = "No voice heard yet. If you're speaking, check the microphone."
+        fun wait(millis: Long) {
+            composeRule.waitForIdle() // The screen sees a change before the clock moves.
+            composeRule.mainClock.advanceTimeByFrame()
+            composeRule.mainClock.advanceTimeBy(millis)
+            composeRule.waitForIdle()
+        }
+        wait(8_000)
+        composeRule.onNodeWithText(notice).assertDoesNotExist()
+        composeRule.runOnUiThread { ready = true }
+        wait(5_000)
+        composeRule.onNodeWithText(notice).assertDoesNotExist()
+        wait(2_000)
+        composeRule.onNodeWithText(notice).assertIsDisplayed()
+        composeRule.runOnUiThread { hears = true }
+        wait(500)
+        composeRule.onNodeWithText(notice).assertDoesNotExist()
+        // A pause for thought after speaking is not a microphone problem.
+        composeRule.runOnUiThread { hears = false }
+        wait(8_000)
+        composeRule.onNodeWithText(notice).assertDoesNotExist()
+    }
+
+    @Test fun `live calls never claim that no voice was heard`() {
+        composeRule.mainClock.autoAdvance = false
+        show()
+        composeRule.mainClock.advanceTimeBy(10_000)
+        composeRule.onNodeWithText("No voice heard yet. If you're speaking, check the microphone.").assertDoesNotExist()
+    }
+
     @Test fun `the screen names the company and asks in place of the call`() {
         consentNeeded = DirectLiveProvider.Qwen
         show()
