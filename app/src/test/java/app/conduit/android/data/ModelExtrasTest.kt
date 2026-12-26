@@ -92,6 +92,27 @@ class ModelExtrasTest {
     }
 
     @Test
+    fun `a slot's own endpoint stays with its provider only`() {
+        val slot = HelperModelSetting("vision", "custom", "a", null, baseUrl = "https://host.test/v1")
+        assertEquals("host.test", slot.withModel("custom", "b").endpointHost)
+        assertNull(slot.withModel("anthropic", "b").baseUrl)
+        assertNull(slot.withModel("auto", "").baseUrl)
+    }
+
+    @Test
+    fun `review intervals are whole numbers, 10 while unset`() {
+        assertEquals(0, BackgroundReview.parseInterval("0"))
+        assertEquals(25, BackgroundReview.parseInterval(" 25 "))
+        listOf("", "-1", "1.5", "1,000", "abc", "1000000000", "٣").forEach { assertNull(it, BackgroundReview.parseInterval(it)) }
+
+        val key = BackgroundReview.MEMORY_INTERVAL
+        assertEquals(10, BackgroundReview.interval(emptyMap(), key))
+        assertEquals(5, BackgroundReview.interval(mapOf(key to ProfileSettingValue.Number(5.0)), key))
+        assertEquals(7, BackgroundReview.interval(mapOf(key to ProfileSettingValue.Text("7")), key))
+        assertTrue(BackgroundReview.isOn(emptyMap()))
+    }
+
+    @Test
     fun `saving a slot sends the whole setting, null reasoning meaning same as chats`() {
         val body = HelperModelSetting("vision", "", "m", null).assignmentBody("work", confirmed = true)
         assertEquals("auxiliary", (body["scope"] as JsonPrimitive).content)

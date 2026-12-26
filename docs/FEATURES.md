@@ -840,6 +840,17 @@ app, MCP server, plugin or skill.
 - A card that suggests apps lists them, but browsing the app directory isn't on
   Android yet.
 
+### Background review (**Settings > Models & providers > Helper models**)
+
+Besides its model, **Background review** has an **Automatic review** switch,
+how many of your messages pass between memory reviews, and how many tool steps
+between skill reviews (0 turns that one off). With the switch off, Hermes
+reviews a chat only when you ask with `/refine`. All three are saved in the
+profile's config on your Hermes host.
+
+A helper model that runs on an endpoint of its own names that host. Picking a
+model from another provider moves it off.
+
 ### In-chat model and reasoning picker
 
 Picking a model or reasoning effort inside a chat switches only that session
