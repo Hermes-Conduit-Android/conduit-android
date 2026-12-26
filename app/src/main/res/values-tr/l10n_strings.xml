@@ -491,6 +491,7 @@
     <string name="l_2b03b59293b6" formatted="false">"Reddet"</string>
     <string name="l_2b12f3692491" formatted="false">"Son tarih"</string>
     <string name="l_2b2ce1648eec" formatted="false">"Daha az araç verilen bir devredilen ajan yine de bağlayıcılarınızın araçlarını korur."</string>
+    <string name="l_2b5306584b95" formatted="false">"Klasör veya bağlantı değiştiği için kalan dosyalar yüklenmedi."</string>
     <string name="l_2b61858ac9ec" formatted="false">"%s silinsin mi?"</string>
     <string name="l_2b67f8ba4288" formatted="false">"Son Değişenler"</string>
     <string name="l_2b681c0a24ba" formatted="false">"Google"</string>
@@ -857,6 +858,7 @@
     <string name="l_4bb80e0eb189" formatted="false">"Ekranı Aç"</string>
     <string name="l_4bed336194a9" formatted="false">"Çıktı"</string>
     <string name="l_4bf18e376494" formatted="false">"YANIT GÖNDERİLİYOR"</string>
+    <string name="l_4bf2cc96cb54" formatted="false">"Dosya Yükle"</string>
     <string name="l_4bf64225ada5" formatted="false">"Bir uygulamayı bir kez bağla, Hermes her sohbette senin için içinde okuyup işlem yapabilsin. Girişi uygulamanın kendi sayfasında yaparsın; girişi Conduit değil, Hermes ve Nous Portal saklar."</string>
     <string name="l_4c078126d382" formatted="false">"Eşleşen eklenti yok"</string>
     <string name="l_4c1accf2c5bd" formatted="false">"Pulse bunu gündeme getirdi: %s\n\nDaha fazla anlat."</string>
@@ -1446,6 +1448,7 @@
     <string name="l_8235e6127929" formatted="false">"Yanıtınızı bekliyor"</string>
     <string name="l_825127c1dbff" formatted="false">"%s, %s MB ek sınırından büyük. Sınırı Ayarlar › Sohbet bölümünden yükseltebilirsiniz."</string>
     <string name="l_82720fda647a" formatted="false">"Bilgisayarınızdan gelen panolar"</string>
+    <string name="l_82748a011754" formatted="false">"%s yüklenemeyecek kadar büyük. En fazla 25 MB'lık dosyalar yüklenebilir."</string>
     <string name="l_8288f4e784c8" formatted="false">"Döngüyü Duraklat"</string>
     <string name="l_82a36a696990" formatted="false">"“%1$s” Sabitlenmiş’ten %2$s kategorisine taşındı."</string>
     <string name="l_82b024c94ec6" formatted="false">"Bugün daha sonraya ertelendi. O zaman yeni olarak geri gelir."</string>
@@ -1689,6 +1692,7 @@
     <string name="l_98041cdee480" formatted="false">"Bekleyemeyecek bir haber olduğunda Hermes, sınırlarınız içinde kendiliğinden de arayabilir. Rutin güncellemeler için asla aramaz."</string>
     <string name="l_9804819b67bc" formatted="false">"Raporları da silinir. Gönderenlere akışın artık olmadığı söylenir."</string>
     <string name="l_9819a4b5bcbe" formatted="false">"https://push.example.com gibi tam bir HTTPS aktarıcı URL'si girin."</string>
+    <string name="l_9823026f2d0e" formatted="false">"Dosyalar yükleniyor…"</string>
     <string name="l_98268d541c2a" formatted="false">"Hermes ile konuş"</string>
     <string name="l_982b1040348a" formatted="false">"Arkadaşlar ve aile"</string>
     <string name="l_9847b3ef4725" formatted="false">"Seçildi"</string>
@@ -1765,6 +1769,7 @@
     <string name="l_9d7163be7057" formatted="false">"Bu sohbette henüz hiçbir şey çalışmadı."</string>
     <string name="l_9d8376ecda47" formatted="false">"Conduit konumunu, seçtiğin ayrıntı düzeyinde, %s profiline (%s) uçtan uca şifreli olarak gönderir. Konum asla Conduit'in bildirim aktarıcısından geçmez ve Conduit'in geliştiricisi onu göremez."</string>
     <string name="l_9d8778367013" formatted="false">"Kullanılabilir (%s, ses %s)"</string>
+    <string name="l_9d8e401790cb" formatted="false">"Bu dosya açılamadı."</string>
     <string name="l_9d9cec22f36f" formatted="false">"Zamanlayıcı"</string>
     <string name="l_9dd76589aa58" formatted="false">"Bir Ölçütü Kaldır"</string>
     <string name="l_9dd99d2cb140" formatted="false">"Gelecek hafta geri gelir"</string>

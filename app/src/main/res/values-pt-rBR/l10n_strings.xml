@@ -499,6 +499,7 @@
     <string name="l_2b03b59293b6" formatted="false">"Rejeitar"</string>
     <string name="l_2b12f3692491" formatted="false">"Prazo"</string>
     <string name="l_2b2ce1648eec" formatted="false">"Um agente delegado com menos ferramentas ainda mantém as dos seus conectores."</string>
+    <string name="l_2b5306584b95" formatted="false">"Os arquivos restantes não foram enviados porque a pasta ou a conexão mudou."</string>
     <string name="l_2b61858ac9ec" formatted="false">"Apagar %s?"</string>
     <string name="l_2b67f8ba4288" formatted="false">"Alterados recentemente"</string>
     <string name="l_2b681c0a24ba" formatted="false">"Google"</string>
@@ -874,6 +875,7 @@
     <string name="l_4bb80e0eb189" formatted="false">"Abrir tela"</string>
     <string name="l_4bed336194a9" formatted="false">"Saída"</string>
     <string name="l_4bf18e376494" formatted="false">"ENVIANDO RESPOSTA"</string>
+    <string name="l_4bf2cc96cb54" formatted="false">"Enviar arquivos"</string>
     <string name="l_4bf64225ada5" formatted="false">"Conecte um app uma vez e o Hermes poderá ler e agir nele por você, em qualquer chat. Você entra na página do próprio app; o Hermes e o Nous Portal guardam o login, nunca o Conduit."</string>
     <string name="l_4c078126d382" formatted="false">"Nenhum plugin correspondente"</string>
     <string name="l_4c1accf2c5bd" formatted="false">"O Pulse trouxe isto: %s\n\nMe conte mais."</string>
@@ -1469,6 +1471,7 @@
     <string name="l_8235e6127929" formatted="false">"Aguardando sua resposta"</string>
     <string name="l_825127c1dbff" formatted="false">"%s excede o limite de %s MB para anexos. Você pode aumentar o limite em Ajustes › Chat."</string>
     <string name="l_82720fda647a" formatted="false">"Painéis do seu computador"</string>
+    <string name="l_82748a011754" formatted="false">"%s é grande demais para enviar. Arquivos de até 25 MB podem ser enviados."</string>
     <string name="l_8288f4e784c8" formatted="false">"Pausar loop"</string>
     <string name="l_82a36a696990" formatted="false">"“%1$s” saiu de Fixados e foi para %2$s."</string>
     <string name="l_82b024c94ec6" formatted="false">"Adiado até mais tarde hoje. Ele volta como novo nessa hora."</string>
@@ -1717,6 +1720,7 @@
     <string name="l_98041cdee480" formatted="false">"O Hermes também pode ligar por conta própria quando uma notícia não pode esperar, dentro dos seus limites. Ele nunca liga para atualizações de rotina."</string>
     <string name="l_9804819b67bc" formatted="false">"Os relatórios dele também são apagados. Quem envia é avisado de que o feed não existe mais."</string>
     <string name="l_9819a4b5bcbe" formatted="false">"Digite uma URL HTTPS completa da retransmissão, como https://push.example.com."</string>
+    <string name="l_9823026f2d0e" formatted="false">"Enviando arquivos…"</string>
     <string name="l_98268d541c2a" formatted="false">"Falar com o Hermes"</string>
     <string name="l_982b1040348a" formatted="false">"Amigos e família"</string>
     <string name="l_9847b3ef4725" formatted="false">"Escolhido"</string>
@@ -1795,6 +1799,7 @@
     <string name="l_9d7163be7057" formatted="false">"Nada foi executado neste chat ainda."</string>
     <string name="l_9d8376ecda47" formatted="false">"O Conduit envia sua localização, no detalhe que você escolher, para o perfil %s em %s, criptografada de ponta a ponta. Ela nunca passa pelo relé de notificações do Conduit, e o desenvolvedor do Conduit não pode vê-la."</string>
     <string name="l_9d8778367013" formatted="false">"Disponível (%s, voz %s)"</string>
+    <string name="l_9d8e401790cb" formatted="false">"Não foi possível abrir este arquivo."</string>
     <string name="l_9d9cec22f36f" formatted="false">"Timer"</string>
     <string name="l_9dd76589aa58" formatted="false">"Remover um critério"</string>
     <string name="l_9dd99d2cb140" formatted="false">"Volta semana que vem"</string>

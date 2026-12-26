@@ -200,9 +200,28 @@ internal fun WorkspaceEditDialogs(edits: WorkspaceEditsViewModel) {
         )
         null -> Unit
     }
+    edits.upload?.let { WorkspaceUploadDialog(it, edits::stopUpload) }
     edits.notice?.let { notice ->
         WorkspaceAlert(notice.title, notice.message, tr("OK"), edits::dismissNotice, edits::dismissNotice)
     }
+}
+
+/** How far an upload is. Only Stop closes it, so nobody leaves the screen and ends it unawares. */
+@Composable
+private fun WorkspaceUploadDialog(upload: WorkspaceUpload, onStop: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = {},
+        shape = RoundedCornerShape(24.dp),
+        containerColor = MaterialTheme.colorScheme.surface,
+        title = { Text(tr("Uploading files…"), style = MaterialTheme.typography.titleMedium) },
+        text = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                CircularProgressIndicator(Modifier.size(20.dp), color = ConduitColors.Accent, strokeWidth = 2.dp)
+                Text(trf("%s of %s", upload.current, upload.total))
+            }
+        },
+        confirmButton = { WorkspaceDialogButton(tr("Stop"), ConduitColors.Destructive, onClick = onStop) },
+    )
 }
 
 /** A name for a new entry or a rename. A refusal keeps it open with what was typed. */

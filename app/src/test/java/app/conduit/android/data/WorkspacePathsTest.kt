@@ -71,6 +71,13 @@ class WorkspacePathsTest {
     }
 
     @Test
+    fun `a name is exact only when the plugin takes it and keeps it`() {
+        listOf("a", ".hidden", "a b.txt", "a:b", "...", "ñ".repeat(127)).forEach { assertTrue(it, WorkspacePaths.isExactName(it)) }
+        listOf("", " ", ".", "..", "a/b", "a\\b", "a\u0000", " a", "a ", "a\n", "a\u0085", "ñ".repeat(128), "a\uD800")
+            .forEach { assertFalse(it, WorkspacePaths.isExactName(it)) }
+    }
+
+    @Test
     fun `a file's kind follows its ending`() {
         assertEquals(WorkspaceFileKind.Markdown, WorkspaceFileKind.forName("notes.md"))
         assertEquals(WorkspaceFileKind.Page, WorkspaceFileKind.forName("index.HTML"))

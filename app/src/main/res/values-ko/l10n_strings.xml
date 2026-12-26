@@ -483,6 +483,7 @@
     <string name="l_2b03b59293b6" formatted="false">"거부"</string>
     <string name="l_2b12f3692491" formatted="false">"기한"</string>
     <string name="l_2b2ce1648eec" formatted="false">"도구가 줄어든 위임 에이전트도 커넥터의 도구는 계속 사용합니다."</string>
+    <string name="l_2b5306584b95" formatted="false">"폴더나 연결이 바뀌어 나머지 파일은 업로드되지 않았습니다."</string>
     <string name="l_2b61858ac9ec" formatted="false">"%s을(를) 삭제할까요?"</string>
     <string name="l_2b67f8ba4288" formatted="false">"최근 변경됨"</string>
     <string name="l_2b681c0a24ba" formatted="false">"Google"</string>
@@ -840,6 +841,7 @@
     <string name="l_4bb80e0eb189" formatted="false">"화면 열기"</string>
     <string name="l_4bed336194a9" formatted="false">"출력"</string>
     <string name="l_4bf18e376494" formatted="false">"답변 보내는 중"</string>
+    <string name="l_4bf2cc96cb54" formatted="false">"파일 업로드"</string>
     <string name="l_4bf64225ada5" formatted="false">"앱을 한 번 연결하면 Hermes가 어느 채팅에서든 대신 그 앱을 읽고 작업할 수 있습니다. 로그인은 앱의 자체 페이지에서 하며, 로그인 정보는 Hermes와 Nous Portal이 보관하고 Conduit은 보관하지 않습니다."</string>
     <string name="l_4c078126d382" formatted="false">"일치하는 플러그인 없음"</string>
     <string name="l_4c1accf2c5bd" formatted="false">"Pulse가 알려 준 소식: %s\n\n더 자세히 알려 줘."</string>
@@ -1423,6 +1425,7 @@
     <string name="l_8235e6127929" formatted="false">"답변을 기다리는 중"</string>
     <string name="l_825127c1dbff" formatted="false">"%s 파일이 첨부 한도인 %sMB보다 커요. ‘설정’ › ‘채팅’에서 한도를 높일 수 있어요."</string>
     <string name="l_82720fda647a" formatted="false">"컴퓨터에서 온 대시보드"</string>
+    <string name="l_82748a011754" formatted="false">"%s 파일이 너무 커서 업로드할 수 없습니다. 25MB까지의 파일만 업로드할 수 있습니다."</string>
     <string name="l_8288f4e784c8" formatted="false">"루프 일시정지"</string>
     <string name="l_82a36a696990" formatted="false">"“%1$s” 채팅을 고정됨에서 %2$s(으)로 옮겼습니다."</string>
     <string name="l_82b024c94ec6" formatted="false">"오늘 이따가까지 미뤘습니다. 그때 새 카드로 돌아옵니다."</string>
@@ -1661,6 +1664,7 @@
     <string name="l_98041cdee480" formatted="false">"기다릴 수 없는 소식이 있으면 Hermes가 한도 안에서 스스로 전화할 수도 있어요. 일상적인 소식으로는 전화하지 않아요."</string>
     <string name="l_9804819b67bc" formatted="false">"보고서도 함께 삭제됩니다. 보내는 쪽에는 피드가 없어졌다고 알려 줍니다."</string>
     <string name="l_9819a4b5bcbe" formatted="false">"https://push.example.com처럼 전체 HTTPS 릴레이 URL을 입력하세요."</string>
+    <string name="l_9823026f2d0e" formatted="false">"파일 업로드 중…"</string>
     <string name="l_98268d541c2a" formatted="false">"Hermes와 대화"</string>
     <string name="l_982b1040348a" formatted="false">"친구와 가족"</string>
     <string name="l_9847b3ef4725" formatted="false">"선택함"</string>
@@ -1735,6 +1739,7 @@
     <string name="l_9d7163be7057" formatted="false">"이 채팅에서는 아직 실행된 것이 없습니다."</string>
     <string name="l_9d8376ecda47" formatted="false">"Conduit는 선택한 상세도로 %s 프로필(%s)에 위치를 종단간 암호화하여 보냅니다. Conduit 알림 릴레이를 거치지 않으며, Conduit 개발자도 볼 수 없습니다."</string>
     <string name="l_9d8778367013" formatted="false">"사용 가능(%s, 목소리 %s)"</string>
+    <string name="l_9d8e401790cb" formatted="false">"이 파일을 열 수 없습니다."</string>
     <string name="l_9d9cec22f36f" formatted="false">"타이머"</string>
     <string name="l_9dd76589aa58" formatted="false">"조건 제거"</string>
     <string name="l_9dd99d2cb140" formatted="false">"다음 주에 돌아옵니다"</string>

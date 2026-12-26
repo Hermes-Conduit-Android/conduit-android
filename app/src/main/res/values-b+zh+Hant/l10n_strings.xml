@@ -614,6 +614,7 @@
     <string name="l_2b12f3692491" formatted="false">"截止日期"</string>
     <string name="l_2b2ce1648eec" formatted="false">"即使工具集被縮小，委派代理程式仍會保留你連接器中的工具。"</string>
     <string name="l_2b393018946e" formatted="false">"血氧、呼吸頻率、血壓、體溫"</string>
+    <string name="l_2b5306584b95" formatted="false">"資料夾或連線已變更，其餘檔案未上傳。"</string>
     <string name="l_2b61858ac9ec" formatted="false">"要刪除「%s」嗎？"</string>
     <string name="l_2b67f8ba4288" formatted="false">"最近更改"</string>
     <string name="l_2b681c0a24ba" formatted="false">"Google"</string>
@@ -1068,6 +1069,7 @@
     <string name="l_4bd8039963cf" formatted="false">"Hermes 主控台"</string>
     <string name="l_4bed336194a9" formatted="false">"輸出"</string>
     <string name="l_4bf18e376494" formatted="false">"正在傳送答案"</string>
+    <string name="l_4bf2cc96cb54" formatted="false">"上傳檔案"</string>
     <string name="l_4bf64225ada5" formatted="false">"App 只要連接一次，Hermes 就能在任何聊天中替你讀取並操作它。你在 App 自己的頁面登入；登入資訊由 Hermes 和 Nous Portal 保管，Conduit 從不保管。"</string>
     <string name="l_4c078126d382" formatted="false">"沒有符合的外掛"</string>
     <string name="l_4c0bed5508f3" formatted="false">"無法播放這支影片。"</string>
@@ -1813,6 +1815,7 @@
     <string name="l_8235e6127929" formatted="false">"正在等待你的回答"</string>
     <string name="l_825127c1dbff" formatted="false">"%s 超過 %s MB 的附件大小上限。你可以在「設定」&gt;「聊天」中提高上限。"</string>
     <string name="l_82720fda647a" formatted="false">"來自電腦的儀表板"</string>
+    <string name="l_82748a011754" formatted="false">"%s 太大，無法上傳。最多可上傳 25 MB 的檔案。"</string>
     <string name="l_8288f4e784c8" formatted="false">"暫停循環"</string>
     <string name="l_82a36a696990" formatted="false">"「%1$s」已從「已釘選」移到 %2$s。"</string>
     <string name="l_82b024c94ec6" formatted="false">"已延到今天稍後。到時它會以新卡片回來。"</string>
@@ -2101,6 +2104,7 @@
     <string name="l_98041cdee480" formatted="false">"有等不及的消息時，Hermes 也可以在你的限制範圍內主動來電。它絕不會為例行更新打電話。"</string>
     <string name="l_9804819b67bc" formatted="false">"其報告也會被刪除。傳送方會得知訂閱源已不存在。"</string>
     <string name="l_9819a4b5bcbe" formatted="false">"請輸入完整的 HTTPS 中繼 URL，例如 https://push.example.com。"</string>
+    <string name="l_9823026f2d0e" formatted="false">"正在上傳檔案…"</string>
     <string name="l_98268d541c2a" formatted="false">"與 Hermes 對話"</string>
     <string name="l_982b1040348a" formatted="false">"朋友和家人"</string>
     <string name="l_9847b3ef4725" formatted="false">"已選擇"</string>
@@ -2191,6 +2195,7 @@
     <string name="l_9d8376ecda47" formatted="false">"Conduit 會依你選擇的詳細程度，將你的位置以端對端加密方式傳送到 %s 設定檔（%s）。它從不經過 Conduit 的通知轉送，Conduit 的開發者也無法看到。"</string>
     <string name="l_9d8754aa0c0b" formatted="false">"請先選擇 UnifiedPush 分發器。"</string>
     <string name="l_9d8778367013" formatted="false">"可用（%s，聲音 %s）"</string>
+    <string name="l_9d8e401790cb" formatted="false">"無法打開此檔案。"</string>
     <string name="l_9d9cec22f36f" formatted="false">"計時器"</string>
     <string name="l_9dd76589aa58" formatted="false">"移除一個條件"</string>
     <string name="l_9dd99d2cb140" formatted="false">"下週回來"</string>

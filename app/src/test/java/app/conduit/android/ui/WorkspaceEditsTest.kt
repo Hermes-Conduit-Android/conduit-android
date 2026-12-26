@@ -1,14 +1,19 @@
 package app.conduit.android.ui
 
 import android.app.Application
+import android.os.CancellationSignal
 import android.os.Looper
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.lifecycle.ViewModelStore
+import app.conduit.android.data.PickedFile
+import app.conduit.android.data.WorkspaceApi
 import app.conduit.android.data.WorkspaceDocument
 import app.conduit.android.data.WorkspaceFilePreview
 import app.conduit.android.data.WorkspaceTextCache
 import app.conduit.android.proto.WorkspaceEntry
 import app.conduit.android.ui.FakeWorkspaceHost.Companion.answer
 import app.conduit.android.ui.FakeWorkspaceHost.Companion.refuse
+import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.double
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.After
@@ -24,8 +29,12 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.io.File
+import java.io.IOException
+import java.io.InputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 /** What the Folder screen does with each answer to a change, against an in-memory host. */
 @RunWith(RobolectricTestRunner::class)
@@ -188,8 +197,8 @@ class WorkspaceEditsTest {
         editor.type("two")
         host.onPost = { _, apply -> apply().also { editor.type("three") } }
         save(editor)
+        waitUntil("the viewer has the saved file") { edits.viewing!!.entry.modified == host.files[note.path]!!.modified }
         val saved = edits.viewing!!.entry
-        assertEquals(host.files[note.path]!!.modified, saved.modified!!, 0.0)
         host.readsFail = true
         save(editor)
         assertNotNull(editor.error)
@@ -434,6 +443,247 @@ class WorkspaceEditsTest {
         assertEquals(listOf("duplicate"), host.actions())
         assertEquals("Hermes didn't confirm this", edits.notice!!.title)
         assertFalse(edits.change!!.succeeded)
+    }
+
+    private fun picked(name: String?, text: String = "new", size: Long? = null, open: (CancellationSignal) -> InputStream? = { text.byteInputStream() }) =
+        { _: CancellationSignal -> PickedFile(name, size, open) }
+
+    private fun startUpload(vararg files: (CancellationSignal) -> PickedFile, folder: String = "/w") {
+        edits.pickFor(target, folder)
+        edits.upload(files.toList(), copies)
+    }
+
+    private fun upload(vararg files: (CancellationSignal) -> PickedFile, folder: String = "/w") {
+        startUpload(*files, folder = folder)
+        waitUntil("the upload settles") { !edits.busy }
+        assertNull(edits.upload)
+        assertTrue("copies are left", copies.list().orEmpty().isEmpty())
+    }
+
+    private fun stop() {
+        edits.stopUpload()
+        waitUntil("the upload stops") { !edits.busy }
+    }
+
+    private val copies by lazy { temp.newFolder("copies") }
+    private val unconfirmed = "Hermes didn't confirm this. It may have been done. Check the folder before you try again."
+
+    @Test
+    fun `files go up one after another and leave nothing behind`() {
+        File(copies, "left").writeText("from an upload Android ended")
+        upload(picked("b.txt", "bee"), picked("empty", ""), picked(".hidden", "h"))
+        assertEquals(mapOf("/w/b.txt" to "bee", "/w/empty" to "", "/w/.hidden" to "h"), host.files.mapValues { it.value.text })
+        assertNull(edits.notice)
+        assertTrue(edits.change!!.succeeded)
+    }
+
+    @Test
+    fun `a taken name is said, replaces nothing and the rest still go`() {
+        host.put(note.path, "one")
+        upload(picked("a.txt"), picked("b.txt", "first"), picked("b.txt", "second"), picked("c.txt"))
+        assertEquals("one", hosted())
+        assertEquals("first", host.files["/w/b.txt"]!!.text)
+        assertNotNull(host.files["/w/c.txt"])
+        assertTrue(host.posts.all { !it.second.getValue("overwrite").jsonPrimitive.boolean })
+        assertEquals("Uploaded 2 of 4", edits.notice!!.title)
+        val taken = "Something with that name is already there"
+        assertEquals("a.txt: $taken\n\nb.txt: $taken", edits.notice!!.message)
+        assertFalse(edits.change!!.succeeded)
+    }
+
+    @Test
+    fun `a file that is too large, unreadable or badly named is never sent`() {
+        val big = WorkspaceApi.MAX_UPLOAD_BYTES + 1
+        val zeros = { _: CancellationSignal -> object : InputStream() {
+            var left = big
+            override fun read() = error("one byte at a time")
+            override fun read(into: ByteArray) = minOf(left, into.size.toLong()).toInt().let { left -= it; if (it == 0) -1 else it }
+        } }
+        upload(
+            picked("declared", size = big) { error("opened") },
+            picked("unknown", open = zeros),
+            picked("false", size = 3, open = zeros),
+            picked("gone") { null },
+            picked("cut short", "half", size = 5),
+            picked(null), picked(""), picked(" a"), picked("a "), picked(".."), picked("a/b"), picked("a\\b"),
+        )
+        assertTrue(host.posts.isEmpty())
+        assertNull("nothing was sent, so nothing is read again", edits.change)
+        assertEquals("Uploaded 0 of 12", edits.notice!!.title)
+        val lines = edits.notice!!.message.split("\n\n")
+        assertEquals(
+            listOf("declared", "unknown", "false").map { "$it is too large to upload. Files up to 25 MB can be uploaded." } +
+                listOf("gone: This file couldn't be opened.", "cut short: This file couldn't be opened.", "This file couldn't be opened."),
+            lines.take(6),
+        )
+        assertEquals(listOf("“”", "“ a”", "“a ”", "“..”", "“a/b”", "“a\\b”"), lines.drop(6).map { it.substringBefore(" can't be used") })
+    }
+
+    @Test
+    fun `nothing goes up into a folder the host reads as another`() {
+        host.folders += listOf("/w/src", "/w/a", "/w/a/b")
+        host.links["/w/dir-link"] = "/w/src"
+        host.links["/w/a/b/up"] = "/w"
+        fun refused(folder: String) {
+            upload(picked("a.txt"), picked("b.txt"), folder = folder)
+            assertTrue(folder, host.posts.isEmpty())
+            assertNull(edits.change)
+            assertTrue(edits.notice!!.message.startsWith("a.txt: "))
+            assertTrue(edits.notice!!.message.endsWith("\n\nNot uploaded: b.txt"))
+        }
+        listOf(false, true).forEach { ssh ->
+            host.ssh = ssh
+            listOf("/w/dir-link", "/w/a/b/up", "/w/src ", "/w/gone").forEach(::refused)
+        }
+        host.readsFail = true
+        refused("/w/src")
+    }
+
+    @Test
+    fun `an upload without an answer is sent once, said and ends there`() {
+        host.onPost = { _, apply -> apply(); refuse(504, "may still finish") }
+        upload(picked("a.txt"), picked("b.txt"), picked("c.txt"))
+        assertEquals(listOf("upload"), host.actions())
+        assertEquals("Uploaded 0 of 3", edits.notice!!.title)
+        assertEquals("a.txt: $unconfirmed\n\nNot uploaded: b.txt, c.txt", edits.notice!!.message)
+        assertFalse(edits.change!!.succeeded)
+    }
+
+    @Test
+    fun `a file the host won't have lets the next one go, a sign-in that ended doesn't`() {
+        val answers = ArrayDeque(listOf(refuse(403, "Holds keys"), refuse(413, "<html>"), refuse(401, "")))
+        host.onPost = { _, _ -> answers.removeFirst() }
+        upload(picked(".env"), picked("big"), picked("c"), picked("d"))
+        val lines = edits.notice!!.message.split("\n\n")
+        assertEquals(3, host.posts.size)
+        assertEquals(".env: Holds keys", lines[0])
+        assertTrue(lines[1].startsWith("big is larger than your server takes"))
+        assertEquals("Not uploaded: d", lines[3])
+    }
+
+    @Test
+    fun `stopping before a file is sent leaves it as not uploaded`() {
+        // While the folder is checked.
+        val release = CountDownLatch(1)
+        host.afterGet = { release.await(10, TimeUnit.SECONDS) }
+        startUpload(picked("a.txt"), picked("b.txt"))
+        waitUntil("the check starts") { host.gets.isNotEmpty() }
+        stop()
+        release.countDown()
+        assertEquals("Uploaded 0 of 2", edits.notice!!.title)
+        assertEquals("Not uploaded: a.txt, b.txt", edits.notice!!.message)
+        // While a slow provider is read: closing its file ends the wait.
+        host.gets.clear()
+        val reading = CountDownLatch(1)
+        val closed = CountDownLatch(1)
+        var closedOnMain = false
+        startUpload(picked("a.txt") {
+            object : InputStream() {
+                override fun read(): Int {
+                    reading.countDown()
+                    closed.await(10, TimeUnit.SECONDS)
+                    throw IOException("closed")
+                }
+                override fun close() {
+                    closedOnMain = closedOnMain || Looper.getMainLooper().isCurrentThread
+                    closed.countDown()
+                }
+            }
+        })
+        waitUntil("the read starts") { reading.count == 0L }
+        stop()
+        assertTrue(closed.await(10, TimeUnit.SECONDS))
+        assertFalse("closed on the main thread", closedOnMain)
+        assertEquals("Not uploaded: a.txt", edits.notice!!.message)
+        assertTrue(host.gets.isEmpty())
+        assertTrue(host.posts.isEmpty())
+        assertNull(edits.change)
+    }
+
+    @Test
+    fun `Stop frees the next upload from a provider that never answers`() {
+        val told = CountDownLatch(2)
+        val stuck = CountDownLatch(1)
+        val asked = AtomicInteger()
+        fun hang(signal: CancellationSignal): Nothing {
+            signal.setOnCancelListener { told.countDown() }
+            asked.incrementAndGet()
+            stuck.await(20, TimeUnit.SECONDS)
+            error("too late")
+        }
+        try {
+            // While it is asked for the names, and while it opens the file.
+            startUpload(::hang, picked("b.txt"))
+            waitUntil("it is asked") { asked.get() == 1 }
+            stop()
+            assertEquals("Uploaded 0 of 2", edits.notice!!.title)
+            assertEquals("Stopped", edits.notice!!.message)
+            startUpload(picked("a.txt", open = ::hang), picked("b.txt"))
+            waitUntil("it opens") { asked.get() == 2 }
+            // Another screen's upload waits for its turn, and can be stopped there.
+            val other = WorkspaceEditsViewModel(null) { dashboard }
+            other.pickFor(target, "/w")
+            other.upload(listOf(picked("c.txt")), copies)
+            shadowOf(Looper.getMainLooper()).idle()
+            other.stopUpload()
+            waitUntil("the other stops") { !other.busy }
+            assertEquals("Stopped", other.notice!!.message)
+            stop()
+            assertEquals("Not uploaded: a.txt, b.txt", edits.notice!!.message)
+            assertTrue(host.posts.isEmpty())
+            upload(picked("d.txt"))
+            assertNull(edits.notice)
+            assertTrue("the provider isn't told", told.await(10, TimeUnit.SECONDS))
+        } finally {
+            stuck.countDown()
+        }
+    }
+
+    @Test
+    fun `stopping while a file is sent leaves it unconfirmed`() {
+        val release = CountDownLatch(1)
+        host.onPost = { _, apply -> if (host.posts.size == 2) release.await(10, TimeUnit.SECONDS); apply() }
+        startUpload(picked("a.txt"), picked("b.txt"), picked("c.txt"))
+        waitUntil("the second file is sent") { host.posts.size == 2 }
+        assertEquals(2, edits.upload!!.current)
+        stop()
+        release.countDown()
+        assertEquals("Uploaded 1 of 3", edits.notice!!.title)
+        assertEquals("b.txt: $unconfirmed\n\nNot uploaded: c.txt", edits.notice!!.message)
+        assertEquals(2, host.posts.size)
+        assertNotNull(edits.change)
+    }
+
+    @Test
+    fun `another dashboard gets none of the files left`() {
+        host.onPost = { _, apply -> dashboard = "office"; apply() }
+        upload(picked("a.txt"), picked("b.txt"))
+        assertEquals(setOf("/w/a.txt"), host.files.keys.toSet())
+        assertEquals("Uploaded 1 of 2", edits.notice!!.title)
+        assertEquals("The remaining files weren't uploaded, since the folder or connection changed.", edits.notice!!.message)
+    }
+
+    @Test
+    fun `leaving the screen for good ends the upload`() {
+        val release = CountDownLatch(1)
+        host.onPost = { _, apply -> release.await(10, TimeUnit.SECONDS); apply() }
+        val store = ViewModelStore().apply { put("edits", edits) }
+        startUpload(picked("a.txt"), picked("b.txt"))
+        waitUntil("the first file is sent") { host.posts.size == 1 }
+        store.clear()
+        release.countDown()
+        waitUntil("the upload ends") { !edits.busy }
+        assertEquals(1, host.posts.size)
+    }
+
+    @Test
+    fun `files picked for a screen Android ended go nowhere and that is said`() {
+        edits.upload(emptyList(), copies)
+        assertNull(edits.notice)
+        edits.upload(listOf(picked("a.txt")), copies)
+        assertFalse(edits.busy)
+        assertEquals("The remaining files weren't uploaded, since the folder or connection changed.", edits.notice!!.message)
+        assertTrue(host.gets.isEmpty())
     }
 
     @Test

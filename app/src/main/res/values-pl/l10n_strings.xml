@@ -507,6 +507,7 @@
     <string name="l_2b03b59293b6" formatted="false">"Odrzuć"</string>
     <string name="l_2b12f3692491" formatted="false">"Termin"</string>
     <string name="l_2b2ce1648eec" formatted="false">"Agent delegowany z mniejszą liczbą narzędzi nadal zachowuje narzędzia Twoich łączników."</string>
+    <string name="l_2b5306584b95" formatted="false">"Pozostałe pliki nie zostały przesłane, ponieważ zmienił się folder lub połączenie."</string>
     <string name="l_2b61858ac9ec" formatted="false">"Usunąć bota %s?"</string>
     <string name="l_2b67f8ba4288" formatted="false">"Ostatnio zmienione"</string>
     <string name="l_2b681c0a24ba" formatted="false">"Google"</string>
@@ -891,6 +892,7 @@
     <string name="l_4bb80e0eb189" formatted="false">"Otwórz ekran"</string>
     <string name="l_4bed336194a9" formatted="false">"Wyjście"</string>
     <string name="l_4bf18e376494" formatted="false">"WYSYŁANIE ODPOWIEDZI"</string>
+    <string name="l_4bf2cc96cb54" formatted="false">"Prześlij pliki"</string>
     <string name="l_4bf64225ada5" formatted="false">"Połącz aplikację raz, a Hermes będzie mógł w niej czytać i działać za Ciebie, w każdym czacie. Logujesz się na stronie samej aplikacji; logowanie przechowują Hermes i Nous Portal, nigdy Conduit."</string>
     <string name="l_4c078126d382" formatted="false">"Brak pasujących wtyczek"</string>
     <string name="l_4c1accf2c5bd" formatted="false">"Pulse zwrócił na to uwagę: %s\n\nOpowiedz mi więcej."</string>
@@ -1492,6 +1494,7 @@
     <string name="l_8235e6127929" formatted="false">"Czeka na Twoją odpowiedź"</string>
     <string name="l_825127c1dbff" formatted="false">"Plik %s przekracza limit załączników %s MB. Możesz zwiększyć limit w sekcji Ustawienia › Czat."</string>
     <string name="l_82720fda647a" formatted="false">"Panele z komputera"</string>
+    <string name="l_82748a011754" formatted="false">"Plik %s jest za duży, by go przesłać. Można przesyłać pliki do 25 MB."</string>
     <string name="l_8288f4e784c8" formatted="false">"Wstrzymaj pętlę"</string>
     <string name="l_82a36a696990" formatted="false">"„%1$s” przeniesiono z Przypiętych do %2$s."</string>
     <string name="l_82b024c94ec6" formatted="false">"Odłożona na później dzisiaj. Wtedy wraca jako nowa."</string>
@@ -1745,6 +1748,7 @@
     <string name="l_98041cdee480" formatted="false">"Hermes może też zadzwonić sam, gdy wiadomość nie może czekać, w ramach Twoich limitów. Nigdy nie dzwoni z rutynowymi informacjami."</string>
     <string name="l_9804819b67bc" formatted="false">"Jego raporty też zostaną usunięte. Nadawcy dowiedzą się, że kanału już nie ma."</string>
     <string name="l_9819a4b5bcbe" formatted="false">"Wpisz pełny adres URL przekaźnika HTTPS, np. https://push.example.com."</string>
+    <string name="l_9823026f2d0e" formatted="false">"Przesyłanie plików…"</string>
     <string name="l_98268d541c2a" formatted="false">"Rozmowa z Hermesem"</string>
     <string name="l_982b1040348a" formatted="false">"Przyjaciele i rodzina"</string>
     <string name="l_9847b3ef4725" formatted="false">"Wybrano"</string>
@@ -1825,6 +1829,7 @@
     <string name="l_9d7163be7057" formatted="false">"W tym czacie nic jeszcze nie zostało uruchomione."</string>
     <string name="l_9d8376ecda47" formatted="false">"Conduit wysyła twoją lokalizację, z wybraną dokładnością, do profilu %s na %s, zaszyfrowaną end-to-end. Nigdy nie przechodzi przez przekaźnik powiadomień Conduit, a twórca Conduit nie może jej zobaczyć."</string>
     <string name="l_9d8778367013" formatted="false">"Dostępny (%s, głos %s)"</string>
+    <string name="l_9d8e401790cb" formatted="false">"Nie udało się otworzyć tego pliku."</string>
     <string name="l_9d9cec22f36f" formatted="false">"Minutnik"</string>
     <string name="l_9dd76589aa58" formatted="false">"Usuń kryterium"</string>
     <string name="l_9dd99d2cb140" formatted="false">"Wraca w przyszłym tygodniu"</string>

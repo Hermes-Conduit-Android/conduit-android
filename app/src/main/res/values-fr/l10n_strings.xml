@@ -499,6 +499,7 @@
     <string name="l_2b03b59293b6" formatted="false">"Refuser"</string>
     <string name="l_2b12f3692491" formatted="false">"Échéance"</string>
     <string name="l_2b2ce1648eec" formatted="false">"Un délégué doté de moins d'outils garde quand même ceux de vos connecteurs."</string>
+    <string name="l_2b5306584b95" formatted="false">"Les fichiers restants n’ont pas été envoyés, car le dossier ou la connexion a changé."</string>
     <string name="l_2b61858ac9ec" formatted="false">"Supprimer %s ?"</string>
     <string name="l_2b67f8ba4288" formatted="false">"Modifiés récemment"</string>
     <string name="l_2b681c0a24ba" formatted="false">"Google"</string>
@@ -874,6 +875,7 @@
     <string name="l_4bb80e0eb189" formatted="false">"Ouvrir l’écran"</string>
     <string name="l_4bed336194a9" formatted="false">"Sortie"</string>
     <string name="l_4bf18e376494" formatted="false">"ENVOI DE LA RÉPONSE"</string>
+    <string name="l_4bf2cc96cb54" formatted="false">"Envoyer des fichiers"</string>
     <string name="l_4bf64225ada5" formatted="false">"Connectez une app une fois et Hermes pourra y lire et agir pour vous, dans n'importe quel chat. Vous vous connectez sur la page de l'app elle-même ; Hermes et Nous Portal gardent la connexion, jamais Conduit."</string>
     <string name="l_4c078126d382" formatted="false">"Aucun plugin correspondant"</string>
     <string name="l_4c1accf2c5bd" formatted="false">"Pulse a signalé ceci : %s\n\nDis-m'en plus."</string>
@@ -1469,6 +1471,7 @@
     <string name="l_8235e6127929" formatted="false">"En attente de votre réponse"</string>
     <string name="l_825127c1dbff" formatted="false">"%s dépasse la limite de %s Mo par pièce jointe. Vous pouvez augmenter la limite dans Réglages › Discussion."</string>
     <string name="l_82720fda647a" formatted="false">"Tableaux de bord de ton ordinateur"</string>
+    <string name="l_82748a011754" formatted="false">"%s est trop volumineux pour être envoyé. Les fichiers jusqu’à 25 Mo peuvent être envoyés."</string>
     <string name="l_8288f4e784c8" formatted="false">"Mettre la boucle en pause"</string>
     <string name="l_82a36a696990" formatted="false">"« %1$s » est passé d’Épinglés à %2$s."</string>
     <string name="l_82b024c94ec6" formatted="false">"Reportée à plus tard aujourd'hui. Elle revient alors comme nouvelle."</string>
@@ -1717,6 +1720,7 @@
     <string name="l_98041cdee480" formatted="false">"Hermes peut aussi appeler de lui-même quand une nouvelle ne peut pas attendre, dans le respect de vos limites. Il n'appelle jamais pour des mises à jour courantes."</string>
     <string name="l_9804819b67bc" formatted="false">"Ses rapports sont aussi supprimés. Les expéditeurs sont prévenus que le flux n’existe plus."</string>
     <string name="l_9819a4b5bcbe" formatted="false">"Saisissez une URL de relais HTTPS complète, comme https://push.example.com."</string>
+    <string name="l_9823026f2d0e" formatted="false">"Envoi des fichiers…"</string>
     <string name="l_98268d541c2a" formatted="false">"Parler à Hermes"</string>
     <string name="l_982b1040348a" formatted="false">"Amis et famille"</string>
     <string name="l_9847b3ef4725" formatted="false">"Choisi"</string>
@@ -1795,6 +1799,7 @@
     <string name="l_9d7163be7057" formatted="false">"Rien n’a encore été exécuté dans cette discussion."</string>
     <string name="l_9d8376ecda47" formatted="false">"Conduit envoie votre position, au niveau de détail choisi, au profil %s sur %s, chiffrée de bout en bout. Elle ne passe jamais par le relais de notifications de Conduit, et le développeur de Conduit ne peut pas la voir."</string>
     <string name="l_9d8778367013" formatted="false">"Disponible (%s, voix %s)"</string>
+    <string name="l_9d8e401790cb" formatted="false">"Impossible d’ouvrir ce fichier."</string>
     <string name="l_9d9cec22f36f" formatted="false">"Minuteur"</string>
     <string name="l_9dd76589aa58" formatted="false">"Supprimer un critère"</string>
     <string name="l_9dd99d2cb140" formatted="false">"De retour la semaine prochaine"</string>

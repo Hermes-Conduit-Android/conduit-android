@@ -1140,6 +1140,10 @@ When the host plugin serves the folder, you can also change it:
 
 - **+** makes a New Folder or New File in the folder the breadcrumb ends
   in. A new file opens in the editor.
+- **+** also offers **Upload Files**, which opens Android's file picker. The
+  files go up one after another, 25 MB each at most, and a name that is taken
+  is refused, never replaced. A dialog counts them and can **Stop** the upload.
+  When some didn't go up, it says which and why.
 - A long press on a row, or its **⋯** button, offers **Rename**,
   **Move**, **Duplicate** and **Delete**. A delete is permanent and takes a folder's whole
   contents, including files Conduit doesn't list, so it always asks first.
@@ -1166,6 +1170,25 @@ between those two checks can go unnoticed. A change without a clear answer
 from the host is never sent again on its own: Conduit reads the folder or
 file again and says what it found.
 
+An upload skips a file that can't be read, is too large, or whose name the host
+wouldn't keep as it is: Conduit doesn't change names. It also goes on after the
+host refuses one file. Any other failure ends it, and the files left are named.
+A file cut off while it was being sent may have arrived, so Conduit says that
+and doesn't send it again. An upload has no time limit, but two minutes without
+progress while a file is being sent end it. Reading a file from the app that has
+it can take as long as that app needs, for example to download it first; **Stop**
+ends that too. An upload survives rotation and a screen opened on top. It ends,
+without a summary, when Android ends the app or the screen that holds the Folder
+closes: the Folder's own page, or the chat or Sessions when it was opened inside
+one of them. After a switch to another dashboard at most the file being sent goes
+on, to the first one, and the summary may not be seen. The plugin takes 240 file
+requests a minute for each profile and an upload uses two for each file, so a
+large pick of small files can end early, with the files left named. A proxy in front of Hermes may take less than 25 MB. On an
+SSH profile the host gives each file 25 seconds to reach the other machine, so a
+large one may end up unconfirmed. An unconfirmed file there may also be
+incomplete, because the plugin can leave a part of it when its connection to the
+other machine drops: check its size.
+
 A draft survives rotation and a screen opened on top, and always saves to
 the dashboard it was opened from. It does **not** survive Android ending the
 app's process, or switching dashboard in Settings.
@@ -1175,15 +1198,16 @@ because the plugin strips those spaces and would change another file. Before
 it makes, renames or deletes anything, Conduit checks how the host reads the
 path, and sends nothing when it leads elsewhere: the host could change what a
 link points to. So links can't be renamed or deleted here, except a link to a
-folder on an SSH profile, where only the link itself changes. Moves and copies
-are stricter: they send nothing for any link, or into one, on SSH too, and aren't
+folder on an SSH profile, where only the link itself changes. Moves, copies
+and uploads are stricter: they send nothing for any link, or into one, on SSH
+too. Moves and copies aren't
 offered for a name that starts or ends with a space, which a move
 would lose. A link to a file
 inside the open folder can be edited when the files are on the Hermes host
 itself: the save goes into the linked file and the link stays. On an SSH
 profile, or when it leads outside the folder, it can only be read. With Hermes' own
 listing (no plugin) nothing can be changed. **Not ported**: dragging to
-move, upload, search, file
+move, search, file
 tabs, syntax colours, the Markdown toolbar, hiding configuration values, and
 editing from Artifacts or chat cards.
 

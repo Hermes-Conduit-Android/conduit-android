@@ -146,6 +146,7 @@ internal class FakeWorkspaceHost : Dispatcher() {
         when (action) {
             "mkdir" -> folders += target
             "new-file" -> put(target, text("content"))
+            "upload" -> put(target, String(Base64.getDecoder().decode(text("data"))))
             "move" -> {
                 folders.replaceAll { if (WorkspacePaths.isIn(it, path)) target + it.removePrefix(path) else it }
                 files.keys.filter { it == path || it.startsWith("$path/") }

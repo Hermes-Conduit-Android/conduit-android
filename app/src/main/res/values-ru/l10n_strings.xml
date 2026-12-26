@@ -507,6 +507,7 @@
     <string name="l_2b03b59293b6" formatted="false">"Отклонить"</string>
     <string name="l_2b12f3692491" formatted="false">"Срок"</string>
     <string name="l_2b2ce1648eec" formatted="false">"Делегат с урезанным набором инструментов всё равно сохраняет инструменты ваших коннекторов."</string>
+    <string name="l_2b5306584b95" formatted="false">"Оставшиеся файлы не загружены, так как изменилась папка или подключение."</string>
     <string name="l_2b61858ac9ec" formatted="false">"Удалить %s?"</string>
     <string name="l_2b67f8ba4288" formatted="false">"Недавно изменённые"</string>
     <string name="l_2b681c0a24ba" formatted="false">"Google"</string>
@@ -891,6 +892,7 @@
     <string name="l_4bb80e0eb189" formatted="false">"Открыть экран"</string>
     <string name="l_4bed336194a9" formatted="false">"Вывод"</string>
     <string name="l_4bf18e376494" formatted="false">"ОТПРАВКА ОТВЕТА"</string>
+    <string name="l_4bf2cc96cb54" formatted="false">"Загрузить файлы"</string>
     <string name="l_4bf64225ada5" formatted="false">"Подключите приложение один раз, и Hermes сможет читать и действовать в нём за вас в любом чате. Вы входите на странице самого приложения; вход хранят Hermes и Nous Portal, но не Conduit."</string>
     <string name="l_4c078126d382" formatted="false">"Нет подходящих плагинов"</string>
     <string name="l_4c1accf2c5bd" formatted="false">"Pulse обратил на это внимание: %s\n\nРасскажи подробнее."</string>
@@ -1492,6 +1494,7 @@
     <string name="l_8235e6127929" formatted="false">"Ждёт вашего ответа"</string>
     <string name="l_825127c1dbff" formatted="false">"%s превышает лимит вложений (%s МБ). Увеличить лимит можно в разделе «Настройки › Чат»."</string>
     <string name="l_82720fda647a" formatted="false">"Панели с компьютера"</string>
+    <string name="l_82748a011754" formatted="false">"Файл %s слишком большой для загрузки. Можно загружать файлы до 25 МБ."</string>
     <string name="l_8288f4e784c8" formatted="false">"Приостановить цикл"</string>
     <string name="l_82a36a696990" formatted="false">"«%1$s» перемещён из закреплённых в %2$s."</string>
     <string name="l_82b024c94ec6" formatted="false">"Отложено на позже сегодня. Тогда карточка вернётся как новая."</string>
@@ -1745,6 +1748,7 @@
     <string name="l_98041cdee480" formatted="false">"Hermes может позвонить и сам, если новость не терпит отлагательств, в пределах ваших лимитов. Ради обычных обновлений он не звонит."</string>
     <string name="l_9804819b67bc" formatted="false">"Её отчёты тоже удалятся. Отправителям сообщат, что ленты больше нет."</string>
     <string name="l_9819a4b5bcbe" formatted="false">"Введите полный HTTPS-URL ретранслятора, например https://push.example.com."</string>
+    <string name="l_9823026f2d0e" formatted="false">"Загрузка файлов…"</string>
     <string name="l_98268d541c2a" formatted="false">"Общение с Hermes"</string>
     <string name="l_982b1040348a" formatted="false">"Друзья и семья"</string>
     <string name="l_9847b3ef4725" formatted="false">"Выбрано"</string>
@@ -1825,6 +1829,7 @@
     <string name="l_9d7163be7057" formatted="false">"В этом чате ещё ничего не выполнялось."</string>
     <string name="l_9d8376ecda47" formatted="false">"Conduit отправляет вашу геопозицию с выбранной точностью в профиль %s на %s со сквозным шифрованием. Она никогда не проходит через ретранслятор уведомлений Conduit, и разработчик Conduit не может её увидеть."</string>
     <string name="l_9d8778367013" formatted="false">"Доступно (%s, голос %s)"</string>
+    <string name="l_9d8e401790cb" formatted="false">"Не удалось открыть этот файл."</string>
     <string name="l_9d9cec22f36f" formatted="false">"Таймер"</string>
     <string name="l_9dd76589aa58" formatted="false">"Удалить критерий"</string>
     <string name="l_9dd99d2cb140" formatted="false">"Вернётся на следующей неделе"</string>

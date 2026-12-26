@@ -16,6 +16,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
+import java.io.File
 import java.io.IOException
 
 /**
@@ -26,9 +27,9 @@ import java.io.IOException
  * doesn't serve (an older host, or the plugin off for the profile) falls back
  * to Hermes' own `/api/fs/list`, which has names only.
  *
- * The plugin also makes, saves, renames, moves, copies and deletes. No change is
+ * The plugin also makes, saves, renames, moves, copies, uploads and deletes. No change is
  * ever sent twice: one without an answer may still have been done ([isWorkspaceRefusal]).
- * Uploads and search stay out of this port.
+ * Search stays out of this port.
  */
 class WorkspaceApi(private val http: DashboardHttp) {
 
@@ -132,6 +133,20 @@ class WorkspaceApi(private val http: DashboardHttp) {
         return change("duplicate", profile, paths, listOfNotNull(entry, folder?.let(::folderAt)), asOwnRoot = true) {}
     }
 
+    /**
+     * Uploads [file] into [folder] as [name], which has to pass [WorkspacePaths.isExactName];
+     * the host answers 409 when it is taken. [onSending] is called once the host may be getting it.
+     */
+    suspend fun upload(
+        root: String, folder: String, name: String, file: File, profile: String, onSending: () -> Unit,
+    ): WorkspaceEntry? = change(
+        "upload", profile, mapOf("root" to root, "path" to folder), listOf(folderAt(folder)), asOwnRoot = true,
+        send = { path, body -> http.upload(path, profileQuery(profile), WorkspaceUploadBody(body, file, onSending)) },
+    ) {
+        put("name", name)
+        put("overwrite", false)
+    }
+
     /** Deletes a file, or a folder with everything in it. The host keeps no copy. */
     suspend fun delete(root: String, entry: WorkspaceEntry, profile: String) {
         change("delete", profile, mapOf("root" to root, "path" to entry.path), listOf(entry)) {}
@@ -172,6 +187,9 @@ class WorkspaceApi(private val http: DashboardHttp) {
         paths: Map<String, String>,
         checked: List<WorkspaceEntry> = emptyList(),
         asOwnRoot: Boolean = false,
+        send: suspend (path: String, body: JsonObject) -> JsonObject = { path, body ->
+            http.json("POST", path, profileQuery(profile), body, callTimeoutMs = CALL_TIMEOUT_MS, sendOnce = true)
+        },
         fields: JsonObjectBuilder.() -> Unit,
     ): WorkspaceEntry? {
         if (!paths.values.all(WorkspacePaths::isExact)) throw DashboardHttpException(400, tr(INEXACT_PATH))
@@ -180,7 +198,7 @@ class WorkspaceApi(private val http: DashboardHttp) {
             paths.forEach { (key, path) -> put(key, path) }
             fields()
         }
-        val answer = http.json("POST", "$PLUGIN_PATH/$action", profileQuery(profile), body, callTimeoutMs = CALL_TIMEOUT_MS, sendOnce = true)
+        val answer = send("$PLUGIN_PATH/$action", body)
         if ((answer["ok"] as? JsonPrimitive)?.booleanOrNull != true) throw WorkspaceFailure(tr(MALFORMED))
         return answer["entry"]?.let(WorkspaceParse::entry)
     }
@@ -213,6 +231,9 @@ class WorkspaceApi(private val http: DashboardHttp) {
         const val FS_STAT_PATH = "/api/fs/stat"
         const val FS_READ_TEXT_PATH = "/api/fs/read-text"
         const val FS_READ_DATA_URL_PATH = "/api/fs/read-data-url"
+
+        /** The most the plugin takes in one upload (its `UPLOAD_MAX_BYTES`). */
+        const val MAX_UPLOAD_BYTES = 25L * 1024 * 1024
 
         /** Past the 30 s after which the plugin itself gives up on a change. */
         const val CALL_TIMEOUT_MS = 45_000L

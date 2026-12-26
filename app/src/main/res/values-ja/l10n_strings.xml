@@ -483,6 +483,7 @@
     <string name="l_2b03b59293b6" formatted="false">"拒否"</string>
     <string name="l_2b12f3692491" formatted="false">"期限"</string>
     <string name="l_2b2ce1648eec" formatted="false">"ツールを絞られた委任エージェントでも、コネクタのツールは引き続き使えます。"</string>
+    <string name="l_2b5306584b95" formatted="false">"フォルダまたは接続が変わったため、残りのファイルはアップロードされませんでした。"</string>
     <string name="l_2b61858ac9ec" formatted="false">"「%s」を削除しますか？"</string>
     <string name="l_2b67f8ba4288" formatted="false">"最近の変更"</string>
     <string name="l_2b681c0a24ba" formatted="false">"Google"</string>
@@ -840,6 +841,7 @@
     <string name="l_4bb80e0eb189" formatted="false">"画面を開く"</string>
     <string name="l_4bed336194a9" formatted="false">"出力"</string>
     <string name="l_4bf18e376494" formatted="false">"回答を送信中"</string>
+    <string name="l_4bf2cc96cb54" formatted="false">"ファイルをアップロード"</string>
     <string name="l_4bf64225ada5" formatted="false">"アプリを一度接続すると、Hermesがどのチャットでもあなたの代わりにそのアプリを読み、操作できます。サインインはアプリ自身のページで行い、サインイン情報はHermesとNous Portalが保持します。Conduitが保持することはありません。"</string>
     <string name="l_4c078126d382" formatted="false">"一致するプラグインはありません"</string>
     <string name="l_4c1accf2c5bd" formatted="false">"Pulseからのお知らせ：%s\n\nもっと詳しく教えてください。"</string>
@@ -1423,6 +1425,7 @@
     <string name="l_8235e6127929" formatted="false">"回答を待っています"</string>
     <string name="l_825127c1dbff" formatted="false">"%sは添付ファイルの上限（%sMB）を超えています。上限は「設定」&gt;「チャット」で引き上げられます。"</string>
     <string name="l_82720fda647a" formatted="false">"コンピュータからのダッシュボード"</string>
+    <string name="l_82748a011754" formatted="false">"%s は大きすぎてアップロードできません。アップロードできるのは25 MBまでのファイルです。"</string>
     <string name="l_8288f4e784c8" formatted="false">"ループを一時停止"</string>
     <string name="l_82a36a696990" formatted="false">"「%1$s」を「ピン固定済み」から %2$s に移しました。"</string>
     <string name="l_82b024c94ec6" formatted="false">"今日の後ほどまで先送りしました。その時に新着として戻ります。"</string>
@@ -1661,6 +1664,7 @@
     <string name="l_98041cdee480" formatted="false">"待てない知らせがあるときは、上限の範囲内でHermesが自分の判断で電話することもあります。定期的な報告で電話することはありません。"</string>
     <string name="l_9804819b67bc" formatted="false">"レポートも削除されます。送信元にはフィードがなくなったと伝えられます。"</string>
     <string name="l_9819a4b5bcbe" formatted="false">"完全なHTTPSリレーURLを入力してください（例：https://push.example.com）。"</string>
+    <string name="l_9823026f2d0e" formatted="false">"ファイルをアップロード中…"</string>
     <string name="l_98268d541c2a" formatted="false">"Hermes と話す"</string>
     <string name="l_982b1040348a" formatted="false">"友人と家族"</string>
     <string name="l_9847b3ef4725" formatted="false">"選択済み"</string>
@@ -1735,6 +1739,7 @@
     <string name="l_9d7163be7057" formatted="false">"このチャットではまだ何も実行されていません。"</string>
     <string name="l_9d8376ecda47" formatted="false">"Conduitは、選んだ詳細度で、%s プロファイル（%s）に位置情報をエンドツーエンドで暗号化して送信します。Conduitの通知リレーを経由することはなく、Conduitの開発者が見ることもできません。"</string>
     <string name="l_9d8778367013" formatted="false">"利用可能（%s、音声：%s）"</string>
+    <string name="l_9d8e401790cb" formatted="false">"このファイルを開けませんでした。"</string>
     <string name="l_9d9cec22f36f" formatted="false">"タイマー"</string>
     <string name="l_9dd76589aa58" formatted="false">"条件を削除"</string>
     <string name="l_9dd99d2cb140" formatted="false">"来週戻ります"</string>
