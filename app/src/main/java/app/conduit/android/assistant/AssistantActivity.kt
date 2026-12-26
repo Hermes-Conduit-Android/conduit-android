@@ -1,8 +1,10 @@
 package app.conduit.android.assistant
 
+import android.Manifest
 import android.app.ActivityManager
 import android.app.KeyguardManager
 import android.content.*
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.net.Uri
@@ -106,6 +108,8 @@ class AssistantActivity : FragmentActivity() {
     private var receiverRegistered = false
     private var launchId = UUID.randomUUID().toString()
     @Volatile internal var activeDictation: AssistantDictationController? = null
+    /** [activeDictation] in voice mode. In the keyboard view it runs only for the bubble. */
+    @Volatile internal var bubbleDictation: AssistantDictationController? = null
     @Volatile internal var activeSpeech: AssistantSpeech? = null
     @Volatile internal var activeTurn: AssistantTurn? = null
 
@@ -131,17 +135,21 @@ class AssistantActivity : FragmentActivity() {
     private var bubbleState = ReplyState.None
     private var answerReady = false
     private var stoppedByPerson = false
+    /** From a tap on the bubble until Android answers whether it can listen. */
+    private var isOpeningMic = false
+    private var micRuns = false
+    private val isTalking get() = isAway && (isOpeningMic || bubbleDictation?.phase == AssistantDictationPhase.Listening)
 
     private val reply = object : ReplyPlayback.Source {
         override val opens get() = Intent(applicationContext, AssistantActivity::class.java).setAction(Intent.ACTION_ASSIST)
             .putExtra(EXTRA_RETURN, true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         override fun pause() { activeSpeech?.pause() }
         override fun resume(byPerson: Boolean) {
-            val dictation = activeDictation
+            val dictation = bubbleDictation
             if (dictation?.isCapturing != true) activeSpeech?.resume() else if (byPerson) dictation.toggleSpeech()
         }
         // The wake phrase first: whoever takes over pauses it for themselves.
-        override fun stop() { pauseWake(false); stoppedByPerson = true; activeSpeech?.stop(); activeTurn?.end(); stoppedByPerson = false }
+        override fun stop() { pauseWake(false); stoppedByPerson = true; activeTurn?.end(); activeSpeech?.stop(); stoppedByPerson = false }
     }
 
     private val screenOffReceiver = object : BroadcastReceiver() {
@@ -253,6 +261,7 @@ class AssistantActivity : FragmentActivity() {
             receiverRegistered = false
         }
         activeDictation = null
+        bubbleDictation = null
         activeSpeech = null
         activeTurn = null
         if (isFinishing) clearContext()
@@ -272,7 +281,7 @@ class AssistantActivity : FragmentActivity() {
         goAway()
     }
 
-    private fun screenGone() { if (!keepsChat || !moveTaskToBack(true)) closeOverlay() }
+    private fun screenGone() { stopTalking(); if (!keepsChat || !moveTaskToBack(true)) closeOverlay() }
 
     /** Out of sight with a chat to come back to: the microphone is off and what the screen showed is forgotten. */
     private fun goAway() {
@@ -281,7 +290,13 @@ class AssistantActivity : FragmentActivity() {
         activeDictation?.leave()
         clearContext(); token = null
         syncReply()
+        followChat()
+    }
+
+    /** Shows when the chat needs the person, and gives up on an answer that takes too long. */
+    private fun followChat() {
         val chat = session?.chat ?: return
+        awayJob?.cancel()
         awayJob = lifecycleScope.launch {
             chat.state.map { it.busy to it.needsUser }.distinctUntilChanged().collectLatest { (busy, needsUser) ->
                 needsYou = needsUser
@@ -294,13 +309,52 @@ class AssistantActivity : FragmentActivity() {
     }
 
     private fun endAway() {
+        stopTalking()
         isAway = false; isLeaving = false; needsYou = false; answerReady = false; bubbleState = ReplyState.None
         awayJob?.cancel(); awayJob = null
         syncReply()
     }
 
+    /** A tap on the bubble talks or stops. What has to be seen, or can't be heard out of sight, opens the assistant. */
+    private fun bubbleTapped() {
+        val dictation = bubbleDictation
+        if (isTalking || dictation?.isCapturing == true) return stopTalking()
+        val hasMicrophone = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        if (!isAway || needsYou || dictation == null || !hasMicrophone || isKeyguardLocked() || isAppLocked()) return bringForward()
+        isOpeningMic = true; micRuns = true
+        app?.connection?.foregrounded() // The words may be the first in a long while.
+        app?.readAloud?.stop()
+        syncReply()
+        BubbleMicrophoneService.start(this) { hears ->
+            if (hears) dictation.talk()
+            isOpeningMic = false
+            syncReply()
+            if (!hears) bringForward()
+        }
+    }
+
+    private fun stopTalking() {
+        if (!isAway) return
+        isOpeningMic = false
+        bubbleDictation?.stopTalking()
+        syncReply()
+    }
+
+    /** Follows the microphone for the bubble, whichever view the overlay was left in. */
+    internal fun follow(dictation: AssistantDictationController) {
+        bubbleDictation = dictation
+        dictation.onLevel = { bubble?.hear(it) }
+        dictation.onAwayFailure = { errorMessage = it; bringForward() }
+        dictation.onChange = {
+            if (isAway) { if (dictation.phase == AssistantDictationPhase.Thinking) followChat(); syncReply() }
+        }
+    }
+
     /** Tells the media controls what the reply is doing, and keeps the wake phrase from hearing it. */
     internal fun syncReply() {
+        // Never over the person's own words: a reply that comes meanwhile waits, paused.
+        if (isTalking || isAway && bubbleDictation?.isCapturing == true) activeSpeech?.pause()
+        if (micRuns && !isTalking) { micRuns = false; BubbleMicrophoneService.stop(this) }
         val speech = activeSpeech?.state ?: AssistantSpeech.State.None
         val state = when (speech) {
             AssistantSpeech.State.Preparing -> ReplyState.Preparing
@@ -313,14 +367,14 @@ class AssistantActivity : FragmentActivity() {
             }
         }
         app?.replies?.report(reply, botName(), state)
-        pauseWake(isAway && state.hasControls)
+        pauseWake(isAway && (state.hasControls || isTalking))
         syncBubble(state)
     }
 
     private fun syncBubble(reply: ReplyState) {
         bubbleAllowed = AssistantBubble.isAllowed(this, assistantPrefs)
         val chat = session?.chat?.state?.value
-        if (!(isAway || isLeaving) || !bubbleAllowed || chat == null) { bubble?.hide(); return }
+        if (!(isAway || isLeaving) || !bubbleAllowed || chat == null) { bubble?.hide(); if (isTalking) stopTalking(); return }
         // Hermes may also be answering a typed question that nobody asked to hear.
         val state = if (reply != ReplyState.None || !chat.busy) reply else if (needsYou) ReplyState.NeedsYou else ReplyState.Thinking
         val last = chat.messages.lastOrNull { it.role == Role.User || it.role == Role.Assistant && it.text.isNotBlank() }
@@ -329,9 +383,12 @@ class AssistantActivity : FragmentActivity() {
         bubbleState = state
         val shown = bubble ?: AssistantBubble(
             applicationContext, assistantPrefs, picture = { session?.let { app?.notificationPicture(it.profile) } },
-            onOpen = ::bringForward, onDismiss = ::closeOverlay,
+            onTap = ::bubbleTapped, onOpen = ::bringForward, onDismiss = ::closeOverlay,
         ).also { bubble = it }
-        shown.show(BubbleLook(botName(), state, answerReady))
+        val mic = if (!isTalking) BubbleMic.Off else if (bubbleDictation?.isListeningReady == true) BubbleMic.On else BubbleMic.Starting
+        val transcribing = bubbleDictation?.phase == AssistantDictationPhase.Transcribing
+        val tap = if (isTalking || transcribing) tr("Stop") else if (needsYou) tr("Open") else tr("Talk")
+        shown.show(BubbleLook(botName(), if (transcribing) ReplyState.Thinking else state, answerReady, mic, tap))
     }
 
     private fun pauseWake(paused: Boolean) {
@@ -650,7 +707,7 @@ class AssistantActivity : FragmentActivity() {
         } == true
     }
 
-    internal fun stopVoiceForDismiss() { activeDictation?.close(); activeTurn?.end(); activeSpeech?.stop(); setVoiceActive(false); endAway() }
+    internal fun stopVoiceForDismiss() { activeDictation?.close(); bubbleDictation?.close(); activeTurn?.end(); activeSpeech?.stop(); setVoiceActive(false); endAway() }
     internal fun closeOverlay() { if (!isFinishing) { clearVisibleChat(); stopVoiceForDismiss(); clearContext(); finish(); syncKeepScreenOn() } }
 
     private fun syncKeepScreenOn() =

@@ -1732,6 +1732,7 @@
     <string name="l_7bf096dd8b42" formatted="false">"已下载的应用更新可以安装了。"</string>
     <string name="l_7c04482980f3" formatted="false">"无法载入你的机器人。"</string>
     <string name="l_7c18bba3cd74" formatted="false">"向 Hermes 询问屏幕内容"</string>
+    <string name="l_7c23b0d99698" formatted="false">"扬声器"</string>
     <string name="l_7c2525a1d421" formatted="false">"没有匹配的内容。"</string>
     <string name="l_7c305ef3718e" formatted="false">"正在检查 GitHub 发布版本…"</string>
     <string name="l_7c34811b76fb" formatted="false">"Hermes 返回的 Pulse 动态缺少卡片列表。"</string>

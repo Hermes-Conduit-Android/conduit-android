@@ -28,7 +28,7 @@ enum class ReadAloudSpeed(val rate: Float) {
     }
 }
 
-/** How long a pause ends a hands-free Classic turn. Android only: iOS always waits 1.25 s. */
+/** How long a pause ends a hands-free turn, in Classic or the assistant overlay. Android only: iOS always waits 1.25 s. */
 enum class TurnPause(val key: String, val title: String, /** Null: each engine keeps its own timing. */ val silenceMillis: Long?) {
     Standard("standard", "Standard", null),
     Longer("longer", "Longer", 3_500L),

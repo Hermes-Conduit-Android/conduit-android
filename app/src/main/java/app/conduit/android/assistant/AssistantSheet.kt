@@ -49,6 +49,7 @@ import app.conduit.android.ui.orbs.*
 import app.conduit.android.ui.theme.*
 import app.conduit.android.voice.*
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
@@ -308,28 +309,35 @@ private fun AssistantReadyContent(activity: AssistantActivity, reduceMotion: Boo
     val voicePort = remember(activity, chat) {
         object : VoiceChatPort {
             override val updates = chat.state.map { it.messages to it.busy }
+            override val waitsForUser = combine(chat.state, phoneController.prompts) { now, cards -> now.needsUser || cards.isNotEmpty() }
             override suspend fun awaitOpen() { chat.awaitOpen() }
             override fun send(text: String) = activity.sendPrompt(text, latestUseText.value, latestUseShot.value, { speech.stop(); clearContext() }, spoken = true) { dictationRef?.onSendFailed() }
             override fun stop() = chat.stop()
         }
     }
-    val turn = remember(chat) { AssistantTurn(voicePort) }
-    DisposableEffect(turn, mode) {
+    val turn = remember(chat) {
+        AssistantTurn(voicePort) { text ->
+            app.readAloud.stop()
+            speech.speak(text, app.voicePrefs.speaksWithHermes, app.voicePrefs.readAloudSpeed.rate, isWhole = false)
+        }
+    }
+    DisposableEffect(turn) {
         activity.activeTurn = turn
         turn.onChange = activity::syncReply
         onDispose { turn.end(); if (activity.activeTurn === turn) activity.activeTurn = null }
     }
-    val controller = remember(chat, mode) {
-        if (mode == AssistantMode.Voice) {
-            AssistantDictationController.create(
-                context, app.voicePrefs, { app.voiceBackend }, voicePort, speech, turn,
-                { DictationCustomWords.load(context) }, { app.readAloud.stop() },
-                onConfirmationWords = { key, raw -> latestConfirm.value(key, raw) },
-                onBusyChatWords = { text -> latestBusyChat.value(text) },
-            )
-        } else null
+    DisposableEffect(turn, mode) { onDispose { if (!turn.isReading) turn.end() } }
+    val dictation = remember(chat, mode) {
+        AssistantDictationController.create(
+            context, app.voicePrefs, { app.voiceBackend }, voicePort, speech, turn,
+            { DictationCustomWords.load(context) },
+            onConfirmationWords = { key, raw -> latestConfirm.value(key, raw) },
+            onBusyChatWords = { text -> latestBusyChat.value(text) },
+        )
     }
-    dictationRef = controller
+    // Left in the keyboard view, only the bubble uses it.
+    val controller = dictation.takeIf { mode == AssistantMode.Voice }
+    dictationRef = dictation
     LaunchedEffect(controller, confirmationKey) { controller?.setConfirmationKey(confirmationKey) }
 
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -351,11 +359,13 @@ private fun AssistantReadyContent(activity: AssistantActivity, reduceMotion: Boo
         // The activity ends the loop if there is no reply to keep.
         onStopOrDispose { controller?.leave() }
     }
-    DisposableEffect(controller) {
+    DisposableEffect(dictation) {
         activity.activeDictation = controller
+        activity.follow(dictation)
         onDispose {
             if (activity.activeDictation === controller) activity.activeDictation = null
-            controller?.release()
+            if (activity.bubbleDictation === dictation) activity.bubbleDictation = null
+            dictation.release()
         }
     }
 
@@ -441,16 +451,12 @@ private fun AssistantReadyContent(activity: AssistantActivity, reduceMotion: Boo
                         speech.pause()
                         val send = { activity.sendPrompt(q, useText, useShot, onSent = { speech.stop(); draft = ""; draftConfirmationKey = null; clearContext() }) { turn.end() } }
                         if (!speakTyped) send()
-                        else turn.start(send) { reply ->
-                            if (reply.isNotBlank()) {
-                                app.readAloud.stop()
-                                speech.speak(reply, app.voicePrefs.speaksWithHermes, app.voicePrefs.readAloudSpeed.rate)
-                            }
-                        }
+                        else turn.start(send)
                     }
                 }
             },
-            onStopChat = chat::stop,
+            // The turn first: Hermes can still send words before it stops, and they would be read out.
+            onStopChat = { turn.end(); speech.stop(); chat.stop() },
             onAnswerPhoneChange = { batch, ok -> if (!lock && batch.isNotEmpty()) { staleApprovalNotice = null; phoneController.answerChanges(batch, ok) } },
             onUndoAutoAdded = { visibleAutoAdded?.let { phoneController.undoAutoAdded(it) } },
             onDismissAutoAdded = { visibleAutoAdded?.let { phoneController.dismissAutoAdded(it) } },

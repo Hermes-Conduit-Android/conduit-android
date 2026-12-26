@@ -13,6 +13,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -73,13 +75,13 @@ class VoiceCallScreenUiTest {
 
     @Before @After fun resetStrings() { AppStrings.resolver = null }
 
-    private fun show(hasCamera: Boolean = true) = composeRule.setContent {
+    private fun show(hasCamera: Boolean = true, call: VoiceCall = Call) = composeRule.setContent {
         ConduitTheme {
             VoiceCallScreen(
-                controller = Call,
+                controller = call,
                 profileName = "Luna",
-                voiceMode = VoiceMode.GeminiLive,
-                live = true,
+                voiceMode = if (call === Call) VoiceMode.GeminiLive else VoiceMode.Classic,
+                live = call === Call,
                 animateOrb = false,
                 connecting = false,
                 elapsedSeconds = 3,
@@ -94,6 +96,106 @@ class VoiceCallScreenUiTest {
                 modifier = Modifier.fillMaxSize(),
             )
         }
+    }
+
+    @Test fun `Speaker announces its name and state only while routing is available`() {
+        var route by mutableStateOf<Boolean?>(true)
+        show(call = object : VoiceCall by Call {
+            override val speakerOn get() = route
+            override fun toggleSpeaker() { route = false }
+        })
+        val button = composeRule.onNodeWithContentDescription("Speaker")
+        button.assertIsDisplayed().assertIsOn().performClick()
+        button.assertIsOff()
+        composeRule.runOnIdle { route = null }
+        button.assertDoesNotExist()
+    }
+
+    /** Words said before the recognizer is ready are lost, so the screen must not say "Listening" yet (#548). */
+    @Test fun `Classic says Listening once the microphone is ready`() {
+        fun title(ready: Boolean, mode: VoiceMode = VoiceMode.Classic, paused: Boolean = false, held: Boolean = false) =
+            voiceStatusCopy(
+                object : VoiceCall by Call {
+                    override val isListeningReady = ready
+                    override val isMicrophonePaused = paused
+                    override val isPushToTalk = held
+                    override val isPushToTalkHeld = held
+                },
+                mode,
+                "Luna",
+            ).first
+
+        assertEquals("Starting microphone…", title(ready = false))
+        assertEquals("Listening", title(ready = true))
+        assertEquals("Starting microphone…", title(ready = false, held = true))
+        assertEquals("Microphone paused", title(ready = false, paused = true))
+        assertEquals("Listening", title(ready = false, mode = VoiceMode.GeminiLive))
+    }
+
+    @Test fun `Classic says when an open microphone hears no voice, until it hears one`() {
+        composeRule.mainClock.autoAdvance = false
+        var ready by mutableStateOf(false)
+        var hears by mutableStateOf(false)
+        show(call = object : VoiceCall by Call {
+            override val isListeningReady get() = ready
+            override val hearsVoice get() = hears
+        })
+        val notice = "No voice heard yet. If you're speaking, check the microphone."
+        fun wait(millis: Long) {
+            composeRule.waitForIdle() // The screen sees a change before the clock moves.
+            composeRule.mainClock.advanceTimeByFrame()
+            composeRule.mainClock.advanceTimeBy(millis)
+            composeRule.waitForIdle()
+        }
+        wait(8_000)
+        composeRule.onNodeWithText(notice).assertDoesNotExist()
+        composeRule.runOnUiThread { ready = true }
+        wait(5_000)
+        composeRule.onNodeWithText(notice).assertDoesNotExist()
+        wait(2_000)
+        composeRule.onNodeWithText(notice).assertIsDisplayed()
+        composeRule.runOnUiThread { hears = true }
+        wait(500)
+        composeRule.onNodeWithText(notice).assertDoesNotExist()
+        // A pause for thought after speaking is not a microphone problem.
+        composeRule.runOnUiThread { hears = false }
+        wait(8_000)
+        composeRule.onNodeWithText(notice).assertDoesNotExist()
+    }
+
+    @Test fun `a microphone that starts again gets a fresh wait for a voice`() {
+        composeRule.mainClock.autoAdvance = false
+        var ready by mutableStateOf(true)
+        show(call = object : VoiceCall by Call {
+            override val isListeningReady get() = ready
+            override val hearsVoice get() = false
+        })
+        val notice = "No voice heard yet. If you're speaking, check the microphone."
+        fun wait(millis: Long) {
+            composeRule.waitForIdle() // The screen sees a change before the clock moves.
+            composeRule.mainClock.advanceTimeByFrame()
+            composeRule.mainClock.advanceTimeBy(millis)
+            composeRule.waitForIdle()
+        }
+        wait(4_000)
+        composeRule.runOnUiThread { ready = false }
+        wait(4_000)
+        composeRule.onNodeWithText(notice).assertDoesNotExist()
+        composeRule.runOnUiThread { ready = true }
+        wait(5_000)
+        composeRule.onNodeWithText(notice).assertDoesNotExist()
+        wait(2_000)
+        composeRule.onNodeWithText(notice).assertIsDisplayed()
+        composeRule.runOnUiThread { ready = false }
+        wait(500)
+        composeRule.onNodeWithText(notice).assertDoesNotExist()
+    }
+
+    @Test fun `live calls never claim that no voice was heard`() {
+        composeRule.mainClock.autoAdvance = false
+        show()
+        composeRule.mainClock.advanceTimeBy(10_000)
+        composeRule.onNodeWithText("No voice heard yet. If you're speaking, check the microphone.").assertDoesNotExist()
     }
 
     @Test fun `the screen names the company and asks in place of the call`() {

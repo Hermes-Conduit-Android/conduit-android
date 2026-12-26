@@ -15,6 +15,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <!-- A reply being read aloud goes on, with its media controls, while the phone is locked or another app is open. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- A tap on the assistant's bubble listens over other apps (BubbleMicrophoneService). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <!-- The assistant's floating bubble: off until it is turned on and allowed in Android's settings. -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <!-- Restores Direct Connection notifications after device reboot or app update. -->
@@ -429,6 +431,12 @@
             android:name=".voice.ReplyMediaService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
+
+        <!-- Runs only while the assistant's bubble listens. -->
+        <service
+            android:name=".assistant.BubbleMicrophoneService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
 
         <!-- Direct Connection live foreground service for instant background notifications and calls. -->
         <service

@@ -94,6 +94,17 @@ ten minutes without an answer. It records nothing. **Demo video:** [FILL:
 ask the assistant a question → lock the phone → pause and stop the reply
 on the lock screen].
 
+### Microphone foreground service (`FOREGROUND_SERVICE_MICROPHONE`)
+
+**Use:** talking to the assistant from its floating bubble. The bubble is
+off by default. When the user taps it over another app, the service starts,
+one spoken turn is heard and sent to the user's own Hermes server, and the
+service stops with the microphone: when the user finishes speaking, taps
+again, closes the bubble or locks the phone. It never starts without a tap.
+**Demo video:** [FILL: leave an assistant chat → open another app → tap the
+bubble → ask a question → the ring shows it listening, then hear the
+answer].
+
 ### Display over other apps (`SYSTEM_ALERT_WINDOW`)
 
 **Use:** an optional floating bubble that brings the assistant's chat back
@@ -101,7 +112,7 @@ after the user leaves it. It is off by default. The user turns on
 **Floating bubble**, reads why the permission is needed and allows it on
 Android's own screen. The bubble is 64 dp, shows the bot's picture and its
 status, appears only after the user leaves an assistant chat, and goes
-when it is tapped or dragged to the bottom. It shows no ads and no message
+when it is held or dragged to the bottom. A tap talks to the assistant. It shows no ads and no message
 text, and covers nothing else. Everything else works
 without the permission.
 

@@ -73,6 +73,13 @@ class VoiceListener(
     private var liveFeed: HermesLiveFeed? = null
     private var activeCustomWords: List<String> = emptyList()
 
+    /** Whether a voice was heard within the last moment, not just an open microphone. */
+    var onHearing: ((Boolean) -> Unit)? = null
+    private var hearing = false
+    /** Between Android's start and end of speech: it need not report any words in that time. */
+    private var speaking = false
+    private var lastVoiceAt = 0L
+
     /** The pause that ends this turn when the person chose a longer one than the engine's own. */
     private var longPauseMillis: Long? = null
     private val cueSuppressor = SpeechCueSuppressor.forContext(appContext)
@@ -84,7 +91,7 @@ class VoiceListener(
 
     /**
      * [manual] is push to talk: no pause ends the turn, the caller's
-     * [finishManual] does, when the button is let go. Otherwise [pause] does.
+     * [finishManual] does, when the button is let go.
      */
     fun listen(
         engine: DictationEngine,
@@ -156,6 +163,7 @@ class VoiceListener(
 
     private fun destroyRecognizer(): Boolean {
         val current = recognizer ?: return false
+        stopHearing()
         lastDestroyAt = SystemClock.elapsedRealtime()
         recognizer = null
         current.setRecognitionListener(null); runCatching { current.cancel() }; runCatching { current.destroy() }
@@ -164,6 +172,7 @@ class VoiceListener(
 
     private fun resetSession(deferAudioRestore: Boolean) {
         generation++
+        stopHearing()
         job?.cancel(); job = null
         val hadRecognizer = destroyRecognizer()
         recorder?.cancel(); recorder = null
@@ -280,6 +289,7 @@ class VoiceListener(
      * turn. False without a longer pause, or without partial words to time it from.
      */
     private fun endedDuringLongPause(gen: Long): Boolean {
+        stopHearing()
         when {
             longPauseMillis == null -> return false
             settleRunnable != null -> finishTranscriptOrSilence(gen)
@@ -326,6 +336,26 @@ class VoiceListener(
     private var turnReleased = false
     private var manualStopped = false
     private var readyReported = false
+
+    /** [voice] is whether this moment has a voice in it; short gaps between words still count as hearing. */
+    private fun reportHearing(voice: Boolean, holdMillis: Long = HEARING_HOLD_MILLIS) {
+        val now = SystemClock.elapsedRealtime()
+        if (voice) lastVoiceAt = now
+        val hears = lastVoiceAt > 0L && now - lastVoiceAt < holdMillis
+        if (hears == hearing) return
+        hearing = hears
+        onHearing?.invoke(hears)
+    }
+
+    /** Words can arrive after the last level: hearing still has to end by itself. */
+    private val hearingEnds = Runnable { reportHearing(speaking, RECOGNIZER_HEARING_HOLD_MILLIS) }
+
+    private fun stopHearing() {
+        handler.removeCallbacks(hearingEnds)
+        speaking = false
+        lastVoiceAt = 0L
+        reportHearing(false)
+    }
 
     private fun reportReady(ready: Boolean) {
         if (readyReported == ready) return
@@ -380,13 +410,19 @@ class VoiceListener(
                 reportReady(true)
             }
             override fun onBeginningOfSpeech() {
-                if (gen == generation) reportReady(true)
+                if (gen != generation) return
+                reportReady(true)
+                speaking = true
+                reportHearing(true, RECOGNIZER_HEARING_HOLD_MILLIS)
             }
             override fun onRmsChanged(rmsdB: Float) {
-                if (gen == generation) onLevel?.invoke(((rmsdB + 2f) / 12f).coerceIn(0f, 1f))
+                if (gen != generation) return
+                onLevel?.invoke(((rmsdB + 2f) / 12f).coerceIn(0f, 1f))
+                reportHearing(speaking, RECOGNIZER_HEARING_HOLD_MILLIS)
             }
             override fun onBufferReceived(buffer: ByteArray?) = Unit
             override fun onEndOfSpeech() {
+                if (gen == generation) stopHearing()
                 if (gen != generation || manual || !heardWords || longPauseMillis != null) return
                 idleStopRunnable?.let(handler::removeCallbacks); idleStopRunnable = null
                 scheduleSettle(gen, END_OF_SPEECH_SETTLE_MILLIS, bounded = true)
@@ -397,6 +433,9 @@ class VoiceListener(
                 val partial = SpeechRecognizers.extractPartialText(partialResults)
                 if (partial.isNotEmpty()) {
                     reportReady(true)
+                    reportHearing(true, RECOGNIZER_HEARING_HOLD_MILLIS)
+                    handler.removeCallbacks(hearingEnds)
+                    handler.postDelayed(hearingEnds, RECOGNIZER_HEARING_HOLD_MILLIS)
                     heardWords = true
                     transcript.receive(partial, endsUtterance = false)
                     if (emitPartialIfChanged() && !manual) {
@@ -604,8 +643,10 @@ class VoiceListener(
                     val now = SystemClock.elapsedRealtime()
                     val millis = (now - last).coerceAtLeast(1)
                     last = now
+                    val event = detector.feed(level, millis)
+                    reportHearing(detector.isSpeaking && level >= SpeechDetector.MINIMUM_KEEP)
                     if (manual) return@post
-                    when (detector.feed(level, millis)) {
+                    when (event) {
                         SpeechDetector.Event.SpeechEnded -> endHermes(gen, hermes)
                         SpeechDetector.Event.NoSpeech -> finish(gen, Result.Silence)
                         else -> Unit
@@ -636,6 +677,7 @@ class VoiceListener(
         if (gen != generation) return
         val audio = recorder?.stop() ?: return
         recorder = null
+        stopHearing()
         val feed = liveFeed
         liveFeed = null
         onTranscribing?.invoke()
@@ -656,6 +698,9 @@ class VoiceListener(
     }
 
     private companion object {
+        const val HEARING_HOLD_MILLIS = 400L
+        /** Recognizers report words in bursts rather than a steady level. */
+        const val RECOGNIZER_HEARING_HOLD_MILLIS = 1_000L
         const val CHIME_TAIL_MILLIS = 600L
         const val BUSY_RETRY_MILLIS = 200L
         const val READY_TIMEOUT_MILLIS = 5_000L
@@ -667,6 +712,6 @@ class VoiceListener(
         const val MAX_SETTLE_MILLIS = 1_500L
         const val PARTIAL_IDLE_STOP_MILLIS = 1_800L
         const val RECOGNIZER_PAUSE_MARGIN_MILLIS = 1_000L
-        const val HERMES_TURN_TRAILING_SILENCE_MILLIS = 2_200L
+        const val HERMES_TURN_TRAILING_SILENCE_MILLIS = 1_250L
     }
 }

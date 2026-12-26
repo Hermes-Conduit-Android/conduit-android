@@ -54,11 +54,18 @@ class VoiceConversationController(
     private val words: () -> List<String> = { emptyList() },
     private val preferCommunication: () -> Boolean = { ConduitCallManager.hasAnsweredTelecomCall() },
     private val pendingCallAudio: () -> (suspend () -> Boolean)? = { ConduitCallManager.pendingAudioWait() },
+    answeredCall: Boolean = false,
     private val now: () -> Long = System::currentTimeMillis,
 ) : VoiceCall {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val listener = VoiceListener(context, backend, preferCommunication)
+    private val route = if (answeredCall) null else ClassicAudioRoute(context)
+    // Call audio is on for the whole conversation, and some phones give the
+    // recognition microphone little or no sound while it is.
+    private val listener = VoiceListener(context, backend, { preferCommunication() || route?.isActive == true })
     private val speaker = ReplySpeaker(context, backend, AudioAttributes.USAGE_VOICE_COMMUNICATION)
+
+    override val speakerOn get() = route?.speakerOn
+    override fun toggleSpeaker() { route?.toggle() }
 
     override var state: VoiceState by mutableStateOf(VoiceState.Idle)
         private set
@@ -69,6 +76,8 @@ class VoiceConversationController(
     override var isActive by mutableStateOf(false)
         private set
     override var isListeningReady by mutableStateOf(false)
+        private set
+    override var hearsVoice by mutableStateOf(false)
         private set
 
     /** 0…1, the microphone's level while it is live. */
@@ -98,12 +107,14 @@ class VoiceConversationController(
         // Words heard live while Hermes transcribes (shown as what was heard so far).
         listener.onPartial = { partial -> if (!prefs.pushToTalk) lastHeard = partial }
         listener.onReadyChanged = { ready -> isListeningReady = ready }
+        listener.onHearing = { hearsVoice = it }
     }
 
     /** Opens the conversation and starts listening. */
     override fun start() {
         if (isActive) return
         isActive = true
+        if (!preferCommunication()) route?.start()
         isMicrophonePaused = false
         silences = 0
         // With push to talk every turn starts on a press.
@@ -155,6 +166,7 @@ class VoiceConversationController(
     /** Listen (from Idle or a paused microphone). */
     override fun listen() {
         if (!isActive) return
+        if (state is VoiceState.Failed && !preferCommunication()) route?.start()
         isMicrophonePaused = false
         speaker.stop()
         level = 0f
@@ -164,6 +176,7 @@ class VoiceConversationController(
 
     private fun startListening(at: String, manual: Boolean) {
         isListeningReady = false
+        hearsVoice = false
         audioReadyJob?.cancel()
         audioReadyJob = null
         val attempt = ++listenAttempt
@@ -190,6 +203,11 @@ class VoiceConversationController(
         }
     }
 
+    private fun fail(message: String) {
+        route?.stop()
+        state = VoiceState.Failed(message)
+    }
+
     private fun handle(result: VoiceListener.Result, manual: Boolean) {
         level = 0f
         isPushToTalkHeld = false
@@ -205,7 +223,7 @@ class VoiceConversationController(
                 silences++
                 if (!manual && prefs.continuousConversation && !prefs.pushToTalk && silences < MAXIMUM_SILENCES) listen() else state = VoiceState.Idle
             }
-            is VoiceListener.Result.Failed -> state = VoiceState.Failed(result.message)
+            is VoiceListener.Result.Failed -> fail(result.message)
         }
     }
 
@@ -218,7 +236,7 @@ class VoiceConversationController(
         watcherJob = scope.launch {
             var watcher: VoiceTurnWatcher? = null
             var requestedStopForOldTurn = false
-            var forwarded = ""
+            val pieces = ReplyPieces()
             var stream: ReplySpeaker.Stream? = null
             fun beginIfNeeded() {
                 if (stream != null) return
@@ -232,7 +250,7 @@ class VoiceConversationController(
                     rate = 1f,
                     onEnd = { outcome ->
                         when (outcome) {
-                            is ReplySpeaker.Outcome.Failed -> state = VoiceState.Failed(outcome.message)
+                            is ReplySpeaker.Outcome.Failed -> fail(outcome.message)
                             ReplySpeaker.Outcome.Stopped -> stream = null
                             ReplySpeaker.Outcome.Finished -> afterSpeech()
                         }
@@ -240,11 +258,9 @@ class VoiceConversationController(
                 )
             }
             fun appendReply(reply: String) {
-                if (reply.isEmpty() || reply == forwarded) return
                 if (!isActive || isOutputMuted || isPushToTalkHeld) return
-                val delta = if (reply.startsWith(forwarded)) reply.substring(forwarded.length) else if (forwarded.isEmpty()) reply else ""
+                val delta = pieces.next(reply)
                 if (delta.isEmpty()) return
-                forwarded = reply
                 lastReply = reply
                 beginIfNeeded()
                 stream?.append(delta)
@@ -286,10 +302,8 @@ class VoiceConversationController(
                     afterSpeech()
                     return@collect
                 }
-                if (result.text.startsWith(forwarded) && result.text.length > forwarded.length) {
-                    stream?.append(result.text.substring(forwarded.length))
-                    forwarded = result.text
-                }
+                val rest = pieces.next(result.text)
+                if (rest.isNotEmpty()) stream?.append(rest)
                 stream?.finish()
                 watcherJob?.cancel()
             }
@@ -339,6 +353,7 @@ class VoiceConversationController(
         watcherJob = null
         listener.cancel()
         speaker.stop()
+        route?.stop()
         level = 0f
         state = VoiceState.Idle
     }
