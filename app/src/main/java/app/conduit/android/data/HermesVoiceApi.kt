@@ -11,7 +11,6 @@ import app.conduit.android.voice.SpeechSocket
 import app.conduit.android.voice.VoiceSpeechOutput
 import app.conduit.android.voice.VoiceSpeechStream
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -280,9 +279,10 @@ class HermesVoiceApi(
             put("data_url", dataUrl)
             put("mime_type", "audio/wav")
         }
-        val response = withTimeout(HermesSpeech.transcriptionTimeoutMs(dataUrl.length)) {
+        // Not withTimeout: its exception counts as a cancellation, and the caller would wait on.
+        val response = withTimeoutOrNull(HermesSpeech.transcriptionTimeoutMs(dataUrl.length)) {
             request.request("POST", HermesSpeech.TRANSCRIBE_PATH, profile(), emptyList(), body)
-        }
+        } ?: throw IOException(tr("Hermes didn't send back what you said. Try again."))
         response.errorText()?.let { throw IOException(HermesSpeech.failureMessage(it)) }
         val raw = response.string("transcript") ?: response.string("text")
             ?: throw IOException(tr("Hermes didn't send back what you said. Try again."))

@@ -1681,8 +1681,11 @@ chat uses the same choice):
   call left alone in the background ends after five minutes of silence. That
   doesn't apply to one Hermes placed that you answered as a phone call,
   because Android shows it; its time limit on the API key still does. A lost
-  connection is replaced by a new session that gets the recent conversation. The
-  call plays through a headset when one is connected, else the loudspeaker; one
+  connection is replaced by a new session that gets the recent conversation, as
+  much of it as your host passes on. A request brings along what was said since
+  the last one, and a reply is told from its first 24,000 characters; both stop
+  at that length. The call
+  plays through a headset when one is connected, else the loudspeaker; one
   answered as a phone call plays where Android's call does, **Start on the speaker**
   included.
 - **Local Live (Hermes-turns only).** Your own speech-to-speech server
@@ -1939,6 +1942,10 @@ failure when connected) or Hermes speech-to-text (streams live partials
 over `/api/audio/transcribe-stream` when the host supports it, falls back
 to uploading a 16 kHz WAV clip to `/api/audio/transcribe`, and uses RMS
 speech detection with a 10 s pause window and a 300 ms manual-stop tail).
+A dictation on the phone's recognizer stops after an hour, a recording for
+Hermes after 30 minutes; one longer than ten minutes is uploaded in parts, cut
+in a pause, because Hermes takes at most 25 MB at a time. **Custom words** holds
+up to 500 words or names of 100 characters.
 In hands-free assistant and Classic voice turns, Android (`VoiceTurn`) uses
 single-utterance low-latency endpointing (1.2 s silence, 1.5 s minimum length,
 no segmented hold, plus a client-side silence/end-of-speech settle guard so

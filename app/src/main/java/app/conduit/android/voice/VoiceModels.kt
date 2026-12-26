@@ -93,6 +93,7 @@ object DictationFallback {
 object SpokenText {
     /** An emphasised word or two ("*really*") is speech; an action is longer. */
     const val MINIMUM_ACTION_WORDS = 3
+    /** What is longer is a passage in italics, which is read: a higher number would silence more of those. */
     const val MAXIMUM_HELD_CHARACTERS = 400
 
     fun filter(text: String): String = speakable(dropActions(dropMediaTags(text)))

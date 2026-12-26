@@ -767,12 +767,90 @@ class GptLiveConversationControllerTest {
 
     @Test fun aLongCallRejoinsWithOnlyItsNewestTurns() = call {
         peer.started()
-        repeat(10) {
+        repeat(30) {
             peer.user("x".repeat(1_000))
             advanceTimeBy(GptLiveProtocol.USER_QUIET_MS + 1)
         }
         peer.listener.onDisconnected()
-        assertEquals(6, host.sessions.last()["history"]!!.jsonArray.size)
+        assertEquals(24, host.sessions.last()["history"]!!.jsonArray.size)
+    }
+
+    /** OpenAI takes 8,192 tokens of history, and a Chinese character is about one. */
+    @Test fun aLongCallInChineseRejoinsWithFewerCharacters() = call {
+        peer.started()
+        repeat(10) {
+            peer.user("界".repeat(1_000))
+            advanceTimeBy(GptLiveProtocol.USER_QUIET_MS + 1)
+        }
+        peer.listener.onDisconnected()
+        assertEquals(8, host.sessions.last()["history"]!!.jsonArray.size)
+    }
+
+    private fun TestScope.talk(turn: Int, words: String = "") {
+        peer.model("Model line $turn.$words")
+        advanceTimeBy(GptLiveProtocol.MODEL_QUIET_MS + 1)
+    }
+
+    private fun contextLines() = chat.sent.last().substringAfter(GptLiveInstructions.CONTEXT_MARKER).trim().lines()
+
+    @Test fun aRequestBringsEverythingSaidSinceTheLastOne() = call {
+        peer.started()
+        peer.user("hello")
+        advanceTimeBy(GptLiveProtocol.USER_QUIET_MS + 1)
+        (1..20).forEach { talk(it) }
+        peer.user("write that down")
+        peer.delegation("d1")
+        advanceTimeBy(1_000)
+        assertTrue((1..20).all { "Assistant: Model line $it.\n" in chat.sent.single() })
+        chat.reply("Done.")
+        advanceTimeBy(20_000)
+
+        // Hermes has the early lines already: only the last few come again.
+        talk(21)
+        peer.user("and read it to me")
+        peer.delegation("d2")
+        advanceTimeBy(1_000)
+        assertEquals(2, chat.sent.size)
+        assertEquals(8, contextLines().size)
+        assertEquals("Assistant: Model line 21.", contextLines().last())
+    }
+
+    @Test fun aRequestThatNeverStartedLeavesItsContextToTheNext() = call {
+        peer.started()
+        (1..20).forEach { talk(it) }
+        chat.takes = false
+        peer.user("write that down")
+        peer.delegation("d1")
+        advanceTimeBy(40_000)
+
+        chat.takes = true
+        peer.user("try again")
+        peer.delegation("d2")
+        advanceTimeBy(1_000)
+        assertEquals(2, chat.sent.size)
+        assertTrue((1..20).all { "Assistant: Model line $it." in contextLines() })
+    }
+
+    @Test fun whatDidNotFitInTheContextDoesNotTurnUpLater() = call {
+        peer.started()
+        (1..40).forEach { talk(it, " " + "x".repeat(1_000)) }
+        peer.user("sum that up")
+        peer.delegation("d1")
+        advanceTimeBy(1_000)
+        assertEquals(23, contextLines().size)
+        assertTrue(contextLines().last().startsWith("Assistant: Model line 40."))
+        chat.reply("Done.")
+        advanceTimeBy(20_000)
+        peer.user("thanks, and shorter")
+        peer.delegation("d2")
+        advanceTimeBy(1_000)
+        assertEquals(8, contextLines().size)
+    }
+
+    @Test fun aLongReplyIsToldToItsEnd() {
+        val reply = "word ".repeat(4_000) + "the end"
+        assertTrue(GptLiveInstructions.reply(reply).contains("the end\n</latest_reply>"))
+        assertTrue(GptLiveInstructions.reply("x".repeat(24_001)).contains("x\n[…]\n</latest_reply>"))
     }
 
     @Test fun givesUpAfterAFewNewSessions() = call {
