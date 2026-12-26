@@ -83,7 +83,9 @@ data class SessionsUiState(
     val mutes: ChatMutes = ChatMutes(),
     /** The dashboard's chat categories; the Chats list draws a heading for each. */
     val categories: ChatCategories = ChatCategories(),
-    /** Folded headings, by `BotCategories.key`. */
+    val useFolders: Boolean = false,
+    /** Open folders and folded sections are independent, both keyed by `BotCategories.key`. */
+    val openFolders: Set<String> = emptySet(),
     val foldedCategories: Set<String> = emptySet(),
 ) {
     /** The category [session] is filed under. */
@@ -248,7 +250,14 @@ class SessionsViewModel(
             }
         }
         categoryStore?.let { store ->
-            _state.update { it.copy(categories = store.categories.value, foldedCategories = store.folded.value) }
+            _state.update {
+                it.copy(
+                    categories = store.categories.value, foldedCategories = store.folded.value,
+                    useFolders = store.useFolders.value, openFolders = store.openFolders.value,
+                )
+            }
+            viewModelScope.launch { store.useFolders.collect { enabled -> _state.update { it.copy(useFolders = enabled) } } }
+            viewModelScope.launch { store.openFolders.collect { keys -> _state.update { it.copy(openFolders = keys) } } }
             viewModelScope.launch { store.categories.collect { filed -> _state.update { it.copy(categories = filed) } } }
             viewModelScope.launch { store.folded.collect { keys -> _state.update { it.copy(foldedCategories = keys) } } }
         }
@@ -725,6 +734,10 @@ class SessionsViewModel(
 
     /** Moves a heading one place ([step] -1 or 1) among the [shown] ones. */
     fun moveCategory(name: String, step: Int, shown: List<String>) = categoryStore?.move(name, step, shown)
+
+    fun setUseFolders(enabled: Boolean) { categoryStore?.setUseFolders(enabled) }
+
+    fun toggleFolder(name: String) { categoryStore?.toggleFolder(name) }
 
     fun toggleCategoryFold(name: String) = categoryStore?.toggleFold(name)
 

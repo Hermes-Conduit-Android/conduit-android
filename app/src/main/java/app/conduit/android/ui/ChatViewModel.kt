@@ -416,6 +416,10 @@ class ChatViewModel(
     /** The chat's row in the Chats list, once read: what a category files. */
     val listRow: StateFlow<SessionSummary?> = _listRow.asStateFlow()
 
+    val useFolders = categoryStore?.useFolders ?: MutableStateFlow(false)
+
+    fun setUseFolders(enabled: Boolean) { categoryStore?.setUseFolders(enabled) }
+
     /** The dashboard's chat categories, for the ⋯ menu's Category. */
     val categories: StateFlow<ChatCategories> = categoryStore?.categories ?: MutableStateFlow(ChatCategories())
 
