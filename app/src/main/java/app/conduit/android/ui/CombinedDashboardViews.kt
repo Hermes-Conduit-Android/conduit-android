@@ -172,6 +172,8 @@ fun CombinedPulseScreen(
     onNewChat: () -> Unit,
     showBackButton: Boolean = true,
     initialShowSettings: Boolean = false,
+    initialCardId: Int? = null,
+    onSeen: () -> Unit = {},
     onOpenPhoneSettings: () -> Unit = {},
 ) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -200,6 +202,8 @@ fun CombinedPulseScreen(
             onNewChat = onNewChat,
             showBackButton = showBackButton,
             initialShowSettings = initialShowSettings && far == null,
+            initialCardId = initialCardId.takeIf { far == null },
+            onSeen = { if (far == null) onSeen() },
             onOpenPhoneSettings = onOpenPhoneSettings,
             chips = chips,
         )

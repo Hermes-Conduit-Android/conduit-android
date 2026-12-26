@@ -248,16 +248,36 @@ screen also offers Sign Out, which ends the saved sign-in it was guarding.
 
 ## Tabs
 
-The bottom bar starts as Bots, Chats, Tasks and Settings. **Settings >
-Appearance > Edit Tabs** reorders them, hides the ones you don't use, and adds
-Pulse, Artifacts or Inbox as tabs. Conduit opens on the first tab, and Back
-from another tab returns to it. Chats and Settings can't be hidden, and the bar
-holds up to five tabs. Where a dashboard has no Inbox, its tab stays out. The
-choice is kept on this device. Unlike iOS it isn't synced, there is no Places
-tab, and Live Pages, Studio and Code can't be tabs. The Inbox tab's dot is
-amber (your accent colour) for unread reports and red while a critical one is
-unread; screen readers say which. A feed set to **Critical only** (see Inbox
-feeds) lights it with its critical reports alone.
+The bottom bar starts with Bots, Chats, Tasks, Places and Settings. Conduit
+opens on the first shown tab, and Back from another tab returns to it.
+**Settings > Appearance > Edit Tabs** lets you change the order, hide tabs
+and add Pulse, Artifacts, Inbox or Live Pages. Chats and Settings stay in the
+bar, which holds up to five tabs. A saved layout gets Places if there's room.
+If all five slots are taken, Places waits in Edit Tabs. Your choices stay on
+this device. A dashboard without Inbox or Live Pages leaves that tab out.
+
+**Places** shows the two newest open Pulse cards, up to four Artifacts
+(pictures first, then files), the two newest Inbox reports and the three
+most recently updated Live Pages across your bots. They stay in
+that order. Empty sections share a card with their empty neighbours.
+Sections your dashboard doesn't support stay out. Tap a heading for the
+whole list or an item to open it. Back returns to Places. Pull down to
+refresh. A failed read keeps the last preview for this dashboard and profile.
+Previews use the current dashboard. Opening a heading keeps the same
+dashboard choices as opening that page elsewhere.
+
+The Inbox preview takes the latest report from each unmuted feed and
+mixes them with scheduled runs by time. A feed report shows its feed name
+under the title. Tap it to see that feed's reports, or tap a scheduled run
+to open its chat. A dot beside a feed means it has unread reports. It turns
+red for unread critical reports and respects **Critical only**. “All caught
+up” waits for both scheduled runs and feeds to load.
+
+Places shows a dot for new Pulse cards or unread Inbox reports when the
+corresponding tab isn't in the bar. The Inbox dot is amber (your accent
+colour) for unread reports and red while a critical one is unread. Screen
+readers say which. A feed set to **Critical only** (see Inbox feeds) lights
+it with its critical reports alone.
 
 ## Entry surfaces: deep links, share sheet, shortcuts, widget, QR
 
@@ -1227,8 +1247,9 @@ calculator) and it publishes one with `conduit_page_publish`. The page draws
 in the reply that shows it (`::page{id="…"}`), and **Open** draws it full
 screen. There, **Version** goes back to an older version, and **More** has
 **Reload**, **Share** (the page as an HTML file) and **All Live Pages**. A
-reload that fails keeps the copy on screen and says why. The Live Pages
-button on the Artifacts screen lists every page of the profile and of your
+reload that fails keeps the copy on screen and says why. Open **Places > Live Pages**,
+use the Live Pages button on Artifacts, or turn on the separate Live Pages
+tab in Edit Tabs. The list shows every page of the profile and of your
 other bots, each under its bot's name, the one updated last first. Search it by
 title, description or bot, tap a page to open its newest version, pick an
 older one from its **Version** menu, or delete it from the host. Reading a

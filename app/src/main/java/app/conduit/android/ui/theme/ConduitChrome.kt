@@ -437,7 +437,7 @@ fun conduitMenuItemColors(
 @Composable
 fun SettingsSubpageScaffold(
     title: String,
-    onBack: () -> Unit,
+    onBack: (() -> Unit)?,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     drifts: Boolean = false,
