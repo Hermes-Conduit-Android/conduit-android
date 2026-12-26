@@ -47,9 +47,29 @@ class ReportBodyTest {
         listOf(
             // A short separator: every row would be padded to the header's sixteen thousand columns.
             "|" + "a|".repeat(16_000) + "\n|-|\n" + "|x|\n".repeat(1_900),
-            "| a |\n|---|\n| " + "y".repeat(3_000) + " |",
-            "> | " + "h".repeat(3_000) + " |\n> |---|\n> | 1 |",
+            "| a |\n|---|\n| " + "y".repeat(8_001) + " |",
+            "> | " + "h".repeat(8_001) + " |\n> |---|\n> | 1 |",
         ).forEach { assertEquals(ReportBody.Plain(it), ReportBody.of(it)) }
+    }
+
+    @Test fun aLongBodyThatShowsAPageAtATimeIsDrawn() {
+        val code = "line\n".repeat(5_000)
+        assertEquals(listOf(MarkdownBlock.CodeBlock("text", code.trimEnd())), blocks("```text\n$code```"))
+        assertEquals(5_000, (blocks("| a |\n|---|\n" + "| 1 |\n".repeat(5_000)).single() as MarkdownBlock.Table).rows.size)
+        assertEquals(2, blocks("Top" + "\n".repeat(3_000) + "End").size)
+    }
+
+    @Test fun whatManyLongBlocksShowFirstStillAddsUp() {
+        listOf(
+            ("| a |\n|---|\n" + "| 1 |\n".repeat(100) + "\n").repeat(15),
+            ("```\n" + "1\n".repeat(800) + "```\n").repeat(39),
+            "```\n1\n```\n".repeat(1_500),
+        ).forEach { assertEquals(ReportBody.Plain(it), ReportBody.of(it)) }
+    }
+
+    @Test fun aLongCellIsDrawnWhole() {
+        val cell = "y".repeat(8_000)
+        assertEquals(listOf(listOf(cell)), (blocks("| a |\n|---|\n| $cell |").single() as MarkdownBlock.Table).rows)
     }
 
     @Test fun oddTextNeverThrows() {
