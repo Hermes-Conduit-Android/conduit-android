@@ -31,12 +31,14 @@ import app.conduit.android.ui.theme.ConduitColors
 import app.conduit.android.ui.theme.botFaceShape
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
@@ -68,33 +70,43 @@ class BotPictureCache internal constructor(
     // until the sheet reopened.
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val lock = Any()
-    private val inFlight = mutableMapOf<String, Deferred<ImageBitmap?>>()
-    private val done = mutableSetOf<String>()
+    /** The reads under way, each with the revision it was asked for. */
+    private val inFlight = mutableMapOf<String, Pair<String?, Job>>()
 
-    /** Reads [name]'s picture once (sharing an in-flight read); a host without the asset route leaves the face's fallback showing. */
-    fun load(name: String) {
+    /** The revision each picture shown was read at, null when that wasn't known. */
+    private val done = mutableMapOf<String, String?>()
+
+    /** Shows the picture [bot] wears now: read again when it changed, dropped when the bot has none any more. */
+    fun load(bot: BotProfile) = if (bot.hasAvatar) load(bot.name, bot.pictureRevision) else forget(bot.name)
+
+    /**
+     * Reads [name]'s picture once per [revision] (sharing an in-flight read); a host without the
+     * asset route leaves the face's fallback showing.
+     */
+    fun load(name: String, revision: String? = null) {
         if (name.isBlank()) return
         synchronized(lock) {
-            if (name in done || name in inFlight) return
-            inFlight[name] = scope.async { readWithRetry(name) }
+            val reading = inFlight[name]
+            if (reading != null && (revision == null || reading.first == revision)) return
+            if (name in done && (revision == null || done[name] == revision)) return
+            // An older picture must not arrive after the newer one.
+            reading?.second?.cancel()
+            // Lazy, so the read finds its own entry here when it is done.
+            val job = scope.launch(start = CoroutineStart.LAZY) { readWithRetry(name, revision) }
+            inFlight[name] = revision to job
+            job.start()
         }
     }
 
-    /**
-     * Forgets [name]'s shown picture and read-so-far, so the next [load]
-     * reads it again (through the store, whose entry the upload path has
-     * already invalidated or replaced).
-     */
-    fun invalidate(name: String) {
-        val pending = synchronized(lock) {
+    private fun forget(name: String) {
+        synchronized(lock) {
             done -= name
             inFlight.remove(name)
-        }
-        pending?.cancel()
+        }?.second?.cancel()
         if (pictures.containsKey(name)) pictures = pictures - name
     }
 
-    private suspend fun readWithRetry(name: String): ImageBitmap? {
+    private suspend fun readWithRetry(name: String, revision: String?) {
         try {
             var lastError: Throwable? = null
             repeat(MAX_ATTEMPTS) { attempt ->
@@ -103,13 +115,17 @@ class BotPictureCache internal constructor(
                         name,
                         fetch = { read(name) },
                         scope = scope,
+                        revision = revision,
                         onRefreshed = { fresh -> publishRefreshed(name, fresh) },
                     ) ?: read(name)
                     val bitmap = bytes?.let { decode(it) }
                     if (bitmap != null) {
                         pictures = pictures + (name to bitmap)
-                        synchronized(lock) { done += name }
-                        return bitmap
+                        // The store answers with the old picture when the new one can't be read: show it, and try again.
+                        if (withContext(Dispatchers.IO) { store?.isOutdated(name, revision) } != true) {
+                            synchronized(lock) { done[name] = revision }
+                            return
+                        }
                     }
                 } catch (e: CancellationException) {
                     throw e
@@ -119,9 +135,10 @@ class BotPictureCache internal constructor(
                 if (attempt + 1 < MAX_ATTEMPTS) delay(RETRY_DELAY_MS * (attempt + 1))
             }
             Log.w(TAG, "No picture for $name after $MAX_ATTEMPTS attempts", lastError)
-            return null
         } finally {
-            synchronized(lock) { inFlight -= name }
+            // A newer read may have taken its place.
+            val job = currentCoroutineContext()[Job]
+            synchronized(lock) { if (inFlight[name]?.second == job) inFlight -= name }
         }
     }
 
@@ -129,7 +146,6 @@ class BotPictureCache internal constructor(
     private suspend fun publishRefreshed(name: String, bytes: ByteArray) {
         val bitmap = decode(bytes) ?: return
         pictures = pictures + (name to bitmap)
-        synchronized(lock) { done += name }
     }
 
     private suspend fun decode(bytes: ByteArray): ImageBitmap? = withContext(Dispatchers.IO) {
@@ -163,9 +179,8 @@ internal fun rememberBotPictures(
 /** A roster bot's face where the roster is known: its picture when read, else [BotFace]'s starter face or initials. */
 @Composable
 internal fun BotPictureFace(bot: BotProfile, size: Dp, pictures: BotPictureCache) {
-    // A bot with no picture is not asked for one, as Bots Home skips it (loadPictures).
-    if (bot.hasAvatar) LaunchedEffect(pictures, bot.name) { pictures.load(bot.name) }
-    BotFace(bot, size = size, picture = pictures.pictures[bot.name])
+    LaunchedEffect(pictures, bot.name, bot.hasAvatar, bot.pictureRevision) { pictures.load(bot) }
+    BotFace(bot, size = size, picture = pictures.pictures[bot.name].takeIf { bot.hasAvatar })
 }
 
 /** [name]'s face when no [BotProfile] is known (the profile picker): its picture, else [label]'s initial. */

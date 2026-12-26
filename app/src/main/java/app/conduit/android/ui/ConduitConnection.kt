@@ -40,9 +40,11 @@ import app.conduit.android.proto.SlashCatalog
 import app.conduit.android.proto.SlashExecResult
 import app.conduit.android.proto.StreamEvent
 import app.conduit.android.proto.WorkspaceFolders
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.emptyFlow
 
 /**
  * The slice of [Connection] the ViewModels need, behind an interface so tests
@@ -120,6 +122,9 @@ interface ConduitConnection {
 
     /** `profiles.list` as the bot roster; null when this connection has none. */
     suspend fun botRoster(): BotRosterSnapshot? = null
+
+    /** Every roster [botRoster] read, whoever asked, and again when a picture in it turned out to have changed. */
+    val botRosters: Flow<BotRosterSnapshot> get() = emptyFlow()
 
     /** The profile's "Bot Chat" rows; null reads as a failed lookup. */
     suspend fun findBotChatSession(profile: String): List<BotChatLookupRow>? = null
@@ -543,6 +548,7 @@ class ConnectionAdapter(val inner: Connection) : ConduitConnection {
     override suspend fun renameProfileChat(sessionId: String, title: String, profile: String): String =
         inner.renameSession(sessionId, title, profile)
     override suspend fun botRoster(): BotRosterSnapshot? = inner.botRoster()
+    override val botRosters: Flow<BotRosterSnapshot> get() = inner.botRosters
     override suspend fun findBotChatSession(profile: String): List<BotChatLookupRow>? =
         inner.findBotChatSession(profile)
     override suspend fun createBotChat(profile: String): String? = inner.createBotChat(profile)

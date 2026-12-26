@@ -1078,9 +1078,31 @@ class Connection(
     private fun listingProfileQuery(profile: String): List<Pair<String, String>> =
         if (profile == DEFAULT_PROFILE) listOf("profile" to profile) else emptyList()
 
-    /** Optional observer notified whenever `botRoster()` loads, with its captured dashboard scope. */
+    /**
+     * Optional observer notified whenever `botRoster()` loads, with its captured dashboard scope, and
+     * again when a bot's picture turns out to have changed.
+     */
     @Volatile
     var onBotRosterLoaded: ((BotRosterSnapshot, String) -> Unit)? = null
+
+    private val _botRosters = MutableSharedFlow<BotRosterSnapshot>(
+        extraBufferCapacity = 8,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
+
+    /** What [onBotRosterLoaded] gets, for the screens: whichever one read the roster, all show it. */
+    val botRosters: SharedFlow<BotRosterSnapshot> = _botRosters.asSharedFlow()
+
+    /** Held while a roster goes out, so an older one never follows a newer one. */
+    private val rosterLock = Any()
+    private var newestRoster: BotRosterSnapshot? = null
+
+    /** The picture each bot wore when last asked, for the dashboard it was asked on. */
+    @Volatile
+    private var pictureRevisions: Pair<String, Map<String, String>> = "" to emptyMap()
+
+    @Volatile
+    private var pictureCheck: Job? = null
 
     /** Optional observer notified whenever `botAvatar()` fetches bytes, with its captured dashboard scope. */
     @Volatile
@@ -1194,9 +1216,55 @@ class Connection(
      * unscoped. Null when the answer isn't a profiles envelope.
      */
     suspend fun botRoster(): BotRosterSnapshot? {
-        val scope = captureScope()
-        return BotRosterParse.roster(socket.call(METHOD_PROFILES_LIST, scoped = false))?.also { snapshot ->
-            if (scope != null && isScopeCurrent(scope)) onBotRosterLoaded?.invoke(snapshot, scope.second)
+        val captured = captureScope()
+        val read = BotRosterParse.roster(socket.call(METHOD_PROFILES_LIST, scoped = false)) ?: return null
+        if (captured == null || !isScopeCurrent(captured)) return read
+        val known = pictureRevisions.takeIf { it.first == captured.second }?.second.orEmpty()
+        return BotPictureRevisions.stamp(read, known).also { snapshot ->
+            synchronized(rosterLock) {
+                newestRoster = snapshot
+                publishRoster(snapshot, captured.second)
+                // Names never wait for the pictures: a roster with moved ones follows this one.
+                pictureCheck?.cancel()
+                pictureCheck = scope.launch { recheckPictures(snapshot, captured) }
+            }
+        }
+    }
+
+    private fun publishRoster(snapshot: BotRosterSnapshot, dashboard: String) {
+        onBotRosterLoaded?.invoke(snapshot, dashboard)
+        _botRosters.tryEmit(snapshot)
+    }
+
+    /** Asks which picture each bot of [snapshot] wears now (iOS `recheckBotPictures`). A failed ask changes nothing. */
+    private suspend fun recheckPictures(snapshot: BotRosterSnapshot, captured: Pair<Long, String>) {
+        val plugin = pluginCapabilities.first { it.state != NotifierPluginCapabilities.State.Unknown }
+        // Another dashboard may have been opened meanwhile: it must not be sent this one's bots.
+        if (!isScopeCurrent(captured)) return
+        val revisions = if (plugin.reports(BotPictureRevisions.CAPABILITY)) {
+            val names = snapshot.bots.joinToString(",") { it.name }
+            val dashboard = pinnedPluginClient(captured.second, null, PICTURE_REVISIONS_TIMEOUT_MS) ?: return
+            try {
+                BotPictureRevisions.read(
+                    dashboard.request("GET", BotPictureRevisions.PATH, DEFAULT_PROFILE, listOf("names" to names), null),
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            } ?: return
+        } else {
+            BotPictureRevisions.ofLooks(snapshot.bots)
+        }
+        if (!isScopeCurrent(captured)) return
+        // Two dashboards' bots can share a name and a revision, but not a picture.
+        val dashboard = Integer.toHexString(captured.second.hashCode())
+        val stamped = revisions.mapValues { (_, revision) -> "$dashboard:$revision" }
+        val moved = BotPictureRevisions.stamp(snapshot, stamped)
+        synchronized(rosterLock) {
+            if (newestRoster !== snapshot) return
+            pictureRevisions = captured.second to stamped
+            if (moved != snapshot) publishRoster(moved, captured.second)
         }
     }
 
@@ -4173,6 +4241,9 @@ class Connection(
 
         /** Hermes asks Nous Portal before it answers (iOS `hostedAppsTimeout`). */
         private const val CONNECTION_ANSWER_TIMEOUT_MS = 45_000L
+
+        /** iOS's limit for `recheckBotPictures`. */
+        private const val PICTURE_REVISIONS_TIMEOUT_MS = 10_000L
 
         /** One chat's usage on the notifier plugin (iOS `SessionUsage.path`). */
         private const val SESSION_USAGE_PATH = "/api/plugins/conduit_push/sessions/usage"

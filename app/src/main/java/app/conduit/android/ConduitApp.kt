@@ -950,10 +950,10 @@ class ConduitApp : Application() {
                 for (bot in snapshot.bots) {
                     val label = bot.botTitle?.trim()?.takeIf { it.isNotEmpty() }
                         ?: bot.displayName.trim().takeIf { it.isNotEmpty() }
-                    if (label != null) put(scopedProfileKey(bot.name), label)
+                    if (label != null) put(scopedProfileKey(bot.name), label) else remove(scopedProfileKey(bot.name))
                 }
             }
-            if (displayNames.isNotEmpty()) pushStore.directProfileNames = displayNames
+            if (displayNames != pushStore.directProfileNames) pushStore.directProfileNames = displayNames
             feedsStore.onSourcesChanged()
             val canonicalChats = buildMap {
                 putAll(pushStore.directCanonicalBotChats)
@@ -1365,6 +1365,7 @@ class ConduitApp : Application() {
                     }
                 }
                 if (startedActivities == 1) {
+                    recheckBotRoster()
                     combinedDashboards.onForegroundChanged(true)
                     hermesInboxStore.onForegroundChanged(true)
                     feedsStore.sync()
@@ -1480,9 +1481,36 @@ class ConduitApp : Application() {
             notificationAvatarFill?.cancel()
             notificationAvatarCache.removeWithoutPicture(bots, scope)
             notificationAvatarFill = appScope.launch(Dispatchers.IO) {
-                notificationAvatarCache.readMissing(bots, scope, isCurrent = { currentDashboardScope() == scope }) {
-                    connection.botProfilesApi().avatar(it)
+                val revisions = bots.associate { it.name to it.pictureRevision }
+                notificationAvatarCache.readMissing(
+                    bots,
+                    scope,
+                    isCurrent = { currentDashboardScope() == scope },
+                    isOutdated = { botPictureStore.isOutdated(it.name, it.pictureRevision) },
+                ) { name ->
+                    // Without a revision the stored copy could be another dashboard's bot of that name.
+                    val revision = revisions[name] ?: return@readMissing connection.botProfilesApi().avatar(name)
+                    // Nor may that one stand in when this picture can't be read.
+                    botPictureStore.resolve(name, { connection.botAvatar(name) }, appScope, revision = revision)
+                        ?.takeUnless { botPictureStore.isOutdated(name, revision) }
                 }
+            }
+        }
+    }
+
+    /**
+     * A bot renamed or given a new picture on another device while this app was away: Hermes announces
+     * neither, so the roster is read again on return. A socket that is still opening reads it by itself.
+     */
+    private fun recheckBotRoster() {
+        if (connection.state.value != SocketState.Open) return
+        appScope.launch {
+            try {
+                connection.botRoster()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // The last known names and pictures stay.
             }
         }
     }
