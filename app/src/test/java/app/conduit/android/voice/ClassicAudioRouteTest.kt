@@ -37,7 +37,7 @@ class ClassicAudioRouteTest {
         }
     }
 
-    @Test fun `headset temporarily takes over and close forgets the earpiece choice`() {
+    @Test fun `headset temporarily takes over and stop gives the route back`() {
         val speaker = device(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER)
         val ear = device(AudioDeviceInfo.TYPE_BUILTIN_EARPIECE)
         val headset = device(AudioDeviceInfo.TYPE_WIRED_HEADSET)
@@ -50,7 +50,7 @@ class ClassicAudioRouteTest {
         val bluetooth = device(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP)
         devices.addOutputDevice(bluetooth, true)
         assertNull(audio.communicationDevice)
-        assertNull(route.speakerOn)
+        assertEquals(false, route.speakerOn)
         devices.removeOutputDevice(bluetooth, true)
         assertSame(speaker, audio.communicationDevice)
         route.toggle()
@@ -68,6 +68,30 @@ class ClassicAudioRouteTest {
         devices.setAvailableCommunicationDevices(listOf(speaker))
         route.start()
         assertSame(speaker, audio.communicationDevice)
+        assertNull(route.speakerOn)
+        route.stop()
+    }
+
+    @Test fun `Speaker stays usable until a connected accessory is really selected`() {
+        val speaker = device(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER)
+        val ear = device(AudioDeviceInfo.TYPE_BUILTIN_EARPIECE)
+        val headset = device(AudioDeviceInfo.TYPE_BLUETOOTH_SCO)
+        val devices = shadowOf(audio)
+        devices.setAvailableCommunicationDevices(listOf(speaker, ear))
+        val route = ClassicAudioRoute(app)
+        route.start()
+        // Connected, but not offered for calls: the phone speaker isn't forced.
+        devices.addOutputDevice(device(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP), true)
+        assertNull(audio.communicationDevice)
+        assertEquals(false, route.speakerOn)
+        route.toggle()
+        assertSame(speaker, audio.communicationDevice)
+        assertEquals(true, route.speakerOn)
+        route.toggle()
+        assertSame(ear, audio.communicationDevice)
+        assertEquals(false, route.speakerOn)
+        devices.addAvailableCommunicationDevice(headset, true)
+        assertSame(headset, audio.communicationDevice)
         assertNull(route.speakerOn)
         route.stop()
     }

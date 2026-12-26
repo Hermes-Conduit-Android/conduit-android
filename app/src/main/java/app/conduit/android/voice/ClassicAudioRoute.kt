@@ -8,12 +8,16 @@ import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import androidx.annotation.RequiresApi
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.conduit.android.voice.live.GptLiveAudioRoute
 
-/** Hold one communication route across capture, silence and every piece of a Classic reply. */
+/**
+ * Hold one communication route across capture, silence and every piece of a Classic reply.
+ * One per conversation: the person's choice outlasts [stop], so "Try again" keeps it.
+ */
 @Suppress("DEPRECATION") // Speakerphone and SCO switches are needed before Android 12.
 internal class ClassicAudioRoute(context: Context) : AudioDeviceCallback() {
     private val audio = context.getSystemService(AudioManager::class.java)
@@ -24,6 +28,10 @@ internal class ClassicAudioRoute(context: Context) : AudioDeviceCallback() {
     private var previousSco = false
     private var selected: AudioDeviceInfo? = null
     private var wantsSpeaker = true
+    /** The person used Speaker while an accessory was connected but not confirmed for calls. */
+    private var phoneChosen = false
+
+    /** Null once a headset is selected, or without both phone outputs. False too while no output is confirmed. */
     var speakerOn by mutableStateOf<Boolean?>(null)
         private set
 
@@ -51,7 +59,6 @@ internal class ClassicAudioRoute(context: Context) : AudioDeviceCallback() {
     fun stop() {
         val mode = previousMode ?: return
         previousMode = null
-        wantsSpeaker = true
         speakerOn = null
         runCatching { audio.unregisterAudioDeviceCallback(this) }
         runCatching {
@@ -66,6 +73,7 @@ internal class ClassicAudioRoute(context: Context) : AudioDeviceCallback() {
 
     fun toggle() {
         wantsSpeaker = !(speakerOn ?: return)
+        phoneChosen = true
         update()
     }
 
@@ -81,18 +89,21 @@ internal class ClassicAudioRoute(context: Context) : AudioDeviceCallback() {
             if (Build.VERSION.SDK_INT >= 31) {
                 val devices = audio.availableCommunicationDevices
                 types = devices.map { it.type }
-                // An output can appear before Android offers it for calls. Don't force
-                // the phone speaker while Android is connecting the headset.
-                type = external(types) ?: external(outputs) ?: builtIn(types)
-                val device = devices.firstOrNull { it.type == type }
-                if (device == null || device.type != selected?.type || device.id != selected?.id) {
-                    if (device == null || !audio.setCommunicationDevice(device)) {
-                        if (selected != null) audio.clearCommunicationDevice()
-                        selected = null
-                        speakerOn = null
-                        return
-                    }
-                    selected = device
+                val headset = external(types)
+                val accessory = external(types + outputs)
+                val headsetSelected = select(devices, headset)
+                if (headsetSelected || accessory == null) phoneChosen = false
+                type = when {
+                    headsetSelected -> headset
+                    // An output can appear before Android offers it for calls. Don't force
+                    // the phone speaker while Android is connecting the headset.
+                    accessory != null && !phoneChosen -> null
+                    select(devices, builtIn(types)) -> builtIn(types)
+                    else -> null
+                }
+                if (type == null) {
+                    if (selected != null) audio.clearCommunicationDevice()
+                    selected = null
                 }
             } else {
                 types = outputs
@@ -102,12 +113,21 @@ internal class ClassicAudioRoute(context: Context) : AudioDeviceCallback() {
             speakerOn = when {
                 AudioDeviceInfo.TYPE_BUILTIN_EARPIECE !in types || AudioDeviceInfo.TYPE_BUILTIN_SPEAKER !in types -> null
                 type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> true
-                type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> false
+                type == null || type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> false
                 else -> null
             }
         } catch (_: RuntimeException) {
             stop()
         }
+    }
+
+    @RequiresApi(31)
+    private fun select(devices: List<AudioDeviceInfo>, type: Int?): Boolean {
+        val device = devices.firstOrNull { it.type == type } ?: return false
+        if (device.type == selected?.type && device.id == selected?.id) return true
+        if (!audio.setCommunicationDevice(device)) return false
+        selected = device
+        return true
     }
 
     private fun legacy(speaker: Boolean, sco: Boolean) {

@@ -1638,9 +1638,10 @@ chat uses the same choice):
   USB, Bluetooth or hearing-aid output is connected. Plugging in or
   disconnecting a headset updates the route during the call. On phones,
   **Speaker** opposite Close switches between speaker and earpiece when
-  both are available. The choice lasts for this call. The volume keys
-  adjust call volume even between replies. Android handles routing for
-  calls you answer from Hermes.
+  both are available, also while a connected accessory isn't offered for
+  calls. The choice lasts for this call. The volume keys adjust call
+  volume even between replies. Android handles routing for calls you
+  answer from Hermes.
 - **Gemini Live, Qwen Live, Grok Live.** Real-time voice conversations
   that hand work to Hermes. All three run over one Gemini-shaped live
   session with a per-provider adapter, using short-lived tokens your

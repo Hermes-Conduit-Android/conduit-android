@@ -114,6 +114,30 @@ class VoiceConversationTest {
         assertEquals(before, audio.mode)
     }
 
+    @Test fun `trying again after a failure keeps the earpiece`() {
+        useBlockingMic()
+        val audio = app.getSystemService(AudioManager::class.java)
+        val speaker = AudioDeviceInfoBuilder.newBuilder().setType(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER).build()
+        val ear = AudioDeviceInfoBuilder.newBuilder().setType(AudioDeviceInfo.TYPE_BUILTIN_EARPIECE).build()
+        shadowOf(audio).setAvailableCommunicationDevices(listOf(speaker, ear))
+        var backend: VoiceBackend? = null
+        val call = voice(backend = { backend })
+        call.start()
+        call.toggleSpeaker()
+        assertEquals(ear, audio.communicationDevice)
+        call.beginPushToTalk()
+        assertTrue(call.state is VoiceState.Failed)
+        assertEquals(null, audio.communicationDevice)
+        backend = object : VoiceBackend {
+            override suspend fun transcribe(dataUrl: String) = ""
+            override suspend fun speak(text: String) = byteArrayOf()
+        }
+        call.listen()
+        assertEquals(VoiceState.Listening, call.state)
+        assertEquals(ear, audio.communicationDevice)
+        assertEquals(false, call.speakerOn)
+    }
+
     private fun msg(id: String, role: Role, text: String) = ChatMessage(id = id, role = role, text = text)
 
     private fun blockingAudioSource(gate: CountDownLatch) = object : ShadowAudioRecord.AudioRecordSource {
