@@ -92,6 +92,41 @@ class VoiceListenerTest {
         listener.onHearing = null
     }
 
+    @Test fun `hearing lasts until speech ends even without partial results`() {
+        val hearing = mutableListOf<Boolean>()
+        listener.onHearing = { hearing += it }
+        listen(TurnPause.Standard)
+        callbacks.onBeginningOfSpeech()
+        repeat(3) {
+            pass(1_000)
+            callbacks.onRmsChanged(6f)
+        }
+        assertEquals(listOf(true), hearing)
+        callbacks.onEndOfSpeech()
+        assertEquals(listOf(true, false), hearing)
+        listener.onHearing = null
+    }
+
+    @Test fun `hearing ends when the recognizer stops, is replaced or is cancelled`() {
+        val hearing = mutableListOf<Boolean>()
+        listener.onHearing = { hearing += it }
+        fun endsHearing(stop: () -> Unit) {
+            hearing.clear()
+            listen(TurnPause.Longer)
+            callbacks.onBeginningOfSpeech()
+            stop()
+            assertEquals(listOf(true, false), hearing)
+        }
+        endsHearing { listener.cancel() }
+        endsHearing { callbacks.onError(SpeechRecognizer.ERROR_RECOGNIZER_BUSY) }
+        endsHearing {
+            // The longer pause keeps this turn going, but the recognizer has stopped.
+            callbacks.onPartialResults(heard("I was thinking"))
+            callbacks.onResults(heard("I was thinking"))
+        }
+        listener.onHearing = null
+    }
+
     @Test fun `a longer pause outlasts a recognizer that stops early and keeps every word`() {
         listen(TurnPause.Longer)
         assertEquals(4_500, silenceAskedFor())
@@ -216,6 +251,17 @@ class VoiceListenerTest {
                 slices.release()
                 read.drainPermits()
             }
+
+            // Push to talk can be let go while the voice is still heard.
+            val hearing = mutableListOf<Boolean>()
+            listener.onHearing = { hearing += it }
+            listener.listen(DictationEngine.Hermes, emptyList(), manual = true) {}
+            read.acquire()
+            hear(speech = true, millis = 500)
+            assertEquals(listOf(true), hearing)
+            listener.finishManual()
+            pass(300)
+            assertEquals(listOf(true, false), hearing)
         } finally {
             slices.release(100)
             ShadowAudioRecord.clearSource()

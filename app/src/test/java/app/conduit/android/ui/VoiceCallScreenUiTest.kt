@@ -163,6 +163,34 @@ class VoiceCallScreenUiTest {
         composeRule.onNodeWithText(notice).assertDoesNotExist()
     }
 
+    @Test fun `a microphone that starts again gets a fresh wait for a voice`() {
+        composeRule.mainClock.autoAdvance = false
+        var ready by mutableStateOf(true)
+        show(call = object : VoiceCall by Call {
+            override val isListeningReady get() = ready
+            override val hearsVoice get() = false
+        })
+        val notice = "No voice heard yet. If you're speaking, check the microphone."
+        fun wait(millis: Long) {
+            composeRule.waitForIdle() // The screen sees a change before the clock moves.
+            composeRule.mainClock.advanceTimeByFrame()
+            composeRule.mainClock.advanceTimeBy(millis)
+            composeRule.waitForIdle()
+        }
+        wait(4_000)
+        composeRule.runOnUiThread { ready = false }
+        wait(4_000)
+        composeRule.onNodeWithText(notice).assertDoesNotExist()
+        composeRule.runOnUiThread { ready = true }
+        wait(5_000)
+        composeRule.onNodeWithText(notice).assertDoesNotExist()
+        wait(2_000)
+        composeRule.onNodeWithText(notice).assertIsDisplayed()
+        composeRule.runOnUiThread { ready = false }
+        wait(500)
+        composeRule.onNodeWithText(notice).assertDoesNotExist()
+    }
+
     @Test fun `live calls never claim that no voice was heard`() {
         composeRule.mainClock.autoAdvance = false
         show()

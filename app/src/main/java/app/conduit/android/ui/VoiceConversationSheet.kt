@@ -642,10 +642,9 @@ internal fun VoiceCallScreen(
     }
     val hearsVoice = classicListening && controller.hearsVoice == true
     var noVoiceYet by remember(controller) { mutableStateOf(false) }
-    LaunchedEffect(controller, classicListening) {
+    LaunchedEffect(controller, classicListening, controller.isListeningReady) {
         noVoiceYet = false
-        if (!classicListening || controller.hearsVoice == null) return@LaunchedEffect
-        snapshotFlow { controller.isListeningReady }.first { it }
+        if (!classicListening || !controller.isListeningReady || controller.hearsVoice == null) return@LaunchedEffect
         val voice = snapshotFlow { controller.hearsVoice }
         if (withTimeoutOrNull(NO_VOICE_NOTICE_MILLIS) { voice.first { it == true } } == null) {
             noVoiceYet = true

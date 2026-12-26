@@ -76,6 +76,8 @@ class VoiceListener(
     /** Whether a voice was heard within the last moment, not just an open microphone. */
     var onHearing: ((Boolean) -> Unit)? = null
     private var hearing = false
+    /** Between Android's start and end of speech: it need not report any words in that time. */
+    private var speaking = false
     private var lastVoiceAt = 0L
 
     private var hermesPauseMillis = HERMES_TURN_TRAILING_SILENCE_MILLIS
@@ -113,7 +115,6 @@ class VoiceListener(
         resetSession(deferAudioRestore = chosen == DictationEngine.Android)
         isListening = true
         isManual = manual
-        stopHearing()
         activeCustomWords = words
         longPauseMillis = pause?.silenceMillis.takeUnless { manual }
         hermesPauseMillis = when (pause) {
@@ -168,6 +169,7 @@ class VoiceListener(
 
     private fun destroyRecognizer(): Boolean {
         val current = recognizer ?: return false
+        stopHearing()
         lastDestroyAt = SystemClock.elapsedRealtime()
         recognizer = null
         current.setRecognitionListener(null); runCatching { current.cancel() }; runCatching { current.destroy() }
@@ -176,6 +178,7 @@ class VoiceListener(
 
     private fun resetSession(deferAudioRestore: Boolean) {
         generation++
+        stopHearing()
         job?.cancel(); job = null
         val hadRecognizer = destroyRecognizer()
         recorder?.cancel(); recorder = null
@@ -292,6 +295,7 @@ class VoiceListener(
      * turn. False without a longer pause, or without partial words to time it from.
      */
     private fun endedDuringLongPause(gen: Long): Boolean {
+        stopHearing()
         when {
             longPauseMillis == null -> return false
             settleRunnable != null -> finishTranscriptOrSilence(gen)
@@ -350,6 +354,7 @@ class VoiceListener(
     }
 
     private fun stopHearing() {
+        speaking = false
         lastVoiceAt = 0L
         reportHearing(false)
     }
@@ -409,12 +414,13 @@ class VoiceListener(
             override fun onBeginningOfSpeech() {
                 if (gen != generation) return
                 reportReady(true)
+                speaking = true
                 reportHearing(true, RECOGNIZER_HEARING_HOLD_MILLIS)
             }
             override fun onRmsChanged(rmsdB: Float) {
                 if (gen != generation) return
                 onLevel?.invoke(((rmsdB + 2f) / 12f).coerceIn(0f, 1f))
-                reportHearing(false, RECOGNIZER_HEARING_HOLD_MILLIS)
+                reportHearing(speaking, RECOGNIZER_HEARING_HOLD_MILLIS)
             }
             override fun onBufferReceived(buffer: ByteArray?) = Unit
             override fun onEndOfSpeech() {
@@ -671,6 +677,7 @@ class VoiceListener(
         if (gen != generation) return
         val audio = recorder?.stop() ?: return
         recorder = null
+        stopHearing()
         val feed = liveFeed
         liveFeed = null
         onTranscribing?.invoke()
