@@ -141,7 +141,7 @@ class AssistantActivity : FragmentActivity() {
             if (dictation?.isCapturing != true) activeSpeech?.resume() else if (byPerson) dictation.toggleSpeech()
         }
         // The wake phrase first: whoever takes over pauses it for themselves.
-        override fun stop() { pauseWake(false); stoppedByPerson = true; activeSpeech?.stop(); activeTurn?.end(); stoppedByPerson = false }
+        override fun stop() { pauseWake(false); stoppedByPerson = true; activeTurn?.end(); activeSpeech?.stop(); stoppedByPerson = false }
     }
 
     private val screenOffReceiver = object : BroadcastReceiver() {

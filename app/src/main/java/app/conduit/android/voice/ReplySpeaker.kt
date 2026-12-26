@@ -61,6 +61,9 @@ class ReplySpeaker(
     var isSpeaking = false
         private set
 
+    /** The reply being spoken is still being written: its [Stream] has not been told to finish. */
+    val takesWords: Boolean get() = current?.takesWords == true
+
     /** 0..1, the streamed PCM voice level while playing; 0 for other audio paths. */
     val outputLevel: Float get() = synchronized(playerLock) { pcm?.outputLevel ?: 0f }
 
@@ -99,6 +102,7 @@ class ReplySpeaker(
         @Volatile private var closed = false
         @Volatile private var finishSent = false
         internal var job: Job? = null
+        internal val takesWords get() = !closed && !finishSent
 
         /** Adds a piece of the reply; the stream speaks sentences as they finish. */
         fun append(text: String) {

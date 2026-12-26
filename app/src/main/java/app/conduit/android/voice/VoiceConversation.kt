@@ -236,7 +236,7 @@ class VoiceConversationController(
         watcherJob = scope.launch {
             var watcher: VoiceTurnWatcher? = null
             var requestedStopForOldTurn = false
-            var forwarded = ""
+            val pieces = ReplyPieces()
             var stream: ReplySpeaker.Stream? = null
             fun beginIfNeeded() {
                 if (stream != null) return
@@ -258,11 +258,9 @@ class VoiceConversationController(
                 )
             }
             fun appendReply(reply: String) {
-                if (reply.isEmpty() || reply == forwarded) return
                 if (!isActive || isOutputMuted || isPushToTalkHeld) return
-                val delta = if (reply.startsWith(forwarded)) reply.substring(forwarded.length) else if (forwarded.isEmpty()) reply else ""
+                val delta = pieces.next(reply)
                 if (delta.isEmpty()) return
-                forwarded = reply
                 lastReply = reply
                 beginIfNeeded()
                 stream?.append(delta)
@@ -304,10 +302,8 @@ class VoiceConversationController(
                     afterSpeech()
                     return@collect
                 }
-                if (result.text.startsWith(forwarded) && result.text.length > forwarded.length) {
-                    stream?.append(result.text.substring(forwarded.length))
-                    forwarded = result.text
-                }
+                val rest = pieces.next(result.text)
+                if (rest.isNotEmpty()) stream?.append(rest)
                 stream?.finish()
                 watcherJob?.cancel()
             }

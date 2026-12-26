@@ -127,6 +127,29 @@ class ReadAloudControllerTest {
         }
     }
 
+    @Test fun `a reply taken over half written is read as far as it was written, never again from the top`() {
+        val app = RuntimeEnvironment.getApplication()
+        val spoken = mutableListOf<String>(); val later = mutableListOf<String>()
+        val assistant = ReplySpeaker(app) { hermes(spoken) }
+        val controller = controller(app, later, mutableListOf())
+        try {
+            val stream = assistant.beginStream(VoiceSpeechOutput.Hermes, rate = 1f) {}
+            stream.append("Take the")
+            assertTrue(controller.adopt("m1", "Take the", assistant))
+            stream.finish(); ShadowLooper.idleMainLooper()
+            assertEquals(listOf("Take the"), spoken); assertEquals(ReadAloudController.State.Idle, controller.state)
+
+            controller.readReplyUpdate("m1", "Take the sturdy", complete = false)
+            controller.readReplyUpdate("m1", "Take the sturdy ones.", complete = true)
+            ShadowLooper.idleMainLooper()
+            assertEquals(ReadAloudController.State.Idle, controller.state)
+            controller.readReplyUpdate("m2", "Take the hat", complete = false); ShadowLooper.idleMainLooper()
+            assertEquals(listOf("Take the", "Take the hat"), spoken + later)
+        } finally {
+            controller.release()
+        }
+    }
+
     @Test fun `once a reply is handed back, the assistant and Read Aloud each keep to their own Hermes`() {
         val app = RuntimeEnvironment.getApplication()
         val here = mutableListOf<String>()

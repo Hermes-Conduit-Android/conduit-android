@@ -8,6 +8,7 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.view.MotionEvent
 import androidx.compose.ui.semantics.SemanticsActions
@@ -24,6 +25,7 @@ import app.conduit.android.ui.orbs.OrbClock
 import app.conduit.android.voice.DictationEngine
 import app.conduit.android.voice.ReplyMediaService
 import app.conduit.android.voice.ReplyState
+import app.conduit.android.voice.TurnPause
 import java.security.Provider
 import java.security.Security
 import java.time.Duration
@@ -170,6 +172,39 @@ class AssistantSpeechWiringTest {
         assertFalse(chat.state.value.busy); assertEquals(ReplyState.Preparing, now.state); assertTrue(speech.isHeld)
     }
 
+    private fun write(text: String) {
+        connection.events.tryEmit(StreamEvent.MessageStart("live-7")); connection.events.tryEmit(StreamEvent.MessageDelta("live-7", text)); pass(300)
+    }
+    private fun type(words: String) { rule.onNode(hasSetTextAction()).performTextInput(words); rule.waitForIdle(); tap("Send"); pass(300) }
+
+    @Test fun `an answer is read while it is written, also across the keyboard and Pause`() = whileSpeaking { controller, speech ->
+        val chat = controller.get().session!!.chat
+        type("What about shoes?"); write("Take the"); assertTrue(chat.state.value.busy); assertEquals(AssistantSpeech.State.Preparing, speech.state)
+        tap("Voice"); pass(300); assertTrue(speech.isHeld); assertTrue(controller.get().activeTurn!!.isReading)
+        talk(speech); connection.events.tryEmit(StreamEvent.MessageDelta("live-7", " sturdy")); pass(300)
+        assertEquals(AssistantSpeech.State.Paused, speech.state); tap("Resume reading response"); assertEquals(AssistantSpeech.State.Preparing, speech.state)
+        connection.events.tryEmit(StreamEvent.MessageComplete("live-7", "a9", "Take the sturdy ones.")); pass(300)
+        assertFalse(controller.get().activeTurn!!.isWaiting); assertTrue(speech.isHeld)
+    }
+
+    @Test fun `Stop ends the answer and its voice`() = whileSpeaking { _, speech ->
+        type("What about shoes?"); write("Take the"); assertTrue(speech.isHeld)
+        tap("Stop"); pass(300); assertFalse(speech.isHeld)
+    }
+
+    @Test fun `Stop in the media controls ends a half-written answer for good`() = whileSpeaking { controller, speech ->
+        type("What about shoes?"); write("Take the"); leave(controller); assertEquals(ReplyState.Preparing, now.state)
+        app.replies.stop(); pass(100); assertFalse(speech.isHeld); assertEquals(ReplyState.None, now.state)
+        connection.events.tryEmit(StreamEvent.MessageComplete("live-7", "a9", "Take the sturdy ones.")); pass(300); assertFalse(speech.isHeld)
+    }
+
+    @Test fun `the overlay listens with its own pause, not Classic's`() = whileSpeaking { _, speech ->
+        app.voicePrefs.turnPause = TurnPause.Longest; app.voicePrefs.assistantTurnPause = TurnPause.Longer
+        tap("Voice"); pass(300); talk(speech)
+        val asked = shadowOf(ShadowSpeechRecognizer.getLatestSpeechRecognizer()).lastRecognizerIntent
+        assertEquals(4_500, asked.getIntExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 0))
+    }
+
     @Test fun `an answer that never comes is given up on`() = whileSpeaking { controller, _ ->
         rule.onNode(hasSetTextAction()).performTextInput("What about shoes?"); rule.waitForIdle(); tap("Send"); pass(300)
         leave(controller); assertEquals(ReplyState.Thinking, now.state)
@@ -296,7 +331,7 @@ class AssistantSpeechWiringTest {
 
     @Test fun `coming back keeps waiting for the answer to words not sent yet`() = whileSpeaking { controller, speech ->
         allowBubble(); app.assistantPrefs.startWith = AssistantStart.Voice
-        speech.stop(); val turn = controller.get().activeTurn!!; turn.start(send = {}) {}; pass(100)
+        speech.stop(); val turn = controller.get().activeTurn!!; turn.start(send = {}); pass(100)
         assertTrue(turn.isWaiting); assertFalse(controller.get().session!!.chat.state.value.busy)
         leave(controller); comeBack(controller); pass(500)
         assertTrue(turn.isWaiting); assertSame(turn, controller.get().activeTurn)

@@ -2,21 +2,32 @@ package app.conduit.android.assistant
 
 import androidx.compose.runtime.*
 import app.conduit.android.voice.ReplySpeaker
+import app.conduit.android.voice.VoiceSpeechOutput
 
 internal interface AssistantReplySpeaker {
-    /** [onStart] runs when sound begins, [onEnd] once the reply is over. */
-    fun speak(text: String, useHermes: Boolean, rate: Float, onStart: () -> Unit, onEnd: (ReplySpeaker.Outcome) -> Unit)
+    /** Speaks the words it is given until told to finish. [onStart] runs when sound begins, [onEnd] once all is said. */
+    fun begin(useHermes: Boolean, rate: Float, onStart: () -> Unit, onEnd: (ReplySpeaker.Outcome) -> Unit): Words
     fun pause()
     fun resume()
     fun stop()
     fun shutdown()
     fun handoff(adopt: (ReplySpeaker) -> Boolean): Boolean = false
+
+    interface Words {
+        fun append(text: String)
+        fun finish()
+    }
 }
 
 internal fun ReplySpeaker.forAssistant() = object : AssistantReplySpeaker {
     private val speaker = this@forAssistant
-    override fun speak(text: String, useHermes: Boolean, rate: Float, onStart: () -> Unit, onEnd: (ReplySpeaker.Outcome) -> Unit) =
-        speaker.speak(text = text, useHermes = useHermes, rate = rate, onStart = onStart, onEnd = onEnd)
+    override fun begin(useHermes: Boolean, rate: Float, onStart: () -> Unit, onEnd: (ReplySpeaker.Outcome) -> Unit): AssistantReplySpeaker.Words {
+        val stream = speaker.beginStream(if (useHermes) VoiceSpeechOutput.Hermes else VoiceSpeechOutput.OnDevice, rate, onStart, onEnd)
+        return object : AssistantReplySpeaker.Words {
+            override fun append(text: String) = stream.append(text)
+            override fun finish() = stream.finish()
+        }
+    }
     override fun pause() = speaker.pause()
     override fun resume() = speaker.resume()
     override fun stop() = speaker.stop()
@@ -33,7 +44,47 @@ internal class AssistantSpeech(private var speaker: AssistantReplySpeaker) {
     /** Preparing until the first sound, which a Hermes voice can take seconds to send. */
     enum class State { None, Preparing, Playing, Paused }
 
-    private class Reply(val text: String, val messageId: String?) { var hasSound = false }
+    /** One reply, which may still be being written. Once it is stopped, fails or is replaced, more words do nothing. */
+    inner class Reply internal constructor(
+        internal var text: String, internal val messageId: String?, private val useHermes: Boolean = false, private val rate: Float = 1f,
+        internal var isWhole: Boolean = true,
+    ) {
+        internal var hasSound = false
+        /** Takes more words until told to finish. */
+        private var words: AssistantReplySpeaker.Words? = null
+        /** Written since [words] was told to finish. */
+        internal var later = ""; private set
+        val isHeld: Boolean get() = reply === this && this@AssistantSpeech.isHeld
+
+        fun append(more: String) {
+            if (reply !== this) return
+            text += more
+            val open = words
+            if (open != null) return open.append(more)
+            later += more
+            if (!isHeld) { readOn(); onChange() }
+        }
+
+        /** Nothing more is written for now: the loop hears that it is over once the words so far are read. */
+        fun pauseWriting() { words?.finish(); words = null }
+
+        fun finish() {
+            isWhole = true
+            pauseWriting()
+            if (reply === this && !isHeld) reply = null
+        }
+
+        /** Reads what is new, paused if the words before it ended paused. */
+        internal fun readOn(first: String = later) {
+            val paused = state == State.Paused
+            hasSound = false; later = ""
+            if (state == State.None) onBegin?.invoke()
+            if (!paused) state = State.Preparing
+            words = speaker.begin(useHermes, rate, onStart = { started(this) }, onEnd = { ended(this, it) }).also { it.append(first) }
+            if (isWhole) pauseWriting()
+            if (paused) speaker.pause()
+        }
+    }
 
     private var reply: Reply? = null
     /** Set once Read Aloud has taken the speaker over: it is no longer the overlay's to stop. */
@@ -42,18 +93,22 @@ internal class AssistantSpeech(private var speaker: AssistantReplySpeaker) {
     var state by mutableStateOf(State.None); private set
     val isHeld: Boolean get() = state != State.None
 
-    /** The voice loop's cue that the held reply is over. */
+    /** The voice loop's cue that a reply is about to sound. */
+    var onBegin: (() -> Unit)? = null
+    /** The voice loop's cue that the held reply is over, or read as far as it is written. */
     var onEnd: ((ReplySpeaker.Outcome) -> Unit)? = null
     /** Told after each change of [state]. */
     var onChange: () -> Unit = {}
 
-    fun speak(text: String, useHermes: Boolean, rate: Float, messageId: String? = null) {
-        if (detached) return
-        val current = Reply(text, messageId)
-        reply = current; state = State.Preparing
-        speaker.speak(text, useHermes, rate, onStart = { started(current) }, onEnd = { ended(current, it) })
+    /** Reads [text]; unless it [isWhole], the returned reply takes the rest as it is written. */
+    fun speak(text: String, useHermes: Boolean, rate: Float, messageId: String? = null, isWhole: Boolean = true): Reply {
+        val next = Reply(text, messageId, useHermes, rate, isWhole)
+        if (detached) return next
+        reply = next; state = State.None
+        next.readOn(text)
         // Once the speaker has it, as whoever hears this may pause it at once.
         onChange()
+        return next
     }
 
     /** Takes over a reply [incoming] is already reading, playing or paused, without interrupting it. */
@@ -73,7 +128,9 @@ internal class AssistantSpeech(private var speaker: AssistantReplySpeaker) {
 
     private fun ended(current: Reply, outcome: ReplySpeaker.Outcome) {
         if (reply !== current) return
-        clear()
+        if (outcome == ReplySpeaker.Outcome.Finished && current.later.isNotEmpty()) { current.readOn(); return onChange() }
+        state = State.None
+        if (outcome != ReplySpeaker.Outcome.Finished || current.isWhole) reply = null
         onEnd?.invoke(outcome)
         onChange()
     }
@@ -92,15 +149,14 @@ internal class AssistantSpeech(private var speaker: AssistantReplySpeaker) {
 
     /** Hands the held reply to [adopt], playing or paused, without interrupting it. */
     fun handoff(adopt: (messageId: String?, text: String, speaker: ReplySpeaker) -> Boolean): Boolean {
-        val current = reply ?: return false
+        val current = reply?.takeIf { it.isHeld } ?: return false
         // First, as the new owner ends the old one, and that is now the same reply.
         detached = true
         if (!speaker.handoff { adopt(current.messageId, current.text, it) }) { detached = false; return false }
-        clear()
+        reply = null; state = State.None
         onChange()
         return true
     }
 
     private fun change(next: State) { state = next; onChange() }
-    private fun clear() { reply = null; state = State.None }
 }

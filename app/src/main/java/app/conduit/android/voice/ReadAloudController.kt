@@ -63,6 +63,8 @@ class ReadAloudController(
     private var autoForwarded = ""
     private var autoDone = false
     private var autoStoppedId: String? = null
+    /** The words of a reply [adopt]ed half written. The chat goes on with that reply, which must not start again from the top. */
+    private var adoptedPart = ""
 
     /** Another voice holds the audio (a voice call, dictation): reading yields. */
     var microphoneIsHeld: () -> Boolean = { false }
@@ -141,6 +143,11 @@ class ReadAloudController(
         if (autoId != null && autoId != messageId) {
             if (state is State.Preparing || state is State.Playing) return
             clearAuto()
+        }
+        if (adoptedPart.isNotEmpty()) {
+            val same = content.startsWith(adoptedPart)
+            if (!same || complete) adoptedPart = ""
+            if (same) return
         }
         val readable = SpokenText.dropMediaTags(content)
         if (autoId == null) {
@@ -242,6 +249,7 @@ class ReadAloudController(
         ) ?: return false
         InlineAudio.pause()
         if (autoId != null) { autoStoppedId = autoId; clearAuto() }
+        adoptedPart = if (incoming.takesWords) content else ""
         activeSerial = serial; adoptedSerial = serial; activeStream = null
         if (speaker !== incoming) { val prev = speaker; speaker = incoming; prev.shutdown() }
         // It reads later replies too, each through its own chat's Hermes.

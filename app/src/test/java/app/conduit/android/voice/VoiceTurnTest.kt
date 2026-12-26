@@ -71,6 +71,14 @@ class VoiceTurnTest {
         assertEquals("It is noon.\n\nAnything else?", result.text)
     }
 
+    @Test fun aReplyIsGivenOutOnceAsItGrows() {
+        val pieces = ReplyPieces()
+        assertEquals(
+            listOf("Let me", " check.", "", "\n\nIt is noon.", "", " Bye."),
+            listOf("Let me", "Let me check.", "Let me check.", "Let me check.\n\nIt is noon.", "It is noon.", "Let me check.\n\nIt is noon. Bye.").map(pieces::next),
+        )
+    }
+
     @Test fun aTurnThatEndsWithNothingSaidIsEmpty() {
         val w = VoiceTurnWatcher(0)
         assertNull(w.observe(listOf(row("1", Role.User, "x")), busy = true))

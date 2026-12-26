@@ -1782,6 +1782,9 @@ releases that hold.
   when you pause, and push upward into a fading Conduit text-message conversation (accent
   user bubbles and full-width markdown replies) as Hermes responds and reads its
   reply aloud via `ReplySpeaker` (using your Voice settings output and speed).
+  As in Classic, it starts reading while the reply is still being written, so it
+  also reads what Hermes says between steps, and words Hermes rewrites
+  afterwards are not read again.
   The microphone auto-mutes while Hermes speaks and auto-unmutes when Hermes
   finishes (tapping the mic button toggles manual mute). **Pause before
   sending** (Standard, Longer or Longest) under **Digital assistant** settings
@@ -1791,7 +1794,8 @@ releases that hold.
   Dictation releases the microphone as soon as the assistant leaves the screen. Swipe up on the overlay (or tap the **Swipe up to open in Conduit** hint) to
   open the conversation in Conduit (a reply being read aloud carries on, playing
   or paused, in Conduit's Read Aloud player bar with
-  pause, resume, speed, and stop controls), or tap **Live** to open a live voice call in
+  pause, resume, speed, and stop controls; of a reply still being written, only
+  the part written by then is read), or tap **Live** to open a live voice call in
   that conversation inside Conduit (preserving all six voice modes: `Classic`,
   `GeminiLive`, `QwenLive`, `GptLive`, `GrokLive`, `LocalLive`). Keyboard view uses the
   same unbounded gradient and conversation stream with an inline working orb and
@@ -1807,7 +1811,10 @@ releases that hold.
   interrupts a reply: a small pause control sits above the text box, and going
   back to voice leaves the mic off while a reply is playing or paused. The reply
   ends when you send something new, by voice or text, or close the assistant;
-  answering a confirmation card does not end it.
+  answering a confirmation card does not end it. Said over a reply still being
+  written, new words are sent once Hermes has finished writing it. If Hermes needs an approval
+  halfway, the microphone opens once the words before it are read, and the rest
+  is read after your answer. **Stop** ends both the reply and its voice.
 - **Leaving the assistant.** Press Home, switch apps, tap **Minimize** or turn
   the screen off, and the reply keeps playing, also when it is still on its
   way; a paused one stays paused. With the bubble below on, tapping outside the

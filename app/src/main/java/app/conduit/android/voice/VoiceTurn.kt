@@ -127,6 +127,17 @@ class VoiceTurnWatcher(private val messageCountBeforeSend: Int) {
     }
 }
 
+/** A reply as it is being written, given out piece by piece. Words already given that the bot then rewrites are not given again. */
+class ReplyPieces {
+    private var given = ""
+
+    /** What [reply], the whole text so far, adds to the last one. */
+    fun next(reply: String): String {
+        if (!reply.startsWith(given)) return ""
+        return reply.substring(given.length).also { given = reply }
+    }
+}
+
 /**
  * What a voice conversation says about itself, in the app's language (iOS
  * `VoiceConversationSheet.statusTitle`/`statusDetail`). iOS calls every bot Hermes here; these name the bot.
