@@ -468,8 +468,12 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
         return renameResult ?: title
     }
 
+    /** Holds a pin write open until completed. */
+    var pinGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+
     override suspend fun setPinned(sessionId: String, pinned: Boolean, profile: String) {
         pinCalls += PinCall(sessionId, pinned, profile)
+        pinGate?.await()
         pinError?.let { throw it }
     }
 

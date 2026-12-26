@@ -57,6 +57,31 @@ class ChatCategoriesStore(
         storage.read(FOLDED)?.split('\n')?.filter { it.isNotEmpty() }?.toSet().orEmpty(),
     )
 
+    private val _useFolders = MutableStateFlow(storage.read(DISPLAY) == "folders")
+    /** Whether this phone shows categories as folders instead of sections. */
+    val useFolders = _useFolders.asStateFlow()
+    private val _openFolders = MutableStateFlow(
+        storage.read(OPEN_FOLDERS)?.lines()?.filter(String::isNotEmpty)?.toSet().orEmpty(),
+    )
+    /** Open folder keys on this phone, independent of folded section headings. */
+    val openFolders = _openFolders.asStateFlow()
+
+    /** Saves the display choice across profiles on this phone. */
+    fun setUseFolders(enabled: Boolean) {
+        _useFolders.value = enabled
+        storage.write(DISPLAY, if (enabled) "folders" else null)
+    }
+
+    /** Opens or closes the named folder without changing its section fold. */
+    fun toggleFolder(name: String) =
+        setOpenFolders(BotCategoryOps.toggled(_openFolders.value, BotCategories.key(name)))
+
+    private fun setOpenFolders(keys: Set<String>) {
+        if (keys == _openFolders.value) return
+        _openFolders.value = keys
+        storage.write(OPEN_FOLDERS, keys.sorted().joinToString("\n").ifEmpty { null })
+    }
+
     /** The open dashboard's categories. */
     val categories: StateFlow<ChatCategories> = _categories.asStateFlow()
 
@@ -115,6 +140,7 @@ class ChatCategoriesStore(
     fun rename(old: String, new: String) {
         val name = BotCategories.clean(new)?.takeIf { it != old } ?: return
         setFolded(BotCategoryOps.refolding(_folded.value, old, name))
+        setOpenFolders(BotCategoryOps.refolding(_openFolders.value, old, name))
         change { it.refiling(old, name) }
     }
 
@@ -122,6 +148,7 @@ class ChatCategoriesStore(
     fun delete(name: String) {
         // One made later under the same name starts open.
         setFolded(_folded.value - BotCategories.key(name))
+        setOpenFolders(_openFolders.value - BotCategories.key(name))
         change { it.refiling(name, null) }
     }
 
@@ -200,7 +227,15 @@ class ChatCategoriesStore(
 
     private fun keep(dashboardId: String, categories: ChatCategories) {
         storage.write(copyKey(dashboardId), categories.toJson()?.toString())
-        if (this.dashboardId == dashboardId) _categories.value = categories
+        if (this.dashboardId == dashboardId) {
+            // A category ceases to exist when its last chat leaves it.
+            if (_openFolders.value.isNotEmpty()) {
+                val previous = _categories.value.names.mapTo(mutableSetOf(), BotCategories::key)
+                val remaining = categories.names.mapTo(mutableSetOf(), BotCategories::key)
+                setOpenFolders(_openFolders.value - (previous - remaining))
+            }
+            _categories.value = categories
+        }
     }
 
     /** The copy last agreed on with the host in this scope's profile; empty before the first sync. */
@@ -222,6 +257,8 @@ class ChatCategoriesStore(
         /** A moment after a change, so a few made in a row go together. */
         const val SYNC_DELAY_MS = 1_000L
         private const val MAX_ROUNDS = 3
+        private const val DISPLAY = "display"
+        private const val OPEN_FOLDERS = "openFolders"
         private const val FOLDED = "folded"
 
         private fun copyKey(dashboardId: String) = "copy.$dashboardId"
