@@ -37,6 +37,8 @@ data class SessionSummary(
     val lineageRootId: String? = null,
     /** Every segment of a compacted chat (`_lineage_ids`), any of which can stand for it. */
     val lineageIds: List<String> = emptyList(),
+    /** An older listing can omit the flag entirely, even on a pinned chat. */
+    val pinReported: Boolean = true,
 ) {
     /** The id the chat is kept under outside Hermes, its lineage root (iOS `SessionPinSync.pinID`). */
     val pinId: String get() = lineageRootId?.trim()?.takeIf { it.isNotEmpty() } ?: id

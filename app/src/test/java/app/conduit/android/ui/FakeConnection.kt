@@ -36,6 +36,7 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
     override val state = MutableStateFlow(SocketState.Open)
     override val status = MutableStateFlow(app.conduit.android.data.ConnectionStatus())
     override val events = MutableSharedFlow<StreamEvent>(extraBufferCapacity = 8192)
+    override val chatPinChanges = MutableSharedFlow<ChatPinChange>()
     override val reconnected = MutableSharedFlow<Unit>(extraBufferCapacity = 8192)
     override val lastError = MutableStateFlow<app.conduit.android.net.AuthError?>(null)
     override val pluginCapabilities = MutableStateFlow(NotifierPluginCapabilities())

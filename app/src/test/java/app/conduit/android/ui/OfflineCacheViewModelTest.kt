@@ -8,6 +8,7 @@ import app.conduit.android.net.AuthMode
 import app.conduit.android.net.DashboardHttpException
 import app.conduit.android.net.RpcError
 import app.conduit.android.proto.ChatMessage
+import app.conduit.android.proto.Parse
 import app.conduit.android.proto.Role
 import app.conduit.android.proto.SessionSummary
 import java.io.File
@@ -18,12 +19,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.serialization.json.Json
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -129,6 +132,114 @@ class OfflineCacheViewModelTest {
 
         assertEquals(listOf("s1"), vm.state.value.pinnedIds)
         assertEquals(listOf("s2"), vm.state.value.recent.map { it.id })
+    }
+
+    private val pinnedChat = row("b", "Chat").copy(pinned = true)
+
+    private fun TestScope.unpinInChatThenReload(conn: FakeConnection, list: SessionsViewModel) {
+        val chat = ChatViewModel(conn, ChatIds(live = "live-b", stored = "b"))
+        advanceUntilIdle()
+        assertTrue(chat.pinned.value)
+        assertEquals(listOf("b"), list.state.value.pinnedIds)
+        chat.togglePin()
+        advanceUntilIdle()
+        assertEquals(FakeConnection.PinCall("b", false, "default"), conn.pinCalls.last())
+        assertTrue(list.state.value.pinned.isEmpty())
+        conn.sessionsResult = listOf(pinnedChat.copy(pinned = false))
+        list.refresh()
+        advanceUntilIdle()
+        assertEquals(emptyList<String>(), list.state.value.pinned.map { it.id })
+    }
+
+    @Test
+    fun `unpin in chat clears a pin made in the list this run`() = runTest {
+        val conn = connection().apply { sessionsResult = listOf(pinnedChat.copy(pinned = false)) }
+        val list = SessionsViewModel(conn, store)
+        advanceUntilIdle()
+        list.togglePin(conn.sessionsResult.single())
+        conn.sessionsResult = listOf(pinnedChat)
+        advanceUntilIdle()
+        unpinInChatThenReload(conn, list)
+    }
+
+    @Test
+    fun `unpin in chat clears a pin learned on refresh`() = runTest {
+        val conn = connection().apply { sessionsResult = listOf(pinnedChat.copy(pinned = false)) }
+        val list = SessionsViewModel(conn, store)
+        advanceUntilIdle()
+        conn.sessionsResult = listOf(pinnedChat)
+        list.refresh()
+        advanceUntilIdle()
+        unpinInChatThenReload(conn, list)
+    }
+
+    @Test
+    fun `unpin in chat clears a pin from the saved list`() = runTest {
+        val conn = connection().apply { sessionsResult = listOf(pinnedChat) }
+        cache.saveList("https://dash.example", "default", conn.sessionsResult)
+        val list = SessionsViewModel(conn, store, cache = cache)
+        advanceUntilIdle()
+        unpinInChatThenReload(conn, list)
+    }
+
+    @Test
+    fun `a stale listing after an accepted chat unpin cannot put it back`() = runTest {
+        val conn = connection().apply { sessionsResult = listOf(pinnedChat) }
+        val list = SessionsViewModel(conn, store, cache = cache)
+        val chat = ChatViewModel(conn, ChatIds(live = "live-b", stored = "b"))
+        advanceUntilIdle()
+        chat.togglePin()
+        advanceUntilIdle()
+        list.refresh()
+        advanceUntilIdle()
+        assertTrue(list.state.value.pinned.isEmpty())
+        assertFalse(cache.loadList("https://dash.example", "default")!!.sessions.single().pinned)
+    }
+
+    @Test
+    fun `a refused chat unpin leaves the pin on the list`() = runTest {
+        val conn = connection().apply {
+            sessionsResult = listOf(pinnedChat)
+            pinError = DashboardHttpException(403, "")
+        }
+        val list = SessionsViewModel(conn, store)
+        val chat = ChatViewModel(conn, ChatIds(live = "live-b", stored = "b"))
+        advanceUntilIdle()
+        chat.togglePin()
+        advanceUntilIdle()
+        assertEquals(listOf("b"), list.state.value.pinnedIds)
+    }
+
+    @Test
+    fun `an older listing without pin flags keeps a saved pin on screen and on disk`() = runTest {
+        cache.saveList("https://dash.example", "default", listOf(pinnedChat))
+        val conn = connection().apply {
+            sessionsResult = Parse.sessions(Json.parseToJsonElement("""[{"id":"b","title":"Chat"}]"""))
+        }
+        val list = SessionsViewModel(conn, store, cache = cache)
+        advanceUntilIdle()
+        assertEquals(listOf("b"), list.state.value.pinned.map { it.id })
+        assertTrue(cache.loadList("https://dash.example", "default")!!.sessions.single().pinned)
+    }
+
+    @Test
+    fun `a new pin survives a slow listing then follows an unpin on another device`() = runTest {
+        val unpinned = listOf(pinnedChat.copy(pinned = false))
+        val conn = connection().apply { sessionsResult = unpinned }
+        val list = SessionsViewModel(conn, store)
+        advanceUntilIdle()
+        list.togglePin(unpinned.single())
+        advanceUntilIdle()
+        assertEquals(listOf("b"), list.state.value.pinnedIds)
+
+        conn.sessionsResult = listOf(pinnedChat)
+        list.refresh()
+        advanceUntilIdle()
+        assertEquals(listOf("b"), list.state.value.pinnedIds)
+        conn.sessionsResult = unpinned
+        list.refresh()
+        advanceUntilIdle()
+        assertTrue(list.state.value.pinnedIds.isEmpty())
     }
 
     @Test
