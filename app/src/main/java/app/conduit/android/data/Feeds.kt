@@ -435,7 +435,8 @@ fun feedReportPrompt(report: FeedReport): String = buildString {
     report.links.forEach { appendLine(if (it.title == it.url) it.url else "${it.title}: ${it.url}") }
 }
 
-private const val PROMPT_BODY_CHARS = 4_000
+/** The notifier takes 65,536 characters for one report, and an emoji counts as two here, so its body is never cut; iOS stops at 4,000. */
+private const val PROMPT_BODY_CHARS = 128 * 1024
 
 private fun JsonObject.primitive(key: String): JsonPrimitive? = this[key] as? JsonPrimitive
 private fun JsonObject.string(key: String): String? = primitive(key)?.takeIf { it.isString }?.contentOrNull

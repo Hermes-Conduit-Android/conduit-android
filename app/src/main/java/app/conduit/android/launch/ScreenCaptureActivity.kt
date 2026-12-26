@@ -65,7 +65,7 @@ object AskScreenIntent {
     const val START_KEYBOARD = "keyboard"
     const val CHAT_NEW = "new"
 
-    internal const val MAX_QUESTION_CHARS = 4_000
+    internal const val MAX_QUESTION_CHARS = ShareDraftLimits.MAXIMUM_TEXT_CHARACTERS
     private const val EXTRA_INTERNAL_TOKEN = "app.conduit.android.internal.capture_token"
     private val internalCaptureToken = UUID.randomUUID().toString()
 
@@ -155,7 +155,7 @@ object AskScreenIntent {
     }
 
     private fun readString(intent: Intent?, key: String, maxChars: Int): String? =
-        runCatching { intent?.getStringExtra(key) }.getOrNull()?.trim()?.takeIf { it.isNotEmpty() }?.take(maxChars)
+        runCatching { intent?.getStringExtra(key) }.getOrNull()?.trim()?.takeIf { it.isNotEmpty() }?.let { ShareDraftLimits.truncated(it, maxChars) }
 }
 
 /**

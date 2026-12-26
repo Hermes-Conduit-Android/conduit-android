@@ -156,12 +156,12 @@ class FeedsTest {
         assertEquals("http://127.0.0.1:8651$path", address("0.0.0.0", null))
     }
 
-    @Test fun askHermesCarriesTheReportAndCutsALongBody() {
+    @Test fun askHermesCarriesTheWholeReport() {
         val prompt = feedReportPrompt(
-            FeedReport(reportId(1), feedId(1), "Backups", 1.0, "Nightly failed", "~".repeat(5_000), FeedSeverity.CRITICAL, listOf(FeedLink("Run", "https://example.com/1")), false),
+            FeedReport(reportId(1), feedId(1), "Backups", 1.0, "Nightly failed", "~😀".repeat(32 * 1024), FeedSeverity.CRITICAL, listOf(FeedLink("Run", "https://example.com/1")), false),
         )
         assertTrue(prompt.startsWith("About this report from my Backups feed:\n\nNightly failed (Critical)\n\n"))
-        assertEquals(4_000, prompt.count { it == '~' })
+        assertTrue(prompt.contains("~😀".repeat(32 * 1024)))
         assertTrue(prompt.contains("Run: https://example.com/1"))
     }
 

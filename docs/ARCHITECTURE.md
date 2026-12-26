@@ -529,7 +529,7 @@ plus the translucent `AssistantActivity` (`ACTION_ASSIST`/`ACTION_VOICE_COMMAND`
   finishing early once expected callbacks arrive) to receive `onHandleAssist(AssistState)` / `onHandleScreenshot(Bitmap?)`,
   skipping Conduit's own overlay and preserving focused-window preference without dropping multi-window fallbacks, then
   extracts screen context into RAM with `AssistContextExtractor` (skipping hidden, password, PIN, OTP/card autofill fields;
-  `http`/`https` URLs only; 8,000-char cap). `AssistantContextStore` recycles held Bitmaps on replacement/expiry/dismiss and
+  `http`/`https` URLs only; 100,000-char cap). `AssistantContextStore` recycles held Bitmaps on replacement/expiry/dismiss and
   is cleared on sign-out, dashboard change, and overlay close. `onLockscreenShown()` and `ACTION_SCREEN_OFF` stop voice
   capture immediately and dismiss the overlay.
 - **Delegate recognition service.** AOSP requires a `recognitionService` in the voice-interaction metadata. `ConduitRecognitionService`
