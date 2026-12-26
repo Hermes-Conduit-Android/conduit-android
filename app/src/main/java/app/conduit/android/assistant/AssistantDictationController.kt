@@ -277,7 +277,7 @@ internal class AssistantDictationController(
                             field = value
                             vl.onReadyChanged = { ready -> if (ready) value?.invoke() }
                         }
-                    override fun listen(engine: DictationEngine, words: List<String>, onResult: (VoiceListener.Result) -> Unit) = vl.listen(engine, words, manual = false, onResult = onResult)
+                    override fun listen(engine: DictationEngine, words: List<String>, onResult: (VoiceListener.Result) -> Unit) = vl.listen(engine, words, pause = prefs.assistantTurnPause, onResult = onResult)
                     override fun restoreAudioNow() = vl.restoreAudioNow()
                     override fun cancel() = vl.cancel()
                     override fun destroy() = vl.destroy()

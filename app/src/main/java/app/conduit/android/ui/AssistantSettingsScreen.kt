@@ -22,6 +22,8 @@ import app.conduit.android.data.tr
 import app.conduit.android.net.runCatchingDashboard
 import app.conduit.android.proto.BotProfile
 import app.conduit.android.ui.theme.*
+import app.conduit.android.voice.TurnPause
+import app.conduit.android.voice.VoicePrefs
 
 /** Settings > Voice > Digital assistant. */
 @Composable
@@ -29,6 +31,7 @@ fun AssistantSettingsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val app = context.applicationContext as? ConduitApp
     val prefs = remember(context) { app?.assistantPrefs ?: AssistantPrefs(context) }
+    val voicePrefs = remember(context) { app?.voicePrefs ?: VoicePrefs(context) }
     var held by remember { mutableStateOf(AssistantRole.isHeld(context)) }
     var appLockEnabled by remember { mutableStateOf(app?.connection?.savedCredentials()?.requireBiometric == true) }
     var systemAccess by remember { mutableStateOf(AssistantRole.systemScreenAccess(context)) }
@@ -40,6 +43,7 @@ fun AssistantSettingsScreen(onBack: () -> Unit) {
     var menuOpen by remember { mutableStateOf(false) }
     var profiles by remember { mutableStateOf<List<String>>(emptyList()) }
     var roster by remember { mutableStateOf<Map<String, BotProfile>>(emptyMap()) }
+    var turnPause by remember { mutableStateOf(voicePrefs.assistantTurnPause) }
     var speakReplies by remember { mutableStateOf(prefs.speakTypedReplies) }
     var offerScreenContext by remember { mutableStateOf(prefs.offerScreenContext) }
     var allowOnLockScreen by remember { mutableStateOf(prefs.allowOnLockScreen) }
@@ -112,6 +116,8 @@ fun AssistantSettingsScreen(onBack: () -> Unit) {
                     )
                     ProfileDropdownMenu(menuOpen, selectedProfile, profileChoices, roster, { menuOpen = false }) { selectedProfile = it; prefs.conversationProfile = it; menuOpen = false }
                 }
+                ConduitHairlineDivider(insetStart = 14.dp)
+                SegmentedSetting(tr("Pause before sending"), TurnPause.entries, turnPause, { tr(it.title) }) { turnPause = it; voicePrefs.assistantTurnPause = it }
                 ConduitHairlineDivider(insetStart = 14.dp)
                 SettingsToggleRow(title = tr("Speak typed replies"), subtitle = tr("Read replies aloud in the assistant overlay when you ask with the keyboard."), icon = Icons.AutoMirrored.Rounded.VolumeUp, iconTint = ConduitColors.Voice, checked = speakReplies, onCheckedChange = { speakReplies = it; prefs.speakTypedReplies = it })
                 ConduitHairlineDivider(insetStart = 14.dp)

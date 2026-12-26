@@ -232,7 +232,7 @@ class VoiceListenerTest {
             }
         }
         try {
-            for ((pause, millis) in listOf(null to 2_200, TurnPause.Standard to 1_250, TurnPause.Longer to 3_500, TurnPause.Longest to 5_000)) {
+            for ((pause, millis) in listOf(TurnPause.Standard to 1_250, TurnPause.Longer to 3_500, TurnPause.Longest to 5_000)) {
                 var ended = false
                 val hearing = mutableListOf<Boolean>()
                 listener.onHearing = { hearing += it }

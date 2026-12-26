@@ -1616,7 +1616,8 @@ chat uses the same choice):
   away before letting go to cancel, and press while Hermes is speaking to
   stop the reply. Hands-free, a pause sends your turn: **Pause before
   sending** (Standard, Longer or Longest) sets how long you can stop to
-  think first, in calls from Hermes too. Classic voice turns mark their
+  think first, in calls from Hermes too (the digital assistant has its own
+  choice). Classic voice turns mark their
   prompt as a voice turn (`voice_turn: true`), so a Hermes host can apply
   its voice reply guidance and routing. In every mode, notifier plugin
   0.338.0 or newer tells the bot the message was spoken on Android (and that
@@ -1728,7 +1729,7 @@ Voice > Hermes and your settings** has three choices, for this phone:
   apply right away with an Undo for 10 seconds; the others still ask.
 
 Hermes can change the voice mode, answer length, Read replies aloud,
-Continuous Conversation, Push to talk and Pause before sending. A new voice
+Continuous Conversation, Push to talk and Classic's Pause before sending. A new voice
 mode or answer length applies from the next call. It never sees keys, the wake phrase, call
 permissions or anything else that isn't in that list, and it can't change
 this choice. If you changed a setting after Hermes read it, your value stays.
@@ -1782,7 +1783,9 @@ releases that hold.
   user bubbles and full-width markdown replies) as Hermes responds and reads its
   reply aloud via `ReplySpeaker` (using your Voice settings output and speed).
   The microphone auto-mutes while Hermes speaks and auto-unmutes when Hermes
-  finishes (tapping the mic button toggles manual mute).
+  finishes (tapping the mic button toggles manual mute). **Pause before
+  sending** (Standard, Longer or Longest) under **Digital assistant** settings
+  sets how long you can stop to think before your words are sent.
   The overlay says what the bot is doing by name ("Luna is thinking"), or calls
   it Hermes if it has no name.
   Dictation releases the microphone as soon as the assistant leaves the screen. Swipe up on the overlay (or tap the **Swipe up to open in Conduit** hint) to
@@ -1939,8 +1942,9 @@ In hands-free assistant and Classic voice turns, Android (`VoiceTurn`) uses
 single-utterance low-latency endpointing (1.2 s silence, 1.5 s minimum length,
 no segmented hold, plus a client-side silence/end-of-speech settle guard so
 stalling on-device services finalize promptly), while Hermes waits for 1.25 s of
-silence in Classic and 2.2 s in the assistant. In Classic turns, **Settings > Voice > Classic >
-Pause before sending** replaces those timings with 3.5 s (Longer) or 5 s
+silence. **Pause before sending**, under Settings > Voice > **Classic** for
+Classic turns and under **Digital assistant** for the assistant, each with its
+own choice, replaces those timings with 3.5 s (Longer) or 5 s
 (Longest) on both engines; if Android's recognizer stops before that, the
 words so far are kept and it starts again (what is said in that gap of a
 fraction of a second can be lost). Push-to-talk keeps a 300 ms release tail
