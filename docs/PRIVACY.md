@@ -50,6 +50,7 @@ a password, card number or address) is kept with your saved chats and erased
 with them.
 **Chat categories**, their names and which chats are in them, also stay on the
 phone after you sign out and are deleted when you remove the dashboard.
+So is the order you set with **Reorder pinned chats** (chat ids, no text).
 
 ## Notifications
 

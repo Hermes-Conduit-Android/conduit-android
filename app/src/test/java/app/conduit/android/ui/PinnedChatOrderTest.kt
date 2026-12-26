@@ -209,6 +209,40 @@ class PinnedChatOrderTest {
     }
 
     @Test
+    fun `a refused unpin leaves the chat its place`() {
+        val vm = open(chat("a"), chat("b"), chat("c"))
+        vm.movePinned("c", 0)
+        connection.pinError = DashboardHttpException(403, "")
+        vm.togglePin(chat("a"))
+        compose.waitForIdle()
+        connection.pinError = null
+
+        assertEquals(listOf("c", "a", "b"), open(chat("a"), chat("b"), chat("c")).shown())
+    }
+
+    @Test
+    fun `a pin kept on the phone only holds its place through listings`() {
+        val vm = open(chat("a"), chat("b", pinned = false))
+        connection.pinError = DashboardHttpException(403, "")
+        vm.togglePin(chat("b", pinned = false))
+        compose.waitForIdle()
+        vm.movePinned("b", 1)
+
+        vm.listNow(chat("a"), chat("b", pinned = false))
+        assertEquals(listOf("a", "b"), vm.shown())
+    }
+
+    @Test
+    fun `a move while a profile switch is pending changes nothing`() {
+        val vm = open(chat("a"), chat("b"))
+        vm.switchProfile("work")
+        vm.movePinned("b", 0)
+
+        assertEquals(listOf("a", "b"), vm.shown())
+        assertEquals(emptyMap<String, Any?>(), prefs.all)
+    }
+
+    @Test
     fun `each profile keeps its own order`() {
         useProfile("work")
         open(chat("a"), chat("b")).movePinned("b", 0)
