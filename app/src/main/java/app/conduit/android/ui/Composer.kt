@@ -760,7 +760,9 @@ fun Composer(
  */
 internal fun photoPickerMaximum(
     sdkInt: Int = Build.VERSION.SDK_INT,
-    systemMaximum: () -> Int = { MediaStore.getPickImagesMaxLimit() },
+    systemMaximum: () -> Int = {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) MediaStore.getPickImagesMaxLimit() else 100
+    },
 ): Int = if (sdkInt >= Build.VERSION_CODES.TIRAMISU) systemMaximum() else 100
 
 private class AttachmentPickers(
