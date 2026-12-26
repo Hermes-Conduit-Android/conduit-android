@@ -218,6 +218,8 @@ object DictationFormatter {
     private fun applyCustomWordCasing(text: String, customWords: List<String>): String =
         customWords.map(String::trim).filter(String::isNotEmpty).sortedByDescending(String::length)
             .fold(text) { acc, word ->
+                // Most of a long list isn't in the text, and a pattern for each word is slow.
+                if (!acc.contains(word, ignoreCase = true)) return@fold acc
                 val pattern = Regex("(?i)(?<![\\p{L}\\p{N}_])${Regex.escape(word)}(?![\\p{L}\\p{N}_])")
                 pattern.replace(acc) { word }
             }
