@@ -930,7 +930,7 @@ object AgentWidgetLogic {
     /** The prompt of a widget-wide binding, with the fields the blocks read, so the answer can fill them. */
     fun dataPrompt(spec: AgentWidgetSpec, prompt: String): String {
         val fields = AgentWidgetParse.toJson(spec.copy(binding = null, data = null))
-        val paths = PATH.findAll(fields.toString()).map { it.value }.filterNot(spec::localPath).distinct()
+        val paths = PATH.findAll(fields.toString()).map { it.value }.filterNot { spec.localPath(it) }.distinct()
         return "$prompt\n\nReply with one JSON object and nothing else. The widget reads these paths from it: ${paths.joinToString()}"
     }
 

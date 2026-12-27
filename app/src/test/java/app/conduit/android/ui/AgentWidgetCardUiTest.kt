@@ -144,7 +144,10 @@ class AgentWidgetCardUiTest {
         val spec = todayWidget.copy(pictures = mapOf("dim" to "~/art/dim.png"), picture = "dim")
         composeRule.setContent { AgentWidgetCard(spec, dashboardId = "dash") }
         composeRule.onNodeWithText("Reads dashboard picture \"~/art/dim.png\"", substring = true).assertIsDisplayed()
-        composeRule.onNodeWithText("Preview picture").assertIsDisplayed()
+        composeRule.onNodeWithText("Preview picture").assertIsDisplayed().performClick()
+        composeRule.waitUntil { runCatching { composeRule.onNodeWithText("Try again").fetchSemanticsNode() }.isSuccess }
+        composeRule.onNodeWithText("Couldn't load picture").assertIsDisplayed()
+        composeRule.onNodeWithText("Try again").performClick()
     }
 
     @Test
@@ -214,5 +217,12 @@ class AgentWidgetCardUiTest {
         composeRule.onNodeWithText("Widget health access").assertDoesNotExist()
         assertEquals(true, "health sharing" in backgroundDisclosure(true))
         assertEquals(false, "health sharing" in backgroundDisclosure(false))
+    }
+
+    @Test
+    fun plainPreviewUsesTheCardInset() {
+        composeRule.setContent { AgentWidgetCard(spec, dashboardId = "dash") }
+        fun left(text: String) = composeRule.onNodeWithText(text).fetchSemanticsNode().boundsInRoot.left
+        assertEquals(left("What this widget does:"), left("Up"))
     }
 }

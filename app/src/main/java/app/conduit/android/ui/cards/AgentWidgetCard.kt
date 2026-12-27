@@ -213,7 +213,12 @@ internal fun AgentWidgetBlocks(record: AgentWidgetRecord) {
     val state = record.state
     val name = spec.pictureName(state.data ?: spec.data)
     val context = LocalContext.current
+    if (name == null && spec.colors.isEmpty()) {
+        PreviewBlocks(spec, state)
+        return
+    }
     var requested by remember(record, name) { mutableStateOf(false) }
+    var failed by remember(record, name) { mutableStateOf(false) }
     val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
     val bitmap by produceState<android.graphics.Bitmap?>(null, record, name, requested, rtl) {
         value = if (name == null) null else withContext(Dispatchers.IO) {
@@ -226,6 +231,10 @@ internal fun AgentWidgetBlocks(record: AgentWidgetRecord) {
             AgentWidgetPictures.crops(source, listOf(SizeF(330f, 0f)), density, 1_000_000).values.single().also {
                 AgentWidgetPictures.shade(it, 330f, requireNotNull(AgentWidgetColors.palette(context, spec.colors, true)), rtl)
             }
+        }
+        if (requested && value == null) {
+            failed = true
+            requested = false
         }
     }
     val colors = AgentWidgetColors.palette(context, spec.colors, bitmap != null)
@@ -240,7 +249,10 @@ internal fun AgentWidgetBlocks(record: AgentWidgetRecord) {
         }
     }
     if (name != null && bitmap == null && !requested) {
-        androidx.compose.material3.TextButton(onClick = { requested = true }) { Text(tr("Preview picture")) }
+        if (failed) Text(tr("Couldn't load picture"))
+        androidx.compose.material3.TextButton(onClick = { requested = true }) {
+            Text(if (failed) tr("Try again") else tr("Preview picture"))
+        }
     }
 }
 
@@ -261,7 +273,7 @@ private fun PreviewBlocks(spec: AgentWidgetSpec, state: AgentWidgetState) {
                     }
                 } else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     Column(Modifier.weight(2f)) {
-                        PreviewText(null, block.text)
+                        PreviewText(null, block.text, item = true)
                         PreviewNote(block.caption)
                     }
                     block.buttons.forEach { PreviewButton(it, Modifier.weight(1f)) }
@@ -290,12 +302,12 @@ private fun PreviewBlocks(spec: AgentWidgetSpec, state: AgentWidgetState) {
                 is AgentWidgetBlock.Button -> PreviewButton(block, Modifier.fillMaxWidth())
                 is AgentWidgetBlock.Input -> Text(
                     text = block.placeholder,
-                    color = noteText,
+                    color = LocalColors.current?.let { Color(it.ink(it.button)) } ?: noteText,
                     fontSize = 13.sp,
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
-                        .background(colorResource(R.color.widget_agent_fill))
+                        .background(LocalColors.current?.let { Color(it.button) } ?: colorResource(R.color.widget_agent_fill))
                         .padding(vertical = 10.dp, horizontal = 12.dp),
                 )
             }
@@ -322,12 +334,12 @@ private fun PreviewButton(button: AgentWidgetBlock.Button, modifier: Modifier) {
 }
 
 @Composable
-private fun PreviewText(label: String?, value: String, headline: Boolean = false) {
+private fun PreviewText(label: String?, value: String, headline: Boolean = false, item: Boolean = false) {
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         PreviewNote(label)
         Text(value, color = mainText, fontSize = if (headline) 21.sp else 14.sp,
             fontFamily = if (headline) FontFamily.Serif else null,
-            maxLines = if (headline) 2 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis)
+            maxLines = if (headline || item) 2 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis)
     }
 }
 
