@@ -10,7 +10,9 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.text.SpannableString
 import android.text.format.DateFormat
+import android.text.style.BackgroundColorSpan
 import android.util.SizeF
 import android.view.View
 import android.view.ViewGroup
@@ -58,7 +60,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
 
     private fun fetchWidePicture(context: Context, record: AgentWidgetRecord) {
         val app = context.applicationContext as? ConduitApp ?: return
-        if (record.spec.pictureWide != null) app.appScope.launch {
+        if (record.spec.pictureWide != null || record.spec.maxAge?.pictureWide != null) app.appScope.launch {
             if (AgentWidgetPictures.fetch(context, app, record)) refreshRecord(context, record.id)
         }
     }
@@ -279,6 +281,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
             val views = RemoteViews(context.packageName, R.layout.widget_agent)
             views.removeAllViews(R.id.widget_agent_blocks)
             views.removeAllViews(R.id.widget_agent_chat_box)
+            views.removeAllViews(R.id.widget_agent_top_chat)
             views.setViewVisibility(R.id.widget_agent_status, View.GONE)
             views.setViewVisibility(R.id.widget_agent_bottom, View.VISIBLE)
             val chat = if (shown.chat) RemoteViews(context.packageName, R.layout.widget_agent_chat) else null
@@ -288,13 +291,9 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 chat?.let { colors.action(it, R.id.widget_agent_chat) }
                 views.setTextColor(R.id.widget_agent_health, colors.text)
                 views.setTextColor(R.id.widget_agent_title, colors.text)
-                views.setTextColor(R.id.widget_agent_footer, colors.secondary)
-                views.setTextColor(R.id.widget_agent_status, colors.secondary)
             } else {
                 views.setColorRes(context, R.id.widget_agent_health, "setTextColor", R.color.widget_agent_text)
                 views.setColorRes(context, R.id.widget_agent_title, "setTextColor", R.color.widget_agent_text)
-                views.setColorRes(context, R.id.widget_agent_status, "setTextColor", R.color.widget_agent_text_secondary)
-                views.setColorRes(context, R.id.widget_agent_footer, "setTextColor", R.color.widget_agent_text_secondary)
             }
             views.setViewVisibility(R.id.widget_agent_picture, if (picture == null) View.GONE else View.VISIBLE)
             views.setImageViewBitmap(R.id.widget_agent_picture, picture)
@@ -330,9 +329,9 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 updated.isNotEmpty() -> tr("Updated") + " " + updated
                 else -> tr("Tap to refresh")
             }
-            views.setViewVisibility(R.id.widget_agent_footer, View.VISIBLE)
+            views.setViewVisibility(R.id.widget_agent_footer, if (shown.chat) View.INVISIBLE else View.VISIBLE)
             val fits = addBlocks(context, appWidgetId, record, shown, views, width, height, colors, chartPixels,
-                icons, chat, allowShare, footer)
+                icons, chat, allowShare, footer, picture)
             if (!fits) {
                 return placement(context, appWidgetId, record, shown, size, picture, chartPixels, colors, icons, false)
             }
@@ -371,19 +370,24 @@ class AgentWidgetProvider : AppWidgetProvider() {
         private fun addBlocks(
             context: Context, id: Int, record: AgentWidgetRecord, shown: AgentWidgetSpec,
             views: RemoteViews, placementWidth: Int, height: Int, colors: AgentWidgetColors?, chartPixels: Int,
-            icons: Map<String, Bitmap>, chat: RemoteViews?, allowShare: Boolean, status: String,
+            icons: Map<String, Bitmap>, chat: RemoteViews?, allowShare: Boolean, status: String, picture: Bitmap?,
         ): Boolean {
             val modern = record.spec.usesLayout
             val split = placementWidth >= WIDE && shown.layout.values.any { it.right || it.auto }
             val repeats = record.spec.blocks.any { it is AgentWidgetBlock.Repeat }
-            val compact = (repeats || modern) && height in 1..130
+            val shortChat = chat != null && height in 1..150
+            val compact = shortChat || (repeats || modern) && height in 1..130
             val title = shown.showTitle && !compact && id != -1
             val density = context.resources.displayMetrics.density
             val padding = if (compact) 4 else PADDING_DP
             val inner = placementWidth - 2 * padding
             val columnWidth = if (split) (inner - 24) / 2 else inner
             val side = (padding * density).roundToInt()
-            val vertical = if (compact) side / 2 else side
+            val vertical = when {
+                compact -> side / 2
+                chat != null && height in 1..260 -> side / 3
+                else -> side
+            }
             views.setViewPadding(R.id.widget_agent_content, side, vertical, side, vertical)
             views.setViewVisibility(R.id.widget_agent_title, if (title) View.VISIBLE else View.GONE)
             views.setViewVisibility(R.id.widget_agent_gap, if (split) View.VISIBLE else View.GONE)
@@ -572,23 +576,54 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 chat.addView(R.id.agent_chat_line, narrow.views)
                 Line(chat, maxOf(narrow.height, (48 * density).roundToInt()), null, true, false)
             } else null
-            if (shared == null && chat != null) views.addView(R.id.widget_agent_chat_box, chat)
-            val label = if (narrow == null) R.id.widget_agent_footer else R.id.widget_agent_status
-            if (narrow != null) {
+            // When two full control rows would crowd the first item, put chat beside the time.
+            val topChat = shared == null && chat != null && (shortChat || record.state.health?.denied == true)
+            if (shared == null && chat != null) {
+                if (topChat) {
+                    views.setViewVisibility(R.id.widget_agent_bottom, View.GONE)
+                    views.addView(R.id.widget_agent_top_chat, chat)
+                } else views.addView(R.id.widget_agent_chat_box, chat)
+            }
+            val label = if (chat == null) R.id.widget_agent_footer else R.id.widget_agent_status
+            val now = System.currentTimeMillis()
+            val old = record.spec.hasBinding && now >= record.expires(now)
+            val backing = if (colors == null) {
+                val color = if (old) R.color.widget_agent_old else R.color.widget_agent_time
+                views.setColorRes(context, label, "setTextColor", color)
+                null
+            } else {
+                val ink = colors.status(old)
+                views.setTextColor(label, ink)
+                picture?.let {
+                    val x = if (context.resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL) 0.85 else 0.15
+                    val sample = it.getPixel((it.width * x).toInt(), minOf(it.height - 1, it.width * 20 / placementWidth))
+                    colors.backing(ink, sample)
+                }
+            }
+            fun showStatus(text: String) {
+                // A small highlight in the picture can be brighter than the surrounding crop.
+                views.setTextViewText(label, if (backing == null) text else SpannableString(text).apply {
+                    setSpan(BackgroundColorSpan(backing), 0, length, 0)
+                })
+                views.setContentDescription(label, if (old) trf("%s, out of date", text) else null)
+            }
+            val noteWidth = columnWidth + 2 * padding - if (topChat && !split) 56 else 0
+            if (chat != null) {
                 views.setViewVisibility(label, View.VISIBLE)
                 views.setInt(label, "setMaxLines", if (record.state.error == null) 1 else 2)
-                views.setInt(label, "setMaxWidth", (columnWidth * density).roundToInt() + 2 * side)
+                views.setInt(label, "setMaxWidth", (noteWidth * density).roundToInt())
                 views.setViewPadding(label, side, vertical, side, 0)
             }
-            views.setTextViewText(label, status)
+            showStatus(status)
             views.setOnClickPendingIntent(label, tap(context, id, record, "", TAP_REFRESH))
             shell = parent?.let { views.apply(context, it) }
             // Reserve only the words. The rest of the 48dp refresh target sits behind the content.
             var topPadding = vertical
-            if (shell != null && narrow != null) {
+            if (shell != null && chat != null) {
                 val note = shell.findViewById<TextView>(label)
-                note.measure(exact(columnWidth + 2 * padding), 0)
-                topPadding += note.layout.height
+                note.measure(exact(noteWidth), 0)
+                topPadding += note.layout.height + if (compact) 0 else (4 * density).roundToInt()
+                if (topChat) topPadding = maxOf(topPadding, (48 * density).roundToInt())
                 views.setViewPadding(R.id.widget_agent_content, side, topPadding, side, vertical)
                 shell.findViewById<View>(R.id.widget_agent_content).setPadding(side, topPadding, side, vertical)
             }
@@ -614,7 +649,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
                         val small = item.copy(headline = false, caption = null)
                         column[index] = line(listOf(small), short = true).single()
                         if (shell != null && column[index].height > room()) {
-                            val top = if (narrow == null) 0 else topPadding
+                            val top = if (chat == null) 0 else topPadding
                             views.setViewPadding(R.id.widget_agent_content, side, top, side, 0)
                             shell.findViewById<View>(R.id.widget_agent_content).setPadding(side, top, side, 0)
                             shell.measure(exact(placementWidth), exact(height))
@@ -646,12 +681,12 @@ class AgentWidgetProvider : AppWidgetProvider() {
                     columns[i].any { it.item != null } && fitted[i].none { it.item != null }
                 }
                 val hint = if (missingFirst || columnWidth < 220) tr("Make taller for more") else tr("Make the widget taller to see more")
-                views.setTextViewText(label, hint)
+                showStatus(hint)
                 shell.findViewById<TextView>(label).text = hint
                 shell.measure(exact(placementWidth), exact(height))
                 fitted = fit()
             }
-            if (shared != null && shared !in fitted.last()) return false
+            if (shared != null && (shared !in fitted.last() || shortChat && dropped)) return false
             val target = if (split) RemoteViews(context.packageName, R.layout.widget_agent_split) else views
             val feet = if (split) RemoteViews(context.packageName, R.layout.widget_agent_feet) else views
             columns.forEachIndexed { i, column ->
@@ -749,7 +784,8 @@ class AgentWidgetProvider : AppWidgetProvider() {
             when (block) {
                 is AgentWidgetBlock.Text -> RemoteViews(context.packageName, R.layout.widget_agent_text).apply {
                     setTextOrHide(R.id.agent_text_label, block.label)
-                    val value = AgentWidgetLogic.textValue(block, record.state).ifBlank { "…" }
+                    val value = if (block.headline && block.binding == null) block.value.ifBlank { "…" }
+                        else AgentWidgetLogic.textValue(block, record.state).ifBlank { "…" }
                     setTextOrHide(R.id.agent_text_value, value.takeUnless { block.headline })
                     setTextOrHide(R.id.agent_headline, value.takeIf { block.headline })
                 }
@@ -880,9 +916,12 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 val open = openApp(context, 9001)
                 setViewVisibility(R.id.widget_agent_title, View.VISIBLE)
                 setTextViewText(R.id.widget_agent_title, tr("Conduit widget"))
+                removeAllViews(R.id.widget_agent_top_chat)
                 removeAllViews(R.id.widget_agent_blocks)
                 addView(R.id.widget_agent_blocks, row)
                 setTextViewText(R.id.widget_agent_footer, "")
+                setContentDescription(R.id.widget_agent_footer, null)
+                setContentDescription(R.id.widget_agent_status, null)
                 setOnClickPendingIntent(R.id.widget_agent_root, open)
                 setOnClickPendingIntent(R.id.widget_agent_footer, open)
             }

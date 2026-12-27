@@ -31,8 +31,15 @@
         android:layout_gravity="start"
         android:minHeight="48dp"
         android:gravity="top|start"
-        android:textSize="11sp"
+        android:textSize="10sp"
         android:visibility="gone" />
+
+    <FrameLayout
+        android:id="@+id/widget_agent_top_chat"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:layout_gravity="top|end"
+        android:layout_marginEnd="4dp" />
 
     <LinearLayout
         android:id="@+id/widget_agent_content"
@@ -105,7 +112,7 @@
                 android:layout_marginTop="4dp"
                 style="@style/AgentWidgetNote"
                 android:maxLines="2"
-                android:textSize="11sp" />
+                android:textSize="10sp" />
 
             <FrameLayout
                 android:id="@+id/widget_agent_gap"

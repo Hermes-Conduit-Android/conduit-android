@@ -91,21 +91,32 @@ data class AgentWidgetSpec(
         source != null && source != AgentWidgetBinding.Local
     }
 
-    fun pictureName(data: JsonObject?, wide: Boolean = false): String? {
+    fun expires(data: JsonObject?, now: Long, fetched: Long = 0): Long {
+        val checked = if (maxAge == null) fetched else maxAge.checked(data, now) ?: return 0
+        return checked + (maxAge?.minutes ?: 3 * refreshMinutes) * 60_000L
+    }
+
+    fun oldPicture(wide: Boolean): String? = maxAge?.run {
+        (if (wide) pictureWide?.takeIf { it in pictures } else null) ?: picture?.takeIf { it in pictures }
+    }
+
+    fun pictureName(data: JsonObject?, wide: Boolean = false, now: Long = System.currentTimeMillis()): String? {
+        if (maxAge != null && now >= expires(data, now)) oldPicture(wide)?.let { return it }
         val pick = (if (wide) pictureWide ?: picture else picture) ?: return null
         val name = if (PATH.matches(pick)) (valueAt(pick, data) as? JsonPrimitive)?.takeIf { it.isString }?.content else pick
         return name?.takeIf { it in pictures }
     }
 
-    data class MaxAge(val time: String, val minutes: Int) {
-        fun expires(data: JsonObject?, now: Long): Long {
-            val raw = (valueAt(time, data) as? JsonPrimitive)?.contentOrNull ?: return 0
-            val stamp = runCatching {
+    data class MaxAge(
+        val time: String, val minutes: Int? = null, val headline: String? = null,
+        val picture: String? = null, val pictureWide: String? = null,
+    ) {
+        fun checked(data: JsonObject?, now: Long): Long? {
+            val raw = (valueAt(time, data) as? JsonPrimitive)?.contentOrNull ?: return null
+            return runCatching {
                 raw.toDoubleOrNull()?.takeIf { it.isFinite() }?.let { (it * 1000).toLong() }
                     ?: java.time.OffsetDateTime.parse(raw).toInstant().toEpochMilli()
-            }.getOrNull() ?: return 0
-            if (stamp > now + 5 * 60_000L) return 0
-            return stamp + minutes * 60_000L
+            }.getOrNull()?.takeIf { it <= now + 5 * 60_000L }
         }
     }
 
@@ -319,6 +330,8 @@ data class AgentWidgetRecord(
     val shown get() = shown(null)
     fun shown(clock: java.text.DateFormat?) = AgentWidgetLogic.filled(spec, state.data ?: spec.data, state, clock = clock)
 
+    fun expires(now: Long) = spec.expires(state.data ?: spec.data, now, state.updatedAt)
+
     /** The title for its chats, or "" when it comes from an answer: what a source says stays on the widget. */
     val chatTitle: String get() = if (PATH.matches(spec.title)) "" else spec.title
 }
@@ -480,7 +493,12 @@ object AgentWidgetParse {
             tap = tap,
             chat = root["chat"] == JsonPrimitive(true),
             maxAge = root.obj("max_age")?.let {
-                AgentWidgetSpec.MaxAge(it.path("time") ?: return null, it.integer("minutes")?.takeIf { n -> n > 0 } ?: return null)
+                AgentWidgetSpec.MaxAge(
+                    it.path("time") ?: return null,
+                    if ("minutes" !in it) null else it.integer("minutes")?.takeIf { n -> n > 0 } ?: return null,
+                    it.string("headline")?.trim()?.take(MAX_VALUE)?.ifBlank { null },
+                    it.string("picture")?.takeIf(::isSafeId), it.string("picture_wide")?.takeIf(::isSafeId),
+                )
             },
             binding = binding(root.obj("binding"), widget = true)
                 ?.takeUnless { it == AgentWidgetBinding.Pulse || it == AgentWidgetBinding.Local },
@@ -659,7 +677,15 @@ object AgentWidgetParse {
     fun toJson(spec: AgentWidgetSpec): JsonObject = buildJsonObject {
         spec.id?.let { put("id", it) }
         put("title", spec.title)
-        spec.maxAge?.let { put("max_age", buildJsonObject { put("time", it.time); put("minutes", it.minutes) }) }
+        spec.maxAge?.let { age ->
+            put("max_age", buildJsonObject {
+                put("time", age.time)
+                age.minutes?.let { put("minutes", it) }
+                age.headline?.let { put("headline", it) }
+                age.picture?.let { put("picture", it) }
+                age.pictureWide?.let { put("picture_wide", it) }
+            })
+        }
         if (spec.colors.isNotEmpty()) put("colors", buildJsonObject { spec.colors.forEach { (k, v) -> put(k, v) } })
         spec.picture?.let { put("picture", it) }
         spec.pictureWide?.let { put("picture_wide", it) }
@@ -1035,7 +1061,7 @@ object AgentWidgetLogic {
         val rows = spec.blocks.filterIsInstance<AgentWidgetBlock.Repeat>().associateWith { repeat ->
             repeat.labeledRows(bindingData, state, now).take(repeat.max)
         }
-        val fresh = bindingData != null && spec.maxAge?.let { now < it.expires(bindingData, now) } == true
+        val fresh = spec.maxAge != null && now < spec.expires(bindingData, now)
         fun presentAt(path: String): Boolean {
             if (path == "$.fresh") return fresh
             if (path == "$.stale" && spec.maxAge != null) return !fresh
@@ -1049,11 +1075,21 @@ object AgentWidgetLogic {
                 is JsonPrimitive -> value.content.isNotEmpty() && (value.isString || value.booleanOrNull != false)
             }
         }
+        fun visible(block: AgentWidgetBlock): Boolean {
+            val rule = spec.visibility[block.id] ?: return true
+            if (spec.binding != null && data == null && rule.hideIf != null && !spec.localPath(rule.hideIf)) return false
+            return rule.showIf?.let(::presentAt) != false && rule.hideIf?.let(::presentAt) != true
+        }
+        val headline = spec.maxAge?.headline?.takeUnless { fresh }
+        var hasHeadline = headline != null && rows.any { (block, items) -> block.headline && items.isNotEmpty() && visible(block) }
         val blocks = buildList {
             for (block in spec.blocks) {
-                val rule = spec.visibility[block.id]
-                if (spec.binding != null && data == null && rule?.hideIf != null && !spec.localPath(rule.hideIf)) continue
-                if (rule?.showIf?.let(::presentAt) == false || rule?.hideIf?.let(::presentAt) == true) continue
+                if (headline != null && block is AgentWidgetBlock.Text && block.headline) {
+                    if (!hasHeadline) add(block.copy(label = null, value = headline, binding = null))
+                    hasHeadline = true
+                    continue
+                }
+                if (!visible(block)) continue
                 when (block) {
                     is AgentWidgetBlock.Repeat -> addAll(rows.getValue(block))
                     is AgentWidgetBlock.Button -> resolve(block, data)?.let { add(it) }
@@ -1137,6 +1173,7 @@ object AgentWidgetLogic {
 
     fun footerTime(record: AgentWidgetRecord, now: Long = System.currentTimeMillis()): Long {
         val state = record.state
+        record.spec.maxAge?.let { return it.checked(state.data ?: record.spec.data, now) ?: state.updatedAt }
         if (record.spec.health.isEmpty()) return state.updatedAt
         val health = state.health?.takeIf { it.current(now, ZoneId.systemDefault()) }
         val oldest = health?.totals?.values?.minOfOrNull { it.at }

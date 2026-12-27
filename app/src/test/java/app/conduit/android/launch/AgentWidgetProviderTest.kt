@@ -45,6 +45,7 @@ import app.conduit.android.data.choiceWidget
 import app.conduit.android.data.todayWidget
 import app.conduit.android.health.FakeSource
 import app.conduit.android.net.AuthMode
+import app.conduit.android.ui.permissions
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -1018,6 +1019,64 @@ class AgentWidgetProviderTest {
     }
 
     @Test
+    fun bindingWithoutAgeSchedulesAmberFromTheLastSuccessfulFetch() {
+        val now = System.currentTimeMillis()
+        val saved = AgentWidgetStore.createOrUpdate(context, todayWidget.copy(refreshMinutes = 30), "dash", "default")
+        AgentWidgetStore.bind(context, appWidgetId, saved.id)
+        AgentWidgetStore.updateState(context, saved.id) { it.copy(updatedAt = now) }
+        AgentWidgetJobService.scheduleRedraw(context)
+        val job = context.getSystemService(JobScheduler::class.java)!!.getPendingJob(AgentWidgetJobService.JOB_REDRAW)!!
+        assertNull(job.requiredNetwork)
+        assertEquals(now + 90 * 60_000, job.extras.getLong("at"))
+        fun footer() = inflate(appWidgetId).findViewById<TextView>(R.id.widget_agent_footer)
+        val fresh = footer()
+        assertNull(fresh.contentDescription)
+        AgentWidgetStore.updateState(context, saved.id) { it.copy(updatedAt = now - 90 * 60_000) }
+        val root = inflate(appWidgetId)
+        val old = root.findViewById<TextView>(R.id.widget_agent_footer)
+        assertTrue(old.contentDescription.endsWith("out of date"))
+        assertTrue(old.currentTextColor != fresh.currentTextColor)
+        AgentWidgetStore.updateSpec(context, saved.id, saved.spec.copy(binding = null))
+        assertNull(footer().contentDescription)
+        AgentWidgetStore.delete(context, saved.id)
+        AgentWidgetProvider.views(context, appWidgetId).reapply(context, root)
+        assertNull(old.contentDescription)
+    }
+
+    @Test
+    fun checkedTimeIncludesYesterdayAndFallsBackToFetchInAmber() {
+        val now = System.currentTimeMillis()
+        val checked = now / 1000 - 86400
+        val age = AgentWidgetSpec.MaxAge("$.at", 120)
+        val spec = todayWidget.copy(chat = true, maxAge = age)
+        val saved = AgentWidgetStore.createOrUpdate(context, spec, "dash", "default")
+        AgentWidgetStore.bind(context, appWidgetId, saved.id)
+        fun status(data: String): TextView {
+            AgentWidgetStore.updateState(context, saved.id) { it.copy(updatedAt = now, data = AgentWidgetParse.data(data)) }
+            return inflate(appWidgetId).findViewById(R.id.widget_agent_status)
+        }
+        val date = java.util.Date(checked * 1000)
+        val time = android.text.format.DateFormat.getTimeFormat(context)
+        val yesterday = status("""{"at":$checked}""")
+        assertEquals("Updated " + android.text.format.DateFormat.getDateFormat(context).format(date) + " " +
+            time.format(date), yesterday.text)
+        assertTrue(yesterday.contentDescription.endsWith("out of date"))
+        val missing = status("""{"at":"unknown"}""")
+        assertEquals("Updated " + time.format(java.util.Date(now)), missing.text)
+        assertEquals(yesterday.currentTextColor, missing.currentTextColor)
+        for (background in listOf("#FFFFFF", "#061427", "#858585")) {
+            val palette = AgentWidgetColors(context, mapOf("background" to background))
+            for (old in listOf(false, true)) {
+                val ink = palette.status(old)
+                assertTrue(androidx.core.graphics.ColorUtils.calculateContrast(ink, palette.background) >= 4.5)
+                for (sample in listOf(android.graphics.Color.WHITE, android.graphics.Color.BLACK)) {
+                    assertTrue(androidx.core.graphics.ColorUtils.calculateContrast(ink, palette.backing(ink, sample)) >= 4.5)
+                }
+            }
+        }
+    }
+
+    @Test
     fun ageRedrawSurvivesRebootWithoutANetworkConstraint() {
         val now = System.currentTimeMillis()
         val aged = spec.copy(maxAge = AgentWidgetSpec.MaxAge("$.checked_at", 120),
@@ -1165,7 +1224,7 @@ class AgentWidgetProviderTest {
         }
         val cover = fit(260)
         val short = inflate(appWidgetId)
-        assertEquals("Make the widget taller to see more", short.findViewById<TextView>(R.id.widget_agent_footer).text)
+        assertEquals("Make the widget taller to see more", short.findViewById<TextView>(R.id.widget_agent_status).text)
         assertNull(short.findViewById<View>(R.id.agent_progress_color))
         val top = cover.getChildAt(0)
         assertEquals("Book dentist", top.findViewById<TextView>(R.id.agent_headline).text)
@@ -1206,7 +1265,7 @@ class AgentWidgetProviderTest {
             assertEquals(0, server.requestCount)
             val pulse = AgentWidgetBlock.Text("pulse", null, "", AgentWidgetBinding.Pulse)
             val legacy = AgentWidgetStore.createOrUpdate(context, spec.copy(blocks = listOf(pulse)), registry.activeId()!!, "other")
-            server.enqueue(MockResponse().setBody("{}"))
+            server.enqueue(MockResponse().setBody("""{"cards":[]}"""))
             AgentWidgetRefresh.refresh(context, app, legacy.id)
             assertTrue(AgentWidgetStore.get(context, legacy.id)!!.state.updatedAt > 0)
             assertTrue(server.takeRequest().path!!.contains("pulse"))
@@ -1216,8 +1275,10 @@ class AgentWidgetProviderTest {
             AgentWidgetRefresh.refresh(context, app, record.id, unlock = true)
             assertEquals("garden", server.takeRequest().requestUrl!!.queryParameter("profile"))
             assertTrue(AgentWidgetStore.get(context, record.id)!!.shown.blocks.isEmpty())
+            val checked = AgentWidgetStore.get(context, record.id)!!.state.updatedAt
             registry.signOutActive()
             AgentWidgetRefresh.refresh(context, app, record.id)
+            assertEquals(checked, AgentWidgetStore.get(context, record.id)!!.state.updatedAt)
             assertEquals("Sign in to this widget's dashboard", AgentWidgetStore.get(context, record.id)!!.state.error)
             val button = (record.shown.blocks.first() as AgentWidgetBlock.Repeat).buttons.first()
             AgentWidgetStore.updateState(context, record.id) { it.copy(data = null, error = null) }
@@ -1358,6 +1419,7 @@ class AgentWidgetProviderTest {
             }
             server.enqueue(MockResponse().setResponseCode(503))
             val failed = refresh()
+            assertEquals(0L, failed.updatedAt)
             assertEquals(123456.0, failed.health!!.totals["steps"]?.value)
             assertNotNull(failed.error)
             source.onRead = { error("Private reading") }
@@ -1628,9 +1690,10 @@ class AgentWidgetProviderTest {
         )) {
             val spec = AgentWidgetParse.parse("""{"title":"Day","chat":true,"data":{"rows":[{}]},"blocks":[$block]}""")!!
             val root = layout(spec, 180, 260)
-            assertEquals(View.GONE, root.findViewById<View>(R.id.widget_agent_status).visibility)
+            assertEquals(View.VISIBLE, root.findViewById<View>(R.id.widget_agent_status).visibility)
             assertEquals(48, root.findViewById<View>(R.id.widget_agent_chat).width)
-            assertTrue(root.findViewById<View>(R.id.widget_agent_footer).height > 0)
+            assertEquals(View.INVISIBLE, root.findViewById<View>(R.id.widget_agent_footer).visibility)
+            assertEquals(48, root.findViewById<View>(R.id.widget_agent_status).height)
         }
     }
 
@@ -1758,7 +1821,7 @@ class AgentWidgetProviderTest {
                 val root = drawPlacement(ctx, record, width, height)
                 val case = "${width}x$height rtl=$rtl dark=$dark scale=$scale"
                 val controls = root.descendants.filter { it.id in ids && it.width > 0 && it.visibility == View.VISIBLE }.toList()
-                val footer = root.findViewById<View>(R.id.widget_agent_footer)
+                val footer = root.findViewById<View>(R.id.widget_agent_status)
                 assertTrue(case, footer.isClickable && footer.visibility == View.VISIBLE)
                 assertTrue(case, controls.size + 1 >= if (height >= 300) 5 else 3)
                 assertTrue(case, controls.any { it.id == R.id.widget_agent_chat })
@@ -1855,6 +1918,17 @@ class AgentWidgetProviderTest {
             AgentWidgetPictures.fetch(context, app, AgentWidgetStore.get(context, saved.id)!!, retry = true)
             assertEquals(4, server.requestCount)
             assertEquals(setOf("~/day.png", "~/wide.png"), List(2) { server.takeRequest().requestUrl!!.queryParameter("path") }.toSet())
+            val fallback = art.copy(
+                data = AgentWidgetParse.data("""{"time":${System.currentTimeMillis() / 1000}}"""),
+                maxAge = AgentWidgetSpec.MaxAge("$.time", picture = "unused", pictureWide = "absent"),
+            )
+            assertEquals("unused", fallback.oldPicture(true))
+            assertTrue(permissions(fallback).any { it.contains("absent") })
+            AgentWidgetStore.updateSpec(context, saved.id, fallback)
+            repeat(3) { server.enqueue(MockResponse().setResponseCode(404)) }
+            AgentWidgetPictures.fetch(context, app, AgentWidgetStore.get(context, saved.id)!!, retry = true)
+            assertEquals(setOf("~/day.png", "~/wide.png", "~/other.png"),
+                List(3) { server.takeRequest().requestUrl!!.queryParameter("path") }.toSet())
         }
     }
 
@@ -2004,7 +2078,7 @@ class AgentWidgetProviderTest {
             val tiny = drawPlacement(ctx, record, width, 90)
             assertNull(case, tiny.findViewById<View>(R.id.agent_repeat_first))
             assertFalse(case, tiny.descendants.filterIsInstance<TextView>().any { it.text == "Pick mint" })
-            assertEquals(case, "Make taller for more", tiny.findViewById<TextView>(R.id.widget_agent_footer).text)
+            assertEquals(case, "Make taller for more", tiny.findViewById<TextView>(R.id.widget_agent_status).text)
         }
     }
 

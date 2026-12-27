@@ -33,6 +33,19 @@ internal class AgentWidgetColors(context: Context, colors: Map<String, String>) 
     val accent = colors["accent"]?.let(Color::parseColor) ?: context.getColor(R.color.widget_agent_accent)
     val button = colors["button"]?.let(Color::parseColor) ?: ColorUtils.blendARGB(background, text, 0.16f)
 
+    fun status(old: Boolean): Int {
+        val contrast = ink(background)
+        val tint = if (old) Color.rgb(255, 179, 46) else ColorUtils.blendARGB(text, background, 0.36f)
+        for (step in 0..10) {
+            val color = ColorUtils.blendARGB(tint, contrast, step / 10f)
+            if (ColorUtils.calculateContrast(color, background) >= 4.5) return color
+        }
+        return contrast
+    }
+
+    fun backing(ink: Int, sample: Int): Int = ColorUtils.compositeColors(sample, background)
+        .takeIf { ColorUtils.calculateContrast(ink, it) >= 4.5 } ?: background
+
     /** Minimum tint over this part of the picture for both sizes of text. */
     fun overlay(sample: Int): Int {
         val pixel = ColorUtils.compositeColors(sample, background)

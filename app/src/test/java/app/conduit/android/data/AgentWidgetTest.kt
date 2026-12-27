@@ -613,6 +613,37 @@ class AgentWidgetTest {
     }
 
     @Test
+    fun checkedTimeDrivesTheHeadlineAndBothPictureSizes() {
+        val spec = AgentWidgetParse.parse("""{"title":"Day","refresh_minutes":30,
+            "binding":{"kind":"page","page":"day"},
+            "pictures":{"sky":"~/sky.png","mist":"~/mist.png","wide":"~/wide.png"},"picture":"sky",
+            "max_age":{"time":"$.at","headline":"Check later","picture":"mist","picture_wide":"wide"},
+            "blocks":[{"type":"text","style":"headline","value":"All clear","show_if":"$.fresh","hide_if":"$.items"},
+            {"type":"text","style":"headline","value":"Retry","show_if":"$.stale"},
+            {"type":"repeat","style":"headline","items":"$.items","text":"$.title"}]}""")!!
+        assertEquals(spec, AgentWidgetParse.fromJson(AgentWidgetParse.toJson(spec)))
+        val data = AgentWidgetParse.data("""{"at":1000}""")!!
+        val expires = 1_000_000L + 90 * 60_000
+        val record = AgentWidgetRecord("day", spec, "", "", state = AgentWidgetState(data = data, updatedAt = expires))
+        assertEquals(expires, record.expires(expires))
+        assertEquals(1_000_000L, AgentWidgetLogic.footerTime(record, expires))
+        assertEquals("sky", spec.pictureName(data, true, expires - 1))
+        assertEquals("mist", spec.pictureName(data, false, expires))
+        assertEquals("wide", spec.pictureName(data, true, expires))
+        fun headline(now: Long, source: AgentWidgetSpec = spec) =
+            AgentWidgetLogic.filled(source, data, now = now).block<AgentWidgetBlock.Text>().value
+        assertEquals("All clear", headline(expires - 1))
+        assertEquals("Check later", headline(expires))
+        assertEquals("Retry", headline(expires, spec.copy(maxAge = spec.maxAge!!.copy(headline = null))))
+        val waiting = AgentWidgetLogic.filled(spec, todayWidget.data, now = expires).blocks
+        assertEquals(2, waiting.size)
+        assertTrue(waiting.all { it is AgentWidgetBlock.Repeat })
+        val missing = record.copy(state = record.state.copy(data = null))
+        assertEquals(expires, AgentWidgetLogic.footerTime(missing, expires))
+        assertEquals(0L, missing.expires(expires))
+    }
+
+    @Test
     fun onlyThePhoneDecidesWhenDataGoesStale() {
         val spec = AgentWidgetParse.parse(
             """{"title":"Today","max_age":{"time":"$.checked_at","minutes":120},"blocks":[

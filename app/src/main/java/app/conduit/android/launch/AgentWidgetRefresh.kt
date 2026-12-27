@@ -280,7 +280,7 @@ object AgentWidgetRefresh {
                                 latest.state.hidden.filter { (key, until) -> key in listed && until > now }
                             },
                             error = latest.state.error?.takeIf { it != record.state.error } ?: result.error,
-                            updatedAt = System.currentTimeMillis(),
+                            updatedAt = if (result.error == null) System.currentTimeMillis() else latest.state.updatedAt,
                         ),
                     )
                 } ?: continue

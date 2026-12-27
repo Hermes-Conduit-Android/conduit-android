@@ -508,21 +508,20 @@ saves a string under one key. Neither uses the daily call allowance.
   "picture": "$.scene",
   "picture_wide": "wide",
   "colors": {"background": "#0B1526", "text": "#FFFFFF", "button": "#36497A", "accent": "#F8CA80"},
-  "max_age": {"time": "$.checked_at", "minutes": 120},
+  "max_age": {"time": "$.checked_at", "minutes": 120, "headline": "Check for updates", "picture": "dim"},
   "binding": {"kind": "page", "page": "today"},
   "data": {"scene": "dim", "checked_at": "2026-12-27T08:00:00+11:00", "items": [
     {"id": "dentist", "title": "Book dentist", "due": "Morning"},
     {"id": "plants", "title": "Water the plants", "due": "Evening"}
   ]},
   "blocks": [
-    {"type": "text", "style": "headline", "width": 75, "show_if": "$.stale", "value": "Check for updates"},
+    {"type": "text", "style": "headline", "width": 75, "show_if": "$.fresh", "hide_if": "$.items", "value": "All clear"},
     {"type": "repeat", "items": "$.items", "max": 3, "show_if": "$.items",
      "text": "$.title", "caption": "$.due",
      "buttons": [
        {"label": "Done", "primary": true, "action": {"kind": "page", "page": "today", "key": "tick.$.id", "value": "done", "undo": "false"}},
        {"label": "Later", "action": {"kind": "page", "page": "today", "key": "tick.$.id", "value": "later", "confirm": "Later?"}}
      ]},
-    {"type": "text", "show_if": "$.fresh", "hide_if": "$.items", "value": "All clear"},
     {"type": "stat", "side": "right", "place": "bottom", "value": "$.health.steps", "caption": "steps",
      "icon": {"picture": "walk", "frames": 11, "value": "$.health.steps", "max": 10000}},
     {"type": "progress", "side": "right", "place": "bottom", "beside": true,
@@ -600,8 +599,8 @@ saves a string under one key. Neither uses the daily call allowance.
   before you add or update the widget. The input block still opens settings.
 - `"chat": true` adds a button for Bot Chat on this widget’s dashboard and
   profile. When the last bottom line has room beside text, stats or
-  progress, the button shares that line and the refresh time moves to
-  the top. Tap the status line to refresh. While locked, a tap opens Conduit.
+  progress, the button shares that line. The status stays at the top at
+  every size. Tap it to refresh. While locked, a tap opens Conduit.
 - `health` lists today's Health Connect totals. For example, use
   `"health": ["steps", "water"]`
   beside `"binding": {"kind":"page","page":"today"}`. A stat can read
@@ -618,18 +617,26 @@ saves a string under one key. Neither uses the daily call allowance.
   also applies to health sharing if you have turned sharing on.
   The widget reads the full local day, even offline, and skips reads while
   locked. A total shows … until read, then zero for a real zero or the
-  block's `empty` text for no records. The update time uses the oldest reading
-  or binding time. Grams show one decimal and other totals round to whole units.
+  block's `empty` text for no records. Without `max_age`, the update time
+  uses the oldest reading or binding time. Grams show one decimal and
+  other totals round to whole units.
   If a read fails or background access is off, the last available totals
   for today stay visible. Use `"show_if":"$.health.as_of"` with a text
   block whose `value` is `"$.health.as_of"` to show the oldest retained
   reading's local time. Midnight or a time zone change clears the display
   until the next read. Widget access never turns on health sharing.
   If a total looks too high because two apps record the same thing, set the order in Health Connect under **Data sources and priority**.
-- `max_age` gives the widget a time path and a positive number of minutes.
-  The phone sets `$.stale` for conditions when that time expires, even
-  offline. Use epoch seconds or ISO 8601 with an offset. Missing or
-  unreadable times and times over five minutes ahead count as stale.
+- **Updated** shows when the phone fetched the data, or when it was
+  checked if `max_age.time` points to epoch seconds or ISO 8601 with an
+  offset. On widgets with a binding the time turns amber after three
+  refresh intervals, even offline. Set a positive `max_age.minutes` to
+  change the limit. With `max_age`, a missing or unreadable time or one
+  over five minutes ahead shows the fetch time in amber.
+- With `max_age`, the phone sets `$.stale` when the data is old. Optional
+  `headline` replaces the first headline text regardless of conditions
+  and hides other headline texts. A waiting headline item takes priority.
+  Optional `picture` and `picture_wide` name pictures to use while old.
+  The phone caches these for offline use.
   Use `"show_if":"$.fresh","hide_if":"$.items"` for **All clear**.
   Only an unexpired answer with `max_age` is fresh. Before the first
   answer, `hide_if` on binding data hides the block too.

@@ -201,7 +201,7 @@ class AgentWidgetJobService : JobService() {
             val zone = ZoneId.systemDefault()
             val midnight = LocalDate.now(zone).plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
             val next = AgentWidgetStore.all(context).filter { it.placements.isNotEmpty() }.minOfOrNull {
-                val age = it.spec.maxAge?.expires(it.state.data ?: it.spec.data, now)
+                val age = if (it.spec.maxAge != null || it.spec.hasBinding) it.expires(now) else null
                 val pending = (it.state.saving.values + it.state.undoing.values).map { start ->
                     start + AgentWidgetLogic.ACTION_STALE_MS + 1
                 }

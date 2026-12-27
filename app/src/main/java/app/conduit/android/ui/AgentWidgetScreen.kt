@@ -248,6 +248,9 @@ internal fun permissions(spec: AgentWidgetSpec, previous: AgentWidgetSpec? = nul
     if (spec.tap != null) add(spec.tap.label)
     else if (previous?.tap != null) add(tr("Tap opens widget settings"))
     if (spec.health.isNotEmpty()) add(spec.healthDisclosure())
+    for (name in listOfNotNull(spec.maxAge?.picture, spec.maxAge?.pictureWide).distinct()) {
+        if (name !in spec.pictures) add(trf("Unknown picture \"%s\"", name))
+    }
     val folders = spec.pictures.values.distinct().groupBy { it.substringBeforeLast('/') + "/" }
     for ((folder, paths) in folders) {
         if (paths.size == 1) add(trf("Reads dashboard picture \"%s\"", paths.single()))
