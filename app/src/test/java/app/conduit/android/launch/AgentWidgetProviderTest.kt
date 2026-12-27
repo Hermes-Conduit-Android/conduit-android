@@ -1071,6 +1071,9 @@ class AgentWidgetProviderTest {
                 AgentWidgetJobService.savePage(context, app, jobs().single { it.id !in old }.extras)
             }
             assertEquals(records.map { it.id }, records.map { afterSave(it).single().extras.getString(AgentWidgetProvider.EXTRA_WIDGET_ID) })
+            // Not for a new widget that took over the id.
+            AgentWidgetRefresh.refresh(context, app, records[0].id, nonce = "gone")
+            assertEquals(2, server.requestCount)
         }
     }
 

@@ -239,7 +239,7 @@ object AgentWidgetRefresh {
 
     suspend fun refresh(
         context: Context, app: ConduitApp, widgetId: String? = null, manual: Boolean = false,
-        online: Boolean = true, unlock: Boolean = false,
+        online: Boolean = true, unlock: Boolean = false, nonce: String? = null,
         local: suspend (AgentWidgetRecord) -> AgentWidgetHealth = {
             readHealth(context, it, app.isMainAppInForeground(), healthPermissions(context))
         },
@@ -247,7 +247,7 @@ object AgentWidgetRefresh {
         try {
             val now = System.currentTimeMillis()
             val records = AgentWidgetStore.all(context).filter { record ->
-                if (widgetId != null) record.id == widgetId
+                if (widgetId != null) record.id == widgetId && (nonce == null || record.nonce == nonce)
                 else record.placements.isNotEmpty()
             }
             // Read every due local total before waiting on any dashboard.

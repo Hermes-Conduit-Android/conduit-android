@@ -68,10 +68,10 @@ class AgentWidgetJobService : JobService() {
                     savePage(this@AgentWidgetJobService, app, extras)
                 } else if (actionKey != null && widgetId != null && blockId != null && nonce != null) {
                     runPromptAction(app, widgetId, nonce, blockId, actionKey, extras)
-                } else if (nonce == null || AgentWidgetStore.get(this@AgentWidgetJobService, widgetId.orEmpty())?.nonce == nonce) {
+                } else {
                     val online = getSystemService(ConnectivityManager::class.java)?.activeNetwork != null
                     if (!online && jobId == JOB_ID_REFRESH) catchUpWhenOnline(this@AgentWidgetJobService)
-                    AgentWidgetRefresh.refresh(this@AgentWidgetJobService, app, widgetId, extras.getBoolean("manual"), online)
+                    AgentWidgetRefresh.refresh(this@AgentWidgetJobService, app, widgetId, extras.getBoolean("manual"), online, nonce = nonce)
                 }
             } catch (e: CancellationException) {
                 throw e

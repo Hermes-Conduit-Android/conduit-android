@@ -3353,9 +3353,10 @@ class Connection(
 
     @Synchronized
     private fun restClient(): DashboardHttp {
-        rest?.let { return it }
         val c = credentials ?: store.load()
             ?: throw IllegalStateException(RECONNECT_NOTICE)
+        // A call during a dashboard switch can leave the last dashboard's client here.
+        rest?.takeIf { it.base == DashboardUrl.normalize(c.baseUrl) }?.let { return it }
         lateinit var client: DashboardHttp
         var grant = c.mode
         client = DashboardHttp(
