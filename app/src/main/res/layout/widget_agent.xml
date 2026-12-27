@@ -21,7 +21,7 @@
         android:layout_height="wrap_content"
         android:adjustViewBounds="true"
         android:importantForAccessibility="no"
-        android:scaleType="fitXY"
+        android:scaleType="fitStart"
         android:visibility="gone" />
 
     <LinearLayout

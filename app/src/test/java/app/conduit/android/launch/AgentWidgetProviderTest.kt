@@ -845,8 +845,8 @@ class AgentWidgetProviderTest {
         source.eraseColor(android.graphics.Color.RED)
         android.graphics.Canvas(source).drawRect(0f, 400f, 800f, 800f, android.graphics.Paint())
         val bytes = java.io.ByteArrayOutputStream().apply { source.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, this) }.toByteArray()
-        assertNull(AgentWidgetPictures.decode(ByteArray(3_000_000), 330, 260))
-        assertNull(AgentWidgetPictures.decode(byteArrayOf(1), 330, 260))
+        assertNull(AgentWidgetPictures.decode(ByteArray(3_000_000)))
+        assertNull(AgentWidgetPictures.decode(byteArrayOf(1)))
         MockWebServer().use { server ->
             val credentials = Credentials(server.url("/").toString(), AuthMode.Token("test"), profile = "garden")
             val registry = DashboardRegistry(InMemoryRegistryStorage()).apply { upsert(credentials) }
@@ -864,11 +864,13 @@ class AgentWidgetProviderTest {
             val request = server.takeRequest().requestUrl!!
             assertEquals("~/art/dim.png", request.queryParameter("path"))
             assertEquals("garden", request.queryParameter("profile"))
-            val bitmap = AgentWidgetPictures.cached(context, record, 330, 120)!!
+            val loaded = AgentWidgetPictures.cached(context, record)!!
+            val size = SizeF(330f, 120f)
+            val bitmap = AgentWidgetPictures.crops(loaded, listOf(size), 1f, 1_000_000).getValue(size)
             assertEquals(120, bitmap.height)
             assertEquals(android.graphics.Color.RED, bitmap.getPixel(100, 119))
             AgentWidgetStore.delete(context, record.id)
-            assertNull(AgentWidgetPictures.cached(context, record, 330, 120))
+            assertNull(AgentWidgetPictures.cached(context, record))
 
             val next = AgentWidgetStore.createOrUpdate(context, picture, registry.activeId()!!, "garden")
             repeat(2) { server.enqueue(MockResponse().setResponseCode(404)) }
@@ -986,5 +988,18 @@ class AgentWidgetProviderTest {
         AgentWidgetStore.bind(context, appWidgetId, record.id)
         AppWidgetManager.getInstance(context).updateAppWidgetOptions(appWidgetId, options)
         assertTrue(rows().childCount > 0)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun densePictureCropsShareThePixelBudget() {
+        val image = android.graphics.Bitmap.createBitmap(1600, 1800, android.graphics.Bitmap.Config.ARGB_8888)
+        val sizes = listOf(SizeF(330f, 260f), SizeF(660f, 520f), SizeF(500f, 200f))
+        val crops = AgentWidgetPictures.crops(image, sizes, 3f, 1_000_000)
+        assertTrue(crops.values.distinct().sumOf { it.width * it.height } <= 1_001_000)
+        assertTrue(crops[sizes.first()] === crops[sizes[1]])
+        val single = AgentWidgetPictures.crops(image, sizes.take(1), 3f, 1_000_000).values.single()
+        assertEquals(990, single.width)
+        assertEquals(780, single.height)
     }
 }

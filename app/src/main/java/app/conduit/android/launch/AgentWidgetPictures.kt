@@ -3,6 +3,10 @@ package app.conduit.android.launch
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.util.SizeF
+import kotlin.math.sqrt
 import android.util.LruCache
 import app.conduit.android.ConduitApp
 import app.conduit.android.data.AgentWidgetRecord
@@ -28,7 +32,7 @@ internal object AgentWidgetPictures {
         if (System.currentTimeMillis() - file.lastModified() in 0 until DAY && (!retry || file.length() > 0)) return
         if (AgentWidgetRefresh.dashboard(app, record) == null) return
         val bytes = read(app, record, name)
-        val source = bytes?.let(::source)
+        val source = bytes?.let(::decode)
         synchronized(AgentWidgetStore) {
             val latest = AgentWidgetStore.get(context, record.id)
             if (latest?.nonce != record.nonce || latest.spec != record.spec) return
@@ -56,19 +60,15 @@ internal object AgentWidgetPictures {
 
     private fun cacheKey(record: AgentWidgetRecord, file: File) = "${record.nonce}:${file.name}:${file.lastModified()}"
 
-    fun cached(context: Context, record: AgentWidgetRecord, width: Int, height: Int): Bitmap? {
+    fun cached(context: Context, record: AgentWidgetRecord): Bitmap? {
         val name = record.spec.pictureName(record.state.data ?: record.spec.data) ?: return null
         val file = File(AgentWidgetStore.pictureDir(context, record.id), name)
         if (file.length() !in 1..MAX_BYTES.toLong()) return null
         val key = cacheKey(record, file)
-        val bitmap = decoded.get(key) ?: runCatching { source(file.readBytes()) }.getOrNull()?.also { decoded.put(key, it) }
-        return bitmap?.let { crop(it, width, height) }
+        return decoded.get(key) ?: runCatching { decode(file.readBytes()) }.getOrNull()?.also { decoded.put(key, it) }
     }
 
-    /** Keep the top of the picture. At most 384 x 384 pixels travel to the launcher. */
-    fun decode(bytes: ByteArray, width: Int, height: Int): Bitmap? = source(bytes)?.let { crop(it, width, height) }
-
-    private fun source(bytes: ByteArray): Bitmap? {
+    fun decode(bytes: ByteArray): Bitmap? {
         if (bytes.size > MAX_BYTES) return null
         val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
@@ -83,12 +83,24 @@ internal object AgentWidgetPictures {
         return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
     }
 
-    private fun crop(source: Bitmap, width: Int, height: Int): Bitmap {
-        val target = width.coerceIn(1, 384)
-        val crop = if (height > 0) (source.width.toLong() * height / width.coerceAtLeast(1))
-            .coerceIn(1, source.height.toLong()).toInt() else source.height
-        val top = Bitmap.createBitmap(source, 0, 0, source.width, crop)
-        val scale = minOf(1f, target.toFloat() / source.width, 384f / crop)
-        return Bitmap.createScaledBitmap(top, (source.width * scale).roundToInt().coerceAtLeast(1), (crop * scale).roundToInt().coerceAtLeast(1), true)
+    /** Equal crops share a bitmap. Split the pixel allowance across different aspect ratios. */
+    fun crops(source: Bitmap, sizes: List<SizeF>, density: Float, pixels: Int): Map<SizeF, Bitmap> {
+        val groups = sizes.groupBy {
+            if (it.height == 0f) source.height else (source.width * it.height / it.width).roundToInt().coerceIn(1, source.height)
+        }
+        return buildMap {
+            for ((height, placements) in groups) {
+                val target = placements.maxOf { it.width } * density
+                val limit = sqrt(pixels.toFloat() / groups.size / source.width / height)
+                val scale = minOf(1f, target / source.width, limit)
+                val width = (source.width * scale).roundToInt().coerceAtLeast(1)
+                val bitmap = Bitmap.createBitmap(width, (height * scale).roundToInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+                Canvas(bitmap).apply {
+                    scale(scale, scale)
+                    drawBitmap(source, 0f, 0f, Paint(Paint.FILTER_BITMAP_FLAG))
+                }
+                placements.forEach { put(it, bitmap) }
+            }
+        }
     }
 }

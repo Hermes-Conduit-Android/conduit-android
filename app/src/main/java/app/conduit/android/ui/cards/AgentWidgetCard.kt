@@ -182,8 +182,8 @@ internal fun AgentWidgetBlocks(spec: AgentWidgetSpec, state: AgentWidgetState, r
         if (name == null) return@produceState
         value = if (requested) {
             val app = context.applicationContext as? ConduitApp ?: return@produceState
-            AgentWidgetPictures.read(app, record, name)?.let { AgentWidgetPictures.decode(it, 330, 450) }
-        } else if (record.id.isNotEmpty()) AgentWidgetPictures.cached(context, record, 330, 450) else null
+            AgentWidgetPictures.read(app, record, name)?.let(AgentWidgetPictures::decode)
+        } else if (record.id.isNotEmpty()) AgentWidgetPictures.cached(context, record) else null
     }
     Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
         .background(colors?.let { Color(it.background) } ?: Color.Transparent)) {

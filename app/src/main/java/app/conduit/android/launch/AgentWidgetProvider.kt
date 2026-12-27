@@ -7,6 +7,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.graphics.Bitmap
 import android.os.Build
 import android.os.Bundle
 import android.util.SizeF
@@ -180,7 +181,16 @@ class AgentWidgetProvider : AppWidgetProvider() {
             val options = AppWidgetManager.getInstance(context).getAppWidgetOptions(appWidgetId)
             val sizes = placementSizes(options)
             val shown = record.shown
-            fun draw(size: SizeF) = placement(context, appWidgetId, record, shown, size)
+            val metrics = context.resources.displayMetrics
+            // Leave room for the launcher and for the small progress strips.
+            val budget = minOf(1_000_000, metrics.widthPixels * metrics.heightPixels / 2)
+            val source = AgentWidgetPictures.cached(context, record)
+            val charts = shown.blocks.count { it is AgentWidgetBlock.Chart }
+            val chartPixels = budget / (if (source == null) 1 else 3) / sizes.size / charts.coerceAtLeast(1)
+            val pictures = source?.let {
+                AgentWidgetPictures.crops(it, sizes, metrics.density, budget - chartPixels * sizes.size * charts)
+            }
+            fun draw(size: SizeF) = placement(context, appWidgetId, record, shown, size, pictures?.get(size), chartPixels)
             if (sizes.size == 1) return draw(sizes.first())
             return if (Build.VERSION.SDK_INT >= 31) RemoteViews(sizes.associateWith(::draw))
             else RemoteViews(draw(sizes.first()), draw(sizes.last()))
@@ -205,6 +215,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
 
         private fun placement(
             context: Context, appWidgetId: Int, record: AgentWidgetRecord, shown: AgentWidgetSpec, size: SizeF,
+            picture: Bitmap?, chartPixels: Int,
         ): RemoteViews {
             val width = size.width.roundToInt().coerceIn(100, 1200)
             val height = size.height.roundToInt()
@@ -219,7 +230,6 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 views.setColorRes(context, R.id.widget_agent_title, "setTextColor", R.color.widget_agent_text)
                 views.setColorRes(context, R.id.widget_agent_footer, "setTextColor", R.color.widget_agent_text_secondary)
             }
-            val picture = AgentWidgetPictures.cached(context, record, width, height)
             views.setViewVisibility(R.id.widget_agent_picture, if (picture == null) View.GONE else View.VISIBLE)
             views.setImageViewBitmap(R.id.widget_agent_picture, picture)
             views.setTextViewText(R.id.widget_agent_title, shown.title)
@@ -248,13 +258,13 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 views.setOnClickPendingIntent(R.id.widget_agent_undo,
                     tap(context, appWidgetId, record.id, undo.started.toString(), TAP_UNDO, undo.actionKey, record.nonce))
             }
-            addBlocks(context, appWidgetId, record, shown, views, width - 2 * PADDING_DP, height, colors)
+            addBlocks(context, appWidgetId, record, shown, views, width - 2 * PADDING_DP, height, colors, chartPixels)
             return views
         }
 
         private fun addBlocks(
             context: Context, id: Int, record: AgentWidgetRecord, shown: AgentWidgetSpec,
-            views: RemoteViews, width: Int, height: Int, colors: AgentWidgetColors?,
+            views: RemoteViews, width: Int, height: Int, colors: AgentWidgetColors?, chartPixels: Int,
         ) {
             val repeats = shown.blocks.any { it is AgentWidgetBlock.Repeat }
             val compact = repeats && height in 1 until 130
@@ -277,7 +287,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 // Keep 48dp for the text and a 48dp target plus 4dp gap for each button.
                 val stacked = block is AgentWidgetBlock.Repeat &&
                     (block.headline || width < 48 + 52 * block.buttons.size)
-                val row = blockView(context, id, record, block, stacked, width)
+                val row = blockView(context, id, record, block, stacked, width, chartPixels)
                 colors?.apply(row, block)
                 val child = parent?.let { row.apply(context, it) }
                 child?.measure(exact(width), 0)
@@ -300,7 +310,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
             }
         }
 
-        private fun blockView(context: Context, appWidgetId: Int, record: AgentWidgetRecord, block: AgentWidgetBlock, stacked: Boolean, width: Int): RemoteViews =
+        private fun blockView(context: Context, appWidgetId: Int, record: AgentWidgetRecord, block: AgentWidgetBlock, stacked: Boolean, width: Int, chartPixels: Int): RemoteViews =
             when (block) {
                 is AgentWidgetBlock.Text -> RemoteViews(context.packageName, R.layout.widget_agent_text).apply {
                     setTextOrHide(R.id.agent_text_label, block.label)
@@ -334,7 +344,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 }
                 is AgentWidgetBlock.Chart -> RemoteViews(context.packageName, R.layout.widget_agent_chart).apply {
                     setTextOrHide(R.id.agent_chart_label, block.label)
-                    val density = context.resources.displayMetrics.density
+                    val density = minOf(context.resources.displayMetrics.density, kotlin.math.sqrt(chartPixels.toFloat() / width / CHART_HEIGHT_DP))
                     setImageViewBitmap(R.id.agent_chart_image, AgentWidgetChart.bitmap(block, width, CHART_HEIGHT_DP, density))
                     setColorRes(context, R.id.agent_chart_image, "setColorFilter", R.color.widget_agent_accent)
                     setContentDescription(R.id.agent_chart_image, AgentWidgetLogic.chartDescription(block))
