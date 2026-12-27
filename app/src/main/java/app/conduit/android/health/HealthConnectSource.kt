@@ -27,6 +27,7 @@ import androidx.health.connect.client.records.SleepSessionRecord
 import androidx.health.connect.client.records.StepsRecord
 import androidx.health.connect.client.records.Vo2MaxRecord
 import androidx.health.connect.client.records.WeightRecord
+import androidx.health.connect.client.records.metadata.DataOrigin
 import androidx.health.connect.client.records.metadata.Device
 import androidx.health.connect.client.request.AggregateGroupByDurationRequest
 import androidx.health.connect.client.request.AggregateGroupByPeriodRequest
@@ -118,10 +119,12 @@ class HealthConnectSource(context: Context) : HealthDataSource {
 
     private fun origin(record: Record): String = record.metadata.dataOrigin.packageName
 
-    override suspend fun buckets(metric: HealthMetric, grain: HealthGrain, fromMillis: Long, toMillis: Long, zone: ZoneId): List<HealthBucket> {
+    override suspend fun buckets(
+        metric: HealthMetric, grain: HealthGrain, fromMillis: Long, toMillis: Long, zone: ZoneId, app: String?,
+    ): List<HealthBucket> {
         if (toMillis <= fromMillis) return emptyList()
         return when (val spec = spec(metric)) {
-            is Spec.Sum -> aggregate(setOf(spec.metric), grain, fromMillis, toMillis, zone) { r ->
+            is Spec.Sum -> aggregate(setOf(spec.metric), grain, fromMillis, toMillis, zone, app) { r ->
                 spec.value(r)?.let { HealthBucket(0, 0, sum = it) }
             }
             is Spec.Stats -> aggregate(spec.metrics, grain, fromMillis, toMillis, zone) { r ->
@@ -142,9 +145,11 @@ class HealthConnectSource(context: Context) : HealthDataSource {
         fromMillis: Long,
         toMillis: Long,
         zone: ZoneId,
+        app: String? = null,
         bucket: (AggregationResult) -> HealthBucket?,
     ): List<HealthBucket> {
         val out = ArrayList<HealthBucket>()
+        val origins = app?.let { setOf(DataOrigin(it)) }.orEmpty()
         if (grain == HealthGrain.HOUR) {
             val start = HealthSampleBuckets.start(fromMillis, HealthGrain.HOUR, zone)
             val rows = client.aggregateGroupByDuration(
@@ -152,6 +157,7 @@ class HealthConnectSource(context: Context) : HealthDataSource {
                     metrics = metrics,
                     timeRangeFilter = TimeRangeFilter.between(Instant.ofEpochMilli(start), Instant.ofEpochMilli(toMillis)),
                     timeRangeSlicer = Duration.ofHours(1),
+                    dataOriginFilter = origins,
                 ),
             )
             for (row in rows) {
@@ -165,6 +171,7 @@ class HealthConnectSource(context: Context) : HealthDataSource {
                     metrics = metrics,
                     timeRangeFilter = TimeRangeFilter.between(from, to),
                     timeRangeSlicer = Period.ofDays(1),
+                    dataOriginFilter = origins,
                 ),
             )
             for (row in rows) {

@@ -85,7 +85,7 @@ data class AgentWidgetHealth(
                 }
                 if (source == null) continue
                 try {
-                    val sum = source.buckets(total.metric, HealthGrain.DAY, start, end, zone).firstOrNull()?.sum
+                    val sum = source.buckets(total.metric, HealthGrain.DAY, start, end, zone, record.spec.healthApps[total]).firstOrNull()?.sum
                     totals[key] = Reading(sum?.takeIf(Double::isFinite), now)
                 } catch (e: CancellationException) {
                     throw e

@@ -1044,6 +1044,51 @@ class AgentWidgetProviderTest {
     }
 
     @Test
+    fun oldDataTurnsAmberOnACardWithNoJob() {
+        val now = System.currentTimeMillis() / 1000
+        fun status(checked: Long): TextView {
+            val spec = AgentWidgetParse.parse("""{"id":"made-up","title":"T","chat":true,
+                "colors":{"background":"#081120","text":"#F1F4F8"},
+                "max_age":{"time":"$.checked_at","minutes":120,"headline":"Can't see it all"},"data":{"checked_at":$checked},
+                "blocks":[{"type":"text","style":"headline","value":"All clear"}]}""")!!
+            val saved = AgentWidgetStore.createOrUpdate(context, spec, "dash", "default")
+            AgentWidgetStore.bind(context, appWidgetId, saved.id)
+            return inflate(appWidgetId).findViewById(R.id.widget_agent_status)
+        }
+        val fresh = status(now)
+        val old = status(now - 5 * 3600)
+        assertNull(fresh.contentDescription)
+        assertTrue(old.contentDescription.endsWith("out of date"))
+        assertEquals(android.graphics.Color.rgb(255, 179, 46), old.currentTextColor)
+        assertTrue(old.currentTextColor != fresh.currentTextColor)
+    }
+
+    @Test
+    fun quoteIsSerifItalicInItsOwnColourAndAnOrdinaryLineIsNot() {
+        fun root(data: String, quote: String = "#ECC88A"): View {
+            val spec = AgentWidgetParse.parse("""{"id":"line","title":"T","colors":{"background":"#081120","text":"#F1F4F8","quote":"$quote"},
+                "data":$data,"blocks":[{"type":"text","style":"$.line_style","value":"$.line"}]}""")!!
+            val saved = AgentWidgetStore.createOrUpdate(context, spec, "dash", "default")
+            AgentWidgetStore.bind(context, appWidgetId, saved.id)
+            return inflate(appWidgetId)
+        }
+        fun View.text(id: Int) = findViewById<TextView>(id)
+        val said = root("""{"line":"Calm seas","line_style":"quote"}""")
+        val quote = said.text(R.id.agent_text_quote)
+        assertEquals("Calm seas", quote.text.toString())
+        assertEquals(View.VISIBLE, quote.visibility)
+        assertEquals(android.graphics.Color.parseColor("#ECC88A"), quote.currentTextColor)
+        assertEquals(android.graphics.Typeface.ITALIC, org.robolectric.Shadows.shadowOf(quote.typeface).fontDescription.style)
+        assertEquals(View.GONE, said.text(R.id.agent_text_value).visibility)
+        val plain = root("""{"line":"Nothing needs you."}""")
+        assertEquals("Nothing needs you.", plain.text(R.id.agent_text_value).text.toString())
+        assertEquals(View.GONE, plain.text(R.id.agent_text_quote).visibility)
+        // A colour too close to the background falls back to the text colour.
+        val dim = root("""{"line":"Calm seas","line_style":"quote"}""", "#0B1526").text(R.id.agent_text_quote)
+        assertEquals(android.graphics.Color.parseColor("#F1F4F8"), dim.currentTextColor)
+    }
+
+    @Test
     fun checkedTimeIncludesYesterdayAndFallsBackToFetchInAmber() {
         val now = System.currentTimeMillis()
         val checked = now / 1000 - 86400

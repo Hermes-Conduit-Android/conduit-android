@@ -31,10 +31,12 @@ import app.conduit.android.health.HealthConnectSource
 import app.conduit.android.health.HealthController
 import app.conduit.android.launch.AgentWidgetRefresh
 
-internal fun AgentWidgetSpec.healthDisclosure() = trf(
-    "Reads %s from Health Connect on this phone. The widget never sends these totals anywhere.",
-    health.joinToString { it.label().replaceFirstChar(Char::lowercase) },
-)
+internal fun AgentWidgetSpec.healthDisclosure() = listOf(
+    trf(
+        "Reads %s from Health Connect on this phone. The widget never sends these totals anywhere.",
+        health.joinToString { it.label().replaceFirstChar(Char::lowercase) },
+    ),
+).plus(healthApps.map { (total, app) -> trf("%s: only what %s recorded.", total.label(), app) }).joinToString(" ")
 
 internal fun healthNotice(context: Context): String? = when (HealthController.readAvailability(context)) {
     HealthAvailability.NEEDS_INSTALL_OR_UPDATE -> tr("Install or update Health Connect to show these totals.")

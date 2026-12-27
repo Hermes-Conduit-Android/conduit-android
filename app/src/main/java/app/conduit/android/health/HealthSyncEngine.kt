@@ -132,8 +132,10 @@ data class HealthSyncState(
 
 /** Reads what Health Connect holds; a fake stands in for tests. */
 interface HealthDataSource {
-    /** Buckets for [metric] in [fromMillis, toMillis) at [grain] (hour or day). */
-    suspend fun buckets(metric: HealthMetric, grain: HealthGrain, fromMillis: Long, toMillis: Long, zone: ZoneId): List<HealthBucket>
+    /** Buckets for [metric] in [fromMillis, toMillis) at [grain] (hour or day). [app] limits a total to what one app recorded. */
+    suspend fun buckets(
+        metric: HealthMetric, grain: HealthGrain, fromMillis: Long, toMillis: Long, zone: ZoneId, app: String? = null,
+    ): List<HealthBucket>
     suspend fun sleepSegments(fromMillis: Long, toMillis: Long): List<HealthSleepSegment>
     suspend fun workouts(fromMillis: Long, toMillis: Long): List<HealthEvent>
 

@@ -590,7 +590,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
             }
             val label = if (chat == null) R.id.widget_agent_footer else R.id.widget_agent_status
             val now = System.currentTimeMillis()
-            val old = record.spec.hasBinding && now >= record.expires(now)
+            val old = (record.spec.hasBinding || record.spec.maxAge != null) && now >= record.expires(now)
             val backing = if (colors == null) {
                 val color = if (old) R.color.widget_agent_old else R.color.widget_agent_time
                 views.setColorRes(context, label, "setTextColor", color)
@@ -790,7 +790,8 @@ class AgentWidgetProvider : AppWidgetProvider() {
                     setTextOrHide(R.id.agent_text_label, block.label)
                     val value = if (block.headline && block.binding == null) block.value.ifBlank { "…" }
                         else AgentWidgetLogic.textValue(block, record.state).ifBlank { "…" }
-                    setTextOrHide(R.id.agent_text_value, value.takeUnless { block.headline })
+                    setTextOrHide(R.id.agent_text_value, value.takeUnless { block.headline || block.quote })
+                    setTextOrHide(R.id.agent_text_quote, value.takeIf { block.quote })
                     setTextOrHide(R.id.agent_headline, value.takeIf { block.headline })
                 }
                 is AgentWidgetBlock.ListBlock -> RemoteViews(context.packageName, R.layout.widget_agent_list).apply {

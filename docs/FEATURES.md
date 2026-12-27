@@ -580,10 +580,11 @@ Each block has a `type`. Labels take 40 characters, captions 80 and units 16.
   A repeat list counts as absent while all its items are hidden.
 - **Updated** shows when the phone fetched the data, or when it was
   checked if `max_age.time` points to epoch seconds or ISO 8601 with an
-  offset. On widgets with a binding the time turns amber after three
-  refresh intervals, even offline. Set a positive `max_age.minutes` to
-  change the limit. With `max_age`, a missing or unreadable time or one
-  over five minutes ahead shows the fetch time in amber.
+  offset. On widgets with a binding or `max_age` the time turns amber
+  after three refresh intervals, even offline. Set a positive
+  `max_age.minutes` to change the limit. With `max_age`, a missing or
+  unreadable time or one over five minutes ahead shows the fetch time in
+  amber.
 - With `max_age`, the phone sets `$.stale` when the data is old. Optional
   `headline` replaces the first headline text regardless of conditions
   and hides other headline texts. A waiting headline item takes priority.
@@ -619,8 +620,13 @@ Page keys, values and Undo values cannot use those paths.
   block whose `value` is `"$.health.as_of"` to show the oldest retained
   reading's local time. Midnight or a time zone change clears the display
   until the next read. Widget access never turns on health sharing.
-- If a total looks too high because two apps record the same thing, set
-  the order in Health Connect under **Data sources and priority**.
+- Health Connect merges the apps that record a total, so it can be higher
+  than one app shows. Set the order in Health Connect under **Data
+  sources and priority**. To count one app only, give its package name:
+  `"health": [{"total": "steps", "app": "com.sec.android.app.shealth"}]`
+  reads what Samsung Health recorded. The card names the app before you
+  add the widget. If that app has no records today, the block shows its
+  `empty` text.
 
 #### Layout, pictures and taps
 
@@ -652,8 +658,12 @@ the title to fit buttons.
   two lines in a larger serif face. Headline buttons sit together below
   the text. Other repeat buttons sit at the end of the line when they
   fit. The rounded buttons fit their labels and keep a 48 dp tap area.
-- `colors` accepts optional `background`, `text`, `button` and `accent`
-  in `#RRGGBB`. Progress bars and buttons with `"primary": true` use the
+- `"style": "quote"` on `text` shows up to four lines in serif italic, in
+  `colors.quote` or the text colour without it. `style` can also be a path,
+  such as `"$.line_style"`, so the data decides whether a line is a quote.
+  Any other answer shows an ordinary line.
+- `colors` accepts optional `background`, `text`, `button`, `accent` and
+  `quote` in `#RRGGBB`. Progress bars and buttons with `"primary": true` use the
   accent. The phone chooses black or white for buttons and substitutes
   it for text below 4.5:1 contrast against the background.
 - `pictures` names up to ten PNG, JPEG or WebP files on the widget's

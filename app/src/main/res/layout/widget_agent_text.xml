@@ -23,4 +23,16 @@
         android:maxLines="4"
         android:textColor="@color/widget_agent_text"
         android:textSize="14sp" />
+
+    <TextView
+        android:id="@+id/agent_text_quote"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:ellipsize="end"
+        android:fontFamily="serif"
+        android:maxLines="4"
+        android:textColor="@color/widget_agent_text"
+        android:textSize="15sp"
+        android:textStyle="italic"
+        android:visibility="gone" />
 </LinearLayout>

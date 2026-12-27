@@ -31,6 +31,8 @@ internal class AgentWidgetColors(context: Context, colors: Map<String, String>) 
     val secondary = ColorUtils.blendARGB(text, background, 0.20f)
         .takeIf { ColorUtils.calculateContrast(it, background) >= 4.5 } ?: text
     val accent = colors["accent"]?.let(Color::parseColor) ?: context.getColor(R.color.widget_agent_accent)
+    val quote = (colors["quote"]?.let(Color::parseColor) ?: text)
+        .takeIf { ColorUtils.calculateContrast(it, background) >= 4.5 } ?: text
     val button = colors["button"]?.let(Color::parseColor) ?: ColorUtils.blendARGB(background, text, 0.16f)
 
     fun status(old: Boolean): Int {
@@ -96,6 +98,7 @@ internal class AgentWidgetColors(context: Context, colors: Map<String, String>) 
         when (block) {
             is AgentWidgetBlock.Text -> {
                 main(R.id.agent_text_value, R.id.agent_headline)
+                setTextColor(R.id.agent_text_quote, quote)
                 note(R.id.agent_text_label)
             }
             is AgentWidgetBlock.Repeat -> {

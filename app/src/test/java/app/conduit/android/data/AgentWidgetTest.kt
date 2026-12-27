@@ -741,6 +741,38 @@ class AgentWidgetTest {
     }
 
     @Test
+    fun aTotalCanCountOneAppAndTheRestStayMerged() = runBlocking {
+        fun parse(health: String) = AgentWidgetParse.parse(
+            """{"title":"T","health":$health,"blocks":[{"type":"stat","value":"$.health.steps"}]}""")
+        val spec = parse("""[{"total":"steps","app":"com.sec.android.app.shealth"},"distance"]""")!!
+        assertEquals(setOf(WidgetTotal.STEPS, WidgetTotal.DISTANCE), spec.health)
+        assertEquals(mapOf(WidgetTotal.STEPS to "com.sec.android.app.shealth"), spec.healthApps)
+        assertEquals(spec, AgentWidgetParse.fromJson(AgentWidgetParse.toJson(spec)))
+        for (bad in listOf("\"\"", "\"steps\"", "\"com.x;y\"", "7", "null")) assertNull(parse("""[{"total":"steps","app":$bad}]"""))
+        val source = FakeSource()
+        val now = System.currentTimeMillis()
+        val health = AgentWidgetHealth.read(AgentWidgetRecord("t", spec, "", ""), spec.health, source, now, ZoneId.systemDefault())
+        assertEquals(listOf("com.sec.android.app.shealth", null), source.apps)
+        // Switching between one app and the merged total never shows the other one's number.
+        val state = AgentWidgetState(health = health)
+        assertEquals(health, AgentWidgetLogic.carryState(spec, spec, state).health)
+        assertNull(AgentWidgetLogic.carryState(spec, parse("""["steps","distance"]""")!!, state).health)
+    }
+
+    @Test
+    fun dataDecidesWhetherALineIsAQuote() {
+        val spec = AgentWidgetParse.parse("""{"title":"T","colors":{"quote":"#ECC88A"},"data":{"line":"x"},"blocks":[
+            {"type":"text","style":"$.line_style","value":"$.line"}, {"type":"text","style":"quote","value":"Fixed"}]}""")!!
+        assertEquals("#ECC88A", spec.colors["quote"])
+        assertEquals(spec, AgentWidgetParse.fromJson(AgentWidgetParse.toJson(spec)))
+        fun line(data: String) = AgentWidgetLogic.filled(spec, AgentWidgetParse.data(data), AgentWidgetState(), 0)
+            .blocks.map { it as AgentWidgetBlock.Text }
+        assertEquals(listOf(true, true), line("""{"line":"Calm seas","line_style":"quote"}""").map { it.quote })
+        assertEquals(listOf(false, true), line("""{"line":"Nothing needs you."}""").map { it.quote })
+        assertEquals("Nothing needs you.", line("""{"line":"Nothing needs you."}""").first().value)
+    }
+
+    @Test
     fun zeroMissingDeniedAndFailedStayDistinctBesidePageData() = runBlocking {
         val now = System.currentTimeMillis()
         val source = FakeSource().apply { sum = 0.0 }

@@ -63,6 +63,8 @@ data class AgentWidgetSpec(
     val tap: AgentWidgetTap? = null,
     val maxAge: MaxAge? = null,
     val health: Set<WidgetTotal> = emptySet(),
+    /** Totals counted from one named app only. The rest use Health Connect's own merged total. */
+    val healthApps: Map<WidgetTotal, String> = emptyMap(),
     val visibility: Map<String, Visibility> = emptyMap(),
     val layout: Map<String, Layout> = emptyMap(),
     val truncated: Boolean = false,
@@ -74,7 +76,7 @@ data class AgentWidgetSpec(
         maxAge != null || visibility.isNotEmpty() || blocks.any {
             when (it) {
                 is AgentWidgetBlock.Repeat -> true
-                is AgentWidgetBlock.Text -> it.headline
+                is AgentWidgetBlock.Text -> it.headline || it.quote || it.stylePath != null
                 is AgentWidgetBlock.Button -> it.primary || it.action is AgentWidgetAction.Page
                 is AgentWidgetBlock.Stat -> it.empty != null
                 is AgentWidgetBlock.Progress -> it.empty != null
@@ -160,6 +162,9 @@ sealed interface AgentWidgetBlock {
         val value: String,
         val binding: AgentWidgetBinding?,
         val headline: Boolean = false,
+        val quote: Boolean = false,
+        /** Where the data says which style to use, so one block can show a quote or an ordinary line. */
+        val stylePath: String? = null,
     ) : AgentWidgetBlock
 
     data class ListBlock(
@@ -365,6 +370,8 @@ object AgentWidgetParse {
     internal const val MAX_PICTURES = 10
     internal const val MAX_FILE_PATH = 512
     internal const val MAX_FRAMES = 24
+    private const val MAX_APP = 200
+    private val APP_NAME = Regex("""[A-Za-z]\w*(?:\.[A-Za-z]\w*)+""")
     internal const val MAX_ROWS = 3
     internal const val MAX_BUTTONS = 2
     internal const val MAX_STEP = 100
@@ -441,8 +448,16 @@ object AgentWidgetParse {
                 if (!allowed((button as? JsonObject)?.obj("action"))) return null
             }
         }
-        val health = (root["health"] as? JsonArray).orEmpty().mapNotNull { name ->
-            WidgetTotal.entries.find { name == JsonPrimitive(it.key) }
+        val healthApps = mutableMapOf<WidgetTotal, String>()
+        val health = (root["health"] as? JsonArray).orEmpty().mapNotNull { entry ->
+            val named = entry as? JsonObject
+            val name = named?.get("total") ?: entry
+            val total = WidgetTotal.entries.find { name == JsonPrimitive(it.key) } ?: return@mapNotNull null
+            if (named != null && "app" in named) {
+                // A mistyped app must not quietly fall back to the merged total.
+                healthApps[total] = named.string("app")?.takeIf { it.length <= MAX_APP && APP_NAME.matches(it) } ?: return null
+            }
+            total
         }.toSet()
         val pictures = root.obj("pictures")?.entries.orEmpty().take(MAX_PICTURES).mapNotNull { (name, value) ->
             val path = (value as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return@mapNotNull null
@@ -496,7 +511,8 @@ object AgentWidgetParse {
             layout = layout,
             truncated = rawBlocks.size > MAX_BLOCKS,
             health = health,
-            colors = listOf("background", "text", "button", "accent").mapNotNull { key ->
+            healthApps = healthApps,
+            colors = listOf("background", "text", "button", "accent", "quote").mapNotNull { key ->
                 root.obj("colors")?.string(key)?.takeIf { it.matches(Regex("#[0-9A-Fa-f]{6}")) }?.let { key to it }
             }.toMap(),
             picture = root.string("picture")?.takeIf { it.length <= MAX_PATH },
@@ -576,6 +592,8 @@ object AgentWidgetParse {
                 value = obj.text("value", MAX_VALUE).orEmpty(),
                 binding = binding(obj.obj("binding")),
                 headline = obj.string("style") == "headline",
+                quote = obj.string("style") == "quote",
+                stylePath = obj.path("style"),
             )
             "list" -> AgentWidgetBlock.ListBlock(
                 id = id,
@@ -702,7 +720,10 @@ object AgentWidgetParse {
         spec.picture?.let { put("picture", it) }
         spec.pictureWide?.let { put("picture_wide", it) }
         if (spec.pictures.isNotEmpty()) put("pictures", buildJsonObject { spec.pictures.forEach { (k, v) -> put(k, v) } })
-        if (spec.health.isNotEmpty()) put("health", JsonArray(spec.health.map { JsonPrimitive(it.key) }))
+        if (spec.health.isNotEmpty()) put("health", JsonArray(spec.health.map { total ->
+            val app = spec.healthApps[total] ?: return@map JsonPrimitive(total.key)
+            buildJsonObject { put("total", total.key); put("app", app) }
+        }))
         if (spec.chat) put("chat", true)
         spec.tap?.let { tap ->
             put("tap", buildJsonObject {
@@ -744,7 +765,8 @@ object AgentWidgetParse {
         when (block) {
             is AgentWidgetBlock.Text -> {
                 put("type", "text")
-                if (block.headline) put("style", "headline")
+                if (block.headline) put("style", "headline") else if (block.quote) put("style", "quote")
+                else block.stylePath?.let { put("style", it) }
                 block.label?.let { put("label", it) }
                 put("value", block.value)
                 block.binding?.let { put("binding", bindingJson(it)) }
@@ -1236,7 +1258,7 @@ object AgentWidgetLogic {
         val before = old.blocks.associateBy { it.id }
         val same = new.blocks.filter { block -> before[block.id]?.let(::source) == source(block) }.map { it.id }.toSet()
         return state.copy(
-            health = state.health.takeIf { old.health == new.health },
+            health = state.health.takeIf { old.health == new.health && old.healthApps == new.healthApps },
             values = state.values.filterKeys { it in same },
             items = state.items.filterKeys { it in same },
             counters = state.counters.filterKeys { it in same },

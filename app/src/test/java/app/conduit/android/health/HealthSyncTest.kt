@@ -86,8 +86,12 @@ internal class FakeSource : HealthDataSource {
     var denyWorkouts = false
     var denyBeforeMillis: Long? = null
     var onRead: (() -> Unit)? = null
-    override suspend fun buckets(metric: HealthMetric, grain: HealthGrain, fromMillis: Long, toMillis: Long, zone: ZoneId): List<HealthBucket> {
+    val apps = ArrayList<String?>()
+    override suspend fun buckets(
+        metric: HealthMetric, grain: HealthGrain, fromMillis: Long, toMillis: Long, zone: ZoneId, app: String?,
+    ): List<HealthBucket> {
         onRead?.invoke()
+        apps.add(app)
         if (metric in deniedMetrics || (denyBeforeMillis != null && fromMillis < denyBeforeMillis!!)) throw SecurityException("denied")
         bucketCalls.add(Triple(metric.wire, grain.wire, fromMillis to toMillis))
         if (sum == null && metric.aggregation == HealthAggregation.SUM) return emptyList()

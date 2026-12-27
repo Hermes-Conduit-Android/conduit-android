@@ -230,7 +230,8 @@ object AgentWidgetRefresh {
 
     internal fun saveHealth(context: Context, record: AgentWidgetRecord, health: AgentWidgetHealth) {
         AgentWidgetStore.update(context, record.id, record.nonce) { latest ->
-            if (latest.spec.health != record.spec.health || latest.state.health != record.state.health) latest
+            if (latest.spec.health != record.spec.health || latest.spec.healthApps != record.spec.healthApps ||
+                latest.state.health != record.state.health) latest
             else latest.copy(state = latest.state.copy(health = health))
         }
         AgentWidgetProvider.refreshRecord(context, record.id)
