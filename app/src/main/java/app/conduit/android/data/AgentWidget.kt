@@ -835,7 +835,7 @@ object AgentWidgetLogic {
         val list = valueAt(items, data) as? JsonArray ?: return emptyList()
         val rows = list.map { item ->
             copy(
-                text = expand(text, item).orEmpty().take(AgentWidgetParse.MAX_VALUE),
+                text = expand(text, item).orEmpty().take(AgentWidgetParse.MAX_VALUE).ifBlank { "…" },
                 caption = caption?.let { expand(it, item)?.take(AgentWidgetParse.MAX_CAPTION) },
                 buttons = buttons.mapNotNull { button ->
                     val resolved = resolve(button, item) ?: return@mapNotNull null

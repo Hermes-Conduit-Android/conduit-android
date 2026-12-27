@@ -979,6 +979,9 @@ class AgentWidgetProviderTest {
             return blocks
         }
         val cover = fit(260)
+        val short = inflate(appWidgetId)
+        assertEquals("Make the widget taller to see more", short.findViewById<TextView>(R.id.widget_agent_footer).text)
+        assertNull(short.findViewById<View>(R.id.agent_progress_color))
         val top = cover.getChildAt(0)
         assertEquals("Book dentist", top.findViewById<TextView>(R.id.agent_headline).text)
         assertTrue(top.findViewById<View>(R.id.agent_repeat_first).width > 140)
@@ -1176,6 +1179,9 @@ class AgentWidgetProviderTest {
         val line = inflate(appWidgetId).findViewById<TextView>(R.id.widget_agent_health)
         assertEquals(View.VISIBLE, line.visibility)
         assertEquals("Allow health access", line.text.toString())
+        line.textSize = 26f
+        line.measure(View.MeasureSpec.makeMeasureSpec(150, View.MeasureSpec.EXACTLY), 0)
+        assertTrue(line.measuredHeight > 48)
         assertEquals(AgentWidgetProvider.TAP_TITLE, tap(line).getStringExtra(AgentWidgetProvider.EXTRA_TAP))
     }
 
@@ -1257,5 +1263,44 @@ class AgentWidgetProviderTest {
                 assertEquals("garden", request.requestUrl!!.queryParameter("profile"))
             }
         }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun weekdayButtonsStackAtEveryFontScaleAndMissingTitlesAreSpoken() {
+        val item = todayWidget.blocks.single() as AgentWidgetBlock.Repeat
+        for (scale in listOf(1f, 1.5f, 2f)) {
+            val config = android.content.res.Configuration(context.resources.configuration).apply { fontScale = scale }
+            val scaled = context.createConfigurationContext(config)
+            val long = item.copy(buttons = item.buttons.map { it.copy(label = "Wednesday") })
+            assertTrue(AgentWidgetProvider.stackButtons(scaled, 240, long))
+            assertFalse(AgentWidgetProvider.stackButtons(scaled, 650, item))
+        }
+        val data = AgentWidgetParse.data("""{"items":[{"id":"a","due":"Morning"}]}""")
+        val record = AgentWidgetStore.createOrUpdate(context, todayWidget.copy(data = data), "dash", "default")
+        AgentWidgetStore.bind(context, appWidgetId, record.id)
+        val row = rows()
+        assertEquals("…", row.findViewById<TextView>(R.id.agent_repeat_text).text)
+        assertEquals("Done, Morning", row.findViewById<View>(R.id.agent_repeat_first).contentDescription)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun pageButtonsAndConditionalBlocksFitBeforeAndAfterSaving() {
+        val spec = AgentWidgetParse.parse("""{"title":"Today","blocks":[
+            {"type":"button","label":"Save","action":{"kind":"page","page":"today","key":"day","value":"done"}},
+            {"type":"stat","value":"$.food","empty":"No food","hide_if":"$.hidden"},
+            {"type":"text","value":"Tomorrow"},{"type":"text","value":"Evening"}]}""")!!
+        val saved = AgentWidgetStore.createOrUpdate(context, spec, "dash", "default")
+        AgentWidgetStore.bind(context, appWidgetId, saved.id)
+        AppWidgetManager.getInstance(context).updateAppWidgetOptions(appWidgetId, Bundle().apply {
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 330)
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 120)
+        })
+        val first = rows()
+        assertTrue(first.childCount in 1..3)
+        AgentWidgetProvider().onReceive(context, tap(first.findViewById(R.id.agent_repeat_first)))
+        assertEquals(1, jobs().size)
+        assertEquals(first.childCount, rows().childCount)
     }
 }
