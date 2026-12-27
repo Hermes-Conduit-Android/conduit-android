@@ -31,10 +31,10 @@
 
         <LinearLayout
             android:id="@+id/agent_repeat_copy"
-            android:layout_width="48dp"
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_marginEnd="4dp"
-            android:layout_weight="4"
+            android:layout_weight="1"
             android:orientation="vertical">
 
             <TextView
@@ -58,7 +58,7 @@
             android:id="@+id/agent_repeat_first_box"
             android:layout_marginStart="0dp"
             style="@style/AgentWidgetSlot">
-            <ImageView android:id="@+id/agent_repeat_first_fill" style="@style/AgentWidgetFill" />
+            <ImageView android:id="@+id/agent_repeat_first_fill" style="@style/AgentWidgetPillFill" />
             <TextView
                 android:id="@+id/agent_repeat_first"
                 style="@style/AgentWidgetAction" />
@@ -67,7 +67,7 @@
         <FrameLayout
             android:id="@+id/agent_repeat_second_box"
             style="@style/AgentWidgetSlot">
-            <ImageView android:id="@+id/agent_repeat_second_fill" style="@style/AgentWidgetFill" />
+            <ImageView android:id="@+id/agent_repeat_second_fill" style="@style/AgentWidgetPillFill" />
             <TextView
                 android:id="@+id/agent_repeat_second"
                 style="@style/AgentWidgetAction" />

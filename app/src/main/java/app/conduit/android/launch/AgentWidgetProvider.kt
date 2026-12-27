@@ -294,7 +294,11 @@ class AgentWidgetProvider : AppWidgetProvider() {
             } else {
                 for (id in listOf(R.id.widget_agent_chat, R.id.widget_agent_undo)) {
                     if (Build.VERSION.SDK_INT >= 31) views.setColorStateList(id, "setBackgroundTintList", null as android.content.res.ColorStateList?)
-                    else views.setInt(id, "setBackgroundResource", if (id == R.id.widget_agent_chat) R.drawable.widget_agent_chat_circle else R.drawable.widget_agent_button_background)
+                    else views.setInt(id, "setBackgroundResource", when {
+                        id == R.id.widget_agent_chat -> R.drawable.widget_agent_chat_circle
+                        record.state.undo != null -> R.drawable.widget_agent_pill
+                        else -> R.drawable.widget_agent_button_background
+                    })
                 }
                 views.setViewVisibility(R.id.widget_agent_chat_fill, View.GONE)
                 views.setViewVisibility(R.id.widget_agent_undo_fill, View.GONE)
@@ -340,7 +344,10 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 views.setTextViewText(R.id.widget_agent_footer, footer)
                 views.setOnClickPendingIntent(R.id.widget_agent_footer, tap(context, appWidgetId, record.id, "", TAP_REFRESH))
             } else {
-                views.setTextViewText(R.id.widget_agent_undo, footer)
+                val label = if (height in 1..130 && shown.chat) tr("Undo") else footer
+                views.setTextViewText(R.id.widget_agent_undo, label)
+                views.setContentDescription(R.id.widget_agent_undo, footer)
+                views.setInt(R.id.widget_agent_undo, "setWidth", pillWidth(context, label))
                 views.setOnClickPendingIntent(R.id.widget_agent_undo,
                     tap(context, appWidgetId, record.id, undo.started.toString(), TAP_UNDO, undo.actionKey, record.nonce))
             }
@@ -348,20 +355,29 @@ class AgentWidgetProvider : AppWidgetProvider() {
             return views
         }
 
+        private fun buttonPaint(context: Context) = android.text.TextPaint().apply {
+            textSize = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 14f,
+                context.resources.displayMetrics)
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+        }
+
+        private fun pillWidth(context: Context, label: String, headline: Boolean = false): Int {
+            val density = context.resources.displayMetrics.density
+            val word = buttonPaint(context).measureText(label)
+            return if (headline) maxOf(72 * density, word + 36 * density).roundToInt()
+            else maxOf(48 * density, word + 28 * density).roundToInt()
+        }
+
         internal fun stackButtons(context: Context, width: Int, item: AgentWidgetBlock.Repeat): Boolean {
             val count = item.buttons.size
             if (count == 0) return false
-            // The copy starts at 48dp with weight 4. Each slot starts at 48dp plus its 4dp gap.
-            val spare = width - 48 - 52 * count
-            if (item.headline || spare < 0) return true
-            val metrics = context.resources.displayMetrics
-            val slot = (48f + spare.toFloat() / (4 + count)) * metrics.density
-            val paint = android.text.TextPaint().apply {
-                textSize = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 14f, metrics)
-                typeface = android.graphics.Typeface.DEFAULT_BOLD
-            }
+            // Leave room for the item and a 4dp gap before each button.
+            val slot = (width - 48) / count - 4
+            if (item.headline || slot < 48) return true
+            val paint = buttonPaint(context)
+            val density = context.resources.displayMetrics.density
             return item.buttons.any { button ->
-                button.label.split(' ').any { paint.measureText(it) > slot }
+                button.label.split(' ').any { paint.measureText(it) > maxOf(48, slot - 28) * density }
             }
         }
 
@@ -389,10 +405,6 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 views.setTextViewTextSize(R.id.widget_agent_health, android.util.TypedValue.COMPLEX_UNIT_PX,
                     minOf(android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 13f,
                         context.resources.displayMetrics), width * density / 10))
-                if (compact && shown.chat) {
-                    views.setTextViewText(R.id.widget_agent_undo, tr("Undo"))
-                    record.state.undo?.let { views.setContentDescription(R.id.widget_agent_undo, trf("%s · Undo", it.label)) }
-                }
             }
             val parent = if (record.spec.usesLauncherPreview) FrameLayout(context) else null
             fun exact(dp: Int) = View.MeasureSpec.makeMeasureSpec((dp * density).roundToInt(), View.MeasureSpec.EXACTLY)
@@ -464,7 +476,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
                         val pad = ((space - size) * density).roundToInt()
                         val rtl = context.resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL
                         cells.setViewPadding(slot, if (rtl) pad else 0, 0, if (rtl) 0 else pad, 0)
-                        cells.addView(slot, cell(blocks[i], size))
+                        cells.addView(slot, cell(blocks[i], if (blocks.size == 1) size - 4 else size))
                     }
                     cells
                 }
@@ -663,9 +675,9 @@ class AgentWidgetProvider : AppWidgetProvider() {
                     setOnClickPendingIntent(R.id.agent_counter_minus, tap(context, appWidgetId, record.id, block.id, TAP_COUNTER_MINUS))
                     setOnClickPendingIntent(R.id.agent_counter_plus, tap(context, appWidgetId, record.id, block.id, TAP_COUNTER_PLUS))
                 }
-                is AgentWidgetBlock.Repeat -> itemView(context, appWidgetId, record, block.buttons, block, stacked)
+                is AgentWidgetBlock.Repeat -> itemView(context, appWidgetId, record, block.buttons, block, stacked, width)
                 is AgentWidgetBlock.Button -> if (block.action is AgentWidgetAction.Page) {
-                    itemView(context, appWidgetId, record, listOf(block), null, false)
+                    itemView(context, appWidgetId, record, listOf(block), null, false, width)
                 } else RemoteViews(context.packageName, R.layout.widget_agent_button).apply {
                     setButton(context, appWidgetId, record, R.id.agent_button_label, block, null)
                     val result = AgentWidgetLogic.buttonResult(block.id, record.state) ?: tr("Didn't finish — check the chat")
@@ -679,7 +691,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
 
         private fun itemView(
             context: Context, id: Int, record: AgentWidgetRecord, buttons: List<AgentWidgetBlock.Button>,
-            item: AgentWidgetBlock.Repeat?, stacked: Boolean,
+            item: AgentWidgetBlock.Repeat?, stacked: Boolean, width: Int,
         ) = RemoteViews(context.packageName, R.layout.widget_agent_repeat).apply {
             setTextOrHide(R.id.agent_headline, item?.text?.takeIf { item.headline })
             setTextOrHide(R.id.agent_repeat_heading, item?.text?.takeIf { stacked && !item.headline })
@@ -690,15 +702,21 @@ class AgentWidgetProvider : AppWidgetProvider() {
             listOf(R.id.agent_repeat_first, R.id.agent_repeat_second).forEachIndexed { index, view ->
                 val button = buttons.getOrNull(index)
                 if (button == null) setViewVisibility(if (index == 0) R.id.agent_repeat_first_box else R.id.agent_repeat_second_box, View.GONE)
-                else setButton(context, id, record, view, button, item?.run {
-                    if (text == "…") caption?.takeIf { it.isNotBlank() } ?: tr("Untitled item") else text
-                })
+                else {
+                    val label = setButton(context, id, record, view, button, item?.run {
+                        if (text == "…") caption?.takeIf { it.isNotBlank() } ?: tr("Untitled item") else text
+                    })
+                    val desired = pillWidth(context, label, item?.headline == true)
+                    val reserve = if (item == null || stacked) 0 else 52
+                    val limit = (width - reserve - 4 * (buttons.size - 1)) / buttons.size
+                    setInt(view, "setWidth", minOf(desired, (limit * context.resources.displayMetrics.density).roundToInt()))
+                }
             }
         }
 
         private fun RemoteViews.setButton(
             context: Context, id: Int, record: AgentWidgetRecord, view: Int, button: AgentWidgetBlock.Button, item: String?,
-        ) {
+        ): String {
             if (button.primary && record.spec.colors.isEmpty()) {
                 AgentWidgetColors(context, emptyMap()).action(this, view, primary = true)
             }
@@ -710,6 +728,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
             if (item != null) setContentDescription(view, trf("%s, %s", label, item))
             val key = if (action is AgentWidgetAction.Page) AgentWidgetLogic.actionKey(action) else null
             setOnClickPendingIntent(view, tap(context, id, record.id, button.id, TAP_BUTTON, key, record.nonce))
+            return label
         }
 
         private fun RemoteViews.setTextOrHide(id: Int, text: String?) {

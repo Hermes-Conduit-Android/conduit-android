@@ -1050,8 +1050,10 @@ class AgentWidgetProviderTest {
         assertNull(short.findViewById<View>(R.id.agent_progress_color))
         val top = cover.getChildAt(0)
         assertEquals("Book dentist", top.findViewById<TextView>(R.id.agent_headline).text)
-        assertTrue(top.findViewById<View>(R.id.agent_repeat_first).width > 140)
-        assertTrue(top.findViewById<View>(R.id.agent_repeat_second).width > 140)
+        for (id in listOf(R.id.agent_repeat_first, R.id.agent_repeat_second)) {
+            val button = top.findViewById<TextView>(id)
+            assertEquals(button.paint.measureText(button.text.toString()) + 36f, button.width.toFloat(), 1f)
+        }
         assertEquals("Evening", cover.getChildAt(2).findViewById<TextView>(R.id.agent_text_value).text)
         assertTrue(cover.childCount < 8)
         val tall = fit(450)
@@ -1062,6 +1064,14 @@ class AgentWidgetProviderTest {
         (plain as ViewGroup).offsetDescendantRectToMyCoords(button, bounds)
         assertTrue(plain.findViewById<View>(R.id.agent_repeat_text).right <= bounds.left)
         assertEquals(80, tall.getChildAt(6).findViewById<ProgressBar>(R.id.agent_progress_bar).progress)
+
+        // Longer choices can still use the full row on the cover screen.
+        val first = layout.blocks.first() as AgentWidgetBlock.Repeat
+        val longer = first.copy(buttons = first.buttons.map { it.copy(label = it.label + " afternoon") })
+        AgentWidgetStore.updateSpec(context, record.id, layout.copy(blocks = listOf(longer) + layout.blocks.drop(1)))
+        val wide = fit(260).getChildAt(0)
+        assertTrue(wide.findViewById<View>(R.id.agent_repeat_first).width > 140)
+        assertTrue(wide.findViewById<View>(R.id.agent_repeat_second).width > 140)
     }
 
     @Test
@@ -1443,6 +1453,58 @@ class AgentWidgetProviderTest {
         root.measure(exact(width), exact(height))
         root.layout(0, 0, width, height)
         return root
+    }
+
+    @Test
+    @Config(sdk = [26, 35])
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun pillsFitTheirWordsInsideSeparateTouchTargets() {
+        val spec = AgentWidgetParse.parse("""{"title":"Day","chat":true,"colors":{"button":"#254670"},
+            "data":{"items":[{}]},"blocks":[
+            {"type":"repeat","items":"$.items","style":"headline","text":"Choose","buttons":[
+                {"label":"Yes","action":{"kind":"refresh"}},{"label":"Friday","action":{"kind":"refresh"}}]},
+            {"type":"repeat","items":"$.items","text":"Water the plants","buttons":[
+                {"label":"Done","action":{"kind":"refresh"}}]}]}""")!!
+        for (rtl in listOf(false, true)) for (scale in listOf(1f, 1.5f, 2f)) {
+            val config = android.content.res.Configuration(context.resources.configuration).apply {
+                fontScale = scale
+                setLayoutDirection(if (rtl) java.util.Locale.forLanguageTag("ar") else java.util.Locale.US)
+            }
+            val ctx = context.createConfigurationContext(config)
+            ctx.applicationInfo.flags = ctx.applicationInfo.flags or android.content.pm.ApplicationInfo.FLAG_SUPPORTS_RTL
+            val undo = AgentWidgetState.Undo(System.currentTimeMillis(), "Done", "day", "done", "no", "key")
+            val record = AgentWidgetRecord("day", spec, "dash", "default", state = AgentWidgetState(undo = undo))
+            val root = drawPlacement(ctx, record, 500, 450)
+            val chat = root.findViewById<View>(R.id.widget_agent_chat)
+            assertEquals(48, chat.width)
+            assertEquals(48, chat.height)
+            fun bounds(view: View) = android.graphics.Rect().also {
+                view.getDrawingRect(it)
+                root.offsetDescendantRectToMyCoords(view, it)
+            }
+            fun pill(label: String, padding: Int): android.graphics.Rect {
+                val button = root.descendants.filterIsInstance<TextView>().single { it.text == label }
+                val info = "$label $scale rtl=$rtl"
+                assertTrue(info, button.isClickable && button.width >= 48 && button.height >= 48)
+                val minimum = if (padding == 18) 72f else 48f
+                assertEquals(info, maxOf(minimum, button.paint.measureText(label) + 2 * padding), button.width.toFloat(), 2f)
+                val image = android.graphics.Bitmap.createBitmap(button.width, button.height, android.graphics.Bitmap.Config.ARGB_8888)
+                (button.parent as View).draw(android.graphics.Canvas(image))
+                val painted = (0 until image.height).filter { image.getPixel(image.width / 2, it) != 0 }
+                assertEquals(info, 7, painted.first())
+                assertEquals(info, image.height - 8, painted.last())
+                if (scale == 1f) assertEquals(info, 34, painted.size)
+                assertTrue(info, painted.size >= button.layout.height)
+                return bounds(button)
+            }
+            val first = pill("Yes", 18)
+            val next = pill("Friday", 18)
+            assertEquals(4, if (rtl) first.left - next.right else next.left - first.right)
+            val done = pill("Done", 14)
+            val edge = bounds(chat)
+            assertEquals(if (rtl) edge.left else edge.right, if (rtl) done.left else done.right)
+            assertFalse(android.graphics.Rect.intersects(edge, pill("Done · Undo", 14)))
+        }
     }
 
     @Test
