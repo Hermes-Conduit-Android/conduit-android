@@ -373,4 +373,17 @@ class WorkstreamsNavIntegrationTest {
         assertNull(resolveLinkedBotChat(conn, "garden"))
         assertEquals(15_000L, testScheduler.currentTime)
     }
+
+    @Test
+    fun widgetPageWaitsForOpenAndChecksTheDashboardAfterTheWait() = runTest {
+        val conn = FakeConnection().apply { state.value = SocketState.Connecting }
+        var active = "garden"
+        val ready = async { awaitLinkedDashboard(conn) { active == "garden" } }
+        runCurrent()
+        assertFalse(ready.isCompleted)
+        active = "other"
+        conn.state.value = SocketState.Open
+        assertFalse(ready.await())
+        assertTrue(awaitLinkedDashboard(conn) { active == "other" })
+    }
 }

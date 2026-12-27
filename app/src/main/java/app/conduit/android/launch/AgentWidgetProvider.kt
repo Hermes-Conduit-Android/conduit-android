@@ -23,6 +23,7 @@ import app.conduit.android.data.AgentWidgetLogic
 import app.conduit.android.data.AgentWidgetRecord
 import app.conduit.android.data.AgentWidgetStore
 import app.conduit.android.data.AgentWidgetSpec
+import app.conduit.android.data.AgentWidgetTap
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
 import kotlin.math.roundToInt
@@ -32,7 +33,7 @@ import kotlin.math.roundToInt
  * [AgentWidgetRecord]: its title, its blocks (numbers, charts, text, lists,
  * counters, buttons, input) and when its bindings last refreshed. Taps go back
  * here as broadcasts: counters update on device, buttons run their action, and
- * a tap anywhere else opens the widget's page in Conduit.
+ * other taps open the approved target or the widget settings.
  */
 class AgentWidgetProvider : AppWidgetProvider() {
 
@@ -95,7 +96,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
             openWidgetPage(context, widgetId)
             return
         }
-        if ((tap == TAP_UNDO || tap == TAP_CHAT) && record.appWidgetId != appWidgetId) return
+        if ((tap == TAP_UNDO || tap == TAP_CHAT || tap == TAP_TARGET) && record.appWidgetId != appWidgetId) return
         // A tap from a placement that has since been given to another record is stale.
         if (appWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID &&
             AgentWidgetStore.recordForAppWidget(context, appWidgetId)?.id != widgetId
@@ -105,10 +106,26 @@ class AgentWidgetProvider : AppWidgetProvider() {
         }
         when (tap) {
             TAP_TITLE, TAP_INPUT -> openWidgetPage(context, widgetId)
-            TAP_CHAT -> {
-                if (!record.spec.chat || record.nonce != intent.getStringExtra(EXTRA_NONCE)) return
-                val link = ConduitBotLink.parse("conduit://bot/${Uri.encode(record.profile)}") ?: return
-                BotLinkBus.set(link.copy(dashboardId = record.dashboardId))
+            TAP_CHAT, TAP_TARGET -> {
+                if (record.nonce != intent.getStringExtra(EXTRA_NONCE)) return
+                val target = if (tap == TAP_CHAT) {
+                    if (!record.spec.chat) return
+                    AgentWidgetTap.Chat
+                } else {
+                    if (record.needsSettings()) return openWidgetPage(context, widgetId)
+                    record.spec.tap?.takeIf { it.key == intent.getStringExtra(AgentWidgetJobService.EXTRA_ACTION_KEY) }
+                        ?: return refreshRecord(context, widgetId)
+                }
+                when (target) {
+                    is AgentWidgetTap.Open -> return openUrl(context, target.url)
+                    AgentWidgetTap.Chat -> {
+                        val link = ConduitBotLink.parse("conduit://bot/${Uri.encode(record.profile)}") ?: return
+                        AgentWidgetOpenBus.page.value = null
+                        BotLinkBus.set(link.copy(dashboardId = record.dashboardId))
+                    }
+                    is AgentWidgetTap.Page -> AgentWidgetOpenBus.page.value =
+                        WidgetPageRequest(widgetId, appWidgetId, record.nonce, target.page)
+                }
                 context.startActivity(Intent(context, MainActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
             }
@@ -163,6 +180,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
         const val EXTRA_TAP = "app.conduit.android.extra.AGENT_WIDGET_TAP"
         const val EXTRA_NONCE = "app.conduit.android.extra.AGENT_WIDGET_NONCE"
         const val TAP_TITLE = "title"
+        private const val TAP_TARGET = "target"
         private const val TAP_CHAT = "chat"
         private const val TAP_UNDO = "undo"
         const val TAP_REFRESH = "refresh"
@@ -254,7 +272,11 @@ class AgentWidgetProvider : AppWidgetProvider() {
             views.setViewVisibility(R.id.widget_agent_picture, if (picture == null) View.GONE else View.VISIBLE)
             views.setImageViewBitmap(R.id.widget_agent_picture, picture)
             views.setTextViewText(R.id.widget_agent_title, shown.title)
-            views.setOnClickPendingIntent(R.id.widget_agent_root, tap(context, appWidgetId, record.id, "", TAP_TITLE))
+            val target = shown.tap?.takeUnless { record.needsSettings() }
+            views.setContentDescription(R.id.widget_agent_root, target?.label ?: tr("Open widget settings"))
+            val body = if (target == null) tap(context, appWidgetId, record.id, "", TAP_TITLE)
+            else tap(context, appWidgetId, record.id, "", TAP_TARGET, target.key, record.nonce)
+            views.setOnClickPendingIntent(R.id.widget_agent_root, body)
             views.setViewVisibility(R.id.widget_agent_chat_box, if (shown.chat) View.VISIBLE else View.GONE)
             if (shown.chat) {
                 views.setContentDescription(R.id.widget_agent_chat, tr("Open Bot Chat"))
@@ -461,6 +483,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 removeAllViews(R.id.widget_agent_blocks)
                 addView(R.id.widget_agent_blocks, row)
                 setTextViewText(R.id.widget_agent_footer, "")
+                setContentDescription(R.id.widget_agent_root, tr("Open Conduit"))
                 setOnClickPendingIntent(R.id.widget_agent_root, open)
                 setOnClickPendingIntent(R.id.widget_agent_footer, open)
             }
@@ -549,6 +572,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
         }
 
         fun openWidgetPage(context: Context, widgetId: String) {
+            AgentWidgetOpenBus.page.value = null
             val uri = Uri.parse("conduit://widget-agent/$widgetId")
             val intent = Intent(Intent.ACTION_VIEW, uri, context, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -574,8 +598,20 @@ class AgentWidgetProvider : AppWidgetProvider() {
     }
 }
 
-/** Holds a `conduit://widget-agent/<id>` link until the nav host is ready. */
+private fun AgentWidgetRecord.needsSettings() =
+    (spec.health.isNotEmpty() && state.health?.denied != false) || AgentWidgetOpenBus.reviewing == id
+
+/** Only the widget receiver submits these requests. No public page URI. */
+internal data class WidgetPageRequest(val id: String, val placement: Int, val nonce: String, val page: String) {
+    fun record(context: Context) = AgentWidgetStore.get(context, id)?.takeIf {
+        it.appWidgetId == placement && it.nonce == nonce && it.spec.tap == AgentWidgetTap.Page(page) && !it.needsSettings()
+    }
+}
+
+/** Holds a widget request until the nav host is ready. */
 object AgentWidgetOpenBus {
+    internal val page = kotlinx.coroutines.flow.MutableStateFlow<WidgetPageRequest?>(null)
+    internal var reviewing: String? = null
     private val _pending = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
     val pending: kotlinx.coroutines.flow.StateFlow<String?> = _pending
 

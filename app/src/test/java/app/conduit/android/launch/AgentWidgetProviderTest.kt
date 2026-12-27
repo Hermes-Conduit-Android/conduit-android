@@ -30,6 +30,7 @@ import app.conduit.android.data.AgentWidgetSpec
 import app.conduit.android.data.AgentWidgetRecord
 import app.conduit.android.data.AgentWidgetState
 import app.conduit.android.data.AgentWidgetStore
+import app.conduit.android.data.AgentWidgetTap
 import app.conduit.android.data.Connection
 import app.conduit.android.data.Credentials
 import app.conduit.android.data.DashboardRegistry
@@ -603,9 +604,14 @@ class AgentWidgetProviderTest {
         AgentWidgetStore.bind(context, appWidgetId, record.id)
         val first = tap(rows().getChildAt(0).findViewById(R.id.agent_repeat_first))
         val chat = tap(inflate(appWidgetId).findViewById(R.id.widget_agent_chat))
+        AgentWidgetStore.updateSpec(context, record.id, record.spec.copy(tap = AgentWidgetTap.Page("today")))
+        val body = tap(inflate(appWidgetId).findViewById(R.id.widget_agent_root))
         val provider = AgentWidgetProvider()
         app.appLock.lockIfNeeded(Credentials("", null, requireBiometric = true))
         BotLinkBus.consume()
+        provider.onReceive(locked, body)
+        assertNull(AgentWidgetOpenBus.page.value)
+        assertNull(org.robolectric.Shadows.shadowOf(RuntimeEnvironment.getApplication()).nextStartedActivity.data)
         provider.onReceive(locked, chat)
         assertNull(BotLinkBus.pending.value)
         provider.onReceive(locked, first)
@@ -1121,14 +1127,100 @@ class AgentWidgetProviderTest {
 
     @Test
     fun deniedHealthAccessOpensTheWidgetSettings() = runBlocking {
-        val mixed = todayWidget.copy(health = setOf(WidgetTotal.STEPS))
+        val mixed = todayWidget.copy(health = setOf(WidgetTotal.STEPS), tap = AgentWidgetTap.Chat)
         val record = AgentWidgetStore.createOrUpdate(context, mixed, "dash", "default")
         AgentWidgetStore.bind(context, appWidgetId, record.id)
         val health = AgentWidgetHealth.read(record, emptySet(), null, System.currentTimeMillis(), java.time.ZoneId.systemDefault())
         AgentWidgetRefresh.saveHealth(context, record, health)
+        val root = inflate(appWidgetId).findViewById<View>(R.id.widget_agent_root)
+        assertEquals(AgentWidgetProvider.TAP_TITLE, tap(root).getStringExtra(AgentWidgetProvider.EXTRA_TAP))
         val line = inflate(appWidgetId).findViewById<TextView>(R.id.widget_agent_health)
         assertEquals(View.VISIBLE, line.visibility)
         assertEquals("Allow health access", line.text.toString())
         assertEquals(AgentWidgetProvider.TAP_TITLE, tap(line).getStringExtra(AgentWidgetProvider.EXTRA_TAP))
+    }
+
+    @Test
+    fun widgetBodyOpensOnlyTheTargetThatWasDrawn() {
+        val record = AgentWidgetStore.createOrUpdate(context, spec, "dash", "garden")
+        AgentWidgetStore.bind(context, appWidgetId, record.id)
+        val app = org.robolectric.Shadows.shadowOf(RuntimeEnvironment.getApplication())
+        val provider = AgentWidgetProvider()
+        fun draw(target: AgentWidgetTap?, label: String): Intent {
+            AgentWidgetStore.updateSpec(context, record.id, spec.copy(tap = target))
+            val root = inflate(appWidgetId).findViewById<View>(R.id.widget_agent_root)
+            assertEquals(label, root.contentDescription)
+            return tap(root)
+        }
+        val settings = draw(null, "Open widget settings")
+        assertEquals(AgentWidgetProvider.TAP_TITLE, settings.getStringExtra(AgentWidgetProvider.EXTRA_TAP))
+        provider.onReceive(context, settings)
+        assertEquals("conduit://widget-agent/${record.id}", app.nextStartedActivity.dataString)
+
+        val page = draw(AgentWidgetTap.Page("today"), "Tap opens Live Page \"today\"")
+        provider.onReceive(context, Intent(page).putExtra(AgentWidgetProvider.EXTRA_NONCE, "old"))
+        provider.onReceive(context, Intent(page).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId + 1))
+        assertNull(AgentWidgetOpenBus.page.value)
+        assertNull(app.nextStartedActivity)
+        provider.onReceive(context, page)
+        val request = AgentWidgetOpenBus.page.value!!
+        assertEquals("garden", request.record(context)!!.profile)
+        assertEquals("dash", request.record(context)!!.dashboardId)
+        assertNull(app.nextStartedActivity.data)
+        provider.onReceive(context, page)
+        assertTrue(request === AgentWidgetOpenBus.page.value)
+        assertNull(app.nextStartedActivity.data)
+        AgentWidgetOpenBus.page.value = null
+
+        val chat = draw(AgentWidgetTap.Chat, "Tap opens Bot Chat")
+        assertNull(request.record(context))
+        provider.onReceive(context, page)
+        assertNull(app.nextStartedActivity)
+        provider.onReceive(context, chat)
+        assertEquals(ConduitBotLink("garden", "dash"), BotLinkBus.pending.value)
+        BotLinkBus.consume()
+        assertNull(app.nextStartedActivity.data)
+        val url = "https://example.com/today"
+        val link = draw(AgentWidgetTap.Open(url), "Tap opens $url")
+        provider.onReceive(context, link)
+        assertEquals(url, app.nextStartedActivity.dataString)
+        AgentWidgetOpenBus.reviewing = record.id
+        try {
+            provider.onReceive(context, link)
+            assertEquals("conduit://widget-agent/${record.id}", app.nextStartedActivity.dataString)
+        } finally {
+            AgentWidgetOpenBus.reviewing = null
+        }
+        AgentWidgetStore.delete(context, record.id)
+        provider.onReceive(context, link)
+        assertEquals("conduit://widget-agent/${record.id}", app.nextStartedActivity.dataString)
+    }
+
+    @Test
+    fun pageTapKeepsInputAndRefreshSeparateAndUsesTheSavedProfile() = runBlocking {
+        MockWebServer().use { server ->
+            val app = signedInApp(Credentials(server.url("/").toString(), AuthMode.Token("test"), profile = "other"))
+            val target = AgentWidgetParse.parse("""{"title":"Today","tap":{"kind":"page","page":"today"},
+                "blocks":[{"type":"input","placeholder":"Ask"}]}""")!!
+            val saved = AgentWidgetStore.createOrUpdate(context, target, app.dashboardRegistry.activeId()!!, "garden")
+            AgentWidgetStore.bind(context, appWidgetId, saved.id)
+            val view = inflate(appWidgetId)
+            val input = tap(view.findViewById(R.id.agent_input_hint))
+            AgentWidgetProvider().onReceive(context, input)
+            val launch = org.robolectric.Shadows.shadowOf(RuntimeEnvironment.getApplication()).nextStartedActivity
+            assertEquals("conduit://widget-agent/${saved.id}", launch.dataString)
+            val footer = tap(view.findViewById(R.id.widget_agent_footer))
+            assertEquals(AgentWidgetProvider.TAP_REFRESH, footer.getStringExtra(AgentWidgetProvider.EXTRA_TAP))
+            assertNull(AgentWidgetRefresh.pages(app, saved.copy(dashboardId = "other"), readOnly = true))
+            server.enqueue(MockResponse().setBody("""{"page":{"id":"today","title":"Today","current":1}}"""))
+            server.enqueue(MockResponse().setBody("<p>Today</p>"))
+            val api = AgentWidgetRefresh.pages(app, saved, readOnly = true)!!
+            api.open("today", readOnly = true)
+            repeat(2) {
+                val request = server.takeRequest()
+                assertEquals("GET", request.method)
+                assertEquals("garden", request.requestUrl!!.queryParameter("profile"))
+            }
+        }
     }
 }

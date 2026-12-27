@@ -13,6 +13,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import app.conduit.android.data.AgentWidgetParse
 import app.conduit.android.data.AgentWidgetStore
+import app.conduit.android.data.AgentWidgetTap
 import app.conduit.android.data.choiceWidget
 import app.conduit.android.data.todayWidget
 import app.conduit.android.ui.cards.AgentWidgetCard
@@ -154,5 +155,21 @@ class AgentWidgetCardUiTest {
         composeRule.onNodeWithText(healthNotice(context)!!).assertIsDisplayed()
         composeRule.onNodeWithText("Add to home screen").performClick()
         composeRule.onNodeWithText("Update widget").assertIsDisplayed()
+    }
+
+    @Test
+    fun tapChangesAreDisclosedAndOpenStillEdits() {
+        val saved = AgentWidgetStore.createOrUpdate(context, spec.copy(tap = AgentWidgetTap.Chat), "dash", "default")
+        AgentWidgetStore.bind(context, 42, saved.id)
+        val next = saved.spec.copy(tap = AgentWidgetTap.Page("today"))
+        composeRule.setContent { AgentWidgetCard(next, dashboardId = "dash") }
+        composeRule.onNodeWithText("Tap opens Live Page \"today\"", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("On your home screen. Tap Open here to edit it.").assertIsDisplayed()
+        composeRule.onNodeWithText("Open").assertIsDisplayed()
+        assertEquals(AgentWidgetTap.Chat, AgentWidgetStore.get(context, saved.id)!!.spec.tap)
+        assertEquals(listOf("Tap opens Bot Chat"), permissions(saved.spec))
+        assertEquals(listOf("Tap opens widget settings"), permissions(spec, saved.spec))
+        val link = "https://events.example.com/today"
+        assertEquals(listOf("Tap opens $link"), permissions(spec.copy(tap = AgentWidgetTap.Open(link))))
     }
 }

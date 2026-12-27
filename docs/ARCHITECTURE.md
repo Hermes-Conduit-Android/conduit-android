@@ -232,6 +232,11 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
   use. `PagesApi.save` also requires that profile to be active. Undo keeps the resolved value
   for ten seconds. A lock orders writes to the same key. Undo retires a
   queued save or follows a write already in progress.
+  A custom body tap checks the placement, record nonce and target.
+  A page tap stays in memory in `AgentWidgetOpenBus` until sign-in and
+  unlock. `AppNav` switches to the saved dashboard, waits for its socket
+  and opens the saved profile's page in one read-only `PageViewer` over
+  the current screen. There is no public Live Page link.
   A single persisted job redraws placements at the next age or Undo
   deadline or pending save expiry without a network constraint. Page
   saves survive reboot. Undo rereads a bound page after a successful write. The chat button passes the

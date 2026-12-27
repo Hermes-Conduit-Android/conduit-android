@@ -146,7 +146,7 @@ fun AgentWidgetCard(spec: AgentWidgetSpec, cardKey: String? = null, dashboardId:
                 ?: AgentWidgetRecord("", spec, activeDashboard, profile, state = state))
             // What saving grants, shown before the user agrees to it.
             Text(text = tr("What this widget does:"), color = ConduitColors.TextSecondary, fontSize = 11.sp)
-            for (line in permissions(spec)) {
+            for (line in permissions(spec, record?.spec)) {
                 Text(text = "• $line", color = ConduitColors.TextSecondary, fontSize = 12.sp)
             }
             if (notice != null) Text(notice, color = ConduitColors.TextSecondary, fontSize = 12.sp)
@@ -180,6 +180,7 @@ fun AgentWidgetCard(spec: AgentWidgetSpec, cardKey: String? = null, dashboardId:
                 }
             }
             val note = when {
+                record?.appWidgetId != null && record.spec.tap != null -> tr("On your home screen. Tap Open here to edit it.")
                 record?.appWidgetId != null -> tr("On your home screen. Tap it there to edit it.")
                 pinRequested -> tr("Finish placing it on your home screen.")
                 else -> null

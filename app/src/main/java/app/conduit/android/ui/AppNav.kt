@@ -49,7 +49,10 @@ import app.conduit.android.computer.DesktopOffer
 import app.conduit.android.data.KeptDashboard
 import app.conduit.android.data.NeedsYouStore
 import app.conduit.android.launch.BotLinkBus
+import app.conduit.android.data.AgentWidgetStore
+import app.conduit.android.data.PagesApi
 import app.conduit.android.launch.AgentWidgetOpenBus
+import app.conduit.android.launch.AgentWidgetRefresh
 import app.conduit.android.launch.CallBotAction
 import app.conduit.android.launch.CallBotBus
 import app.conduit.android.launch.CallBotLaunchResult
@@ -531,6 +534,50 @@ fun AppNav(
         ) { nav.navigate(it) }
     }
 
+    fun prepareLinkedDashboard(id: String?): Boolean {
+        if (id != null && id != app.dashboardRegistry.activeId()) {
+            val target = app.dashboardRegistry.entry(id)?.credentials() ?: return false
+            if (hasActiveCall() || app.appLock.lockIfNeeded(target)) return false
+            openSavedDashboard(id, target)
+        }
+        if (connection.state.value != SocketState.Open) app.connection.foregrounded()
+        return true
+    }
+
+    val widgetPage by AgentWidgetOpenBus.page.collectAsStateWithLifecycle()
+    if (signedInRoute) widgetPage?.let { request ->
+        var api by remember(request) { mutableStateOf<PagesApi?>(null) }
+        fun close() { AgentWidgetOpenBus.page.compareAndSet(request, null) }
+        LaunchedEffect(request) {
+            val record = request.record(app)
+            if (record == null || !prepareLinkedDashboard(record.dashboardId)) {
+                // Unlock recreates the nav host. Keep the request for it.
+                if (!app.appLock.locked.value) {
+                    close()
+                    AgentWidgetOpenBus.set(request.id)
+                }
+                return@LaunchedEffect
+            }
+            if (awaitLinkedDashboard(connection) { record.dashboardId == app.dashboardRegistry.activeId() } &&
+                request.record(app) != null) {
+                api = runCatching { AgentWidgetRefresh.pages(app, record, readOnly = true) }.getOrNull()
+            }
+            if (api == null) {
+                Toast.makeText(app, tr("Live Pages couldn't load"), Toast.LENGTH_SHORT).show()
+                close()
+            }
+        }
+        api?.let { pages ->
+            val widgets by AgentWidgetStore.revision.collectAsStateWithLifecycle()
+            val dashboards by app.dashboardRegistry.revision.collectAsStateWithLifecycle()
+            LaunchedEffect(widgets, dashboards) {
+                val record = request.record(app)
+                if (record == null || record.dashboardId != app.dashboardRegistry.activeId()) close()
+            }
+            WidgetPage(pages, request.page, ::close)
+        }
+    }
+
     // A conduit://bot/<profile> link (matching iOS `ConduitAppLink.bot(profile:)`):
     // resolves the bot's canonical Bot Chat and opens it once signed in.
     val botLink by BotLinkBus.pending.collectAsStateWithLifecycle()
@@ -539,15 +586,10 @@ fun AppNav(
         val route = currentRoute?.destination?.route
         if (route == null || route == ROUTE_SIGNIN) return@LaunchedEffect
         val dashboard = link.dashboardId
-        if (dashboard != null && dashboard != app.dashboardRegistry.activeId()) {
-            val target = app.dashboardRegistry.entry(dashboard)?.takeIf { it.signedIn }?.credentials()
-            if (target == null || hasActiveCall() || app.appLock.lockIfNeeded(target)) {
-                BotLinkBus.consume()
-                return@LaunchedEffect
-            }
-            openSavedDashboard(dashboard, target)
+        if (!prepareLinkedDashboard(dashboard)) {
+            BotLinkBus.consume()
+            return@LaunchedEffect
         }
-        if (connection.state.value != SocketState.Open) app.connection.foregrounded()
         val resolved = resolveLinkedBotChat(connection, link.profile) {
             dashboard == null || dashboard == app.dashboardRegistry.activeId()
         }
@@ -2091,6 +2133,9 @@ internal fun matchLinkedBot(profile: String, roster: List<BotProfile>): BotProfi
     return renamed.singleOrNull()
 }
 
+internal suspend fun awaitLinkedDashboard(connection: ConduitConnection, stillActive: () -> Boolean): Boolean =
+    withTimeoutOrNull(15_000) { connection.state.first { it == SocketState.Open } } != null && stillActive()
+
 /**
  * Resolves a `conduit://bot/<profile>` link to `(botChatStoredId, canonicalProfileName)`, or null
  * when no matching bot exists or its Bot Chat could not be opened.
@@ -2100,8 +2145,7 @@ internal suspend fun resolveLinkedBotChat(
     profile: String,
     stillActive: () -> Boolean = { true },
 ): Pair<String, String>? {
-    withTimeoutOrNull(15_000) { connection.state.first { it == SocketState.Open } } ?: return null
-    if (!stillActive()) return null
+    if (!awaitLinkedDashboard(connection, stillActive)) return null
     val roster = try {
         connection.botRoster()?.bots.orEmpty()
     } catch (e: CancellationException) {
