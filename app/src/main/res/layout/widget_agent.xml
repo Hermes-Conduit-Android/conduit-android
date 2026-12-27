@@ -42,7 +42,8 @@
         <TextView
             android:id="@+id/widget_agent_health"
             android:layout_width="match_parent"
-            android:layout_height="48dp"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
             android:gravity="center_vertical"
             android:textColor="@color/widget_agent_text"
             android:textSize="13sp"

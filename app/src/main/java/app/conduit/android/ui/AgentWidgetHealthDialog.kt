@@ -1,6 +1,9 @@
 package app.conduit.android.ui
 
 import android.content.Context
+import android.content.Intent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.health.connect.client.HealthConnectClient
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
@@ -30,7 +33,7 @@ import app.conduit.android.launch.AgentWidgetRefresh
 
 internal fun AgentWidgetSpec.healthDisclosure() = trf(
     "Reads %s from Health Connect on this phone. The widget never sends these totals anywhere.",
-    health.joinToString { it.label() },
+    health.joinToString { it.label().replaceFirstChar(Char::lowercase) },
 )
 
 internal fun healthNotice(context: Context): String? = when (HealthController.readAvailability(context)) {
@@ -39,17 +42,29 @@ internal fun healthNotice(context: Context): String? = when (HealthController.re
     HealthAvailability.AVAILABLE -> null
 }
 
+internal fun backgroundDisclosure(sharing: Boolean): String = if (sharing)
+    tr("Optional. The widget and health sharing will both update while Conduit is closed.")
+else tr("Optional. Let the widget update while Conduit is closed.")
+
+internal fun AgentWidgetSpec.readPermissions() = health.map { HealthConnectSource.readPermission(it.metric) }.toSet()
+
 @Composable
 internal fun AgentWidgetHealthDialog(record: AgentWidgetRecord, done: () -> Unit) {
     val context = LocalContext.current
     val app = context.applicationContext as? ConduitApp
     val totals = record.spec.health
-    val requested = remember(totals) { totals.map { HealthConnectSource.readPermission(it.metric) }.toSet() }
+    val requested = remember(totals) { record.spec.readPermissions() }
     val background = HealthPermission.PERMISSION_READ_HEALTH_DATA_IN_BACKGROUND
     val supported = remember { HealthController.readBackgroundSupported(context) == true }
     var granted by remember { mutableStateOf(emptySet<String>()) }
     var revision by remember { mutableStateOf(0) }
+    var asked by remember { mutableStateOf(emptySet<String>()) }
     val ask = rememberLauncherForActivityResult(PermissionController.createRequestPermissionResultContract()) { revision++ }
+    val settings = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { revision++ }
+    fun request(missing: Set<String>) {
+        asked = missing
+        ask.launch(missing)
+    }
     var loading by remember { mutableStateOf(true) }
     LaunchedEffect(record.nonce, totals, revision) {
         loading = true
@@ -67,14 +82,20 @@ internal fun AgentWidgetHealthDialog(record: AgentWidgetRecord, done: () -> Unit
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(record.spec.healthDisclosure())
+                if (!loading && revision > 0 && !granted.containsAll(asked)) {
+                    Text(tr("Some permissions are still missing. You can allow them in Health Connect."))
+                    TextButton(onClick = { settings.launch(Intent(HealthConnectClient.ACTION_HEALTH_CONNECT_SETTINGS)) }) {
+                        Text(tr("Open Health Connect"))
+                    }
+                }
                 if (!granted.containsAll(requested)) {
-                    TextButton(enabled = !loading, onClick = { ask.launch(requested - granted) }) {
+                    TextButton(enabled = !loading, onClick = { request(requested - granted) }) {
                         Text(tr("Allow reading totals"))
                     }
                 }
                 if (requested.any { it in granted } && supported && background !in granted) {
-                    Text(tr("Optional. Let the widget update while Conduit is closed."))
-                    TextButton(enabled = !loading, onClick = { ask.launch(setOf(background)) }) {
+                    Text(backgroundDisclosure(app?.healthController?.state?.value?.isOn == true))
+                    TextButton(enabled = !loading, onClick = { request(setOf(background)) }) {
                         Text(tr("Allow background reading"))
                     }
                 }

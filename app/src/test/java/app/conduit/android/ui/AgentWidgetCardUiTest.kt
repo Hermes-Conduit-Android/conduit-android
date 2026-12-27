@@ -1,6 +1,16 @@
 package app.conduit.android.ui
 
 import android.app.Application
+import android.appwidget.AppWidgetManager
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.result.ActivityResultRegistry
+import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.contract.ActivityResultContract
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.core.app.ActivityOptionsCompat
+import app.conduit.android.launch.AgentWidgetProvider
+import app.conduit.android.R
+import org.robolectric.Shadows.shadowOf
 import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -150,11 +160,14 @@ class AgentWidgetCardUiTest {
         val totals = AgentWidgetParse.parse("""{"title":"Today","health":["calories_burned","calories_eaten"],
             "blocks":[{"type":"stat","value":"$.health.calories_burned","empty":"No data"}]}""")!!
         composeRule.setContent { AgentWidgetCard(totals, dashboardId = "dash") }
-        composeRule.onNodeWithText("Active calories burned, Calories eaten", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("active calories burned, calories eaten", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("The widget never sends these totals anywhere.", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText(healthNotice(context)!!).assertIsDisplayed()
         composeRule.onNodeWithText("Add to home screen").performClick()
         composeRule.onNodeWithText("Update widget").assertIsDisplayed()
+        val id = shadowOf(AppWidgetManager.getInstance(context))
+            .createWidget(AgentWidgetProvider::class.java, R.layout.widget_agent)
+        assertEquals(totals.health, AgentWidgetStore.recordForAppWidget(context, id)!!.spec.health)
     }
 
     @Test
@@ -174,5 +187,32 @@ class AgentWidgetCardUiTest {
         assertEquals(listOf("Tap opens widget settings"), permissions(spec, saved.spec))
         val link = "https://events.example.com/today"
         assertEquals(listOf("Tap opens $link"), permissions(spec.copy(tap = AgentWidgetTap.Open(link))))
+    }
+
+    @Test
+    fun refusedPermissionOffersSettingsAndDismisses() {
+        val owner = object : ActivityResultRegistryOwner {
+            override val activityResultRegistry = object : ActivityResultRegistry() {
+                override fun <I, O> onLaunch(code: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?) {
+                    dispatchResult(code, emptySet<String>())
+                }
+            }
+        }
+        val totals = spec.copy(health = setOf(app.conduit.android.data.WidgetTotal.STEPS))
+        val saved = AgentWidgetStore.createOrUpdate(context, totals, "dash", "default")
+        var show by mutableStateOf(true)
+        composeRule.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides owner) {
+                androidx.compose.material3.Text("Home")
+                if (show) AgentWidgetHealthDialog(saved) { show = false }
+            }
+        }
+        composeRule.onNodeWithText("Allow reading totals").performClick()
+        composeRule.onNodeWithText("Open Health Connect").assertIsDisplayed()
+        composeRule.onNodeWithText("Done").performClick()
+        composeRule.onNodeWithText("Home").assertIsDisplayed()
+        composeRule.onNodeWithText("Widget health access").assertDoesNotExist()
+        assertEquals(true, "health sharing" in backgroundDisclosure(true))
+        assertEquals(false, "health sharing" in backgroundDisclosure(false))
     }
 }

@@ -74,6 +74,10 @@ import app.conduit.android.launch.AgentWidgetProvider
 import app.conduit.android.ui.farAuthorProfile
 import app.conduit.android.ui.AgentWidgetHealthDialog
 import app.conduit.android.ui.healthNotice
+import app.conduit.android.ui.readPermissions
+import app.conduit.android.launch.AgentWidgetRefresh
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import app.conduit.android.ui.permissions
 import app.conduit.android.ui.theme.ConduitColors
 import app.conduit.android.ui.theme.ConduitSpacing
@@ -110,6 +114,7 @@ fun AgentWidgetCard(spec: AgentWidgetSpec, cardKey: String? = null, dashboardId:
             ?.takeIf { it.dashboardId.equals(activeDashboard, ignoreCase = true) }
     }
     val notice = if (spec.health.isNotEmpty()) healthNotice(context) else null
+    val scope = rememberCoroutineScope()
     var access by rememberSaveable(spec) { mutableStateOf(false) }
     fun place(saved: AgentWidgetRecord) {
         if (saved.appWidgetId != null) {
@@ -166,7 +171,12 @@ fun AgentWidgetCard(spec: AgentWidgetSpec, cardKey: String? = null, dashboardId:
                         val saved = AgentWidgetStore.createOrUpdate(context, spec, activeDashboard, profile, existingId = record?.id)
                         savedId = saved.id
                         recordKey?.let { AgentWidgetStore.rememberCardRecordId(context, it, saved.id) }
-                        if (spec.health.isNotEmpty() && notice == null) access = true else place(saved)
+                        if (spec.health.isEmpty() || notice != null) place(saved)
+                        else if (record == null) access = true
+                        else scope.launch {
+                            val grants = AgentWidgetRefresh.healthPermissions(context).orEmpty()
+                            if (grants.containsAll(spec.readPermissions())) place(saved) else access = true
+                        }
                     },
                 )
                 if (record != null) {

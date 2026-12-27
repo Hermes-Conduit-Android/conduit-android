@@ -74,9 +74,7 @@ fun AgentWidgetScreen(widgetId: String, onBack: () -> Unit) {
         return
     }
     val notice = if (current.spec.health.isNotEmpty()) healthNotice(context) else null
-    var access by remember(widgetId) {
-        mutableStateOf(current.state.health?.denied == true)
-    }
+    var access by remember(widgetId) { mutableStateOf(false) }
     if (access && current.spec.health.isNotEmpty() && notice == null) {
         AgentWidgetHealthDialog(current) { access = false }
     }

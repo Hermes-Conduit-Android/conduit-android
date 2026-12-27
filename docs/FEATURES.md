@@ -563,7 +563,10 @@ saves a string under one key. Neither uses the daily call allowance.
   Other names are ignored. With health enabled, only the phone fills `$.health`. Page keys,
   values and Undo values cannot use these paths.
   Tap **Allow reading totals** when adding the widget or open **Widget
-  health access** on its page. Background reading is a separate option.
+  health access** on its page. After a refusal, **Open Health Connect**
+  lets you change permissions. The launcher shows **Allow health access**
+  only if no totals are allowed. Background reading is optional and
+  also applies to health sharing if you have turned sharing on.
   The widget reads the full local day, even offline, and skips reads while
   locked. A total shows … until read, then zero for a real zero or the
   block's `empty` text for no records. The footer uses the oldest reading
