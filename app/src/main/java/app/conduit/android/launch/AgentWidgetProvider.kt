@@ -395,16 +395,8 @@ class AgentWidgetProvider : AppWidgetProvider() {
                     record.state.undo?.let { views.setContentDescription(R.id.widget_agent_undo, trf("%s · Undo", it.label)) }
                 }
             }
-            val fit = modern || height > 0 && (repeats || shown.health.isNotEmpty() || shown.chat || colors != null ||
-                shown.picture != null || shown.maxAge != null || shown.visibility.isNotEmpty() ||
-                record.spec.blocks.any {
-                    it is AgentWidgetBlock.Text && it.headline ||
-                        it is AgentWidgetBlock.Button && it.action is AgentWidgetAction.Page ||
-                        it is AgentWidgetBlock.Stat && it.empty != null ||
-                        it is AgentWidgetBlock.Progress && it.empty != null
-                })
+            val parent = if (record.spec.usesLauncherPreview) FrameLayout(context) else null
             fun exact(dp: Int) = View.MeasureSpec.makeMeasureSpec((dp * density).roundToInt(), View.MeasureSpec.EXACTLY)
-            val parent = if (fit) FrameLayout(context) else null
             // Measure the same layouts the launcher inflates, including font scaling and the footer.
             val shell = parent?.let { views.apply(context, it) }
             if (height > 0) shell?.measure(exact(placementWidth), exact(height))

@@ -247,7 +247,8 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
   after the data is saved. Cached pictures survive a failed reread.
   The provider measures visible lines per launcher size, reserving room
   for the footer and bottom blocks in each half. Block IDs stay flat.
-  Cards and settings reuse the launcher layout without live actions.
+  Cards and settings reuse the launcher layout without live actions
+  for new features. Earlier widgets keep their original Compose preview.
   Charts, background crops and selected icon frames share a pixel budget
   across sizes. A small contrast mask shades each background crop.
 - **`ui/`**. Compose UI: `AppNav` (navigation host, routes above; calls `resolveWidgetLaunch` in `ui/WidgetLaunchRouting.kt` to

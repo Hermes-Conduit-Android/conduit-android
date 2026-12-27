@@ -2,13 +2,11 @@ package app.conduit.android.ui.cards
 
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
-import android.content.Context
 import android.graphics.Bitmap
 import android.os.Build
 import android.util.SizeF
 import android.widget.Toast
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -21,15 +19,11 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -40,19 +34,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.colorResource
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -60,8 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import app.conduit.android.ConduitApp
-import app.conduit.android.R
-import app.conduit.android.data.AgentWidgetAction
+import app.conduit.android.ui.LocalFarDashboard
 import app.conduit.android.data.AgentWidgetBlock
 import app.conduit.android.data.AgentWidgetLogic
 import app.conduit.android.data.AgentWidgetRecord
@@ -76,13 +62,11 @@ import app.conduit.android.launch.AgentWidgetPictures
 import app.conduit.android.launch.AgentWidgetProvider
 import app.conduit.android.launch.AgentWidgetRefresh
 import app.conduit.android.ui.AgentWidgetHealthDialog
-import app.conduit.android.ui.LocalFarDashboard
 import app.conduit.android.ui.farAuthorProfile
 import app.conduit.android.ui.healthNotice
 import app.conduit.android.ui.needsHealthAccess
 import app.conduit.android.ui.permissions
 import app.conduit.android.ui.theme.ConduitColors
-import app.conduit.android.ui.theme.ConduitSpacing
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -210,18 +194,13 @@ fun AgentWidgetCard(spec: AgentWidgetSpec, cardKey: String? = null, dashboardId:
     }
 }
 
-private val LocalColors = compositionLocalOf<AgentWidgetColors?> { null }
-private val mainText @Composable get() = LocalColors.current?.let { Color(it.text) } ?: ConduitColors.TextPrimary
-private val noteText @Composable get() = LocalColors.current?.let { Color(it.secondary) } ?: ConduitColors.TextSecondary
-private val accent @Composable get() = LocalColors.current?.let { Color(it.accent) } ?: ConduitColors.Accent
-
 @Composable
 internal fun AgentWidgetBlocks(record: AgentWidgetRecord) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val width = maxWidth.value
         val spec = record.spec
-        val name = spec.pictureName(record.state.data ?: spec.data, width >= AgentWidgetProvider.WIDE)
-        if (spec.usesLayout || name != null || spec.colors.isNotEmpty()) {
+        if (spec.usesLauncherPreview) {
+            val name = spec.pictureName(record.state.data ?: spec.data, width >= AgentWidgetProvider.WIDE)
             androidx.compose.runtime.key(record, name) { PicturePreview(record, width, name) }
         } else PreviewBlocks(spec, record.state)
     }
@@ -260,22 +239,13 @@ private fun PicturePreview(record: AgentWidgetRecord, width: Float, name: String
             }
         }
     }
-    val colors = AgentWidgetColors.palette(context, spec.colors, bitmap != null)
-    val frame = Modifier.fillMaxWidth().onSizeChanged { height = it.height }
-    if (spec.usesLayout) {
-        AndroidView(factory = { android.widget.FrameLayout(it) }, modifier = frame) { host ->
-            host.removeAllViews()
-            val views = AgentWidgetProvider.preview(host.context, record, width, bitmap, icons)
-            host.addView(views.apply(host.context, host))
-        }
-    } else Box(frame.clip(RoundedCornerShape(22.dp))
-        .background(colors?.let { Color(it.background) } ?: colorResource(R.color.widget_agent_surface))) {
-        bitmap?.let {
-            Image(it.asImageBitmap(), null, Modifier.matchParentSize(), alignment = Alignment.TopCenter, contentScale = ContentScale.FillWidth)
-        }
-        CompositionLocalProvider(LocalColors provides colors) {
-            Box(Modifier.padding(14.dp)) { PreviewBlocks(spec, record.state) }
-        }
+    AndroidView(
+        factory = { android.widget.FrameLayout(it) },
+        modifier = Modifier.fillMaxWidth().onSizeChanged { height = it.height },
+    ) { host ->
+        host.removeAllViews()
+        val views = AgentWidgetProvider.preview(host.context, record, width, bitmap, icons)
+        host.addView(views.apply(host.context, host))
     }
     if (names.isNotEmpty() && sources != null && sources!!.size < names.size) {
         val failed = attempt > 0
@@ -289,25 +259,11 @@ private fun PicturePreview(record: AgentWidgetRecord, width: Float, name: String
 @Composable
 private fun PreviewBlocks(spec: AgentWidgetSpec, state: AgentWidgetState) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (block in AgentWidgetLogic.filled(spec, state.data ?: spec.data, state).blocks) {
+        for (block in AgentWidgetLogic.filled(spec, state.data ?: spec.data).blocks) {
             when (block) {
-                is AgentWidgetBlock.Text -> PreviewText(block.label, AgentWidgetLogic.textValue(block, state).ifBlank { "…" }, block.headline)
+                is AgentWidgetBlock.Repeat -> continue
+                is AgentWidgetBlock.Text -> PreviewText(block.label, AgentWidgetLogic.textValue(block, state).ifBlank { "…" })
                 is AgentWidgetBlock.ListBlock -> PreviewText(block.label, AgentWidgetLogic.listText(block, state).ifBlank { "…" })
-                is AgentWidgetBlock.Repeat -> if (block.headline) {
-                    Column {
-                        PreviewText(null, block.text, true)
-                        PreviewNote(block.caption)
-                        Row(horizontalArrangement = Arrangement.spacedBy(ConduitSpacing.SM)) {
-                            block.buttons.forEach { PreviewButton(it, Modifier.weight(1f)) }
-                        }
-                    }
-                } else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Column(Modifier.weight(2f)) {
-                        PreviewText(null, block.text, item = true)
-                        PreviewNote(block.caption)
-                    }
-                    block.buttons.forEach { PreviewButton(it, Modifier.weight(1f)) }
-                }
                 is AgentWidgetBlock.Stat -> PreviewStat(block)
                 is AgentWidgetBlock.Progress -> PreviewProgress(block)
                 is AgentWidgetBlock.Chart -> PreviewChart(block)
@@ -317,75 +273,56 @@ private fun PreviewBlocks(spec: AgentWidgetSpec, state: AgentWidgetState) {
                 ) {
                     Text(
                         text = block.label,
-                        color = mainText,
+                        color = ConduitColors.TextPrimary,
                         fontSize = 14.sp,
                         modifier = Modifier.weight(1f),
                     )
                     val value = AgentWidgetLogic.counterValue(block, state)
                     Text(
                         text = block.unit?.let { "$value $it" } ?: value.toString(),
-                        color = mainText,
+                        color = ConduitColors.TextPrimary,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
-                is AgentWidgetBlock.Button -> PreviewButton(
-                    block, Modifier.fillMaxWidth(), standalone = block.action !is AgentWidgetAction.Page,
+                is AgentWidgetBlock.Button -> Text(
+                    text = block.label,
+                    color = ConduitColors.Accent,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(ConduitColors.CardFill)
+                        .padding(vertical = 10.dp, horizontal = 12.dp),
                 )
                 is AgentWidgetBlock.Input -> Text(
                     text = block.placeholder,
-                    color = LocalColors.current?.let { Color(it.ink(it.button)) } ?: noteText,
+                    color = ConduitColors.TextSecondary,
                     fontSize = 13.sp,
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
-                        .background(LocalColors.current?.let { Color(it.button) } ?: ConduitColors.CardFill)
+                        .background(ConduitColors.CardFill)
                         .padding(vertical = 10.dp, horizontal = 12.dp),
                 )
             }
-        }
-        if (spec.chat) {
-            val colors = LocalColors.current
-            val fill = colors?.let { Color(it.button) } ?: colorResource(R.color.widget_agent_fill)
-            val icon = colors?.let { Color(it.ink(it.button)) } ?: colorResource(R.color.widget_agent_text)
-            Image(painterResource(R.drawable.widget_agent_chat), tr("Open Bot Chat"),
-                Modifier.align(Alignment.End).size(48.dp).background(fill, CircleShape).padding(12.dp),
-                colorFilter = ColorFilter.tint(icon))
         }
     }
 }
 
 @Composable
-private fun PreviewButton(button: AgentWidgetBlock.Button, modifier: Modifier, standalone: Boolean = false) {
-    val colors = LocalColors.current ?: if (button.primary) AgentWidgetColors(LocalContext.current, emptyMap()) else null
-    val fill = colors?.let { if (button.primary) it.accent else it.button }
-    val plain = standalone && colors == null
-    Text(
-        button.label,
-        color = if (colors != null && fill != null) Color(colors.ink(fill)) else if (plain) accent else mainText,
-        fontSize = 14.sp,
-        fontWeight = FontWeight.SemiBold,
-        textAlign = if (plain) TextAlign.Start else TextAlign.Center,
-        modifier = modifier.clip(RoundedCornerShape(12.dp))
-            .background(fill?.let { Color(it) } ?: ConduitColors.CardFill)
-            .padding(vertical = 10.dp, horizontal = if (plain) 12.dp else 4.dp),
-    )
-}
-
-@Composable
-private fun PreviewText(label: String?, value: String, headline: Boolean = false, item: Boolean = false) {
+private fun PreviewText(label: String?, value: String) {
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         PreviewNote(label)
-        Text(value, color = mainText, fontSize = if (headline) 21.sp else 14.sp,
-            fontFamily = if (headline) FontFamily.Serif else null,
-            maxLines = if (headline || item) 2 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis)
+        Text(text = value, color = ConduitColors.TextPrimary, fontSize = 14.sp)
     }
 }
 
 /** A label or caption, or nothing. */
 @Composable
 private fun PreviewNote(text: String?, modifier: Modifier = Modifier, align: TextAlign? = null) {
-    if (text != null) Text(text, modifier, color = noteText, fontSize = 11.sp, textAlign = align)
+    if (text != null) Text(text, modifier, color = ConduitColors.TextSecondary, fontSize = 11.sp, textAlign = align)
 }
 
 @Composable
@@ -395,7 +332,7 @@ private fun PreviewStat(block: AgentWidgetBlock.Stat) {
         Row {
             Text(
                 text = block.value.ifEmpty { "…" },
-                color = mainText,
+                color = ConduitColors.TextPrimary,
                 fontSize = 34.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
@@ -403,13 +340,13 @@ private fun PreviewStat(block: AgentWidgetBlock.Stat) {
                 modifier = Modifier.weight(1f, fill = false).alignByBaseline(),
             )
             block.unit?.let {
-                Text(it, Modifier.alignByBaseline().padding(start = 4.dp), color = noteText, fontSize = 14.sp)
+                Text(it, Modifier.alignByBaseline().padding(start = 4.dp), color = ConduitColors.TextSecondary, fontSize = 14.sp)
             }
             AgentWidgetLogic.delta(block)?.let { delta ->
                 Text(
                     text = delta.text,
-                    color = if (LocalColors.current != null) mainText else when (delta.good) {
-                        null -> noteText
+                    color = when (delta.good) {
+                        null -> ConduitColors.TextSecondary
                         true -> ConduitColors.Success
                         false -> ConduitColors.Destructive
                     },
@@ -428,12 +365,12 @@ private fun PreviewProgress(block: AgentWidgetBlock.Progress) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             PreviewNote(block.label.orEmpty(), Modifier.weight(1f))
-            Text(AgentWidgetLogic.percent(block), color = mainText, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text(AgentWidgetLogic.percent(block), color = ConduitColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         }
         val shape = RoundedCornerShape(4.dp)
-        Box(Modifier.fillMaxWidth().height(8.dp).clip(shape).background(LocalColors.current?.let { Color(it.button) } ?: ConduitColors.CardFill)) {
+        Box(Modifier.fillMaxWidth().height(8.dp).clip(shape).background(ConduitColors.CardFill)) {
             val filled = (AgentWidgetLogic.fraction(block) ?: 0.0).toFloat()
-            Box(Modifier.fillMaxWidth(filled).fillMaxHeight().clip(shape).background(accent))
+            Box(Modifier.fillMaxWidth(filled).fillMaxHeight().clip(shape).background(ConduitColors.Accent))
         }
         if (block.startLabel != null || block.caption != null || block.endLabel != null) {
             Row {
@@ -449,7 +386,7 @@ private fun PreviewProgress(block: AgentWidgetBlock.Progress) {
 private fun PreviewChart(block: AgentWidgetBlock.Chart) {
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         PreviewNote(block.label)
-        val color = accent.toArgb()
+        val color = ConduitColors.Accent.toArgb()
         Canvas(Modifier.fillMaxWidth().height(72.dp).semantics { contentDescription = AgentWidgetLogic.chartDescription(block) }) {
             AgentWidgetChart.draw(drawContext.canvas.nativeCanvas, block, size.width, size.height, density, color)
         }

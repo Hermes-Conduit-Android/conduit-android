@@ -3,6 +3,8 @@ package app.conduit.android.ui
 import android.app.Application
 import android.appwidget.AppWidgetManager
 import android.content.Context
+import android.widget.TextView
+import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.result.ActivityResultRegistry
 import androidx.activity.result.ActivityResultRegistryOwner
@@ -11,16 +13,13 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.text.TextLayoutResult
 import androidx.core.app.ActivityOptionsCompat
+import androidx.core.view.descendants
 import app.conduit.android.R
 import app.conduit.android.data.AgentWidgetParse
 import app.conduit.android.data.AgentWidgetStore
@@ -30,6 +29,8 @@ import app.conduit.android.data.todayWidget
 import app.conduit.android.launch.AgentWidgetProvider
 import app.conduit.android.ui.cards.AgentWidgetCard
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -44,9 +45,15 @@ import org.robolectric.annotation.Config
 class AgentWidgetCardUiTest {
 
     @get:Rule
-    val composeRule = createComposeRule()
+    val composeRule = createAndroidComposeRule<ComponentActivity>()
 
     private val context: Context get() = RuntimeEnvironment.getApplication()
+
+    private fun previewText() = composeRule.runOnIdle {
+        val root = composeRule.activity.window.decorView.findViewById<android.view.ViewGroup>(R.id.widget_agent_root)
+        root.descendants.filterIsInstance<TextView>().filter { it.getGlobalVisibleRect(android.graphics.Rect()) }
+            .associateBy { it.text.toString() }
+    }
 
     private val spec = AgentWidgetParse.parse(
         """{"title":"Water","blocks":[{"type":"text","id":"status","label":"Status","value":"Up"}]}""",
@@ -129,14 +136,16 @@ class AgentWidgetCardUiTest {
     fun widgetScreenNamesThePageAndPreviewsAnItem() {
         val record = AgentWidgetStore.createOrUpdate(context, todayWidget, "dash", "default")
         composeRule.setContent { AgentWidgetScreen(record.id) {} }
-        composeRule.onNodeWithText("Book dentist").assertIsDisplayed()
+        assertTrue("Book dentist" in previewText())
         composeRule.onNodeWithText("Button \"Done\" saves to Live Page \"today\"", substring = true).assertIsDisplayed()
     }
 
     @Test
     fun itemChoicesPreviewTheirWordingAndDiscloseThePage() {
         composeRule.setContent { AgentWidgetCard(choiceWidget, dashboardId = "dash") }
-        for (label in listOf("Tuesday", "Thursday", "Yes", "No")) composeRule.onNodeWithText(label).assertIsDisplayed()
+        val buttons = previewText()
+        assertTrue(buttons.keys.containsAll(listOf("Tuesday", "Thursday", "Yes", "No")))
+        assertFalse(buttons.keys.any { "$.yes" in it })
         composeRule.onNodeWithText("$.yes", substring = true).assertDoesNotExist()
         composeRule.onNodeWithText("Item buttons can save to Live Page \"today\"", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("Add to home screen").assertIsDisplayed()
@@ -158,8 +167,10 @@ class AgentWidgetCardUiTest {
     @Test
     fun previewShowsChatAndItemCaptions() {
         composeRule.setContent { AgentWidgetCard(todayWidget.copy(chat = true), dashboardId = "dash") }
-        composeRule.onNodeWithText("Morning").assertIsDisplayed()
-        composeRule.onNodeWithContentDescription("Open Bot Chat").assertIsDisplayed()
+        assertTrue("Morning" in previewText())
+        val chat = composeRule.activity.window.decorView.findViewById<android.view.View>(R.id.widget_agent_chat)
+        assertTrue(chat.getGlobalVisibleRect(android.graphics.Rect()))
+        assertEquals("Open Bot Chat", chat.contentDescription)
     }
 
     @Test
@@ -245,13 +256,9 @@ class AgentWidgetCardUiTest {
             {"type":"repeat","items":"$.items","text":"$.title"},
             {"type":"input","placeholder":"Ask here"}]}""")!!
         composeRule.setContent { AgentWidgetCard(preview, dashboardId = "dash") }
-        fun layout(text: String): TextLayoutResult {
-            val results = mutableListOf<TextLayoutResult>()
-            composeRule.onNodeWithText(text).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
-            return results.single()
-        }
-        assertEquals(2, layout("Book dentist").layoutInput.maxLines)
-        assertEquals(androidx.compose.ui.graphics.Color.Black, layout("Ask here").layoutInput.style.color)
+        val text = previewText()
+        assertEquals(2, text.getValue("Book dentist").maxLines)
+        assertEquals(android.graphics.Color.BLACK, text.getValue("Ask here").currentTextColor)
     }
 
     @Test

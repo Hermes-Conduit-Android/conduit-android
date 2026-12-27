@@ -71,6 +71,19 @@ data class AgentWidgetSpec(
 ) {
     val usesLayout get() = layout.isNotEmpty() || pictureWide != null || blocks.size > 8
 
+    val usesLauncherPreview get() = usesLayout || binding is AgentWidgetBinding.Page || tap != null ||
+        chat || health.isNotEmpty() || colors.isNotEmpty() || pictures.isNotEmpty() || picture != null ||
+        maxAge != null || visibility.isNotEmpty() || blocks.any {
+            when (it) {
+                is AgentWidgetBlock.Repeat -> true
+                is AgentWidgetBlock.Text -> it.headline
+                is AgentWidgetBlock.Button -> it.primary || it.action is AgentWidgetAction.Page
+                is AgentWidgetBlock.Stat -> it.empty != null
+                is AgentWidgetBlock.Progress -> it.empty != null
+                else -> false
+            }
+        }
+
     val hasBinding: Boolean get() = binding != null || blocks.any {
         val source = when (it) {
             is AgentWidgetBlock.Text -> it.binding
