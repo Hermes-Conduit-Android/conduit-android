@@ -8,6 +8,7 @@ import app.conduit.android.data.BotWorkPolicy
 import app.conduit.android.data.BotWorkSnapshot
 import app.conduit.android.data.BotWorkStore
 import app.conduit.android.data.BotWorkTransport
+import app.conduit.android.data.AppLock
 import app.conduit.android.data.Credentials
 import app.conduit.android.data.InMemoryCredentialStore
 import app.conduit.android.proto.BotCategoryTag
@@ -363,14 +364,14 @@ class WorkstreamsNavIntegrationTest {
             botRosterResult = BotRosterSnapshot(bots = listOf(BotProfile(name = "garden")))
             botChatRows = listOf(BotChatLookupRow(id = "plants", title = BotMode.CANONICAL_CHAT_TITLE))
         }
-        val chat = async { resolveLinkedBotChat(conn, "garden") }
+        val chat = async { resolveLinkedBotChat(conn, "garden") { true } }
         runCurrent()
         assertFalse(chat.isCompleted)
         assertTrue(conn.botChatFindCalls.isEmpty())
         conn.state.value = SocketState.Open
         assertEquals("plants" to "garden", chat.await())
         conn.state.value = SocketState.Closed
-        assertNull(resolveLinkedBotChat(conn, "garden"))
+        assertNull(resolveLinkedBotChat(conn, "garden") { true })
         assertEquals(15_000L, testScheduler.currentTime)
     }
 
@@ -385,5 +386,18 @@ class WorkstreamsNavIntegrationTest {
         conn.state.value = SocketState.Open
         assertFalse(ready.await())
         assertTrue(awaitLinkedDashboard(conn) { active == "other" })
+    }
+
+    @Test
+    fun widgetChatReportsSignOutAndCallsAndWaitsForUnlock() {
+        val lock = AppLock()
+        val saved = Credentials("https://example.test", app.conduit.android.net.AuthMode.Token("test"), requireBiometric = true)
+        assertEquals("Sign in to this widget's dashboard", widgetOpenError(null, false, lock))
+        assertEquals("Finish the call before opening this widget", widgetOpenError(saved, true, lock))
+        assertNull(widgetOpenError(saved, false, lock))
+        assertTrue(lock.locked.value)
+        lock.unlocked()
+        assertNull(widgetOpenError(saved, false, lock))
+        assertFalse(lock.locked.value)
     }
 }

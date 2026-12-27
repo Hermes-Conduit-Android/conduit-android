@@ -84,6 +84,7 @@ import app.conduit.android.data.BotChatOpener
 import app.conduit.android.data.BotOrderSync
 import app.conduit.android.data.BotWorkStore
 import app.conduit.android.data.ChatMutesApi
+import app.conduit.android.data.AppLock
 import app.conduit.android.data.Credentials
 import app.conduit.android.data.DiagLog
 import app.conduit.android.data.HiddenChatSources
@@ -534,17 +535,23 @@ fun AppNav(
         ) { nav.navigate(it) }
     }
 
-    fun prepareLinkedDashboard(id: String?): Boolean {
-        if (id != null && id != app.dashboardRegistry.activeId()) {
-            val target = app.dashboardRegistry.entry(id)?.credentials() ?: return false
-            if (hasActiveCall() || app.appLock.lockIfNeeded(target)) return false
-            openSavedDashboard(id, target)
-        }
+    fun prepareLinkedDashboard(id: String): Boolean {
+        val target = app.dashboardRegistry.entry(id)?.credentials()
+        val error = widgetOpenError(target, hasActiveCall(), app.appLock)
+        if (error != null) Toast.makeText(app, error, Toast.LENGTH_SHORT).show()
+        if (error != null || app.appLock.locked.value) return false
+        if (id != app.dashboardRegistry.activeId()) openSavedDashboard(id, requireNotNull(target))
         if (connection.state.value != SocketState.Open) app.connection.foregrounded()
         return true
     }
 
     val widgetPage by AgentWidgetOpenBus.page.collectAsStateWithLifecycle()
+    val botLink by BotLinkBus.pending.collectAsStateWithLifecycle()
+    LaunchedEffect(widgetPage, botLink, currentRoute?.destination?.route) {
+        if (currentRoute?.destination?.route == ROUTE_SIGNIN && (widgetPage != null || botLink?.dashboardId != null)) {
+            Toast.makeText(app, tr("Sign in to this widget's dashboard"), Toast.LENGTH_SHORT).show()
+        }
+    }
     if (signedInRoute) widgetPage?.let { request ->
         var api by remember(request) { mutableStateOf<PagesApi?>(null) }
         fun close() { AgentWidgetOpenBus.page.compareAndSet(request, null) }
@@ -580,18 +587,18 @@ fun AppNav(
 
     // A conduit://bot/<profile> link (matching iOS `ConduitAppLink.bot(profile:)`):
     // resolves the bot's canonical Bot Chat and opens it once signed in.
-    val botLink by BotLinkBus.pending.collectAsStateWithLifecycle()
     LaunchedEffect(botLink, currentRoute?.destination?.route) {
         val link = botLink ?: return@LaunchedEffect
         val route = currentRoute?.destination?.route
         if (route == null || route == ROUTE_SIGNIN) return@LaunchedEffect
         val dashboard = link.dashboardId
-        if (!prepareLinkedDashboard(dashboard)) {
-            BotLinkBus.consume()
+        if (dashboard != null && !prepareLinkedDashboard(dashboard)) {
+            if (!app.appLock.locked.value) BotLinkBus.consume()
             return@LaunchedEffect
         }
-        val resolved = resolveLinkedBotChat(connection, link.profile) {
-            dashboard == null || dashboard == app.dashboardRegistry.activeId()
+        val resolved = if (dashboard == null) resolveLinkedBotChat(connection, link.profile)
+        else resolveLinkedBotChat(connection, link.profile) {
+            dashboard == app.dashboardRegistry.activeId()
         }
         if (resolved != null && (dashboard == null || dashboard == app.dashboardRegistry.activeId())) {
             val (botChatId, resolvedProfile) = resolved
@@ -599,7 +606,7 @@ fun AppNav(
             if (botChatId != onScreen) {
                 nav.navigate(ChatStoredRoute.build(botChatId, resolvedProfile))
             }
-        } else Toast.makeText(app, tr("Couldn't open Bot Chat"), Toast.LENGTH_SHORT).show()
+        } else if (dashboard != null) Toast.makeText(app, tr("Couldn't open Bot Chat"), Toast.LENGTH_SHORT).show()
         BotLinkBus.consume()
     }
 
@@ -2133,6 +2140,13 @@ internal fun matchLinkedBot(profile: String, roster: List<BotProfile>): BotProfi
     return renamed.singleOrNull()
 }
 
+internal fun widgetOpenError(target: Credentials?, inCall: Boolean, lock: AppLock): String? {
+    if (target == null) return tr("Sign in to this widget's dashboard")
+    if (inCall) return tr("Finish the call before opening this widget")
+    lock.lockIfNeeded(target)
+    return null
+}
+
 internal suspend fun awaitLinkedDashboard(connection: ConduitConnection, stillActive: () -> Boolean): Boolean =
     withTimeoutOrNull(15_000) { connection.state.first { it == SocketState.Open } } != null && stillActive()
 
@@ -2143,9 +2157,9 @@ internal suspend fun awaitLinkedDashboard(connection: ConduitConnection, stillAc
 internal suspend fun resolveLinkedBotChat(
     connection: ConduitConnection,
     profile: String,
-    stillActive: () -> Boolean = { true },
+    stillActive: (() -> Boolean)? = null,
 ): Pair<String, String>? {
-    if (!awaitLinkedDashboard(connection, stillActive)) return null
+    if (stillActive != null && !awaitLinkedDashboard(connection, stillActive)) return null
     val roster = try {
         connection.botRoster()?.bots.orEmpty()
     } catch (e: CancellationException) {
@@ -2154,7 +2168,7 @@ internal suspend fun resolveLinkedBotChat(
         emptyList()
     }
     val bot = matchLinkedBot(profile, roster) ?: return null
-    if (!stillActive()) return null
+    if (stillActive?.invoke() == false) return null
     val gateway = object : BotChatGateway {
         override suspend fun find(profile: String) = connection.findBotChatSession(profile)
         override suspend fun create(profile: String) = connection.createBotChat(profile)
