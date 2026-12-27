@@ -280,18 +280,18 @@ data class AgentWidgetState(
     val saving: Map<String, Long> = emptyMap(),
     val hidden: Map<String, Long> = emptyMap(),
     val savedUntil: Long = 0,
-    val undo: Undo? = null,
+    /** Exact resolved action to tap time. Choices can share a page key. */
+    val offers: Map<String, Long> = emptyMap(),
     val health: AgentWidgetHealth? = null,
     val undoing: Map<String, Long> = emptyMap(),
 ) {
-    @kotlinx.serialization.Serializable
-    data class Undo(
-        val started: Long, val label: String, val page: String, val key: String, val value: String,
-        val actionKey: String, val placement: Int? = null,
-    ) {
-        val expires get() = started + 10_000L
-        fun available(now: Long = System.currentTimeMillis()) = now in started until expires
+    fun offer(action: AgentWidgetAction.Page, now: Long = System.currentTimeMillis()): Long? {
+        if (offers.isEmpty() || action.undo == null) return null
+        return offers[AgentWidgetLogic.actionKey(action)]?.takeIf { now - it in 0 until 10_000L }
     }
+
+    fun restoring(key: String, now: Long = System.currentTimeMillis()) =
+        undoing[key]?.let { now - it in 0..AgentWidgetLogic.ACTION_STALE_MS } == true
 
     fun busy(key: String, now: Long = System.currentTimeMillis()): Boolean =
         (hidden[key] ?: 0L) > now ||
@@ -931,19 +931,64 @@ object AgentWidgetLogic {
         return rows.map { row -> row.copy(buttons = row.buttons.filter { counts[it.id] == 1 }) }
     }
 
+    // Keep the tapped item at its old position through refreshes, including a page
+    // read that already reflects the save. Other items still get the new answer.
+    fun keepOffers(record: AgentWidgetRecord, answer: JsonObject): JsonObject {
+        val state = record.state
+        if (state.offers.isEmpty() && state.undoing.isEmpty()) return answer
+        val old = state.data ?: record.spec.data ?: return answer
+        var data = answer
+        for (repeat in record.spec.blocks.filterIsInstance<AgentWidgetBlock.Repeat>()) {
+            val before = valueAt(repeat.items, old) as? JsonArray ?: continue
+            val pinned = repeat.rows(old).mapIndexedNotNull { index, row ->
+                row.buttons.firstNotNullOfOrNull { button ->
+                    val action = button.action as? AgentWidgetAction.Page
+                    if (action != null && (state.offer(action) != null || state.restoring(action.key))) action.key to index else null
+                }
+            }.toMap()
+            if (pinned.isEmpty()) continue
+            val incoming = (valueAt(repeat.items, data) as? JsonArray).orEmpty()
+            val items = repeat.rows(data).mapIndexedNotNull { index, row ->
+                incoming[index].takeUnless { row.keys().any(pinned::containsKey) }
+            }.toMutableList()
+            for (index in pinned.values) items.add(minOf(index, items.size), before[index])
+            val path = STEP.findAll(repeat.items).map { it.value }.toList()
+            fun replace(node: JsonElement?, depth: Int): JsonElement {
+                if (depth == path.size) return JsonArray(items)
+                val key = path[depth]
+                if (node is JsonArray) return JsonArray(node.mapIndexed { i, child ->
+                    if (i.toString() == key) replace(child, depth + 1) else child
+                })
+                val obj = (node as? JsonObject).orEmpty()
+                return JsonObject(obj + (key to replace(obj[key], depth + 1)))
+            }
+            data = replace(data, 0) as JsonObject
+        }
+        return data
+    }
+
     /** Resolve labels after checking keys, so a missing label cannot bring a saved item back. */
-    private fun AgentWidgetBlock.Repeat.labeledRows(data: JsonObject?, state: AgentWidgetState? = null): List<AgentWidgetBlock.Repeat> {
+    private fun AgentWidgetBlock.Repeat.labeledRows(
+        data: JsonObject?, state: AgentWidgetState? = null, now: Long = 0,
+    ): List<AgentWidgetBlock.Repeat> {
         val list = valueAt(items, data) as? JsonArray ?: return emptyList()
         return rows(data).mapIndexedNotNull { index, row ->
-            if (state != null && row.keys().any(state::busy)) return@mapIndexedNotNull null
-            if (row.buttons.none { PATH.matches(it.label) }) return@mapIndexedNotNull row
-            row.copy(buttons = row.buttons.mapNotNull { button ->
+            val buttons = row.buttons.mapNotNull { button ->
                 if (!PATH.matches(button.label)) return@mapNotNull button
                 val label = expand(button.label, list[index])?.trim()?.take(AgentWidgetParse.MAX_LABEL)?.trimEnd()
                 if (label.isNullOrEmpty()) return@mapNotNull null
                 // A new label needs its own tap and confirmation.
                 button.copy(id = "${button.id}:${fingerprint(label)}", label = label)
-            })
+            }
+            if (state != null) {
+                val undo = buttons.firstOrNull {
+                    val action = it.action as? AgentWidgetAction.Page
+                    action != null && state.offer(action, now) != null
+                }
+                if (undo != null) return@mapIndexedNotNull row.copy(buttons = listOf(undo.copy(label = tr("Undo"))))
+                if (row.keys().any { state.busy(it, now) && !state.restoring(it, now) }) return@mapIndexedNotNull null
+            }
+            row.copy(buttons = buttons)
         }
     }
 
@@ -981,7 +1026,7 @@ object AgentWidgetLogic {
         } else data
         val display = displayData(spec, bindingData, state, now, clock)
         val rows = spec.blocks.filterIsInstance<AgentWidgetBlock.Repeat>().associateWith { repeat ->
-            repeat.labeledRows(bindingData, state).take(repeat.max)
+            repeat.labeledRows(bindingData, state, now).take(repeat.max)
         }
         val fresh = bindingData != null && spec.maxAge?.let { now < it.expires(bindingData, now) } == true
         fun presentAt(path: String): Boolean {
@@ -1139,7 +1184,7 @@ object AgentWidgetLogic {
             running = state.running.filterKeys { it in same },
             saving = if (samePageSource) state.saving else emptyMap(),
             savedUntil = if (samePageSource) state.savedUntil else 0,
-            undo = state.undo?.takeIf { samePageSource && it.available() },
+            offers = if (samePageSource) state.offers else emptyMap(),
             undoing = if (samePageSource) state.undoing else emptyMap(),
             hidden = if (samePageSource) state.hidden else emptyMap(),
             error = null,
@@ -1240,7 +1285,7 @@ object AgentWidgetCodec {
         if (state.saving.isNotEmpty()) put("saving", times(state.saving))
         if (state.savedUntil > 0) put("savedUntil", state.savedUntil)
         state.health?.let { put("health", Json.encodeToJsonElement(AgentWidgetHealth.serializer(), it)) }
-        state.undo?.let { put("undo", Json.encodeToJsonElement(AgentWidgetState.Undo.serializer(), it)) }
+        if (state.offers.isNotEmpty()) put("offers", times(state.offers))
         if (state.undoing.isNotEmpty()) put("undoing", times(state.undoing))
         if (state.hidden.isNotEmpty()) put("hidden", times(state.hidden))
     }
@@ -1270,7 +1315,7 @@ object AgentWidgetCodec {
             hidden = times("hidden"),
             savedUntil = (obj["savedUntil"] as? JsonPrimitive)?.contentOrNull?.toLongOrNull() ?: 0,
             health = obj["health"]?.let { runCatching { Json.decodeFromJsonElement(AgentWidgetHealth.serializer(), it) }.getOrNull() },
-            undo = obj["undo"]?.let { runCatching { Json.decodeFromJsonElement(AgentWidgetState.Undo.serializer(), it) }.getOrNull() },
+            offers = times("offers"),
             undoing = times("undoing"),
             data = obj["data"] as? JsonObject,
         )

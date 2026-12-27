@@ -269,13 +269,14 @@ object AgentWidgetRefresh {
                 if (!canRefresh(app, record)) continue
                 val saved = AgentWidgetStore.update(context, record.id, record.nonce) { latest ->
                     if (latest.spec != record.spec || latest.dashboardId != record.dashboardId) return@update latest
+                    val data = result.data?.let { AgentWidgetLogic.keepOffers(latest, it) }
                     latest.copy(
                         state = latest.state.copy(
                             values = latest.state.values + result.values,
                             items = latest.state.items + result.items,
-                            data = result.data ?: latest.state.data,
-                            hidden = if (result.data == null || latest.state.hidden.isEmpty()) latest.state.hidden else {
-                                val listed = AgentWidgetLogic.listedKeys(record.spec, result.data)
+                            data = data ?: latest.state.data,
+                            hidden = if (data == null || latest.state.hidden.isEmpty()) latest.state.hidden else {
+                                val listed = AgentWidgetLogic.listedKeys(record.spec, data)
                                 latest.state.hidden.filter { (key, until) -> key in listed && until > now }
                             },
                             error = latest.state.error?.takeIf { it != record.state.error } ?: result.error,

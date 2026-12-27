@@ -137,11 +137,10 @@ class AgentWidgetProvider : AppWidgetProvider() {
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
             }
             TAP_UNDO -> {
-                val offer = record.undoFor(appWidgetId) ?: return
-                if (nonce != record.nonce ||
-                    offer.started.toString() != blockId || offer.actionKey != intent.getStringExtra(AgentWidgetJobService.EXTRA_ACTION_KEY)
-                ) return
-                AgentWidgetJobService.undo(context, record, offer)
+                val action = AgentWidgetLogic.button(record, blockId)?.action as? AgentWidgetAction.Page ?: return
+                val token = intent.getStringExtra(AgentWidgetJobService.EXTRA_ACTION_KEY)
+                if (nonce != record.nonce || action.undo == null || token != record.undoToken(action)) return
+                AgentWidgetJobService.undo(context, record, action, appWidgetId)
             }
             TAP_REFRESH -> AgentWidgetJobService.refreshNow(context, widgetId, manual = true)
             TAP_COUNTER_MINUS, TAP_COUNTER_PLUS -> {
@@ -287,17 +286,11 @@ class AgentWidgetProvider : AppWidgetProvider() {
             if (colors != null) {
                 views.setInt(R.id.widget_agent_fill, "setColorFilter", colors.background)
                 chat?.let { colors.action(it, R.id.widget_agent_chat) }
-                colors.action(views, R.id.widget_agent_undo)
                 views.setTextColor(R.id.widget_agent_health, colors.text)
                 views.setTextColor(R.id.widget_agent_title, colors.text)
                 views.setTextColor(R.id.widget_agent_footer, colors.secondary)
                 views.setTextColor(R.id.widget_agent_status, colors.secondary)
             } else {
-                if (Build.VERSION.SDK_INT >= 31) {
-                    views.setColorStateList(R.id.widget_agent_undo, "setBackgroundTintList", null as android.content.res.ColorStateList?)
-                } else views.setInt(R.id.widget_agent_undo, "setBackgroundResource", R.drawable.widget_agent_pill)
-                views.setViewVisibility(R.id.widget_agent_undo_fill, View.GONE)
-                views.setColorRes(context, R.id.widget_agent_undo, "setTextColor", R.color.widget_agent_text)
                 views.setColorRes(context, R.id.widget_agent_health, "setTextColor", R.color.widget_agent_text)
                 views.setColorRes(context, R.id.widget_agent_title, "setTextColor", R.color.widget_agent_text)
                 views.setColorRes(context, R.id.widget_agent_status, "setTextColor", R.color.widget_agent_text_secondary)
@@ -328,9 +321,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 if (AgentWidgetLogic.today(at) == AgentWidgetLogic.today()) time
                 else DateFormat.getDateFormat(context).format(date) + " " + time
             }
-            val undo = record.undoFor(appWidgetId)
             val footer = when {
-                undo != null -> trf("%s · Undo", undo.label)
                 record.state.error != null -> record.state.error
                 shown.blocks.filterIsInstance<AgentWidgetBlock.Button>().any {
                     (it.action as? AgentWidgetAction.Page)?.key in record.state.saving
@@ -339,27 +330,17 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 updated.isNotEmpty() -> tr("Updated") + " " + updated
                 else -> tr("Tap to refresh")
             }
-            views.setViewVisibility(R.id.widget_agent_footer, if (undo == null) View.VISIBLE else View.GONE)
-            views.setViewVisibility(R.id.widget_agent_undo_box, if (undo == null) View.GONE else View.VISIBLE)
-            if (undo != null) {
-                val label = if (height in 1..130 && shown.chat) tr("Undo") else footer
-                views.setTextViewText(R.id.widget_agent_undo, label)
-                views.setContentDescription(R.id.widget_agent_undo, footer)
-                views.setInt(R.id.widget_agent_undo, "setWidth", pillWidth(context, label))
-                views.setOnClickPendingIntent(R.id.widget_agent_undo,
-                    tap(context, appWidgetId, record, undo.started.toString(), TAP_UNDO, undo.actionKey))
-            }
+            views.setViewVisibility(R.id.widget_agent_footer, View.VISIBLE)
             val fits = addBlocks(context, appWidgetId, record, shown, views, width, height, colors, chartPixels,
-                icons, chat, allowShare, if (undo == null) footer else null)
+                icons, chat, allowShare, footer)
             if (!fits) {
                 return placement(context, appWidgetId, record, shown, size, picture, chartPixels, colors, icons, false)
             }
             return views
         }
 
-        private fun AgentWidgetRecord.undoFor(id: Int) = state.undo?.takeIf {
-            (it.placement ?: placements.firstOrNull() ?: id) == id && it.available()
-        }
+        private fun AgentWidgetRecord.undoToken(action: AgentWidgetAction.Page): String? =
+            state.offer(action)?.let { "$it:${AgentWidgetLogic.actionKey(action)}" }
 
         private fun buttonPaint(context: Context) = android.text.TextPaint().apply {
             textSize = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 14f,
@@ -390,7 +371,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
         private fun addBlocks(
             context: Context, id: Int, record: AgentWidgetRecord, shown: AgentWidgetSpec,
             views: RemoteViews, placementWidth: Int, height: Int, colors: AgentWidgetColors?, chartPixels: Int,
-            icons: Map<String, Bitmap>, chat: RemoteViews?, allowShare: Boolean, status: String?,
+            icons: Map<String, Bitmap>, chat: RemoteViews?, allowShare: Boolean, status: String,
         ): Boolean {
             val modern = record.spec.usesLayout
             val split = placementWidth >= WIDE && shown.layout.values.any { it.right }
@@ -559,7 +540,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
             val narrow = if (allowShare && chat != null && columnWidth > 56 && foot != null && foot.all {
                 it is AgentWidgetBlock.Text || it is AgentWidgetBlock.Stat || it is AgentWidgetBlock.Progress
             }) line(foot, sharing = true).singleOrNull() else null
-            val shared = if (chat != null && narrow != null && status != null) {
+            val shared = if (chat != null && narrow != null) {
                 views.setViewVisibility(R.id.widget_agent_bottom, View.GONE)
                 chat.setViewVisibility(R.id.agent_chat_line, View.VISIBLE)
                 chat.addView(R.id.agent_chat_line, narrow.views)
@@ -568,15 +549,13 @@ class AgentWidgetProvider : AppWidgetProvider() {
             if (shared == null && chat != null) views.addView(R.id.widget_agent_chat_box, chat)
             val label = if (narrow == null) R.id.widget_agent_footer else R.id.widget_agent_status
             if (narrow != null) {
-                views.setViewVisibility(label, if (status == null) View.INVISIBLE else View.VISIBLE)
+                views.setViewVisibility(label, View.VISIBLE)
                 views.setInt(label, "setMaxLines", if (record.state.error == null) 1 else 2)
                 views.setInt(label, "setMaxWidth", (columnWidth * density).roundToInt() + 2 * side)
                 views.setViewPadding(label, side, vertical, side, 0)
             }
-            if (status != null) {
-                views.setTextViewText(label, status)
-                views.setOnClickPendingIntent(label, tap(context, id, record, "", TAP_REFRESH))
-            }
+            views.setTextViewText(label, status)
+            views.setOnClickPendingIntent(label, tap(context, id, record, "", TAP_REFRESH))
             shell = parent?.let { views.apply(context, it) }
             // Reserve only the words. The rest of the 48dp refresh target sits behind the content.
             var topPadding = vertical
@@ -597,8 +576,6 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 shell.findViewById<View>(R.id.widget_agent_title).visibility = View.GONE
                 shell.measure(exact(placementWidth), exact(height))
             }
-            // On very short placements give up the empty status space before clipping Undo.
-            if (narrow != null && status == null && room() == 0) return false
             // The footer can grow when rows are dropped. Only remeasure a headline
             // that needs to give up its caption and use the full width.
             fun fit() = columns.map { column ->
@@ -619,7 +596,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
             }
             var fitted = fit()
             val dropped = columns.indices.any { i -> columns[i].any { it.item != null && it !in fitted[i] } }
-            if (shell != null && dropped && record.state.error == null && status != null) {
+            if (shell != null && dropped && record.state.error == null) {
                 val missingFirst = columns.indices.any { i ->
                     columns[i].any { it.item != null } && fitted[i].none { it.item != null }
                 }
@@ -803,13 +780,15 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 AgentWidgetColors(context, emptyMap()).action(this, view, primary = true)
             }
             val action = button.action
-            val label = action.confirm?.takeIf {
+            val undo = (action as? AgentWidgetAction.Page)?.takeIf { it.undo != null }?.let { record.undoToken(it) }
+            val label = if (undo != null) tr("Undo") else action.confirm?.takeIf {
                 AgentWidgetStore.isConfirmArmed(context, AgentWidgetStore.confirmKey(id, record, button.id, action))
             } ?: button.label
             setTextViewText(view, label)
             if (item != null) setContentDescription(view, trf("%s, %s", label, item))
             val key = if (action is AgentWidgetAction.Page) AgentWidgetLogic.actionKey(action) else null
-            setOnClickPendingIntent(view, tap(context, id, record, button.id, TAP_BUTTON, key))
+            val kind = if (undo == null) TAP_BUTTON else TAP_UNDO
+            setOnClickPendingIntent(view, tap(context, id, record, button.id, kind, undo ?: key))
             return label
         }
 
@@ -839,7 +818,6 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 setViewVisibility(R.id.widget_agent_bottom, View.VISIBLE)
                 setViewVisibility(R.id.widget_agent_gap, View.GONE)
                 setViewVisibility(R.id.widget_agent_header_gap, View.GONE)
-                setViewVisibility(R.id.widget_agent_undo_box, View.GONE)
                 setViewVisibility(R.id.widget_agent_footer, View.VISIBLE)
                 val open = openApp(context, 9001)
                 setViewVisibility(R.id.widget_agent_title, View.VISIBLE)

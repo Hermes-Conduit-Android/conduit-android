@@ -231,8 +231,8 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
   expire after a day or when a refresh stops listing them.
   Page reads and writes require the owning dashboard and an unlocked
   app. `PagesApi.data` names the saved profile even when another is in
-  use. `PagesApi.save` also requires that profile to be active. Undo keeps the resolved value
-  for ten seconds. A lock orders writes to the same key. Undo retires a
+  use. `PagesApi.save` also requires that profile to be active. Each item keeps its own Undo
+  for ten seconds across placements and page refreshes. A lock orders writes to the same key. Undo retires a
   queued save or follows a write already in progress.
   A custom body tap checks the placement, record nonce and target.
   A page tap stays in memory in `AgentWidgetOpenBus` until sign-in and

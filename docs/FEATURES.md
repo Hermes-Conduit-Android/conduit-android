@@ -598,8 +598,7 @@ saves a string under one key. Neither uses the daily call allowance.
 - `"chat": true` adds a button for Bot Chat on this widget’s dashboard and
   profile. When the last bottom line has room beside text, stats or
   progress, the button shares that line and the refresh time moves to
-  the top. Tap the status line to refresh. Undo gets its own row with
-  chat. While locked, a tap opens Conduit.
+  the top. Tap the status line to refresh. While locked, a tap opens Conduit.
 - `health` lists today's Health Connect totals. For example, use
   `"health": ["steps", "water"]`
   beside `"binding": {"kind":"page","page":"today"}`. A stat can read
@@ -644,8 +643,9 @@ saves a string under one key. Neither uses the daily call allowance.
   button and leaves the item text in place. If a refresh changes the
   label or value, tapping the old choice redraws the widget without saving.
 - The page ID is literal and must match across all actions and the binding.
-  Optional `undo` gives the last tap ten seconds to save a different
-  string under the same key and bring the item back. It has the same
+  Optional `undo` replaces the buttons on each tapped item with **Undo**
+  for ten seconds on every placement. Undo restores the buttons at once
+  and saves a different string under the same key. It has the same
   limits as `value`. Only `key`, `value` and `undo` accept paths in a page
   action. The key must resolve
   fully to 1–128 ASCII letters, digits, dots, underscores or hyphens and
@@ -653,7 +653,7 @@ saves a string under one key. Neither uses the daily call allowance.
   for the same button hides that button. Values are strings limited to
   500 characters.
 - A standalone page button without Undo briefly shows **Saved** on success.
-  A repeated item disappears on tap. A failed save brings it back with a reason.
+  Without Undo a repeated item disappears on tap. A failed save brings it back with a reason.
   A successful save hides it until a refresh drops it from the list or
   24 hours pass, whichever comes first. For recurring items, change the
   key each day. Page buttons save only while the widget's dashboard and

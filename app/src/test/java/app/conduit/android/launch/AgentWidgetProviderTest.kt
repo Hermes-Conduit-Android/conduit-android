@@ -319,7 +319,7 @@ class AgentWidgetProviderTest {
     }
 
     @Test
-    fun twoPlacementsShareEditsAndAnswersButUndoStaysWithTheTap() {
+    fun twoPlacementsShareEditsAnswersAndUndo() {
         val manager = org.robolectric.Shadows.shadowOf(AppWidgetManager.getInstance(context))
         val other = manager.createWidget(AgentWidgetProvider::class.java, R.layout.widget_agent)
         val saved = AgentWidgetStore.createOrUpdate(context, reversible, "dash", "default")
@@ -342,13 +342,16 @@ class AgentWidgetProviderTest {
         provider.onReceive(context, Intent(done).putExtra(AgentWidgetProvider.EXTRA_NONCE, "stale"))
         assertTrue(jobs().isEmpty())
         provider.onReceive(context, done)
-        for (id in ids) assertEquals("Water the plants", view(id).findViewById<TextView>(R.id.agent_repeat_text).text)
-        assertEquals(View.GONE, view(appWidgetId).findViewById<View>(R.id.widget_agent_undo_box).visibility)
-        val undo = tap(view(other).findViewById(R.id.widget_agent_undo))
-        provider.onReceive(context, Intent(undo).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId))
+        for (id in ids) {
+            assertEquals("Book dentist", view(id).findViewById<TextView>(R.id.agent_repeat_text).text)
+            assertEquals("Undo", view(id).findViewById<TextView>(R.id.agent_repeat_first).text)
+        }
+        val undo = tap(view(appWidgetId).findViewById(R.id.agent_repeat_first))
+        provider.onReceive(context, Intent(undo).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, -1))
         assertEquals(1, jobs().size)
         provider.onReceive(context, undo)
         assertEquals(2, jobs().size)
+        for (id in ids) assertEquals("Done", view(id).findViewById<TextView>(R.id.agent_repeat_first).text)
         provider.onDeleted(context, intArrayOf(other))
         assertEquals(setOf(appWidgetId), AgentWidgetStore.all(context).single().placements)
         assertNotNull(scheduler.getPendingJob(AgentWidgetJobService.JOB_ID_REFRESH))
@@ -909,34 +912,63 @@ class AgentWidgetProviderTest {
         assertEquals("Changed — tap again", AgentWidgetStore.get(context, record.id)!!.state.error)
     }
 
+    private val doneToken = AgentWidgetLogic.actionKey(AgentWidgetAction.Page("day", "done", "yes", null, "no"))
+
     private val reversible = AgentWidgetParse.parse(
         """{"title":"Today","blocks":[{"type":"repeat","items":"$.items","text":"$.title","buttons":[
            {"label":"Done","action":{"kind":"page","page":"today","key":"tick.$.id","value":"done","undo":"$.id"}}]}]}""",
     )!!.copy(data = todayWidget.data)
 
     @Test
-    fun undoOnlyAcceptsTheLatestTapOnThisPlacement() {
-        val record = AgentWidgetStore.createOrUpdate(context, reversible, "dash", "default")
+    fun eachRowCanUndoOnceInEitherOrderAcrossRefreshes() {
+        val provider = AgentWidgetProvider()
+        for (order in listOf(listOf(0, 1), listOf(1, 0))) {
+            val record = AgentWidgetStore.createOrUpdate(context, reversible, "dash", "default")
+            AgentWidgetStore.bind(context, appWidgetId, record.id)
+            fun button(i: Int) = rows().getChildAt(i).findViewById<TextView>(R.id.agent_repeat_first)
+            val before = jobs().size
+            val intents = (0..1).map { i ->
+                nextTap()
+                provider.onReceive(context, tap(button(i)))
+                assertEquals("Undo", button(i).text)
+                tap(button(i))
+            }
+            assertEquals("Undo, Book dentist", button(0).contentDescription)
+            val saved = AgentWidgetStore.get(context, record.id)!!
+            val refreshed = AgentWidgetLogic.keepOffers(saved, kotlinx.serialization.json.JsonObject(emptyMap()))
+            AgentWidgetStore.updateState(context, record.id) { it.copy(data = refreshed) }
+            assertEquals("Undo", button(1).text)
+            val action = AgentWidgetAction.Page("today", "tick.a", "done", null, "a")
+            val start = saved.state.offers.getValue(AgentWidgetLogic.actionKey(action))
+            assertNull(saved.state.offer(action, start + 10_000))
+            provider.onReceive(context, Intent(intents.last()).putExtra(AgentWidgetProvider.EXTRA_NONCE, "old"))
+            provider.onReceive(context, Intent(intents.last()).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, -1))
+            assertEquals(before + 2, jobs().size)
+            for (i in order) {
+                repeat(2) { provider.onReceive(context, intents[i]) }
+                assertEquals("Done", button(i).text)
+            }
+            assertEquals(before + 4, jobs().size)
+            assertTrue(AgentWidgetStore.get(context, record.id)!!.state.offers.isEmpty())
+            AgentWidgetStore.updateState(context, record.id) { AgentWidgetState() }
+        }
+    }
+
+    @Test
+    fun headlineUndoesTheExactChoiceEvenWhenBothButtonsWriteTheSameKey() {
+        val spec = AgentWidgetParse.parse("""{"title":"Day","data":{"items":[{"choice":"Tue"}]},"blocks":[
+            {"type":"repeat","style":"headline","items":"$.items","text":"Choose a day","buttons":[
+                {"label":"Mon","action":{"kind":"page","page":"day","key":"pick","value":"1","undo":"a"}},
+                {"label":"$.choice","action":{"kind":"page","page":"day","key":"pick","value":"2","undo":"b"}}]}]}""")!!
+        val record = AgentWidgetStore.createOrUpdate(context, spec, "dash", "default")
         AgentWidgetStore.bind(context, appWidgetId, record.id)
         val provider = AgentWidgetProvider()
-        fun done(): Intent {
-            provider.onReceive(context, tap(rows().findViewById(R.id.agent_repeat_first)))
-            val undo = inflate(appWidgetId).findViewById<TextView>(R.id.widget_agent_undo)
-            assertEquals("Done · Undo", undo.text)
-            return tap(undo)
-        }
-        val first = done()
-        nextTap()
-        val last = done()
-        provider.onReceive(context, first)
-        provider.onReceive(context, Intent(last).putExtra(AgentWidgetProvider.EXTRA_NONCE, "old"))
-        provider.onReceive(context, Intent(last).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, -1))
-        assertEquals(2, jobs().size)
-        val offer = AgentWidgetStore.get(context, record.id)!!.state.undo!!
-        assertFalse(offer.available(offer.started + 10_000))
-        repeat(2) { provider.onReceive(context, last) }
-        assertEquals(3, jobs().size)
-        assertNull(AgentWidgetStore.get(context, record.id)!!.state.undo)
+        provider.onReceive(context, tap(rows().findViewById(R.id.agent_repeat_second)))
+        val button = rows().findViewById<TextView>(R.id.agent_repeat_first)
+        assertEquals("Undo, Choose a day", button.contentDescription)
+        provider.onReceive(context, tap(button))
+        assertEquals("b", jobs().single { it.extras.containsKey("undo") }.extras.getString("undo"))
+        assertEquals("Tue", rows().findViewById<TextView>(R.id.agent_repeat_second).text)
     }
 
     @Test
@@ -949,22 +981,27 @@ class AgentWidgetProviderTest {
             AgentWidgetStore.bind(context, appWidgetId, record.id)
             val provider = AgentWidgetProvider()
             fun next() = requireNotNull(server.takeRequest(3, java.util.concurrent.TimeUnit.SECONDS)).body.readUtf8()
-            for (order in listOf("queued", "running", "failed")) {
+            for (order in listOf("queued", "running", "finished", "failed")) {
                 nextTap()
                 val old = jobs().map { it.id }
                 provider.onReceive(context, tap(rows().findViewById(R.id.agent_repeat_first)))
                 val save = jobs().single { it.id !in old }
-                val undo = tap(inflate(appWidgetId).findViewById(R.id.widget_agent_undo))
+                val undo = tap(inflate(appWidgetId).findViewById(R.id.agent_repeat_first))
                 val write = if (order == "queued") null else launch(Dispatchers.IO) {
                     AgentWidgetJobService.savePage(context, app, save.extras)
                 }
                 if (write != null) assertEquals("""{"value":"done"}""", next())
+                if (order == "finished") {
+                    server.enqueue(MockResponse().setBody("{}"))
+                    write!!.join()
+                }
                 provider.onReceive(context, undo)
+                assertEquals("Done", rows().findViewById<TextView>(R.id.agent_repeat_first).text)
                 val reverse = jobs().single { it.id !in old && it.id != save.id }
                 val job = launch(start = CoroutineStart.UNDISPATCHED) {
                     AgentWidgetJobService.savePage(context, app, reverse.extras)
                 }
-                if (write != null) server.enqueue(MockResponse().setBody("{}"))
+                if (write != null && order != "finished") server.enqueue(MockResponse().setBody("{}"))
                 server.enqueue(MockResponse().setResponseCode(if (order == "failed") 403 else 200).setBody("{}"))
                 write?.join()
                 job.join()
@@ -975,8 +1012,8 @@ class AgentWidgetProviderTest {
                 scheduler.cancel(AgentWidgetJobService.JOB_AFTER_SAVE)
                 assertEquals(if (order == "failed") 1 else 2, rows().childCount)
             }
-            assertEquals("Couldn't undo", AgentWidgetStore.get(context, record.id)!!.state.error)
-            assertEquals(5, server.requestCount)
+            assertEquals("Couldn't undo. No permission to save", AgentWidgetStore.get(context, record.id)!!.state.error)
+            assertEquals(7, server.requestCount)
         }
     }
 
@@ -1233,7 +1270,7 @@ class AgentWidgetProviderTest {
         AgentWidgetStore.bind(context, appWidgetId, record.id)
         AgentWidgetProvider().onReceive(context, tap(rows().findViewById(R.id.agent_repeat_first)))
         val root = inflate(appWidgetId)
-        val undo = root.findViewById<TextView>(R.id.widget_agent_undo)
+        val undo = root.findViewById<TextView>(R.id.agent_repeat_first)
         assertEquals(android.graphics.Color.BLACK, undo.currentTextColor)
         val chat = root.findViewById<ImageView>(R.id.widget_agent_chat)
         assertEquals(PorterDuffColorFilter(android.graphics.Color.BLACK, PorterDuff.Mode.SRC_ATOP), chat.colorFilter)
@@ -1532,8 +1569,10 @@ class AgentWidgetProviderTest {
     fun chatSharesTheLastLineAndUndoKeepsTheHeadingInPlace() {
         val spec = AgentWidgetParse.parse("""{"title":"Day","chat":true,"blocks":[
             {"type":"text","style":"headline","value":"Today"},
+            {"type":"repeat","items":"$.items","text":"Read","buttons":[
+                {"label":"Done","action":{"kind":"page","page":"day","key":"done","value":"yes","undo":"no"}}]},
             {"type":"text","place":"bottom","side":"right","value":"Steps"},
-            {"type":"progress","place":"bottom","side":"right","beside":true,"value":0.5}]}""")!!
+            {"type":"progress","place":"bottom","side":"right","beside":true,"value":0.5}],"data":{"items":[{}]}}""")!!
         val record = AgentWidgetRecord("day", spec, "dash", "default")
         for (rtl in listOf(false, true)) for (scale in listOf(1f, 1.5f)) for (width in listOf(378, 721)) {
             val ctx = context.createConfigurationContext(android.content.res.Configuration(context.resources.configuration).apply {
@@ -1563,19 +1602,19 @@ class AgentWidgetProviderTest {
             assertEquals("chat", tap(root.findViewById(R.id.widget_agent_chat)).getStringExtra(AgentWidgetProvider.EXTRA_TAP))
             if (width == 721) assertEquals(chat.bottom, root.bounds(R.id.agent_half_0).bottom)
 
-            val undo = AgentWidgetState.Undo(System.currentTimeMillis(), "Done", "day", "done", "no", "key")
-            val saving = draw(AgentWidgetState(undo = undo))
+            val undo = mapOf(doneToken to System.currentTimeMillis())
+            val saving = draw(AgentWidgetState(offers = undo))
             assertEquals(root.bounds(R.id.agent_headline).top, saving.bounds(R.id.agent_headline).top)
-            assertEquals(saving.bounds(R.id.widget_agent_chat).bottom, saving.bounds(R.id.widget_agent_undo).bottom)
-            assertEquals(View.GONE, saving.findViewById<View>(R.id.agent_chat_line).visibility)
+            assertEquals(chat, saving.bounds(R.id.widget_agent_chat))
+            assertEquals(View.VISIBLE, saving.findViewById<View>(R.id.agent_chat_line).visibility)
             val error = draw(AgentWidgetState(error = "Try again", health = AgentWidgetHealth("", "", 0, emptyMap(), true)))
             assertEquals("Try again", error.findViewById<TextView>(R.id.widget_agent_status).text)
             assertTrue(error.bounds(R.id.widget_agent_health).height() >= 48)
             assertTrue(error.findViewById<View>(R.id.widget_agent_health).isClickable)
-            val short = drawPlacement(ctx, record.copy(state = AgentWidgetState(undo = undo,
-                health = AgentWidgetHealth("", "", 0, emptyMap(), true))), width, 110)
-            assertTrue(short.bounds(R.id.widget_agent_undo).bottom <= 110)
-            assertTrue(short.bounds(R.id.widget_agent_undo).height() >= 48)
+            val short = drawPlacement(ctx, record.copy(state = AgentWidgetState(offers = undo)), width, 110)
+            assertEquals("Undo", short.findViewById<TextView>(R.id.agent_repeat_first).text)
+            assertTrue(short.bounds(R.id.agent_repeat_first).bottom <= 110)
+            assertTrue(short.bounds(R.id.agent_repeat_first).height() >= 48)
         }
     }
 
@@ -1639,7 +1678,9 @@ class AgentWidgetProviderTest {
             {"type":"repeat","items":"$.items","style":"headline","text":"Choose","buttons":[
                 {"label":"Yes","action":{"kind":"refresh"}},{"label":"Friday","action":{"kind":"refresh"}}]},
             {"type":"repeat","items":"$.items","text":"Water the plants","buttons":[
-                {"label":"Done","action":{"kind":"refresh"}}]}]}""")!!
+                {"label":"Done","action":{"kind":"refresh"}}]},
+            {"type":"repeat","items":"$.items","text":"Read","buttons":[
+                {"label":"Done","action":{"kind":"page","page":"day","key":"done","value":"yes","undo":"no"}}]}]}""")!!
         for (rtl in listOf(false, true)) for (scale in listOf(1f, 1.5f, 2f)) {
             val config = android.content.res.Configuration(context.resources.configuration).apply {
                 fontScale = scale
@@ -1647,8 +1688,8 @@ class AgentWidgetProviderTest {
             }
             val ctx = context.createConfigurationContext(config)
             ctx.applicationInfo.flags = ctx.applicationInfo.flags or android.content.pm.ApplicationInfo.FLAG_SUPPORTS_RTL
-            val undo = AgentWidgetState.Undo(System.currentTimeMillis(), "Done", "day", "done", "no", "key")
-            val record = AgentWidgetRecord("day", spec, "dash", "default", state = AgentWidgetState(undo = undo))
+            val undo = mapOf(doneToken to System.currentTimeMillis())
+            val record = AgentWidgetRecord("day", spec, "dash", "default", state = AgentWidgetState(offers = undo))
             val root = drawPlacement(ctx, record, 500, 450)
             val chat = root.findViewById<View>(R.id.widget_agent_chat)
             assertEquals(48, chat.width)
@@ -1678,7 +1719,7 @@ class AgentWidgetProviderTest {
             val done = pill("Done", 14)
             val edge = bounds(chat)
             assertEquals(if (rtl) edge.left else edge.right, if (rtl) done.left else done.right)
-            assertFalse(android.graphics.Rect.intersects(edge, pill("Done · Undo", 14)))
+            assertFalse(android.graphics.Rect.intersects(edge, pill("Undo", 14)))
         }
     }
 
@@ -1691,8 +1732,10 @@ class AgentWidgetProviderTest {
             {"type":"repeat","items":"$.items","text":"$.name","style":"headline","buttons":[
                 {"label":"Wednesday","action":{"kind":"refresh"}},{"label":"Sunday","action":{"kind":"refresh"}}]},
             {"type":"text","side":"right","value":"Walk"},
-            {"type":"text","side":"right","beside":true,"value":"Read"}]}""")!!
-        val ids = setOf(R.id.widget_agent_chat, R.id.widget_agent_health, R.id.widget_agent_undo,
+            {"type":"text","side":"right","beside":true,"value":"Read"},
+            {"type":"repeat","items":"$.items","text":"Read","buttons":[
+                {"label":"Done","action":{"kind":"page","page":"day","key":"done","value":"yes","undo":"no"}}]}]}""")!!
+        val ids = setOf(R.id.widget_agent_chat, R.id.widget_agent_health,
             R.id.agent_repeat_first, R.id.agent_repeat_second)
         for (rtl in listOf(false, true)) for (dark in listOf(false, true)) for (scale in listOf(1f, 1.5f, 2f)) {
             val config = android.content.res.Configuration(context.resources.configuration).apply {
@@ -1708,14 +1751,21 @@ class AgentWidgetProviderTest {
             for ((width, height) in sizes) {
                 val now = System.currentTimeMillis()
                 val state = AgentWidgetState(
-                    undo = AgentWidgetState.Undo(now, "Done", "day", "done", "no", "key"),
+                    offers = mapOf(doneToken to now),
                     health = AgentWidgetHealth("", "", now, emptyMap(), true),
                 )
                 val record = AgentWidgetRecord("day", spec, "dash", "default", state = state)
                 val root = drawPlacement(ctx, record, width, height)
                 val case = "${width}x$height rtl=$rtl dark=$dark scale=$scale"
                 val controls = root.descendants.filter { it.id in ids && it.width > 0 && it.visibility == View.VISIBLE }.toList()
-                assertTrue(case, controls.size >= if (height >= 300) 5 else 3)
+                val footer = root.findViewById<View>(R.id.widget_agent_footer)
+                assertTrue(case, footer.isClickable && footer.visibility == View.VISIBLE)
+                assertTrue(case, controls.size + 1 >= if (height >= 300) 5 else 3)
+                assertTrue(case, controls.any { it.id == R.id.widget_agent_chat })
+                assertTrue(case, controls.any { it.id == R.id.widget_agent_health })
+                if (height >= 300 && scale == 1f) {
+                    assertTrue(case, controls.filterIsInstance<TextView>().any { it.text == "Undo" })
+                }
                 for (view in controls) {
                     val rect = android.graphics.Rect()
                     view.getDrawingRect(rect)

@@ -64,8 +64,7 @@ internal class AgentWidgetColors(context: Context, colors: Map<String, String>) 
                 R.id.agent_counter_minus -> R.id.agent_counter_minus_fill
                 R.id.agent_counter_plus -> R.id.agent_counter_plus_fill
                 R.id.agent_input_hint -> R.id.agent_input_hint_fill
-                R.id.widget_agent_chat -> R.id.widget_agent_chat_fill
-                else -> R.id.widget_agent_undo_fill
+                else -> R.id.widget_agent_chat_fill
             }
             setInt(id, "setBackgroundResource", 0)
             setViewVisibility(image, View.VISIBLE)

@@ -19,6 +19,7 @@ import app.conduit.android.data.AgentWidgetSpec
 import app.conduit.android.data.AgentWidgetState
 import app.conduit.android.data.AgentWidgetStore
 import app.conduit.android.data.tr
+import app.conduit.android.data.trf
 import app.conduit.android.net.DashboardHttpException
 import java.time.LocalDate
 import java.time.ZoneId
@@ -205,7 +206,7 @@ class AgentWidgetJobService : JobService() {
                     start + AgentWidgetLogic.ACTION_STALE_MS + 1
                 }
                 val rollover = if (it.spec.health.isNotEmpty()) midnight else null
-                (pending + listOfNotNull(age, it.state.undo?.expires, it.state.savedUntil, rollover))
+                (pending + it.state.offers.values.map { start -> start + 10_000L } + listOfNotNull(age, it.state.savedUntil, rollover))
                     .filter { time -> time > now }.minOrNull() ?: Long.MAX_VALUE
             } ?: Long.MAX_VALUE
             if (next == Long.MAX_VALUE) return scheduler.cancel(JOB_REDRAW)
@@ -252,10 +253,11 @@ class AgentWidgetJobService : JobService() {
                     if (latest.state.busy(key) || AgentWidgetLogic.button(latest, block.id) != block) return@update latest
                     accepted = true
                     val saving = latest.state.saving.filterValues { started - it in 0..AgentWidgetLogic.ACTION_STALE_MS }
-                    val undo = action.undo?.let {
-                        AgentWidgetState.Undo(started, block.label, action.page, key, it, AgentWidgetLogic.actionKey(action), placement)
-                    }
-                    latest.copy(state = latest.state.copy(saving = saving + (key to started), undo = undo, savedUntil = 0, error = null))
+                    val offers = latest.state.offers.filterValues { started - it in 0 until 10_000L }
+                    latest.copy(state = latest.state.copy(
+                        saving = saving + (key to started), savedUntil = 0, error = null,
+                        offers = if (action.undo == null) offers else offers + (AgentWidgetLogic.actionKey(action) to started),
+                    ))
                 }
                 if (!accepted) return
                 extras.putString(PAGE_KEY, key)
@@ -269,23 +271,26 @@ class AgentWidgetJobService : JobService() {
             enqueue(context, record, extras)
         }
 
-        fun undo(context: Context, record: AgentWidgetRecord, offer: AgentWidgetState.Undo) {
+        fun undo(context: Context, record: AgentWidgetRecord, action: AgentWidgetAction.Page, placement: Int) {
+            val key = action.key
+            val token = AgentWidgetLogic.actionKey(action)
+            val started = record.state.offer(action) ?: return
             var accepted = false
             AgentWidgetStore.updateState(context, record.id, record.nonce) {
-                if (it.undo != offer || !offer.available()) return@updateState it
+                if (it.offer(action) != started) return@updateState it
                 accepted = true
-                it.copy(undo = null, undoing = it.undoing + (offer.key to offer.started))
+                it.copy(offers = it.offers - token, undoing = it.undoing + (key to started))
             }
             if (!accepted) return
             enqueue(context, record, PersistableBundle().apply {
                 putString(AgentWidgetProvider.EXTRA_WIDGET_ID, record.id)
                 putString(AgentWidgetProvider.EXTRA_NONCE, record.nonce)
-                offer.placement?.let { putInt(PLACEMENT, it) }
-                putString(EXTRA_ACTION_KEY, offer.actionKey)
-                putString(PAGE_KEY, offer.key)
-                putLong(STARTED, offer.started)
-                putString(UNDO, offer.value)
-                putString("page", offer.page)
+                putInt(PLACEMENT, placement)
+                putString(EXTRA_ACTION_KEY, token)
+                putString(PAGE_KEY, key)
+                putLong(STARTED, started)
+                putString(UNDO, action.undo)
+                putString("page", action.page)
             })
         }
 
@@ -359,7 +364,7 @@ class AgentWidgetJobService : JobService() {
                         undoing = state.undoing - key,
                         saving = if (error == null) state.saving - key else state.saving,
                         hidden = if (error == null) state.hidden - key else state.hidden,
-                        error = if (error == null) null else tr("Couldn't undo"),
+                        error = if (error == null) null else trf("Couldn't undo. %s", error),
                     ))
                 }
                 if (state.saving[key] != started) return@update latest
@@ -370,11 +375,12 @@ class AgentWidgetJobService : JobService() {
                     val listed = key in AgentWidgetLogic.listedKeys(latest.spec, state.data ?: latest.spec.data)
                     hidden[key] = now + if (listed) HIDE_MS else 1_000L
                 }
+                val token = extras.getString(EXTRA_ACTION_KEY).orEmpty()
                 val standalone = latest.spec.blocks.any { it.id == extras.getString(AgentWidgetProvider.EXTRA_BLOCK_ID) }
                 latest.copy(state = state.copy(
-                    savedUntil = if (standalone && error == null && state.undo == null) now + 4_000 else 0,
+                    savedUntil = if (standalone && error == null && token !in state.offers) now + 4_000 else 0,
                     saving = state.saving - key, hidden = hidden, error = error ?: state.error,
-                    undo = state.undo?.takeUnless { it.key == key && error != null },
+                    offers = if (error == null) state.offers else state.offers - token,
                 ))
             }
             AgentWidgetProvider.refreshRecord(context, record.id)
