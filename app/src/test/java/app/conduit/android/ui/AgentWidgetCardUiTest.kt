@@ -129,9 +129,9 @@ class AgentWidgetCardUiTest {
 
     @Test
     fun cardNamesPicturesBeforeReadingThem() {
-        val spec = todayWidget.copy(pictures = mapOf("dim" to "art/dim.png"), picture = "dim")
+        val spec = todayWidget.copy(pictures = mapOf("dim" to "~/art/dim.png"), picture = "dim")
         composeRule.setContent { AgentWidgetCard(spec, dashboardId = "dash") }
-        composeRule.onNodeWithText("Reads picture \"art/dim.png\"", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Reads dashboard picture \"~/art/dim.png\"", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("Preview picture").assertIsDisplayed()
     }
 }

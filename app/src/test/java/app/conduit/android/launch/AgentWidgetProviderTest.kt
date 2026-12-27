@@ -843,7 +843,7 @@ class AgentWidgetProviderTest {
             val store = InMemoryCredentialStore().apply { save(credentials) }
             ReflectionHelpers.setField(app, "dashboardRegistry", registry)
             ReflectionHelpers.setField(app, "connection", Connection(store, OkHttpClient(), app.appScope))
-            val picture = spec.copy(pictures = mapOf("dim" to "art/dim.png"), picture = "dim")
+            val picture = spec.copy(pictures = mapOf("dim" to "~/art/dim.png"), picture = "dim")
             val record = AgentWidgetStore.createOrUpdate(context, picture, registry.activeId()!!, "garden")
             server.enqueue(MockResponse().setBody("""{"dataUrl":"data:image/png;base64,${java.util.Base64.getEncoder().encodeToString(bytes)}"}"""))
             AgentWidgetPictures.fetch(context, app, record.copy(profile = "other"), null)
@@ -851,7 +851,7 @@ class AgentWidgetProviderTest {
             repeat(2) { AgentWidgetPictures.fetch(context, app, record, null) }
             assertEquals(1, server.requestCount)
             val request = server.takeRequest().requestUrl!!
-            assertEquals("art/dim.png", request.queryParameter("path"))
+            assertEquals("~/art/dim.png", request.queryParameter("path"))
             assertEquals("garden", request.queryParameter("profile"))
             val bitmap = AgentWidgetPictures.cached(context, record, 330, 120)!!
             assertEquals(120, bitmap.height)

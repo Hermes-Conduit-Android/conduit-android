@@ -608,12 +608,15 @@ class AgentWidgetTest {
     @Test
     fun onlyDeclaredPictureNamesCanSelectFiles() {
         val spec = AgentWidgetParse.parse(
-            """{"title":"Today","picture":"$.scene","pictures":{"dim":"art/dim.png","web":"https://example.invalid/a.png",
-              "path":"$.file.png","up":"../a.jpg","extra":"art/extra.webp"},"blocks":[{"type":"text","value":"Today"}]}""",
+            """{"title":"Today","picture":"$.scene","pictures":{"dim":"~/art/dim.png","web":"https://example.invalid/a.png",
+              "path":"$.file.png","up":"../a.jpg","extra":"/art/extra.webp"},"blocks":[{"type":"text","value":"Today"}]}""",
         )!!
-        assertEquals(mapOf("dim" to "art/dim.png"), spec.pictures)
+        assertEquals(mapOf("dim" to "~/art/dim.png"), spec.pictures)
         assertEquals("dim", spec.pictureName(AgentWidgetParse.data("""{"scene":"dim"}""")))
-        assertNull(spec.pictureName(AgentWidgetParse.data("""{"scene":"art/dim.png"}""")))
+        assertNull(spec.pictureName(AgentWidgetParse.data("""{"scene":"~/art/dim.png"}""")))
+        val relative = AgentWidgetParse.parse(AgentWidgetParse.toJson(spec).toString().replace("~/art", "art"))!!
+        assertTrue(relative.pictures.isEmpty())
+        assertEquals(1, relative.blocks.size)
         assertEquals("dim", spec.copy(picture = "dim").pictureName(null))
         assertEquals(spec, AgentWidgetParse.fromJson(AgentWidgetParse.toJson(spec)))
     }

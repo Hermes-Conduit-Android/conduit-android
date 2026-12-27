@@ -502,7 +502,7 @@ saves a string under one key. Neither uses the daily call allowance.
 {
   "title": "Today",
   "chat": true,
-  "pictures": {"dim": "art/dim.png", "bright": "art/bright.webp"},
+  "pictures": {"dim": "~/art/dim.png", "bright": "~/art/bright.webp"},
   "picture": "$.scene",
   "colors": {"background": "#0B1526", "text": "#FFFFFF", "button": "#36497A", "accent": "#F8CA80"},
   "max_age": {"time": "$.checked_at", "minutes": 120},
@@ -533,7 +533,8 @@ saves a string under one key. Neither uses the daily call allowance.
   accent. The phone chooses black or white for buttons and substitutes
   it for text below 4.5:1 contrast against the background.
 - `pictures` names up to four PNG, JPEG or WebP files on the widget's
-  dashboard (2 MiB each). `picture` is a name or a path to a name.
+  dashboard (2 MiB each). Give an absolute path or one starting with
+  `~/`. Relative paths are ignored. `picture` is a name or a path to a name.
   Unknown names leave the background plain. The card lists the files
   before you add the widget. Tap **Preview picture** to load one.
 - `"chat": true` adds a button for Bot Chat on this widget’s dashboard and

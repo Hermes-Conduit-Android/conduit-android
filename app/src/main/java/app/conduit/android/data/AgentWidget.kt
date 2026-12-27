@@ -374,9 +374,10 @@ object AgentWidgetParse {
             picture = root.string("picture"),
             pictures = root.obj("pictures")?.entries.orEmpty().take(4).mapNotNull { (name, value) ->
                 val path = (value as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return@mapNotNull null
-                if (!isSafeId(name) || !WorkspacePaths.isExact(path) || path.length > 512 ||
+                if (!isSafeId(name) || !WorkspacePaths.isExact(path) || !WorkspacePaths.isAbsolute(path) ||
+                    (path.startsWith("~") && !path.startsWith("~/")) || path.length > 512 ||
                     '$' in path || path.any { it.isISOControl() } || path.startsWith("//") ||
-                    (':' in path && !WorkspacePaths.isAbsolute(path)) || ".." in path.split('/', '\\') ||
+                    ".." in path.split('/', '\\') ||
                     path.substringAfterLast('.').lowercase() !in setOf("png", "jpg", "jpeg", "webp")
                 ) return@mapNotNull null
                 name to path
