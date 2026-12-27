@@ -485,7 +485,8 @@ class AgentWidgetTest {
         assertEquals("Tomorrow", row.caption)
         assertEquals(2, row.buttons.size)
         assertEquals(AgentWidgetAction.Page("today", "tick.0", "Done Book dentist", null), row.buttons.first().action)
-        assertEquals("All clear", AgentWidgetLogic.filled(spec, null).block<AgentWidgetBlock.Text>().value)
+        assertTrue(AgentWidgetLogic.filled(spec, null).blocks.isEmpty())
+        assertEquals("All clear", AgentWidgetLogic.filled(spec, AgentWidgetParse.data("{}")).block<AgentWidgetBlock.Text>().value)
     }
 
     @Test
@@ -657,7 +658,7 @@ class AgentWidgetTest {
                 """"$key":"${if (key == field) "item.$.health.steps" else "done"}""""
             }
             val button = """{"type":"button","label":"Done","action":{"kind":"page","page":"today",$fields}}"""
-            val spec = AgentWidgetParse.parse("""{"title":"Today","blocks":[$button,
+            val spec = AgentWidgetParse.parse("""{"title":"Today","health":["steps"],"blocks":[$button,
                 {"type":"repeat","items":"$.items","text":"$.name","buttons":[$button]}]}""")!!
             assertTrue((spec.blocks.single() as AgentWidgetBlock.Repeat).buttons.isEmpty())
         }
@@ -740,5 +741,26 @@ class AgentWidgetTest {
         assertNull(parse("""{"kind":"unknown"}"""))
         assertNull(parse("""{"kind":"open","url":"file:///today"}"""))
         assertNull(parse("""{"kind":"open","url":"https://example.com/${"a".repeat(500)}"}"""))
+    }
+
+    @Test
+    fun localFieldsAreReservedOnlyWhenEnabledAndFreshNeedsAnAnswer() {
+        val spec = AgentWidgetParse.parse("""{"title":"Today","binding":{"kind":"prompt","prompt":"Read"},
+            "blocks":[{"type":"stat","value":"$.health.steps"},{"type":"text","value":"Old","show_if":"$.stale"},
+            {"type":"text","value":"All clear","show_if":"$.fresh","hide_if":"$.items"},
+            {"type":"button","label":"Save","action":{"kind":"page","page":"today","key":"count","value":"$.health.steps"}}]}""")!!
+        val data = AgentWidgetParse.data("""{"health":{"steps":12},"stale":true,"fresh":true,"time":100}""")
+        val old = AgentWidgetLogic.filled(spec, data)
+        assertEquals("12", old.block<AgentWidgetBlock.Stat>().value)
+        assertEquals("Old", old.block<AgentWidgetBlock.Text>().value)
+        assertEquals("12", (old.block<AgentWidgetBlock.Button>().action as AgentWidgetAction.Page).value)
+        val prompt = AgentWidgetLogic.dataPrompt(spec, "Read")
+        assertTrue("$.health.steps" in prompt && "$.stale" in prompt && "$.fresh" !in prompt)
+        val timed = spec.copy(maxAge = AgentWidgetSpec.MaxAge("$.time", 1))
+        assertFalse("$.stale" in AgentWidgetLogic.dataPrompt(timed, "Read"))
+        fun text(now: Long) = AgentWidgetLogic.filled(timed, data, now = now).block<AgentWidgetBlock.Text>().value
+        assertEquals("All clear", text(159999))
+        assertEquals("Old", text(160000))
+        assertEquals("Old", AgentWidgetLogic.filled(timed, null).block<AgentWidgetBlock.Text>().value)
     }
 }

@@ -520,7 +520,7 @@ saves a string under one key. Neither uses the daily call allowance.
        {"label": "Done", "primary": true, "action": {"kind": "page", "page": "today", "key": "tick.$.id", "value": "done", "undo": "false"}},
        {"label": "Later", "action": {"kind": "page", "page": "today", "key": "tick.$.id", "value": "later", "confirm": "Later?"}}
      ]},
-    {"type": "text", "show_if": "$.checked_at", "hide_if": "$.stale", "value": "Up to date"},
+    {"type": "text", "show_if": "$.fresh", "hide_if": "$.items", "value": "All clear"},
     {"type": "progress", "value": "$.progress", "empty": "No progress recorded"}
   ]
 }
@@ -560,7 +560,7 @@ saves a string under one key. Neither uses the daily call allowance.
   is required. The names are `steps`, `distance` (walking and running, m),
   `floors`, `calories_burned` (active only, kcal), `calories_eaten` (kcal),
   `water` (mL), `protein`, `carbs`, `fat` (g) and `caffeine` (mg).
-  Other names are ignored. Only the phone fills `$.health`. Page keys,
+  Other names are ignored. With health enabled only the phone fills `$.health`. Page keys,
   values and Undo values cannot use these paths.
   Tap **Allow reading totals** when adding the widget or open **Widget
   health access** on its page. Background reading is a separate option.
@@ -576,6 +576,9 @@ saves a string under one key. Neither uses the daily call allowance.
   The phone sets `$.stale` for conditions when that time expires, even
   offline. Use epoch seconds or ISO 8601 with an offset. Missing or
   unreadable times and times over five minutes ahead count as stale.
+  Use `"show_if":"$.fresh","hide_if":"$.items"` for **All clear**.
+  Only an unexpired answer with `max_age` is fresh. Before the first
+  answer, `hide_if` on binding data hides the block too.
 - `repeat` reads an array at `items` and shows up to `max` entries
   (default and limit 3), each with `text`, optional `caption` and up to
   two buttons. Repeated buttons can save a page value, refresh or open
