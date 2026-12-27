@@ -381,9 +381,10 @@ biometrics (App Lock), chat indexing is skipped and any previously indexed
 chat shortcuts are cleared so chat titles do not appear on the launcher.
 Indexed chats publish as long-lived dynamic shortcuts bound to the
 `actions.intent.GET_THING` capability (declared in `res/xml/shortcuts.xml`)
-and are capped so **New Chat** and **Talk** always remain. They carry only
-chat/bot titles and dashboard and profile labels — never message previews
-or transcript text. Taps route through the existing
+and fill the shortcuts Android allows an app (often 15) after **New Chat**
+and **Talk**, which always remain. They carry only chat/bot titles and
+dashboard and profile labels — never message previews or transcript text.
+Taps route through the existing
 `conduit://widget/v1/resume`, `conduit://session/…`, and `conduit://bot/…`
 links; if Assistant launches `GET_THING` with only a `thingName` extra and
 no shortcut URI, Conduit resolves it uniquely against indexed chats/bots
@@ -530,7 +531,7 @@ sent; no app can send silently. In-flight sends live in a `ViewModel` so
 rotation does not cancel or duplicate a send. If App Lock is set, the saved
 sign-in must be unlocked first. The sender trims and caps text at 100,000
 characters, can wait up to 25 seconds for a reply, reuses named chats
-(including case-insensitively, up to 40 remembered per profile), and
+(including case-insensitively, up to 500 remembered), and
 recovers from dropped connections and reaped runtimes without duplicating a
 prompt. The result extras carry the full reply text, a shortened spoken
 form, and the outcome.
@@ -886,7 +887,7 @@ made before `session.create` finishes, and shows a notice when a mid-turn
 switch is deferred until the current reply finishes.
 
 The pin at the end of a model's row keeps it in **Pinned**, above the
-providers. **Recent** follows with up to three models switched between lately,
+providers. **Recent** follows with up to five models switched between lately,
 once the catalog has more than eight models. A pinned or recent model that
 Hermes no longer lists is hidden, and returns if the model does. With more than
 one provider, tap a provider's header to fold its models. Search matches every
@@ -2178,7 +2179,7 @@ you are at, no coordinates), **Area** (neighbourhood and city, a position
 to about 1 km, distances to saved places), or **Precise** (the position as
 measured, with accuracy, plus distances). **Saved places** (up to 20;
 Home, Work, Gym, School, or Other) carry a private badge and a geofence
-radius you set with a slider. Host **retention** is yours to set: Latest
+radius you set with a slider, from 100 m to 2 km. Host **retention** is yours to set: Latest
 only, 24 hours, 7 days, 30 days, or 1 year. On Android a position is sent
 when you open Conduit or send a message; background saved-place arrival
 noticing is not built, but with location allowed "all the time" (asked
@@ -2197,7 +2198,7 @@ kind of shop. The host sends only search words, an intent (opportunity,
 errand, or arrival), and a walking circle and a driving circle (50 m to
 5 km, at most six watches) inside the sealed reply to a location batch.
 The phone searches Maps around itself, keeps the nearest few shops (saved
-places first; shops get at most ten of Android's hundred geofences), and
+places first; shops get at most twenty of Android's hundred geofences), and
 watches them with circles sized for how the phone is moving. The host
 hears only the shop's name, when you came near it, and the fix taken then.
 The shop's coordinates stay on the phone and are never sent. Being inside a

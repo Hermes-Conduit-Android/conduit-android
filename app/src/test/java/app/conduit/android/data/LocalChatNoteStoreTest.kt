@@ -193,6 +193,13 @@ class LocalChatNoteStoreTest {
     }
 
     @Test
+    fun `a dashboard keeps hundreds of notes, long ones too`() {
+        val dashboard = "https://many.example"
+        repeat(400) { store.upsert(dashboard, note("slash-notice-chat-1-$it", "x".repeat(1_000), it.toDouble())) }
+        assertEquals(400, store.load(dashboard).size)
+    }
+
+    @Test
     fun `enforces maxNotes and maxBytes on encoded json while keeping newest note`() {
         val dashboard = "https://cap.example"
         val file = File(File(root, ChatCache.scopeKey(dashboard)), "local-notes.json")

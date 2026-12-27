@@ -194,7 +194,11 @@ class LocationSharingTest {
 
     @Test fun `place bounds are held`() {
         val p = LocationSavedPlace(name = "x".repeat(90), kind = LocationPlaceKind.GYM, latitude = 1.0, longitude = 2.0, radius = 5000.0).normalized()
-        assertEquals(40, p.name.length); assertEquals(500.0, p.radius, 0.0)
+        assertEquals(40, p.name.length); assertEquals(2_000.0, p.radius, 0.0)
+        assertEquals(100.0, p.copy(radius = 5.0).normalized().radius, 0.0)
+        // A campus keeps its size when the saved places are read again.
+        val campus = p.copy(radius = 1_200.0)
+        assertEquals(campus, LocationSavedPlace.fromJson(campus.toJson()))
         assertTrue(Regex("^p_[0-9a-f]{12}$").matches(LocationSavedPlace.newId()))
         assertTrue(LocationIds.isValidWireId(LocationIds.batchId()))
     }

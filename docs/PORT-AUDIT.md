@@ -18,6 +18,21 @@ and Android used to. The photo library picker takes the system photo picker's
 own maximum (100 on Android 13, 150 on Android 14 and later). Hermes' own
 limit on a message's attachments still applies when the draft is sent.
 
+## Longer lists than iOS, on purpose
+
+| List | Android | iOS |
+|---|---|---|
+| Bots named in the note under a message with @tags | every bot tagged | 16 |
+| Shops Walking past watches at once | 20, the most the host takes | 10 |
+| Radius of a saved place | up to 2 km | up to 500 m |
+| Hermes' in-chat notices kept, per dashboard | 1,000 in 1 MB | 200 in 256 KB, all together |
+| Named chats Send to Hermes remembers | 500 | 40 |
+| Recent models kept / shown | 20 / 5 | 8 / 3 |
+
+These stay as on iOS because the host refuses or ignores more: 16 ids for one
+muted or open chat, 20 saved places, 6 kinds of shop, 20 unsent shop entries,
+12 Pulse report times, and 5 bots brought to a room.
+
 ## Corrected since 2026-12-09: now built (removed from the gap list)
 
 | Area | What shipped | Evidence in code |

@@ -553,6 +553,15 @@ class BotMentionsTest {
     }
 
     @Test
+    fun `every bot tagged in one message is named in the note`() {
+        val team = (1..20).map { BotProfile(name = "bot$it") }
+        val text = team.joinToString(" ") { "@${it.name}" }
+        assertEquals(team, BotMentions.resolve(text, team, "default"))
+        // Tagging one twice doesn't name it twice.
+        assertEquals(team, BotMentions.resolve("$text $text", team, "default"))
+    }
+
+    @Test
     fun `a mention in CJK prose and full-width punctuation resolves`() {
         assertEquals(listOf("ada"), BotMentions.resolve("你好，@ada 你看", roster, null).map { it.name })
         assertEquals(listOf("ada"), BotMentions.resolve("所以@ada 是對的", roster, null).map { it.name })
