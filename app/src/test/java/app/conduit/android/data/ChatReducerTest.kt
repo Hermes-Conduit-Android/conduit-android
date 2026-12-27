@@ -227,9 +227,10 @@ class ChatReducerTest {
         val approval = Approval(LIVE, "req-9", "ls", description = null)
         val failed = reduce(empty, StreamEvent.ApprovalRequest(LIVE, approval)).copy(error = "Hermes didn't take that")
 
-        val ended = ChatReducer.expireApproval(failed, approval)
+        val ended = ChatReducer.expireApproval(failed, approval, answerError = "Hermes didn't take that")
         assertEquals(ApprovalStatus.Expired, ended.approval?.status)
         assertNull(ended.error)
+        assertEquals("another error stays", "Hermes didn't take that", ChatReducer.expireApproval(failed, approval).error)
 
         val another = Approval(LIVE, "req-10", "pwd", description = null)
         assertEquals("another card is left alone", failed, ChatReducer.expireApproval(failed, another))

@@ -241,6 +241,9 @@ class ChatViewModel(
     /** The check on a card drawn from a notification, while it waits. */
     private var waitingApprovalWatch: Job? = null
 
+    /** The banner a failed answer to such a card left, which goes if the card ends. */
+    private var waitingAnswerError: String? = null
+
     // source of truth
     private val _source = MutableStateFlow(
         ChatState(messages = initialMessages, busy = initialBusy, streaming = false),
@@ -2651,7 +2654,7 @@ class ChatViewModel(
                 if (card == null || card.status == ApprovalStatus.Expired || !card.asksSameAs(inline)) return@launch
                 // While an answer is on its way, that answer says how it went.
                 if (stands == false && card.status == ApprovalStatus.Pending) {
-                    applyImmediate { ChatReducer.expireApproval(it, inline) }
+                    applyImmediate { ChatReducer.expireApproval(it, inline, waitingAnswerError) }
                     settleWaitingApproval(inline)
                     return@launch
                 }
@@ -2685,6 +2688,11 @@ class ChatViewModel(
             } catch (_: Throwable) {
                 ApprovalAnswerOutcome.Failed
             }
+            val failure = NotificationActions.notSent(outcome, approve = postChoice != "deny")?.body
+                ?: approvalFailure(IllegalStateException("waiting approval unanswered"))
+            if (outcome != ApprovalAnswerOutcome.Answered && outcome != ApprovalAnswerOutcome.NotWaiting) {
+                waitingAnswerError = failure
+            }
             applyImmediate { s ->
                 val shown = s.approval
                 if (shown != null && shown.asksSameAs(approval)) {
@@ -2692,13 +2700,9 @@ class ChatViewModel(
                         s.copy(approval = null)
                     } else if (outcome == ApprovalAnswerOutcome.NotWaiting) {
                         // Its answer would be refused every time: the card says so and takes no more.
-                        ChatReducer.expireApproval(s, approval)
+                        ChatReducer.expireApproval(s, approval, waitingAnswerError)
                     } else {
-                        s.copy(
-                            approval = shown.copy(status = ApprovalStatus.Pending),
-                            error = NotificationActions.notSent(outcome, approve = postChoice != "deny")?.body
-                                ?: approvalFailure(IllegalStateException("waiting approval unanswered")),
-                        )
+                        s.copy(approval = shown.copy(status = ApprovalStatus.Pending), error = failure)
                     }
                 } else {
                     s

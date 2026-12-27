@@ -300,6 +300,25 @@ class NeedsYouWorkstreamsTest {
     }
 
     @Test
+    fun `NeedsYouStore dropApproval keeps a read from before the answer out, on a scoped store too`() {
+        var nowMs = 1_000_000L
+        val store = NeedsYouStore(clockMs = { nowMs })
+        val approval = NeedsYouItem(
+            waitId = "w1",
+            profile = "default",
+            kind = NeedsYouKind.APPROVAL,
+            sessionIds = listOf("s1"),
+        )
+        store.apply(listOf(approval), profile = "default", dashboardId = "dash-b")
+
+        store.dropApproval(listOf("s1"), profile = "default")
+        nowMs += 5_000L
+        store.apply(listOf(approval), profile = "default", dashboardId = "dash-b")
+
+        assertTrue("a read that left before the answer can't bring it back", store.items.value.isEmpty())
+    }
+
+    @Test
     fun `NeedsYouStore dropApproval ignores an answer from another dashboard`() {
         val store = NeedsYouStore(clockMs = { 1_000_000L })
         val approval = NeedsYouItem(

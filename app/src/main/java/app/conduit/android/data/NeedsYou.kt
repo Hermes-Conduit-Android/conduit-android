@@ -341,6 +341,7 @@ class NeedsYouStore(
     fun dropApproval(sessionIds: Collection<String>, profile: String?, dashboardId: String? = null) {
         synchronized(lock) {
             if (dashboardId != null && dashboardId != this.dashboardId) return
+            val scope = this.dashboardId
             val (ended, kept) = _items.value.partition { item ->
                 item.kind == NeedsYouKind.APPROVAL &&
                     (profile == null || item.profile.equals(profile, ignoreCase = true)) &&
@@ -349,7 +350,7 @@ class NeedsYouStore(
             if (ended.isEmpty()) return
             val now = clockMs()
             pruneAnsweredLocked(now)
-            ended.forEach { answeredWaits += AnsweredWait(it.waitId, it.profile, now, dashboardId) }
+            ended.forEach { answeredWaits += AnsweredWait(it.waitId, it.profile, now, scope) }
             _items.value = kept
         }
     }

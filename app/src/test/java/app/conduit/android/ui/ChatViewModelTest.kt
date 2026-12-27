@@ -1066,6 +1066,18 @@ class ChatViewModelTest {
     }
 
     @Test
+    fun `an error that isn't the answer's stays when the card ends`() = runTest {
+        val conn = FakeConnection().apply { waitingApprovalStands += listOf(true, false) }
+        val vm = openTap(conn, mutableListOf())
+        vm.attachmentFailed("Couldn't attach that file.")
+
+        advanceUntilIdle()
+
+        assertEquals(ApprovalStatus.Expired, vm.state.value.approval?.status)
+        assertEquals("Couldn't attach that file.", vm.state.value.error)
+    }
+
+    @Test
     fun `an answer that failed leaves no error beside the card the list ended`() = runTest {
         val conn = FakeConnection().apply { waitingApprovalStands += listOf(true, false) }
         conn.waitingApprovalOutcome = ApprovalAnswerOutcome.Failed
