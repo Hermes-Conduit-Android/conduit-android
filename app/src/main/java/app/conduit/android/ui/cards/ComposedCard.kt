@@ -380,6 +380,14 @@ private fun ComposedElementView(
             )
         }
         CardElementKind.Button -> Unit
+        CardElementKind.Chart, CardElementKind.Table -> Column(
+            modifier = if (inRow) Modifier.width(240.dp) else Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            element.label?.let { Text(it, color = ConduitColors.TextSecondary, fontSize = 12.sp) }
+            element.chart?.let { ChartView(it) }
+            element.table?.let { TableView(it) }
+        }
     }
 }
 

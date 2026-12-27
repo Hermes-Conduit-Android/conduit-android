@@ -31,7 +31,7 @@ class CardCodeTest {
     fun `the plugin's own examples read as the plugin reads them`() {
         val file = javaClass.getResource("/fixtures/composed_card_vectors.json")!!.readText()
         val cases = json(file).jsonObject.getValue("cases").jsonArray.map { it.jsonObject }
-        assertEquals(14, cases.size)
+        assertEquals(18, cases.size)
         for (case in cases) {
             val read = Cards.cards(case.getValue("input")).filterIsInstance<ComposedCard>().map { it.json }
             val expected = case.getValue("output").jsonArray.filter { it.jsonObject.string("type") == "composed" }
@@ -74,6 +74,46 @@ class CardCodeTest {
         assertEquals("Shop for 6", card.actions[0].target)
         assertEquals("Shop", card.actions[0].label)
         assertEquals("https://example.com/", card.actions[1].target)
+    }
+
+    private val runs = composed(
+        """{"type":"composed","code":"function derive() { return {}; }","sections":[{"items":[
+          {"kind":"chart","label":"Runs","chart":{"kind":"histogram","labels":["a","b"],"series":[{"name":"S","values":[1,2]}],"unit":"km"},
+           "bind":[{"to":"labels","expr":"l"},{"to":"values","expr":"v"}]},
+          {"kind":"table","table":{"columns":["A","B"],"rows":[["x","1"]]},"bind":[{"to":"rows","expr":"r"}]}]}]}""",
+    )
+
+    private fun drawn(chart: String, table: String): List<CardElement> = runs.redrawn(
+        CardCode.checked(runs.json, json("""{"sections":[{"items":[{"chart":$chart},{"table":$table}]}]}""").jsonObject),
+    ).sections.single().elements
+
+    @Test
+    fun `a chart and a table take what the card's code worked out`() {
+        val (chart, table) = drawn(
+            """{"kind":"line","unit":"no","labels":["a","b","c"],"series":[{"name":"no","values":[1,2.5,3]}]}""",
+            """{"columns":["no"],"rows":[["y","2"],["z","3"]]}""",
+        )
+        assertEquals(
+            CardChart(CardChartKind.Histogram, listOf("a", "b", "c"), listOf(CardChartSeries("S", listOf(1.0, 2.5, 3.0))), "km"),
+            chart.chart,
+        )
+        assertEquals(CardTable(listOf("A", "B"), listOf(listOf("y", "2"), listOf("z", "3"))), table.table)
+        // A filter can leave none.
+        assertEquals(emptyList<List<String>>(), drawn("{}", """{"rows":[]}""")[1].table!!.rows)
+    }
+
+    @Test
+    fun `a chart and a table stay as they came when the values don't fit`() {
+        val many = List(61) { "1" }.joinToString(",")
+        for (chart in listOf(
+            "null", """{"labels":["a"],"series":[{"values":[1,2]}]}""", """{"labels":["a","b"],"series":[{"values":[1,"x"]}]}""",
+            """{"labels":["a","b"],"series":[{"values":[1,1e13]}]}""", """{"labels":["a","b"],"series":[{"values":[1,-1]}]}""",
+            """{"labels":["a","b"],"series":[]}""", """{"labels":[$many],"series":[{"values":[$many]}]}""",
+        )) assertEquals(chart, listOf(1.0, 2.0), drawn(chart, "null")[0].chart!!.series.single().values)
+        val rows = List(51) { """["x","1"]""" }.joinToString(",")
+        for (table in listOf("""{"rows":[["x"]]}""", """{"rows":"x"}""", """{"rows":[["x",2]]}""", """{"rows":[$rows]}""")) {
+            assertEquals(table, listOf(listOf("x", "1")), drawn("null", table)[1].table!!.rows)
+        }
     }
 
     @Test

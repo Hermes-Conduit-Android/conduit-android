@@ -1716,6 +1716,13 @@ assets:
   match your other Conduits, and Hermes hears what changed with your next
   message. If a tick can't be saved it is undone and the chat says why. A
   plugin without the route keeps ticks only while the app runs.
+- **Charts and tables.** They have cards of their own, and can also sit inside
+  a card Hermes builds, between its text and buttons, with a label above. In
+  an interactive card a chart's labels and values and a table's rows can
+  follow the card's state. Charts are lines, bars, areas, pies, donuts,
+  stacked bars, scatters, ranges, waterfalls, histograms, bars with lines
+  over them, and heatmaps, with up to 60 labels. A tap on a table's column
+  sorts by it.
 - **Interactive cards.** A card Hermes builds can carry its own state and
   code (a recipe scaler, a counter): sliders, steppers, segmented choices and
   its own buttons change what it shows at once, without a message to Hermes.

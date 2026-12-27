@@ -4,6 +4,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 import java.text.Collator
 import kotlin.math.abs
 
@@ -170,9 +171,41 @@ data class CardTable(
             return cut(text, max)
         }
 
-        internal fun columnCell(value: JsonElement?): String = cell(value, 40)
+        internal const val MaxRows = 50
+        internal const val MaxCell = 80
+        private const val MaxColumns = 6
 
-        internal fun rowCell(value: JsonElement?): String = cell(value, 80)
+        /** The table as card-schema.json cleans it, its cells made text; null without columns or a list of rows. */
+        internal fun schema(raw: JsonElement?): JsonObject? {
+            val table = raw as? JsonObject ?: return null
+            val columns = (table["columns"] as? JsonArray).orEmpty().take(MaxColumns).map { cell(it, 40) }
+            val rows = (table["rows"] as? JsonArray ?: return null)
+                .filterIsInstance<JsonArray>().filter { it.isNotEmpty() }.take(MaxRows)
+                .map { row -> row.take(MaxColumns).map { cell(it, MaxCell) } }
+            return if (columns.isEmpty()) null else json(columns, rows)
+        }
+
+        /** The rows with one cell per column; null with none, unless [allowsNone] (the plugin's `_table_rules`). */
+        internal fun rules(table: JsonObject, allowsNone: Boolean = false): JsonObject? {
+            val width = (table["columns"] as? JsonArray)?.size ?: return null
+            val rows = (table["rows"] as? JsonArray).orEmpty().filter { (it as? JsonArray)?.size == width }
+            return if (rows.isEmpty() && !allowsNone) null else JsonObject(table + ("rows" to JsonArray(rows)))
+        }
+
+        /** A table already cleaned, as it's drawn. One its card's code left no rows keeps its columns. */
+        internal fun model(table: JsonObject): CardTable? {
+            val columns = texts(table["columns"])
+            val rows = (table["rows"] as? JsonArray).orEmpty().map(::texts)
+            return CardTable(columns, rows).takeIf { columns.isNotEmpty() && rows.all { it.size == columns.size } }
+        }
+
+        private fun json(columns: List<String>, rows: List<List<String>>): JsonObject = buildJsonObject {
+            put("columns", JsonArray(columns.map(::JsonPrimitive)))
+            put("rows", JsonArray(rows.map { row -> JsonArray(row.map(::JsonPrimitive)) }))
+        }
+
+        private fun texts(list: JsonElement?): List<String> =
+            (list as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.content }
     }
 }
 
@@ -280,27 +313,8 @@ internal fun tableCard(
     live: String?,
     source: CardSource?,
 ): TableCard? {
-    val table = obj.obj("table") ?: return null
-    val columns = (table["columns"] as? JsonArray)
-        ?.take(6)
-        ?.map { CardTable.columnCell(it) }
-        ?: return null
-    if (columns.isEmpty()) return null
-    val rows = (table["rows"] as? JsonArray)
-        ?.take(50)
-        ?.mapNotNull { element ->
-            val row = element as? JsonArray ?: return@mapNotNull null
-            if (row.size != columns.size) null else row.map { CardTable.rowCell(it) }
-        }
-        ?: return null
-    if (rows.isEmpty()) return null
-    return TableCard(
-        id = id,
-        title = title,
-        live = live,
-        source = source,
-        table = CardTable(columns = columns, rows = rows),
-    )
+    val table = CardTable.schema(obj["table"])?.let { CardTable.rules(it) }?.let(CardTable::model) ?: return null
+    return TableCard(id = id, title = title, live = live, source = source, table = table)
 }
 
 internal fun timelineCard(

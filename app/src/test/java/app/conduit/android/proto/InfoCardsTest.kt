@@ -104,9 +104,42 @@ class InfoCardsTest {
 
     @Test
     fun `a chart needs a known kind labels and a series`() {
-        assertNull(Cards.boardFor(tool("""{"ok":true,"cards":[{"type":"chart","chart":{"kind":"donut","labels":["A"],"series":[{"values":[1]}]}}]}""")))
+        assertNull(Cards.boardFor(tool("""{"ok":true,"cards":[{"type":"chart","chart":{"kind":"gauge","labels":["A"],"series":[{"values":[1]}]}}]}""")))
         assertNull(Cards.boardFor(tool("""{"ok":true,"cards":[{"type":"chart","chart":{"kind":"line","labels":[],"series":[{"values":[1]}]}}]}""")))
         assertNull(Cards.boardFor(tool("""{"ok":true,"cards":[{"type":"chart","chart":{"kind":"line","labels":["A"],"series":[]}}]}""")))
+    }
+
+    @Test
+    fun `each chart kind keeps the series it draws`() {
+        fun series(kind: String, vararg lines: String): Int? = parse(
+            """{"type":"chart","chart":{"kind":"$kind","labels":["a","b"],"series":[${lines.joinToString(",") { """{"values":$it}""" }}]}}""",
+        ).firstOrNull()?.let { (it as ChartCard).chart.series.size }
+        val five = Array(5) { "[1,2]" }
+        for (kind in listOf("line", "bar", "area", "stacked", "combo", "scatter")) assertEquals(kind, 4, series(kind, *five))
+        for (kind in listOf("pie", "donut", "waterfall", "histogram")) assertEquals(kind, 1, series(kind, *five))
+        assertEquals(2, series("range", *five))
+        assertEquals(5, series("heatmap", *five))
+        // Two measures, or a low and a high, need two series that fit the labels.
+        assertNull(series("scatter", "[1,2]"))
+        assertNull(series("range", "[1,2]", "[3]"))
+        // Only a waterfall's changes and a plot's values go below zero.
+        for (kind in listOf("pie", "donut", "histogram")) assertNull(kind, series(kind, "[1,-2]"))
+        assertEquals(1, series("waterfall", "[5,-2]"))
+    }
+
+    @Test
+    fun `a chart holds sixty labels`() {
+        val labels = List(61) { "\"$it\"" }.joinToString(",")
+        val values = List(61) { "$it" }.joinToString(",")
+        val chart = (card("""{"type":"chart","chart":{"kind":"line","labels":[$labels],"series":[{"values":[$values]}]}}""") as ChartCard).chart
+        assertEquals(60, chart.labels.size)
+        assertEquals(59.0, chart.series.single().values.last(), 0.0)
+    }
+
+    @Test
+    fun `a waterfall goes on from each change`() {
+        val chart = CardChart(CardChartKind.Waterfall, listOf("a", "b", "c"), listOf(CardChartSeries(null, listOf(5.0, -2.0, 4.0))), null)
+        assertEquals(listOf(0.0 to 5.0, 5.0 to 3.0, 3.0 to 7.0), chart.runningTotals)
     }
 
     // --- weather ---
