@@ -6,8 +6,8 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.graphics.Bitmap
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.util.SizeF
@@ -21,8 +21,8 @@ import app.conduit.android.data.AgentWidgetAction
 import app.conduit.android.data.AgentWidgetBlock
 import app.conduit.android.data.AgentWidgetLogic
 import app.conduit.android.data.AgentWidgetRecord
-import app.conduit.android.data.AgentWidgetStore
 import app.conduit.android.data.AgentWidgetSpec
+import app.conduit.android.data.AgentWidgetStore
 import app.conduit.android.data.AgentWidgetTap
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf

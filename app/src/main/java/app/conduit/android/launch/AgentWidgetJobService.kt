@@ -10,16 +10,14 @@ import android.net.ConnectivityManager
 import android.os.PersistableBundle
 import app.conduit.android.ConduitApp
 import app.conduit.android.data.AgentWidgetAction
-import app.conduit.android.data.AgentWidgetBlock
 import app.conduit.android.data.AgentWidgetBinding
+import app.conduit.android.data.AgentWidgetBlock
 import app.conduit.android.data.AgentWidgetLogic
 import app.conduit.android.data.AgentWidgetParse
 import app.conduit.android.data.AgentWidgetRecord
 import app.conduit.android.data.AgentWidgetSpec
-import app.conduit.android.data.AgentWidgetStore
 import app.conduit.android.data.AgentWidgetState
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
+import app.conduit.android.data.AgentWidgetStore
 import app.conduit.android.data.tr
 import app.conduit.android.net.DashboardHttpException
 import java.time.LocalDate
@@ -30,6 +28,8 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonPrimitive
 
@@ -194,7 +194,9 @@ class AgentWidgetJobService : JobService() {
             val midnight = LocalDate.now(zone).plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
             val next = AgentWidgetStore.all(context).filter { it.appWidgetId != null }.minOfOrNull {
                 val age = it.spec.maxAge?.expires(it.state.data ?: it.spec.data, now)
-                val pending = (it.state.saving.values + it.state.undoing.values).map { start -> start + AgentWidgetLogic.ACTION_STALE_MS + 1 }
+                val pending = (it.state.saving.values + it.state.undoing.values).map { start ->
+                    start + AgentWidgetLogic.ACTION_STALE_MS + 1
+                }
                 val rollover = if (it.spec.health.isNotEmpty()) midnight else null
                 (pending + listOfNotNull(age, it.state.undo?.expires, it.state.savedUntil, rollover))
                     .filter { time -> time > now }.minOrNull() ?: Long.MAX_VALUE
@@ -315,10 +317,8 @@ class AgentWidgetJobService : JobService() {
                 }
                 val pages = AgentWidgetRefresh.pages(app, record)
                 if (pages == null) {
-                    error = when {
-                        app.appLock.locked.value -> tr("Unlock Conduit to save")
-                        else -> AgentWidgetRefresh.pageAccessError(app, record)
-                    }
+                    error = if (app.appLock.locked.value) tr("Unlock Conduit to save")
+                    else AgentWidgetRefresh.pageAccessError(app, record)
                     return
                 }
                 pages.save(action.page, key, JsonPrimitive(action.value))

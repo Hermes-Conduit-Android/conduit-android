@@ -339,7 +339,10 @@ object AgentWidgetRefresh {
         }
         record.spec.binding?.let { binding ->
             val asked = (binding as? AgentWidgetBinding.Prompt)?.let { it.copy(prompt = AgentWidgetLogic.dataPrompt(record.spec, it.prompt)) }
-            read(asked ?: binding) { out.data = AgentWidgetParse.data(it) ?: throw IOException(tr("The answer didn't fit this widget. Refresh to try again.")) }
+            read(asked ?: binding) {
+                out.data = AgentWidgetParse.data(it)
+                    ?: throw IOException(tr("The answer didn't fit this widget. Refresh to try again."))
+            }
         }
         for (block in record.spec.blocks) {
             val binding = when (block) {

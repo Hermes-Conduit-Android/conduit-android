@@ -4,13 +4,13 @@ import app.conduit.android.health.HealthDataSource
 import app.conduit.android.health.HealthGrain
 import app.conduit.android.health.HealthMetric
 import java.time.Instant
-import kotlin.math.roundToLong
-import kotlinx.serialization.json.JsonNull
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import kotlin.math.roundToLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 

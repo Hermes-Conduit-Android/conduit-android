@@ -889,7 +889,9 @@ object AgentWidgetLogic {
         now: Long = System.currentTimeMillis(),
     ): AgentWidgetSpec {
         val hasSource = spec.binding != null || spec.data != null || spec.health.isNotEmpty()
-        val bindingData = if (spec.health.isNotEmpty() && data?.containsKey("health") == true) JsonObject(data - "health") else data
+        val bindingData = if (spec.health.isNotEmpty() && data?.containsKey("health") == true) {
+            JsonObject(data - "health")
+        } else data
         val display = if (spec.health.isEmpty()) bindingData else
             JsonObject(data.orEmpty() + ("health" to (state.health?.display(now) ?: JsonNull)))
         val rows = spec.blocks.filterIsInstance<AgentWidgetBlock.Repeat>().associateWith { repeat ->

@@ -1,5 +1,6 @@
 package app.conduit.android.ui
 
+import app.conduit.android.data.AppLock
 import app.conduit.android.data.BotEditorDraft
 import app.conduit.android.data.BotWorkApi
 import app.conduit.android.data.BotWorkItem
@@ -8,9 +9,9 @@ import app.conduit.android.data.BotWorkPolicy
 import app.conduit.android.data.BotWorkSnapshot
 import app.conduit.android.data.BotWorkStore
 import app.conduit.android.data.BotWorkTransport
-import app.conduit.android.data.AppLock
 import app.conduit.android.data.Credentials
 import app.conduit.android.data.InMemoryCredentialStore
+import app.conduit.android.net.SocketState
 import app.conduit.android.proto.BotCategoryTag
 import app.conduit.android.proto.BotChatLookupRow
 import app.conduit.android.proto.BotMode
@@ -20,15 +21,14 @@ import app.conduit.android.proto.ProjectSessionDetail
 import app.conduit.android.proto.ProjectSessionLane
 import app.conduit.android.proto.ProjectSummary
 import app.conduit.android.proto.SessionSummary
-import app.conduit.android.net.SocketState
-import kotlinx.coroutines.async
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.serialization.json.Json

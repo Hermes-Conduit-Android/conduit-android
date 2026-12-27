@@ -2,33 +2,32 @@ package app.conduit.android.ui
 
 import android.app.Application
 import android.appwidget.AppWidgetManager
+import android.content.Context
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.result.ActivityResultRegistry
 import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.core.app.ActivityOptionsCompat
-import app.conduit.android.launch.AgentWidgetProvider
-import app.conduit.android.R
-import org.robolectric.Shadows.shadowOf
-import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.core.app.ActivityOptionsCompat
+import app.conduit.android.R
 import app.conduit.android.data.AgentWidgetParse
 import app.conduit.android.data.AgentWidgetStore
 import app.conduit.android.data.AgentWidgetTap
 import app.conduit.android.data.choiceWidget
 import app.conduit.android.data.todayWidget
+import app.conduit.android.launch.AgentWidgetProvider
 import app.conduit.android.ui.cards.AgentWidgetCard
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -37,6 +36,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -148,7 +148,9 @@ class AgentWidgetCardUiTest {
         composeRule.setContent { AgentWidgetCard(spec, dashboardId = "dash") }
         composeRule.onNodeWithText("Reads dashboard picture \"~/art/dim.png\"", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("Preview picture").assertIsDisplayed().performClick()
-        composeRule.waitUntil { runCatching { composeRule.onNodeWithText("Try again").fetchSemanticsNode() }.isSuccess }
+        composeRule.waitUntil {
+            composeRule.onAllNodesWithText("Try again").fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithText("Couldn't load picture").assertIsDisplayed()
         composeRule.onNodeWithText("Try again").performClick()
     }
