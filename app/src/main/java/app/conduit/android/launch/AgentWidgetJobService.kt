@@ -10,6 +10,7 @@ import android.os.PersistableBundle
 import app.conduit.android.ConduitApp
 import app.conduit.android.data.AgentWidgetAction
 import app.conduit.android.data.AgentWidgetBlock
+import app.conduit.android.data.AgentWidgetBinding
 import app.conduit.android.data.AgentWidgetLogic
 import app.conduit.android.data.AgentWidgetParse
 import app.conduit.android.data.AgentWidgetRecord
@@ -175,7 +176,9 @@ class AgentWidgetJobService : JobService() {
             val now = System.currentTimeMillis()
             val next = AgentWidgetStore.all(context).filter { it.appWidgetId != null }.minOfOrNull {
                 val age = it.spec.maxAge?.expires(it.state.data ?: it.spec.data, now)
-                listOfNotNull(age, it.state.undo?.expires, it.state.savedUntil).filter { time -> time > now }.minOrNull() ?: Long.MAX_VALUE
+                val pending = (it.state.saving.values + it.state.undoing.values).map { start -> start + AgentWidgetLogic.ACTION_STALE_MS + 1 }
+                (pending + listOfNotNull(age, it.state.undo?.expires, it.state.savedUntil))
+                    .filter { time -> time > now }.minOrNull() ?: Long.MAX_VALUE
             } ?: Long.MAX_VALUE
             if (next == Long.MAX_VALUE) return scheduler.cancel(JOB_REDRAW)
             if (scheduler.getPendingJob(JOB_REDRAW)?.extras?.getLong("at") == next) return
@@ -226,8 +229,9 @@ class AgentWidgetJobService : JobService() {
                 if (!accepted) return
                 extras.putString(PAGE_KEY, key)
                 extras.putLong(STARTED, started)
+                scheduleRedraw(context)
                 if (action.undo != null) {
-                    scheduleRedraw(context)
+                    // Android may defer the persisted job while idle.
                     android.os.Handler(context.mainLooper).postDelayed({ AgentWidgetProvider.refreshRecord(context, record.id) }, 10_000L)
                 }
             }
@@ -256,6 +260,7 @@ class AgentWidgetJobService : JobService() {
         private fun enqueue(context: Context, record: AgentWidgetRecord, extras: PersistableBundle) {
             val key = extras.getString(PAGE_KEY)
             val info = JobInfo.Builder(nextActionJobId(context), ComponentName(context, AgentWidgetJobService::class.java))
+                .setPersisted(key != null)
                 .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
                 .setExtras(extras)
                 .setOverrideDeadline(1_000L)
@@ -309,10 +314,12 @@ class AgentWidgetJobService : JobService() {
 
         private fun finishPage(context: Context, record: AgentWidgetRecord, key: String, extras: PersistableBundle, error: String?) {
             val started = extras.getLong(STARTED)
+            var refresh = false
             AgentWidgetStore.update(context, record.id, record.nonce) { latest ->
                 val state = latest.state
                 if (extras.containsKey(UNDO)) {
                     if (state.undoing[key] != started) return@update latest
+                    refresh = error == null && latest.spec.binding is AgentWidgetBinding.Page
                     // If Undo ran first, retire the queued save before releasing the lock.
                     return@update latest.copy(state = state.copy(
                         undoing = state.undoing - key,
@@ -336,6 +343,7 @@ class AgentWidgetJobService : JobService() {
                 ))
             }
             AgentWidgetProvider.refreshRecord(context, record.id)
+            if (refresh) refreshNow(context, record.id)
         }
 
         /** A fresh id from a ring of slots, skipping any still pending or running. */

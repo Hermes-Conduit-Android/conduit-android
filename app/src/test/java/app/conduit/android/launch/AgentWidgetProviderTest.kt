@@ -631,6 +631,9 @@ class AgentWidgetProviderTest {
             provider.onReceive(context, second)
             assertTrue(current().shown.blocks.isEmpty())
             assertEquals(2, jobs().size)
+            assertTrue(jobs().all { it.isPersisted })
+            val redraw = context.getSystemService(JobScheduler::class.java)!!.getPendingJob(AgentWidgetJobService.JOB_REDRAW)!!
+            assertEquals(current().state.saving.values.min() + AgentWidgetLogic.ACTION_STALE_MS + 1, redraw.extras.getLong("at"))
             for (job in jobs().reversed()) {
                 server.enqueue(MockResponse().setBody("{}"))
                 AgentWidgetJobService.savePage(context, app, job.extras)
@@ -770,7 +773,7 @@ class AgentWidgetProviderTest {
             ReflectionHelpers.setField(app, "dashboardRegistry", registry)
             val store = InMemoryCredentialStore().apply { save(credentials) }
             ReflectionHelpers.setField(app, "connection", Connection(store, OkHttpClient(), app.appScope))
-            val record = AgentWidgetStore.createOrUpdate(context, reversible, registry.activeId()!!, "default")
+            val record = AgentWidgetStore.createOrUpdate(context, reversible.copy(binding = todayWidget.binding), registry.activeId()!!, "default")
             AgentWidgetStore.bind(context, appWidgetId, record.id)
             val provider = AgentWidgetProvider()
             fun next() = requireNotNull(server.takeRequest(3, java.util.concurrent.TimeUnit.SECONDS)).body.readUtf8()
@@ -794,6 +797,9 @@ class AgentWidgetProviderTest {
                 job.join()
                 assertEquals("""{"value":"a"}""", next())
                 if (write == null) AgentWidgetJobService.savePage(context, app, save.extras)
+                val scheduler = context.getSystemService(JobScheduler::class.java)!!
+                assertEquals(order != "failed", scheduler.getPendingJob(AgentWidgetJobService.JOB_ID_REFRESH_NOW) != null)
+                scheduler.cancel(AgentWidgetJobService.JOB_ID_REFRESH_NOW)
                 assertEquals(if (order == "failed") 1 else 2, rows().childCount)
             }
             assertEquals("Couldn't undo", AgentWidgetStore.get(context, record.id)!!.state.error)
