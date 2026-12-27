@@ -911,7 +911,9 @@ class AgentWidgetProvider : AppWidgetProvider() {
             val uri = Uri.parse("conduit://widget-agent/$widgetId")
             val intent = Intent(Intent.ACTION_VIEW, uri, context, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            runCatching { context.startActivity(intent) }
+            runCatching { context.startActivity(intent) }.onFailure {
+                android.widget.Toast.makeText(context, tr("Couldn't open widget settings"), android.widget.Toast.LENGTH_SHORT).show()
+            }
         }
 
         private fun openUrl(context: Context, url: String) {
@@ -947,6 +949,7 @@ object AgentWidgetOpenBus {
     val pending: kotlinx.coroutines.flow.StateFlow<String?> = _pending
 
     fun set(widgetId: String) {
+        page.value = null
         widgetId.trim().takeIf { it.isNotEmpty() }?.let { _pending.value = it }
     }
 

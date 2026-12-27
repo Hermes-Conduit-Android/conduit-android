@@ -674,7 +674,7 @@ Make the widget taller to see more items.
 **Add another** places the same widget on another home screen. Both
 placements share answers, edits, refreshes and the daily call limit.
 
-Tap **Open** on the chat card to edit a widget, even if its home-screen
+Tap **Edit** on the chat card to change a widget, even if its home-screen
 tap opens something else. Widget settings include a preview, **Tell the agent what to change** (the agent replies
 with an updated spec, keeping the widget's `id`; the page shows the proposed
 widget and what it would do, and nothing changes until you tap **Apply

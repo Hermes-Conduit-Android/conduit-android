@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.os.Build
 import android.util.SizeF
 import android.widget.Toast
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -47,7 +49,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import app.conduit.android.ConduitApp
-import app.conduit.android.ui.LocalFarDashboard
+import app.conduit.android.MainActivity
 import app.conduit.android.data.AgentWidgetBlock
 import app.conduit.android.data.AgentWidgetLogic
 import app.conduit.android.data.AgentWidgetRecord
@@ -58,10 +60,12 @@ import app.conduit.android.data.tr
 import app.conduit.android.launch.AgentWidgetChart
 import app.conduit.android.launch.AgentWidgetColors
 import app.conduit.android.launch.AgentWidgetJobService
+import app.conduit.android.launch.AgentWidgetOpenBus
 import app.conduit.android.launch.AgentWidgetPictures
 import app.conduit.android.launch.AgentWidgetProvider
 import app.conduit.android.launch.AgentWidgetRefresh
 import app.conduit.android.ui.AgentWidgetHealthDialog
+import app.conduit.android.ui.LocalFarDashboard
 import app.conduit.android.ui.farAuthorProfile
 import app.conduit.android.ui.healthNotice
 import app.conduit.android.ui.needsHealthAccess
@@ -81,6 +85,7 @@ import kotlinx.coroutines.withContext
 @Composable
 fun AgentWidgetCard(spec: AgentWidgetSpec, cardKey: String? = null, dashboardId: String? = null, authorProfile: String? = null) {
     val context = LocalContext.current
+    val inApp = LocalActivity.current is MainActivity
     val app = context.applicationContext as? ConduitApp
     val far = LocalFarDashboard.current
     val activeDashboard = dashboardId ?: far?.id ?: app?.dashboardRegistry?.activeId().orEmpty()
@@ -173,10 +178,13 @@ fun AgentWidgetCard(spec: AgentWidgetSpec, cardKey: String? = null, dashboardId:
                 if (record != null) {
                     Spacer(Modifier.width(8.dp))
                     WidgetCardButton(
-                        label = tr("Open"),
+                        label = tr("Edit"),
                         primary = false,
-                        modifier = Modifier.weight(1f),
-                        onClick = { AgentWidgetProvider.openWidgetPage(context, record.id) },
+                        modifier = Modifier.weight(0.6f),
+                        onClick = {
+                            if (inApp) AgentWidgetOpenBus.set(record.id)
+                            else AgentWidgetProvider.openWidgetPage(context, record.id)
+                        },
                     )
                 }
             }
@@ -186,8 +194,7 @@ fun AgentWidgetCard(spec: AgentWidgetSpec, cardKey: String? = null, dashboardId:
                 }
             }
             val note = when {
-                record?.placements?.isNotEmpty() == true && record.spec.tap != null -> tr("On your home screen. Tap Open here to edit it.")
-                record?.placements?.isNotEmpty() == true -> tr("On your home screen. Tap it there to edit it.")
+                record != null && record.placements.isNotEmpty() -> tr("On your home screen. Tap Edit to change it.")
                 pinRequested -> tr("Finish placing it on your home screen.")
                 else -> null
             }
@@ -412,6 +419,7 @@ private fun WidgetCardButton(
         fontSize = 14.sp,
         fontWeight = FontWeight.SemiBold,
         modifier = modifier
+            .heightIn(min = 48.dp)
             .clip(shape)
             .background(if (primary) ConduitColors.Accent else ConduitColors.CardFill)
             .clickable(onClick = onClick)

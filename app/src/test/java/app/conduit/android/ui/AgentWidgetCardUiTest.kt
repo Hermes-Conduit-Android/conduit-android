@@ -5,6 +5,7 @@ import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.widget.TextView
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.result.ActivityResultRegistry
 import androidx.activity.result.ActivityResultRegistryOwner
@@ -26,6 +27,7 @@ import app.conduit.android.data.AgentWidgetStore
 import app.conduit.android.data.AgentWidgetTap
 import app.conduit.android.data.choiceWidget
 import app.conduit.android.data.todayWidget
+import app.conduit.android.launch.AgentWidgetOpenBus
 import app.conduit.android.launch.AgentWidgetProvider
 import app.conduit.android.ui.cards.AgentWidgetCard
 import org.junit.Assert.assertEquals
@@ -201,14 +203,20 @@ class AgentWidgetCardUiTest {
     }
 
     @Test
-    fun tapChangesAreDisclosedAndOpenStillEdits() {
+    fun tapChangesAreDisclosedAndEditOpensSettings() {
         val saved = AgentWidgetStore.createOrUpdate(context, spec.copy(tap = AgentWidgetTap.Chat), "dash", "default")
         AgentWidgetStore.bind(context, 42, saved.id)
         val next = saved.spec.copy(tap = AgentWidgetTap.Page("today"))
-        composeRule.setContent { AgentWidgetCard(next, dashboardId = "dash") }
+        val main = org.robolectric.Robolectric.buildActivity(app.conduit.android.MainActivity::class.java).get()
+        AgentWidgetOpenBus.consume()
+        composeRule.setContent {
+            CompositionLocalProvider(LocalActivity provides main) { AgentWidgetCard(next, dashboardId = "dash") }
+        }
         composeRule.onNodeWithText("Tap opens Live Page \"today\"", substring = true).assertIsDisplayed()
-        composeRule.onNodeWithText("On your home screen. Tap Open here to edit it.").assertIsDisplayed()
-        composeRule.onNodeWithText("Open").assertIsDisplayed()
+        composeRule.onNodeWithText("On your home screen. Tap Edit to change it.").assertIsDisplayed()
+        composeRule.onNodeWithText("Edit").assertIsDisplayed().performClick()
+        assertEquals(saved.id, AgentWidgetOpenBus.pending.value)
+        AgentWidgetOpenBus.consume()
         assertEquals(AgentWidgetTap.Chat, AgentWidgetStore.get(context, saved.id)!!.spec.tap)
         val before = AgentWidgetStore.all(context)
         composeRule.onNodeWithText("Add another").performClick()
@@ -221,6 +229,23 @@ class AgentWidgetCardUiTest {
         assertEquals(listOf("Tap opens widget settings"), permissions(spec, saved.spec))
         val link = "https://events.example.com/today"
         assertEquals(listOf("Tap opens $link"), permissions(spec.copy(tap = AgentWidgetTap.Open(link))))
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h800dp")
+    fun editOutsideTheMainWindowLaunchesWidgetSettings() {
+        val saved = AgentWidgetStore.createOrUpdate(context, spec, "dash", "default")
+        AgentWidgetStore.bind(context, 42, saved.id)
+        composeRule.setContent {
+            CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(1f, 1.5f)) {
+                AgentWidgetCard(saved.spec, dashboardId = "dash")
+            }
+        }
+        for (label in listOf("Update widget", "Edit", "Add another")) {
+            composeRule.onNodeWithText(label).assertIsDisplayed()
+        }
+        composeRule.onNodeWithText("Edit").performClick()
+        assertEquals("conduit://widget-agent/${saved.id}", shadowOf(RuntimeEnvironment.getApplication()).nextStartedActivity.dataString)
     }
 
     @Test
