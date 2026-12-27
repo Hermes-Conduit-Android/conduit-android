@@ -684,6 +684,10 @@ class AgentWidgetProviderTest {
         assertTrue(jobs().isEmpty())
         repeat(2) { provider.onReceive(context, after) }
         assertEquals(1, jobs().size)
+        AgentWidgetStore.updateState(context, record.id) { it.copy(savedUntil = System.currentTimeMillis() + 4_000) }
+        assertEquals("Saved", inflate(appWidgetId).findViewById<TextView>(R.id.widget_agent_footer).text)
+        AgentWidgetStore.updateState(context, record.id) { it.copy(savedUntil = 1) }
+        assertEquals("Tap to refresh", inflate(appWidgetId).findViewById<TextView>(R.id.widget_agent_footer).text)
     }
 
     @Test

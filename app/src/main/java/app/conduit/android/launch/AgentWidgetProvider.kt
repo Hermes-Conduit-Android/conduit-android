@@ -205,6 +205,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
             val footer = when {
                 undo != null -> trf("%s · Undo", undo.label)
                 record.state.error != null -> record.state.error
+                record.state.savedUntil > System.currentTimeMillis() -> tr("Saved")
                 updated.isNotEmpty() -> tr("Updated") + " " + updated
                 else -> tr("Tap to refresh")
             }

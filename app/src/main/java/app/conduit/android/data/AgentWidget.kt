@@ -221,6 +221,7 @@ data class AgentWidgetState(
     /** Page keys awaiting a save, and the expiry of successful saves still listed in the answer. */
     val saving: Map<String, Long> = emptyMap(),
     val hidden: Map<String, Long> = emptyMap(),
+    val savedUntil: Long = 0,
     val undo: Undo? = null,
     val undoing: Map<String, Long> = emptyMap(),
 ) {
@@ -486,6 +487,7 @@ object AgentWidgetParse {
                 obj.text("caption", MAX_CAPTION),
                 (obj["buttons"] as? JsonArray).orEmpty().take(2).mapIndexedNotNull { i, raw ->
                     (raw as? JsonObject)?.let { button(it, "$id:$i") }
+                        ?.takeUnless { it.action is AgentWidgetAction.Prompt }
                 },
                 headline = obj.string("style") == "headline",
             )
@@ -952,6 +954,7 @@ object AgentWidgetLogic {
             counters = state.counters.filterKeys { it in same },
             running = state.running.filterKeys { it in same },
             saving = if (samePageSource) state.saving else emptyMap(),
+            savedUntil = if (samePageSource) state.savedUntil else 0,
             undo = state.undo?.takeIf { samePageSource && it.available() },
             undoing = if (samePageSource) state.undoing else emptyMap(),
             hidden = if (samePageSource) state.hidden else emptyMap(),
@@ -1050,6 +1053,7 @@ object AgentWidgetCodec {
         fun times(entries: Map<String, Long>) = buildJsonObject { entries.forEach { (k, v) -> put(k, v) } }
         put("running", times(state.running))
         if (state.saving.isNotEmpty()) put("saving", times(state.saving))
+        if (state.savedUntil > 0) put("savedUntil", state.savedUntil)
         state.undo?.let { put("undo", Json.encodeToJsonElement(AgentWidgetState.Undo.serializer(), it)) }
         if (state.undoing.isNotEmpty()) put("undoing", times(state.undoing))
         if (state.hidden.isNotEmpty()) put("hidden", times(state.hidden))
@@ -1078,6 +1082,7 @@ object AgentWidgetCodec {
             running = times("running"),
             saving = times("saving"),
             hidden = times("hidden"),
+            savedUntil = (obj["savedUntil"] as? JsonPrimitive)?.contentOrNull?.toLongOrNull() ?: 0,
             undo = obj["undo"]?.let { runCatching { Json.decodeFromJsonElement(AgentWidgetState.Undo.serializer(), it) }.getOrNull() },
             undoing = times("undoing"),
             data = obj["data"] as? JsonObject,

@@ -545,7 +545,9 @@ saves a string under one key. Neither uses the daily call allowance.
   unreadable times and times over five minutes ahead count as stale.
 - `repeat` reads an array at `items` and shows up to `max` entries
   (default and limit 3), each with `text`, optional `caption` and up to
-  two buttons. Inside each item, paths start at that item. Use a stable,
+  two buttons. Repeated buttons can save a page value, refresh or open
+  a link. A prompt needs a standalone button to show its reply.
+  Inside each item, paths start at that item. Use a stable,
   unique key per item. **Done** on **Book dentist** saves `"done"` under
   `tick.dentist`. The page can read that key and update its list.
   A button's entire `label` can be an item path such as `$.yes`, so one
@@ -562,7 +564,8 @@ saves a string under one key. Neither uses the daily call allowance.
   cannot be `.` or `..`. A missing field, invalid key or duplicate key
   for the same button hides that button. Values are strings limited to
   500 characters.
-- The item disappears on tap. A failed save brings it back with a reason.
+- A standalone page button without Undo briefly shows **Saved** on success.
+  A repeated item disappears on tap. A failed save brings it back with a reason.
   A successful save hides it until a refresh drops it from the list or
   24 hours pass, whichever comes first.
 - Any block can have `show_if` or `hide_if` with a single path into the

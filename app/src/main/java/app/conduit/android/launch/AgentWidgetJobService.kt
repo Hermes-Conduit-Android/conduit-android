@@ -175,7 +175,7 @@ class AgentWidgetJobService : JobService() {
             val now = System.currentTimeMillis()
             val next = AgentWidgetStore.all(context).filter { it.appWidgetId != null }.minOfOrNull {
                 val age = it.spec.maxAge?.expires(it.state.data ?: it.spec.data, now)
-                listOfNotNull(age, it.state.undo?.expires).filter { time -> time > now }.minOrNull() ?: Long.MAX_VALUE
+                listOfNotNull(age, it.state.undo?.expires, it.state.savedUntil).filter { time -> time > now }.minOrNull() ?: Long.MAX_VALUE
             } ?: Long.MAX_VALUE
             if (next == Long.MAX_VALUE) return scheduler.cancel(JOB_REDRAW)
             if (scheduler.getPendingJob(JOB_REDRAW)?.extras?.getLong("at") == next) return
@@ -221,7 +221,7 @@ class AgentWidgetJobService : JobService() {
                     val undo = action.undo?.let {
                         AgentWidgetState.Undo(started, block.label, action.page, key, it, AgentWidgetLogic.actionKey(action))
                     }
-                    latest.copy(state = latest.state.copy(saving = saving + (key to started), undo = undo, error = null))
+                    latest.copy(state = latest.state.copy(saving = saving + (key to started), undo = undo, savedUntil = 0, error = null))
                 }
                 if (!accepted) return
                 extras.putString(PAGE_KEY, key)
@@ -328,7 +328,9 @@ class AgentWidgetJobService : JobService() {
                     val listed = key in AgentWidgetLogic.listedKeys(latest.spec, state.data ?: latest.spec.data)
                     hidden[key] = now + if (listed) HIDE_MS else 1_000L
                 }
+                val standalone = latest.spec.blocks.any { it.id == extras.getString(AgentWidgetProvider.EXTRA_BLOCK_ID) }
                 latest.copy(state = state.copy(
+                    savedUntil = if (standalone && error == null && state.undo == null) now + 4_000 else 0,
                     saving = state.saving - key, hidden = hidden, error = error ?: state.error,
                     undo = state.undo?.takeUnless { it.key == key && error != null },
                 ))

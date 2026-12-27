@@ -620,4 +620,14 @@ class AgentWidgetTest {
         assertEquals("dim", spec.copy(picture = "dim").pictureName(null))
         assertEquals(spec, AgentWidgetParse.fromJson(AgentWidgetParse.toJson(spec)))
     }
+
+    @Test
+    fun promptsNeedAStandaloneButtonToShowTheirReply() {
+        val spec = AgentWidgetParse.parse(
+            """{"title":"Today","blocks":[{"type":"repeat","items":"$.items","text":"$.title","buttons":[
+              {"label":"Ask","action":{"kind":"prompt","prompt":"Check"}},
+              {"label":"Update","action":{"kind":"refresh"}}]}]}""",
+        )!!
+        assertEquals("Update", spec.block<AgentWidgetBlock.Repeat>().buttons.single().label)
+    }
 }
