@@ -541,7 +541,8 @@ saves a string under one key. Neither uses the daily call allowance.
   mirrors in right-to-left languages. Narrower widgets use list order.
 - `"place": "bottom"` anchors blocks at the foot of their half. Use the
   same `side` and `place` for neighbours. The first visible repeat gets
-  room first, then bottom blocks, then other blocks in list order.
+  room first, then a headline above the foot, then bottom blocks, then
+  other blocks in list order.
   If a headline item is too tall, it uses one line without its
   caption. If it still cannot fit, later repeats and bottom blocks wait
   until the widget is taller.

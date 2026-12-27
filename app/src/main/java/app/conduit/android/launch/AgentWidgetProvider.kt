@@ -512,7 +512,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 val margins = child?.layoutParams as? ViewGroup.MarginLayoutParams
                 val size = (child?.measuredHeight ?: 0) + (margins?.topMargin ?: 0) + (margins?.bottomMargin ?: 0)
                 val bottom = shown.layout[blocks.first().id]?.bottom == true
-                return listOf(Line(row, size, item, bottom))
+                return listOf(Line(row, size, item, bottom, !bottom && (blocks.first() as? AgentWidgetBlock.Text)?.headline == true))
             }
 
             val groups = groups(record.spec, shown)
@@ -567,7 +567,8 @@ class AgentWidgetProvider : AppWidgetProvider() {
 
         private val slots = listOf(R.id.agent_cell_0, R.id.agent_cell_1, R.id.agent_cell_2, R.id.agent_cell_3)
         private val labels = setOf(R.id.agent_repeat_first, R.id.agent_repeat_second, R.id.agent_button_label)
-        private class Line(val views: RemoteViews, val height: Int, val item: AgentWidgetBlock.Repeat?, val bottom: Boolean)
+        private class Line(val views: RemoteViews, val height: Int, val item: AgentWidgetBlock.Repeat?, val bottom: Boolean,
+            val headline: Boolean)
 
         private fun fitLines(lines: List<Line>, room: Int, modern: Boolean): List<Line> {
             val first = lines.firstOrNull { it.item != null }
@@ -580,9 +581,13 @@ class AgentWidgetProvider : AppWidgetProvider() {
             val candidates = if (first != null && first.height > room) {
                 lines.takeWhile { it !== first }.filterNot { it.bottom }
             } else lines
+            val headline = candidates.firstOrNull { it.headline && it.height <= left }?.also {
+                keep.add(it)
+                left -= it.height
+            }
             val (bottom, top) = candidates.partition { it.bottom }
             for (part in listOf(bottom, top)) for (line in part) {
-                if (line === first) continue
+                if (line === first || line === headline) continue
                 if (line.height <= left) {
                     keep.add(line)
                     left -= line.height

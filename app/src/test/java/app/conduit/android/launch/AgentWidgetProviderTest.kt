@@ -1592,6 +1592,20 @@ class AgentWidgetProviderTest {
     }
 
     @Test
+    fun aHeadlineGetsRoomBeforeTheRestOfTheFoot() {
+        val spec = AgentWidgetParse.parse("""{"title":"Day","data":{"items":[{"title":"Books"}]},"blocks":[
+            {"type":"text","value":"Noted","style":"headline"},
+            {"type":"repeat","place":"bottom","items":"$.items","text":"$.title","buttons":[
+                {"label":"Done","action":{"kind":"refresh"}}]},
+            {"type":"button","place":"bottom","label":"More","action":{"kind":"refresh"}}]}""")!!
+        fun shown(height: Int) = (layout(spec, 260, height) as ViewGroup).descendants.filterIsInstance<TextView>()
+            .filter { it.width > 0 && it.visibility == View.VISIBLE && it.text.isNotEmpty() }.map { it.text.toString() }.toSet()
+        assertTrue(shown(300).containsAll(setOf("Noted", "Books", "Done", "More")))
+        val short = (300 downTo 100 step 5).map(::shown).first { "More" !in it }
+        assertTrue(short.toString(), short.containsAll(setOf("Noted", "Books", "Done")))
+    }
+
+    @Test
     fun resizeFetchesOnlyThePictureForThePlacement() = runBlocking {
         MockWebServer().use { server ->
             val app = signedInApp(Credentials(server.url("/").toString(), AuthMode.Token("test")))
