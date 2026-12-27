@@ -160,6 +160,7 @@ fun AgentWidgetScreen(widgetId: String, onBack: () -> Unit) {
                         if (AgentWidgetStore.get(context, current.id)?.nonce == current.nonce) {
                             AgentWidgetStore.updateSpec(context, current.id, next)
                             AgentWidgetProvider.refreshRecord(context, current.id)
+                            AgentWidgetJobService.schedulePeriodic(context)
                             AgentWidgetJobService.refreshNow(context, current.id)
                             changeText = ""
                             status = tr("Updated.")
@@ -188,12 +189,12 @@ fun AgentWidgetScreen(widgetId: String, onBack: () -> Unit) {
                 label = tr("Refresh now"),
                 style = AccentButtonStyle.TONAL,
                 onClick = {
-                    if (app != null && !AgentWidgetLogic.ownsDashboard(current.dashboardId, app.dashboardRegistry.activeId())) {
+                    if (current.spec.health.isEmpty() && app != null && !AgentWidgetLogic.ownsDashboard(current.dashboardId, app.dashboardRegistry.activeId())) {
                         status = tr("Switch to this widget's dashboard to change it.")
                     } else {
                         refreshSeqAtAsk = AgentWidgetStore.refreshFinished.value[widgetId]
                         refreshAsked = System.currentTimeMillis()
-                        AgentWidgetJobService.refreshNow(context, current.id, retryPicture = true)
+                        AgentWidgetJobService.refreshNow(context, current.id, manual = true)
                         status = tr("Refreshing…")
                     }
                 },

@@ -23,6 +23,7 @@ import app.conduit.android.R
 import app.conduit.android.data.AgentWidgetAction
 import app.conduit.android.data.AgentWidgetBlock
 import app.conduit.android.data.AgentWidgetCodec
+import app.conduit.android.data.AgentWidgetHealth
 import app.conduit.android.data.AgentWidgetLogic
 import app.conduit.android.data.AgentWidgetParse
 import app.conduit.android.data.AgentWidgetSpec
@@ -34,8 +35,10 @@ import app.conduit.android.data.Credentials
 import app.conduit.android.data.DashboardRegistry
 import app.conduit.android.data.InMemoryCredentialStore
 import app.conduit.android.data.InMemoryRegistryStorage
+import app.conduit.android.data.WidgetTotal
 import app.conduit.android.data.choiceWidget
 import app.conduit.android.data.todayWidget
+import app.conduit.android.health.FakeSource
 import app.conduit.android.net.AuthMode
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -1058,5 +1061,74 @@ class AgentWidgetProviderTest {
             assertTrue(left.getPixel(24, 10) != right.getPixel(24, 10))
             assertTrue(left.getPixel(275, 10) != left.getPixel(275, 190))
         }
+    }
+
+    @Test
+    fun offlineHealthUsesTheWidgetScheduleAndLeavesThePageAlone() = runBlocking {
+        val app = ConduitApp()
+        val mixed = todayWidget.copy(health = setOf(WidgetTotal.STEPS))
+        val saved = AgentWidgetStore.createOrUpdate(context, mixed, "other", "other")
+        AgentWidgetStore.bind(context, appWidgetId, saved.id)
+        AgentWidgetJobService.schedulePeriodic(context)
+        AgentWidgetJobService.refreshNow(context, saved.id)
+        val scheduler = context.getSystemService(JobScheduler::class.java)!!
+        for (id in listOf(AgentWidgetJobService.JOB_ID_REFRESH, AgentWidgetJobService.JOB_ID_REFRESH_NOW)) {
+            assertNull(scheduler.getPendingJob(id)!!.requiredNetwork)
+        }
+        val midnight = java.time.LocalDate.now().plusDays(1).atStartOfDay(java.time.ZoneId.systemDefault())
+        assertEquals(midnight.toInstant().toEpochMilli(), scheduler.getPendingJob(AgentWidgetJobService.JOB_REDRAW)!!.extras.getLong("at"))
+        val source = FakeSource().apply { sum = 321.0 }
+        suspend fun sweep(manual: Boolean = false) = AgentWidgetRefresh.refresh(context, app, online = false, manual = manual) {
+            AgentWidgetHealth.read(it, mixed.health, source, System.currentTimeMillis(), java.time.ZoneId.systemDefault())
+        }
+        sweep()
+        sweep()
+        val state = AgentWidgetStore.get(context, saved.id)!!.state
+        assertEquals(321.0, state.health!!.totals["steps"]?.value)
+        assertEquals(saved.state, state.copy(health = null))
+        app.appLock.lockIfNeeded(Credentials("https://example.test", AuthMode.Token("test"), requireBiometric = true))
+        sweep(manual = true)
+        assertEquals(1, source.bucketCalls.size)
+    }
+
+    @Test
+    fun pageAndLocalReadFailuresAreIndependent() = runBlocking {
+        MockWebServer().use { server ->
+            val app = signedInApp(Credentials(server.url("/").toString(), AuthMode.Token("test")))
+            val mixed = todayWidget.copy(health = setOf(WidgetTotal.STEPS))
+            val saved = AgentWidgetStore.createOrUpdate(context, mixed, app.dashboardRegistry.activeId()!!, "default")
+            val source = FakeSource().apply { sum = 123456.0 }
+            suspend fun refresh(): AgentWidgetState {
+                AgentWidgetRefresh.refresh(context, app, saved.id, manual = true) {
+                    AgentWidgetHealth.read(it, mixed.health, source, System.currentTimeMillis(), java.time.ZoneId.systemDefault())
+                }
+                return AgentWidgetStore.get(context, saved.id)!!.state
+            }
+            server.enqueue(MockResponse().setResponseCode(503))
+            val failed = refresh()
+            assertEquals(123456.0, failed.health!!.totals["steps"]?.value)
+            assertNotNull(failed.error)
+            source.onRead = { error("Private reading") }
+            server.enqueue(MockResponse().setBody("""{"data":{"kcal":370}}"""))
+            val updated = refresh()
+            assertNull(updated.error)
+            assertEquals("370", updated.data!!["kcal"].toString())
+            assertEquals(failed.health.totals, updated.health!!.totals)
+            assertEquals(2, server.requestCount)
+            assertFalse(server.takeRequest().path.orEmpty().contains("123456"))
+        }
+    }
+
+    @Test
+    fun deniedHealthAccessOpensTheWidgetSettings() = runBlocking {
+        val mixed = todayWidget.copy(health = setOf(WidgetTotal.STEPS))
+        val record = AgentWidgetStore.createOrUpdate(context, mixed, "dash", "default")
+        AgentWidgetStore.bind(context, appWidgetId, record.id)
+        val health = AgentWidgetHealth.read(record, emptySet(), null, System.currentTimeMillis(), java.time.ZoneId.systemDefault())
+        AgentWidgetRefresh.saveHealth(context, record, health)
+        val line = inflate(appWidgetId).findViewById<TextView>(R.id.widget_agent_health)
+        assertEquals(View.VISIBLE, line.visibility)
+        assertEquals("Allow health access", line.text.toString())
+        assertEquals(AgentWidgetProvider.TAP_TITLE, tap(line).getStringExtra(AgentWidgetProvider.EXTRA_TAP))
     }
 }

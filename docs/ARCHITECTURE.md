@@ -211,6 +211,11 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
   downloads (`UpdateCache`, `UpdateNotifier`), Data Saver/Wi-Fi-only constraints; `GitHubReleaseClient` fetches over an HTTPS-only
   host allowlist, honors ETags, and verifies SHA-256 before `ApkInstaller` runs. `ConduitApp` only triggers `onAppOpened()` and allows
   automatic install prompts (`canPromptForUpdates()`) while `MainActivity` is open and unlocked without `AssistantActivity` overlaid.
+- **Local widget totals.** The widget sweep runs offline when a placement
+  uses Health Connect. It checks each widget's interval separately from
+  its dashboard refresh. The existing redraw job also covers local
+  midnight. Daily totals stay in widget state. Only display fields and
+  conditions see the totals. Sharing still requires its own settings.
 - **Home-screen widget page actions.** `AgentWidgetParse` checks that every
   page reference names the same literal ID. `AgentWidgetLogic` resolves
   conditions, missing values and item paths for both previews and launcher

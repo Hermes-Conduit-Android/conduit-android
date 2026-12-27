@@ -288,19 +288,19 @@ class HealthController internal constructor(
         internal fun shouldSkipPass(lastSyncMillis: Long?, nowMillis: Long, minGapMs: Long): Boolean =
             minGapMs > 0L && lastSyncMillis != null && (nowMillis - lastSyncMillis) in 0 until minGapMs
 
-        private fun readAvailability(context: Context): HealthAvailability = when (HealthConnectClient.getSdkStatus(context)) {
+        internal fun readAvailability(context: Context): HealthAvailability = when (HealthConnectClient.getSdkStatus(context)) {
             HealthConnectClient.SDK_AVAILABLE -> HealthAvailability.AVAILABLE
             HealthConnectClient.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED -> HealthAvailability.NEEDS_INSTALL_OR_UPDATE
             else -> HealthAvailability.UNAVAILABLE
         }
 
-        private fun readBackgroundSupported(context: Context): Boolean? = runCatching {
+        internal fun readBackgroundSupported(context: Context): Boolean? = runCatching {
             HealthConnectClient.getOrCreate(context).features
                 .getFeatureStatus(HealthConnectFeatures.FEATURE_READ_HEALTH_DATA_IN_BACKGROUND) ==
                 HealthConnectFeatures.FEATURE_STATUS_AVAILABLE
         }.getOrNull()
 
-        private suspend fun readGrantedPermissions(context: Context): Set<String>? = runCatching {
+        internal suspend fun readGrantedPermissions(context: Context): Set<String>? = runCatching {
             HealthConnectClient.getOrCreate(context).permissionController.getGrantedPermissions()
         }.getOrNull()
     }

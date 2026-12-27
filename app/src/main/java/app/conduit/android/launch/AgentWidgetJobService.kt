@@ -6,6 +6,7 @@ import android.app.job.JobScheduler
 import android.app.job.JobService
 import android.content.ComponentName
 import android.content.Context
+import android.net.ConnectivityManager
 import android.os.PersistableBundle
 import app.conduit.android.ConduitApp
 import app.conduit.android.data.AgentWidgetAction
@@ -21,6 +22,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import app.conduit.android.data.tr
 import app.conduit.android.net.DashboardHttpException
+import java.time.LocalDate
+import java.time.ZoneId
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
@@ -65,7 +68,8 @@ class AgentWidgetJobService : JobService() {
                 } else if (actionKey != null && widgetId != null && blockId != null && nonce != null) {
                     runPromptAction(app, widgetId, nonce, blockId, actionKey)
                 } else {
-                    AgentWidgetRefresh.refresh(this@AgentWidgetJobService, app, widgetId, extras.getBoolean("retry_picture"))
+                    val online = getSystemService(ConnectivityManager::class.java)?.activeNetwork != null
+                    AgentWidgetRefresh.refresh(this@AgentWidgetJobService, app, widgetId, extras.getBoolean("manual"), online)
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -162,7 +166,7 @@ class AgentWidgetJobService : JobService() {
             val minutes = (placed.minOfOrNull { it.spec.refreshMinutes } ?: AgentWidgetSpec.DEFAULT_REFRESH_MINUTES)
                 .coerceIn(AgentWidgetSpec.MIN_REFRESH_MINUTES, AgentWidgetSpec.MAX_REFRESH_MINUTES)
             val info = JobInfo.Builder(JOB_ID_REFRESH, ComponentName(context, AgentWidgetJobService::class.java))
-                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                .setRequiredNetworkType(if (placed.any { it.spec.health.isNotEmpty() }) JobInfo.NETWORK_TYPE_NONE else JobInfo.NETWORK_TYPE_ANY)
                 .setPersisted(true)
                 .setPeriodic(minutes * 60_000L)
                 .build()
@@ -174,10 +178,13 @@ class AgentWidgetJobService : JobService() {
         fun scheduleRedraw(context: Context) {
             val scheduler = scheduler(context) ?: return
             val now = System.currentTimeMillis()
+            val zone = ZoneId.systemDefault()
+            val midnight = LocalDate.now(zone).plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
             val next = AgentWidgetStore.all(context).filter { it.appWidgetId != null }.minOfOrNull {
                 val age = it.spec.maxAge?.expires(it.state.data ?: it.spec.data, now)
                 val pending = (it.state.saving.values + it.state.undoing.values).map { start -> start + AgentWidgetLogic.ACTION_STALE_MS + 1 }
-                (pending + listOfNotNull(age, it.state.undo?.expires, it.state.savedUntil))
+                val rollover = if (it.spec.health.isNotEmpty()) midnight else null
+                (pending + listOfNotNull(age, it.state.undo?.expires, it.state.savedUntil, rollover))
                     .filter { time -> time > now }.minOrNull() ?: Long.MAX_VALUE
             } ?: Long.MAX_VALUE
             if (next == Long.MAX_VALUE) return scheduler.cancel(JOB_REDRAW)
@@ -190,15 +197,16 @@ class AgentWidgetJobService : JobService() {
                 .build())
         }
 
-        /** Refreshes one widget (or all) as soon as the network allows; repeated taps coalesce. */
-        fun refreshNow(context: Context, widgetId: String?, retryPicture: Boolean = false) {
+        /** Refreshes one widget (or all) as soon as possible; repeated taps coalesce. */
+        fun refreshNow(context: Context, widgetId: String?, manual: Boolean = false) {
             val s = scheduler(context) ?: return
             val extras = PersistableBundle().apply {
                 widgetId?.let { putString(AgentWidgetProvider.EXTRA_WIDGET_ID, it) }
-                putBoolean("retry_picture", retryPicture)
+                putBoolean("manual", manual)
             }
+            val local = AgentWidgetStore.all(context).any { (widgetId == null || it.id == widgetId) && it.spec.health.isNotEmpty() }
             val info = JobInfo.Builder(JOB_ID_REFRESH_NOW, ComponentName(context, AgentWidgetJobService::class.java))
-                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                .setRequiredNetworkType(if (local) JobInfo.NETWORK_TYPE_NONE else JobInfo.NETWORK_TYPE_ANY)
                 .setExtras(extras)
                 .setOverrideDeadline(1_000L)
                 .build()

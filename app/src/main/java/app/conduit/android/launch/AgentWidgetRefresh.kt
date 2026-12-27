@@ -1,9 +1,11 @@
 package app.conduit.android.launch
 
 import android.content.Context
+import androidx.health.connect.client.permission.HealthPermission
 import app.conduit.android.ConduitApp
 import app.conduit.android.data.AgentWidgetBinding
 import app.conduit.android.data.AgentWidgetBlock
+import app.conduit.android.data.AgentWidgetHealth
 import app.conduit.android.data.AgentWidgetLogic
 import app.conduit.android.data.AgentWidgetParse
 import app.conduit.android.data.AgentWidgetRecord
@@ -13,6 +15,9 @@ import app.conduit.android.data.CronParse
 import app.conduit.android.data.PagesApi
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
+import app.conduit.android.health.HealthAvailability
+import app.conduit.android.health.HealthConnectSource
+import app.conduit.android.health.HealthController
 import app.conduit.android.net.SocketState
 import app.conduit.android.net.dashboardErrorMessage
 import app.conduit.android.net.runCatchingDashboard
@@ -20,6 +25,7 @@ import app.conduit.android.proto.Parse
 import app.conduit.android.proto.Role
 import app.conduit.android.proto.SilenceMarkers
 import java.io.IOException
+import java.time.ZoneId
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.CancellationException
@@ -207,19 +213,54 @@ object AgentWidgetRefresh {
             .build()
     }
 
-    /**
-     * Refreshes one widget, or (a periodic sweep, [widgetId] null) every
-     * placed widget whose own interval has passed. Widgets saved on another
-     * dashboard are left alone.
-     */
-    suspend fun refresh(context: Context, app: ConduitApp, widgetId: String? = null, retryPicture: Boolean = false) {
+    internal suspend fun healthPermissions(context: Context): Set<String>? =
+        if (HealthController.readAvailability(context) == HealthAvailability.AVAILABLE)
+            HealthController.readGrantedPermissions(context) else emptySet()
+
+    internal suspend fun readHealth(
+        context: Context, record: AgentWidgetRecord, foreground: Boolean, permissions: Set<String>?,
+    ): AgentWidgetHealth {
+        val granted = permissions?.let { grants ->
+            record.spec.health.filterTo(mutableSetOf()) { HealthConnectSource.readPermission(it.metric) in grants }
+        }
+        val allowed = foreground || HealthPermission.PERMISSION_READ_HEALTH_DATA_IN_BACKGROUND in permissions.orEmpty()
+        val source = if (allowed && permissions != null) HealthConnectSource(context) else null
+        return AgentWidgetHealth.read(record, granted, source, System.currentTimeMillis(), ZoneId.systemDefault())
+    }
+
+    internal fun saveHealth(context: Context, record: AgentWidgetRecord, health: AgentWidgetHealth) {
+        AgentWidgetStore.update(context, record.id, record.nonce) { latest ->
+            if (latest.spec.health != record.spec.health || latest.state.health != record.state.health) latest
+            else latest.copy(state = latest.state.copy(health = health))
+        }
+        AgentWidgetProvider.refreshRecord(context, record.id)
+    }
+
+    suspend fun refresh(
+        context: Context, app: ConduitApp, widgetId: String? = null, manual: Boolean = false,
+        online: Boolean = true,
+        local: suspend (AgentWidgetRecord) -> AgentWidgetHealth = {
+            readHealth(context, it, app.isMainAppInForeground(), healthPermissions(context))
+        },
+    ) {
         try {
             val now = System.currentTimeMillis()
             val records = AgentWidgetStore.all(context).filter { record ->
                 if (widgetId != null) record.id == widgetId
-                else record.appWidgetId != null && AgentWidgetLogic.isDue(record.spec, record.state, now)
+                else record.appWidgetId != null
             }
+            // Read every due local total before waiting on any dashboard.
             for (record in records) {
+                if (record.spec.health.isEmpty() || app.appLock.locked.value) continue
+                val previous = record.state.health
+                if (!manual && previous != null && now - previous.attempted in 0 until record.spec.refreshMinutes * 60_000L) continue
+                val health = rpcOrNull { local(record) } ?: continue
+                if (app.appLock.locked.value) return
+                saveHealth(context, record, health)
+            }
+            if (!online) return
+            for (record in records) {
+                if (widgetId == null && !AgentWidgetLogic.isDue(record.spec, record.state, now)) continue
                 if (!canRefresh(app, record)) continue
                 val result = resolve(context, app, record)
                 // The dashboard may have switched, or the spec been edited, while
@@ -243,7 +284,7 @@ object AgentWidgetRefresh {
                 } ?: continue
                 if (saved.spec != record.spec) continue
                 AgentWidgetProvider.refreshRecord(context, record.id)
-                if (AgentWidgetPictures.fetch(context, app, saved, retryPicture)) {
+                if (AgentWidgetPictures.fetch(context, app, saved, manual)) {
                     AgentWidgetProvider.refreshRecord(context, saved.id)
                 }
             }

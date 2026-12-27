@@ -57,6 +57,10 @@ class AgentWidgetProvider : AppWidgetProvider() {
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
         when (intent.action) {
+            Intent.ACTION_TIMEZONE_CHANGED, Intent.ACTION_TIME_CHANGED -> {
+                refreshAll(context)
+                AgentWidgetJobService.scheduleRedraw(context)
+            }
             ACTION_TAP -> handleTap(context, intent)
             ACTION_PINNED -> handlePinned(context, intent)
         }
@@ -115,7 +119,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 ) return
                 AgentWidgetJobService.undo(context, record, offer)
             }
-            TAP_REFRESH -> AgentWidgetJobService.refreshNow(context, widgetId, retryPicture = true)
+            TAP_REFRESH -> AgentWidgetJobService.refreshNow(context, widgetId, manual = true)
             TAP_COUNTER_MINUS, TAP_COUNTER_PLUS -> {
                 val block = record.spec.blocks.firstOrNull { it.id == blockId } as? AgentWidgetBlock.Counter ?: return
                 val delta = if (tap == TAP_COUNTER_PLUS) 1 else -1
@@ -132,7 +136,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 }
                 if (block.action is AgentWidgetAction.Page && record.state.busy(block.action.key)) return
                 when (val action = block.action) {
-                    AgentWidgetAction.Refresh -> AgentWidgetJobService.refreshNow(context, widgetId, retryPicture = true)
+                    AgentWidgetAction.Refresh -> AgentWidgetJobService.refreshNow(context, widgetId, manual = true)
                     is AgentWidgetAction.Open -> openUrl(context, action.url)
                     is AgentWidgetAction.Prompt, is AgentWidgetAction.Page -> {
                         val key = AgentWidgetStore.confirmKey(appWidgetId, record, blockId, action)
@@ -231,6 +235,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 views.setInt(R.id.widget_agent_fill, "setColorFilter", colors.background)
                 colors.action(views, R.id.widget_agent_chat)
                 colors.action(views, R.id.widget_agent_undo)
+                views.setTextColor(R.id.widget_agent_health, colors.text)
                 views.setTextColor(R.id.widget_agent_title, colors.text)
                 views.setTextColor(R.id.widget_agent_footer, colors.secondary)
             } else {
@@ -242,6 +247,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 views.setViewVisibility(R.id.widget_agent_undo_fill, View.GONE)
                 views.setColorRes(context, R.id.widget_agent_chat, "setColorFilter", R.color.widget_agent_text)
                 views.setColorRes(context, R.id.widget_agent_undo, "setTextColor", R.color.widget_agent_text)
+                views.setColorRes(context, R.id.widget_agent_health, "setTextColor", R.color.widget_agent_text)
                 views.setColorRes(context, R.id.widget_agent_title, "setTextColor", R.color.widget_agent_text)
                 views.setColorRes(context, R.id.widget_agent_footer, "setTextColor", R.color.widget_agent_text_secondary)
             }
@@ -253,6 +259,12 @@ class AgentWidgetProvider : AppWidgetProvider() {
             if (shown.chat) {
                 views.setContentDescription(R.id.widget_agent_chat, tr("Open Bot Chat"))
                 views.setOnClickPendingIntent(R.id.widget_agent_chat, tap(context, appWidgetId, record.id, "", TAP_CHAT, TAP_CHAT, record.nonce))
+            }
+            val denied = record.state.health?.denied == true
+            views.setViewVisibility(R.id.widget_agent_health, if (denied) View.VISIBLE else View.GONE)
+            if (denied) {
+                views.setTextViewText(R.id.widget_agent_health, tr("Allow health access"))
+                views.setOnClickPendingIntent(R.id.widget_agent_health, tap(context, appWidgetId, record.id, "", TAP_TITLE))
             }
             val updated = AgentWidgetLogic.updatedLabel(record.state.updatedAt)
             val undo = record.state.undo?.takeIf { it.available() }
@@ -289,7 +301,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
             val vertical = if (compact) (4 * density).roundToInt() else side
             views.setViewPadding(R.id.widget_agent_content, side, vertical, side, vertical)
             views.setViewVisibility(R.id.widget_agent_title, if (title) View.VISIBLE else View.GONE)
-            val fit = height > 0 && (repeats || shown.chat || colors != null || shown.picture != null || shown.maxAge != null ||
+            val fit = height > 0 && (repeats || shown.health.isNotEmpty() || shown.chat || colors != null || shown.picture != null || shown.maxAge != null ||
                 record.state.undo?.available() == true ||
                 shown.blocks.any { it is AgentWidgetBlock.Text && it.headline })
             fun exact(dp: Int) = View.MeasureSpec.makeMeasureSpec((dp * density).roundToInt(), View.MeasureSpec.EXACTLY)
@@ -439,6 +451,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 setColorRes(context, R.id.widget_agent_title, "setTextColor", R.color.widget_agent_text)
                 setViewVisibility(R.id.widget_agent_picture, View.GONE)
                 setImageViewBitmap(R.id.widget_agent_picture, null)
+                setViewVisibility(R.id.widget_agent_health, View.GONE)
                 setViewVisibility(R.id.widget_agent_chat_box, View.GONE)
                 setViewVisibility(R.id.widget_agent_undo_box, View.GONE)
                 setViewVisibility(R.id.widget_agent_footer, View.VISIBLE)

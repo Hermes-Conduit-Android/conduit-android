@@ -288,6 +288,9 @@ class HealthConnectSource(context: Context) : HealthDataSource {
             return perms
         }
 
+        internal fun readPermission(metric: HealthMetric) =
+            androidx.health.connect.client.permission.HealthPermission.getReadPermission(recordTypes(metric).single())
+
         private fun recordTypes(metric: HealthMetric): List<KClass<out Record>> = when (metric) {
             HealthMetric.STEPS -> listOf(StepsRecord::class)
             HealthMetric.DISTANCE_WALKING_RUNNING -> listOf(DistanceRecord::class)
