@@ -160,6 +160,11 @@ class AgentWidgetProvider : AppWidgetProvider() {
                             AgentWidgetStore.armConfirm(context, key)
                             refreshRecord(context, widgetId)
                         } else {
+                            if (action is AgentWidgetAction.Page && ':' in block.id) {
+                                val now = android.os.SystemClock.elapsedRealtime()
+                                repeatTaps.entries.removeAll { now - it.value !in 0 until 400L }
+                                if (repeatTaps.putIfAbsent(record.nonce to appWidgetId, now) != null) return
+                            }
                             AgentWidgetJobService.runAction(context, record, block)
                         }
                     }
@@ -172,6 +177,8 @@ class AgentWidgetProvider : AppWidgetProvider() {
     }
 
     companion object {
+        // A second tap can land on the row that just slid into place.
+        private val repeatTaps = mutableMapOf<Pair<String, Int>, Long>()
         const val ACTION_TAP = "app.conduit.android.action.AGENT_WIDGET_TAP"
         const val ACTION_PINNED = "app.conduit.android.action.AGENT_WIDGET_PINNED"
         const val EXTRA_WIDGET_ID = "app.conduit.android.extra.AGENT_WIDGET_ID"
@@ -291,6 +298,9 @@ class AgentWidgetProvider : AppWidgetProvider() {
             val footer = when {
                 undo != null -> trf("%s · Undo", undo.label)
                 record.state.error != null -> record.state.error
+                shown.blocks.filterIsInstance<AgentWidgetBlock.Button>().any {
+                    (it.action as? AgentWidgetAction.Page)?.key in record.state.saving
+                } -> tr("Saving…")
                 record.state.savedUntil > System.currentTimeMillis() -> tr("Saved")
                 updated.isNotEmpty() -> tr("Updated") + " " + updated
                 else -> tr("Tap to refresh")

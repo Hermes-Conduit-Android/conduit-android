@@ -493,6 +493,8 @@ class AgentWidgetProviderTest {
         return app
     }
 
+    private fun nextTap() = org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(401))
+
     private fun jobs() = context.getSystemService(JobScheduler::class.java)!!.allPendingJobs
         .filter { it.extras.containsKey(AgentWidgetJobService.EXTRA_ACTION_KEY) }
 
@@ -547,6 +549,10 @@ class AgentWidgetProviderTest {
         done()
         assertOneTask()
         val first = jobs().single().id
+        done()
+        assertOneTask()
+        assertEquals(1, jobs().size)
+        nextTap()
         done()
         assertEquals(1, rows().childCount)
         assertEquals("All clear", rows().findViewById<TextView>(R.id.agent_text_value).text)
@@ -644,6 +650,7 @@ class AgentWidgetProviderTest {
             provider.onReceive(context, first)
             assertEquals("Water the plants", (current().shown.blocks.single() as AgentWidgetBlock.Repeat).text)
             provider.onReceive(context, first)
+            nextTap()
             provider.onReceive(context, second)
             assertTrue(current().shown.blocks.isEmpty())
             assertEquals(2, jobs().size)
@@ -654,6 +661,7 @@ class AgentWidgetProviderTest {
                 server.enqueue(MockResponse().setBody("{}"))
                 AgentWidgetJobService.savePage(context, app, job.extras)
             }
+            assertNotNull(context.getSystemService(JobScheduler::class.java)!!.getPendingJob(AgentWidgetJobService.JOB_ID_REFRESH_NOW))
             val saved = List(2) { next() }
             assertEquals(setOf("tick.a", "tick.b"), saved.map { it.path!!.substringBefore('?').substringAfterLast('/') }.toSet())
             assertTrue(saved.all { it.method == "PUT" && it.body.readUtf8() == """{"value":"done"}""" })
@@ -665,17 +673,20 @@ class AgentWidgetProviderTest {
             assertTrue(current().state.hidden.isEmpty())
             refresh(reversed)
             assertEquals(2, rows().childCount)
+            nextTap()
             provider.onReceive(context, first)
             server.enqueue(MockResponse().setResponseCode(500))
             AgentWidgetJobService.savePage(context, app, jobs().last().extras)
             assertEquals(2, rows().childCount)
             assertEquals("The page didn't accept the save", current().state.error)
             assertEquals(current().state.error, inflate(appWidgetId).findViewById<TextView>(R.id.widget_agent_footer).text)
+            nextTap()
             provider.onReceive(context, second)
             registry.upsert(credentials.copy(profile = "other"))
             AgentWidgetJobService.savePage(context, app, jobs().last().extras)
             AgentWidgetRefresh.refresh(context, app, record.id)
             assertEquals(2, rows().childCount)
+            nextTap()
             provider.onReceive(context, first)
             ReflectionHelpers.setField(app, "dashboardRegistry", DashboardRegistry(InMemoryRegistryStorage()) { "other" }.apply {
                 upsert(credentials)
@@ -704,6 +715,7 @@ class AgentWidgetProviderTest {
         provider.onReceive(context, before)
         assertTrue(jobs().isEmpty())
         repeat(2) { provider.onReceive(context, after) }
+        assertEquals("Saving…", inflate(appWidgetId).findViewById<TextView>(R.id.widget_agent_footer).text)
         assertEquals(1, jobs().size)
         server.use {
             it.enqueue(MockResponse().setBody("{}"))
@@ -774,6 +786,7 @@ class AgentWidgetProviderTest {
             return tap(undo)
         }
         val first = done()
+        nextTap()
         val last = done()
         provider.onReceive(context, first)
         provider.onReceive(context, Intent(last).putExtra(AgentWidgetProvider.EXTRA_NONCE, "old"))
@@ -797,6 +810,7 @@ class AgentWidgetProviderTest {
             val provider = AgentWidgetProvider()
             fun next() = requireNotNull(server.takeRequest(3, java.util.concurrent.TimeUnit.SECONDS)).body.readUtf8()
             for (order in listOf("queued", "running", "failed")) {
+                nextTap()
                 val old = jobs().map { it.id }
                 provider.onReceive(context, tap(rows().findViewById(R.id.agent_repeat_first)))
                 val save = jobs().single { it.id !in old }
@@ -1001,6 +1015,8 @@ class AgentWidgetProviderTest {
             AgentWidgetRefresh.refresh(context, app, record.id, unlock = true)
             assertEquals("garden", server.takeRequest().requestUrl!!.queryParameter("profile"))
             assertTrue(AgentWidgetStore.get(context, record.id)!!.shown.blocks.isEmpty())
+            registry.signOutActive()
+            assertEquals("Sign in to this widget's dashboard", AgentWidgetRefresh.pageAccessError(app, record))
         }
     }
 
@@ -1140,6 +1156,9 @@ class AgentWidgetProviderTest {
             assertEquals(failed.health.totals, updated.health!!.totals)
             assertEquals(2, server.requestCount)
             assertFalse(server.takeRequest().path.orEmpty().contains("123456"))
+            source.onRead = { AgentWidgetStore.updateState(context, saved.id) { it.copy(error = "Save failed") } }
+            server.enqueue(MockResponse().setBody("""{"data":{"kcal":371}}"""))
+            assertEquals("Save failed", refresh().error)
         }
     }
 

@@ -608,7 +608,9 @@ saves a string under one key. Neither uses the daily call allowance.
 - A standalone page button without Undo briefly shows **Saved** on success.
   A repeated item disappears on tap. A failed save brings it back with a reason.
   A successful save hides it until a refresh drops it from the list or
-  24 hours pass, whichever comes first.
+  24 hours pass, whichever comes first. For recurring items, change the
+  key each day. Page buttons save only while the widget's dashboard and
+  profile are active.
 - Any block can have `show_if` or `hide_if` with a single path into the
   widget data. Missing fields, null, false, empty strings, empty arrays
   and empty objects count as absent. Zero counts as present.

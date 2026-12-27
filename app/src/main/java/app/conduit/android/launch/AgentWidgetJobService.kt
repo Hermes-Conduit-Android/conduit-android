@@ -315,7 +315,10 @@ class AgentWidgetJobService : JobService() {
                 }
                 val pages = AgentWidgetRefresh.pages(app, record)
                 if (pages == null) {
-                    error = if (app.appLock.locked.value) tr("Unlock Conduit to save") else tr("Switch to this widget's dashboard and profile")
+                    error = when {
+                        app.appLock.locked.value -> tr("Unlock Conduit to save")
+                        else -> AgentWidgetRefresh.pageAccessError(app, record)
+                    }
                     return
                 }
                 pages.save(action.page, key, JsonPrimitive(action.value))
@@ -353,6 +356,7 @@ class AgentWidgetJobService : JobService() {
                 val now = System.currentTimeMillis()
                 val hidden = state.hidden.filterValues { it > now }.toMutableMap()
                 if (error == null) {
+                    refresh = latest.spec.binding is AgentWidgetBinding.Page && key !in state.undoing
                     val listed = key in AgentWidgetLogic.listedKeys(latest.spec, state.data ?: latest.spec.data)
                     hidden[key] = now + if (listed) HIDE_MS else 1_000L
                 }

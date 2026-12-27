@@ -278,7 +278,7 @@ object AgentWidgetRefresh {
                                 val listed = AgentWidgetLogic.listedKeys(record.spec, result.data)
                                 latest.state.hidden.filter { (key, until) -> key in listed && until > now }
                             },
-                            error = result.error,
+                            error = latest.state.error?.takeIf { it != record.state.error } ?: result.error,
                             updatedAt = if (record.spec.hasBinding) System.currentTimeMillis() else 0L,
                         ),
                     )
@@ -299,6 +299,10 @@ object AgentWidgetRefresh {
 
     private fun canRefresh(app: ConduitApp, record: AgentWidgetRecord) =
         owned(app, record) && (record.spec.binding !is AgentWidgetBinding.Page || !app.appLock.locked.value)
+
+    internal fun pageAccessError(app: ConduitApp, record: AgentWidgetRecord) =
+        if (app.dashboardRegistry.entry(record.dashboardId)?.signedIn != true) tr("Sign in to this widget's dashboard")
+        else tr("Switch to this widget's dashboard and profile")
 
     internal fun pages(app: ConduitApp, record: AgentWidgetRecord, readOnly: Boolean = false): PagesApi? =
         dashboard(app, record, readOnly)?.let { app.connection.pagesApi(record.profile, it) }
@@ -362,7 +366,7 @@ object AgentWidgetRefresh {
                     ?.let { cronOutput(app.connection, it, binding.job, record.profile) }
             AgentWidgetBinding.Pulse -> pulseValue(app)
             is AgentWidgetBinding.Url -> urlBody(binding.url)
-            is AgentWidgetBinding.Page -> (pages(app, record, readOnly = true) ?: throw IOException(tr("Switch to this widget's profile")))
+            is AgentWidgetBinding.Page -> (pages(app, record, readOnly = true) ?: throw IOException(pageAccessError(app, record)))
                 .data(binding.page).let { AgentWidgetLogic.pageData(record.spec, it) }.toString()
             AgentWidgetBinding.Local -> null
         }
