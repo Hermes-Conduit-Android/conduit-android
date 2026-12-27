@@ -582,6 +582,11 @@ class AgentWidgetProviderTest {
             })
             val list = rows()
             assertEquals(if (height == 110) 1 else 2, list.childCount)
+            if (height == 110) {
+                val footer = inflate(appWidgetId).findViewById<TextView>(R.id.widget_agent_footer)
+                assertEquals(View.VISIBLE, footer.visibility)
+                assertEquals("Make taller for more", footer.text)
+            }
             list.measure(View.MeasureSpec.makeMeasureSpec(width - 28, View.MeasureSpec.EXACTLY), 0)
             val first = list.getChildAt(0)
             val done = first.findViewById<TextView>(R.id.agent_repeat_first)
@@ -1015,9 +1020,12 @@ class AgentWidgetProviderTest {
             AgentWidgetRefresh.refresh(context, app, record.id)
             assertEquals(record.state, AgentWidgetStore.get(context, record.id)!!.state)
             assertEquals(0, server.requestCount)
-            val legacy = AgentWidgetStore.createOrUpdate(context, spec.copy(binding = AgentWidgetBinding.Pulse), registry.activeId()!!, "other")
+            val pulse = AgentWidgetBlock.Text("pulse", null, "", AgentWidgetBinding.Pulse)
+            val legacy = AgentWidgetStore.createOrUpdate(context, spec.copy(blocks = listOf(pulse)), registry.activeId()!!, "other")
+            server.enqueue(MockResponse().setBody("{}"))
             AgentWidgetRefresh.refresh(context, app, legacy.id)
             assertTrue(AgentWidgetStore.get(context, legacy.id)!!.state.updatedAt > 0)
+            assertTrue(server.takeRequest().path!!.contains("pulse"))
             app.appLock.unlocked()
             assertNull(AgentWidgetRefresh.pages(app, record))
             server.enqueue(MockResponse().setBody("""{"data":{"items":[]}}"""))
@@ -1025,7 +1033,14 @@ class AgentWidgetProviderTest {
             assertEquals("garden", server.takeRequest().requestUrl!!.queryParameter("profile"))
             assertTrue(AgentWidgetStore.get(context, record.id)!!.shown.blocks.isEmpty())
             registry.signOutActive()
-            assertEquals("Sign in to this widget's dashboard", AgentWidgetRefresh.pageAccessError(app, record))
+            AgentWidgetRefresh.refresh(context, app, record.id)
+            assertEquals("Sign in to this widget's dashboard", AgentWidgetStore.get(context, record.id)!!.state.error)
+            val button = (record.shown.blocks.first() as AgentWidgetBlock.Repeat).buttons.first()
+            AgentWidgetStore.updateState(context, record.id) { it.copy(data = null, error = null) }
+            AgentWidgetJobService.runAction(context, record, button)
+            AgentWidgetJobService.savePage(context, app, jobs().single().extras)
+            assertEquals("Sign in to this widget's dashboard", AgentWidgetStore.get(context, record.id)!!.state.error)
+            assertEquals(2, server.requestCount)
         }
     }
 
@@ -1127,6 +1142,9 @@ class AgentWidgetProviderTest {
         suspend fun sweep(manual: Boolean = false) = AgentWidgetRefresh.refresh(context, app, online = false, manual = manual) {
             AgentWidgetHealth.read(it, mixed.health, source, System.currentTimeMillis(), java.time.ZoneId.systemDefault())
         }
+        AgentWidgetRefresh.refresh(context, app, online = false) {
+            AgentWidgetHealth.read(it, mixed.health, null, System.currentTimeMillis(), java.time.ZoneId.systemDefault())
+        }
         sweep()
         sweep()
         val state = AgentWidgetStore.get(context, saved.id)!!.state
@@ -1172,6 +1190,7 @@ class AgentWidgetProviderTest {
     }
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun deniedHealthAccessOpensTheWidgetSettings() = runBlocking {
         val mixed = todayWidget.copy(health = setOf(WidgetTotal.STEPS), tap = AgentWidgetTap.Chat)
         val record = AgentWidgetStore.createOrUpdate(context, mixed, "dash", "default")
