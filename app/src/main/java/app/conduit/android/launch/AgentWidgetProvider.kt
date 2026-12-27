@@ -177,6 +177,15 @@ class AgentWidgetProvider : AppWidgetProvider() {
             val views = RemoteViews(context.packageName, R.layout.widget_agent)
             views.removeAllViews(R.id.widget_agent_blocks)
             val shown = record.shown
+            val colors = shown.colors.takeIf { it.isNotEmpty() }?.let { AgentWidgetColors(context, it) }
+            views.setInt(R.id.widget_agent_fill, "setBackgroundColor", colors?.background ?: 0)
+            if (colors != null) {
+                views.setTextColor(R.id.widget_agent_title, colors.text)
+                views.setTextColor(R.id.widget_agent_footer, colors.secondary)
+            } else {
+                views.setColorRes(context, R.id.widget_agent_title, "setTextColor", R.color.widget_agent_text)
+                views.setColorRes(context, R.id.widget_agent_footer, "setTextColor", R.color.widget_agent_text_secondary)
+            }
             val height = AppWidgetManager.getInstance(context).getAppWidgetOptions(appWidgetId)
                 .getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT)
             val picture = AgentWidgetPictures.cached(context, record, contentWidthDp(context, appWidgetId) + 2 * PADDING_DP, height)
@@ -199,7 +208,9 @@ class AgentWidgetProvider : AppWidgetProvider() {
                         contentWidthDp(context, appWidgetId) < 112 * block.buttons.size * context.resources.configuration.fontScale
                     remaining -= if (stacked) 90 else 52
                 }
-                views.addView(R.id.widget_agent_blocks, blockView(context, appWidgetId, record, block, stacked))
+                val row = blockView(context, appWidgetId, record, block, stacked)
+                colors?.apply(row, block)
+                views.addView(R.id.widget_agent_blocks, row)
             }
             views.setViewVisibility(R.id.widget_agent_chat, if (shown.chat) View.VISIBLE else View.GONE)
             if (shown.chat) {
@@ -304,6 +315,11 @@ class AgentWidgetProvider : AppWidgetProvider() {
         private fun RemoteViews.setButton(
             context: Context, id: Int, record: AgentWidgetRecord, view: Int, button: AgentWidgetBlock.Button, item: String?,
         ) {
+            if (button.primary && record.spec.colors.isEmpty()) {
+                val colors = AgentWidgetColors(context, emptyMap())
+                setInt(view, "setBackgroundColor", colors.accent)
+                setTextColor(view, colors.ink(colors.accent))
+            }
             val action = button.action
             val label = action.confirm?.takeIf {
                 AgentWidgetStore.isConfirmArmed(context, AgentWidgetStore.confirmKey(id, record, button.id, action))
@@ -337,6 +353,8 @@ class AgentWidgetProvider : AppWidgetProvider() {
             RemoteViews(context.packageName, R.layout.widget_agent).apply {
                 val row = RemoteViews(context.packageName, R.layout.widget_agent_empty)
                 row.setTextViewText(R.id.agent_empty_text, text)
+                setInt(R.id.widget_agent_fill, "setBackgroundColor", 0)
+                setColorRes(context, R.id.widget_agent_title, "setTextColor", R.color.widget_agent_text)
                 setViewVisibility(R.id.widget_agent_picture, View.GONE)
                 setImageViewBitmap(R.id.widget_agent_picture, null)
                 setViewVisibility(R.id.widget_agent_chat, View.GONE)

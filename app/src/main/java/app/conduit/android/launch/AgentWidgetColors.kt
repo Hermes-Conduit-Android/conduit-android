@@ -1,0 +1,86 @@
+package app.conduit.android.launch
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.view.View
+import android.widget.RemoteViews
+import androidx.core.graphics.ColorUtils
+import app.conduit.android.R
+import app.conduit.android.data.AgentWidgetBlock
+import app.conduit.android.data.AgentWidgetLogic
+
+internal class AgentWidgetColors(context: Context, colors: Map<String, String>) {
+    fun ink(fill: Int) = if (ColorUtils.calculateLuminance(fill) > 0.179) Color.BLACK else Color.WHITE
+
+    val background = colors["background"]?.let(Color::parseColor) ?: context.getColor(R.color.widget_agent_surface)
+    val text = (colors["text"]?.let(Color::parseColor) ?: context.getColor(R.color.widget_agent_text))
+        .takeIf { ColorUtils.calculateContrast(it, background) >= 4.5 } ?: ink(background)
+    val secondary = ColorUtils.blendARGB(text, background, 0.20f)
+        .takeIf { ColorUtils.calculateContrast(it, background) >= 4.5 } ?: text
+    val accent = colors["accent"]?.let(Color::parseColor) ?: context.getColor(R.color.widget_agent_accent)
+    val button = colors["button"]?.let(Color::parseColor) ?: ColorUtils.blendARGB(background, text, 0.16f)
+
+    fun apply(views: RemoteViews, block: AgentWidgetBlock) = with(views) {
+        fun main(vararg ids: Int) = ids.forEach { setTextColor(it, text) }
+        fun note(vararg ids: Int) = ids.forEach { setTextColor(it, secondary) }
+        fun action(id: Int, primary: Boolean = false) {
+            val fill = if (primary) accent else button
+            setInt(id, "setBackgroundColor", fill)
+            setTextColor(id, ink(fill))
+        }
+        when (block) {
+            is AgentWidgetBlock.Text -> {
+                main(R.id.agent_text_value)
+                note(R.id.agent_text_label)
+            }
+            is AgentWidgetBlock.Repeat -> {
+                main(R.id.agent_repeat_text, R.id.agent_repeat_heading)
+                block.buttons.forEachIndexed { i, b -> action(if (i == 0) R.id.agent_repeat_first else R.id.agent_repeat_second, b.primary) }
+            }
+            is AgentWidgetBlock.Button -> {
+                if (block.action is app.conduit.android.data.AgentWidgetAction.Page) action(R.id.agent_repeat_first, block.primary)
+                else {
+                    action(R.id.agent_button_label, block.primary)
+                    note(R.id.agent_button_result)
+                }
+            }
+            is AgentWidgetBlock.ListBlock -> {
+                main(R.id.agent_list_items)
+                note(R.id.agent_list_label)
+            }
+            is AgentWidgetBlock.Stat -> {
+                main(R.id.agent_stat_value, R.id.agent_stat_delta)
+                note(R.id.agent_stat_label, R.id.agent_stat_caption, R.id.agent_stat_unit)
+            }
+            is AgentWidgetBlock.Progress -> {
+                main(R.id.agent_progress_percent)
+                note(R.id.agent_progress_label, R.id.agent_progress_caption, R.id.agent_progress_start, R.id.agent_progress_end)
+                // ProgressBar tint is unavailable to older launchers.
+                val bar = Bitmap.createBitmap(300, 8, Bitmap.Config.ARGB_8888)
+                val canvas = Canvas(bar)
+                val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+                paint.color = button
+                canvas.drawRoundRect(0f, 0f, 300f, 8f, 4f, 4f, paint)
+                paint.color = accent
+                val fraction = (AgentWidgetLogic.fraction(block) ?: 0.0).toFloat()
+                canvas.drawRoundRect(0f, 0f, 300f * fraction, 8f, 4f, 4f, paint)
+                setViewVisibility(R.id.agent_progress_bar, View.GONE)
+                setViewVisibility(R.id.agent_progress_color, View.VISIBLE)
+                setImageViewBitmap(R.id.agent_progress_color, bar)
+            }
+            is AgentWidgetBlock.Chart -> {
+                note(R.id.agent_chart_label, R.id.agent_chart_caption)
+                setInt(R.id.agent_chart_image, "setColorFilter", accent)
+            }
+            is AgentWidgetBlock.Counter -> {
+                main(R.id.agent_counter_label, R.id.agent_counter_value)
+                action(R.id.agent_counter_minus)
+                action(R.id.agent_counter_plus)
+            }
+            is AgentWidgetBlock.Input -> action(R.id.agent_input_hint)
+        }
+    }
+}

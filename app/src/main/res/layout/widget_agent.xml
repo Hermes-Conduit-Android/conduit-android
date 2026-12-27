@@ -10,6 +10,12 @@
     android:background="@drawable/widget_agent_background">
 
     <ImageView
+        android:id="@+id/widget_agent_fill"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:importantForAccessibility="no" />
+
+    <ImageView
         android:id="@+id/widget_agent_picture"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"

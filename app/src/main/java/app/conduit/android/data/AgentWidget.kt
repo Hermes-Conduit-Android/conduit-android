@@ -43,6 +43,7 @@ data class AgentWidgetSpec(
     /** The values for those paths until [binding] first answers. */
     val data: JsonObject? = null,
     val showTitle: Boolean = true,
+    val colors: Map<String, String> = emptyMap(),
     val pictures: Map<String, String> = emptyMap(),
     val picture: String? = null,
     val chat: Boolean = false,
@@ -156,6 +157,7 @@ sealed interface AgentWidgetBlock {
         override val id: String,
         val label: String,
         val action: AgentWidgetAction,
+        val primary: Boolean = false,
     ) : AgentWidgetBlock
 
     /** A text box: tapping it opens the widget's page, where you can type to the agent. */
@@ -364,6 +366,9 @@ object AgentWidgetParse {
             refreshMinutes = refresh,
             blocks = blocks,
             visibility = visibility,
+            colors = listOf("background", "text", "button", "accent").mapNotNull { key ->
+                root.obj("colors")?.string(key)?.takeIf { it.matches(Regex("#[0-9A-Fa-f]{6}")) }?.let { key to it }
+            }.toMap(),
             picture = root.string("picture"),
             pictures = root.obj("pictures")?.entries.orEmpty().take(4).mapNotNull { (name, value) ->
                 val path = (value as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return@mapNotNull null
@@ -490,7 +495,7 @@ object AgentWidgetParse {
 
     private fun button(obj: JsonObject, id: String): AgentWidgetBlock.Button? {
         val label = obj.text("label", MAX_LABEL) ?: return null
-        return AgentWidgetBlock.Button(id, label, action(obj.obj("action")) ?: return null)
+        return AgentWidgetBlock.Button(id, label, action(obj.obj("action")) ?: return null, obj["primary"] == JsonPrimitive(true))
     }
 
     private fun binding(obj: JsonObject?, widget: Boolean = false): AgentWidgetBinding? {
@@ -530,6 +535,7 @@ object AgentWidgetParse {
         spec.id?.let { put("id", it) }
         put("title", spec.title)
         spec.maxAge?.let { put("max_age", buildJsonObject { put("time", it.time); put("minutes", it.minutes) }) }
+        if (spec.colors.isNotEmpty()) put("colors", buildJsonObject { spec.colors.forEach { (k, v) -> put(k, v) } })
         spec.picture?.let { put("picture", it) }
         if (spec.pictures.isNotEmpty()) put("pictures", buildJsonObject { spec.pictures.forEach { (k, v) -> put(k, v) } })
         if (spec.chat) put("chat", true)
@@ -602,11 +608,12 @@ object AgentWidgetParse {
                 put("text", block.text)
                 block.caption?.let { put("caption", it) }
                 put("buttons", buildJsonArray {
-                    block.buttons.forEach { add(buildJsonObject { put("label", it.label); put("action", actionJson(it.action)) }) }
+                    block.buttons.forEach { add(blockJson(it)) }
                 })
             }
             is AgentWidgetBlock.Button -> {
                 put("type", "button")
+                if (block.primary) put("primary", true)
                 put("label", block.label)
                 put("action", actionJson(block.action))
             }

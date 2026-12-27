@@ -860,4 +860,26 @@ class AgentWidgetProviderTest {
             assertNull(AgentWidgetPictures.cached(context, record, 330, 120))
         }
     }
+
+    @Test
+    @Config(sdk = [28, 35])
+    fun customColorsKeepTextReadableAndHighlightPrimaryChoices() {
+        val themed = AgentWidgetParse.parse(
+            """{"title":"Today","colors":{"background":"#101010","text":"#111111","accent":"#F8CA80","button":"#123"},
+               "blocks":[{"type":"button","label":"Done","primary":true,"action":{"kind":"refresh"}},
+               {"type":"progress","value":"0.6"}]}""",
+        )!!
+        assertFalse("button" in themed.colors)
+        assertEquals(themed, AgentWidgetParse.fromJson(AgentWidgetParse.toJson(themed)))
+        val record = AgentWidgetStore.createOrUpdate(context, themed, "dash", "default")
+        AgentWidgetStore.bind(context, appWidgetId, record.id)
+        val root = inflate(appWidgetId)
+        assertEquals(android.graphics.Color.WHITE, root.findViewById<TextView>(R.id.widget_agent_title).currentTextColor)
+        val button = root.findViewById<TextView>(R.id.agent_button_label)
+        assertEquals(android.graphics.Color.BLACK, button.currentTextColor)
+        assertEquals(0xfff8ca80.toInt(), (button.background as android.graphics.drawable.ColorDrawable).color)
+        assertEquals(View.VISIBLE, root.findViewById<ImageView>(R.id.agent_progress_color).visibility)
+        val footer = root.findViewById<TextView>(R.id.widget_agent_footer)
+        assertTrue(androidx.core.graphics.ColorUtils.calculateContrast(footer.currentTextColor, 0xff101010.toInt()) >= 4.5)
+    }
 }
