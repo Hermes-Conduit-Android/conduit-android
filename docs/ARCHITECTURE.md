@@ -410,8 +410,8 @@ foreground suppression; incoming calls, phone-sync wakes, test notifications, ot
 `AssistantActivity` overlay over other apps remain unaffected). In the background, `PushNotifier` collapses non-waiting
 conversation alerts (`response.ready`, `turn.failed`, `background_task.finished`) into one stable notification ID per
 conversation (`NotificationTracker.conversationKeyFor`) using Android's `NotificationCompat.MessagingStyle` to stack up to 25
-recent messages, as many as Android keeps (recovered from `NotificationManager.activeNotifications` across process restarts and respecting lock-screen
-privacy): each bot's canonical Bot Chat and all of its workstreams share one `bot:<profile>` conversation key and badge key,
+recent messages, as many as Android keeps, or 8 before Android 12, where the messages can't share one copy of the portrait
+(recovered from `NotificationManager.activeNotifications` across process restarts and respecting lock-screen privacy): each bot's canonical Bot Chat and all of its workstreams share one `bot:<profile>` conversation key and badge key,
 standalone chats share one `chat:<profile>:<session>` key (matching session aliases across active entries), and group rooms
 share one `room:<roomId>` group conversation key, while actionable waiting alerts stay separate. It stamps every delivered alert (plus `approval-not-sent`,
 Pulse quiet-retry, and `IncomingCalls` missed-call notifications) with structured tracking extras (`type`, `dashboardId`,

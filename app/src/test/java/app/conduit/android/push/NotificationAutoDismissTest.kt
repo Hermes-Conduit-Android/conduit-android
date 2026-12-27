@@ -487,7 +487,8 @@ class NotificationAutoDismissTest {
 
     @Test
     fun aConversationKeepsEveryMessageAndroidDoesAndClearsFromAnyOfTheirChats() {
-        fun post(i: Int) = newNotifier().postAlert(
+        val previews = InMemoryPushStore().apply { notificationDetail = NotificationDetail.Previews }
+        fun post(i: Int) = PushNotifier(context, previews, MemorySeenStore()).postAlert(
             "background_task.finished", "c-$i", workRef = "W$i", body = "Done $i",
             sessionIds = (1..4).map { "s-$i-$it" },
         )
