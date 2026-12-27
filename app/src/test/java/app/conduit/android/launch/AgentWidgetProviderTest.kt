@@ -1434,6 +1434,17 @@ class AgentWidgetProviderTest {
         assertNotNull(layout(spec, 378, 300).findViewById<View>(R.id.agent_cell_0))
     }
 
+    private fun drawPlacement(ctx: Context, record: AgentWidgetRecord, width: Int, height: Int): ViewGroup {
+        val size = SizeF(width.toFloat(), height.toFloat())
+        val views = AgentWidgetProvider.placement(ctx, appWidgetId, record, record.shown, size, null, 0, null)
+        val root = views.apply(ctx, FrameLayout(ctx)) as ViewGroup
+        root.layoutDirection = ctx.resources.configuration.layoutDirection
+        fun exact(n: Int) = View.MeasureSpec.makeMeasureSpec(n, View.MeasureSpec.EXACTLY)
+        root.measure(exact(width), exact(height))
+        root.layout(0, 0, width, height)
+        return root
+    }
+
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun placementsKeepControlsInsideTheirHalf() {
@@ -1464,14 +1475,8 @@ class AgentWidgetProviderTest {
                     health = AgentWidgetHealth("", "", now, emptyMap(), true),
                 )
                 val record = AgentWidgetRecord("day", spec, "dash", "default", state = state)
-                val size = SizeF(width.toFloat(), height.toFloat())
-                val views = AgentWidgetProvider.placement(ctx, appWidgetId, record, record.shown, size, null, 0, null)
-                val root = views.apply(ctx, FrameLayout(ctx)) as ViewGroup
-                root.layoutDirection = if (rtl) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
-                fun exact(n: Int) = View.MeasureSpec.makeMeasureSpec(n, View.MeasureSpec.EXACTLY)
-                root.measure(exact(width), exact(height))
-                root.layout(0, 0, width, height)
-                val case = "$size rtl=$rtl dark=$dark scale=$scale"
+                val root = drawPlacement(ctx, record, width, height)
+                val case = "${width}x$height rtl=$rtl dark=$dark scale=$scale"
                 val controls = root.descendants.filter { it.id in ids && it.width > 0 && it.visibility == View.VISIBLE }.toList()
                 assertTrue(case, controls.size >= if (height >= 300) 5 else 3)
                 for (view in controls) {
@@ -1661,6 +1666,43 @@ class AgentWidgetProviderTest {
         val short = layout(spec, 180, 110)
         assertEquals("Done", short.findViewById<TextView>(R.id.agent_repeat_first).text)
         assertNull(short.findViewById<View>(R.id.agent_button_label))
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun shortWidgetsKeepTheFirstRepeatOrAskForMoreRoom() {
+        val spec = AgentWidgetParse.parse("""{"title":"Garden","chat":true,"data":{"question":[{}],"tasks":[{},{}]},
+            "blocks":[
+              {"type":"repeat","style":"headline","max":1,"items":"$.question","width":75,
+               "text":"When should we plant the seeds?","caption":"Choose a day","buttons":[
+                 {"label":"Tuesday","action":{"kind":"refresh"}},{"label":"Friday","action":{"kind":"refresh"}}]},
+              {"type":"repeat","place":"bottom","max":2,"items":"$.tasks","text":"Water the plants",
+               "buttons":[{"label":"Done","action":{"kind":"refresh"}}]},
+              {"type":"text","place":"bottom","value":"Pick mint"},
+              {"type":"text","side":"right","value":"Weather"}]}""")!!
+        val record = AgentWidgetRecord("day", spec, "dash", "default")
+        for (scale in listOf(1f, 1.5f)) for (width in listOf(180, 610)) {
+            val config = android.content.res.Configuration(context.resources.configuration).apply { fontScale = scale }
+            val ctx = context.createConfigurationContext(config)
+            val root = drawPlacement(ctx, record, width, 150)
+            val text = root.descendants.filterIsInstance<TextView>().filter { it.width > 0 }.toList()
+            val case = "$width at $scale"
+            assertEquals(case, 1, text.single { it.text.startsWith("When") }.lineCount)
+            assertFalse(case, text.any { it.text == "Choose a day" || it.text == "Done" })
+            for (label in listOf("Tuesday", "Friday")) {
+                val button = text.single { it.text == label }
+                assertTrue(case, button.height >= 48 && button.width >= 48)
+                val bounds = android.graphics.Rect()
+                button.getDrawingRect(bounds)
+                val blocks = root.findViewById<ViewGroup>(R.id.widget_agent_blocks)
+                blocks.offsetDescendantRectToMyCoords(button, bounds)
+                assertTrue(case, bounds.top >= 0 && bounds.bottom <= blocks.height)
+            }
+            val tiny = drawPlacement(ctx, record, width, 90)
+            assertNull(case, tiny.findViewById<View>(R.id.agent_repeat_first))
+            assertFalse(case, tiny.descendants.filterIsInstance<TextView>().any { it.text == "Pick mint" })
+            assertEquals(case, "Make taller for more", tiny.findViewById<TextView>(R.id.widget_agent_footer).text)
+        }
     }
 
     @Test

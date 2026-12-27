@@ -540,8 +540,11 @@ saves a string under one key. Neither uses the daily call allowance.
   The two halves leave a 24 dp gap, even if one is empty. The order
   mirrors in right-to-left languages. Narrower widgets use list order.
 - `"place": "bottom"` anchors blocks at the foot of their half. Use the
-  same `side` and `place` for neighbours. The first repeat with buttons
-  gets room first, then bottom blocks, then other blocks in list order.
+  same `side` and `place` for neighbours. The first visible repeat gets
+  room first, then bottom blocks, then other blocks in list order.
+  If a headline item is too tall, it uses one line without its
+  caption. If it still cannot fit, later repeats and bottom blocks wait
+  until the widget is taller.
   Each half drops whole lines independently.
 - `width` is an integer from 40 to 100 percent of the available space,
   measured from the start. The default is 100. Stacked neighbours and

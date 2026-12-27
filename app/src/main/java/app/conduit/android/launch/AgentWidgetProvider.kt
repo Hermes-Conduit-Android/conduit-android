@@ -437,7 +437,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 row.apply(context, it).apply { measure(exact(space), 0) }
             }
 
-            fun line(blocks: List<AgentWidgetBlock>, stacked: Boolean = false): List<Line> {
+            fun line(blocks: List<AgentWidgetBlock>, stacked: Boolean = false, short: Boolean = false): List<Line> {
                 val space = if (blocks.size == 1) width else width / blocks.size - 4
                 fun requested(block: AgentWidgetBlock): Int {
                     val percent = shown.layout[block.id]?.width ?: 100
@@ -448,7 +448,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
                         is AgentWidgetBlock.Button, is AgentWidgetBlock.Input -> 48
                         else -> 0
                     }
-                    return if (stacked || wanted < min + 4) space else wanted
+                    return if (short || stacked || wanted < min + 4) space else wanted
                 }
                 if (blocks.size > 1 && blocks.any { it is AgentWidgetBlock.Counter && space < 128 }) {
                     return blocks.flatMap { line(listOf(it), stacked = true) }
@@ -467,6 +467,10 @@ class AgentWidgetProvider : AppWidgetProvider() {
                         cells.addView(slot, cell(blocks[i], size))
                     }
                     cells
+                }
+                if (short) {
+                    row.setInt(R.id.agent_repeat_heading, "setMaxLines", 1)
+                    row.setInt(R.id.agent_repeat_text, "setMaxLines", 1)
                 }
                 var child = measure(row, width)
                 val text = (child as? ViewGroup)?.descendants?.filterIsInstance<TextView>().orEmpty()
@@ -501,26 +505,42 @@ class AgentWidgetProvider : AppWidgetProvider() {
 
             val groups = groups(record.spec, shown)
             val columns = List(if (split) 2 else 1) { i ->
-                groups.filter { !split || (shown.layout[it.first().id]?.right == true) == (i == 1) }.flatMap(::line)
+                groups.filter { !split || (shown.layout[it.first().id]?.right == true) == (i == 1) }
+                    .flatMapTo(mutableListOf(), ::line)
             }
             if (shell != null && columns.any { col -> col.sumOf { it.height } > room() }) {
                 views.setViewVisibility(R.id.widget_agent_title, View.GONE)
                 shell.findViewById<View>(R.id.widget_agent_title).visibility = View.GONE
                 shell.measure(exact(placementWidth), exact(height))
             }
-            // Reserve lines in priority order, then draw in reading order. A taller
-            // footer can only remove lines from the end of the reservation list.
-            val fitted = columns.map { fitLines(it, room(), modern) }
+            // The footer can grow when rows are dropped. Only remeasure a headline
+            // that needs to give up its caption and use the full width.
+            fun fit() = columns.map { column ->
+                val index = column.indexOfFirst { it.item != null }
+                val first = column.getOrNull(index)
+                val item = first?.item
+                if (item?.headline == true && first.height > room()) {
+                    val small = item.copy(headline = false, caption = null)
+                    column[index] = line(listOf(small), short = true).single()
+                    if (shell != null && column[index].height > room()) {
+                        views.setViewPadding(R.id.widget_agent_content, side, 0, side, 0)
+                        shell.findViewById<View>(R.id.widget_agent_content).setPadding(side, 0, side, 0)
+                        shell.measure(exact(placementWidth), exact(height))
+                    }
+                }
+                fitLines(column, room(), modern)
+            }
+            var fitted = fit()
             val dropped = columns.indices.any { i -> columns[i].any { it.item != null && it !in fitted[i] } }
             if (shell != null && dropped && record.state.error == null && record.state.undo?.available() != true) {
-                val hint = if (width < 220) tr("Make taller for more") else tr("Make the widget taller to see more")
+                val missingFirst = columns.indices.any { i ->
+                    columns[i].any { it.item != null } && fitted[i].none { it.item != null }
+                }
+                val hint = if (missingFirst || width < 220) tr("Make taller for more") else tr("Make the widget taller to see more")
                 views.setTextViewText(R.id.widget_agent_footer, hint)
                 shell.findViewById<TextView>(R.id.widget_agent_footer).text = hint
                 shell.measure(exact(placementWidth), exact(height))
-                for (lines in fitted) {
-                    var used = lines.sumOf { it.height }
-                    while (used > room()) used -= lines.removeAt(lines.lastIndex).height
-                }
+                fitted = fit()
             }
             val target = if (split) RemoteViews(context.packageName, R.layout.widget_agent_split) else views
             columns.forEachIndexed { i, column ->
@@ -537,16 +557,18 @@ class AgentWidgetProvider : AppWidgetProvider() {
         private val labels = setOf(R.id.agent_repeat_first, R.id.agent_repeat_second, R.id.agent_button_label)
         private class Line(val views: RemoteViews, val height: Int, val item: AgentWidgetBlock.Repeat?, val bottom: Boolean)
 
-        private fun fitLines(lines: List<Line>, room: Int, modern: Boolean): MutableList<Line> {
+        private fun fitLines(lines: List<Line>, room: Int, modern: Boolean): List<Line> {
             val first = lines.firstOrNull { it.item != null }
-                ?.takeIf { modern && !it.item?.buttons.isNullOrEmpty() && it.height <= room }
             val keep = mutableListOf<Line>()
             var left = room
-            if (first != null) {
+            if (first != null && first.height <= room) {
                 keep.add(first)
                 left -= first.height
             }
-            val (bottom, top) = lines.partition { it.bottom }
+            val candidates = if (first != null && first.height > room) {
+                lines.takeWhile { it !== first }.filterNot { it.bottom }
+            } else lines
+            val (bottom, top) = candidates.partition { it.bottom }
             for (part in listOf(bottom, top)) for (line in part) {
                 if (line === first) continue
                 if (line.height <= left) {
