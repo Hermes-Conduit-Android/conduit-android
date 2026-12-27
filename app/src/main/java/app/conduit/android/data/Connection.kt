@@ -3511,8 +3511,9 @@ class Connection(
     fun artifactsApi(): ArtifactsApi = ArtifactsApi(restClient())
 
     /** The pages Hermes published for [profile], over the current dashboard. */
-    fun pagesApi(profile: String): PagesApi {
-        val http = restClient()
+    fun pagesApi(profile: String, dashboardScope: String? = null): PagesApi {
+        val http = if (dashboardScope == null) restClient()
+        else restClientFor(dashboardScope) ?: throw RpcSocketClosedException("connection changed")
         fun dashboard() = (credentials ?: store.load())?.baseUrl
         val own = dashboard()
         var conduitProfile = usesConduitProfileParam
