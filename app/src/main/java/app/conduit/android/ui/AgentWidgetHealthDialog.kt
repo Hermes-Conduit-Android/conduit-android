@@ -12,6 +12,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -69,6 +70,7 @@ internal fun AgentWidgetHealthDialog(record: AgentWidgetRecord, done: () -> Unit
         asked = missing
         ask.launch(missing)
     }
+    val sharing = app?.healthController?.state?.collectAsState()?.value?.isOn == true
     var loading by remember { mutableStateOf(true) }
     LaunchedEffect(record.nonce, totals, revision) {
         loading = true
@@ -98,7 +100,7 @@ internal fun AgentWidgetHealthDialog(record: AgentWidgetRecord, done: () -> Unit
                     }
                 }
                 if (requested.any { it in granted } && supported && background !in granted) {
-                    Text(backgroundDisclosure(app?.healthController?.state?.value?.isOn == true))
+                    Text(backgroundDisclosure(sharing))
                     TextButton(enabled = !loading, onClick = { request(setOf(background)) }) {
                         Text(tr("Allow background reading"))
                     }
