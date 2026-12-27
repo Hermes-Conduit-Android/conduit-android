@@ -564,6 +564,8 @@ saves a string under one key. Neither uses the daily call allowance.
   At 560 dp and wider, `picture_wide` replaces `picture` if supplied.
   Both take a name or a path to a name. The phone selects files for
   the current sizes and shades the areas that need more text contrast.
+  Choose a picture that is calm where the words go, because small
+  bright details are not shaded.
   A short picture fades into the background over its last tenth.
   Without custom colours, pictures use light text on a dark background.
   The card lists every file by folder before you add the widget.
