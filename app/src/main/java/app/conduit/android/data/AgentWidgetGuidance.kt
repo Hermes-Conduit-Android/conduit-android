@@ -57,7 +57,7 @@ internal object AgentWidgetGuidance {
                     w = json.load(r)
                 t, rain = w["current"]["temperature_2m"], w["daily"]["precipitation_probability_max"][0]
                 if None not in (t, rain):
-                    data = dict(weather=f"{t:.0f}°C", rain=f"rain {rain}%", checked_at=int(time.time()))
+                    data = dict(weather=f"{round(t)}°C", rain=f"rain {rain}%", checked_at=int(time.time()))
             except (OSError, ValueError, LookupError, TypeError):
                 pass
             print(json.dumps(data))
