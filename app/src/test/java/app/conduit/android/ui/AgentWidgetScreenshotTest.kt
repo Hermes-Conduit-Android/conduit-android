@@ -73,7 +73,7 @@ class AgentWidgetScreenshotTest {
         values = mapOf("status" to "Web app is up · 42 ms", "digest" to ""),
         items = mapOf("digest" to listOf("3 unread emails from Autumn", "Standup at 10:00", "Backup finished 02:14")),
         counters = mapOf("water" to 3),
-        updatedAt = System.currentTimeMillis(),
+        updatedAt = java.time.LocalDate.now().atTime(9, 30).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli(),
         callsDate = "2026-12-20",
         callsToday = 2,
     )
@@ -176,7 +176,7 @@ class AgentWidgetScreenshotTest {
           ]
         }""",
     )!!
-    private val weightState = AgentWidgetState(updatedAt = System.currentTimeMillis())
+    private val weightState = AgentWidgetState(updatedAt = java.time.LocalDate.now().atTime(9, 30).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli())
 
     @Test
     @Config(qualifiers = "+night")

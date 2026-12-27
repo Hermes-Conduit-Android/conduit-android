@@ -65,6 +65,8 @@ data class AgentWidgetSpec(
     val maxAge: MaxAge? = null,
     val health: Set<WidgetTotal> = emptySet(),
     val visibility: Map<String, Visibility> = emptyMap(),
+    val layout: Map<String, Layout> = emptyMap(),
+    val truncated: Boolean = false,
 ) {
     val hasBinding: Boolean get() = binding != null || blocks.any {
         val source = when (it) {
@@ -92,6 +94,8 @@ data class AgentWidgetSpec(
             return stamp + minutes * 60_000L
         }
     }
+
+    data class Layout(val beside: Boolean = false, val right: Boolean = false)
 
     data class Visibility(val showIf: String?, val hideIf: String?)
 
@@ -291,7 +295,7 @@ object AgentWidgetParse {
     const val MAX_LABEL = 40
     const val MAX_VALUE = 500
     const val MAX_ITEMS = 6
-    const val MAX_BLOCKS = 8
+    const val MAX_BLOCKS = 12
     const val MAX_PROMPT = 2000
     const val MAX_URL = 500
     const val MAX_CONFIRM = 80
@@ -381,10 +385,16 @@ object AgentWidgetParse {
         val health = (root["health"] as? JsonArray).orEmpty().mapNotNull { name ->
             WidgetTotal.entries.find { name == JsonPrimitive(it.key) }
         }.toSet()
+        val layout = mutableMapOf<String, AgentWidgetSpec.Layout>()
         val visibility = mutableMapOf<String, AgentWidgetSpec.Visibility>()
         val blocks = rawBlocks.take(MAX_BLOCKS).mapIndexedNotNull { index, element ->
             val obj = element as? JsonObject ?: return@mapIndexedNotNull null
             val block = block(obj, index, health.isNotEmpty()) ?: return@mapIndexedNotNull null
+            val position = AgentWidgetSpec.Layout(
+                beside = block !is AgentWidgetBlock.Repeat && obj["beside"] == JsonPrimitive(true),
+                right = obj.string("side") == "right",
+            )
+            if (position != AgentWidgetSpec.Layout()) layout[block.id] = position
             if ("show_if" in obj || "hide_if" in obj) {
                 val show = obj.path("show_if")
                 val hide = obj.path("hide_if")
@@ -405,6 +415,8 @@ object AgentWidgetParse {
             refreshMinutes = refresh,
             blocks = blocks,
             visibility = visibility,
+            layout = layout,
+            truncated = rawBlocks.size > MAX_BLOCKS,
             health = health,
             colors = listOf("background", "text", "button", "accent").mapNotNull { key ->
                 root.obj("colors")?.string(key)?.takeIf { it.matches(Regex("#[0-9A-Fa-f]{6}")) }?.let { key to it }
@@ -607,11 +619,15 @@ object AgentWidgetParse {
         spec.binding?.let { put("binding", bindingJson(it)) }
         spec.data?.let { put("data", it) }
         put("blocks", buildJsonArray {
-            spec.blocks.forEach { add(blockJson(it, spec.visibility[it.id])) }
+            spec.blocks.forEach { add(blockJson(it, spec.visibility[it.id], spec.layout[it.id])) }
         })
     }
 
-    internal fun blockJson(block: AgentWidgetBlock, visibility: AgentWidgetSpec.Visibility? = null): JsonObject = buildJsonObject {
+    internal fun blockJson(
+        block: AgentWidgetBlock, visibility: AgentWidgetSpec.Visibility? = null, layout: AgentWidgetSpec.Layout? = null,
+    ): JsonObject = buildJsonObject {
+        if (layout?.beside == true) put("beside", true)
+        if (layout?.right == true) put("side", "right")
         visibility?.showIf?.let { put("show_if", it) }
         visibility?.hideIf?.let { put("hide_if", it) }
         put("id", block.id)

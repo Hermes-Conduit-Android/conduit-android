@@ -12,6 +12,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -150,6 +152,9 @@ fun AgentWidgetCard(spec: AgentWidgetSpec, cardKey: String? = null, dashboardId:
             val saved = record?.takeIf { it.profile == profile && it.spec.pictures == spec.pictures }
             AgentWidgetBlocks(saved?.copy(spec = spec, state = state)
                 ?: AgentWidgetRecord("", spec, activeDashboard, profile, state = state))
+            if (spec.truncated) {
+                Text(tr("Only the first 12 blocks are shown"), color = ConduitColors.TextSecondary, fontSize = 12.sp)
+            }
             // What saving grants, shown before the user agrees to it.
             Text(text = tr("What this widget does:"), color = ConduitColors.TextSecondary, fontSize = 11.sp)
             for (line in permissions(spec, record?.spec)) {
@@ -212,6 +217,17 @@ private val accent @Composable get() = LocalColors.current?.let { Color(it.accen
 internal fun AgentWidgetBlocks(record: AgentWidgetRecord) {
     val spec = record.spec
     val state = record.state
+    if (spec.layout.isNotEmpty() || spec.blocks.size > 8) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val width = maxWidth.value
+            AndroidView(factory = { android.widget.FrameLayout(it) }, modifier = Modifier.fillMaxWidth()) { host ->
+                host.removeAllViews()
+                val views = AgentWidgetProvider.preview(host.context, record, width, null)
+                host.addView(views.apply(host.context, host))
+            }
+        }
+        return
+    }
     val name = spec.pictureName(state.data ?: spec.data)
     val context = LocalContext.current
     if (name == null && spec.colors.isEmpty()) {

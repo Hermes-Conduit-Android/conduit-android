@@ -53,7 +53,7 @@ object AgentWidgetStore {
     @Synchronized
     fun findBySpec(context: Context, spec: AgentWidgetSpec, dashboardId: String): AgentWidgetRecord? =
         all(context).firstOrNull {
-            it.dashboardId.equals(dashboardId, ignoreCase = true) && it.spec.copy(id = null) == spec.copy(id = null)
+            it.dashboardId.equals(dashboardId, ignoreCase = true) && it.spec.copy(id = null) == spec.copy(id = null, truncated = false)
         }
 
     /**

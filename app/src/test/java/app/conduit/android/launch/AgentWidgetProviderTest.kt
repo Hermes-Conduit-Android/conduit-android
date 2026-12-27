@@ -14,6 +14,7 @@ import android.os.Bundle
 import android.util.SizeF
 import android.view.View
 import android.view.ViewGroup
+import androidx.core.view.descendants
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.ProgressBar
@@ -481,6 +482,20 @@ class AgentWidgetProviderTest {
         val record = AgentWidgetStore.createOrUpdate(context, goalOnly, "dash", "ada")
         AgentWidgetStore.bind(context, appWidgetId, record.id)
         assertEquals("Chart, goal 72", inflate(appWidgetId).findViewById<ImageView>(R.id.agent_chart_image).contentDescription)
+    }
+
+    private fun layout(spec: AgentWidgetSpec, width: Int, height: Int): View {
+        val record = AgentWidgetStore.createOrUpdate(context, spec, "dash", "default")
+        AgentWidgetStore.bind(context, appWidgetId, record.id)
+        AppWidgetManager.getInstance(context).updateAppWidgetOptions(appWidgetId, Bundle().apply {
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, width)
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, height)
+        })
+        val root = inflate(appWidgetId)
+        fun exact(n: Int) = View.MeasureSpec.makeMeasureSpec(n, View.MeasureSpec.EXACTLY)
+        root.measure(exact(width), exact(height))
+        root.layout(0, 0, width, height)
+        return root
     }
 
     private fun rows() = inflate(appWidgetId).findViewById<ViewGroup>(R.id.widget_agent_blocks)
@@ -1338,5 +1353,103 @@ class AgentWidgetProviderTest {
         AgentWidgetProvider().onReceive(context, tap(first.findViewById(R.id.agent_repeat_first)))
         assertEquals(1, jobs().size)
         assertEquals(first.childCount, rows().childCount)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun halvesKeepTheirSpaceAndHiddenNeighboursGiveItBack() {
+        val spec = AgentWidgetParse.parse("""{"title":"Day","blocks":[
+            {"type":"text","value":"Hidden","show_if":"$.none"},
+            {"type":"text","value":"First","beside":true},
+            {"type":"text","value":"Second","beside":true},
+            {"type":"text","value":"Other","side":"right","show_if":"$.on"}]}""")!!
+        val wide = layout(spec, 721, 300)
+        val a = wide.findViewById<ViewGroup>(R.id.agent_half_0)
+        val b = wide.findViewById<ViewGroup>(R.id.agent_half_1)
+        assertTrue(b.left - a.right >= 24)
+        assertEquals(0, b.childCount)
+        assertEquals(1, a.childCount)
+        assertTrue(kotlin.math.abs(a.width / 2 - 4 - a.findViewById<View>(R.id.agent_cell_0).width) <= 1)
+        val narrow = layout(spec.copy(data = AgentWidgetParse.data("""{"on":true}""")), 378, 300)
+        assertNull(narrow.findViewById<View>(R.id.agent_half_1))
+        assertEquals(2, narrow.findViewById<ViewGroup>(R.id.widget_agent_blocks).childCount)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun besideStacksWhenTheTextWouldBeCut() {
+        val spec = AgentWidgetParse.parse("""{"title":"Day","blocks":[
+            {"type":"button","label":"Wednesday","action":{"kind":"refresh"}},
+            {"type":"button","label":"Thursday","beside":true,"action":{"kind":"refresh"}},
+            {"type":"counter","label":"Cups"}]}""")!!
+        val narrow = layout(spec, 180, 300)
+        assertNull(narrow.findViewById<View>(R.id.agent_cell_0))
+        assertTrue(narrow.findViewById<View>(R.id.agent_button_label).height >= 48)
+        assertTrue(narrow.findViewById<View>(R.id.agent_counter_plus).height >= 48)
+        assertNotNull(layout(spec, 378, 300).findViewById<View>(R.id.agent_cell_0))
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun placementsKeepControlsInsideTheirHalf() {
+        val sizes = listOf(180 to 110, 250 to 130, 330 to 180, 347 to 381, 378 to 300, 721 to 300)
+        val spec = AgentWidgetParse.parse("""{"title":"Day","chat":true,"health":["steps"],
+            "data":{"items":[{"name":"Choose a day"}]},"blocks":[
+            {"type":"repeat","items":"$.items","text":"$.name","style":"headline","buttons":[
+                {"label":"Wednesday","action":{"kind":"refresh"}},{"label":"Sunday","action":{"kind":"refresh"}}]},
+            {"type":"text","side":"right","value":"Walk"},
+            {"type":"text","side":"right","beside":true,"value":"Read"}]}""")!!
+        val ids = setOf(R.id.widget_agent_chat, R.id.widget_agent_health, R.id.widget_agent_undo,
+            R.id.agent_repeat_first, R.id.agent_repeat_second)
+        for (rtl in listOf(false, true)) for (dark in listOf(false, true)) for (scale in listOf(1f, 1.5f, 2f)) {
+            val config = android.content.res.Configuration(context.resources.configuration).apply {
+                fontScale = scale
+                uiMode = if (dark) 0x20 else 0x10
+                setLayoutDirection(if (rtl) java.util.Locale.forLanguageTag("ar") else java.util.Locale.US)
+            }
+            val ctx = context.createConfigurationContext(config)
+            // RemoteViews run in a launcher which supports mirrored layouts.
+            ctx.applicationInfo.flags = ctx.applicationInfo.flags or android.content.pm.ApplicationInfo.FLAG_SUPPORTS_RTL
+            for ((width, height) in sizes) {
+                val now = System.currentTimeMillis()
+                val state = AgentWidgetState(
+                    undo = AgentWidgetState.Undo(now, "Done", "day", "done", "no", "key"),
+                    health = AgentWidgetHealth("", "", now, emptyMap(), true),
+                )
+                val record = AgentWidgetRecord("day", spec, "dash", "default", state = state)
+                val size = SizeF(width.toFloat(), height.toFloat())
+                val views = AgentWidgetProvider.placement(ctx, appWidgetId, record, record.shown, size, null, 0, null)
+                val root = views.apply(ctx, FrameLayout(ctx)) as ViewGroup
+                root.layoutDirection = if (rtl) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+                fun exact(n: Int) = View.MeasureSpec.makeMeasureSpec(n, View.MeasureSpec.EXACTLY)
+                root.measure(exact(width), exact(height))
+                root.layout(0, 0, width, height)
+                val case = "$size rtl=$rtl dark=$dark scale=$scale"
+                val controls = root.descendants.filter { it.id in ids && it.width > 0 && it.visibility == View.VISIBLE }.toList()
+                assertTrue(case, controls.size >= if (height >= 300) 5 else 3)
+                for (view in controls) {
+                    val rect = android.graphics.Rect()
+                    view.getDrawingRect(rect)
+                    root.offsetDescendantRectToMyCoords(view, rect)
+                    val info = "$case ${ctx.resources.getResourceEntryName(view.id)} $rect"
+                    assertTrue(info, rect.width() >= 48 && rect.height() >= 48)
+                    assertTrue(info, rect.left >= 0 && rect.right <= width && rect.bottom <= height)
+                    if (width >= 560) assertTrue(info, rect.right <= width / 2 - 11 || rect.left >= width / 2 + 12)
+                    if (view is TextView) {
+                        val text = view.layout
+                        for (i in 0 until text.lineCount) {
+                            assertEquals(info, 0, text.getEllipsisCount(i))
+                            if (i > 0) assertTrue(info, view.text[text.getLineStart(i) - 1].isWhitespace())
+                        }
+                    }
+                }
+                if (width >= 560) {
+                    val a = root.findViewById<View>(R.id.agent_half_0)
+                    val b = root.findViewById<View>(R.id.agent_half_1)
+                    assertEquals("$case root=${root.layoutDirection} half=${a.layoutDirection}", rtl, a.left > b.left)
+                    assertTrue(case, maxOf(a.left, b.left) - minOf(a.right, b.right) >= 24)
+                }
+            }
+        }
     }
 }

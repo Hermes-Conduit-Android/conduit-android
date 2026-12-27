@@ -253,4 +253,13 @@ class AgentWidgetCardUiTest {
         assertEquals(2, layout("Book dentist").layoutInput.maxLines)
         assertEquals(androidx.compose.ui.graphics.Color.Black, layout("Ask here").layoutInput.style.color)
     }
+
+    @Test
+    fun cardWarnsWhenBlocksAreDropped() {
+        val blocks = (1..13).joinToString { """{"type":"text","value":"Note $it"}""" }
+        val many = AgentWidgetParse.parse("""{"title":"Day","blocks":[$blocks]}""")!!
+        assertEquals(12, many.blocks.size)
+        composeRule.setContent { AgentWidgetCard(many, dashboardId = "dash") }
+        composeRule.onNodeWithText("Only the first 12 blocks are shown").assertExists()
+    }
 }

@@ -811,4 +811,14 @@ class AgentWidgetTest {
         val data = AgentWidgetParse.data("""{"name":"Today","items":[],"scene":"dim","checked":1,"title":"Unused"}""")!!
         assertEquals(setOf("name", "items", "scene", "checked"), AgentWidgetLogic.pageData(spec, data).keys)
     }
+
+    @Test
+    fun layoutIsFlatAndOnlyRecognisedOptionsSurvive() {
+        val spec = AgentWidgetParse.parse("""{"title":"Day","blocks":[
+            {"type":"text","value":"A","side":"middle","beside":"yes"},
+            {"type":"text","value":"B","side":"right","beside":true},
+            {"type":"repeat","items":"$.list","text":"$.name","beside":true}]}""")!!
+        assertEquals(mapOf("b1" to AgentWidgetSpec.Layout(beside = true, right = true)), spec.layout)
+        assertEquals(spec, AgentWidgetParse.fromJson(AgentWidgetParse.toJson(spec)))
+    }
 }
