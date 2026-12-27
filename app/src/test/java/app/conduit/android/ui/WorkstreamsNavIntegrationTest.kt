@@ -19,7 +19,10 @@ import app.conduit.android.proto.ProjectSessionDetail
 import app.conduit.android.proto.ProjectSessionLane
 import app.conduit.android.proto.ProjectSummary
 import app.conduit.android.proto.SessionSummary
+import app.conduit.android.net.SocketState
+import kotlinx.coroutines.async
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -351,5 +354,23 @@ class WorkstreamsNavIntegrationTest {
         val (afterEdit, seeded2) = seedBotEditorDraftIfNeeded(userEdited, bot = furina, seededBotName = seeded1)
         assertEquals(userEdited, afterEdit)
         assertEquals("furina", seeded2)
+    }
+
+    @Test
+    fun botLinkWaitsForTheSocketAndTimesOutWhenOffline() = runTest {
+        val conn = FakeConnection().apply {
+            state.value = SocketState.Connecting
+            botRosterResult = BotRosterSnapshot(bots = listOf(BotProfile(name = "garden")))
+            botChatRows = listOf(BotChatLookupRow(id = "plants", title = BotMode.CANONICAL_CHAT_TITLE))
+        }
+        val chat = async { resolveLinkedBotChat(conn, "garden") }
+        runCurrent()
+        assertFalse(chat.isCompleted)
+        assertTrue(conn.botChatFindCalls.isEmpty())
+        conn.state.value = SocketState.Open
+        assertEquals("plants" to "garden", chat.await())
+        conn.state.value = SocketState.Closed
+        assertNull(resolveLinkedBotChat(conn, "garden"))
+        assertEquals(15_000L, testScheduler.currentTime)
     }
 }

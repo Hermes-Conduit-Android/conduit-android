@@ -94,6 +94,8 @@ import app.conduit.android.data.SettingsLandingController
 import app.conduit.android.data.tr
 import app.conduit.android.net.AuthError
 import app.conduit.android.net.SocketState
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import app.conduit.android.proto.BotProfile
 import app.conduit.android.push.ChatAlternateIds
 import app.conduit.android.push.ChatReplyHandoff
@@ -545,14 +547,17 @@ fun AppNav(
             }
             openSavedDashboard(dashboard, target)
         }
-        val resolved = resolveLinkedBotChat(connection, link.profile)
+        if (connection.state.value != SocketState.Open) app.connection.foregrounded()
+        val resolved = resolveLinkedBotChat(connection, link.profile) {
+            dashboard == null || dashboard == app.dashboardRegistry.activeId()
+        }
         if (resolved != null && (dashboard == null || dashboard == app.dashboardRegistry.activeId())) {
             val (botChatId, resolvedProfile) = resolved
             val onScreen = currentRoute?.takeIf { route == ROUTE_CHAT_STORED }?.arguments?.getString(ARG_STORED)
             if (botChatId != onScreen) {
                 nav.navigate(ChatStoredRoute.build(botChatId, resolvedProfile))
             }
-        }
+        } else Toast.makeText(app, tr("Couldn't open Bot Chat"), Toast.LENGTH_SHORT).show()
         BotLinkBus.consume()
     }
 
@@ -2093,7 +2098,10 @@ internal fun matchLinkedBot(profile: String, roster: List<BotProfile>): BotProfi
 internal suspend fun resolveLinkedBotChat(
     connection: ConduitConnection,
     profile: String,
+    stillActive: () -> Boolean = { true },
 ): Pair<String, String>? {
+    withTimeoutOrNull(15_000) { connection.state.first { it == SocketState.Open } } ?: return null
+    if (!stillActive()) return null
     val roster = try {
         connection.botRoster()?.bots.orEmpty()
     } catch (e: CancellationException) {
@@ -2102,6 +2110,7 @@ internal suspend fun resolveLinkedBotChat(
         emptyList()
     }
     val bot = matchLinkedBot(profile, roster) ?: return null
+    if (!stillActive()) return null
     val gateway = object : BotChatGateway {
         override suspend fun find(profile: String) = connection.findBotChatSession(profile)
         override suspend fun create(profile: String) = connection.createBotChat(profile)
