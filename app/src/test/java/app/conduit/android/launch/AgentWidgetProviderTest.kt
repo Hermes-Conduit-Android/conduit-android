@@ -1707,6 +1707,35 @@ class AgentWidgetProviderTest {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun headlineButtonsAndOrdinaryItemsShareTheStartEdge() {
+        val spec = AgentWidgetParse.parse("""{"title":"Day","data":{"items":[{}]},"blocks":[
+            {"type":"repeat","items":"$.items","style":"headline","width":75,"text":"Choose a day",
+             "buttons":[{"label":"Tuesday","action":{"kind":"refresh"}},{"label":"Friday","action":{"kind":"refresh"}}]},
+            {"type":"repeat","items":"$.items","text":"Water the plants",
+             "buttons":[{"label":"Done","action":{"kind":"refresh"}}]}]}""")!!
+        context.applicationInfo.flags = context.applicationInfo.flags or android.content.pm.ApplicationInfo.FLAG_SUPPORTS_RTL
+        for (rtl in listOf(false, true)) {
+            val config = android.content.res.Configuration(context.resources.configuration).apply {
+                setLayoutDirection(if (rtl) java.util.Locale.forLanguageTag("ar") else java.util.Locale.US)
+            }
+            val ctx = context.createConfigurationContext(config)
+            val record = AgentWidgetRecord("day", spec, "dash", "default")
+            val root = drawPlacement(ctx, record, 378, 300)
+            fun start(text: String): Int {
+                val view = root.descendants.filterIsInstance<TextView>().single { it.width > 0 && it.text == text }
+                val rect = android.graphics.Rect()
+                view.getDrawingRect(rect)
+                root.offsetDescendantRectToMyCoords(view, rect)
+                return if (rtl) root.width - rect.right else rect.left
+            }
+            assertEquals(14, start("Choose a day"))
+            assertEquals(start("Choose a day"), start("Tuesday"))
+            assertEquals(start("Choose a day"), start("Water the plants"))
+        }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun atMostFourNeighboursFitOnALine() {
         val blocks = (1..5).joinToString { """{"type":"text","value":"$it","beside":true}""" }
         val spec = AgentWidgetParse.parse("""{"title":"Day","blocks":[$blocks]}""")!!

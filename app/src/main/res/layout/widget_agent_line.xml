@@ -8,27 +8,27 @@
         android:id="@+id/agent_cell_0"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginHorizontal="2dp"
+        android:layout_marginEnd="4dp"
         android:layout_weight="1" />
 
     <FrameLayout
         android:id="@+id/agent_cell_1"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginHorizontal="2dp"
+        android:layout_marginEnd="4dp"
         android:layout_weight="1" />
 
     <FrameLayout
         android:id="@+id/agent_cell_2"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginHorizontal="2dp"
+        android:layout_marginEnd="4dp"
         android:layout_weight="1" />
 
     <FrameLayout
         android:id="@+id/agent_cell_3"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginHorizontal="2dp"
+        android:layout_marginEnd="4dp"
         android:layout_weight="1" />
 </LinearLayout>
