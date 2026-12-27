@@ -103,7 +103,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.conduit.android.data.Attachment
-import app.conduit.android.data.MiniAppGuidance
 import app.conduit.android.data.AttachmentKind
 import app.conduit.android.data.AttachmentTypePolicy
 import app.conduit.android.data.BotWorkCall
@@ -113,6 +112,7 @@ import app.conduit.android.data.BotWorkStore
 import app.conduit.android.data.BotWorkStoreState
 import app.conduit.android.data.ChatCronReports
 import app.conduit.android.data.ChatDeviceSettings
+import app.conduit.android.data.ChatGuidance
 import app.conduit.android.data.ChatLongReplies
 import app.conduit.android.data.ChatStepSummary
 import app.conduit.android.data.MarkdownPlainText
@@ -664,9 +664,9 @@ private fun UserBubble(
     val view = LocalView.current
     var menuOpen by remember { mutableStateOf(false) }
     // A mini app request carries a guide for the agent; the bubble (and copy, quote, edit) shows only the user's words.
-    val ownText = remember(message.text) { MiniAppGuidance.strippingAnnotation(message.text) }
+    val ownText = remember(message.text) { ChatGuidance.strippingAnnotation(message.text) }
     val reply = remember(ownText) { ReplyQuoteEnvelope.parse(ownText) }
-    val displayText = reply?.message?.let(MiniAppGuidance::strippingAnnotation) ?: ownText
+    val displayText = reply?.message?.let(ChatGuidance::strippingAnnotation) ?: ownText
     val bubbleShape = RoundedCornerShape(ConduitRadius.UserBubble)
     val isSteer = message.displayKind == "steer"
 

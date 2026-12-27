@@ -1359,6 +1359,9 @@ class ConduitApp : Application() {
                 }
             }
         }
+        app.conduit.android.data.AgentWidgetGuidance.savedWidgets = { dashboardId ->
+            app.conduit.android.data.AgentWidgetStore.all(this).filter { it.dashboardId.equals(dashboardId, ignoreCase = true) }
+        }
         app.conduit.android.data.MiniAppGuidance.savedApps = { dashboardId ->
             miniAppIndex.filter { dashboardId == null || it.dashboardId.equals(dashboardId, ignoreCase = true) }
         }

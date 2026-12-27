@@ -28,7 +28,9 @@ internal fun AgentWidgetRecord.background(size: SizeF) =
     spec.pictureName(state.data ?: spec.data, size.width >= AgentWidgetProvider.WIDE)
 
 internal object AgentWidgetPictures {
-    private const val MAX_BYTES = 2 * 1024 * 1024
+    const val ICON_DP = 40
+    const val MAX_EDGE = 8192
+    const val MAX_BYTES = 2 * 1024 * 1024
     private const val HOUR = 3_600_000L
 
     private val decoded = object : LruCache<String, Bitmap>(16 * 1024 * 1024) {
@@ -49,7 +51,7 @@ internal object AgentWidgetPictures {
 
     fun icons(frames: Map<String, Frame>, sources: Map<String, Bitmap>, density: Float, budget: Int): Map<String, Bitmap> {
         if (frames.isEmpty()) return emptyMap()
-        val side = minOf(40 * density, sqrt(budget.toFloat() / frames.size))
+        val side = minOf(ICON_DP * density, sqrt(budget.toFloat() / frames.size))
         val drawn = mutableMapOf<Frame, Bitmap>()
         return buildMap {
             for ((id, frame) in frames) {
@@ -146,7 +148,7 @@ internal object AgentWidgetPictures {
         val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
         if (options.outMimeType !in setOf("image/png", "image/jpeg", "image/webp") ||
-            options.outWidth !in 1..8192 || options.outHeight !in 1..8192
+            options.outWidth !in 1..MAX_EDGE || options.outHeight !in 1..MAX_EDGE
         ) return null
         options.inJustDecodeBounds = false
         options.inSampleSize = 1

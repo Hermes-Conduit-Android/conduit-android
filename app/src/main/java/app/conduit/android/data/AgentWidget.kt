@@ -93,7 +93,7 @@ data class AgentWidgetSpec(
 
     fun expires(data: JsonObject?, now: Long, fetched: Long = 0): Long {
         val checked = if (maxAge == null) fetched else maxAge.checked(data, now) ?: return 0
-        return checked + (maxAge?.minutes ?: 3 * refreshMinutes) * 60_000L
+        return checked + (maxAge?.minutes ?: DEFAULT_AGE_INTERVALS * refreshMinutes) * 60_000L
     }
 
     fun oldPicture(wide: Boolean): String? = maxAge?.run {
@@ -116,7 +116,7 @@ data class AgentWidgetSpec(
             return runCatching {
                 raw.toDoubleOrNull()?.takeIf { it.isFinite() }?.let { (it * 1000).toLong() }
                     ?: java.time.OffsetDateTime.parse(raw).toInstant().toEpochMilli()
-            }.getOrNull()?.takeIf { it <= now + 5 * 60_000L }
+            }.getOrNull()?.takeIf { it <= now + CLOCK_SKEW_MINUTES * 60_000L }
         }
     }
 
@@ -141,6 +141,8 @@ data class AgentWidgetSpec(
     data class Visibility(val showIf: String?, val hideIf: String?)
 
     companion object {
+        internal const val DEFAULT_AGE_INTERVALS = 3
+        internal const val CLOCK_SKEW_MINUTES = 5
         const val DEFAULT_REFRESH_MINUTES = 30
         const val MIN_REFRESH_MINUTES = 15
         const val MAX_REFRESH_MINUTES = 60
@@ -299,7 +301,7 @@ data class AgentWidgetState(
 ) {
     fun offer(action: AgentWidgetAction.Page, now: Long = System.currentTimeMillis()): Long? {
         if (offers.isEmpty() || action.undo == null) return null
-        return offers[AgentWidgetLogic.actionKey(action)]?.takeIf { now - it in 0 until 10_000L }
+        return offers[AgentWidgetLogic.actionKey(action)]?.takeIf { now - it in 0 until AgentWidgetLogic.UNDO_MS }
     }
 
     fun restoring(key: String, now: Long = System.currentTimeMillis()) =
@@ -356,7 +358,15 @@ object AgentWidgetParse {
     const val MAX_DATA = 16_384
 
     /** The longest `$.path` a field may hold in place of its value. */
-    private const val MAX_PATH = 120
+    internal const val MAX_PATH = 120
+    internal const val MAX_ITEM_LENGTH = 120
+    internal const val MAX_PICTURES = 10
+    internal const val MAX_FILE_PATH = 512
+    internal const val MAX_FRAMES = 24
+    internal const val MAX_ROWS = 3
+    internal const val MAX_BUTTONS = 2
+    internal const val MAX_STEP = 100
+    internal const val MIN_WIDTH = 40
 
     /** Stored records wrap a widget's JSON a few levels deeper, and one that can't be read back loses every widget. */
     @OptIn(ExperimentalSerializationApi::class)
@@ -432,10 +442,10 @@ object AgentWidgetParse {
         val health = (root["health"] as? JsonArray).orEmpty().mapNotNull { name ->
             WidgetTotal.entries.find { name == JsonPrimitive(it.key) }
         }.toSet()
-        val pictures = root.obj("pictures")?.entries.orEmpty().take(10).mapNotNull { (name, value) ->
+        val pictures = root.obj("pictures")?.entries.orEmpty().take(MAX_PICTURES).mapNotNull { (name, value) ->
             val path = (value as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return@mapNotNull null
             if (!isSafeId(name) || !WorkspacePaths.isExact(path) || !WorkspacePaths.isAbsolute(path) ||
-                (path.startsWith("~") && !path.startsWith("~/")) || path.length > 512 ||
+                (path.startsWith("~") && !path.startsWith("~/")) || path.length > MAX_FILE_PATH ||
                 '$' in path || path.any { it.isISOControl() } || path.startsWith("//") ||
                 ".." in path.split('/', '\\') ||
                 path.substringAfterLast('.').lowercase() !in setOf("png", "jpg", "jpeg", "webp")
@@ -458,7 +468,7 @@ object AgentWidgetParse {
                 right = obj.string("side") == "right",
                 auto = obj.string("side") == "auto",
                 bottom = obj.string("place") == "bottom",
-                width = obj.integer("width")?.takeIf { it in 40..100 } ?: 100,
+                width = obj.integer("width")?.takeIf { it in MIN_WIDTH..100 } ?: 100,
             )
             if (position != AgentWidgetSpec.Layout()) layout[block.id] = position
             if ("show_if" in obj || "hide_if" in obj) {
@@ -546,7 +556,7 @@ object AgentWidgetParse {
 
     private fun icon(obj: JsonObject, pictures: Map<String, String>): AgentWidgetSpec.Icon? {
         val picture = obj.string("picture")?.takeIf { it in pictures } ?: return null
-        val frames = if ("frames" in obj) obj.integer("frames")?.takeIf { it in 1..24 } ?: return null else 1
+        val frames = if ("frames" in obj) obj.integer("frames")?.takeIf { it in 1..MAX_FRAMES } ?: return null else 1
         val value = obj["value"] as? JsonPrimitive ?: return null
         if (value.isString && obj.path("value") == null) return null
         if (!value.isString && value.doubleOrNull?.isFinite() != true) return null
@@ -609,15 +619,15 @@ object AgentWidgetParse {
                 id = id,
                 label = obj.text("label", MAX_LABEL) ?: "Count",
                 unit = obj.text("unit", MAX_UNIT),
-                step = (obj.integer("step") ?: 1).coerceIn(1, 100),
+                step = (obj.integer("step") ?: 1).coerceIn(1, MAX_STEP),
                 value = obj.integer("value") ?: 0,
             )
             "repeat" -> AgentWidgetBlock.Repeat(
                 id, obj.path("items") ?: return null,
-                (obj.integer("max") ?: 3).coerceIn(1, 3),
+                (obj.integer("max") ?: MAX_ROWS).coerceIn(1, MAX_ROWS),
                 obj.text("text", MAX_VALUE) ?: return null,
                 obj.text("caption", MAX_CAPTION),
-                (obj["buttons"] as? JsonArray).orEmpty().take(2).mapIndexedNotNull { i, raw ->
+                (obj["buttons"] as? JsonArray).orEmpty().take(MAX_BUTTONS).mapIndexedNotNull { i, raw ->
                     (raw as? JsonObject)?.let { button(it, "$id:$i", localHealth) }
                         ?.takeUnless { it.action is AgentWidgetAction.Prompt }
                 },
@@ -875,6 +885,9 @@ object AgentWidgetParse {
 object AgentWidgetLogic {
     /** Each widget may call the agent at most this many times a day (#365, Claude's cap). */
     const val DAILY_CALL_CAP = 30
+    internal const val MAX_COUNT = 9999
+    internal const val UNDO_MS = 10_000L
+    internal const val HIDE_MS = 24 * 60 * 60_000L
     const val CONFIRM_WINDOW_MS = 15_000L
 
     fun today(now: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault()): String =
@@ -892,7 +905,7 @@ object AgentWidgetLogic {
         state.counters[block.id] ?: block.value
 
     fun applyCounter(block: AgentWidgetBlock.Counter, state: AgentWidgetState, delta: Int): AgentWidgetState {
-        val next = (counterValue(block, state) + delta * block.step).coerceIn(0, 9999)
+        val next = (counterValue(block, state) + delta * block.step).coerceIn(0, MAX_COUNT)
         return state.copy(counters = state.counters + (block.id to next))
     }
 
@@ -1280,7 +1293,7 @@ object AgentWidgetLogic {
         text.lines().map { it.trim().replace(BULLET, "").trim() }
             .filter { it.isNotEmpty() }
             .take(AgentWidgetParse.MAX_ITEMS)
-            .map { if (it.length <= 120) it else it.substring(0, 120).trimEnd() }
+            .map { it.take(AgentWidgetParse.MAX_ITEM_LENGTH).trimEnd() }
 }
 
 /** JSON for the stored records (spec, state and placement). */

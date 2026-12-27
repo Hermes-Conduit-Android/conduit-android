@@ -205,6 +205,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
         private const val PADDING_DP = 14
         private const val DEFAULT_WIDTH_DP = 250
         internal const val WIDE = 560
+        internal const val MAX_COLUMNS = 4
 
         /** The RemoteViews for one placement: placeholder when unbound, locked when App Lock is on. */
         fun views(context: Context, appWidgetId: Int): RemoteViews {
@@ -760,7 +761,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
             for (block in spec.blocks) {
                 val previous = lines.lastOrNull()
                 val pos = spec.layout[block.id]
-                if (pos?.beside == true && previous != null && previous.size < 4 &&
+                if (pos?.beside == true && previous != null && previous.size < MAX_COLUMNS &&
                     previous.first() !is AgentWidgetBlock.Repeat && (spec.layout[previous.first().id]?.right == true) == pos.right &&
                     (spec.layout[previous.first().id]?.auto == true) == pos.auto &&
                     (spec.layout[previous.first().id]?.bottom == true) == pos.bottom

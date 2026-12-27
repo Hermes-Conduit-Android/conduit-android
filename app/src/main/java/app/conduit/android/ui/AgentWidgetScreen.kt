@@ -17,6 +17,7 @@ import app.conduit.android.ConduitApp
 import app.conduit.android.data.AgentWidgetAction
 import app.conduit.android.data.AgentWidgetBinding
 import app.conduit.android.data.AgentWidgetBlock
+import app.conduit.android.data.AgentWidgetGuidance
 import app.conduit.android.data.AgentWidgetLogic
 import app.conduit.android.data.AgentWidgetParse
 import app.conduit.android.data.AgentWidgetRecord
@@ -116,12 +117,7 @@ fun AgentWidgetScreen(widgetId: String, onBack: () -> Unit) {
                             busy = false
                             return@launch
                         }
-                        val specJson = AgentWidgetParse.toJson(current.spec).toString()
-                        val prompt = "Here is my Conduit home-screen widget spec:\n\n" +
-                            "```json\n$specJson\n```\n\n" +
-                            "Change it: $request\n\n" +
-                            "Reply with the full updated spec in a ```${AgentWidgetSpec.FENCE_LANGUAGE} code block, " +
-                            "keeping the id \"${current.id}\"."
+                        val prompt = AgentWidgetGuidance.editPrompt(current, request)
                         fun owned() = AgentWidgetLogic.ownsDashboard(current.dashboardId, app.dashboardRegistry.activeId())
                         val reply = AgentWidgetPrompt.runFull(
                             app,

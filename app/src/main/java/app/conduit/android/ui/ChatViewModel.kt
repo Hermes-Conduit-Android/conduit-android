@@ -12,11 +12,11 @@ import app.conduit.android.data.AttachmentText
 import app.conduit.android.data.AttachmentTypePolicy
 import app.conduit.android.data.BusyInputMode
 import app.conduit.android.data.BotMentions
-import app.conduit.android.data.MiniAppGuidance
 import app.conduit.android.data.ChatCache
 import app.conduit.android.data.ChatCategories
 import app.conduit.android.data.ChatCategoriesStore
 import app.conduit.android.data.ComposerSendChoice
+import app.conduit.android.data.ChatGuidance
 import app.conduit.android.data.ChatIds
 import app.conduit.android.data.ChatReducer
 import app.conduit.android.data.ChatState
@@ -1042,8 +1042,7 @@ class ChatViewModel(
         val reference = referenceFor(text, hasAttachments = allAttachments.isNotEmpty())
         // @mentions of bots: the words go unchanged plus a note that names whom each tag means (iOS `BotMentions`).
         val mentioned = BotMentions.middlewareAnnotation(text, mentionRoster, cacheProfile) ?: text
-        // Asking for a mini app: the ```conduit-app guide goes along, hidden from the bubble.
-        val guided = withMiniAppGuidance(mentioned)
+        val guided = withChatGuidance(mentioned)
         val outbound = reference?.outboundText(guided, allAttachments.isNotEmpty()) ?: guided
         if (allAttachments.isNotEmpty()) {
             sendWithAttachments(text, outbound, HeldSendMode.Send, reference, composerAttachments, pendingEntry, voiceTurn = voiceTurn, spoken = spoken)
@@ -1052,13 +1051,8 @@ class ChatViewModel(
         sendOrHold(text, outbound, HeldSendMode.Send, reference, voiceTurn = voiceTurn, spoken = spoken)
     }
 
-    /** [text] plus the mini app guide when it asks for or tweaks an app (see [MiniAppGuidance]). */
-    private fun withMiniAppGuidance(text: String): String =
-        MiniAppGuidance.middlewareAnnotation(
-            text,
-            dashboardIdProvider(),
-            chatHasMiniApp = MiniAppGuidance.chatContainsMiniApp(_source.value.messages),
-        ) ?: text
+    private fun withChatGuidance(text: String): String =
+        ChatGuidance.middlewareAnnotation(text, dashboardIdProvider(), _source.value.messages) ?: text
 
     private fun loadMentionRoster() {
         viewModelScope.launch {
@@ -1496,8 +1490,7 @@ class ChatViewModel(
     fun sendNotificationReply(text: String) {
         val words = text.trim()
         if (words.isEmpty()) return
-        // The notes a typed message carries for whom it tags and for mini apps.
-        fun outbound() = withMiniAppGuidance(BotMentions.middlewareAnnotation(words, mentionRoster, cacheProfile) ?: words)
+        fun outbound() = withChatGuidance(BotMentions.middlewareAnnotation(words, mentionRoster, cacheProfile) ?: words)
         viewModelScope.launch {
             val opened = try {
                 openedChat.await()
@@ -1574,7 +1567,7 @@ class ChatViewModel(
         val allAttachments = listOfNotNull(pendingEntry?.attachment) + composerAttachments
         if (text.isBlank() && allAttachments.isEmpty()) return
         val reference = referenceFor(text, hasAttachments = allAttachments.isNotEmpty())
-        val guided = withMiniAppGuidance(text)
+        val guided = withChatGuidance(text)
         val outbound = reference?.outboundText(guided, allAttachments.isNotEmpty()) ?: guided
         if (allAttachments.isNotEmpty()) {
             sendWithAttachments(text, outbound, HeldSendMode.Queue, reference, composerAttachments, pendingEntry, spoken = spoken)
@@ -1594,7 +1587,7 @@ class ChatViewModel(
         val pendingEntry = screenQuestions?.takePendingEntry(trackedSessionIds(), dashboardIdProvider())
         val allAttachments = listOfNotNull(pendingEntry?.attachment) + composerAttachments
         if (text.isBlank() && allAttachments.isEmpty()) return
-        val guided = withMiniAppGuidance(text)
+        val guided = withChatGuidance(text)
         if (allAttachments.isNotEmpty()) {
             val reference = referenceFor(text, hasAttachments = true)
             val outbound = reference?.outboundText(guided, true) ?: guided
@@ -1703,7 +1696,7 @@ class ChatViewModel(
         val pendingEntry = screenQuestions?.takePendingEntry(trackedSessionIds(), dashboardIdProvider())
         val allAttachments = listOfNotNull(pendingEntry?.attachment) + composerAttachments
         if (text.isBlank() && allAttachments.isEmpty()) return
-        val guided = withMiniAppGuidance(text)
+        val guided = withChatGuidance(text)
         if (allAttachments.isNotEmpty()) {
             val reference = referenceFor(text, hasAttachments = true)
             val outbound = reference?.outboundText(guided, true) ?: guided

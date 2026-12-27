@@ -145,7 +145,6 @@ class AgentWidgetJobService : JobService() {
         private const val JOB_ID_ACTION_FIRST = 42200
         private const val JOB_ID_ACTION_SLOTS = 500
         const val EXTRA_ACTION_KEY = "app.conduit.android.extra.AGENT_WIDGET_ACTION_KEY"
-        private const val HIDE_MS = 24 * 60 * 60_000L
         private const val PLACEMENT = "placement"
         private fun AgentWidgetRecord.owns(extras: PersistableBundle) =
             !extras.containsKey(PLACEMENT) || extras.getInt(PLACEMENT) in placements
@@ -206,7 +205,8 @@ class AgentWidgetJobService : JobService() {
                     start + AgentWidgetLogic.ACTION_STALE_MS + 1
                 }
                 val rollover = if (it.spec.health.isNotEmpty()) midnight else null
-                (pending + it.state.offers.values.map { start -> start + 10_000L } + listOfNotNull(age, it.state.savedUntil, rollover))
+                val undo = it.state.offers.values.map { start -> start + AgentWidgetLogic.UNDO_MS }
+                (pending + undo + listOfNotNull(age, it.state.savedUntil, rollover))
                     .filter { time -> time > now }.minOrNull() ?: Long.MAX_VALUE
             } ?: Long.MAX_VALUE
             if (next == Long.MAX_VALUE) return scheduler.cancel(JOB_REDRAW)
@@ -253,7 +253,7 @@ class AgentWidgetJobService : JobService() {
                     if (latest.state.busy(key) || AgentWidgetLogic.button(latest, block.id) != block) return@update latest
                     accepted = true
                     val saving = latest.state.saving.filterValues { started - it in 0..AgentWidgetLogic.ACTION_STALE_MS }
-                    val offers = latest.state.offers.filterValues { started - it in 0 until 10_000L }
+                    val offers = latest.state.offers.filterValues { started - it in 0 until AgentWidgetLogic.UNDO_MS }
                     latest.copy(state = latest.state.copy(
                         saving = saving + (key to started), savedUntil = 0, error = null,
                         offers = if (action.undo == null) offers else offers + (AgentWidgetLogic.actionKey(action) to started),
@@ -265,7 +265,9 @@ class AgentWidgetJobService : JobService() {
                 scheduleRedraw(context)
                 if (action.undo != null) {
                     // Android may defer the persisted job while idle.
-                    android.os.Handler(context.mainLooper).postDelayed({ AgentWidgetProvider.refreshRecord(context, record.id) }, 10_000L)
+                    android.os.Handler(context.mainLooper).postDelayed(
+                        { AgentWidgetProvider.refreshRecord(context, record.id) }, AgentWidgetLogic.UNDO_MS,
+                    )
                 }
             }
             enqueue(context, record, extras)
@@ -373,7 +375,7 @@ class AgentWidgetJobService : JobService() {
                 if (error == null) {
                     refresh = latest.spec.binding is AgentWidgetBinding.Page && key !in state.undoing
                     val listed = key in AgentWidgetLogic.listedKeys(latest.spec, state.data ?: latest.spec.data)
-                    hidden[key] = now + if (listed) HIDE_MS else 1_000L
+                    hidden[key] = now + if (listed) AgentWidgetLogic.HIDE_MS else 1_000L
                 }
                 val token = extras.getString(EXTRA_ACTION_KEY).orEmpty()
                 val standalone = latest.spec.blocks.any { it.id == extras.getString(AgentWidgetProvider.EXTRA_BLOCK_ID) }
