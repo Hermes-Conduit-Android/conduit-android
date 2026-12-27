@@ -336,21 +336,28 @@ internal fun ChatCategoryHeading(
                     ConduitUnreadDot(modifier = Modifier.semantics { contentDescription = unread })
                 }
                 if (hiddenWaiting > 0) NeedsYouCountBadge(count = hiddenWaiting)
-                CategoryOptionsButton(
-                    name = name,
-                    names = names,
-                    onRename = { actions.onPrompt(ChatCategoryPrompt.Rename(name)) },
-                    onMove = { step -> actions.onMove(name, step, names) },
-                    onDelete = { actions.onPrompt(ChatCategoryPrompt.Delete(name)) },
-                    contentDescription = "$name, ${tr("Category options")}",
-                )
+                ChatCategoryOptions(name, names, actions)
             }
         },
     )
 }
 
+@Composable
+internal fun ChatCategoryOptions(name: String, names: List<String>, actions: ChatCategoryActions) {
+    CategoryOptionsButton(
+        name = name,
+        names = names,
+        onRename = { actions.onPrompt(ChatCategoryPrompt.Rename(name)) },
+        onMove = { step -> actions.onMove(name, step, names) },
+        onDelete = { actions.onPrompt(ChatCategoryPrompt.Delete(name)) },
+        contentDescription = "$name, ${tr("Category options")}",
+    )
+}
+
 /** What the Chats list's category headings do. */
 internal class ChatCategoryActions(
+    val onUseFolders: (Boolean) -> Unit = {},
+    val onToggleFolder: (String) -> Unit = {},
     val onToggleFold: (name: String) -> Unit = {},
     /** Moves a heading one place among the shown ones. */
     val onMove: (name: String, step: Int, shown: List<String>) -> Unit = { _, _, _ -> },
@@ -374,6 +381,8 @@ internal fun ChatCategoryPrompts(
     prompt: ChatCategoryPrompt?,
     /** Every category, in the headings' order. */
     names: List<String>,
+    useFolders: Boolean,
+    onUseFolders: (Boolean) -> Unit,
     categoryOf: (SessionSummary) -> String?,
     onPrompt: (ChatCategoryPrompt?) -> Unit,
     /** Files a chat (null: takes it out); returns whether it left Pinned for it. */
@@ -401,7 +410,9 @@ internal fun ChatCategoryPrompts(
         )
         is ChatCategoryPrompt.Rename -> RenameCategoryDialog(prompt.name, onDismiss = close, onRename = onRename)
         is ChatCategoryPrompt.Delete -> DeleteCategoryDialog(prompt.name, onDismiss = close, onDelete = onDelete)
-        ChatCategoryPrompt.Manage -> ManageCategoriesSheet(names, onDismiss = close, onRename = onRename, onDelete = onDelete)
+        ChatCategoryPrompt.Manage -> ManageCategoriesSheet(
+            names, useFolders, onUseFolders, onDismiss = close, onRename = onRename, onDelete = onDelete,
+        )
     }
 }
 
@@ -439,6 +450,8 @@ private fun DeleteCategoryDialog(name: String, onDismiss: () -> Unit, onDelete: 
 @Composable
 private fun ManageCategoriesSheet(
     names: List<String>,
+    useFolders: Boolean,
+    onUseFolders: (Boolean) -> Unit,
     onDismiss: () -> Unit,
     onRename: (old: String, new: String) -> Unit,
     onDelete: (String) -> Unit,
@@ -457,6 +470,7 @@ private fun ManageCategoriesSheet(
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = ConduitSpacing.ScreenHorizontal, vertical = 8.dp),
             ) {
+                CategoryDisplay(useFolders, onUseFolders)
                 if (names.isEmpty()) {
                     Text(
                         text = tr("No categories yet."),

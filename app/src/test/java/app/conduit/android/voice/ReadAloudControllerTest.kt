@@ -6,6 +6,8 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import app.conduit.android.assistant.AssistantSpeech
+import app.conduit.android.assistant.forAssistant
 import app.conduit.android.data.BotWorkStore
 import app.conduit.android.data.Connection
 import app.conduit.android.data.DashboardRegistry
@@ -17,6 +19,7 @@ import app.conduit.android.proto.ChatMessage
 import app.conduit.android.proto.Role
 import app.conduit.android.ui.LocalFarDashboard
 import app.conduit.android.ui.MessageItem
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import okhttp3.OkHttpClient
@@ -123,6 +126,95 @@ class ReadAloudControllerTest {
             assertEquals(emptyList<String>(), here)
         } finally {
             controller.release()
+        }
+    }
+
+    @Test fun `a reply taken over half written is read as far as it was written, never again from the top`() {
+        val app = RuntimeEnvironment.getApplication()
+        val spoken = mutableListOf<String>(); val later = mutableListOf<String>()
+        val assistant = ReplySpeaker(app) { hermes(spoken) }
+        val controller = controller(app, later, mutableListOf())
+        try {
+            val stream = assistant.beginStream(VoiceSpeechOutput.Hermes, rate = 1f) {}
+            stream.append("Take the")
+            assertTrue(controller.adopt("m1", "Take the", assistant))
+            stream.finish(); ShadowLooper.idleMainLooper()
+            assertEquals(listOf("Take the"), spoken); assertEquals(ReadAloudController.State.Idle, controller.state)
+
+            controller.readReplyUpdate("m1", "Take the sturdy", complete = false)
+            controller.readReplyUpdate("m1", "Take the sturdy ones.", complete = true)
+            ShadowLooper.idleMainLooper()
+            assertEquals(ReadAloudController.State.Idle, controller.state)
+            controller.readReplyUpdate("m2", "Take the hat", complete = false); ShadowLooper.idleMainLooper()
+            assertEquals(listOf("Take the", "Take the hat"), spoken + later)
+        } finally {
+            controller.release()
+        }
+    }
+
+    @Test fun `a reply taken over at an approval card reads what was written since, never again from the top`() {
+        val app = RuntimeEnvironment.getApplication()
+        val spoken = mutableListOf<String>(); val later = mutableListOf<String>(); val read = CompletableDeferred<Boolean>()
+        val overlay = ReplySpeaker(app) { hermes(spoken, onFinish = { read.await() }) }
+        val speech = AssistantSpeech(overlay.forAssistant())
+        val controller = controller(app, later, mutableListOf())
+        try {
+            val reply = speech.speak("Take the", useHermes = true, rate = 1f, messageId = "m1", isWhole = false)
+            reply.pauseWriting(); reply.append(" sturdy")
+            assertTrue(speech.handoff { id, text, speaker -> controller.adopt(id!!, text, speaker) })
+            ShadowLooper.idleMainLooper()
+            assertEquals(listOf("Take the"), spoken); assertTrue(later.isEmpty())
+            controller.togglePause()
+
+            read.complete(true); ShadowLooper.idleMainLooper()
+            assertEquals(listOf("Take the"), spoken); assertEquals(listOf(" sturdy"), later.map { it.trimEnd() })
+            assertEquals(ReadAloudController.State.Idle, controller.state)
+            controller.readReplyUpdate("m1", "Take the sturdy ones", complete = false)
+            controller.readReplyUpdate("m1", "Take the sturdy ones.", complete = true); ShadowLooper.idleMainLooper()
+            assertEquals(1, later.size); assertEquals(ReadAloudController.State.Idle, controller.state)
+        } finally {
+            controller.release()
+        }
+    }
+
+    @Test fun `once a reply is handed back, the assistant and Read Aloud each keep to their own Hermes`() {
+        val app = RuntimeEnvironment.getApplication()
+        val here = mutableListOf<String>()
+        val there = mutableListOf<String>()
+        val assistant = ReplySpeaker(app) { hermes(mutableListOf(), onFinish = { kotlinx.coroutines.awaitCancellation() }) }
+        val controller = controller(app, here, mutableListOf())
+        try {
+            assistant.speak("From the assistant", VoiceSpeechOutput.Hermes, rate = 1f) {}
+            assertTrue(controller.adopt("m1", "From the assistant", assistant))
+            assertTrue(controller.handBack { _, _, _ -> true })
+            controller.toggle("m2", "From there", from = hermes(there))
+            ShadowLooper.idleMainLooper()
+            assertEquals(listOf("From there"), there)
+
+            assistant.speak("The next answer", VoiceSpeechOutput.Hermes, rate = 1f) {}
+            ShadowLooper.idleMainLooper()
+            assertEquals(listOf("From there"), there)
+            assertEquals(listOf("The next answer"), here)
+        } finally {
+            assistant.shutdown(); controller.release()
+        }
+    }
+
+    @Test fun `the media controls can pause a reading before its first sound`() {
+        val app = RuntimeEnvironment.getApplication(); val end = CompletableDeferred<Boolean>()
+        val controller = controller(app, mutableListOf(), mutableListOf(), onFinish = { end.await() })
+        val replies = ReplyPlayback(app) {}; controller.replies = replies
+        try {
+            controller.toggle("m1", "A private answer"); ShadowLooper.idleMainLooper()
+            assertEquals(ReplyPlayback.Now("Read Aloud", ReplyState.Preparing), replies.now.value)
+            replies.pause()
+            assertEquals(ReplyState.Paused, replies.now.value.state); assertTrue(controller.isPaused)
+            replies.resume()
+            assertEquals(ReplyState.Playing, replies.now.value.state); assertFalse(controller.isPaused)
+            replies.stop()
+            assertEquals(ReplyPlayback.Now(), replies.now.value); assertEquals(ReadAloudController.State.Idle, controller.state)
+        } finally {
+            end.complete(true); controller.release()
         }
     }
 
@@ -429,6 +521,13 @@ class ReadAloudControllerTest {
             assertTrue(controller.adopt("m-held", "Held reply.", third))
             assertEquals(ReadAloudController.State.Playing("m-held"), controller.state); assertTrue(controller.isPaused)
             controller.togglePause(); assertFalse(controller.isPaused); assertFalse(third.isPaused)
+
+            // It can go back the way it came, still being read.
+            cancelled = false; assertTrue(controller.holdsAdopted)
+            var back: ReplySpeaker? = null
+            assertTrue(controller.handBack { id, _, speaker -> back = speaker; controller.stop(); id == "m-held" })
+            assertTrue(third === back); assertTrue(third.isSpeaking); assertFalse(cancelled)
+            assertEquals(ReadAloudController.State.Idle, controller.state); assertFalse(controller.holdsAdopted); assertFalse(controller.handBack { _, _, _ -> true })
         } finally {
             prevGate.complete(true); gate.complete(true)
             idle.shutdown(); first.shutdown(); second.shutdown(); third.shutdown(); controller.release()

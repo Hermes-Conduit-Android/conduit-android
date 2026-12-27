@@ -161,6 +161,16 @@ data class CategorizedChats<D, T>(
         /** How many of a heading's chats are listed until Show more (iOS `AllProfilesChats.groupPreviewCount`). */
         const val PREVIEW_COUNT = 5
 
+        /** Include today and use Manage Categories order even for names with no explicit position. */
+        fun <D, T> folders(
+            days: List<Pair<D, List<T>>>,
+            categories: ChatCategories,
+            category: (T) -> String?,
+        ): CategorizedChats<D, T> {
+            val grouped = of(days, categories, isToday = { false }, category)
+            return grouped.copy(headings = BotOrder(categories.names).arrange(grouped.headings) { it.name.orEmpty() })
+        }
+
         /** [days], newest first, split up; as they were when nothing is filed. */
         fun <D, T> of(
             days: List<Pair<D, List<T>>>,

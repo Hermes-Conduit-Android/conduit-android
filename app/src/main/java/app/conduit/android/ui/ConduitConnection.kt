@@ -40,9 +40,15 @@ import app.conduit.android.proto.SlashCatalog
 import app.conduit.android.proto.SlashExecResult
 import app.conduit.android.proto.StreamEvent
 import app.conduit.android.proto.WorkspaceFolders
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.emptyFlow
+
+/** A pin change accepted in the chat menu or Chats > All. */
+data class ChatPinChange(val dashboard: String?, val profile: String, val id: String, val pinned: Boolean)
 
 /**
  * The slice of [Connection] the ViewModels need, behind an interface so tests
@@ -110,6 +116,9 @@ interface ConduitConnection {
     fun endQuietReturn()
 
     suspend fun sessions(): List<SessionSummary>
+
+    /** Pull to refresh: the next [sessions] reads every page again, not the newest alone. */
+    fun forgetWholeChatList() {}
     suspend fun profiles(): List<String>
 
     /** The newest [limit] chats of any profile here (Chats > All). */
@@ -120,6 +129,9 @@ interface ConduitConnection {
 
     /** `profiles.list` as the bot roster; null when this connection has none. */
     suspend fun botRoster(): BotRosterSnapshot? = null
+
+    /** Every roster [botRoster] read, whoever asked, and again when a picture in it turned out to have changed. */
+    val botRosters: Flow<BotRosterSnapshot> get() = emptyFlow()
 
     /** The profile's "Bot Chat" rows; null reads as a failed lookup. */
     suspend fun findBotChatSession(profile: String): List<BotChatLookupRow>? = null
@@ -271,6 +283,14 @@ interface ConduitConnection {
 
     /** `PATCH /api/sessions/{id} {pinned}`. */
     suspend fun setPinned(sessionId: String, pinned: Boolean, profile: String)
+
+    val chatPinChanges: MutableSharedFlow<ChatPinChange>
+
+    suspend fun setPinnedFromChat(sessionId: String, pinned: Boolean, profile: String) {
+        val change = ChatPinChange(savedCredentials()?.baseUrl, profile, sessionId, pinned)
+        setPinned(sessionId, pinned, profile)
+        chatPinChanges.emit(change)
+    }
 
     /** `PATCH /api/sessions/{id} {archived}`. */
     suspend fun setArchived(sessionId: String, archived: Boolean, profile: String)
@@ -521,6 +541,7 @@ class ConnectionAdapter(val inner: Connection) : ConduitConnection {
     override val dashboardProfile get() = inner.dashboardProfile
     override val status: StateFlow<ConnectionStatus> get() = inner.status
     override val events: SharedFlow<StreamEvent> get() = inner.events
+    override val chatPinChanges = MutableSharedFlow<ChatPinChange>()
     override val reconnected: SharedFlow<Unit> get() = inner.reconnected
     override val lastError: StateFlow<app.conduit.android.net.AuthError?> get() = inner.lastError
     override val pluginCapabilities: StateFlow<NotifierPluginCapabilities> get() = inner.pluginCapabilities
@@ -538,11 +559,13 @@ class ConnectionAdapter(val inner: Connection) : ConduitConnection {
     override fun clearCloudflareAccess() = inner.clearCloudflareAccess()
 
     override suspend fun sessions(): List<SessionSummary> = inner.sessions()
+    override fun forgetWholeChatList() = inner.forgetWholeChatList()
     override suspend fun profiles(): List<String> = inner.profiles()
     override suspend fun profileChats(profile: String, limit: Int): List<SessionSummary> = inner.profileChats(profile, limit)
     override suspend fun renameProfileChat(sessionId: String, title: String, profile: String): String =
         inner.renameSession(sessionId, title, profile)
     override suspend fun botRoster(): BotRosterSnapshot? = inner.botRoster()
+    override val botRosters: Flow<BotRosterSnapshot> get() = inner.botRosters
     override suspend fun findBotChatSession(profile: String): List<BotChatLookupRow>? =
         inner.findBotChatSession(profile)
     override suspend fun createBotChat(profile: String): String? = inner.createBotChat(profile)

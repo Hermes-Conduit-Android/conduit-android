@@ -41,6 +41,7 @@ object Parse {
         return rows.mapNotNull { row ->
             val obj = row as? JsonObject ?: return@mapNotNull null
             val id = nonBlank(stringOf(obj["id"])) ?: return@mapNotNull null
+            val pinned = boolOf(obj["pinned"]) ?: boolOf(obj["is_pinned"]) ?: boolOf(obj["isPinned"])
             SessionSummary(
                 id = id,
                 title = stringOf(obj["title"]) ?: "",
@@ -54,10 +55,8 @@ object Parse {
                     ?: boolOf(obj["is_archived"])
                     ?: boolOf(obj["isArchived"])
                     ?: false,
-                pinned = boolOf(obj["pinned"])
-                    ?: boolOf(obj["is_pinned"])
-                    ?: boolOf(obj["isPinned"])
-                    ?: false,
+                pinned = pinned ?: false,
+                pinReported = pinned != null,
                 model = nonBlank(stringOf(obj["model"])),
                 source = sessionSource(obj),
                 unread = boolOf(obj["unread"])
@@ -96,6 +95,7 @@ object Parse {
             // Hermes Desktop's sidebar asks `min_messages=1`; an older host may
             // ignore it, and an empty shadow row must not leak in either.
             if ((numberOf(obj["message_count"]) ?: 0.0) == 0.0) return@mapNotNull null
+            val pinned = boolOf(obj["pinned"])
             SessionSummary(
                 id = id,
                 title = stringOf(obj["title"]) ?: "",
@@ -105,7 +105,8 @@ object Parse {
                     ?: numberOf(obj["started_at"]),
                 profile = owner,
                 archived = boolOf(obj["archived"]) ?: false,
-                pinned = boolOf(obj["pinned"]) ?: false,
+                pinned = pinned ?: false,
+                pinReported = pinned != null,
                 model = nonBlank(stringOf(obj["model"])),
                 source = sessionSource(obj),
                 unread = boolOf(obj["unread"]),

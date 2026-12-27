@@ -871,7 +871,7 @@ fun ChatScreen(
         (context.applicationContext as? app.conduit.android.ConduitApp)?.botPictureStore,
     )
     val activePictureKey = chatBot?.name ?: profileName
-    val activePicture = botPictures.pictures[activePictureKey]
+    val activePicture = botPictures.pictures[activePictureKey].takeIf { chatBot?.hasAvatar != false }
     val avatarGlow by produceState<ProfileGlowRgb?>(
         initialValue = null,
         key1 = activePictureKey,
@@ -2027,6 +2027,8 @@ fun ChatScreen(
     ChatCategoryPrompts(
         prompt = categoryPrompt,
         names = categories.names,
+        useFolders = viewModel.useFolders.collectAsStateWithLifecycle().value,
+        onUseFolders = viewModel::setUseFolders,
         categoryOf = viewModel::categoryOf,
         onPrompt = { categoryPrompt = it },
         onFile = viewModel::fileChat,

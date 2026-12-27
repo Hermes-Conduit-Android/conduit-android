@@ -431,17 +431,27 @@ fun SessionsScreen(
     val inboxState by (effectiveInboxStore?.state ?: EMPTY_INBOX_STATE_FLOW).collectAsStateWithLifecycle()
     val pluginCaps by connection.pluginCapabilities.collectAsStateWithLifecycle()
     val feedsStore = remember(appInstance) { appInstance?.let { app -> runCatching { app.feedsStore }.getOrNull() } }
-    val feedsState by (feedsStore?.state ?: EMPTY_FEEDS_STATE_FLOW).collectAsStateWithLifecycle()
+    val feedSnapshot by (feedsStore?.state ?: EMPTY_FEEDS_STATE_FLOW).collectAsStateWithLifecycle()
+    val feedsState = feedSnapshot.forSignedInDashboard(feedsStore)
     val inboxAvailable = inboxState.available || pluginCaps.servesFeeds
     val criticalOnlyFeeds by FeedDots.criticalOnly.collectAsStateWithLifecycle()
-    val inboxUnread = feedsState.dotUnread(criticalOnlyFeeds, scheduled = inboxState.unreadCount)
-    val inboxUnsupported = inboxState.unsupported && !pluginCaps.servesFeeds &&
-        pluginCaps.state != NotifierPluginCapabilities.State.Unknown
-    val unavailableTabs = if (inboxUnsupported) setOf(V2Tab.INBOX) else emptySet()
+    val inboxScope = HermesInboxState.scopeKey(appInstance?.activeWorkDashboardScope(), state.currentProfile)
+    val currentInbox = inboxState.takeIf { it.scope == inboxScope } ?: HermesInboxState()
+    val inboxUnread = feedsState.dotUnread(criticalOnlyFeeds, scheduled = currentInbox.unreadCount)
+    val noFeeds = !pluginCaps.servesFeeds && pluginCaps.state != NotifierPluginCapabilities.State.Unknown
+    val inboxUnsupported = currentInbox.unsupported && noFeeds
+    val unavailableTabs = buildSet {
+        if (inboxUnsupported) add(V2Tab.INBOX)
+        if (!pluginCaps.mayServe("pages")) add(V2Tab.PAGES)
+    }
+    val availablePlaces = availablePlaces(pluginCaps, unavailableTabs)
+    val places = viewModel.placesFor(viewModel.activeDashboardId() ?: dashboardUrl, state.currentProfile)
+    val opening = places.opening.takeIf { selectedTab == V2Tab.PLACES }
+    val shownTab = opening?.tab ?: selectedTab
     // Where Conduit opens, and where Back from another tab returns.
     val firstTab = tabLayout.first(unavailableTabs)
-    LaunchedEffect(selectedTab, inboxUnsupported) {
-        if (selectedTab == V2Tab.INBOX && inboxUnsupported) {
+    LaunchedEffect(selectedTab, unavailableTabs) {
+        if (selectedTab in unavailableTabs) {
             selectedTabToken = firstTab.token
         }
     }
@@ -817,12 +827,14 @@ fun SessionsScreen(
     }
 
     // Return to the first tab when pressing Back from another root tab.
-    BackHandler(enabled = !hasSubscreen && selectedTab != firstTab) {
-        selectedTabToken = firstTab.token
+    fun leavePage() {
+        if (opening != null) places.close() else selectedTabToken = firstTab.token
     }
+    BackHandler(enabled = !hasSubscreen && (opening != null || selectedTab != firstTab)) { leavePage() }
 
     // Bots Home reads the bots' statuses when it shows; when another tab opens first, read them for the Chats strip.
-    LaunchedEffect(botsState.roster, socketState, effectiveServesBotWorkstreams, pluginCaps.servesWaitingList) {
+    val shownBotNames = remember(botsState.roster) { shownNames(botsState.roster) }
+    LaunchedEffect(shownBotNames, socketState, effectiveServesBotWorkstreams, pluginCaps.servesWaitingList) {
         if (firstTab != V2Tab.BOTS && socketState == SocketState.Open && botsState.roster.isNotEmpty()) {
             botsVm.refreshStatuses()
         }
@@ -1136,14 +1148,15 @@ fun SessionsScreen(
                 }
                 else -> {
                     ShellBottomChrome(
-                        visible = true,
+                        visible = opening == null,
                         bar = {
                             V2CapsuleTabBar(
                                 tabs = tabLayout.bar(selectedTab, unavailableTabs),
                                 selected = selectedTab,
                                 actionMode = actionMode,
+                                pulseHasUnseen = places.unseen > 0 && V2Tab.PULSE in availablePlaces,
                                 inboxHasUnread = inboxUnread > 0,
-                                inboxHasCritical = feedsState.hasCriticalUnread,
+                                inboxHasCritical = feedsState.hasCriticalDot(criticalOnlyFeeds),
                                 settingsHasUpdate = hasAvailableUpdate,
                                 onSelect = { tab -> selectedTabToken = tab.token },
                                 onAction = {
@@ -1160,8 +1173,9 @@ fun SessionsScreen(
                             )
                         },
                     ) {
-                        stateHolder.SaveableStateProvider(selectedTab.token) {
-                            when (selectedTab) {
+                        val holder = if (opening == null) stateHolder else rememberSaveableStateHolder()
+                        holder.SaveableStateProvider(shownTab.token) {
+                            when (shownTab) {
                                 V2Tab.BOTS -> {
                                     LaunchedEffect(botNotice) {
                                         botNotice?.let { botsVm.showNotice(it); botNotice = null }
@@ -1349,6 +1363,8 @@ fun SessionsScreen(
                                                 ChatListSections.save(prefsContext, next)
                                             },
                                             categoryActions = ChatCategoryActions(
+                                                onUseFolders = viewModel::setUseFolders,
+                                                onToggleFolder = viewModel::toggleFolder,
                                                 onToggleFold = { viewModel.toggleCategoryFold(it) },
                                                 onMove = { name, step, shown -> viewModel.moveCategory(name, step, shown) },
                                                 onPrompt = { categoryPrompt = it },
@@ -1373,33 +1389,65 @@ fun SessionsScreen(
                                     }
                                 }
 
+                                V2Tab.PLACES -> {
+                                    PlacesScreen(
+                                        state = places,
+                                        connection = connection,
+                                        profile = state.currentProfile,
+                                        connected = socketState == SocketState.Open,
+                                        available = availablePlaces,
+                                        inboxStore = effectiveInboxStore,
+                                        feedsStore = feedsStore,
+                                        feeds = feedsState,
+                                        criticalOnly = criticalOnlyFeeds,
+                                        onNavigate = onOpenInboxPage,
+                                        inbox = currentInbox,
+                                        unread = inboxUnread,
+                                        bots = botsByName,
+                                        pictures = profilePictures,
+                                        noFeeds = noFeeds,
+                                        onOpenChat = onOpenChat,
+                                    )
+                                }
+
+                                V2Tab.PAGES -> {
+                                    val profile = state.currentProfile
+                                    PagesScreen(
+                                        stores = remember(places) { suspend { connection.pageStores(profile) } },
+                                        onBack = if (opening == null) null else ::leavePage,
+                                        initialPage = opening?.page,
+                                    )
+                                }
+
                                 V2Tab.PULSE -> {
                                     CombinedPulseScreen(
+                                        initialCardId = opening?.cardId,
                                         group = group,
                                         connection = connection,
-                                        onBack = { selectedTabToken = firstTab.token },
+                                        onBack = ::leavePage,
                                         onOpenChat = onOpenChat,
                                         onOpenFarChat = onOpenFarChat,
                                         onNewChat = onNewChat,
-                                        showBackButton = false,
+                                        showBackButton = opening != null,
                                         onOpenPhoneSettings = { openInfoPage = "phone" },
                                     )
                                 }
 
                                 V2Tab.ARTIFACTS -> {
                                     ArtifactsScreen(
+                                        initialArtifact = opening?.artifact,
                                         connection = connection,
                                         profile = state.currentProfile,
                                         sessionIds = emptyList(),
                                         chatFolder = null,
-                                        onBack = { selectedTabToken = firstTab.token },
+                                        onBack = ::leavePage,
                                         onOpenFolder = { path ->
                                             workspaceInitialPath = path
                                             openWorkspace = true
                                         },
                                         chatScoped = false,
                                         group = group,
-                                        showBackButton = false,
+                                        showBackButton = opening != null,
                                     )
                                 }
 
@@ -1411,8 +1459,8 @@ fun SessionsScreen(
                                             connected = socketState == SocketState.Open,
                                             onOpenChat = onOpenChat,
                                             onNavigate = onOpenInboxPage,
-                                            onBack = { selectedTabToken = firstTab.token },
-                                            showBackButton = false,
+                                            onBack = ::leavePage,
+                                            showBackButton = opening != null,
                                         )
                                     }
                                 }
@@ -1755,6 +1803,8 @@ fun SessionsScreen(
     ChatCategoryPrompts(
         prompt = categoryPrompt,
         names = state.categories.names,
+        useFolders = state.useFolders,
+        onUseFolders = viewModel::setUseFolders,
         categoryOf = state::categoryOf,
         onPrompt = { categoryPrompt = it },
         onFile = viewModel::fileChat,
@@ -2058,7 +2108,7 @@ internal fun V2ChatsTab(
     // a Compose-state pick, so flipping it redraws the rows at once.
     val showChatPreview = AppearanceSettings.showChatPreview
     // Categories past Show more, listing every chat until the tab is left.
-    var categoriesShownInFull by remember { mutableStateOf(emptySet<String>()) }
+    var categoriesShownInFull by remember(state.useFolders) { mutableStateOf(emptySet<String>()) }
 
     Column(modifier = Modifier.fillMaxSize()) {
         // Exact 2-row V2TopBar: Row 1 = V2ProfileStrip, Row 2 = Filter pill + ConduitControlCapsule
@@ -2066,6 +2116,7 @@ internal fun V2ChatsTab(
             profiles = stripProfiles,
             currentProfile = state.currentProfile,
             allPicked = allChats != null,
+            onUseFolders = categoryActions.onUseFolders,
             combinesDashboards = combinesDashboards,
             onOpenAll = onOpenAll,
             botsByName = botsByName,
@@ -2229,13 +2280,14 @@ internal fun V2ChatsTab(
             val needsApproval: (SessionSummary) -> Boolean = { session ->
                 (activeProfileNeedsApproval && session.hasUnreadActivity) || session.id in waitingSessionIds
             }
+            val working: (SessionSummary) -> Boolean = { activeProfileRunning && it.hasUnreadActivity }
             val chatRow: @Composable (SessionSummary, Boolean, String?) -> Unit = { session, pinned, category ->
                 SessionRowWithMenu(
                     session = session,
                     pinned = pinned,
                     done = session.id in state.doneIds,
                     muted = isMuted(session),
-                    isRunning = activeProfileRunning && session.hasUnreadActivity,
+                    isRunning = working(session),
                     needsApproval = needsApproval(session),
                     subtitle = SessionSubtitle.derive(
                         session,
@@ -2248,6 +2300,20 @@ internal fun V2ChatsTab(
                     onAction = { onAction(session, it) },
                 )
             }
+
+            val grouped = state.filter == SessionsFilter.All && searchQuery.isBlank()
+            val folders = grouped && state.useFolders && localFilter == LocalChatFilter.None
+            val folderLists = if (folders) {
+                val days = groupByDay(recentRows)
+                remember(days, state.categories, state.currentProfile) {
+                    val lists = CategorizedChats.folders(days, state.categories, state::categoryOf)
+                    lists.copy(headings = lists.headings.map { heading ->
+                        heading.copy(items = heading.items.sortedByDescending { chat ->
+                            chat.updatedAt?.let { if (it > 1e12) it / 1000 else it }
+                        })
+                    })
+                }
+            } else null
 
             LazyColumn(
                 modifier = Modifier
@@ -2376,13 +2442,9 @@ internal fun V2ChatsTab(
                     } else {
                         // A search or a filter looks chats up, so it lists every match by day. A source
                         // alone only narrows the list, so it keeps the headings, as on iOS.
-                        val lists = CategorizedChats.of(
+                        val lists = folderLists ?: CategorizedChats.of(
                             days = groupByDay(recentRows),
-                            categories = if (state.filter == SessionsFilter.All && searchQuery.isBlank()) {
-                                state.categories
-                            } else {
-                                ChatCategories()
-                            },
+                            categories = if (grouped) state.categories else ChatCategories(),
                             isToday = { it.key == "today" },
                             category = state::categoryOf,
                         )
@@ -2405,20 +2467,47 @@ internal fun V2ChatsTab(
                             }
                         days(lists.above)
                         val shown = lists.headings.mapNotNull { it.name }
-                        lists.headings.forEach { heading ->
-                            val folded = heading.id in state.foldedCategories
+                        val foldersCollapsed = folders && "folders" in collapsedSections
+                        if (folders && shown.isNotEmpty()) {
+                            item(key = "header-folders") {
+                                ConduitSectionHeader(
+                                    title = tr("Folders"),
+                                    count = shown.size,
+                                    collapsed = foldersCollapsed,
+                                    onToggleCollapse = { onToggleSection("folders") },
+                                    trailing = {
+                                        if (foldersCollapsed) {
+                                            HiddenChatMarks(lists.headings.flatMap { it.items }, needsApproval)
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                        if (!foldersCollapsed) lists.headings.forEach { heading ->
+                            val chats = heading.items
+                            val folded = if (folders) heading.id !in state.openFolders else heading.id in state.foldedCategories
                             val inFull = heading.id in categoriesShownInFull
                             val listed = when {
                                 folded -> emptyList()
-                                inFull -> heading.items
-                                else -> heading.items.take(CategorizedChats.PREVIEW_COUNT)
+                                inFull -> chats
+                                else -> chats.take(CategorizedChats.PREVIEW_COUNT)
                             }
                             // What a fold or Show more hides still says that it waits.
-                            val hidden = heading.items.drop(listed.size)
+                            val hidden = chats.drop(listed.size)
                             item(key = "category-header-${heading.id}") {
-                                ChatCategoryHeading(
+                                if (folders) ChatFolderRow(
                                     name = heading.name.orEmpty(),
-                                    count = heading.items.size,
+                                    chats = chats,
+                                    closed = folded,
+                                    needsApproval = needsApproval,
+                                    working = working,
+                                    previews = state.chatPreviews,
+                                    showPreview = showChatPreview,
+                                    names = shown,
+                                    actions = categoryActions,
+                                ) else ChatCategoryHeading(
+                                    name = heading.name.orEmpty(),
+                                    count = chats.size,
                                     folded = folded,
                                     hiddenUnread = hidden.any { it.unread == true },
                                     hiddenWaiting = hidden.count(needsApproval),
@@ -2429,7 +2518,7 @@ internal fun V2ChatsTab(
                             items(items = listed, key = { "category-${heading.id}-${it.id}" }) { session ->
                                 chatRow(session, false, null)
                             }
-                            if (!folded && heading.items.size > CategorizedChats.PREVIEW_COUNT) {
+                            if (!folded && chats.size > CategorizedChats.PREVIEW_COUNT) {
                                 item(key = "category-more-${heading.id}") {
                                     TextButton(
                                         onClick = {
@@ -2442,6 +2531,10 @@ internal fun V2ChatsTab(
                                             color = ConduitColors.Accent,
                                             style = MaterialTheme.typography.labelLarge,
                                         )
+                                        if (folders && !inFull) {
+                                            Spacer(Modifier.width(ConduitSpacing.SM))
+                                            HiddenChatMarks(hidden, needsApproval)
+                                        }
                                     }
                                 }
                             }
@@ -2468,6 +2561,7 @@ private fun V2ChatsTopBar(
     profiles: List<String>,
     currentProfile: String,
     allPicked: Boolean,
+    onUseFolders: (Boolean) -> Unit,
     combinesDashboards: Boolean,
     onOpenAll: () -> Unit,
     botsByName: Map<String, BotProfile>,
@@ -2605,6 +2699,12 @@ private fun V2ChatsTopBar(
                                     onSelectFilter(target.first, target.second)
                                 },
                             )
+                        }
+                        if (!allPicked) {
+                            CategoryDisplay(state.useFolders) {
+                                onUseFolders(it)
+                                filterMenuOpen = false
+                            }
                         }
                         ChatSourceFilters(
                             state = state,
@@ -2948,9 +3048,10 @@ private fun ProfileAvatarContent(
     size: Dp,
 ) {
     if (bot != null) {
-        val resolved = picture ?: pictures.pictures[bot.name]
-        if (bot.hasAvatar && resolved == null) {
-            LaunchedEffect(pictures, bot.name) { pictures.load(bot.name) }
+        val resolved = (picture ?: pictures.pictures[bot.name]).takeIf { bot.hasAvatar }
+        // Also reads a changed picture again, and forgets one that was removed.
+        if (resolved == null || bot.name in pictures.pictures) {
+            LaunchedEffect(pictures, bot.name, bot.hasAvatar, bot.pictureRevision) { pictures.load(bot) }
         }
         BotFace(bot, size = size, picture = resolved)
     } else {
@@ -3674,7 +3775,7 @@ private fun groupByDay(sessions: List<SessionSummary>): List<Pair<DaySection, Li
 /**
  * A row's time: clock time alone today, else abbreviated day and time.
  */
-private fun sessionTime(context: android.content.Context, epochSeconds: Double): String {
+internal fun sessionTime(context: android.content.Context, epochSeconds: Double): String {
     val then = (if (epochSeconds > 1e12) epochSeconds else epochSeconds * 1000.0).toLong()
     val date = Date(then)
     val now = Calendar.getInstance()

@@ -19,7 +19,10 @@ import kotlinx.serialization.json.*
 object ShortcutSendRuntime {
     const val RUN_TIME_MS = 25_000L
     private const val DEFAULT_PROFILE = "default"
+    /** What fits in the action's [RUN_TIME_MS]. */
     private const val MAX_REPLY_PAGES = 4
+    /** For Bots Home, which has no deadline: one long turn can be hundreds of tool calls with no words between them. */
+    private const val MAX_LAST_REPLY_PAGES = 20
     private const val REPLY_PAGE_SIZE = 120
 
     fun backend(app: ConduitApp, onlyOnDashboard: String? = null): ShortcutSendBackend {
@@ -137,10 +140,10 @@ object ShortcutSendRuntime {
 
     /** A bot's last reply for Bots Home, or null when the read failed or found none. */
     suspend fun lastReply(connection: Connection, sessionId: String, profile: String): BotLastReply? =
-        withContext(Dispatchers.Default) { newestSaved(connection, sessionId, profile) { BotLastReply.newestIn(it) } }
+        withContext(Dispatchers.Default) { newestSaved(connection, sessionId, profile, MAX_LAST_REPLY_PAGES) { BotLastReply.newestIn(it) } }
 
     private suspend fun latestSavedReply(connection: Connection, sessionId: String, profile: String): ShortcutReply? =
-        newestSaved(connection, sessionId, profile) replyFrom@{ rows ->
+        newestSaved(connection, sessionId, profile, MAX_REPLY_PAGES) replyFrom@{ rows ->
             val messages = Parse.transcript(rows)
             val index = messages.indexOfLast { it.role == Role.Assistant && it.text.trim().isNotEmpty() }
             if (index < 0) return@replyFrom null
@@ -151,11 +154,17 @@ object ShortcutSendRuntime {
         }
 
     /** Reads a chat's saved history from its newest page back, until [find] finds what it wants in one. */
-    private suspend fun <T : Any> newestSaved(connection: Connection, sessionId: String, profile: String, find: (JsonArray) -> T?): T? {
+    private suspend fun <T : Any> newestSaved(
+        connection: Connection,
+        sessionId: String,
+        profile: String,
+        maxPages: Int,
+        find: (JsonArray) -> T?,
+    ): T? {
         suspend fun fetch(query: List<Pair<String, String>>) = catchNonCancel({ null }) { rpc { connection.sessionMessages(sessionId, profile, query) } }
         fun rowsOf(obj: JsonObject) = (obj["messages"] ?: obj["data"] ?: obj["_array"]) as? JsonArray
         var offset = 0
-        repeat(MAX_REPLY_PAGES) { page ->
+        repeat(maxPages) { page ->
             val response = fetch(
                 listOf("limit" to "$REPLY_PAGE_SIZE", "offset" to "$offset", "order" to "latest", "include_compacted" to "true", "inline_images" to "false"),
             ) ?: return null

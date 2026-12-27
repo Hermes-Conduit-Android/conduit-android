@@ -5,13 +5,14 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.util.Log
+import app.conduit.android.data.VoiceBackend
 import java.io.ByteArrayOutputStream
 
 /**
  * Records the microphone as 16 kHz mono 16-bit PCM, the format iOS records
  * for Hermes (`DictationRecognizers.swift`, "16 kHz mono PCM16"), until
  * [stop]. The caller holds RECORD_AUDIO. A thread reads into memory; the
- * clip is capped at [MAXIMUM_SECONDS] (iOS `VoiceMessageRecorder.maximumDuration`).
+ * clip is capped at [MAXIMUM_SECONDS], because it is kept in memory.
  *
  * The microphone is opened from [MicInputPolicy.SOURCES]: `VOICE_RECOGNITION`
  * first, then `VOICE_COMMUNICATION`, then `MIC`. Some devices open the first
@@ -42,7 +43,7 @@ class PcmRecorder(
         it.release()
     }
     private var thread: Thread? = null
-    private val out = ByteArrayOutputStream()
+    private val out = PcmParts()
     @Volatile
     private var deadInputReported = false
 
@@ -59,13 +60,13 @@ class PcmRecorder(
         return true
     }
 
-    /** Ends the recording and returns everything captured. */
-    fun stop(): ByteArray {
+    /** Ends the recording and returns everything captured, in the parts Hermes transcribes. */
+    fun stop(): List<ByteArray> {
         capture.markStopped()
         thread?.join(500)
         thread = null
         capture.releaseCurrent()
-        return synchronized(out) { out.toByteArray() }
+        return synchronized(out) { out.toList() }
     }
 
     /** Drops the recording. */
@@ -118,10 +119,10 @@ class PcmRecorder(
             if (n > 0) {
                 val level = rmsLevel(buffer, n)
                 if (level >= MicInputPolicy.MIN_ACTIVE_LEVEL) sawAudio = true
-                synchronized(out) { out.write(buffer, 0, n) }
+                synchronized(out) { out.write(buffer, n) }
                 onLevel(level)
                 onChunk(buffer.copyOf(n))
-                if (synchronized(out) { out.size() } >= limit) {
+                if (synchronized(out) { out.size } >= limit) {
                     capture.markStopped()
                     onLimit()
                     return
@@ -177,8 +178,8 @@ class PcmRecorder(
 
     companion object {
         const val SAMPLE_RATE = 16_000
-        /** As iOS' `VoiceMessageRecorder.maximumDuration`: 15 minutes. */
-        const val MAXIMUM_SECONDS = 15 * 60
+        /** Half an hour, 58 MB of audio. iOS stops after 15 minutes (`VoiceMessageRecorder.maximumDuration`). */
+        const val MAXIMUM_SECONDS = 30 * 60
         private const val RMS_GAIN = 1.4f
 
         /** Normalized 0..1 RMS level for a PCM16 little-endian audio slice (rejects single-sample clicks). */
@@ -194,6 +195,52 @@ class PcmRecorder(
         }
     }
 }
+
+/**
+ * A recording in parts of at most [PART_BYTES]. Hermes refuses an upload over 25 MB
+ * (`_MAX_TRANSCRIPTION_UPLOAD_BYTES`), which is less than 14 minutes of this audio.
+ */
+internal class PcmParts {
+    private val finished = mutableListOf<ByteArray>()
+    private val open = ByteArrayOutputStream()
+
+    var size = 0
+        private set
+
+    fun write(slice: ByteArray, count: Int) {
+        if (open.size() + count > PART_BYTES) finishPart()
+        open.write(slice, 0, count)
+        size += count
+    }
+
+    fun toList(): List<ByteArray> = finished + open.toByteArray()
+
+    /**
+     * Cuts at the quietest moment of the last half minute, so that no word is split. The next part begins with at
+     * least a second of audio: speech services refuse a clip of nearly nothing.
+     */
+    private fun finishPart() {
+        val audio = open.toByteArray()
+        val cut = (audio.size - 30 * SECOND_BYTES..audio.size - SECOND_BYTES step PAUSE_BYTES).minBy {
+            PcmRecorder.rmsLevel(audio.copyOfRange(it, it + PAUSE_BYTES), PAUSE_BYTES)
+        } + PAUSE_BYTES / 2
+        finished += audio.copyOf(cut)
+        open.reset()
+        open.write(audio, cut, audio.size - cut)
+    }
+
+    companion object {
+        private const val SECOND_BYTES = PcmRecorder.SAMPLE_RATE * 2
+        private const val PAUSE_BYTES = SECOND_BYTES * 3 / 10
+
+        /** Ten minutes. */
+        const val PART_BYTES = 10 * 60 * SECOND_BYTES
+    }
+}
+
+/** What was said in a recording's [parts], uploaded one after the other. */
+internal suspend fun VoiceBackend.transcribe(parts: List<ByteArray>): String =
+    parts.map { transcribe(HermesSpeech.wavDataUrl(it, PcmRecorder.SAMPLE_RATE)) }.filter { it.isNotEmpty() }.joinToString(" ")
 
 /**
  * Synchronizes [PcmRecorder]'s active capture handle with [PcmRecorder.stop] so

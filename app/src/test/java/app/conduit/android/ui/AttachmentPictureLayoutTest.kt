@@ -85,17 +85,38 @@ class AttachmentPictureLayoutTest {
     }
 
     @Test
-    fun onlyFourPicturesGetATileAndTheFourthSaysHowManyMore() {
-        assertEquals(4, PictureGridLayout.shownCount(7))
+    fun nineToAMosaicInRowsOfThreeTheShorterRowsFirst() {
+        fun rows(count: Int) = PictureGridLayout.plan(count, 300f).tiles.groupBy { it.y }.values.map { it.size }
+        assertEquals(
+            listOf(listOf(2, 3), listOf(3, 3), listOf(2, 2, 3), listOf(2, 3, 3), listOf(3, 3, 3)),
+            (5..9).map(::rows),
+        )
+        for (count in 5..9) for (width in listOf(300f, 299f, 200f)) {
+            val plan = PictureGridLayout.plan(count, width)
+            assertEquals(count, plan.tiles.size)
+            assertEquals(1, plan.tiles.map { it.height }.distinct().size)
+            assertEquals(plan.height, plan.tiles.maxOf { it.y + it.height })
+            plan.tiles.groupBy { it.y }.values.forEach { row ->
+                assertEquals(width, row.last().x + row.last().width)
+                row.zipWithNext { left, right -> assertEquals(PictureGridLayout.SPACING, right.x - left.x - left.width) }
+            }
+        }
+        assertEquals(PictureGridLayout.Tile(200f, 200f, 100f, 98f), PictureGridLayout.plan(9, 300f).tiles.last())
+    }
+
+    @Test
+    fun onlyNinePicturesGetATileAndTheNinthSaysHowManyMore() {
+        assertEquals(9, PictureGridLayout.shownCount(12))
+        assertEquals(9, PictureGridLayout.shownCount(9))
         assertEquals(4, PictureGridLayout.shownCount(4))
         assertEquals(2, PictureGridLayout.shownCount(2))
         assertEquals(0, PictureGridLayout.shownCount(0))
 
-        // Seven pictures: the fourth tile covers itself and the three after
-        // it, so it says "+4", as on the desktop.
-        assertEquals(4, PictureGridLayout.moreCount(7))
-        assertEquals(2, PictureGridLayout.moreCount(5))
-        assertNull(PictureGridLayout.moreCount(4))
+        // Twelve pictures: the ninth tile covers itself and the three after
+        // it, so it says "+4", counted as on the desktop.
+        assertEquals(4, PictureGridLayout.moreCount(12))
+        assertEquals(2, PictureGridLayout.moreCount(10))
+        assertNull(PictureGridLayout.moreCount(9))
         assertNull(PictureGridLayout.moreCount(1))
     }
 

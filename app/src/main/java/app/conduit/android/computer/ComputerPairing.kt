@@ -5,6 +5,7 @@ import app.conduit.android.net.AuthMode
 import app.conduit.android.net.CustomHeaderStore
 import app.conduit.android.net.DashboardUrl
 import app.conduit.android.push.NotificationE2E
+import app.conduit.android.ui.ConnectLink
 import com.google.crypto.tink.subtle.AesGcmJce
 import com.google.crypto.tink.subtle.Hkdf
 import com.google.crypto.tink.subtle.X25519
@@ -95,18 +96,17 @@ data class ComputerHost(
      * for a dashboard without a name, which the computer calls by its address.
      */
     val displayName: String?
-        get() = name.orEmpty().replace(UNPRINTED, " ").trim()
-            .takeUnless { it.isEmpty() || it == SavedDashboardEntry.hostOf(url) }?.take(40)
+        get() {
+            val raw = name ?: return null
+            if (raw.trim() == SavedDashboardEntry.hostOf(url)) return null
+            return ConnectLink.displayName(raw)?.takeUnless { it == SavedDashboardEntry.hostOf(url) }
+        }
 
     /** Its address names the computer itself, which the phone can't reach by it. */
     val isLoopback: Boolean
-        get() = url.toHttpUrlOrNull()?.let { DashboardUrl.isLoopbackHost(it.host) } == true
+        get() = DashboardUrl.isOnlyOnHermesComputer(url)
 
     override fun toString() = "ComputerHost($url, $method)"
-
-    private companion object {
-        val UNPRINTED = Regex("[\\p{Cc}\\p{Cf}\\p{Z}]+")
-    }
 }
 
 @Serializable

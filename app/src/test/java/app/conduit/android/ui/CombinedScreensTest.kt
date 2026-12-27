@@ -14,6 +14,7 @@ import app.conduit.android.data.CombinedDashboard
 import app.conduit.android.data.Connection
 import app.conduit.android.data.DashboardMark
 import app.conduit.android.data.DashboardRegistry
+import app.conduit.android.data.InMemoryCredentialStore
 import app.conduit.android.data.InMemoryRegistryStorage
 import app.conduit.android.data.KeptCredentialStore
 import app.conduit.android.data.KeptDashboard
@@ -148,6 +149,22 @@ class CombinedScreensTest {
         advanceUntilIdle()
         assertEquals(listOf("h1", "h2"), vm.ids())
         assertTrue(vm.state.value.loaded)
+    }
+
+    @Test fun `unpin in All updates only the matching dashboard and profile list`() = runTest(dispatcher) {
+        val row = chat("h1", 40.0, pinned = true)
+        homeLink.sessionsResult = listOf(row, chat("w1", 30.0, pinned = true))
+        val list = SessionsViewModel(homeLink, InMemoryCredentialStore())
+        val all = chats()
+        homeLink.profileChatsResult = mapOf("default" to listOf(row), "atlas" to listOf(row))
+        advanceUntilIdle()
+        all.setPinned(all.state.value.chats.single { it.profile == "atlas" }, false)
+        all.setPinned(all.state.value.chats.single { it.session.id == "w1" }, false)
+        advanceUntilIdle()
+        assertEquals(listOf("h1", "w1"), list.state.value.pinnedIds)
+        all.setPinned(all.state.value.chats.single { it.session.id == "h1" && it.profile == "default" }, false)
+        advanceUntilIdle()
+        assertEquals(listOf("w1"), list.state.value.pinnedIds)
     }
 
     @Test fun `a pin goes to the chat's own dashboard and profile`() = runTest(dispatcher) {

@@ -75,6 +75,14 @@ data class ChatState(
     val connections: List<ConnectionActivity>
         get() = messages.mapNotNull { it.connection }
 
+    /** A card that asks for words, a choice or a connection is still open. */
+    val needsAnswer: Boolean
+        get() = clarifies.any { it.needsAnswer } || inputPrompts.any { it.isAnswerable } || connections.any { it.needsUser }
+
+    /** The turn can't go on without the person. */
+    val needsUser: Boolean
+        get() = needsAnswer || approval?.status == ApprovalStatus.Pending
+
     companion object {
         val EMPTY = ChatState()
     }

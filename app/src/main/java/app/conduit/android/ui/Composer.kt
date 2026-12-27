@@ -4,6 +4,8 @@ import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
+import android.provider.MediaStore
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -750,6 +752,19 @@ fun Composer(
     }
 }
 
+/**
+ * The most photos one pick can take: the system photo picker's own maximum
+ * (`MediaStore.getPickImagesMaxLimit()`, 100 on Android 13 and 150 on 14+).
+ * Older pickers take 100 here; below Android 11 the picker is a document
+ * picker and ignores the number.
+ */
+internal fun photoPickerMaximum(
+    sdkInt: Int = Build.VERSION.SDK_INT,
+    systemMaximum: () -> Int = {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) MediaStore.getPickImagesMaxLimit() else 100
+    },
+): Int = if (sdkInt >= Build.VERSION_CODES.TIRAMISU) systemMaximum() else 100
+
 private class AttachmentPickers(
     val pickPhotos: () -> Unit,
     val takePhoto: () -> Unit,
@@ -796,11 +811,11 @@ private fun rememberAttachmentPickers(
     }
 
     val photoPicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.PickMultipleVisualMedia(10),
+        ActivityResultContracts.PickMultipleVisualMedia(photoPickerMaximum()),
     ) { uris -> stage(uris) }
     val documentPicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument(),
-    ) { uri -> if (uri != null) stage(listOf(uri)) }
+        ActivityResultContracts.OpenMultipleDocuments(),
+    ) { uris -> if (uris.isNotEmpty()) stage(uris) }
     val camera = rememberLauncherForActivityResult(
         ActivityResultContracts.TakePicture(),
     ) { saved ->

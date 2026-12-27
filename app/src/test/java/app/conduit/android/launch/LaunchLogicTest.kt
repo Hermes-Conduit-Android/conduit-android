@@ -68,8 +68,7 @@ class LaunchLogicTest {
     @Test fun shareLimits() {
         val many = (1..14).map { "content://f/$it" }
         val c = ShareDraftBuilder.build(null, null, many)
-        assertEquals(10, c.uris.size)
-        assertEquals(4, c.droppedFiles)
+        assertEquals(14, c.uris.size)
         val long = "x".repeat(150_000)
         val cut = ShareDraftBuilder.build(null, long, emptyList())
         assertEquals(100_000, cut.text.length)

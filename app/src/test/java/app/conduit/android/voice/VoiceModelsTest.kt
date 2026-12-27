@@ -79,6 +79,13 @@ class VoiceModelsTest {
         assertEquals("Keep *this open", flushed)
     }
 
+    @Test fun aLongPassageInItalicsIsRead() {
+        val passage = "*" + "She looked out over the harbour. ".repeat(15).trim() + "*"
+        assertTrue(SpokenText.filter(passage).contains("harbour"))
+        val filter = SpokenText.StreamFilter()
+        assertTrue((passage.chunked(7).joinToString("") { filter.append(it) } + filter.finish()).contains("harbour"))
+    }
+
     @Test fun streamFilterMatchesWholeTextAcrossSplitMediaTagsAndBoundaries() {
         fun stream(vararg chunks: String): String {
             val f = SpokenText.StreamFilter()

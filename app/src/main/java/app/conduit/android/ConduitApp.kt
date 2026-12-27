@@ -45,6 +45,7 @@ import app.conduit.android.data.NotifierPluginCapabilities
 import app.conduit.android.data.OutboxDrainController
 import app.conduit.android.data.RegistryCredentialStore
 import app.conduit.android.data.InstallationId
+import app.conduit.android.data.PinnedChatOrders
 import app.conduit.android.data.SavedDashboardEntry
 import app.conduit.android.data.PinnedReplies
 import app.conduit.android.data.ReplySpeedSetting
@@ -331,6 +332,10 @@ class ConduitApp : Application() {
     /** Disk + memory cache of circular bot avatars for notifications. */
     lateinit var notificationAvatarCache: NotificationAvatarCache
         private set
+
+    /** [profile]'s picture as notifications draw it, or null while there is none. */
+    fun notificationPicture(profile: String): android.graphics.Bitmap? = notificationAvatarCache.get(profile, currentDashboardScope())
+
     private val avatarFillLock = Any()
     private var notificationAvatarFill: Job? = null
     private var rosterScope: String? = null
@@ -481,6 +486,13 @@ class ConduitApp : Application() {
     lateinit var readAloud: app.conduit.android.voice.ReadAloudController
         private set
 
+    /** Whichever reply is being spoken, behind the media controls. */
+    lateinit var replies: app.conduit.android.voice.ReplyPlayback
+        private set
+
+    /** With App Lock on, no reply plays on behind it, whoever is reading it. */
+    fun endReplies() { AssistantActivity.endMinimised(); stopReadAloudOnMain() }
+
     private fun stopReadAloudOnMain() {
         if (!::readAloud.isInitialized) return
         if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
@@ -629,7 +641,10 @@ class ConduitApp : Application() {
         readAloud.microphoneIsHeld = { wake.microphoneHeld || VoiceLaunch.active }
         readAloud.pauseWake = wake::pauseForReadAloud
         readAloud.resumeWake = wake::resumeFromReadAloud
-        InlineAudio.stopReading = readAloud::stop
+        replies = app.conduit.android.voice.ReplyPlayback(this)
+        readAloud.replies = replies
+        VoiceLaunch.onCall = AssistantActivity::endMinimised
+        InlineAudio.stopReading = { readAloud.stop(); replies.stopSpeaking() }
         InlineAudio.pauseWake = wake::pauseForReadAloud
         InlineAudio.resumeWake = wake::resumeFromReadAloud
         InlineAudio.microphoneHeld = readAloud.microphoneIsHeld
@@ -698,6 +713,7 @@ class ConduitApp : Application() {
             phoneSyncController.forgetDashboard(removed.id)
             ModelPickerPrefs.forgetDashboard(this, removed.id)
             HiddenChatSources.forgetDashboard(HiddenChatSources.prefs(this), removed.id)
+            PinnedChatOrders.forgetDashboard(PinnedChatOrders.prefs(this), removed.id)
             CustomHeaderStore.shared.forget(removed.baseUrl, remaining = dashboardRegistry.dashboards().map { it.baseUrl })
             chatCategories.forgetDashboard(removed.id)
             FeedOrders.forgetDashboard(this, removed.id)
@@ -800,6 +816,7 @@ class ConduitApp : Application() {
         }
         val isSignedIn = { connection.savedCredentials() != null || credentialStore.load() != null }
         feedsStore = FeedsStore(
+            dotContext = this,
             scope = appScope,
             dashboardId = { pushService.signedInDashboardId() },
             bind = { id ->
@@ -936,10 +953,10 @@ class ConduitApp : Application() {
                 for (bot in snapshot.bots) {
                     val label = bot.botTitle?.trim()?.takeIf { it.isNotEmpty() }
                         ?: bot.displayName.trim().takeIf { it.isNotEmpty() }
-                    if (label != null) put(scopedProfileKey(bot.name), label)
+                    if (label != null) put(scopedProfileKey(bot.name), label) else remove(scopedProfileKey(bot.name))
                 }
             }
-            if (displayNames.isNotEmpty()) pushStore.directProfileNames = displayNames
+            if (displayNames != pushStore.directProfileNames) pushStore.directProfileNames = displayNames
             feedsStore.onSourcesChanged()
             val canonicalChats = buildMap {
                 putAll(pushStore.directCanonicalBotChats)
@@ -1103,6 +1120,7 @@ class ConduitApp : Application() {
             listProfiles = { connection.profilesForBackground() },
         )
         connection.onSignedOut = {
+            AssistantActivity.endMinimised()
             lastKnownBotProfiles = emptyList()
             lastPluginCapabilities = null
             botWorkStore.switchDashboard()
@@ -1148,6 +1166,7 @@ class ConduitApp : Application() {
             }
         }
         connection.onDashboardChanged = {
+            AssistantActivity.endMinimised()
             lastKnownBotProfiles = emptyList()
             lastPluginCapabilities = null
             botWorkStore.switchDashboard()
@@ -1176,6 +1195,7 @@ class ConduitApp : Application() {
             phoneSyncController.onDashboardChanged()
         }
         connection.onProfileChanged = { profile ->
+            AssistantActivity.endMinimised()
             hermesInboxStore.onProfileChanged(profile)
             agentSettings.sync()
             feedsStore.onSourcesChanged()
@@ -1231,6 +1251,7 @@ class ConduitApp : Application() {
         appScope.launch { connection.lastError.drop(1).collect { syncOutboxSchedule() } }
         appScope.launch {
             appLock.locked.drop(1).collect { locked ->
+                if (locked) endReplies()
                 app.conduit.android.launch.AgentWidgetProvider.refreshAll(this@ConduitApp)
                 syncOutboxSchedule()
                 syncHealthSchedule()
@@ -1347,6 +1368,7 @@ class ConduitApp : Application() {
                     }
                 }
                 if (startedActivities == 1) {
+                    recheckBotRoster()
                     combinedDashboards.onForegroundChanged(true)
                     hermesInboxStore.onForegroundChanged(true)
                     feedsStore.sync()
@@ -1462,9 +1484,36 @@ class ConduitApp : Application() {
             notificationAvatarFill?.cancel()
             notificationAvatarCache.removeWithoutPicture(bots, scope)
             notificationAvatarFill = appScope.launch(Dispatchers.IO) {
-                notificationAvatarCache.readMissing(bots, scope, isCurrent = { currentDashboardScope() == scope }) {
-                    connection.botProfilesApi().avatar(it)
+                val revisions = bots.associate { it.name to it.pictureRevision }
+                notificationAvatarCache.readMissing(
+                    bots,
+                    scope,
+                    isCurrent = { currentDashboardScope() == scope },
+                    isOutdated = { botPictureStore.isOutdated(it.name, it.pictureRevision) },
+                ) { name ->
+                    // Without a revision the stored copy could be another dashboard's bot of that name.
+                    val revision = revisions[name] ?: return@readMissing connection.botProfilesApi().avatar(name)
+                    // Nor may that one stand in when this picture can't be read.
+                    botPictureStore.resolve(name, { connection.botAvatar(name) }, appScope, revision = revision)
+                        ?.takeUnless { botPictureStore.isOutdated(name, revision) }
                 }
+            }
+        }
+    }
+
+    /**
+     * A bot renamed or given a new picture on another device while this app was away: Hermes announces
+     * neither, so the roster is read again on return. A socket that is still opening reads it by itself.
+     */
+    private fun recheckBotRoster() {
+        if (connection.state.value != SocketState.Open) return
+        appScope.launch {
+            try {
+                connection.botRoster()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // The last known names and pictures stay.
             }
         }
     }

@@ -102,16 +102,17 @@ class NotificationAvatarCache(context: Context) {
     }
 
     /**
-     * Reads and keeps the picture of each bot that has one but no copy here. [clear] runs on
-     * sign-out and dashboard switch while the screens' stored pictures stay, so a screen would
-     * not read them from the host again for up to a day. A failed read waits for the next
-     * roster. The pass stops, writing nothing more, once [isCurrent] says [scope] was left or
-     * a clear/removal invalidates the pass.
+     * Reads and keeps the picture of each bot that has one but no copy here, or whose copy
+     * [isOutdated]. [clear] runs on sign-out and dashboard switch while the screens' stored
+     * pictures stay, so a screen would not read them from the host again for up to a day. A
+     * failed read waits for the next roster. The pass stops, writing nothing more, once
+     * [isCurrent] says [scope] was left or a clear/removal invalidates the pass.
      */
     suspend fun readMissing(
         bots: List<BotProfile>,
         scope: String = "",
         isCurrent: () -> Boolean = { true },
+        isOutdated: (BotProfile) -> Boolean = { false },
         read: suspend (String) -> ByteArray?,
     ) {
         val startGen = synchronized(lock) { generation }
@@ -125,7 +126,7 @@ class NotificationAvatarCache(context: Context) {
                 if (generation != startGen) return
                 hasValidFile(fileFor(key))
             }
-            if (alreadyValid) continue
+            if (alreadyValid && !isOutdated(bot)) continue
             try {
                 val bytes = read(bot.name)
                 if (!stillCurrent()) return

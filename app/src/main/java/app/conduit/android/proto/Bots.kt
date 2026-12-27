@@ -70,6 +70,8 @@ data class BotProfile(
     val botMetaRevision: Int? = null,
     /** The combined dashboard it lives on when that isn't the one on screen; null for this dashboard's. */
     val dashboardId: String? = null,
+    /** Names the picture it wears, so a changed one is read again; null until known (`BotPictureRevisions`). */
+    val pictureRevision: String? = null,
 ) {
     val id: String get() = name
 

@@ -156,12 +156,68 @@ class FeedsTest {
         assertEquals("http://127.0.0.1:8651$path", address("0.0.0.0", null))
     }
 
-    @Test fun askHermesCarriesTheReportAndCutsALongBody() {
+    @Test fun askHermesCarriesTheWholeReport() {
         val prompt = feedReportPrompt(
-            FeedReport(reportId(1), feedId(1), "Backups", 1.0, "Nightly failed", "~".repeat(5_000), FeedSeverity.CRITICAL, listOf(FeedLink("Run", "https://example.com/1")), false),
+            FeedReport(reportId(1), feedId(1), "Backups", 1.0, "Nightly failed", "~😀".repeat(32 * 1024), FeedSeverity.CRITICAL, listOf(FeedLink("Run", "https://example.com/1")), false),
         )
         assertTrue(prompt.startsWith("About this report from my Backups feed:\n\nNightly failed (Critical)\n\n"))
-        assertEquals(4_000, prompt.count { it == '~' })
+        assertTrue(prompt.contains("~😀".repeat(32 * 1024)))
         assertTrue(prompt.contains("Run: https://example.com/1"))
+    }
+
+    @Test fun `travel suggestions leave every existing feed keyword intact`() {
+        for (icon in FeedIcon.entries) {
+            for (word in icon.words) assertEquals(word, icon, FeedIcon.suggested(word, ""))
+        }
+        for (word in listOf("travel", "trips", "flight", "holidays", "vacation", "itinerary")) {
+            assertEquals(FeedIcon.TRAVEL, FeedIcon.suggested(word, ""))
+        }
+        assertEquals(FeedIcon.SHOPPING, FeedIcon.suggested("Travel deals", ""))
+    }
+
+    @Test fun onlyABooleanOffersTheHermesSwitch() {
+        fun parse(extra: String) = Feed.parse(json("""{"id":"${feedId(1)}","name":"News"$extra}"""))!!
+        assertNull(parse("").hermesReports)
+        for (bad in listOf("null", "1", "\"true\"", "[]")) assertNull(parse(""","hermes_reports":$bad""").hermesReports)
+        for (allowed in listOf(true, false)) assertEquals(allowed, parse(""","hermes_reports":$allowed""").hermesReports)
+    }
+
+    @Test fun onlyThePluginCanCreditHermesAndOnlyTheClosingLineIsRemoved() {
+        fun filed(by: String) = FeedReport.parse(json(
+            """{"id":"${reportId(1)}","feed":"${feedId(1)}","title":"Summary","by":"$by","body":"Done\n\n*Filed by Hermes*"}""",
+        ))!!
+        for (by in listOf("script", "Hermes", "hermes ")) {
+            val script = filed(by)
+            assertNull(script.filedBy)
+            assertEquals(script.body, script.shownBody)
+            assertTrue(script.readAloudText.endsWith("*Filed by Hermes*"))
+        }
+        val report = filed("hermes")
+        assertEquals("Filed by Hermes", report.filedBy)
+        assertEquals("Summary\n\nFiled by Hermes\n\nDone", report.readAloudText)
+        assertEquals("Done", report.forList().body)
+        assertEquals("", report.copy(body = "*Filed by Hermes*").forList().body)
+        assertEquals("Done *Filed by Hermes*", report.copy(body = "Done *Filed by Hermes*").shownBody)
+        assertEquals(report.body, report.copy(body = report.body + "\r\n*Filed by Hermes*  ").shownBody)
+        val prompt = feedReportPrompt(report.copy(body = "x".repeat(9000) + "\n*Filed by Hermes*"))
+        assertEquals(1, Regex("Filed by Hermes").findAll(prompt).count())
+    }
+
+    @Test fun theDotUsesTheHostsCountEvenForAFutureChoice() {
+        for ((choice, count) in mapOf("all" to 6, "warning" to 4, "critical" to 2, "never" to 0, "future" to 3)) {
+            val feed = Feed.parse(json(
+                """{"id":"${feedId(1)}","name":"News","inbox_dot":"$choice","unread":6,"critical_unread":2,"dot_unread":$count}""",
+            ))!!
+            val row = FeedRow(FeedSource("work"), feed)
+            val state = FeedsState("home", rows = listOf(row))
+            val saved = setOf(state.dotKey(row))
+            assertEquals(choice.takeUnless { it == "future" }, feed.inboxDot?.wire)
+            assertEquals(count, state.dotUnread(saved))
+            assertEquals(choice == "critical", state.isCriticalOnly(row, saved))
+            assertEquals(count > 0, state.hasCriticalDot(saved))
+            assertTrue(state.hasCriticalUnread)
+            assertEquals(6, state.unread)
+            assertEquals(0, state.dotUnread(row.copy(feed = feed.copy(muted = true)), saved))
+        }
     }
 }

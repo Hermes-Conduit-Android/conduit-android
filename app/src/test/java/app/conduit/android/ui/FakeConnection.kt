@@ -36,6 +36,7 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
     override val state = MutableStateFlow(SocketState.Open)
     override val status = MutableStateFlow(app.conduit.android.data.ConnectionStatus())
     override val events = MutableSharedFlow<StreamEvent>(extraBufferCapacity = 8192)
+    override val chatPinChanges = MutableSharedFlow<ChatPinChange>()
     override val reconnected = MutableSharedFlow<Unit>(extraBufferCapacity = 8192)
     override val lastError = MutableStateFlow<app.conduit.android.net.AuthError?>(null)
     override val pluginCapabilities = MutableStateFlow(NotifierPluginCapabilities())
@@ -259,6 +260,7 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
     }
     override suspend fun botRoster(): app.conduit.android.proto.BotRosterSnapshot? =
         botRosterError?.let { throw it } ?: botRosterResult
+    override val botRosters = MutableSharedFlow<app.conduit.android.proto.BotRosterSnapshot>(extraBufferCapacity = 8)
     override suspend fun botAvatar(name: String): ByteArray? = botAvatars[name]
     override suspend fun modelDefaults(): app.conduit.android.data.ProfileModelDefaults? {
         modelDefaultsCalls++
@@ -467,8 +469,12 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
         return renameResult ?: title
     }
 
+    /** Holds a pin write open until completed. */
+    var pinGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+
     override suspend fun setPinned(sessionId: String, pinned: Boolean, profile: String) {
         pinCalls += PinCall(sessionId, pinned, profile)
+        pinGate?.await()
         pinError?.let { throw it }
     }
 

@@ -2,6 +2,8 @@ package app.conduit.android.ui
 
 import android.app.Activity
 import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
@@ -20,6 +22,8 @@ import app.conduit.android.data.tr
 import app.conduit.android.net.runCatchingDashboard
 import app.conduit.android.proto.BotProfile
 import app.conduit.android.ui.theme.*
+import app.conduit.android.voice.TurnPause
+import app.conduit.android.voice.VoicePrefs
 
 /** Settings > Voice > Digital assistant. */
 @Composable
@@ -27,6 +31,7 @@ fun AssistantSettingsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val app = context.applicationContext as? ConduitApp
     val prefs = remember(context) { app?.assistantPrefs ?: AssistantPrefs(context) }
+    val voicePrefs = remember(context) { app?.voicePrefs ?: VoicePrefs(context) }
     var held by remember { mutableStateOf(AssistantRole.isHeld(context)) }
     var appLockEnabled by remember { mutableStateOf(app?.connection?.savedCredentials()?.requireBiometric == true) }
     var systemAccess by remember { mutableStateOf(AssistantRole.systemScreenAccess(context)) }
@@ -38,9 +43,16 @@ fun AssistantSettingsScreen(onBack: () -> Unit) {
     var menuOpen by remember { mutableStateOf(false) }
     var profiles by remember { mutableStateOf<List<String>>(emptyList()) }
     var roster by remember { mutableStateOf<Map<String, BotProfile>>(emptyMap()) }
+    var turnPause by remember { mutableStateOf(voicePrefs.assistantTurnPause) }
     var speakReplies by remember { mutableStateOf(prefs.speakTypedReplies) }
     var offerScreenContext by remember { mutableStateOf(prefs.offerScreenContext) }
     var allowOnLockScreen by remember { mutableStateOf(prefs.allowOnLockScreen) }
+    var bubble by remember { mutableStateOf(prefs.bubble) }
+    var overlaysAllowed by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
+    val allowOverlays = {
+        runCatching { context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))) }
+        Unit
+    }
     LifecycleResumeEffect(Unit) {
         held = AssistantRole.isHeld(context)
         appLockEnabled = app?.connection?.savedCredentials()?.requireBiometric == true
@@ -51,6 +63,8 @@ fun AssistantSettingsScreen(onBack: () -> Unit) {
         speakReplies = prefs.speakTypedReplies
         offerScreenContext = prefs.offerScreenContext
         allowOnLockScreen = prefs.allowOnLockScreen
+        overlaysAllowed = Settings.canDrawOverlays(context)
+        AssistantActivity.bubbleChanged()
         onPauseOrDispose {}
     }
     LaunchedEffect(app) {
@@ -103,7 +117,22 @@ fun AssistantSettingsScreen(onBack: () -> Unit) {
                     ProfileDropdownMenu(menuOpen, selectedProfile, profileChoices, roster, { menuOpen = false }) { selectedProfile = it; prefs.conversationProfile = it; menuOpen = false }
                 }
                 ConduitHairlineDivider(insetStart = 14.dp)
+                SegmentedSetting(tr("Pause before sending"), TurnPause.entries, turnPause, { tr(it.title) }) { turnPause = it; voicePrefs.assistantTurnPause = it }
+                ConduitHairlineDivider(insetStart = 14.dp)
                 SettingsToggleRow(title = tr("Speak typed replies"), subtitle = tr("Read replies aloud in the assistant overlay when you ask with the keyboard."), icon = Icons.AutoMirrored.Rounded.VolumeUp, iconTint = ConduitColors.Voice, checked = speakReplies, onCheckedChange = { speakReplies = it; prefs.speakTypedReplies = it })
+                ConduitHairlineDivider(insetStart = 14.dp)
+                SettingsToggleRow(
+                    title = tr("Floating bubble"),
+                    subtitle = tr("Leave a chat and a small bubble with the bot's picture stays on top of other apps. Tap it to talk and tap again to stop, hold it to open the chat, or drag it to the bottom to close it. Some screens, such as Android's permission pages and some banking apps, hide it."),
+                    icon = Icons.Rounded.BubbleChart, iconTint = ConduitColors.Voice, checked = bubble,
+                    onCheckedChange = { bubble = it; prefs.bubble = it; AssistantActivity.bubbleChanged() },
+                )
+                if (bubble && !overlaysAllowed) {
+                    Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SettingsNoticeBanner(message = tr("The bubble needs Android's permission to display over other apps. Conduit uses it only for the bubble. Without it, replies still carry on when you leave, with Pause and Stop in the media controls."))
+                        ConduitAccentButton(tr("Allow display over other apps"), allowOverlays, btnMod, style = AccentButtonStyle.TONAL)
+                    }
+                }
             }
         }
         item(key = "assistant-screen-context") {

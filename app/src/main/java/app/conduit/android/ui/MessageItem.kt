@@ -63,6 +63,7 @@ import androidx.compose.material.icons.rounded.Web
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -70,6 +71,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -133,6 +135,7 @@ import app.conduit.android.proto.ToolStep
 import app.conduit.android.ui.cards.BoardFollowUps
 import app.conduit.android.ui.cards.CardBoardView
 import app.conduit.android.ui.cards.LiveUpdatedLine
+import app.conduit.android.ui.render.LongText
 import app.conduit.android.ui.theme.AccentButtonStyle
 import app.conduit.android.ui.theme.ConduitAccentButton
 import app.conduit.android.ui.theme.ConduitChatCard
@@ -627,6 +630,9 @@ internal fun ChatWorkingLine(
     }
 }
 
+/** Past this many characters a sent bubble takes the full width without measuring its words. */
+private const val MAX_HUGGED_CHARS = 1_000
+
 /**
  * User bubble content:
  * leading 44.dp gap, 21.dp gradient bubble with 1.dp white@20% rim, optional steered pill,
@@ -727,7 +733,8 @@ private fun UserBubble(
                     if (displayText.isNotEmpty()) {
                         MarkdownContent(
                             content = displayText,
-                            modifier = Modifier.width(IntrinsicSize.Max),
+                            // Long text measured as one line is wider than Compose can lay out.
+                            modifier = if (displayText.length > MAX_HUGGED_CHARS) Modifier.fillMaxWidth() else Modifier.width(IntrinsicSize.Max),
                             textColor = ConduitColors.OnUserBubble,
                             usesAccentSurface = true,
                             readPreview = readPreview,
@@ -1468,12 +1475,13 @@ private fun ChatStepRow(
                     }
                 }
                 detailInput?.let { input ->
-                    Text(
-                        text = input.lineSequence().take(12).joinToString("\n"),
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 12.sp * device.textSize.scale,
-                        lineHeight = 17.sp * device.textSize.scale,
-                        color = ConduitColors.TextSecondary,
+                    StepText(
+                        text = input,
+                        style = LocalTextStyle.current.merge(
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 12.sp * device.textSize.scale,
+                            lineHeight = 17.sp * device.textSize.scale,
+                        ),
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(10.dp))
@@ -1482,20 +1490,35 @@ private fun ChatStepRow(
                     )
                 }
                 detailOutput?.let { output ->
+                    val isReasoning = step is ChatStepEntry.Reasoning
                     SelectionContainer {
-                        val isReasoning = step is ChatStepEntry.Reasoning
-                        Text(
-                            text = output.lineSequence().take(24).joinToString("\n"),
-                            style = MaterialTheme.typography.bodySmall,
-                            fontFamily = if (isReasoning) device.fontStyle.fontFamily() else FontFamily.Monospace,
-                            fontWeight = if (isReasoning) device.fontStyle.bodyFontWeight() else null,
-                            fontSize = (if (isReasoning) 13.sp else 12.sp) * device.textSize.scale,
-                            lineHeight = (if (isReasoning) 18.sp else 17.sp) * device.textSize.scale,
-                            color = ConduitColors.TextSecondary,
+                        StepText(
+                            text = output,
+                            style = MaterialTheme.typography.bodySmall.merge(
+                                fontFamily = if (isReasoning) device.fontStyle.fontFamily() else FontFamily.Monospace,
+                                fontWeight = if (isReasoning) device.fontStyle.bodyFontWeight() else null,
+                                fontSize = (if (isReasoning) 13.sp else 12.sp) * device.textSize.scale,
+                                lineHeight = (if (isReasoning) 18.sp else 17.sp) * device.textSize.scale,
+                            ),
                         )
                     }
                 }
             }
+        }
+    }
+}
+
+/** A thought, or what a tool was given or answered, a page at a time. */
+@Composable
+private fun StepText(text: String, style: TextStyle, modifier: Modifier = Modifier) {
+    var taps by remember { mutableIntStateOf(0) }
+    // A tool's progress bar ends its lines with a bare \r, and most output with an empty line.
+    val whole = remember(text) { text.trimEnd().lineSequence().joinToString("\n") }
+    val shown = remember(whole, taps) { LongText.shown(whole, taps, LongText.STEP_LINES) }
+    Column(modifier) {
+        Text(shown, style = style, color = ConduitColors.TextSecondary)
+        if (shown.length < whole.length) {
+            ShowMoreRow(remember(whole, taps) { LongText.moreLabel(whole, shown.length) }, ConduitColors.Accent) { taps++ }
         }
     }
 }

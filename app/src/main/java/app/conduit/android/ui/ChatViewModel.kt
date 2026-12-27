@@ -416,6 +416,10 @@ class ChatViewModel(
     /** The chat's row in the Chats list, once read: what a category files. */
     val listRow: StateFlow<SessionSummary?> = _listRow.asStateFlow()
 
+    val useFolders = categoryStore?.useFolders ?: MutableStateFlow(false)
+
+    fun setUseFolders(enabled: Boolean) { categoryStore?.setUseFolders(enabled) }
+
     /** The dashboard's chat categories, for the ⋯ menu's Category. */
     val categories: StateFlow<ChatCategories> = categoryStore?.categories ?: MutableStateFlow(ChatCategories())
 
@@ -580,6 +584,8 @@ class ChatViewModel(
             seedModelFromRoster(cachedBots)
         }
         loadMentionRoster()
+        // A bot renamed or given a new picture elsewhere shows here as soon as any screen hears of it.
+        viewModelScope.launch { connection.botRosters.collect(::showRoster) }
         // A chat handed over already open has nothing to wait on; the stored
         // route's [load] answers when its resume is done.
         DiagLog.beginChat(owner = this)
@@ -1057,19 +1063,22 @@ class ChatViewModel(
     private fun loadMentionRoster() {
         viewModelScope.launch {
             try {
-                val snapshot = connection.botRoster() ?: return@launch
-                mentionRoster = snapshot.bots
-                _botRoster.value = mentionRoster
-                liveRosterLoaded = true
-                seedModelFromRoster(mentionRoster)
-                // The roster arrives after the first keystrokes: offer again.
-                refreshSuggestions(_composer.value)
+                showRoster(connection.botRoster() ?: return@launch)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 // A gateway without Bot Mode has no roster: mentions stay plain text.
             }
         }
+    }
+
+    private fun showRoster(snapshot: app.conduit.android.proto.BotRosterSnapshot) {
+        mentionRoster = snapshot.bots
+        _botRoster.value = mentionRoster
+        liveRosterLoaded = true
+        seedModelFromRoster(mentionRoster)
+        // The roster arrives after the first keystrokes: offer again.
+        refreshSuggestions(_composer.value)
     }
 
     private fun seedModelFromRoster(roster: List<app.conduit.android.proto.BotProfile>) {
@@ -1938,6 +1947,7 @@ class ChatViewModel(
     private suspend fun stageUploads(target: String, attachments: List<Attachment>): StagedUploads {
         val references = mutableListOf<String>()
         val images = mutableListOf<String>()
+        val pictures = attachments.count { it.kind == AttachmentKind.Image }
         val limitMegabytes = app.conduit.android.data.ChatDeviceSettings.attachmentLimitMegabytes()
         try {
             for (attachment in attachments) {
@@ -1947,7 +1957,7 @@ class ChatViewModel(
                 if (!AttachmentSizeLimit.allows(size, limitMegabytes)) {
                     throw AttachmentTooLarge(AttachmentSizeLimit.tooLargeMessage(listOf(attachment.name), limitMegabytes))
                 }
-                val prepared = if (attachment.kind == AttachmentKind.Image) AttachmentStaging.preparePicture(attachment) else null
+                val prepared = if (attachment.kind == AttachmentKind.Image) AttachmentStaging.preparePicture(attachment, pictures) else null
                 if (prepared != null) {
                     val base64 = Base64.getEncoder().encodeToString(prepared.bytes)
                     try {
@@ -3212,7 +3222,7 @@ class ChatViewModel(
         _pinned.value = pinned
         viewModelScope.launch {
             try {
-                connection.setPinned(target, pinned, activeProfile)
+                connection.setPinnedFromChat(target, pinned, activeProfile)
             } catch (t: Throwable) {
                 val where = if (pinned) "Pinned on this phone only." else "Unpinned on this phone only."
                 applyImmediate { it.copy(error = "$where ${reason(t)}") }

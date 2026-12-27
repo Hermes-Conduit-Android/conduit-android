@@ -85,6 +85,11 @@ class VoicePrefs(context: Context) {
         get() = TurnPause.of(prefs.getString("turnPause", null))
         set(value) = prefs.edit().putString("turnPause", value.key).apply()
 
+    /** The same for the digital assistant overlay, which has its own choice. */
+    var assistantTurnPause: TurnPause
+        get() = TurnPause.of(prefs.getString("assistantTurnPause", null))
+        set(value) = prefs.edit().putString("assistantTurnPause", value.key).apply()
+
     /** How long a live call's answers run (iOS `LiveVoiceAnswerLength`). */
     var liveAnswerLength: String
         get() = prefs.getString("liveAnswerLength", null) ?: "standard"
