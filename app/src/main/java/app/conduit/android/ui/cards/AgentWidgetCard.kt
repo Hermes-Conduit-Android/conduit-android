@@ -112,7 +112,8 @@ fun AgentWidgetCard(spec: AgentWidgetSpec, cardKey: String? = null, dashboardId:
     CardFrame(title = AgentWidgetLogic.filled(spec, state.data ?: spec.data).title, source = null) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             val saved = record?.takeIf { it.profile == profile && it.spec.pictures == spec.pictures }
-            AgentWidgetBlocks(spec, state, saved ?: AgentWidgetRecord("", spec, activeDashboard, profile))
+            AgentWidgetBlocks(saved?.copy(spec = spec, state = state)
+                ?: AgentWidgetRecord("", spec, activeDashboard, profile, state = state))
             // What saving grants, shown before the user agrees to it.
             Text(text = tr("What this widget does:"), color = ConduitColors.TextSecondary, fontSize = 11.sp)
             for (line in permissions(spec)) {
@@ -176,15 +177,16 @@ fun AgentWidgetCard(spec: AgentWidgetSpec, cardKey: String? = null, dashboardId:
 }
 
 private val LocalColors = compositionLocalOf<AgentWidgetColors?> { null }
-private val mainText @Composable get() = LocalColors.current?.let { Color(it.text) } ?: ConduitColors.TextPrimary
-private val noteText @Composable get() = LocalColors.current?.let { Color(it.secondary) } ?: ConduitColors.TextSecondary
-private val accent @Composable get() = LocalColors.current?.let { Color(it.accent) } ?: ConduitColors.Accent
+private val mainText @Composable get() = LocalColors.current?.let { Color(it.text) } ?: colorResource(R.color.widget_agent_text)
+private val noteText @Composable get() = LocalColors.current?.let { Color(it.secondary) } ?: colorResource(R.color.widget_agent_text_secondary)
+private val accent @Composable get() = LocalColors.current?.let { Color(it.accent) } ?: colorResource(R.color.widget_agent_accent)
 
 @Composable
-internal fun AgentWidgetBlocks(spec: AgentWidgetSpec, state: AgentWidgetState, record: AgentWidgetRecord) {
+internal fun AgentWidgetBlocks(record: AgentWidgetRecord) {
+    val spec = record.spec
+    val state = record.state
     val name = spec.pictureName(state.data ?: spec.data)
     val context = LocalContext.current
-    if (name == null && spec.colors.isEmpty()) return PreviewBlocks(spec, state)
     var requested by remember(record, name) { mutableStateOf(false) }
     val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
     val bitmap by produceState<android.graphics.Bitmap?>(null, record, name, requested, rtl) {
@@ -201,13 +203,14 @@ internal fun AgentWidgetBlocks(spec: AgentWidgetSpec, state: AgentWidgetState, r
         }
     }
     val colors = AgentWidgetColors.palette(context, spec.colors, bitmap != null)
-    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
-        .background(colors?.let { Color(it.background) } ?: Color.Transparent)) {
+    val inset = if (name != null || colors != null) 14.dp else 0.dp
+    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp + inset))
+        .background(colors?.let { Color(it.background) } ?: colorResource(R.color.widget_agent_surface))) {
         bitmap?.let {
             Image(it.asImageBitmap(), null, Modifier.matchParentSize(), alignment = Alignment.TopCenter, contentScale = ContentScale.FillWidth)
         }
         CompositionLocalProvider(LocalColors provides colors) {
-            Box(Modifier.padding(14.dp)) { PreviewBlocks(spec, state) }
+            Box(Modifier.padding(horizontal = 14.dp, vertical = inset)) { PreviewBlocks(spec, state) }
         }
     }
     if (name != null && bitmap == null && !requested) {
@@ -266,7 +269,7 @@ private fun PreviewBlocks(spec: AgentWidgetSpec, state: AgentWidgetState) {
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
-                        .background(ConduitColors.CardFill)
+                        .background(colorResource(R.color.widget_agent_fill))
                         .padding(vertical = 10.dp, horizontal = 12.dp),
                 )
             }
@@ -286,10 +289,10 @@ private fun PreviewBlocks(spec: AgentWidgetSpec, state: AgentWidgetState) {
 private fun PreviewButton(button: AgentWidgetBlock.Button, modifier: Modifier) {
     val colors = LocalColors.current ?: if (button.primary) AgentWidgetColors(LocalContext.current, emptyMap()) else null
     val fill = colors?.let { if (button.primary) it.accent else it.button }
-    Text(button.label, color = if (colors != null && fill != null) Color(colors.ink(fill)) else accent,
+    Text(button.label, color = if (colors != null && fill != null) Color(colors.ink(fill)) else mainText,
         fontSize = 14.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
         modifier = modifier.clip(RoundedCornerShape(12.dp))
-            .background(fill?.let { Color(it) } ?: ConduitColors.CardFill).padding(vertical = 10.dp, horizontal = 4.dp))
+            .background(fill?.let { Color(it) } ?: colorResource(R.color.widget_agent_fill)).padding(vertical = 10.dp, horizontal = 4.dp))
 }
 
 @Composable
@@ -351,7 +354,7 @@ private fun PreviewProgress(block: AgentWidgetBlock.Progress) {
             Text(AgentWidgetLogic.percent(block), color = mainText, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         }
         val shape = RoundedCornerShape(4.dp)
-        Box(Modifier.fillMaxWidth().height(8.dp).clip(shape).background(LocalColors.current?.let { Color(it.button) } ?: ConduitColors.CardFill)) {
+        Box(Modifier.fillMaxWidth().height(8.dp).clip(shape).background(LocalColors.current?.let { Color(it.button) } ?: colorResource(R.color.widget_agent_fill))) {
             val filled = (AgentWidgetLogic.fraction(block) ?: 0.0).toFloat()
             Box(Modifier.fillMaxWidth(filled).fillMaxHeight().clip(shape).background(accent))
         }
