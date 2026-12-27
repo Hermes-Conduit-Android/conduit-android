@@ -247,6 +247,12 @@ interface ConduitConnection {
     ): app.conduit.android.push.ApprovalAnswerOutcome =
         app.conduit.android.push.ApprovalAnswerOutcome.Failed
 
+    /**
+     * Whether the host's waiting list still names an approval in [a]'s chat, for a card
+     * [answerWaitingApproval] answers. Null when the host keeps no such list; throws when it couldn't be read.
+     */
+    suspend fun waitingApprovalStands(a: Approval, profile: String?): Boolean? = null
+
     // --- clarify (plan 2, task 2.4) ---
 
     /**
@@ -639,6 +645,13 @@ class ConnectionAdapter(val inner: Connection) : ConduitConnection {
         } catch (_: Throwable) {
             app.conduit.android.push.ApprovalAnswerOutcome.Failed
         }
+    }
+
+    override suspend fun waitingApprovalStands(a: Approval, profile: String?): Boolean? {
+        if (!inner.servesWaitingList) return null
+        val listed = inner.needsYouApi().fetchWaiting(profile?.trim()?.takeIf { it.isNotEmpty() } ?: "default")
+            ?: error("the waiting list couldn't be read")
+        return listed.any { it.kind == app.conduit.android.data.NeedsYouKind.APPROVAL && a.sessionId in it.sessionIds }
     }
 
     override suspend fun answerClarify(

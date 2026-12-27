@@ -1076,12 +1076,17 @@ class ConduitApp : Application() {
                         val chats = if (event.everyChat) null else connection.sessionAliases(event.sessionId)
                         chatCache.localNotes.removeByKey(dashboard, event.key, chats, event.everyChat)
                     }
-                    is StreamEvent.ApprovalWithdrawn -> pushNotifier.clearApproval(
-                        profile = connection.profileFor(event.sessionId),
-                        sessionIds = connection.sessionAliases(event.sessionId),
-                        // Non-settled request.cancel carries JSON-RPC serverRequestId, not queue requestId.
-                        requestId = if (event.reason == app.conduit.android.proto.Parse.APPROVAL_SETTLED) event.requestId else null,
-                    )
+                    is StreamEvent.ApprovalWithdrawn -> {
+                        val profile = connection.profileFor(event.sessionId)
+                        val chats = connection.sessionAliases(event.sessionId)
+                        pushNotifier.clearApproval(
+                            profile = profile,
+                            sessionIds = chats,
+                            // Non-settled request.cancel carries JSON-RPC serverRequestId, not queue requestId.
+                            requestId = if (event.reason == app.conduit.android.proto.Parse.APPROVAL_SETTLED) event.requestId else null,
+                        )
+                        needsYouStore.dropApproval(chats, profile)
+                    }
                     is StreamEvent.ClarifyExpired -> pushNotifier.clearClarify(
                         profile = connection.profileFor(event.sessionId),
                         sessionIds = connection.sessionAliases(event.sessionId),

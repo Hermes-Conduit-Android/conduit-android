@@ -213,6 +213,16 @@ class ChatReducerTest {
     }
 
     @Test
+    fun `an ended approval leaves with the next message and a waiting one stays`() {
+        val approval = Approval(LIVE, "req-9", "ls", description = null, serverRequestId = "srq-1")
+        val waiting = reduce(empty, StreamEvent.ApprovalRequest(LIVE, approval))
+        assertEquals(approval, ChatReducer.userSent(waiting, "hello").approval)
+
+        val ended = reduce(waiting, StreamEvent.ApprovalWithdrawn(LIVE, "srq-1", "timeout"))
+        assertNull(ChatReducer.userSent(ended, "hello").approval)
+    }
+
+    @Test
     fun `a cancel for another request leaves the card answerable`() {
         val approval = Approval(
             sessionId = LIVE,

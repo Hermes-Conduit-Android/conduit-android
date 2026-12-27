@@ -153,7 +153,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.zIndex
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -644,23 +647,31 @@ fun SessionsScreen(
     // Needs-you aggregate across NeedsYouStore items, bots without /waiting rows, and unread chats.
     val fallbackNeedsYouFlow = remember { MutableStateFlow<List<NeedsYouItem>>(emptyList()) }
     val needsYouItems by (effectiveNeedsYouStore?.items ?: fallbackNeedsYouFlow).collectAsStateWithLifecycle()
+    val waitsLifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(needsYouSheetOpen, socketState, stripProfiles, effectiveNeedsYouStore, pluginCaps.servesWaitingList) {
-        if (!needsYouSheetOpen || socketState != SocketState.Open) return@LaunchedEffect
+        if (socketState != SocketState.Open) return@LaunchedEffect
         val store = effectiveNeedsYouStore ?: return@LaunchedEffect
         if (!pluginCaps.servesWaitingList) return@LaunchedEffect
         val api = connection.needsYouApi() ?: return@LaunchedEffect
-        val scopeId = appInstance?.activeWorkDashboardScope() ?: store.currentDashboardId()
-        for (profile in stripProfiles) {
-            try {
-                val listed = api.fetchWaiting(profile)
-                if (listed != null) store.apply(listed, profile = profile, dashboardId = scopeId)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Throwable) {
-                // Keep last known waits on transient failure.
+        // Read while on screen: a wait that ran out, or was answered elsewhere, says nothing to a phone that isn't
+        // in its chat (iOS `runNeedsYouPoll`).
+        waitsLifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                val scopeId = appInstance?.activeWorkDashboardScope() ?: store.currentDashboardId()
+                for (profile in stripProfiles) {
+                    try {
+                        val listed = api.fetchWaiting(profile)
+                        if (listed != null) store.apply(listed, profile = profile, dashboardId = scopeId)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Throwable) {
+                        // Keep last known waits on transient failure.
+                    }
+                }
+                store.forgetProfilesOtherThan(stripProfiles.toSet())
+                delay(NEEDS_YOU_POLL_MS)
             }
         }
-        store.forgetProfilesOtherThan(stripProfiles.toSet())
     }
     // One Hermes saved at two addresses lists a wait on both: it shows once, as this dashboard's.
     val otherWaits = remember(farWaits, needsYouItems) { distinctWaits(farWaits, here = needsYouItems) }
@@ -3805,6 +3816,8 @@ internal fun showsChatListUpdating(state: SessionsUiState, socketState: SocketSt
         (state.pinned.isNotEmpty() || state.recent.isNotEmpty()) &&
         (state.reading || socketState == SocketState.Connecting)
 
+/** Between reads of the waiting list while on screen (iOS `NeedsYouStore.pollInterval`). */
+private const val NEEDS_YOU_POLL_MS = 20_000L
 private const val UPDATING_SHOW_DELAY_MS = 400L
 private const val UPDATING_HIDE_DELAY_MS = 300L
 

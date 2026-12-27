@@ -2366,6 +2366,10 @@ internal fun recordModelSwitch(context: Context, event: ChatNotificationEvent.Mo
  * on screen's, which can have the same session ids and work refs, so a chat elsewhere leaves them alone.
  */
 internal fun handleChatNotification(app: ConduitApp, event: ChatNotificationEvent, far: KeptDashboard? = null) {
+    // A resume that lists no approval says nothing of a workstream's, so the next read of the list decides those.
+    if (event is ChatNotificationEvent.ApprovalSettled && !event.passiveResume) {
+        (far?.needsYou ?: app.needsYouStore).dropApproval(event.sessionIds, event.profile)
+    }
     if (far != null && event !is ChatNotificationEvent.ModelSwitched) return
     val work = app.botWorkStore
     when (event) {

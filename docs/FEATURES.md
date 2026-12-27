@@ -763,6 +763,9 @@ the Bots and Chats surfaces. Opening an approval or ordinary question
 scrolls to its inline card in the chat; questions already acted on and
 self-waiting workstreams are handled by their workstream bar or Work panel
 instead.
+The list is read when Bots or Chats comes on screen and every 20 seconds while
+it stays there; answering an approval, or Hermes withdrawing it, takes it off
+at once.
 
 ### One alert per Pulse turn
 
@@ -807,6 +810,12 @@ when you view or act on the specific thread they belong to:
   Server withdrawals (`approval.settled`, `request.cancel`, `clarify.expire`)
   and resuming a chat whose prompt already cleared also retire stale approval
   or clarify notifications without disturbing unrelated waits.
+  An approval that timed out or was answered elsewhere keeps its card, without
+  buttons, and says so until the next message; one opened from its notification
+  is checked against the host's waiting list when the chat opens and every
+  20 seconds while it waits, so an ended one isn't offered again. That card has
+  **Once** and **Deny** alone, or **Deny** when the notification showed no
+  command: its answer goes through the plugin, which takes no wider one.
 - **Workstreams:** opening a workstream chat, viewing it in the wide-screen
   beside pane, or expanding its row in the Work panel clears completion and
   failure notifications for that workstream; approving/denying clears its

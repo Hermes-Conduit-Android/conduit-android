@@ -214,6 +214,7 @@ class ApprovalActionReceiver : BroadcastReceiver() {
                 roomId = roomId,
                 requestId = requestId,
             )
+            app.needsYouStore.dropApproval(tap.sessionIds(resolvedSessionId(), fallbackSessionId), tap?.profile)
         }
         NotificationActions.notSent(outcome, approve)?.let { copy ->
             app.pushNotifier.postApprovalNotSent(copy, tap, targetSession, roomId = roomId, dashboardId = dashboardId)
