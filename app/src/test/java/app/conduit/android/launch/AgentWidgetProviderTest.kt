@@ -837,7 +837,7 @@ class AgentWidgetProviderTest {
         val job = context.getSystemService(JobScheduler::class.java)!!.getPendingJob(AgentWidgetJobService.JOB_REDRAW)!!
         assertTrue(job.isPersisted)
         AgentWidgetProvider().onReceive(context, Intent(Intent.ACTION_TIME_CHANGED))
-        assertTrue(job !== jobs().single { it.id == job.id })
+        assertTrue(job !== context.getSystemService(JobScheduler::class.java)!!.getPendingJob(job.id))
         assertNull(job.requiredNetwork)
         assertEquals(now / 1000 * 1000 + 7_200_000, job.extras.getLong("at"))
     }
@@ -1109,7 +1109,10 @@ class AgentWidgetProviderTest {
     fun pageAndLocalReadFailuresAreIndependent() = runBlocking {
         MockWebServer().use { server ->
             val app = signedInApp(Credentials(server.url("/").toString(), AuthMode.Token("test")))
-            val mixed = todayWidget.copy(health = setOf(WidgetTotal.STEPS))
+            val mixed = todayWidget.copy(
+                health = setOf(WidgetTotal.STEPS),
+                blocks = todayWidget.blocks + AgentWidgetBlock.Stat("food", "Food", "$.kcal", null, null, null, null),
+            )
             val saved = AgentWidgetStore.createOrUpdate(context, mixed, app.dashboardRegistry.activeId()!!, "default")
             val source = FakeSource().apply { sum = 123456.0 }
             suspend fun refresh(): AgentWidgetState {
@@ -1123,7 +1126,7 @@ class AgentWidgetProviderTest {
             assertEquals(123456.0, failed.health!!.totals["steps"]?.value)
             assertNotNull(failed.error)
             source.onRead = { error("Private reading") }
-            server.enqueue(MockResponse().setBody("""{"data":{"kcal":370}}"""))
+            server.enqueue(MockResponse().setBody("""{"data":{"kcal":370,"unused":"${"x".repeat(17000)}"}}"""))
             val updated = refresh()
             assertNull(updated.error)
             assertEquals("370", updated.data!!["kcal"].toString())

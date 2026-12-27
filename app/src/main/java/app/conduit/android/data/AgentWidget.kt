@@ -611,7 +611,7 @@ object AgentWidgetParse {
         })
     }
 
-    private fun blockJson(block: AgentWidgetBlock, visibility: AgentWidgetSpec.Visibility? = null): JsonObject = buildJsonObject {
+    internal fun blockJson(block: AgentWidgetBlock, visibility: AgentWidgetSpec.Visibility? = null): JsonObject = buildJsonObject {
         visibility?.showIf?.let { put("show_if", it) }
         visibility?.hideIf?.let { put("hide_if", it) }
         put("id", block.id)
@@ -927,10 +927,36 @@ object AgentWidgetLogic {
         return spec.copy(title = title, blocks = blocks)
     }
 
-    /** The prompt of a widget-wide binding, with the fields the blocks read, so the answer can fill them. */
+    private fun paths(spec: AgentWidgetSpec) = buildSet {
+        fun collect(text: String?, prefix: String = "") {
+            if (text == null) return
+            for (match in PATH.findAll(text)) {
+                val path = if (prefix.isEmpty()) match.value else prefix + match.value.drop(1)
+                if (!spec.localPath(path)) add(path)
+            }
+        }
+        collect(spec.title)
+        collect(spec.picture)
+        collect(spec.maxAge?.time)
+        for (block in spec.blocks) {
+            val rule = spec.visibility[block.id]
+            collect(rule?.showIf)
+            collect(rule?.hideIf)
+            val fields = AgentWidgetParse.blockJson(block)
+            if (block is AgentWidgetBlock.Repeat) {
+                collect(block.items)
+                collect((fields - "items").toString(), "${block.items}[]")
+            } else collect(fields.toString())
+        }
+    }
+
+    fun pageData(spec: AgentWidgetSpec, data: JsonObject): JsonObject {
+        val keys = paths(spec).mapTo(mutableSetOf()) { STEP.find(it)?.value }
+        return JsonObject(data.filterKeys { it in keys })
+    }
+
     fun dataPrompt(spec: AgentWidgetSpec, prompt: String): String {
-        val fields = AgentWidgetParse.toJson(spec.copy(binding = null, data = null))
-        val paths = PATH.findAll(fields.toString()).map { it.value }.filterNot { spec.localPath(it) }.distinct()
+        val paths = paths(spec)
         return "$prompt\n\nReply with one JSON object and nothing else. The widget reads these paths from it: ${paths.joinToString()}"
     }
 

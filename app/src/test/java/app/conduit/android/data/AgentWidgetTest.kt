@@ -799,4 +799,14 @@ class AgentWidgetTest {
         val mixed = first.copy(totals = first.totals + ("steps" to AgentWidgetHealth.Reading(2.0, now - 900)))
         assertEquals(now - 900, AgentWidgetLogic.footerTime(saved.copy(state = saved.state.copy(health = mixed)), now))
     }
+
+    @Test
+    fun repeatPathsStayInsideTheListAndPageDataKeepsOnlyReadKeys() {
+        val spec = todayWidget.copy(title = "$.name", picture = "$.scene", maxAge = AgentWidgetSpec.MaxAge("$.checked", 60))
+        val paths = AgentWidgetLogic.dataPrompt(spec, "Read")
+        assertTrue("$.items[].title" in paths && "$.items[].id" in paths)
+        assertFalse("$.title" in paths || "$.id" in paths)
+        val data = AgentWidgetParse.data("""{"name":"Today","items":[],"scene":"dim","checked":1,"title":"Unused"}""")!!
+        assertEquals(setOf("name", "items", "scene", "checked"), AgentWidgetLogic.pageData(spec, data).keys)
+    }
 }

@@ -363,7 +363,7 @@ object AgentWidgetRefresh {
             AgentWidgetBinding.Pulse -> pulseValue(app)
             is AgentWidgetBinding.Url -> urlBody(binding.url)
             is AgentWidgetBinding.Page -> (pages(app, record, readOnly = true) ?: throw IOException(tr("Switch to this widget's profile")))
-                .data(binding.page).toString()
+                .data(binding.page).let { AgentWidgetLogic.pageData(record.spec, it) }.toString()
             AgentWidgetBinding.Local -> null
         }
 
