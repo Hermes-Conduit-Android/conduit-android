@@ -244,6 +244,8 @@ object AgentWidgetRefresh {
             readHealth(context, it, app.isMainAppInForeground(), healthPermissions(context))
         },
     ) {
+        // The tapped widget is gone: whatever has its id now hears nothing of this refresh.
+        if (nonce != null && AgentWidgetStore.get(context, widgetId.orEmpty())?.nonce != nonce) return
         try {
             val now = System.currentTimeMillis()
             val records = AgentWidgetStore.all(context).filter { record ->
