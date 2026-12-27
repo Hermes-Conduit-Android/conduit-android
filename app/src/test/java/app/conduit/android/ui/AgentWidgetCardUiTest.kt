@@ -142,4 +142,17 @@ class AgentWidgetCardUiTest {
         composeRule.onNodeWithText("Morning").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("Open Bot Chat").assertIsDisplayed()
     }
+
+    @Test
+    @Config(sdk = [28])
+    fun healthDisclosureDistinguishesCaloriesAndStillAllowsAddingWithoutHealthConnect() {
+        val totals = AgentWidgetParse.parse("""{"title":"Today","health":["calories_burned","calories_eaten"],
+            "blocks":[{"type":"stat","value":"$.health.calories_burned","empty":"No data"}]}""")!!
+        composeRule.setContent { AgentWidgetCard(totals, dashboardId = "dash") }
+        composeRule.onNodeWithText("Active calories burned, Calories eaten", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("The widget never sends these totals anywhere.", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText(healthNotice(context)!!).assertIsDisplayed()
+        composeRule.onNodeWithText("Add to home screen").performClick()
+        composeRule.onNodeWithText("Update widget").assertIsDisplayed()
+    }
 }

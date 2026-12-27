@@ -73,6 +73,13 @@ fun AgentWidgetScreen(widgetId: String, onBack: () -> Unit) {
         }
         return
     }
+    val notice = if (current.spec.health.isNotEmpty()) healthNotice(context) else null
+    var access by remember(widgetId) {
+        mutableStateOf(current.state.health?.denied == true)
+    }
+    if (access && current.spec.health.isNotEmpty() && notice == null) {
+        AgentWidgetHealthDialog(current) { access = false }
+    }
     val title = current.shown.title
     InfoPage(title, onBack) {
         InfoSection(tr("Preview")) {
@@ -180,6 +187,10 @@ fun AgentWidgetScreen(widgetId: String, onBack: () -> Unit) {
             for (line in lines) {
                 Text(text = line, color = ConduitColors.TextPrimary)
             }
+            if (notice != null) Footnote(notice)
+            else if (current.spec.health.isNotEmpty()) {
+                ConduitAccentButton(label = tr("Widget health access"), onClick = { access = true })
+            }
             val today = AgentWidgetLogic.today()
             val used = AgentWidgetLogic.callsToday(current.state, today)
             Footnote(trf("%s of %s agent calls used today", used, AgentWidgetLogic.DAILY_CALL_CAP))
@@ -216,12 +227,14 @@ fun AgentWidgetScreen(widgetId: String, onBack: () -> Unit) {
 internal fun refreshStatus(asked: Long, latest: AgentWidgetRecord?, owned: Boolean): String? = when {
     latest == null -> null
     latest.state.updatedAt >= asked -> latest.state.error ?: tr("Updated.")
+    (latest.state.health?.attempted ?: 0) >= asked -> tr("Health access checked.")
     !owned -> tr("Switch to this widget's dashboard to refresh it.")
     else -> latest.state.error ?: tr("Refresh didn't finish — check the widget.")
 }
 
 /** What the widget may do, in the user's words: one line per binding and action. */
 internal fun permissions(spec: AgentWidgetSpec): List<String> = buildList {
+    if (spec.health.isNotEmpty()) add(spec.healthDisclosure())
     spec.pictures.values.distinct().forEach { add(trf("Reads dashboard picture \"%s\"", it)) }
     if (spec.chat) add(tr("Opens Bot Chat"))
     spec.binding?.let { add(bindingLine(it)) }

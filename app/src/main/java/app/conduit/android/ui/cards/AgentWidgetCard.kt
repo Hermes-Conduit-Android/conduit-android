@@ -72,6 +72,8 @@ import app.conduit.android.launch.AgentWidgetChart
 import app.conduit.android.launch.AgentWidgetJobService
 import app.conduit.android.launch.AgentWidgetProvider
 import app.conduit.android.ui.farAuthorProfile
+import app.conduit.android.ui.AgentWidgetHealthDialog
+import app.conduit.android.ui.healthNotice
 import app.conduit.android.ui.permissions
 import app.conduit.android.ui.theme.ConduitColors
 import app.conduit.android.ui.theme.ConduitSpacing
@@ -107,6 +109,34 @@ fun AgentWidgetCard(spec: AgentWidgetSpec, cardKey: String? = null, dashboardId:
             ?: AgentWidgetStore.findBySpec(context, spec, activeDashboard))
             ?.takeIf { it.dashboardId.equals(activeDashboard, ignoreCase = true) }
     }
+    val notice = if (spec.health.isNotEmpty()) healthNotice(context) else null
+    var access by rememberSaveable(spec) { mutableStateOf(false) }
+    fun place(saved: AgentWidgetRecord) {
+        if (saved.appWidgetId != null) {
+            // Already on the home screen: redraw it in place, no second placement.
+            AgentWidgetJobService.schedulePeriodic(context)
+            AgentWidgetProvider.refreshRecord(context, saved.id)
+            AgentWidgetJobService.refreshNow(context, saved.id)
+            return
+        }
+        val manager = AppWidgetManager.getInstance(context)
+        val provider = ComponentName(context, AgentWidgetProvider::class.java)
+        pinRequested = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            manager.isRequestPinAppWidgetSupported &&
+            run {
+                AgentWidgetStore.setPendingPin(context, saved.id)
+                manager.requestPinAppWidget(provider, null, AgentWidgetProvider.pinCallback(context, saved.id, saved.nonce))
+            }
+        if (!pinRequested) {
+            Toast.makeText(context, tr("Pin the Conduit widget from your launcher"), Toast.LENGTH_LONG).show()
+        }
+    }
+    if (access && record != null) {
+        AgentWidgetHealthDialog(record) {
+            access = false
+            place(record)
+        }
+    }
     // Preview with only the state that would survive saving this spec for this profile.
     val state = record?.let { AgentWidgetLogic.stateAfterSaving(it, spec, profile) } ?: AgentWidgetState()
     CardFrame(title = AgentWidgetLogic.filled(spec, state.data ?: spec.data).title, source = null) {
@@ -119,6 +149,7 @@ fun AgentWidgetCard(spec: AgentWidgetSpec, cardKey: String? = null, dashboardId:
             for (line in permissions(spec)) {
                 Text(text = "• $line", color = ConduitColors.TextSecondary, fontSize = 12.sp)
             }
+            if (notice != null) Text(notice, color = ConduitColors.TextSecondary, fontSize = 12.sp)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -135,23 +166,7 @@ fun AgentWidgetCard(spec: AgentWidgetSpec, cardKey: String? = null, dashboardId:
                         val saved = AgentWidgetStore.createOrUpdate(context, spec, activeDashboard, profile, existingId = record?.id)
                         savedId = saved.id
                         recordKey?.let { AgentWidgetStore.rememberCardRecordId(context, it, saved.id) }
-                        if (saved.appWidgetId != null) {
-                            // Already on the home screen: redraw it in place, no second placement.
-                            AgentWidgetProvider.refreshRecord(context, saved.id)
-                            AgentWidgetJobService.refreshNow(context, saved.id)
-                            return@WidgetCardButton
-                        }
-                        val manager = AppWidgetManager.getInstance(context)
-                        val provider = ComponentName(context, AgentWidgetProvider::class.java)
-                        pinRequested = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-                            manager.isRequestPinAppWidgetSupported &&
-                            run {
-                                AgentWidgetStore.setPendingPin(context, saved.id)
-                                manager.requestPinAppWidget(provider, null, AgentWidgetProvider.pinCallback(context, saved.id, saved.nonce))
-                            }
-                        if (!pinRequested) {
-                            Toast.makeText(context, tr("Pin the Conduit widget from your launcher"), Toast.LENGTH_LONG).show()
-                        }
+                        if (spec.health.isNotEmpty() && notice == null) access = true else place(saved)
                     },
                 )
                 if (record != null) {

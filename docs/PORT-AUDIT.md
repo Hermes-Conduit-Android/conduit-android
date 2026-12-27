@@ -8,7 +8,8 @@ Home-screen widgets can read and save data on one named Live Page,
 repeat items with buttons, show or hide blocks by field presence and
 show text for missing stats or progress. They also offer Undo, offline
 age checks, a shortcut to Bot Chat, named workspace pictures, colours
-and serif headlines. iOS has no matching widget.
+and serif headlines. Widgets can show local Health Connect totals
+alongside a page or another binding. iOS has no matching widget.
 
 ## Android-only chat folders (#545)
 
