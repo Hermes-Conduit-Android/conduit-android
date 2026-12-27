@@ -136,7 +136,7 @@ class AgentWidgetTest {
             spec = spec,
             dashboardId = "dash-1",
             profile = "ada",
-            appWidgetId = 42,
+            placements = setOf(42, 43),
             state = AgentWidgetState(
                 values = mapOf("status" to "Up"),
                 items = mapOf("digest" to listOf("a", "b")),

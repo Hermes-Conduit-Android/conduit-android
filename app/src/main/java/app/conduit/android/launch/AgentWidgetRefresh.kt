@@ -247,7 +247,7 @@ object AgentWidgetRefresh {
             val now = System.currentTimeMillis()
             val records = AgentWidgetStore.all(context).filter { record ->
                 if (widgetId != null) record.id == widgetId
-                else record.appWidgetId != null
+                else record.placements.isNotEmpty()
             }
             // Read every due local total before waiting on any dashboard.
             for (record in records) {

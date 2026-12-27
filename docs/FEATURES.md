@@ -671,6 +671,9 @@ dark mode. A new widget is three cells tall. A short list widget may hide
 the title to fit its buttons. Blocks that do not fit are left out.
 Make the widget taller to see more items.
 
+**Add another** places the same widget on another home screen. Both
+placements share answers, edits, refreshes and the daily call limit.
+
 Tap **Open** on the chat card to edit a widget, even if its home-screen
 tap opens something else. Widget settings include a preview, **Tell the agent what to change** (the agent replies
 with an updated spec, keeping the widget's `id`; the page shows the proposed

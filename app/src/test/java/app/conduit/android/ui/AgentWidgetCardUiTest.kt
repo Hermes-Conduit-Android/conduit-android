@@ -210,6 +210,10 @@ class AgentWidgetCardUiTest {
         composeRule.onNodeWithText("On your home screen. Tap Open here to edit it.").assertIsDisplayed()
         composeRule.onNodeWithText("Open").assertIsDisplayed()
         assertEquals(AgentWidgetTap.Chat, AgentWidgetStore.get(context, saved.id)!!.spec.tap)
+        val before = AgentWidgetStore.all(context)
+        composeRule.onNodeWithText("Add another").performClick()
+        // No pin callback. The proposal must not replace the saved widget.
+        assertEquals(before, AgentWidgetStore.all(context))
         val lines = permissions(todayWidget.copy(tap = AgentWidgetTap.Page("daily")))
         assertEquals("Tap opens Live Page \"daily\"", lines.first())
         assertEquals("Reads Live Page \"today\"", lines[1])

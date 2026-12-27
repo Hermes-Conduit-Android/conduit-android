@@ -285,7 +285,10 @@ data class AgentWidgetState(
     val undoing: Map<String, Long> = emptyMap(),
 ) {
     @kotlinx.serialization.Serializable
-    data class Undo(val started: Long, val label: String, val page: String, val key: String, val value: String, val actionKey: String) {
+    data class Undo(
+        val started: Long, val label: String, val page: String, val key: String, val value: String,
+        val actionKey: String, val placement: Int? = null,
+    ) {
         val expires get() = started + 10_000L
         fun available(now: Long = System.currentTimeMillis()) = now in started until expires
     }
@@ -301,7 +304,7 @@ data class AgentWidgetRecord(
     val spec: AgentWidgetSpec,
     val dashboardId: String,
     val profile: String,
-    val appWidgetId: Int? = null,
+    val placements: Set<Int> = emptySet(),
     val state: AgentWidgetState = AgentWidgetState(),
     val createdAt: Long = 0L,
     /**
@@ -1198,7 +1201,7 @@ object AgentWidgetCodec {
         put("spec", AgentWidgetParse.toJson(record.spec))
         put("dashboardId", record.dashboardId)
         put("profile", record.profile)
-        record.appWidgetId?.let { put("appWidgetId", it) }
+        if (record.placements.isNotEmpty()) put("placements", JsonArray(record.placements.map(::JsonPrimitive)))
         put("createdAt", record.createdAt)
         put("nonce", record.nonce)
         put("state", encodeState(record.state))
@@ -1213,7 +1216,8 @@ object AgentWidgetCodec {
             spec = spec,
             dashboardId = (obj["dashboardId"] as? JsonPrimitive)?.contentOrNull.orEmpty(),
             profile = (obj["profile"] as? JsonPrimitive)?.contentOrNull?.ifEmpty { "default" } ?: "default",
-            appWidgetId = (obj["appWidgetId"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull(),
+            placements = ((obj["placements"] as? JsonArray) ?: listOfNotNull(obj["appWidgetId"]))
+                .mapNotNullTo(mutableSetOf()) { (it as? JsonPrimitive)?.contentOrNull?.toIntOrNull() },
             state = decodeState(obj["state"]),
             createdAt = (obj["createdAt"] as? JsonPrimitive)?.contentOrNull?.toLongOrNull() ?: 0L,
             nonce = (obj["nonce"] as? JsonPrimitive)?.contentOrNull.orEmpty(),

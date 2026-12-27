@@ -105,9 +105,8 @@ fun AgentWidgetCard(spec: AgentWidgetSpec, cardKey: String? = null, dashboardId:
     val notice = if (spec.health.isNotEmpty()) healthNotice(context) else null
     val scope = rememberCoroutineScope()
     var access by rememberSaveable(spec) { mutableStateOf(false) }
-    fun place(saved: AgentWidgetRecord) {
-        if (saved.appWidgetId != null) {
-            // Already on the home screen: redraw it in place, no second placement.
+    fun place(saved: AgentWidgetRecord, another: Boolean = false) {
+        if (!another && saved.placements.isNotEmpty()) {
             AgentWidgetJobService.schedulePeriodic(context)
             AgentWidgetProvider.refreshRecord(context, saved.id)
             AgentWidgetJobService.refreshNow(context, saved.id)
@@ -118,7 +117,7 @@ fun AgentWidgetCard(spec: AgentWidgetSpec, cardKey: String? = null, dashboardId:
         pinRequested = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
             manager.isRequestPinAppWidgetSupported &&
             run {
-                AgentWidgetStore.setPendingPin(context, saved.id)
+                if (!another) AgentWidgetStore.setPendingPin(context, saved.id)
                 manager.requestPinAppWidget(provider, null, AgentWidgetProvider.pinCallback(context, saved.id, saved.nonce))
             }
         if (!pinRequested) {
@@ -181,9 +180,14 @@ fun AgentWidgetCard(spec: AgentWidgetSpec, cardKey: String? = null, dashboardId:
                     )
                 }
             }
+            if (record != null && record.placements.isNotEmpty()) {
+                WidgetCardButton(tr("Add another"), primary = false, modifier = Modifier.fillMaxWidth()) {
+                    place(record, another = true)
+                }
+            }
             val note = when {
-                record?.appWidgetId != null && record.spec.tap != null -> tr("On your home screen. Tap Open here to edit it.")
-                record?.appWidgetId != null -> tr("On your home screen. Tap it there to edit it.")
+                record?.placements?.isNotEmpty() == true && record.spec.tap != null -> tr("On your home screen. Tap Open here to edit it.")
+                record?.placements?.isNotEmpty() == true -> tr("On your home screen. Tap it there to edit it.")
                 pinRequested -> tr("Finish placing it on your home screen.")
                 else -> null
             }

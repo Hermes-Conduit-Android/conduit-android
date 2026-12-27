@@ -53,8 +53,11 @@ class AgentWidgetProvider : AppWidgetProvider() {
     /** A resize can select a different file without changing the answer. */
     override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, appWidgetId: Int, newOptions: Bundle) {
         manager.updateAppWidget(appWidgetId, views(context, appWidgetId))
+        fetchWidePicture(context, AgentWidgetStore.recordForAppWidget(context, appWidgetId) ?: return)
+    }
+
+    private fun fetchWidePicture(context: Context, record: AgentWidgetRecord) {
         val app = context.applicationContext as? ConduitApp ?: return
-        val record = AgentWidgetStore.recordForAppWidget(context, appWidgetId) ?: return
         if (record.spec.pictureWide != null) app.appScope.launch {
             if (AgentWidgetPictures.fetch(context, app, record)) refreshRecord(context, record.id)
         }
@@ -83,12 +86,11 @@ class AgentWidgetProvider : AppWidgetProvider() {
         val nonce = intent.getStringExtra(EXTRA_NONCE) ?: return
         if (appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID) return
         // Only the exact record the card asked to pin; a deleted one's late callback binds nothing.
-        if (AgentWidgetStore.get(context, widgetId)?.nonce != nonce) return
-        AgentWidgetStore.bind(context, appWidgetId, widgetId, nonce)
-        // Redraw every placement: one that showed this record before now shows the placeholder.
-        refreshAll(context)
+        val record = AgentWidgetStore.bind(context, appWidgetId, widgetId, nonce) ?: return
+        refreshRecord(context, widgetId)
         AgentWidgetJobService.schedulePeriodic(context)
-        AgentWidgetJobService.refreshNow(context, widgetId)
+        if (record.placements.size > 1) fetchWidePicture(context, record)
+        else AgentWidgetJobService.refreshNow(context, widgetId)
     }
 
     private fun handleTap(context: Context, intent: Intent) {
@@ -106,18 +108,14 @@ class AgentWidgetProvider : AppWidgetProvider() {
             openWidgetPage(context, widgetId)
             return
         }
-        if ((tap == TAP_UNDO || tap == TAP_CHAT || tap == TAP_TARGET) && record.appWidgetId != appWidgetId) return
         // A tap from a placement that has since been given to another record is stale.
-        if (appWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID &&
-            AgentWidgetStore.recordForAppWidget(context, appWidgetId)?.id != widgetId
-        ) {
-            AppWidgetManager.getInstance(context).updateAppWidget(appWidgetId, views(context, appWidgetId))
-            return
-        }
+        val nonce = intent.getStringExtra(EXTRA_NONCE)
+        if (nonce != null && nonce != record.nonce) return
+        if (appWidgetId !in record.placements) return
         when (tap) {
             TAP_TITLE, TAP_INPUT -> openWidgetPage(context, widgetId)
             TAP_CHAT, TAP_TARGET -> {
-                if (record.nonce != intent.getStringExtra(EXTRA_NONCE)) return
+                if (nonce != record.nonce) return
                 val target = if (tap == TAP_CHAT) {
                     if (!record.spec.chat) return
                     AgentWidgetTap.Chat
@@ -139,8 +137,8 @@ class AgentWidgetProvider : AppWidgetProvider() {
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
             }
             TAP_UNDO -> {
-                val offer = record.state.undo ?: return
-                if (record.nonce != intent.getStringExtra(EXTRA_NONCE) ||
+                val offer = record.undoFor(appWidgetId) ?: return
+                if (nonce != record.nonce ||
                     offer.started.toString() != blockId || offer.actionKey != intent.getStringExtra(AgentWidgetJobService.EXTRA_ACTION_KEY)
                 ) return
                 AgentWidgetJobService.undo(context, record, offer)
@@ -150,13 +148,12 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 val block = record.spec.blocks.firstOrNull { it.id == blockId } as? AgentWidgetBlock.Counter ?: return
                 val delta = if (tap == TAP_COUNTER_PLUS) 1 else -1
                 AgentWidgetStore.updateState(context, widgetId) { AgentWidgetLogic.applyCounter(block, it, delta) }
-                refreshRecord(context, widgetId)
             }
             TAP_BUTTON -> {
                 val block = AgentWidgetLogic.button(record, blockId) ?: return refreshRecord(context, widgetId)
                 val expected = intent.getStringExtra(AgentWidgetJobService.EXTRA_ACTION_KEY)
                 if (block.action is AgentWidgetAction.Page || expected != null) {
-                    if (intent.getStringExtra(EXTRA_NONCE) != record.nonce || expected != AgentWidgetLogic.actionKey(block.action)) {
+                    if (nonce != record.nonce || expected != AgentWidgetLogic.actionKey(block.action)) {
                         return refreshRecord(context, widgetId)
                     }
                 }
@@ -168,22 +165,19 @@ class AgentWidgetProvider : AppWidgetProvider() {
                         val key = AgentWidgetStore.confirmKey(appWidgetId, record, blockId, action)
                         if (action.confirm != null && !AgentWidgetStore.consumeConfirm(context, key)) {
                             AgentWidgetStore.armConfirm(context, key)
-                            refreshRecord(context, widgetId)
                         } else {
                             if (action is AgentWidgetAction.Page && ':' in block.id) {
                                 val now = android.os.SystemClock.elapsedRealtime()
                                 repeatTaps.entries.removeAll { now - it.value !in 0 until 400L }
                                 if (repeatTaps.putIfAbsent(record.nonce to appWidgetId, now) != null) return
                             }
-                            AgentWidgetJobService.runAction(context, record, block)
+                            AgentWidgetJobService.runAction(context, record, block, appWidgetId)
                         }
                     }
                 }
             }
         }
-        if (appWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
-            AppWidgetManager.getInstance(context).updateAppWidget(appWidgetId, views(context, appWidgetId))
-        }
+        refreshRecord(context, widgetId)
     }
 
     companion object {
@@ -313,19 +307,19 @@ class AgentWidgetProvider : AppWidgetProvider() {
             views.setImageViewBitmap(R.id.widget_agent_picture, picture)
             views.setTextViewText(R.id.widget_agent_title, shown.title)
             val target = shown.tap
-            val body = if (target == null) tap(context, appWidgetId, record.id, "", TAP_TITLE)
-            else tap(context, appWidgetId, record.id, "", TAP_TARGET, target.key, record.nonce)
+            val body = if (target == null) tap(context, appWidgetId, record, "", TAP_TITLE)
+            else tap(context, appWidgetId, record, "", TAP_TARGET, target.key)
             views.setOnClickPendingIntent(R.id.widget_agent_root, body)
             views.setViewVisibility(R.id.widget_agent_chat_box, if (shown.chat) View.VISIBLE else View.GONE)
             if (chat != null) {
                 chat.setContentDescription(R.id.widget_agent_chat, tr("Open Bot Chat"))
-                chat.setOnClickPendingIntent(R.id.widget_agent_chat, tap(context, appWidgetId, record.id, "", TAP_CHAT, TAP_CHAT, record.nonce))
+                chat.setOnClickPendingIntent(R.id.widget_agent_chat, tap(context, appWidgetId, record, "", TAP_CHAT, TAP_CHAT))
             }
             val denied = record.state.health?.denied == true
             views.setViewVisibility(R.id.widget_agent_health, if (denied) View.VISIBLE else View.GONE)
             if (denied) {
                 views.setTextViewText(R.id.widget_agent_health, tr("Allow health access"))
-                views.setOnClickPendingIntent(R.id.widget_agent_health, tap(context, appWidgetId, record.id, "", TAP_TITLE))
+                views.setOnClickPendingIntent(R.id.widget_agent_health, tap(context, appWidgetId, record, "", TAP_TITLE))
             }
             val at = AgentWidgetLogic.footerTime(record)
             val updated = if (at <= 0) "" else {
@@ -334,7 +328,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 if (AgentWidgetLogic.today(at) == AgentWidgetLogic.today()) time
                 else DateFormat.getDateFormat(context).format(date) + " " + time
             }
-            val undo = record.state.undo?.takeIf { it.available() }
+            val undo = record.undoFor(appWidgetId)
             val footer = when {
                 undo != null -> trf("%s · Undo", undo.label)
                 record.state.error != null -> record.state.error
@@ -353,7 +347,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 views.setContentDescription(R.id.widget_agent_undo, footer)
                 views.setInt(R.id.widget_agent_undo, "setWidth", pillWidth(context, label))
                 views.setOnClickPendingIntent(R.id.widget_agent_undo,
-                    tap(context, appWidgetId, record.id, undo.started.toString(), TAP_UNDO, undo.actionKey, record.nonce))
+                    tap(context, appWidgetId, record, undo.started.toString(), TAP_UNDO, undo.actionKey))
             }
             val fits = addBlocks(context, appWidgetId, record, shown, views, width, height, colors, chartPixels,
                 icons, chat, allowShare, if (undo == null) footer else null)
@@ -361,6 +355,10 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 return placement(context, appWidgetId, record, shown, size, picture, chartPixels, colors, icons, false)
             }
             return views
+        }
+
+        private fun AgentWidgetRecord.undoFor(id: Int) = state.undo?.takeIf {
+            (it.placement ?: placements.firstOrNull() ?: id) == id && it.available()
         }
 
         private fun buttonPaint(context: Context) = android.text.TextPaint().apply {
@@ -551,7 +549,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
             }
             if (status != null) {
                 views.setTextViewText(label, status)
-                views.setOnClickPendingIntent(label, tap(context, id, record.id, "", TAP_REFRESH))
+                views.setOnClickPendingIntent(label, tap(context, id, record, "", TAP_REFRESH))
             }
             shell = parent?.let { views.apply(context, it) }
             // Reserve only the words. The rest of the 48dp refresh target sits behind the content.
@@ -595,7 +593,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
             }
             var fitted = fit()
             val dropped = columns.indices.any { i -> columns[i].any { it.item != null && it !in fitted[i] } }
-            if (shell != null && dropped && record.state.error == null && record.state.undo?.available() != true) {
+            if (shell != null && dropped && record.state.error == null && status != null) {
                 val missingFirst = columns.indices.any { i ->
                     columns[i].any { it.item != null } && fitted[i].none { it.item != null }
                 }
@@ -730,8 +728,8 @@ class AgentWidgetProvider : AppWidgetProvider() {
                     setTextViewText(R.id.agent_counter_label, block.label)
                     val value = AgentWidgetLogic.counterValue(block, record.state)
                     setTextViewText(R.id.agent_counter_value, block.unit?.let { "$value $it" } ?: value.toString())
-                    setOnClickPendingIntent(R.id.agent_counter_minus, tap(context, appWidgetId, record.id, block.id, TAP_COUNTER_MINUS))
-                    setOnClickPendingIntent(R.id.agent_counter_plus, tap(context, appWidgetId, record.id, block.id, TAP_COUNTER_PLUS))
+                    setOnClickPendingIntent(R.id.agent_counter_minus, tap(context, appWidgetId, record, block.id, TAP_COUNTER_MINUS))
+                    setOnClickPendingIntent(R.id.agent_counter_plus, tap(context, appWidgetId, record, block.id, TAP_COUNTER_PLUS))
                 }
                 is AgentWidgetBlock.Repeat -> itemView(context, appWidgetId, record, block.buttons, block, stacked, width)
                 is AgentWidgetBlock.Button -> if (block.action is AgentWidgetAction.Page) {
@@ -743,7 +741,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 }
                 is AgentWidgetBlock.Input -> RemoteViews(context.packageName, R.layout.widget_agent_input).apply {
                     setTextViewText(R.id.agent_input_hint, block.placeholder)
-                    setOnClickPendingIntent(R.id.agent_input_hint, tap(context, appWidgetId, record.id, block.id, TAP_INPUT))
+                    setOnClickPendingIntent(R.id.agent_input_hint, tap(context, appWidgetId, record, block.id, TAP_INPUT))
                 }
             }
 
@@ -785,7 +783,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
             setTextViewText(view, label)
             if (item != null) setContentDescription(view, trf("%s, %s", label, item))
             val key = if (action is AgentWidgetAction.Page) AgentWidgetLogic.actionKey(action) else null
-            setOnClickPendingIntent(view, tap(context, id, record.id, button.id, TAP_BUTTON, key, record.nonce))
+            setOnClickPendingIntent(view, tap(context, id, record, button.id, TAP_BUTTON, key))
             return label
         }
 
@@ -830,21 +828,21 @@ class AgentWidgetProvider : AppWidgetProvider() {
         private fun tap(
             context: Context,
             appWidgetId: Int,
-            widgetId: String,
+            record: AgentWidgetRecord,
             blockId: String,
             tap: String,
             actionKey: String? = null,
-            nonce: String? = null,
         ): PendingIntent? {
             if (appWidgetId == -1) return null
+            val widgetId = record.id
             val intent = Intent(context, AgentWidgetProvider::class.java).apply {
                 action = ACTION_TAP
                 // The data URI makes each control its own PendingIntent (extras don't count).
                 data = Uri.Builder().scheme("conduit-widget-tap").authority(appWidgetId.toString())
                     .appendPath(widgetId).appendPath(blockId.ifEmpty { "-" }).appendPath(tap)
-                    .apply { if (actionKey != null) appendPath(nonce).appendPath(actionKey) }.build()
+                    .apply { if (actionKey != null) appendPath(record.nonce).appendPath(actionKey) }.build()
+                putExtra(EXTRA_NONCE, record.nonce)
                 if (actionKey != null) {
-                    putExtra(EXTRA_NONCE, nonce)
                     putExtra(AgentWidgetJobService.EXTRA_ACTION_KEY, actionKey)
                 }
                 putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
@@ -938,7 +936,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
 /** Only the widget receiver submits these requests. No public page URI. */
 internal data class WidgetPageRequest(val id: String, val placement: Int, val nonce: String, val page: String) {
     fun record(context: Context) = AgentWidgetStore.get(context, id)?.takeIf {
-        it.appWidgetId == placement && it.nonce == nonce && it.spec.tap == AgentWidgetTap.Page(page)
+        placement in it.placements && it.nonce == nonce && it.spec.tap == AgentWidgetTap.Page(page)
     }
 }
 

@@ -66,7 +66,7 @@ class AgentWidgetJobService : JobService() {
                 if (extras.containsKey(PAGE_KEY)) {
                     savePage(this@AgentWidgetJobService, app, extras)
                 } else if (actionKey != null && widgetId != null && blockId != null && nonce != null) {
-                    runPromptAction(app, widgetId, nonce, blockId, actionKey)
+                    runPromptAction(app, widgetId, nonce, blockId, actionKey, extras)
                 } else {
                     val online = getSystemService(ConnectivityManager::class.java)?.activeNetwork != null
                     if (!online && jobId == JOB_ID_REFRESH) catchUpWhenOnline(this@AgentWidgetJobService)
@@ -98,11 +98,13 @@ class AgentWidgetJobService : JobService() {
      * here and must still match, and the widget must still belong to the
      * signed-in dashboard.
      */
-    private suspend fun runPromptAction(app: ConduitApp, widgetId: String, nonce: String, blockId: String, actionKey: String) {
+    private suspend fun runPromptAction(
+        app: ConduitApp, widgetId: String, nonce: String, blockId: String, actionKey: String, extras: PersistableBundle,
+    ) {
         val context = this
         // The nonce pins this to the exact record that was tapped; a deleted
         // widget's job never writes into a newer one with the same id.
-        val record = AgentWidgetStore.get(context, widgetId)?.takeIf { it.nonce == nonce } ?: return
+        val record = AgentWidgetStore.get(context, widgetId)?.takeIf { it.nonce == nonce && it.owns(extras) } ?: return
         val action = AgentWidgetLogic.button(record, blockId)?.action
             as? AgentWidgetAction.Prompt
         fun show(text: String, inFlight: Boolean = false) {
@@ -143,6 +145,10 @@ class AgentWidgetJobService : JobService() {
         private const val JOB_ID_ACTION_SLOTS = 500
         const val EXTRA_ACTION_KEY = "app.conduit.android.extra.AGENT_WIDGET_ACTION_KEY"
         private const val HIDE_MS = 24 * 60 * 60_000L
+        private const val PLACEMENT = "placement"
+        private fun AgentWidgetRecord.owns(extras: PersistableBundle) =
+            !extras.containsKey(PLACEMENT) || extras.getInt(PLACEMENT) in placements
+
         private const val PAGE_KEY = "page_key"
         private const val UNDO = "undo"
         // Keep a write and its Undo in order, without blocking unrelated keys on one slow request.
@@ -154,7 +160,7 @@ class AgentWidgetJobService : JobService() {
         internal fun catchUpWhenOnline(context: Context) {
             val jobs = scheduler(context) ?: return
             if (jobs.getPendingJob(JOB_ONLINE) != null) return
-            if (AgentWidgetStore.all(context).none { it.appWidgetId != null && (it.spec.hasBinding || it.spec.pictures.isNotEmpty()) }) return
+            if (AgentWidgetStore.all(context).none { it.placements.isNotEmpty() && (it.spec.hasBinding || it.spec.pictures.isNotEmpty()) }) return
             jobs.schedule(JobInfo.Builder(JOB_ONLINE, ComponentName(context, AgentWidgetJobService::class.java))
                 .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPersisted(true).build())
         }
@@ -169,7 +175,7 @@ class AgentWidgetJobService : JobService() {
         fun schedulePeriodic(context: Context) {
             scheduleRedraw(context)
             val s = scheduler(context) ?: return
-            val placed = AgentWidgetStore.all(context).filter { it.appWidgetId != null }
+            val placed = AgentWidgetStore.all(context).filter { it.placements.isNotEmpty() }
             if (placed.isEmpty()) {
                 s.cancel(JOB_ONLINE)
                 s.cancel(JOB_ID_REFRESH)
@@ -193,7 +199,7 @@ class AgentWidgetJobService : JobService() {
             val now = System.currentTimeMillis()
             val zone = ZoneId.systemDefault()
             val midnight = LocalDate.now(zone).plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
-            val next = AgentWidgetStore.all(context).filter { it.appWidgetId != null }.minOfOrNull {
+            val next = AgentWidgetStore.all(context).filter { it.placements.isNotEmpty() }.minOfOrNull {
                 val age = it.spec.maxAge?.expires(it.state.data ?: it.spec.data, now)
                 val pending = (it.state.saving.values + it.state.undoing.values).map { start ->
                     start + AgentWidgetLogic.ACTION_STALE_MS + 1
@@ -229,10 +235,11 @@ class AgentWidgetJobService : JobService() {
         }
 
         /** Reserve each key before scheduling so another tap cannot queue it twice. */
-        fun runAction(context: Context, record: AgentWidgetRecord, block: AgentWidgetBlock.Button) {
+        fun runAction(context: Context, record: AgentWidgetRecord, block: AgentWidgetBlock.Button, placement: Int? = null) {
             val extras = PersistableBundle().apply {
                 putString(AgentWidgetProvider.EXTRA_WIDGET_ID, record.id)
                 putString(AgentWidgetProvider.EXTRA_NONCE, record.nonce)
+                placement?.let { putInt(PLACEMENT, it) }
                 putString(AgentWidgetProvider.EXTRA_BLOCK_ID, block.id)
                 putString(EXTRA_ACTION_KEY, AgentWidgetLogic.actionKey(block.action))
             }
@@ -246,7 +253,7 @@ class AgentWidgetJobService : JobService() {
                     accepted = true
                     val saving = latest.state.saving.filterValues { started - it in 0..AgentWidgetLogic.ACTION_STALE_MS }
                     val undo = action.undo?.let {
-                        AgentWidgetState.Undo(started, block.label, action.page, key, it, AgentWidgetLogic.actionKey(action))
+                        AgentWidgetState.Undo(started, block.label, action.page, key, it, AgentWidgetLogic.actionKey(action), placement)
                     }
                     latest.copy(state = latest.state.copy(saving = saving + (key to started), undo = undo, savedUntil = 0, error = null))
                 }
@@ -273,6 +280,7 @@ class AgentWidgetJobService : JobService() {
             enqueue(context, record, PersistableBundle().apply {
                 putString(AgentWidgetProvider.EXTRA_WIDGET_ID, record.id)
                 putString(AgentWidgetProvider.EXTRA_NONCE, record.nonce)
+                offer.placement?.let { putInt(PLACEMENT, it) }
                 putString(EXTRA_ACTION_KEY, offer.actionKey)
                 putString(PAGE_KEY, offer.key)
                 putLong(STARTED, offer.started)
@@ -308,6 +316,7 @@ class AgentWidgetJobService : JobService() {
             if (record.nonce != extras.getString(AgentWidgetProvider.EXTRA_NONCE) || pending[key] != extras.getLong(STARTED)) return
             var error: String? = tr("Save interrupted")
             try {
+                if (!record.owns(extras)) return
                 val blockId = extras.getString(AgentWidgetProvider.EXTRA_BLOCK_ID).orEmpty()
                 val action = if (undo != null) {
                     AgentWidgetAction.Page(extras.getString("page") ?: return, key, undo, null)

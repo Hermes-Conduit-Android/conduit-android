@@ -44,7 +44,7 @@ object AgentWidgetStore {
 
     @Synchronized
     fun recordForAppWidget(context: Context, appWidgetId: Int): AgentWidgetRecord? =
-        all(context).firstOrNull { it.appWidgetId == appWidgetId }
+        all(context).firstOrNull { appWidgetId in it.placements }
 
     /**
      * The record on [dashboardId] with this exact spec (ignoring its id), so a
@@ -162,18 +162,20 @@ object AgentWidgetStore {
 
     /** Ties a widget record to the launcher's appWidgetId; one record per placement. */
     @Synchronized
-    fun bind(context: Context, appWidgetId: Int, widgetId: String, nonce: String? = null) {
+    fun bind(context: Context, appWidgetId: Int, widgetId: String, nonce: String? = null): AgentWidgetRecord? {
         val records = all(context)
-        if (records.none { it.id == widgetId && (nonce == null || it.nonce == nonce) }) return
+        val widget = records.firstOrNull { it.id == widgetId && (nonce == null || it.nonce == nonce) } ?: return null
+        val placed = widget.copy(placements = widget.placements + appWidgetId)
         val next = records.map { record ->
             when {
-                record.id == widgetId -> record.copy(appWidgetId = appWidgetId)
-                record.appWidgetId == appWidgetId -> record.copy(appWidgetId = null)
+                record.id == widgetId -> placed
+                appWidgetId in record.placements -> record.copy(placements = record.placements - appWidgetId)
                 else -> record
             }
         }
         prefs(context).edit().remove(KEY_PENDING_PIN).apply()
         write(context, next)
+        return placed
     }
 
     /** The widget the chat card just asked the launcher to place, so the new placement gets that one. */
@@ -189,11 +191,10 @@ object AgentWidgetStore {
     @Synchronized
     fun bindUnplaced(context: Context, appWidgetId: Int): AgentWidgetRecord? {
         recordForAppWidget(context, appWidgetId)?.let { return it }
-        val unplaced = all(context).filter { it.appWidgetId == null }
+        val unplaced = all(context).filter { it.placements.isEmpty() }
         val pending = prefs(context).getString(KEY_PENDING_PIN, null)
         val candidate = unplaced.firstOrNull { it.id == pending } ?: unplaced.maxByOrNull { it.createdAt } ?: return null
-        bind(context, appWidgetId, candidate.id)
-        return get(context, candidate.id)
+        return bind(context, appWidgetId, candidate.id)
     }
 
     @Synchronized
@@ -202,11 +203,11 @@ object AgentWidgetStore {
         if (AgentWidgetParse.isSafeId(id)) pictureDir(context, id).deleteRecursively()
     }
 
-    /** The launcher removed a placement: the record stays (its page can re-pin it) but stops refreshing. */
+    /** Only the last removal stops background refreshes. */
     @Synchronized
     fun unbindAppWidget(context: Context, appWidgetId: Int) {
         val records = all(context)
-        write(context, records.map { if (it.appWidgetId == appWidgetId) it.copy(appWidgetId = null) else it })
+        write(context, records.map { it.copy(placements = it.placements - appWidgetId) })
     }
 
     /**

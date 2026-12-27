@@ -239,6 +239,8 @@ class AgentWidgetProviderTest {
         val other = org.robolectric.Shadows.shadowOf(AppWidgetManager.getInstance(context))
             .createWidget(AgentWidgetProvider::class.java, R.layout.widget_agent)
         AgentWidgetStore.bind(context, other, record.id)
+        val replacement = AgentWidgetStore.createOrUpdate(context, spec.copy(id = null), "dash", "ada")
+        AgentWidgetStore.bind(context, appWidgetId, replacement.id)
         AgentWidgetProvider().onReceive(context, buttonTap(record.id, placement = appWidgetId))
         assertFalse(AgentWidgetStore.isConfirmArmed(context, confirmKey(record)))
     }
@@ -250,8 +252,8 @@ class AgentWidgetProviderTest {
         val theirs = AgentWidgetStore.createOrUpdate(context, spec.copy(title = "Hijack"), "dash-B", "ada")
         assertTrue(mine.id != theirs.id)
         assertEquals("Water", AgentWidgetStore.get(context, mine.id)!!.spec.title)
-        assertEquals(appWidgetId, AgentWidgetStore.get(context, mine.id)!!.appWidgetId)
-        assertNull(theirs.appWidgetId)
+        assertEquals(appWidgetId, AgentWidgetStore.get(context, mine.id)!!.placements.single())
+        assertTrue(theirs.placements.isEmpty())
     }
 
     @Test
@@ -314,6 +316,86 @@ class AgentWidgetProviderTest {
         AgentWidgetProvider().onReceive(context, late)
         assertNull(AgentWidgetStore.recordForAppWidget(context, appWidgetId))
         assertFalse(AgentWidgetStore.reserveCall(context, successor.id, nonce = old.nonce))
+    }
+
+    @Test
+    fun twoPlacementsShareEditsAndAnswersButUndoStaysWithTheTap() {
+        val manager = org.robolectric.Shadows.shadowOf(AppWidgetManager.getInstance(context))
+        val other = manager.createWidget(AgentWidgetProvider::class.java, R.layout.widget_agent)
+        val saved = AgentWidgetStore.createOrUpdate(context, reversible, "dash", "default")
+        AgentWidgetStore.bind(context, appWidgetId, saved.id)
+        val provider = AgentWidgetProvider()
+        val scheduler = context.getSystemService(JobScheduler::class.java)!!
+        provider.onReceive(context, Intent(AgentWidgetProvider.ACTION_PINNED).apply {
+            putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, other)
+            putExtra(AgentWidgetProvider.EXTRA_WIDGET_ID, saved.id)
+            putExtra(AgentWidgetProvider.EXTRA_NONCE, saved.nonce)
+        })
+        assertNull(scheduler.getPendingJob(AgentWidgetJobService.JOB_ID_REFRESH_NOW))
+        val ids = setOf(appWidgetId, other)
+        assertEquals(ids, AgentWidgetStore.all(context).single().placements)
+        AgentWidgetStore.updateSpec(context, saved.id, reversible.copy(title = "Jobs"))
+        AgentWidgetProvider.refreshRecord(context, saved.id)
+        fun view(id: Int) = manager.getViewFor(id)
+        for (id in ids) assertEquals("Jobs", view(id).findViewById<TextView>(R.id.widget_agent_title).text)
+        val done = tap(view(other).findViewById(R.id.agent_repeat_first))
+        provider.onReceive(context, Intent(done).putExtra(AgentWidgetProvider.EXTRA_NONCE, "stale"))
+        assertTrue(jobs().isEmpty())
+        provider.onReceive(context, done)
+        for (id in ids) assertEquals("Water the plants", view(id).findViewById<TextView>(R.id.agent_repeat_text).text)
+        assertEquals(View.GONE, view(appWidgetId).findViewById<View>(R.id.widget_agent_undo_box).visibility)
+        val undo = tap(view(other).findViewById(R.id.widget_agent_undo))
+        provider.onReceive(context, Intent(undo).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId))
+        assertEquals(1, jobs().size)
+        provider.onReceive(context, undo)
+        assertEquals(2, jobs().size)
+        provider.onDeleted(context, intArrayOf(other))
+        assertEquals(setOf(appWidgetId), AgentWidgetStore.all(context).single().placements)
+        assertNotNull(scheduler.getPendingJob(AgentWidgetJobService.JOB_ID_REFRESH))
+        provider.onDeleted(context, intArrayOf(appWidgetId))
+        assertTrue(AgentWidgetStore.all(context).single().placements.isEmpty())
+        assertNull(scheduler.getPendingJob(AgentWidgetJobService.JOB_ID_REFRESH))
+    }
+
+    @Test
+    fun aRemovedPlacementCannotSaveThroughTheRemainingOne() = runBlocking {
+        val saved = AgentWidgetStore.createOrUpdate(context, reversible, "dash", "default")
+        AgentWidgetStore.bind(context, appWidgetId, saved.id)
+        AgentWidgetStore.bind(context, appWidgetId + 1, saved.id)
+        AgentWidgetProvider().onReceive(context, tap(rows().findViewById(R.id.agent_repeat_first)))
+        AgentWidgetStore.unbindAppWidget(context, appWidgetId)
+        AgentWidgetJobService.savePage(context, ConduitApp(), jobs().single().extras)
+        assertEquals("Save interrupted", AgentWidgetStore.get(context, saved.id)!!.state.error)
+    }
+
+    @Test
+    fun twoPlacementsUseOnePromptPerSweep() = runBlocking {
+        MockWebServer().use { server ->
+            val ws = app.conduit.android.data.ConnectionTest().FakeServer { frame ->
+                frame["id"]?.let { """{"jsonrpc":"2.0","id":$it,"result":{"session_id":"live","stored_session_id":"stored"}}""" }
+            }
+            server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+                override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest) =
+                    if (request.path!!.startsWith("/api/ws")) MockResponse().withWebSocketUpgrade(ws)
+                    else MockResponse().setBody("""{"messages":[{"id":1,"role":"assistant","content":"Sunny"}]}""")
+            }
+            val credentials = Credentials(server.url("/").toString().trimEnd('/'), AuthMode.Token("test"))
+            val app = signedInApp(credentials)
+            val daily = spec.copy(blocks = listOf(AgentWidgetBlock.Text("sky", null, "", AgentWidgetBinding.Prompt("Forecast"))))
+            val saved = AgentWidgetStore.createOrUpdate(context, daily, app.dashboardRegistry.activeId()!!, "default")
+            for (id in listOf(appWidgetId, appWidgetId + 1)) AgentWidgetStore.bind(context, id, saved.id)
+            try {
+                app.connection.signIn(credentials)
+                kotlinx.coroutines.withTimeout(10_000) { AgentWidgetRefresh.refresh(context, app) }
+                val state = AgentWidgetStore.all(context).single().state
+                assertEquals("Sunny", state.values["sky"])
+                assertEquals(1, state.callsToday)
+                assertEquals(1, ws.rawFrames.count { "session.create" in it })
+            } finally {
+                app.connection.signOut()
+                ws.closeServerSocketIfOpen()
+            }
+        }
     }
 
     @Test
@@ -1711,6 +1793,14 @@ class AgentWidgetProviderTest {
                 assertEquals(path, server.takeRequest().requestUrl!!.queryParameter("path"))
             }
             assertEquals(2, server.requestCount)
+            val manager = AppWidgetManager.getInstance(context)
+            val other = org.robolectric.Shadows.shadowOf(manager).createWidget(AgentWidgetProvider::class.java, R.layout.widget_agent)
+            AgentWidgetStore.bind(context, other, saved.id)
+            manager.updateAppWidgetOptions(other, Bundle().apply { putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 600) })
+            repeat(2) { server.enqueue(MockResponse().setResponseCode(404)) }
+            AgentWidgetPictures.fetch(context, app, AgentWidgetStore.get(context, saved.id)!!, retry = true)
+            assertEquals(4, server.requestCount)
+            assertEquals(setOf("~/day.png", "~/wide.png"), List(2) { server.takeRequest().requestUrl!!.queryParameter("path") }.toSet())
         }
     }
 

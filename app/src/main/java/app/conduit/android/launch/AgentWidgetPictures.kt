@@ -73,8 +73,9 @@ internal object AgentWidgetPictures {
 
     /** True only if the cache changed and the launcher needs another redraw. */
     suspend fun fetch(context: Context, app: ConduitApp, record: AgentWidgetRecord, retry: Boolean = false): Boolean {
-        val options = record.appWidgetId?.let { AppWidgetManager.getInstance(context).getAppWidgetOptions(it) }
-        val sizes = AgentWidgetProvider.placementSizes(options ?: android.os.Bundle())
+        val manager = AppWidgetManager.getInstance(context)
+        val sizes = record.placements.flatMap { AgentWidgetProvider.placementSizes(manager.getAppWidgetOptions(it)) }
+            .ifEmpty { AgentWidgetProvider.placementSizes(android.os.Bundle()) }
         val names = sizes.mapNotNullTo(mutableSetOf()) { record.background(it) }
         frames(record, record.shown).values.mapTo(names) { it.name }
         var changed = false
