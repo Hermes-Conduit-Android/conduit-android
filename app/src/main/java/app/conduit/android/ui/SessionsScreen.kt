@@ -2281,7 +2281,7 @@ internal fun V2ChatsTab(
                 (activeProfileNeedsApproval && session.hasUnreadActivity) || session.id in waitingSessionIds
             }
             val working: (SessionSummary) -> Boolean = { activeProfileRunning && it.hasUnreadActivity }
-            val chatRow: @Composable (SessionSummary, Boolean, String?) -> Unit = { session, pinned, category ->
+            val chatRow: @Composable (SessionSummary, Boolean, String?, Dp) -> Unit = { session, pinned, category, indent ->
                 SessionRowWithMenu(
                     session = session,
                     pinned = pinned,
@@ -2296,6 +2296,7 @@ internal fun V2ChatsTab(
                     ),
                     showSubtitle = showChatPreview,
                     category = category,
+                    indent = indent,
                     onOpen = { onOpenChat(session.id, session.profile) },
                     onAction = { onAction(session, it) },
                 )
@@ -2430,14 +2431,14 @@ internal fun V2ChatsTab(
                         }
                         if (!pinnedCollapsed) {
                             items(items = pinnedRows, key = { "pinned-${it.id}" }) { session ->
-                                chatRow(session, true, null)
+                                chatRow(session, true, null, 0.dp)
                             }
                         }
                     }
 
                     if (state.filter.isProgress || localFilter != LocalChatFilter.None) {
                         items(items = recentRows, key = { "flat-${it.id}" }) { session ->
-                            chatRow(session, session.id in state.pinnedIds || session.pinned, state.categoryOf(session))
+                            chatRow(session, session.id in state.pinnedIds || session.pinned, state.categoryOf(session), 0.dp)
                         }
                     } else {
                         // A search or a filter looks chats up, so it lists every match by day. A source
@@ -2461,7 +2462,7 @@ internal fun V2ChatsTab(
                                 }
                                 if (!isCollapsed) {
                                     items(items = sessions, key = { "${section.key}-${it.id}" }) { session ->
-                                        chatRow(session, false, state.categoryOf(session))
+                                        chatRow(session, false, state.categoryOf(session), 0.dp)
                                     }
                                 }
                             }
@@ -2515,8 +2516,9 @@ internal fun V2ChatsTab(
                                     actions = categoryActions,
                                 )
                             }
+                            val indent = if (folders) FOLDER_INDENT else 0.dp
                             items(items = listed, key = { "category-${heading.id}-${it.id}" }) { session ->
-                                chatRow(session, false, null)
+                                chatRow(session, false, null, indent)
                             }
                             if (!folded && chats.size > CategorizedChats.PREVIEW_COUNT) {
                                 item(key = "category-more-${heading.id}") {
@@ -2524,7 +2526,7 @@ internal fun V2ChatsTab(
                                         onClick = {
                                             categoriesShownInFull = BotCategoryOps.toggled(categoriesShownInFull, heading.id)
                                         },
-                                        modifier = Modifier.padding(horizontal = 4.dp),
+                                        modifier = Modifier.padding(start = 4.dp + indent, end = 4.dp),
                                     ) {
                                         Text(
                                             text = if (inFull) tr("Show fewer") else trf("Show %s more", hidden.size),
@@ -3203,6 +3205,7 @@ private fun SessionRowWithMenu(
     onAction: (SessionAction) -> Unit,
     /** Offers Mute, Reorder pinned chats and Category, which only one profile's own list has. */
     managesList: Boolean = true,
+    indent: Dp = 0.dp,
     leading: (@Composable () -> Unit)? = null,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
@@ -3225,6 +3228,7 @@ private fun SessionRowWithMenu(
             showSubtitle = showSubtitle,
             leading = leading,
             category = category,
+            indent = indent,
         )
         ConduitDropdownMenu(
             expanded = menuOpen,
@@ -3433,6 +3437,7 @@ internal fun SessionRow(
     /** The category the chat is filed under, named before the preview. */
     category: String? = null,
     showDivider: Boolean = true,
+    indent: Dp = 0.dp,
 ) {
     val context = LocalContext.current
     // Callers without the setting (Projects) still honour it: the pick is
@@ -3458,7 +3463,7 @@ internal fun SessionRow(
                     onClick = onClick,
                     onLongClick = onLongClick,
                 )
-                .padding(horizontal = 10.dp, vertical = 11.dp),
+                .padding(start = 10.dp + indent, top = 11.dp, end = 10.dp, bottom = 11.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(modifier = Modifier.size(40.dp), contentAlignment = Alignment.Center) {
@@ -3626,7 +3631,7 @@ internal fun SessionRow(
             }
         }
 
-        if (showDivider) ConduitHairlineDivider(insetStart = 66.dp, insetEnd = 16.dp)
+        if (showDivider) ConduitHairlineDivider(insetStart = 66.dp + indent, insetEnd = 16.dp)
     }
 }
 
