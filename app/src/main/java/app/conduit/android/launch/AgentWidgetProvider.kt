@@ -298,6 +298,16 @@ class AgentWidgetProvider : AppWidgetProvider() {
             placement(context, -1, record, record.shown(DateFormat.getTimeFormat(context)), SizeF(width, 0f), picture, 100_000,
                 AgentWidgetColors.palette(context, record.spec.colors, picture != null), icons)
 
+        /** The widget itself, for the launcher's "Add to home screen" dialog. Pictures stay out to keep the request small. */
+        internal fun pinExtras(context: Context, record: AgentWidgetRecord): Bundle {
+            val shown = record.shown(DateFormat.getTimeFormat(context))
+            val charts = shown.blocks.count { it is AgentWidgetBlock.Chart }.coerceAtLeast(1)
+            val size = SizeF(DEFAULT_WIDTH_DP.toFloat(), DEFAULT_WIDTH_DP.toFloat())
+            val views = placement(context, AppWidgetManager.INVALID_APPWIDGET_ID, record, shown, size, null, 100_000 / charts,
+                AgentWidgetColors.palette(context, record.spec.colors, false))
+            return Bundle().apply { putParcelable(AppWidgetManager.EXTRA_APPWIDGET_PREVIEW, views) }
+        }
+
         internal fun placement(
             context: Context, appWidgetId: Int, record: AgentWidgetRecord, shown: AgentWidgetSpec, size: SizeF,
             picture: Bitmap?, chartPixels: Int, colors: AgentWidgetColors?, icons: Map<String, Bitmap> = emptyMap(),
@@ -1069,7 +1079,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
             tap: String,
             actionKey: String? = null,
         ): PendingIntent? {
-            if (appWidgetId == -1) return null
+            if (appWidgetId == -1 || appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID) return null
             val widgetId = record.id
             val intent = Intent(context, AgentWidgetProvider::class.java).apply {
                 action = ACTION_TAP

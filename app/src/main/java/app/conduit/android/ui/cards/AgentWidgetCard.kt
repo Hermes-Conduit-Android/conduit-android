@@ -125,7 +125,8 @@ fun AgentWidgetCard(spec: AgentWidgetSpec, cardKey: String? = null, dashboardId:
         pinRequested = canPin(context) &&
             run {
                 if (!another) AgentWidgetStore.setPendingPin(context, saved.id)
-                manager.requestPinAppWidget(provider, null, AgentWidgetProvider.pinCallback(context, saved.id, saved.nonce))
+                manager.requestPinAppWidget(provider, AgentWidgetProvider.pinExtras(context, saved),
+                    AgentWidgetProvider.pinCallback(context, saved.id, saved.nonce))
             }
         if (!pinRequested) {
             Toast.makeText(context, tr("Pin the Conduit widget from your launcher"), Toast.LENGTH_LONG).show()

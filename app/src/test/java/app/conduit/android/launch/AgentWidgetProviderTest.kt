@@ -293,6 +293,18 @@ class AgentWidgetProviderTest {
     }
 
     @Test
+    @Suppress("DEPRECATION")
+    fun pinDialogPreviewsTheWidgetItself() {
+        val record = AgentWidgetStore.createOrUpdate(context, spec, "dash", "ada")
+        val views = AgentWidgetProvider.pinExtras(context, record)
+            .getParcelable<android.widget.RemoteViews>(AppWidgetManager.EXTRA_APPWIDGET_PREVIEW)!!
+        val root = views.apply(context, FrameLayout(context)) as ViewGroup
+        val texts = root.descendants.filterIsInstance<TextView>().map { it.text.toString() }.toList()
+        assertTrue(texts.toString(), texts.containsAll(listOf("Water", "Up", "Restart")))
+        assertFalse(root.hasOnClickListeners() || root.descendants.any { it.hasOnClickListeners() })
+    }
+
+    @Test
     fun pinCallbackBindsTheCardsWidgetNotTheNewest() {
         val older = AgentWidgetStore.createOrUpdate(context, spec, "dash", "ada")
         AgentWidgetStore.createOrUpdate(context, spec.copy(id = null, title = "Newer"), "dash", "ada", now = System.currentTimeMillis() + 1000)
