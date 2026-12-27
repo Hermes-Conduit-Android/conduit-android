@@ -1,5 +1,7 @@
 package app.conduit.android.data
 
+import app.conduit.android.data.AgentWidgetLogic.PATH
+import app.conduit.android.data.AgentWidgetLogic.valueAt
 import java.text.NumberFormat
 import java.time.Instant
 import java.time.ZoneId
@@ -11,6 +13,7 @@ import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -35,12 +38,15 @@ data class AgentWidgetSpec(
     val title: String,
     val refreshMinutes: Int = DEFAULT_REFRESH_MINUTES,
     val blocks: List<AgentWidgetBlock>,
-    /** One prompt, cron job or URL whose JSON answer fills every `$.path` in the spec. */
+    /** One source whose JSON answer fills every `$.path` in the spec. */
     val binding: AgentWidgetBinding? = null,
     /** The values for those paths until [binding] first answers. */
     val data: JsonObject? = null,
     val showTitle: Boolean = true,
+    val visibility: Map<String, Visibility> = emptyMap(),
 ) {
+    data class Visibility(val showIf: String?, val hideIf: String?)
+
     companion object {
         const val DEFAULT_REFRESH_MINUTES = 30
         const val MIN_REFRESH_MINUTES = 15
@@ -78,6 +84,7 @@ sealed interface AgentWidgetBlock {
         /** "up" or "down": the direction that is good news. */
         val deltaGood: String?,
         val caption: String?,
+        val empty: String? = null,
     ) : AgentWidgetBlock
 
     /** A bar filled from 0 to 1. */
@@ -88,6 +95,7 @@ sealed interface AgentWidgetBlock {
         val startLabel: String?,
         val endLabel: String?,
         val caption: String?,
+        val empty: String? = null,
     ) : AgentWidgetBlock
 
     /** Series of numbers over the same days (or any steps), with an optional goal line. */
@@ -113,6 +121,15 @@ sealed interface AgentWidgetBlock {
         val value: Int,
     ) : AgentWidgetBlock
 
+    data class Repeat(
+        override val id: String,
+        val items: String,
+        val max: Int,
+        val text: String,
+        val caption: String?,
+        val buttons: List<Button>,
+    ) : AgentWidgetBlock
+
     data class Button(
         override val id: String,
         val label: String,
@@ -128,6 +145,8 @@ sealed interface AgentWidgetBlock {
 
 /** Where a block's content comes from. */
 sealed interface AgentWidgetBinding {
+    data class Page(val page: String) : AgentWidgetBinding
+
     /** A one-shot session to the agent; the reply's first lines become the value. */
     data class Prompt(val prompt: String) : AgentWidgetBinding
 
@@ -146,8 +165,12 @@ sealed interface AgentWidgetBinding {
 
 /** What tapping a button does. */
 sealed interface AgentWidgetAction {
+    val confirm: String? get() = null
+
+    data class Page(val page: String, val key: String, val value: String, override val confirm: String?) : AgentWidgetAction
+
     /** Sends [prompt] to the agent; [confirm] asks for a second tap first. */
-    data class Prompt(val prompt: String, val confirm: String? = null) : AgentWidgetAction
+    data class Prompt(val prompt: String, override val confirm: String? = null) : AgentWidgetAction
 
     /** Refreshes the widget's bindings now. */
     data object Refresh : AgentWidgetAction
@@ -169,7 +192,13 @@ data class AgentWidgetState(
     val running: Map<String, Long> = emptyMap(),
     /** The latest answer to the widget's own binding. */
     val data: JsonObject? = null,
-)
+    /** Page keys awaiting a save, and the expiry of successful saves still listed in the answer. */
+    val saving: Map<String, Long> = emptyMap(),
+    val hidden: Map<String, Long> = emptyMap(),
+) {
+    fun busy(key: String, now: Long = System.currentTimeMillis()): Boolean =
+        (hidden[key] ?: 0L) > now || saving[key]?.let { now - it in 0..AgentWidgetLogic.ACTION_STALE_MS } == true
+}
 
 /** One widget record: its spec, which dashboard/profile it belongs to, and its state. */
 data class AgentWidgetRecord(
@@ -188,10 +217,10 @@ data class AgentWidgetRecord(
     val nonce: String = "",
 ) {
     /** The spec as the widget shows it, with its data filled in. */
-    val shown: AgentWidgetSpec get() = AgentWidgetLogic.filled(spec, state.data ?: spec.data)
+    val shown: AgentWidgetSpec get() = AgentWidgetLogic.filled(spec, state.data ?: spec.data, state)
 
     /** The title for its chats, or "" when it comes from an answer: what a source says stays on the widget. */
-    val chatTitle: String get() = if (AgentWidgetLogic.PATH.matches(spec.title)) "" else spec.title
+    val chatTitle: String get() = if (PATH.matches(spec.title)) "" else spec.title
 }
 
 /** Parsing, limits and the pure rules behind a widget. */
@@ -264,8 +293,33 @@ object AgentWidgetParse {
     fun fromJson(root: JsonObject): AgentWidgetSpec? {
         val title = root.text("title", MAX_TITLE) ?: return null
         val rawBlocks = root["blocks"] as? JsonArray ?: return null
+        // Check even actions past the display limits. Only the spec can name the page.
+        var page: String? = null
+        fun allowed(obj: JsonObject?): Boolean {
+            if (!obj?.string("kind")?.trim().equals("page", ignoreCase = true)) return true
+            val id = obj?.string("page")?.takeIf(PagesApi::isPageId) ?: return false
+            if (page != null && page != id) return false
+            page = id
+            return true
+        }
+        if (!allowed(root.obj("binding"))) return null
+        for (obj in rawBlocks.filterIsInstance<JsonObject>()) {
+            if (!allowed(obj.obj("binding")) || !allowed(obj.obj("action"))) return null
+            for (button in (obj["buttons"] as? JsonArray).orEmpty()) {
+                if (!allowed((button as? JsonObject)?.obj("action"))) return null
+            }
+        }
+        val visibility = mutableMapOf<String, AgentWidgetSpec.Visibility>()
         val blocks = rawBlocks.take(MAX_BLOCKS).mapIndexedNotNull { index, element ->
-            block(element as? JsonObject ?: return@mapIndexedNotNull null, index)
+            val obj = element as? JsonObject ?: return@mapIndexedNotNull null
+            val block = block(obj, index) ?: return@mapIndexedNotNull null
+            if ("show_if" in obj || "hide_if" in obj) {
+                val show = obj.path("show_if")
+                val hide = obj.path("hide_if")
+                if (("show_if" in obj && show == null) || ("hide_if" in obj && hide == null)) return null
+                visibility[block.id] = AgentWidgetSpec.Visibility(show, hide)
+            }
+            block
         }
         if (blocks.isEmpty()) return null
         // State is keyed by block id, so two blocks may never share one
@@ -278,8 +332,9 @@ object AgentWidgetParse {
             title = title,
             refreshMinutes = refresh,
             blocks = blocks,
-            binding = binding(root.obj("binding"))
-                ?.takeIf { it is AgentWidgetBinding.Prompt || it is AgentWidgetBinding.Cron || it is AgentWidgetBinding.Url },
+            visibility = visibility,
+            binding = binding(root.obj("binding"), widget = true)
+                ?.takeUnless { it == AgentWidgetBinding.Pulse || it == AgentWidgetBinding.Local },
             data = root.obj("data")?.takeIf { it.toString().length <= MAX_DATA },
             showTitle = root.flag("show_title"),
         )
@@ -291,6 +346,27 @@ object AgentWidgetParse {
         val end = answer.lastIndexOf('}') + 1
         if (start < 0 || end - start !in 2..MAX_DATA) return null
         return runCatching { shallowJson.parseToJsonElement(answer.substring(start, end)) }.getOrNull() as? JsonObject
+    }
+
+    /** Reapply the parser's limits after filling ordinary display fields. */
+    internal fun draw(block: AgentWidgetBlock, data: JsonObject?, hasSource: Boolean): AgentWidgetBlock {
+        val raw = blockJson(block)
+        if (!hasSource && "empty" !in raw) return block
+        fun fill(element: JsonElement): JsonElement = when (element) {
+            is JsonArray -> JsonArray(element.map { fill(it) })
+            is JsonObject -> JsonObject(element.mapValues { (key, value) -> if (key == "binding") value else fill(value) })
+            is JsonPrimitive -> if (element.isString && PATH.matches(element.content)) {
+                valueAt(element.content, data) ?: JsonPrimitive("")
+            } else element
+        }
+        val drawn = fill(raw) as JsonObject
+        raw.string("empty")?.let { empty ->
+            val value = raw.string("value").orEmpty()
+            if (value.isEmpty() || PATH.matches(value) && (valueAt(value, data) ?: JsonNull) == JsonNull) {
+                return AgentWidgetBlock.Text(block.id, drawn.text("label", MAX_LABEL), empty, null)
+            }
+        }
+        return block(drawn, 0) ?: block
     }
 
     private fun block(obj: JsonObject, index: Int): AgentWidgetBlock? {
@@ -319,6 +395,7 @@ object AgentWidgetParse {
                 delta = obj.text("delta", MAX_LABEL),
                 deltaGood = obj.text("delta_good", MAX_LABEL)?.lowercase(Locale.US)?.takeIf { it == "up" || it == "down" },
                 caption = obj.text("caption", MAX_CAPTION),
+                empty = obj.text("empty", MAX_VALUE),
             )
             "progress" -> AgentWidgetBlock.Progress(
                 id = id,
@@ -327,6 +404,7 @@ object AgentWidgetParse {
                 startLabel = obj.text("start_label", MAX_LABEL),
                 endLabel = obj.text("end_label", MAX_LABEL),
                 caption = obj.text("caption", MAX_CAPTION),
+                empty = obj.text("empty", MAX_VALUE),
             )
             "chart" -> AgentWidgetBlock.Chart(
                 id = id,
@@ -347,11 +425,16 @@ object AgentWidgetParse {
                 step = (obj.integer("step") ?: 1).coerceIn(1, 100),
                 value = obj.integer("value") ?: 0,
             )
-            "button" -> {
-                val label = obj.text("label", MAX_LABEL) ?: return null
-                val action = action(obj.obj("action")) ?: return null
-                AgentWidgetBlock.Button(id = id, label = label, action = action)
-            }
+            "repeat" -> AgentWidgetBlock.Repeat(
+                id, obj.path("items") ?: return null,
+                (obj.integer("max") ?: 3).coerceIn(1, 3),
+                obj.text("text", MAX_VALUE) ?: return null,
+                obj.text("caption", MAX_CAPTION),
+                (obj["buttons"] as? JsonArray).orEmpty().take(2).mapIndexedNotNull { i, raw ->
+                    (raw as? JsonObject)?.let { button(it, "$id:$i") }
+                },
+            )
+            "button" -> button(obj, id)
             "input" -> AgentWidgetBlock.Input(
                 id = id,
                 placeholder = obj.text("placeholder", MAX_LABEL) ?: "Ask your agent",
@@ -360,9 +443,15 @@ object AgentWidgetParse {
         }
     }
 
-    private fun binding(obj: JsonObject?): AgentWidgetBinding? {
+    private fun button(obj: JsonObject, id: String): AgentWidgetBlock.Button? {
+        val label = obj.text("label", MAX_LABEL) ?: return null
+        return AgentWidgetBlock.Button(id, label, action(obj.obj("action")) ?: return null)
+    }
+
+    private fun binding(obj: JsonObject?, widget: Boolean = false): AgentWidgetBinding? {
         obj ?: return null
         return when (obj.string("kind")?.trim()?.lowercase(Locale.US)) {
+            "page" -> if (widget) obj.string("page")?.let(AgentWidgetBinding::Page) else null
             "prompt" -> obj.text("prompt", MAX_PROMPT)?.let(AgentWidgetBinding::Prompt)
             "cron" -> obj.text("job", MAX_ID)?.let(AgentWidgetBinding::Cron)
             "pulse" -> AgentWidgetBinding.Pulse
@@ -378,6 +467,12 @@ object AgentWidgetParse {
             "prompt" -> obj.text("prompt", MAX_PROMPT)?.let {
                 AgentWidgetAction.Prompt(it, obj.text("confirm", MAX_CONFIRM))
             }
+            "page" -> AgentWidgetAction.Page(
+                obj.string("page") ?: return null,
+                obj.string("key")?.takeIf { it.length in 1..MAX_VALUE } ?: return null,
+                obj.string("value")?.take(MAX_VALUE) ?: return null,
+                obj.text("confirm", MAX_CONFIRM),
+            )
             "refresh" -> AgentWidgetAction.Refresh
             "open" -> obj.webUrl("url")?.let(AgentWidgetAction::Open)
             else -> null
@@ -393,11 +488,13 @@ object AgentWidgetParse {
         spec.binding?.let { put("binding", bindingJson(it)) }
         spec.data?.let { put("data", it) }
         put("blocks", buildJsonArray {
-            spec.blocks.forEach { add(blockJson(it)) }
+            spec.blocks.forEach { add(blockJson(it, spec.visibility[it.id])) }
         })
     }
 
-    private fun blockJson(block: AgentWidgetBlock): JsonObject = buildJsonObject {
+    private fun blockJson(block: AgentWidgetBlock, visibility: AgentWidgetSpec.Visibility? = null): JsonObject = buildJsonObject {
+        visibility?.showIf?.let { put("show_if", it) }
+        visibility?.hideIf?.let { put("hide_if", it) }
         put("id", block.id)
         when (block) {
             is AgentWidgetBlock.Text -> {
@@ -421,6 +518,7 @@ object AgentWidgetParse {
                 block.delta?.let { put("delta", it) }
                 block.deltaGood?.let { put("delta_good", it) }
                 block.caption?.let { put("caption", it) }
+                block.empty?.let { put("empty", it) }
             }
             is AgentWidgetBlock.Progress -> {
                 put("type", "progress")
@@ -429,6 +527,7 @@ object AgentWidgetParse {
                 block.startLabel?.let { put("start_label", it) }
                 block.endLabel?.let { put("end_label", it) }
                 block.caption?.let { put("caption", it) }
+                block.empty?.let { put("empty", it) }
             }
             is AgentWidgetBlock.Chart -> {
                 put("type", "chart")
@@ -445,6 +544,16 @@ object AgentWidgetParse {
                 block.unit?.let { put("unit", it) }
                 put("step", block.step)
                 put("value", block.value)
+            }
+            is AgentWidgetBlock.Repeat -> {
+                put("type", "repeat")
+                put("items", block.items)
+                put("max", block.max)
+                put("text", block.text)
+                block.caption?.let { put("caption", it) }
+                put("buttons", buildJsonArray {
+                    block.buttons.forEach { add(buildJsonObject { put("label", it.label); put("action", actionJson(it.action)) }) }
+                })
             }
             is AgentWidgetBlock.Button -> {
                 put("type", "button")
@@ -464,20 +573,27 @@ object AgentWidgetParse {
             is AgentWidgetBinding.Cron -> { put("kind", "cron"); put("job", binding.job) }
             AgentWidgetBinding.Pulse -> put("kind", "pulse")
             is AgentWidgetBinding.Url -> { put("kind", "url"); put("url", binding.url) }
+            is AgentWidgetBinding.Page -> { put("kind", "page"); put("page", binding.page) }
             AgentWidgetBinding.Local -> put("kind", "local")
         }
     }
 
-    private fun actionJson(action: AgentWidgetAction): JsonObject = buildJsonObject {
+    internal fun actionJson(action: AgentWidgetAction): JsonObject = buildJsonObject {
         when (action) {
             is AgentWidgetAction.Prompt -> {
                 put("kind", "prompt")
                 put("prompt", action.prompt)
-                action.confirm?.let { put("confirm", it) }
+            }
+            is AgentWidgetAction.Page -> {
+                put("kind", "page")
+                put("page", action.page)
+                put("key", action.key)
+                put("value", action.value)
             }
             AgentWidgetAction.Refresh -> put("kind", "refresh")
             is AgentWidgetAction.Open -> { put("kind", "open"); put("url", action.url) }
         }
+        action.confirm?.let { put("confirm", it) }
     }
 
     fun isSafeId(id: String): Boolean =
@@ -485,7 +601,7 @@ object AgentWidgetParse {
 
     /** [text] within [max] characters; a `$.path` stands for its value, which is cut once it is filled in. */
     private fun cut(text: String, max: Int): String =
-        if (text.length <= max || (text.length <= MAX_PATH && AgentWidgetLogic.PATH.matches(text))) text
+        if (text.length <= max || (text.length <= MAX_PATH && PATH.matches(text))) text
         else text.substring(0, max).trimEnd()
 
     private fun JsonObject.string(key: String): String? =
@@ -510,6 +626,9 @@ object AgentWidgetParse {
             ?.takeIf { it.isFinite() && it == it.toInt().toDouble() }?.toInt()
 
     private fun JsonObject.obj(key: String): JsonObject? = this[key] as? JsonObject
+
+    private fun JsonObject.path(key: String): String? =
+        string(key)?.takeIf { it.length <= MAX_PATH && PATH.matches(it) }
 
     private fun JsonObject.webUrl(key: String): String? =
         string(key)?.trim()?.takeIf { it.length <= MAX_URL && (it.startsWith("https://") || it.startsWith("http://")) }
@@ -554,31 +673,101 @@ object AgentWidgetLogic {
     internal val PATH = Regex("""\$(?:\.[\w-]+|\[\d+])+""")
     private val STEP = Regex("""[\w-]+""")
 
-    /**
-     * [spec] with every `$.path` read from [data], under the same limits as
-     * values written in the spec itself. Bindings and whole buttons stay as
-     * they are, so an answer can't change what a tap does or says it does.
-     */
-    fun filled(spec: AgentWidgetSpec, data: JsonObject?): AgentWidgetSpec {
-        if (spec.binding == null && spec.data == null) return spec
-        fun fill(element: JsonElement): JsonElement = when (element) {
-            is JsonArray -> JsonArray(element.map { fill(it) })
-            is JsonObject -> if ("action" in element) element else JsonObject(element.mapValues { (key, value) -> if (key == "binding") value else fill(value) })
-            is JsonPrimitive -> if (element.isString && PATH.matches(element.content)) valueAt(element.content, data) else element
-        }
-        val drawn = fill(AgentWidgetParse.toJson(spec.copy(data = null))) as JsonObject
-        // A title that has no value yet mustn't make the whole widget unreadable.
-        return AgentWidgetParse.fromJson(drawn) ?: AgentWidgetParse.fromJson(JsonObject(drawn + ("title" to JsonPrimitive("…")))) ?: spec
-    }
-
-    private fun valueAt(path: String, data: JsonObject?): JsonElement =
-        STEP.findAll(path).fold(data as JsonElement?) { node, step ->
+    internal fun valueAt(path: String, data: JsonElement?): JsonElement? =
+        STEP.findAll(path).fold(data) { node, step ->
             when (node) {
                 is JsonObject -> node[step.value]
                 is JsonArray -> step.value.toIntOrNull()?.let(node::getOrNull)
                 else -> null
             }
-        } ?: JsonPrimitive("")
+        }
+
+    private fun present(value: JsonElement?): Boolean = when (value) {
+        null, JsonNull -> false
+        is JsonArray -> value.isNotEmpty()
+        is JsonObject -> value.isNotEmpty()
+        is JsonPrimitive -> value.content.isNotEmpty() && (value.isString || value.booleanOrNull != false)
+    }
+
+    /** Substitute once. Missing or non-scalar fields must never leave a usable key prefix. */
+    private fun expand(template: String, data: JsonElement?): String? {
+        if ('$' !in template) return template
+        val text = StringBuilder()
+        var start = 0
+        for (match in PATH.findAll(template)) {
+            val field = (valueAt(match.value, data) as? JsonPrimitive)?.contentOrNull?.ifEmpty { null } ?: return null
+            text.append(template, start, match.range.first).append(field)
+            start = match.range.last + 1
+        }
+        return text.append(template, start, template.length).toString()
+    }
+
+    private fun resolve(button: AgentWidgetBlock.Button, data: JsonElement?): AgentWidgetBlock.Button? {
+        val action = button.action as? AgentWidgetAction.Page ?: return button
+        val key = expand(action.key, data)?.takeIf(PagesApi.DATA_KEY::matches) ?: return null
+        val value = expand(action.value, data)?.take(AgentWidgetParse.MAX_VALUE) ?: return null
+        return button.copy(action = action.copy(key = key, value = value))
+    }
+
+    private fun AgentWidgetBlock.Repeat.rows(data: JsonObject?): List<AgentWidgetBlock.Repeat> {
+        val list = valueAt(items, data) as? JsonArray ?: return emptyList()
+        val rows = list.map { item ->
+            copy(
+                text = expand(text, item).orEmpty().take(AgentWidgetParse.MAX_VALUE),
+                caption = caption?.let { expand(it, item)?.take(AgentWidgetParse.MAX_CAPTION) },
+                buttons = buttons.mapNotNull { button ->
+                    val resolved = resolve(button, item) ?: return@mapNotNull null
+                    val key = (resolved.action as? AgentWidgetAction.Page)?.key ?: item.hashCode()
+                    resolved.copy(id = "${button.id}:$key")
+                },
+            )
+        }
+        // A key shared by two items cannot identify either one safely.
+        val counts = rows.flatMap { it.buttons }.groupingBy { it.id }.eachCount()
+        return if (counts.values.all { it == 1 }) rows
+        else rows.map { row -> row.copy(buttons = row.buttons.filter { counts[it.id] == 1 }) }
+    }
+
+    private fun AgentWidgetBlock.Repeat.keys() = buttons.mapNotNull { (it.action as? AgentWidgetAction.Page)?.key }
+
+    /** Check the whole list, including items that have moved below the display limit. */
+    fun listedKeys(spec: AgentWidgetSpec, data: JsonObject?): Set<String> =
+        spec.blocks.filterIsInstance<AgentWidgetBlock.Repeat>().flatMap { repeat ->
+            repeat.rows(data).flatMap { it.keys() }
+        }.toSet()
+
+    fun button(record: AgentWidgetRecord, id: String): AgentWidgetBlock.Button? {
+        val data = record.state.data ?: record.spec.data
+        return when (val block = record.spec.blocks.find { it.id == id.substringBefore(':') }) {
+            is AgentWidgetBlock.Button -> block.takeIf { it.id == id }?.let { resolve(it, data) }
+            is AgentWidgetBlock.Repeat -> block.rows(data).flatMap { it.buttons }.singleOrNull { it.id == id }
+            else -> null
+        }
+    }
+
+    /** Both previews and the launcher use the same visibility, limits and item scope. */
+    fun filled(spec: AgentWidgetSpec, data: JsonObject?, state: AgentWidgetState = AgentWidgetState()): AgentWidgetSpec {
+        val hasSource = spec.binding != null || spec.data != null
+        val blocks = buildList {
+            for (block in spec.blocks) {
+                val rule = spec.visibility[block.id]
+                if (rule?.showIf?.let { present(valueAt(it, data)) } == false ||
+                    rule?.hideIf?.let { present(valueAt(it, data)) } == true
+                ) continue
+                when (block) {
+                    is AgentWidgetBlock.Repeat -> addAll(
+                        block.rows(data).asSequence().filterNot { row -> row.keys().any { state.busy(it) } }.take(block.max),
+                    )
+                    is AgentWidgetBlock.Button -> resolve(block, data)?.let { add(it) }
+                    else -> add(AgentWidgetParse.draw(block, data, hasSource))
+                }
+            }
+        }
+        val title = if (hasSource && PATH.matches(spec.title)) {
+            (valueAt(spec.title, data) as? JsonPrimitive)?.contentOrNull?.trim()?.take(AgentWidgetParse.MAX_TITLE)?.ifEmpty { null } ?: "…"
+        } else spec.title
+        return spec.copy(title = title, blocks = blocks)
+    }
 
     /** The prompt of a widget-wide binding, with the fields the blocks read, so the answer can fill them. */
     fun dataPrompt(spec: AgentWidgetSpec, prompt: String): String {
@@ -665,6 +854,7 @@ object AgentWidgetLogic {
      * blocks that are still counters. The next refresh fills the rest.
      */
     fun carryState(old: AgentWidgetSpec, new: AgentWidgetSpec, state: AgentWidgetState): AgentWidgetState {
+        val samePageSource = old.blocks == new.blocks && old.binding == new.binding && old.data == new.data
         val before = old.blocks.associateBy { it.id }
         val same = new.blocks.filter { block -> before[block.id]?.let(::source) == source(block) }.map { it.id }.toSet()
         return state.copy(
@@ -672,6 +862,8 @@ object AgentWidgetLogic {
             items = state.items.filterKeys { it in same },
             counters = state.counters.filterKeys { it in same },
             running = state.running.filterKeys { it in same },
+            saving = if (samePageSource) state.saving else emptyMap(),
+            hidden = if (samePageSource) state.hidden else emptyMap(),
             error = null,
             data = state.data.takeIf { old.binding == new.binding && old.data == new.data },
         )
@@ -696,15 +888,19 @@ object AgentWidgetLogic {
         is AgentWidgetBlock.Text -> "text" to block.binding
         is AgentWidgetBlock.ListBlock -> "list" to block.binding
         is AgentWidgetBlock.Button -> "button" to block.action
+        is AgentWidgetBlock.Repeat -> block
         is AgentWidgetBlock.Counter -> "counter"
         is AgentWidgetBlock.Input -> "input"
         is AgentWidgetBlock.Stat, is AgentWidgetBlock.Progress, is AgentWidgetBlock.Chart -> "data"
     }
 
-    /** Identifies one exact prompt action, so a confirmation can't carry over to an edited one. */
-    fun actionKey(action: AgentWidgetAction.Prompt): String {
+    /** Identifies one exact action, so a confirmation can't carry over to an edited one. */
+    fun actionKey(action: AgentWidgetAction): String {
+        // Preserve confirmations already armed for existing prompt buttons.
+        val text = if (action is AgentWidgetAction.Prompt) action.prompt + "\u0000" + action.confirm.orEmpty()
+        else AgentWidgetParse.actionJson(action).toString()
         val digest = java.security.MessageDigest.getInstance("SHA-256")
-            .digest((action.prompt + "\u0000" + action.confirm.orEmpty()).toByteArray(Charsets.UTF_8))
+            .digest(text.toByteArray(Charsets.UTF_8))
         return digest.take(8).joinToString("") { "%02x".format(it) }
     }
 
@@ -756,7 +952,10 @@ object AgentWidgetCodec {
         put("callsToday", state.callsToday)
         state.error?.let { put("error", it) }
         state.data?.let { put("data", it) }
-        put("running", buildJsonObject { state.running.forEach { (k, v) -> put(k, v) } })
+        fun times(entries: Map<String, Long>) = buildJsonObject { entries.forEach { (k, v) -> put(k, v) } }
+        put("running", times(state.running))
+        if (state.saving.isNotEmpty()) put("saving", times(state.saving))
+        if (state.hidden.isNotEmpty()) put("hidden", times(state.hidden))
     }
 
     fun decodeState(element: JsonElement?): AgentWidgetState {
@@ -765,6 +964,7 @@ object AgentWidgetCodec {
             (obj[key] as? JsonObject).orEmpty().mapNotNull { (k, v) ->
                 (v as? JsonPrimitive)?.contentOrNull?.let { k to it }
             }.toMap()
+        fun times(key: String) = stringMap(key).mapNotNull { (k, v) -> v.toLongOrNull()?.let { k to it } }.toMap()
         return AgentWidgetState(
             values = stringMap("values"),
             items = (obj["items"] as? JsonObject).orEmpty().mapNotNull { (k, v) ->
@@ -778,9 +978,9 @@ object AgentWidgetCodec {
             callsDate = (obj["callsDate"] as? JsonPrimitive)?.contentOrNull.orEmpty(),
             callsToday = (obj["callsToday"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull() ?: 0,
             error = (obj["error"] as? JsonPrimitive)?.contentOrNull,
-            running = (obj["running"] as? JsonObject).orEmpty().mapNotNull { (k, v) ->
-                (v as? JsonPrimitive)?.contentOrNull?.toLongOrNull()?.let { k to it }
-            }.toMap(),
+            running = times("running"),
+            saving = times("saving"),
+            hidden = times("hidden"),
             data = obj["data"] as? JsonObject,
         )
     }

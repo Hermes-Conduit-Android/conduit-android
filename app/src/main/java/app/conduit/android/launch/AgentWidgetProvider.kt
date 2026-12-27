@@ -20,6 +20,7 @@ import app.conduit.android.data.AgentWidgetLogic
 import app.conduit.android.data.AgentWidgetRecord
 import app.conduit.android.data.AgentWidgetStore
 import app.conduit.android.data.tr
+import app.conduit.android.data.trf
 import kotlin.math.roundToInt
 
 /**
@@ -103,17 +104,24 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 refreshRecord(context, widgetId)
             }
             TAP_BUTTON -> {
-                val block = record.spec.blocks.firstOrNull { it.id == blockId } as? AgentWidgetBlock.Button ?: return
+                val block = AgentWidgetLogic.button(record, blockId) ?: return
+                val expected = intent.getStringExtra(AgentWidgetJobService.EXTRA_ACTION_KEY)
+                if (block.action is AgentWidgetAction.Page || expected != null) {
+                    if (intent.getStringExtra(EXTRA_NONCE) != record.nonce ||
+                        expected != AgentWidgetLogic.actionKey(block.action)
+                    ) return
+                }
+                if (block.action is AgentWidgetAction.Page && record.state.busy(block.action.key)) return
                 when (val action = block.action) {
                     AgentWidgetAction.Refresh -> AgentWidgetJobService.refreshNow(context, widgetId)
                     is AgentWidgetAction.Open -> openUrl(context, action.url)
-                    is AgentWidgetAction.Prompt -> {
+                    is AgentWidgetAction.Prompt, is AgentWidgetAction.Page -> {
                         val key = AgentWidgetStore.confirmKey(appWidgetId, record, blockId, action)
                         if (action.confirm != null && !AgentWidgetStore.consumeConfirm(context, key)) {
                             AgentWidgetStore.armConfirm(context, key)
                             refreshRecord(context, widgetId)
                         } else {
-                            AgentWidgetJobService.runPrompt(context, record, blockId, action)
+                            AgentWidgetJobService.runAction(context, record, block)
                         }
                     }
                 }
@@ -152,11 +160,23 @@ class AgentWidgetProvider : AppWidgetProvider() {
             val views = RemoteViews(context.packageName, R.layout.widget_agent)
             views.removeAllViews(R.id.widget_agent_blocks)
             val shown = record.shown
+            val height = AppWidgetManager.getInstance(context).getAppWidgetOptions(appWidgetId)
+                .getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT)
+            val compact = height in 1..129 && shown.blocks.any { it is AgentWidgetBlock.Repeat }
+            val title = shown.showTitle && !compact
             views.setTextViewText(R.id.widget_agent_title, shown.title)
-            views.setViewVisibility(R.id.widget_agent_title, if (shown.showTitle) View.VISIBLE else View.GONE)
+            views.setViewVisibility(R.id.widget_agent_title, if (title) View.VISIBLE else View.GONE)
             views.setOnClickPendingIntent(R.id.widget_agent_root, tap(context, appWidgetId, record.id, "", TAP_TITLE))
+            // Leave room for the padding, footer and optional title before fitting whole buttons.
+            var remaining = if (height > 0) height - (if (title) 72 else 52) else Int.MAX_VALUE
             for (block in shown.blocks) {
-                views.addView(R.id.widget_agent_blocks, blockView(context, appWidgetId, record, block))
+                val stacked = block is AgentWidgetBlock.Repeat && block.buttons.isNotEmpty() && remaining >= 90 &&
+                    contentWidthDp(context, appWidgetId) < 112 * block.buttons.size * context.resources.configuration.fontScale
+                if (block is AgentWidgetBlock.Repeat) {
+                    if (remaining < 52) continue
+                    remaining -= if (stacked) 90 else 52
+                }
+                views.addView(R.id.widget_agent_blocks, blockView(context, appWidgetId, record, block, stacked))
             }
             val updated = AgentWidgetLogic.updatedLabel(record.state.updatedAt)
             val footer = when {
@@ -169,7 +189,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
             return views
         }
 
-        private fun blockView(context: Context, appWidgetId: Int, record: AgentWidgetRecord, block: AgentWidgetBlock): RemoteViews =
+        private fun blockView(context: Context, appWidgetId: Int, record: AgentWidgetRecord, block: AgentWidgetBlock, stacked: Boolean): RemoteViews =
             when (block) {
                 is AgentWidgetBlock.Text -> RemoteViews(context.packageName, R.layout.widget_agent_text).apply {
                     setTextOrHide(R.id.agent_text_label, block.label)
@@ -214,18 +234,14 @@ class AgentWidgetProvider : AppWidgetProvider() {
                     setOnClickPendingIntent(R.id.agent_counter_minus, tap(context, appWidgetId, record.id, block.id, TAP_COUNTER_MINUS))
                     setOnClickPendingIntent(R.id.agent_counter_plus, tap(context, appWidgetId, record.id, block.id, TAP_COUNTER_PLUS))
                 }
-                is AgentWidgetBlock.Button -> RemoteViews(context.packageName, R.layout.widget_agent_button).apply {
-                    val armed = block.action is AgentWidgetAction.Prompt &&
-                        block.action.confirm != null &&
-                        AgentWidgetStore.isConfirmArmed(
-                            context,
-                            AgentWidgetStore.confirmKey(appWidgetId, record, block.id, block.action),
-                        )
-                    setTextViewText(
-                        R.id.agent_button_label,
-                        if (armed) (block.action as AgentWidgetAction.Prompt).confirm ?: block.label else block.label,
-                    )
-                    setOnClickPendingIntent(R.id.agent_button_label, tap(context, appWidgetId, record.id, block.id, TAP_BUTTON))
+                is AgentWidgetBlock.Repeat -> {
+                    val title = listOfNotNull(block.text, block.caption).joinToString("\n")
+                    itemView(context, appWidgetId, record, block.buttons, title, stacked)
+                }
+                is AgentWidgetBlock.Button -> if (block.action is AgentWidgetAction.Page) {
+                    itemView(context, appWidgetId, record, listOf(block), null, false)
+                } else RemoteViews(context.packageName, R.layout.widget_agent_button).apply {
+                    setButton(context, appWidgetId, record, R.id.agent_button_label, block, null)
                     val result = AgentWidgetLogic.buttonResult(block.id, record.state) ?: tr("Didn't finish — check the chat")
                     setTextOrHide(R.id.agent_button_result, result)
                 }
@@ -234,6 +250,31 @@ class AgentWidgetProvider : AppWidgetProvider() {
                     setOnClickPendingIntent(R.id.agent_input_hint, tap(context, appWidgetId, record.id, block.id, TAP_INPUT))
                 }
             }
+
+        private fun itemView(
+            context: Context, id: Int, record: AgentWidgetRecord, buttons: List<AgentWidgetBlock.Button>, title: String?, stacked: Boolean,
+        ) = RemoteViews(context.packageName, R.layout.widget_agent_repeat).apply {
+            setTextOrHide(R.id.agent_repeat_heading, title.takeIf { stacked })
+            setTextOrHide(R.id.agent_repeat_text, title.takeUnless { stacked })
+            listOf(R.id.agent_repeat_first, R.id.agent_repeat_second).forEachIndexed { index, view ->
+                val button = buttons.getOrNull(index)
+                if (button == null) setViewVisibility(view, View.GONE)
+                else setButton(context, id, record, view, button, title?.substringBefore('\n'))
+            }
+        }
+
+        private fun RemoteViews.setButton(
+            context: Context, id: Int, record: AgentWidgetRecord, view: Int, button: AgentWidgetBlock.Button, item: String?,
+        ) {
+            val action = button.action
+            val label = action.confirm?.takeIf {
+                AgentWidgetStore.isConfirmArmed(context, AgentWidgetStore.confirmKey(id, record, button.id, action))
+            } ?: button.label
+            setTextViewText(view, label)
+            if (item != null) setContentDescription(view, trf("%s, %s", label, item))
+            val key = if (action is AgentWidgetAction.Page) AgentWidgetLogic.actionKey(action) else null
+            setOnClickPendingIntent(view, tap(context, id, record.id, button.id, TAP_BUTTON, key, record.nonce))
+        }
 
         private fun RemoteViews.setTextOrHide(id: Int, text: String?) {
             setTextViewText(id, text.orEmpty())
@@ -274,12 +315,19 @@ class AgentWidgetProvider : AppWidgetProvider() {
             widgetId: String,
             blockId: String,
             tap: String,
+            actionKey: String? = null,
+            nonce: String? = null,
         ): PendingIntent {
             val intent = Intent(context, AgentWidgetProvider::class.java).apply {
                 action = ACTION_TAP
                 // The data URI makes each control its own PendingIntent (extras don't count).
                 data = Uri.Builder().scheme("conduit-widget-tap").authority(appWidgetId.toString())
-                    .appendPath(widgetId).appendPath(blockId.ifEmpty { "-" }).appendPath(tap).build()
+                    .appendPath(widgetId).appendPath(blockId.ifEmpty { "-" }).appendPath(tap)
+                    .apply { if (actionKey != null) appendPath(nonce).appendPath(actionKey) }.build()
+                if (actionKey != null) {
+                    putExtra(EXTRA_NONCE, nonce)
+                    putExtra(AgentWidgetJobService.EXTRA_ACTION_KEY, actionKey)
+                }
                 putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
                 putExtra(EXTRA_WIDGET_ID, widgetId)
                 putExtra(EXTRA_BLOCK_ID, blockId)

@@ -16,6 +16,7 @@ import app.conduit.android.data.AgentWidgetRecord
 import app.conduit.android.data.AgentWidgetSpec
 import app.conduit.android.data.AgentWidgetStore
 import app.conduit.android.data.tr
+import app.conduit.android.net.DashboardHttpException
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
@@ -23,11 +24,12 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * Background work for agent-built widgets: the periodic binding refresh
  * (JobScheduler, the platform scheduler the app already uses; 15–60 minutes
- * per the spec's `refresh_minutes`), "refresh now", and button prompts.
+ * per the spec's `refresh_minutes`), "refresh now", button prompts and page saves.
  *
  * Every button tap gets its own job id, so a refresh (or another tap) never
  * replaces or cancels an action that may already have reached the agent.
@@ -49,7 +51,9 @@ class AgentWidgetJobService : JobService() {
         // and a replacement with the same id can't be removed by an old run.
         val job = app.appScope.launch(start = CoroutineStart.LAZY) {
             try {
-                if (actionKey != null && widgetId != null && blockId != null && nonce != null) {
+                if (extras.containsKey(PAGE_KEY)) {
+                    savePage(this@AgentWidgetJobService, app, extras)
+                } else if (actionKey != null && widgetId != null && blockId != null && nonce != null) {
                     runPromptAction(app, widgetId, nonce, blockId, actionKey)
                 } else {
                     AgentWidgetRefresh.refresh(this@AgentWidgetJobService, app, widgetId)
@@ -85,7 +89,7 @@ class AgentWidgetJobService : JobService() {
         // The nonce pins this to the exact record that was tapped; a deleted
         // widget's job never writes into a newer one with the same id.
         val record = AgentWidgetStore.get(context, widgetId)?.takeIf { it.nonce == nonce } ?: return
-        val action = (record.spec.blocks.firstOrNull { it.id == blockId } as? AgentWidgetBlock.Button)?.action
+        val action = AgentWidgetLogic.button(record, blockId)?.action
             as? AgentWidgetAction.Prompt
         fun show(text: String, inFlight: Boolean = false) {
             AgentWidgetStore.updateState(context, widgetId, nonce) {
@@ -121,6 +125,9 @@ class AgentWidgetJobService : JobService() {
         private const val JOB_ID_ACTION_FIRST = 42200
         private const val JOB_ID_ACTION_SLOTS = 500
         const val EXTRA_ACTION_KEY = "app.conduit.android.extra.AGENT_WIDGET_ACTION_KEY"
+        private const val HIDE_MS = 24 * 60 * 60_000L
+        private const val PAGE_KEY = "page_key"
+        private const val STARTED = "started"
         private const val PREFS = "conduit_agent_widget_jobs"
         private const val KEY_NEXT_ACTION = "next_action"
 
@@ -162,21 +169,89 @@ class AgentWidgetJobService : JobService() {
             s.schedule(info)
         }
 
-        /** Runs a confirmed button's prompt in its own job and puts the reply under the button. */
-        fun runPrompt(context: Context, record: AgentWidgetRecord, blockId: String, action: AgentWidgetAction.Prompt) {
-            val s = scheduler(context) ?: return
+        /** Reserve each key before scheduling so another tap cannot queue it twice. */
+        fun runAction(context: Context, record: AgentWidgetRecord, block: AgentWidgetBlock.Button) {
+            val action = block.action
+            val page = action as? AgentWidgetAction.Page
+            val started = System.currentTimeMillis()
+            if (page != null) {
+                var accepted = false
+                AgentWidgetStore.update(context, record.id, record.nonce) { latest ->
+                    if (latest.state.busy(page.key) || AgentWidgetLogic.button(latest, block.id) != block) return@update latest
+                    accepted = true
+                    val saving = latest.state.saving.filterValues { started - it in 0..AgentWidgetLogic.ACTION_STALE_MS }
+                    latest.copy(state = latest.state.copy(saving = saving + (page.key to started), error = null))
+                }
+                if (!accepted) return
+            }
             val extras = PersistableBundle().apply {
                 putString(AgentWidgetProvider.EXTRA_WIDGET_ID, record.id)
                 putString(AgentWidgetProvider.EXTRA_NONCE, record.nonce)
-                putString(AgentWidgetProvider.EXTRA_BLOCK_ID, blockId)
+                putString(AgentWidgetProvider.EXTRA_BLOCK_ID, block.id)
                 putString(EXTRA_ACTION_KEY, AgentWidgetLogic.actionKey(action))
+                if (page != null) {
+                    putString(PAGE_KEY, page.key)
+                    putLong(STARTED, started)
+                }
             }
             val info = JobInfo.Builder(nextActionJobId(context), ComponentName(context, AgentWidgetJobService::class.java))
                 .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
                 .setExtras(extras)
                 .setOverrideDeadline(1_000L)
                 .build()
-            s.schedule(info)
+            val scheduled = runCatching { scheduler(context)?.schedule(info) }.getOrNull()
+            if (page != null && scheduled != JobScheduler.RESULT_SUCCESS) {
+                finishPage(context, record, page.key, started, tr("Couldn't start the save"))
+            }
+        }
+
+        internal suspend fun savePage(context: Context, app: ConduitApp, extras: PersistableBundle) {
+            val id = extras.getString(AgentWidgetProvider.EXTRA_WIDGET_ID) ?: return
+            val key = extras.getString(PAGE_KEY) ?: return
+            val started = extras.getLong(STARTED)
+            val record = AgentWidgetStore.get(context, id) ?: return
+            if (record.nonce != extras.getString(AgentWidgetProvider.EXTRA_NONCE) || record.state.saving[key] != started) return
+            var error: String? = tr("Save interrupted")
+            try {
+                val blockId = extras.getString(AgentWidgetProvider.EXTRA_BLOCK_ID).orEmpty()
+                val action = AgentWidgetLogic.button(record, blockId)?.action as? AgentWidgetAction.Page
+                if (action?.key != key || AgentWidgetLogic.actionKey(action) != extras.getString(EXTRA_ACTION_KEY)) {
+                    error = tr("Changed — tap again")
+                    return
+                }
+                val pages = AgentWidgetRefresh.pages(app, record)
+                if (pages == null) {
+                    error = if (app.appLock.locked.value) tr("Unlock Conduit to save") else tr("Switch to this widget's dashboard and profile")
+                    return
+                }
+                pages.save(action.page, key, JsonPrimitive(action.value))
+                error = null
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                error = when ((e as? DashboardHttpException)?.status) {
+                    0 -> tr("Can't reach the dashboard")
+                    401, 403 -> tr("No permission to save")
+                    404 -> tr("Page not found")
+                    else -> tr("The page didn't accept the save")
+                }
+            } finally {
+                finishPage(context, record, key, started, error)
+            }
+        }
+
+        private fun finishPage(context: Context, record: AgentWidgetRecord, key: String, started: Long, error: String?) {
+            AgentWidgetStore.update(context, record.id, record.nonce) { latest ->
+                val state = latest.state
+                if (state.saving[key] != started) return@update latest
+                val now = System.currentTimeMillis()
+                val hidden = state.hidden.filterValues { it > now }.toMutableMap()
+                if (error == null) {
+                    val listed = key in AgentWidgetLogic.listedKeys(latest.spec, state.data ?: latest.spec.data)
+                    hidden[key] = now + if (listed) HIDE_MS else 1_000L
+                }
+                latest.copy(state = state.copy(saving = state.saving - key, hidden = hidden, error = error ?: state.error))
+            }
+            AgentWidgetProvider.refreshRecord(context, record.id)
         }
 
         /** A fresh id from a ring of slots, skipping any still pending or running. */

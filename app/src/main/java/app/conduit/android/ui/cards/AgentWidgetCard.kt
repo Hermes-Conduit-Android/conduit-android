@@ -54,6 +54,7 @@ import app.conduit.android.launch.AgentWidgetProvider
 import app.conduit.android.ui.farAuthorProfile
 import app.conduit.android.ui.permissions
 import app.conduit.android.ui.theme.ConduitColors
+import app.conduit.android.ui.theme.ConduitSpacing
 
 /**
  * The chat card for an agent-built widget (#365): a preview of the spec the
@@ -156,10 +157,17 @@ fun AgentWidgetCard(spec: AgentWidgetSpec, cardKey: String? = null, dashboardId:
 @Composable
 internal fun AgentWidgetBlocks(spec: AgentWidgetSpec, state: AgentWidgetState) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (block in AgentWidgetLogic.filled(spec, state.data ?: spec.data).blocks) {
+        for (block in AgentWidgetLogic.filled(spec, state.data ?: spec.data, state).blocks) {
             when (block) {
                 is AgentWidgetBlock.Text -> PreviewText(block.label, AgentWidgetLogic.textValue(block, state).ifBlank { "…" })
                 is AgentWidgetBlock.ListBlock -> PreviewText(block.label, AgentWidgetLogic.listText(block, state).ifBlank { "…" })
+                is AgentWidgetBlock.Repeat -> Column {
+                    Text(block.text, color = ConduitColors.TextPrimary, fontSize = 14.sp)
+                    PreviewNote(block.caption)
+                    Row(horizontalArrangement = Arrangement.spacedBy(ConduitSpacing.SM)) {
+                        block.buttons.forEach { Text(it.label, color = ConduitColors.Accent, modifier = Modifier.weight(1f)) }
+                    }
+                }
                 is AgentWidgetBlock.Stat -> PreviewStat(block)
                 is AgentWidgetBlock.Progress -> PreviewProgress(block)
                 is AgentWidgetBlock.Chart -> PreviewChart(block)

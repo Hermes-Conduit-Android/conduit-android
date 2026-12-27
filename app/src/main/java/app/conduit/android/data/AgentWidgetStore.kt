@@ -232,7 +232,7 @@ object AgentWidgetStore {
         return armed
     }
 
-    fun confirmKey(appWidgetId: Int, record: AgentWidgetRecord, blockId: String, action: AgentWidgetAction.Prompt): String =
+    fun confirmKey(appWidgetId: Int, record: AgentWidgetRecord, blockId: String, action: AgentWidgetAction): String =
         listOf(appWidgetId.toString(), record.id, record.nonce, blockId, AgentWidgetLogic.actionKey(action)).joinToString(":")
 
     private fun write(context: Context, records: List<AgentWidgetRecord>) {

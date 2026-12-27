@@ -10,6 +10,7 @@ import app.conduit.android.data.AgentWidgetRecord
 import app.conduit.android.data.AgentWidgetStore
 import app.conduit.android.data.Connection
 import app.conduit.android.data.CronParse
+import app.conduit.android.data.PagesApi
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
 import app.conduit.android.net.SocketState
@@ -231,6 +232,10 @@ object AgentWidgetRefresh {
                             values = latest.state.values + result.values,
                             items = latest.state.items + result.items,
                             data = result.data ?: latest.state.data,
+                            hidden = if (result.data == null || latest.state.hidden.isEmpty()) latest.state.hidden else {
+                                val listed = AgentWidgetLogic.listedKeys(record.spec, result.data)
+                                latest.state.hidden.filter { (key, until) -> key in listed && until > now }
+                            },
                             error = result.error,
                             updatedAt = System.currentTimeMillis(),
                         ),
@@ -245,6 +250,15 @@ object AgentWidgetRefresh {
 
     internal fun owned(app: ConduitApp, record: AgentWidgetRecord): Boolean =
         AgentWidgetLogic.ownsDashboard(record.dashboardId, app.dashboardRegistry.activeId())
+
+    internal fun pages(app: ConduitApp, record: AgentWidgetRecord): PagesApi? {
+        val active = app.dashboardRegistry.active() ?: return null
+        if (app.appLock.locked.value || !active.signedIn || !AgentWidgetLogic.ownsDashboard(record.dashboardId, active.id) ||
+            active.profile.ifBlank { "default" } != record.profile ||
+            app.connection.savedCredentials()?.profile?.ifBlank { "default" } != record.profile
+        ) return null
+        return app.connection.pagesApi(record.profile, active.baseUrl)
+    }
 
     /** What one refresh found. A source that failed leaves its last values alone and says why in [error]. */
     private class Resolved {
@@ -296,6 +310,8 @@ object AgentWidgetRefresh {
                     ?.let { cronOutput(app.connection, it, binding.job, record.profile) }
             AgentWidgetBinding.Pulse -> pulseValue(app)
             is AgentWidgetBinding.Url -> urlBody(binding.url)
+            is AgentWidgetBinding.Page -> (pages(app, record) ?: throw IOException(tr("Switch to this widget's profile")))
+                .data(binding.page).toString()
             AgentWidgetBinding.Local -> null
         }
 
