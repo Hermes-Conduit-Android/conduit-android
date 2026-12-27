@@ -298,6 +298,7 @@ class AgentWidgetJobService : JobService() {
                     val offers = latest.state.offers.filterValues { started - it in 0 until AgentWidgetLogic.UNDO_MS }
                     latest.copy(state = latest.state.copy(
                         saving = saving + (key to started), savedUntil = 0, error = null,
+                        undoing = latest.state.undoing - key, // An older Undo still waiting must not replace this choice.
                         offers = if (action.undo == null) offers else offers + (AgentWidgetLogic.actionKey(action) to started),
                     ))
                 }

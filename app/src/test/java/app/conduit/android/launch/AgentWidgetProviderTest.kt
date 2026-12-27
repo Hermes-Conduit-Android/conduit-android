@@ -13,6 +13,7 @@ import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
 import android.graphics.drawable.BitmapDrawable
 import android.os.Bundle
+import android.os.PersistableBundle
 import android.util.SizeF
 import android.view.View
 import android.view.ViewGroup
@@ -1094,26 +1095,33 @@ class AgentWidgetProviderTest {
     }
 
     @Test
-    fun anOldUndoLeavesALaterTapsSave() = runBlocking {
+    fun aLaterTapCancelsAnUndoStillWaiting() = runBlocking {
         MockWebServer().use { server ->
             val app = signedInApp(Credentials(server.url("/").toString(), AuthMode.Token("test")))
             val record = AgentWidgetStore.createOrUpdate(context, reversible, app.dashboardRegistry.activeId()!!, "default")
             AgentWidgetStore.bind(context, appWidgetId, record.id)
             val provider = AgentWidgetProvider()
-            nextTap()
-            provider.onReceive(context, tap(rows().findViewById(R.id.agent_repeat_first)))
-            nextTap()
-            provider.onReceive(context, tap(inflate(appWidgetId).findViewById(R.id.agent_repeat_first)))
-            val undo = jobs().single { it.extras.containsKey("undo") }
-            val key = undo.extras.getString("page_key")!!
-            val later = undo.extras.getLong("started") + 1
-            // Both jobs waited so long that the button could be tapped again.
-            AgentWidgetStore.updateState(context, record.id) { it.copy(saving = mapOf(key to later)) }
+            fun tapFirst() {
+                nextTap()
+                provider.onReceive(context, tap(inflate(appWidgetId).findViewById(R.id.agent_repeat_first)))
+            }
+            tapFirst()
+            tapFirst()
+            val undo = PersistableBundle(jobs().single { it.extras.containsKey("undo") }.extras)
+            val key = undo.getString("page_key")!!
+            // Both jobs have waited so long that the button can be tapped again.
+            val old = System.currentTimeMillis() - AgentWidgetLogic.ACTION_STALE_MS - 1_000
+            undo.putLong("started", old)
+            AgentWidgetStore.updateState(context, record.id) { it.copy(saving = mapOf(key to old), undoing = mapOf(key to old)) }
+            val before = jobs().map { it.id }
+            tapFirst()
+            val save = jobs().single { it.id !in before && it.extras.containsKey("page_key") }
             server.enqueue(MockResponse().setBody("{}"))
-            AgentWidgetJobService.savePage(context, app, undo.extras)
-            val state = AgentWidgetStore.get(context, record.id)!!.state
-            assertEquals(mapOf(key to later), state.saving)
-            assertTrue(state.undoing.isEmpty())
+            AgentWidgetJobService.savePage(context, app, save.extras)
+            AgentWidgetJobService.savePage(context, app, undo)
+            assertEquals(1, server.requestCount)
+            assertEquals("""{"value":"done"}""", server.takeRequest().body.readUtf8())
+            assertTrue(AgentWidgetStore.get(context, record.id)!!.state.undoing.isEmpty())
         }
     }
 
