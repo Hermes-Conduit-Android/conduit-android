@@ -1078,6 +1078,22 @@ class AgentWidgetProviderTest {
     }
 
     @Test
+    fun aRefreshEndsQuietlyWhenItsWidgetIsReplacedMeanwhile() = runBlocking {
+        val app = signedInApp(Credentials("http://localhost/", AuthMode.Token("test")))
+        val spec = todayWidget.copy(health = setOf(WidgetTotal.STEPS))
+        val record = AgentWidgetStore.createOrUpdate(context, spec, app.dashboardRegistry.activeId()!!, "default")
+        suspend fun refresh(meanwhile: () -> Unit) = AgentWidgetRefresh.refresh(
+            context, app, record.id, manual = true, online = false, nonce = record.nonce,
+            local = { meanwhile(); AgentWidgetHealth("today", "UTC", 1L, emptyMap(), false) },
+        )
+        fun finished() = AgentWidgetStore.refreshFinished.value[record.id] ?: 0L
+        refresh {}
+        assertEquals(1L, finished())
+        refresh { AgentWidgetStore.delete(context, record.id) }
+        assertEquals(1L, finished())
+    }
+
+    @Test
     fun anOldUndoLeavesALaterTapsSave() = runBlocking {
         MockWebServer().use { server ->
             val app = signedInApp(Credentials(server.url("/").toString(), AuthMode.Token("test")))

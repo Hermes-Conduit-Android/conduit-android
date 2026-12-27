@@ -245,7 +245,8 @@ object AgentWidgetRefresh {
         },
     ) {
         // The tapped widget is gone: whatever has its id now hears nothing of this refresh.
-        if (nonce != null && AgentWidgetStore.get(context, widgetId.orEmpty())?.nonce != nonce) return
+        fun replaced() = nonce != null && AgentWidgetStore.get(context, widgetId.orEmpty())?.nonce != nonce
+        if (replaced()) return
         try {
             val now = System.currentTimeMillis()
             val records = AgentWidgetStore.all(context).filter { record ->
@@ -295,7 +296,7 @@ object AgentWidgetRefresh {
                 }
             }
         } finally {
-            if (widgetId != null) {
+            if (widgetId != null && !replaced()) {
                 AgentWidgetStore.noteRefreshFinished(widgetId)
                 AgentWidgetJobService.refreshed(context.applicationContext, widgetId)
             }
