@@ -1473,7 +1473,10 @@ class DirectHostPushWatcher(
         const val ROOM_APPROVALS_PATH = "/api/plugins/conduit_push/rooms/approvals"
         const val FEED_REPORTS_PATH = "${FeedsApi.PATH}/reports"
 
-        /** New reports looked at in one sweep; older ones wait unread in the Inbox. */
+        /**
+         * New reports looked at in one sweep; older ones wait unread in the Inbox. Each is a notification
+         * of its own, and past 50 (25 on Android 10) Android drops an app's new ones, approvals included.
+         */
         private const val FEED_REPORTS_LIMIT = 20
         private const val FEED_REPORT_MAX_AGE_SECONDS = 24 * 60 * 60
         const val LINK_ASKS_PATH = "/api/plugins/conduit_push/links/asks"

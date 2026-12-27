@@ -467,8 +467,8 @@ class NotificationAutoDismissTest {
         notifier(dash = "dash-1").clearForChat("default", listOf("hermes-bot-main"), includeWaiting = true)
         assertEquals(1, manager.activeNotifications.size)
 
-        // Merging > 32 distinct workstreams keeps the most recent refs/sessions so expanding W33 still clears the group.
-        for (i in 1..34) {
+        // Merging > 128 distinct workstreams keeps the most recent refs/sessions so expanding W33 still clears the group.
+        for (i in 1..130) {
             first.postAlert("background_task.finished", "c-many-$i", sessionId = "ws-s-$i", workRef = "W$i", body = "Done $i", dashboardId = "dash-1")
         }
         assertEquals(2, manager.activeNotifications.size)
@@ -483,6 +483,20 @@ class NotificationAutoDismissTest {
         val workerReplyPending = manager.activeNotifications.first { it.id != NotificationTracker.notificationIdFor("approval.needed", "c-apr-w1", "worker-session-1", null) }
             .notification.actions.first().actionIntent
         assertTrue(mainReplyPending != workerReplyPending)
+    }
+
+    @Test
+    fun aConversationKeepsEveryMessageAndroidDoesAndClearsFromAnyOfTheirChats() {
+        fun post(i: Int) = newNotifier().postAlert(
+            "background_task.finished", "c-$i", workRef = "W$i", body = "Done $i",
+            sessionIds = (1..4).map { "s-$i-$it" },
+        )
+        for (i in 1..30) post(i)
+        assertEquals((6..30).map { "Done $it" }, messagingStyleFor().messages.map { it.text.toString() })
+
+        // The oldest message still shown.
+        newNotifier().clearForChat("default", listOf("s-6-1"))
+        assertEquals(emptySet<Int>(), activeIds())
     }
 
     @Test
