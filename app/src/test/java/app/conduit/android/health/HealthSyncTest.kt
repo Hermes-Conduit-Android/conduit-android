@@ -11,6 +11,8 @@ import app.conduit.android.push.NotificationE2E
 import com.google.crypto.tink.subtle.Hkdf
 import com.google.crypto.tink.subtle.X25519
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.currentTime
+import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -37,6 +39,10 @@ internal class HealthHost(val metrics: List<String>? = null) {
     val batches = ArrayList<JsonObject>()
     val paths = ArrayList<String>()
     var ingestError: DashboardHttpException? = null
+    /** Uploads answered with 429 before the next one is taken. */
+    var busyAnswers = 0
+    /** The batch id of each upload, refused ones too. */
+    val offered = ArrayList<String>()
 
     val call = HostCall { method, path, query, body ->
         paths.add("$method ${path.substringAfterLast("/health")}")
@@ -59,7 +65,9 @@ internal class HealthHost(val metrics: List<String>? = null) {
             }
             path.endsWith("/ingest") -> {
                 ingestError?.let { throw it }
-                val plain = HealthCrypto.scheme.open(body!!, key!!) ?: throw DashboardHttpException(409, "bad_seal")
+                offered += body!!["batch_id"]!!.jsonPrimitive.content
+                if (busyAnswers-- > 0) throw DashboardHttpException(429, "Too many health uploads; try again shortly")
+                val plain = HealthCrypto.scheme.open(body, key!!) ?: throw DashboardHttpException(409, "bad_seal")
                 batches.add(Json.parseToJsonElement(plain.toString(Charsets.UTF_8)).jsonObject)
                 JsonObject(mapOf("ok" to JsonPrimitive(true)))
             }
@@ -85,10 +93,20 @@ internal class FakeSource : HealthDataSource {
     var denyWorkouts = false
     var denyBeforeMillis: Long? = null
     var onRead: (() -> Unit)? = null
+    /** Health Connect's read quota: the reads left before its client throws; null for no quota. */
+    var readsLeft: Int? = null
+    var quotaError: Exception = IllegalStateException("API call quota exceeded")
+    /** One bucket for each hour or day, as a watch worn all the time gives; nothing before this time. */
+    var wornSinceMillis: Long? = null
     override suspend fun buckets(metric: HealthMetric, grain: HealthGrain, fromMillis: Long, toMillis: Long, zone: ZoneId): List<HealthBucket> {
         onRead?.invoke()
         if (metric in deniedMetrics || (denyBeforeMillis != null && fromMillis < denyBeforeMillis!!)) throw SecurityException("denied")
+        readsLeft?.let { if (it == 0) throw quotaError; readsLeft = it - 1 }
         bucketCalls.add(Triple(metric.wire, grain.wire, fromMillis to toMillis))
+        wornSinceMillis?.let { since ->
+            val step = if (grain == HealthGrain.HOUR) H else 24 * H
+            return (fromMillis until toMillis step step).filter { it >= since }.map { HealthBucket(it, it + step, sum = 1234.5) }
+        }
         return listOf(HealthBucket(fromMillis, fromMillis + H, sum = if (metric.aggregation == HealthAggregation.SUM) 10.0 else null, avg = if (metric.aggregation == HealthAggregation.STATS) 60.0 else null))
     }
     override suspend fun sleepSegments(fromMillis: Long, toMillis: Long): List<HealthSleepSegment> { onRead?.invoke(); return segments }
@@ -297,7 +315,7 @@ class HealthSyncTest {
     @Test fun `preferences and state round trip`() {
         val p = HealthSyncPreferences(dest, setOf(HealthCategory.HEART, HealthCategory.SLEEP), HealthHistoryDepth.YEAR, true, listOf("gemini"))
         assertEquals(p, HealthSyncPreferences.fromJson(Json.parseToJsonElement(p.toJson().toString())))
-        val s = HealthSyncState(generation = "g", hostMetrics = setOf("steps"), recentWindows = mapOf("k" to "v"), backfillCursorMillis = 5, destination = dest)
+        val s = HealthSyncState(generation = "g", hostMetrics = setOf("steps"), recentWindows = mapOf("k" to "v"), backfillCursorMillis = 5, olderHoursCursorMillis = 7, destination = dest)
         assertEquals(s, HealthSyncState.fromJson(Json.parseToJsonElement(s.toJson().toString())))
     }
 
@@ -332,5 +350,116 @@ class HealthSyncTest {
         val engine = HealthSyncEngine(Keys(), HealthHost().call, FakeSource().apply { onRead = { stillBound = false } }, "Pixel", now = { noon }, zone = { utc })
         assertEquals(HealthPassOutcome.Aborted, engine.sync(prefs(HealthCategory.ACTIVITY)) { stillBound })
         assertNull(engine.state.lastSyncMillis); assertNull(engine.state.eventsUpToMillis); assertTrue(engine.state.recentWindows.isEmpty())
+    }
+
+    private fun HealthHost.windows(grain: String) =
+        batches.flatMap { it["windows"]!!.jsonArray }.map { it.jsonObject }.filter { it["grain"]!!.jsonPrimitive.content == grain }
+
+    private fun List<JsonObject>.buckets() = sumOf { it["buckets"]!!.jsonArray.size }
+
+    @Test fun `hourly values go as far back as the chosen history, in uploads the host takes`() = runBlocking {
+        val host = HealthHost()
+        val source = FakeSource().apply { wornSinceMillis = 0 }
+        val engine = HealthSyncEngine(Keys(), host.call, source, "Pixel", now = { noon }, zone = { utc })
+        assertEquals(HealthPassOutcome.Synced, engine.sync(prefs(HealthCategory.ACTIVITY).copy(history = HealthHistoryDepth.YEAR)))
+        // Four metrics, a year and today.
+        assertEquals(4 * 366, host.windows("day").buckets())
+        assertEquals(4 * 366 * 24, host.windows("hour").buckets())
+        // health_store.py's MAX_ITEMS and MAX_WINDOWS, and the 2 MiB of JSON that stay under its body limit.
+        host.batches.forEach { batch ->
+            val windows = batch["windows"]!!.jsonArray.map { it.jsonObject }
+            assertTrue(windows.buckets() <= 6_000 && windows.size <= 200)
+            assertTrue(batch.toString().toByteArray().size <= HealthSyncLimits.MAX_BATCH_BYTES)
+        }
+    }
+
+    /** What a version that sent 30 days of hourly values left behind after its walk through [history]. */
+    private suspend fun olderState(host: HealthHost, keys: Keys, p: HealthSyncPreferences): HealthSyncState {
+        val engine = HealthSyncEngine(keys, host.call, FakeSource(), "Pixel", now = { noon }, zone = { utc })
+        engine.sync(p)
+        host.batches.clear()
+        return HealthSyncState.fromJson(JsonObject(engine.state.toJson() - "olderHoursCursor"))
+    }
+
+    @Test fun `after an update the older hours go once, and take nothing from the host`() = runBlocking {
+        val host = HealthHost(metrics = listOf("steps", "heart_rate"))
+        val keys = Keys()
+        val p = prefs(HealthCategory.ACTIVITY, HealthCategory.HEART).copy(history = HealthHistoryDepth.YEAR)
+        val older = olderState(host, keys, p)
+        // The phone keeps 100 days, the host may have the whole year; heart rate isn't allowed any more.
+        val since = HealthDays.startOfDay(noon, utc) - 100 * 24 * H
+        val source = FakeSource().apply { wornSinceMillis = since; deniedMetrics = setOf(HealthMetric.HEART_RATE) }
+        val engine = HealthSyncEngine(keys, host.call, source, "Pixel", initial = older, now = { noon }, zone = { utc })
+        engine.sync(p)
+        val sent = host.batches.flatMap { it["windows"]!!.jsonArray }.map { it.jsonObject }
+        val format = HealthDateFormat(utc)
+        assertEquals(70 * 24, sent.filter { it["to"]!!.jsonPrimitive.content <= format.string(noon - 29 * 24 * H) }.buckets())
+        assertEquals(format.string(since), sent.minOf { it["from"]!!.jsonPrimitive.content })
+        assertTrue(sent.none { it["buckets"]!!.jsonArray.isEmpty() })
+
+        source.bucketCalls.clear()
+        engine.sync(p)
+        // Only the recent days.
+        assertTrue(source.bucketCalls.all { it.third.first > noon - 3 * 24 * H })
+    }
+
+    @Test fun `older hours stopped by the read quota go on in the next pass`() = runBlocking {
+        val host = HealthHost(metrics = listOf("steps"))
+        val keys = Keys()
+        val p = prefs(HealthCategory.ACTIVITY).copy(history = HealthHistoryDepth.YEAR)
+        val older = olderState(host, keys, p)
+        val source = FakeSource().apply { readsLeft = 4 }
+        val engine = HealthSyncEngine(keys, host.call, source, "Pixel", initial = older, now = { noon }, zone = { utc })
+        assertTrue(engine.sync(p) is HealthPassOutcome.Failed)
+        // Two reads for the recent days, then two months.
+        assertEquals(HealthDays.startOfDay(noon, utc) - 90 * 24 * H, engine.state.olderHoursCursorMillis)
+        source.readsLeft = null
+        assertEquals(HealthPassOutcome.Synced, engine.sync(p))
+        val hours = source.bucketCalls.filter { it.second == "hour" }.map { it.third }.filter { it.second < noon - 29 * 24 * H }
+        assertEquals(hours.size, hours.toSet().size)
+        assertEquals(engine.state.historyStartMillis, hours.minOf { it.first })
+    }
+
+    @Test fun `months without a value aren't read by the hour`() = runBlocking {
+        val source = FakeSource().apply { wornSinceMillis = noon - 40 * 24 * H }
+        val host = HealthHost(metrics = listOf("steps"))
+        val engine = HealthSyncEngine(Keys(), host.call, source, "Pixel", now = { noon }, zone = { utc })
+        engine.sync(prefs(HealthCategory.ACTIVITY).copy(history = HealthHistoryDepth.YEAR))
+        val daily = source.bucketCalls.count { it.second == "day" }
+        assertEquals(3, source.bucketCalls.count { it.second == "hour" })
+        // The host still hears that those hours are empty.
+        assertEquals(daily, host.windows("hour").size)
+    }
+
+    @Test fun `a used up read quota keeps the place and the next pass goes on from it`() {
+        listOf(IllegalStateException("API call quota exceeded"), UnsupportedOperationException("quota")).forEach(::checkQuota)
+    }
+
+    private fun checkQuota(error: Exception) = runBlocking {
+        val source = FakeSource().apply { readsLeft = 7; quotaError = error }
+        val engine = HealthSyncEngine(Keys(), HealthHost(metrics = listOf("steps")).call, source, "Pixel", now = { noon }, zone = { utc })
+        val p = prefs(HealthCategory.ACTIVITY).copy(history = HealthHistoryDepth.YEAR)
+        assertTrue(engine.sync(p) is HealthPassOutcome.Failed)
+        // Two reads for the recent days and two for each of two months; the seventh is a month that didn't go.
+        val reached = engine.state.backfillCursorMillis!!
+        assertEquals(HealthDays.addDays(HealthDays.startOfDay(noon, utc), -62, utc), reached)
+        source.readsLeft = null
+        source.bucketCalls.clear()
+        assertEquals(HealthPassOutcome.Synced, engine.sync(p))
+        assertTrue(source.bucketCalls.drop(2).all { it.third.second <= reached })
+        assertEquals(engine.state.historyStartMillis, engine.state.backfillCursorMillis)
+    }
+
+    @Test fun `a host that is busy gets the same upload again, for a minute`() = runTest {
+        val host = HealthHost().apply { busyAnswers = 5 }
+        val engine = HealthSyncEngine(Keys(), host.call, FakeSource(), "Pixel", now = { noon }, zone = { utc })
+        assertEquals(HealthPassOutcome.Synced, engine.sync(prefs(HealthCategory.ACTIVITY)))
+        assertEquals(62_000L, currentTime)
+        assertEquals(List(6) { host.offered.first() }, host.offered.take(6))
+        assertEquals(host.batches.map { it["batch_id"]!!.jsonPrimitive.content }, host.offered.drop(5))
+
+        host.busyAnswers = Int.MAX_VALUE
+        assertTrue(engine.sync(prefs(HealthCategory.HEART)) is HealthPassOutcome.Failed)
+        assertEquals(124_000L, currentTime)
     }
 }

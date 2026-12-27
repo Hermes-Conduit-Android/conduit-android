@@ -66,6 +66,7 @@ data class PhonePerson(
     }
 
     companion object {
+        /** The host refuses the whole upload over this (phone_store's MAX_CONTACTS). */
         const val MAXIMUM = 200
         const val RELATION_LENGTH = 40
         private val DIALABLE_CHARS = "0123456789+()*#.,;/ -".toSet()
@@ -273,7 +274,7 @@ class AndroidContactsPhoneSource(private val context: Context) : PhoneContactsSo
         PhonePerson(
             id = PhonePerson.idForContact(stableKey),
             name = resolvedName.take(120),
-            nickname = data.nickname?.take(60),
+            nickname = data.nickname?.take(120),
             organization = data.organization?.takeIf { it != resolvedName }?.take(120),
             phones = data.phones.take(10),
             emails = data.emails.take(10),

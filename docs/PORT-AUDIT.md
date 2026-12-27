@@ -84,6 +84,10 @@ limit on a message's attachments still applies when the draft is sent.
 - **Larger defaults than iOS, on purpose.** The attachment limit starts at 100 MB (iOS 16 MB), a sent picture keeps up to 4096 px within 5 MB of base64 (iOS 2048 px), a mosaic shows nine pictures (iOS four), a picture a reply links to or embeds may be 32 MB (iOS 16 MB; one on the host stays at Hermes' 16 MB), and a moving bot picture runs 6 seconds in 2 MB (iOS 3 seconds in 1.5 MB).
 - **Attachments over 100 MB.** iOS offers up to 256 MB, sent as base64 in one socket message. OkHttp allows 16 MB per message, so Android uploads larger files to `/api/files/upload-stream`, which takes 100 MB (`Connection.uploadFile`).
 
+**Calendar, phone and health sync**
+
+- **Larger limits than iOS, on purpose.** 20,000 events and 10,000 reminders (iOS 4,000 and 1,000), ten alarms of an event (iOS five), and hourly health values for the whole chosen history (iOS the last 30 days). What the host refuses or cuts is the same on both: 200 contacts, 50 alarms, 50 shortcuts, 100 calendars and 2,000 characters of notes.
+
 **Workspace folder**
 
 - **The rest of iOS' file actions.** New Folder, New File, text editing, Rename, Move, Duplicate, Copy/Paste, Upload and Delete are built (`ui/WorkspaceEdits.kt`, `ui/WorkspaceUpload.kt`, `ui/WorkspaceEditorScreen.kt`). Missing: dragging an entry onto a folder to move it, search, file tabs, syntax colours, the Markdown toolbar, hidden configuration values, and editing from Artifacts or chat cards. On purpose, an upload stops at a failure that isn't about one file, where iOS tries the rest, and Replace It sends the date of the version it replaces, where iOS sends none.

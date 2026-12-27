@@ -15,6 +15,8 @@ import app.conduit.android.location.long
 import app.conduit.android.location.string
 import app.conduit.android.net.BoundDestinationChangedException
 import app.conduit.android.net.DashboardHttpException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -74,6 +76,8 @@ data class HealthSyncState(
     val backfillCursorMillis: Long? = null,
     val historyStartMillis: Long? = null,
     val backfilledCategories: Set<HealthCategory>? = null,
+    /** How far back [HealthSyncEngine.sendOlderHours] has come; null before it starts, 0 when there is nothing for it to send. */
+    val olderHoursCursorMillis: Long? = null,
     /** Events (workouts, sleep stages) are sent up to here. */
     val eventsUpToMillis: Long? = null,
     val lastSyncMillis: Long? = null,
@@ -99,6 +103,7 @@ data class HealthSyncState(
             backfillCursorMillis?.let { put("backfillCursor", JsonPrimitive(it)) }
             historyStartMillis?.let { put("historyStart", JsonPrimitive(it)) }
             backfilledCategories?.let { put("backfilledCategories", JsonArray(it.map { c -> JsonPrimitive(c.wire) })) }
+            olderHoursCursorMillis?.let { put("olderHoursCursor", JsonPrimitive(it)) }
             eventsUpToMillis?.let { put("eventsUpTo", JsonPrimitive(it)) }
             lastSyncMillis?.let { put("lastSync", JsonPrimitive(it)) }
             sentOtherProfiles?.let { put("sentOtherProfiles", JsonPrimitive(it)) }
@@ -120,6 +125,7 @@ data class HealthSyncState(
                 backfillCursorMillis = obj.long("backfillCursor"),
                 historyStartMillis = obj.long("historyStart"),
                 backfilledCategories = (obj["backfilledCategories"] as? JsonArray)?.mapNotNull { HealthCategory.fromWire((it as? JsonPrimitive)?.contentOrNull) }?.toSet(),
+                olderHoursCursorMillis = obj.long("olderHoursCursor"),
                 eventsUpToMillis = obj.long("eventsUpTo"),
                 lastSyncMillis = obj.long("lastSync"),
                 sentOtherProfiles = obj.bool("sentOtherProfiles"),
@@ -207,6 +213,7 @@ class HealthSyncEngine(
             val recentDenied = sendRecentDays(preferences)
             val eventsDenied = sendEvents(preferences)
             sendHistory(preferences)
+            sendOlderHours(preferences)
             if (recentDenied || eventsDenied) {
                 if (!boundCheck()) return HealthPassOutcome.Aborted
                 return failed(tr("Health Connect denied access to some selected health data."))
@@ -238,6 +245,12 @@ class HealthSyncEngine(
             failed(tr("Couldn't reach the host."))
         } catch (_: SealingScheme.Failure) {
             failed(tr("Couldn't agree a health key."))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Health Connect's client: IllegalStateException for a used up read quota on Android 14, other types
+            // before it. The walk back has saved its place.
+            failed(tr("Health Connect stopped answering for now. The next sync carries on from here."))
         } finally {
             boundCheck = { true }
         }
@@ -310,16 +323,15 @@ class HealthSyncEngine(
         val z = zone()
         val out = ArrayList<HealthWindow>()
         var denied = false
-        val today = HealthDays.startOfDay(now(), z)
-        val hourlyFloor = HealthDays.addDays(today, -HealthSyncLimits.HOURLY_HISTORY_DAYS.toLong(), z)
         for (category in HealthCategory.entries.filter { it in preferences.categories }) {
             for (metric in metricsFor(category)) {
                 val daily = readOrNull { source.buckets(metric, HealthGrain.DAY, fromMillis, toMillis, z) } ?: run { denied = true; continue }
                 out.add(HealthWindow(metric.wire, HealthGrain.DAY, metric.unit, fromMillis, toMillis, daily))
-                if (metric.hasHourlyBuckets && toMillis > hourlyFloor) {
-                    val start = maxOf(fromMillis, hourlyFloor)
-                    val hourly = readOrNull { source.buckets(metric, HealthGrain.HOUR, start, toMillis, z) } ?: run { denied = true; continue }
-                    out.add(HealthWindow(metric.wire, HealthGrain.HOUR, metric.unit, start, toMillis, hourly))
+                if (metric.hasHourlyBuckets) {
+                    // Days without a value have no hours to ask for: Health Connect allows 2,000 reads in 15 minutes.
+                    val hourly = if (daily.isEmpty()) daily
+                    else readOrNull { source.buckets(metric, HealthGrain.HOUR, fromMillis, toMillis, z) } ?: run { denied = true; continue }
+                    out.add(HealthWindow(metric.wire, HealthGrain.HOUR, metric.unit, fromMillis, toMillis, hourly))
                 }
             }
         }
@@ -394,7 +406,7 @@ class HealthSyncEngine(
             // A category turned on after some history went still needs its older days: walk the range again.
             val today = HealthDays.startOfDay(now(), z)
             val from = HealthDays.addDays(today, -(HealthSyncLimits.RECOMPUTED_DAYS - 1).toLong(), z)
-            update { it.copy(backfilledCategories = preferences.categories, backfillCursorMillis = from) }
+            update { it.copy(backfilledCategories = preferences.categories, backfillCursorMillis = from, olderHoursCursorMillis = 0) }
         }
         var cursor = state.backfillCursorMillis ?: return
         if (cursor <= target) return
@@ -408,6 +420,28 @@ class HealthSyncEngine(
             cursor = start
             update { it.copy(backfillCursorMillis = start) }
         }
+    }
+
+    /**
+     * Once, after an update: versions before this one sent hourly values for 30 days only. Sends no more than
+     * the hours the phone still has, because a window replaces what the host keeps for its range.
+     */
+    private suspend fun sendOlderHours(preferences: HealthSyncPreferences) {
+        val target = state.historyStartMillis ?: return
+        val z = zone()
+        var cursor = state.olderHoursCursorMillis ?: HealthDays.addDays(HealthDays.startOfDay(now(), z), -30, z)
+        val metrics = preferences.categories.flatMap(::metricsFor).filter { it.hasHourlyBuckets }
+        while (cursor > target) {
+            val start = maxOf(target, HealthDays.addDays(cursor, -HealthSyncLimits.BACKFILL_CHUNK_DAYS.toLong(), z))
+            val windows = metrics.mapNotNull { metric ->
+                val hours = readOrNull { source.buckets(metric, HealthGrain.HOUR, start, cursor, z) }.orEmpty()
+                hours.firstOrNull()?.let { HealthWindow(metric.wire, HealthGrain.HOUR, metric.unit, it.startMillis, cursor, hours) }
+            }
+            send(newBatch(preferences).copy(windows = windows))
+            cursor = start
+            update { it.copy(olderHoursCursorMillis = start) }
+        }
+        if (state.olderHoursCursorMillis != 0L) update { it.copy(olderHoursCursorMillis = 0) }
     }
 
     /** An upload with nothing in it, so the host knows this phone is still sharing and what it lets read. */
@@ -433,8 +467,19 @@ class HealthSyncEngine(
         post(part)
     }
 
+    /** The host takes 120 uploads a minute and answers 429 to more, which a long history can reach: wait that minute out (iOS `post`). */
     private suspend fun post(batch: HealthBatch) {
-        client.postSealed(state.deviceId, batch.batchId) { batch.plaintext() }
+        var wait = FIRST_BUSY_WAIT_MS
+        while (true) {
+            try {
+                client.postSealed(state.deviceId, batch.batchId) { batch.plaintext() }
+                return
+            } catch (e: DashboardHttpException) {
+                if (e.status != 429 || wait > LONGEST_BUSY_WAIT_MS) throw e
+            }
+            delay(wait)
+            wait *= 2
+        }
     }
 
     /**
@@ -467,5 +512,9 @@ class HealthSyncEngine(
 
         /** Every recent window goes again after this long, changed or not (iOS `healthWholeResend`). */
         const val WHOLE_RESEND_MS = 6L * 3600 * 1000
+
+        /** Waits after a 429, doubling: 62 seconds in all. */
+        private const val FIRST_BUSY_WAIT_MS = 2_000L
+        private const val LONGEST_BUSY_WAIT_MS = 32_000L
     }
 }
