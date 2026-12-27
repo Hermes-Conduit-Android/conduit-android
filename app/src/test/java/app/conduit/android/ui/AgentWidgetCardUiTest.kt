@@ -202,6 +202,8 @@ class AgentWidgetCardUiTest {
             }
         }
         val totals = spec.copy(health = setOf(app.conduit.android.data.WidgetTotal.STEPS))
+        assertEquals(false, totals.needsHealthAccess(totals.readPermissions()))
+        assertEquals(true, totals.needsHealthAccess(emptySet()))
         val saved = AgentWidgetStore.createOrUpdate(context, totals, "dash", "default")
         var show by mutableStateOf(true)
         composeRule.setContent {

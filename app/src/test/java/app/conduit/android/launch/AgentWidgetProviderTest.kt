@@ -368,6 +368,12 @@ class AgentWidgetProviderTest {
     fun refreshStatusClearsWhenTheRefreshCouldNotCommit() {
         val record = AgentWidgetStore.createOrUpdate(context, spec, "dash", "ada")
         val asked = 1_000L
+        val health = AgentWidgetHealth("today", "UTC", asked, mapOf("steps" to AgentWidgetHealth.Reading(0.0, asked)), false)
+        val mixed = record.copy(spec = todayWidget.copy(health = setOf(WidgetTotal.STEPS)), state = AgentWidgetState(health = health))
+        assertEquals("Health totals updated. The rest of the widget couldn't refresh.", app.conduit.android.ui.refreshStatus(asked, mixed, false))
+        val local = mixed.copy(spec = mixed.spec.copy(binding = null))
+        assertEquals("Health totals updated.", app.conduit.android.ui.refreshStatus(asked, local, true))
+        assertEquals("Health totals couldn't update.", app.conduit.android.ui.refreshStatus(asked + 1, local, true))
         assertEquals("Updated.", app.conduit.android.ui.refreshStatus(asked, record.copy(state = record.state.copy(updatedAt = asked)), true))
         assertEquals("Up", app.conduit.android.ui.refreshStatus(asked, record.copy(state = record.state.copy(updatedAt = asked, error = "Up")), true))
         assertEquals(

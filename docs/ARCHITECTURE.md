@@ -213,7 +213,9 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
   automatic install prompts (`canPromptForUpdates()`) while `MainActivity` is open and unlocked without `AssistantActivity` overlaid.
 - **Local widget totals.** The widget sweep runs offline when a placement
   uses Health Connect. It checks each widget's interval separately from
-  its dashboard refresh. The existing redraw job also covers local
+  its dashboard refresh. An offline sweep queues one catch-up when a
+  network returns. Foreground and unlock check due totals again, and
+  unlock also checks due pages. The existing redraw job covers local
   midnight. Daily totals stay in widget state. Only display fields and
   conditions see the totals. Sharing still requires its own settings.
 - **Home-screen widget page actions.** `AgentWidgetParse` checks that every

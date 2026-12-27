@@ -224,8 +224,21 @@ fun AgentWidgetScreen(widgetId: String, onBack: () -> Unit) {
 /** What the page says once a requested refresh ends, whether or not it could commit a result. */
 internal fun refreshStatus(asked: Long, latest: AgentWidgetRecord?, owned: Boolean): String? = when {
     latest == null -> null
+    latest.spec.health.isNotEmpty() -> {
+        val health = latest.state.health
+        val totals = when (health?.totals?.values?.count { it.at >= asked } ?: 0) {
+            0 -> tr("Health totals couldn't update.")
+            latest.spec.health.size -> tr("Health totals updated.")
+            else -> tr("Some health totals updated.")
+        }
+        when {
+            !latest.spec.hasBinding -> totals
+            latest.state.updatedAt < asked -> trf("%s The rest of the widget couldn't refresh.", totals)
+            latest.state.error != null -> trf("%s %s", totals, latest.state.error)
+            else -> trf("%s The rest of the widget refreshed.", totals)
+        }
+    }
     latest.state.updatedAt >= asked -> latest.state.error ?: tr("Updated.")
-    (latest.state.health?.attempted ?: 0) >= asked -> tr("Health access checked.")
     !owned -> tr("Switch to this widget's dashboard to refresh it.")
     else -> latest.state.error ?: tr("Refresh didn't finish — check the widget.")
 }

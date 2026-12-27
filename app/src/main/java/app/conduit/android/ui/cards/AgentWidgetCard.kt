@@ -74,7 +74,7 @@ import app.conduit.android.launch.AgentWidgetProvider
 import app.conduit.android.ui.farAuthorProfile
 import app.conduit.android.ui.AgentWidgetHealthDialog
 import app.conduit.android.ui.healthNotice
-import app.conduit.android.ui.readPermissions
+import app.conduit.android.ui.needsHealthAccess
 import app.conduit.android.launch.AgentWidgetRefresh
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
@@ -175,7 +175,7 @@ fun AgentWidgetCard(spec: AgentWidgetSpec, cardKey: String? = null, dashboardId:
                         else if (record == null) access = true
                         else scope.launch {
                             val grants = AgentWidgetRefresh.healthPermissions(context).orEmpty()
-                            if (grants.containsAll(spec.readPermissions())) place(saved) else access = true
+                            if (spec.needsHealthAccess(grants)) access = true else place(saved)
                         }
                     },
                 )

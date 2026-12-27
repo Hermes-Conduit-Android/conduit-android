@@ -48,6 +48,8 @@ else tr("Optional. Let the widget update while Conduit is closed.")
 
 internal fun AgentWidgetSpec.readPermissions() = health.map { HealthConnectSource.readPermission(it.metric) }.toSet()
 
+internal fun AgentWidgetSpec.needsHealthAccess(grants: Set<String>) = !grants.containsAll(readPermissions())
+
 @Composable
 internal fun AgentWidgetHealthDialog(record: AgentWidgetRecord, done: () -> Unit) {
     val context = LocalContext.current
