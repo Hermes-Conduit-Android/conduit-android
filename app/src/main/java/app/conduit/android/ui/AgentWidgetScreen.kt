@@ -78,7 +78,7 @@ fun AgentWidgetScreen(widgetId: String, onBack: () -> Unit) {
     if (access && current.spec.health.isNotEmpty() && notice == null) {
         AgentWidgetHealthDialog(current) { access = false }
     }
-    val title = current.shown.title
+    val title = current.shown(android.text.format.DateFormat.getTimeFormat(context)).title
     InfoPage(title, onBack) {
         InfoSection(tr("Preview")) {
             AgentWidgetBlocks(current)

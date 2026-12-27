@@ -1444,6 +1444,95 @@ class AgentWidgetProviderTest {
         assertNotNull(layout(spec, 378, 300).findViewById<View>(R.id.agent_cell_0))
     }
 
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun chatSharesTheLastLineAndUndoKeepsTheHeadingInPlace() {
+        val spec = AgentWidgetParse.parse("""{"title":"Day","chat":true,"blocks":[
+            {"type":"text","style":"headline","value":"Today"},
+            {"type":"text","place":"bottom","side":"right","value":"Steps"},
+            {"type":"progress","place":"bottom","side":"right","beside":true,"value":0.5}]}""")!!
+        val record = AgentWidgetRecord("day", spec, "dash", "default")
+        for (rtl in listOf(false, true)) for (scale in listOf(1f, 1.5f)) for (width in listOf(378, 721)) {
+            val ctx = context.createConfigurationContext(android.content.res.Configuration(context.resources.configuration).apply {
+                fontScale = scale
+                setLayoutDirection(if (rtl) java.util.Locale.forLanguageTag("ar") else java.util.Locale.US)
+            })
+            ctx.applicationInfo.flags = ctx.applicationInfo.flags or android.content.pm.ApplicationInfo.FLAG_SUPPORTS_RTL
+            fun draw(state: AgentWidgetState) = drawPlacement(ctx, record.copy(state = state), width, 300)
+            fun ViewGroup.bounds(id: Int) = android.graphics.Rect().also {
+                val v = findViewById<View>(id)
+                v.getDrawingRect(it)
+                offsetDescendantRectToMyCoords(v, it)
+            }
+            val root = draw(record.state)
+            val status = root.bounds(R.id.widget_agent_status)
+            val chat = root.bounds(R.id.widget_agent_chat)
+            val foot = root.bounds(R.id.agent_chat_line)
+            assertEquals(48, chat.width())
+            assertEquals(48, chat.height())
+            assertEquals(14, if (rtl) chat.left else width - chat.right)
+            assertEquals(8, if (rtl) foot.left - chat.right else chat.left - foot.right)
+            assertTrue(kotlin.math.abs(chat.centerY() - foot.centerY()) <= 1)
+            assertEquals(48, status.height())
+            val note = root.findViewById<TextView>(R.id.widget_agent_status)
+            assertTrue(note.paddingTop + note.layout.height <= root.bounds(R.id.widget_agent_title).top)
+            assertEquals("refresh", tap(root.findViewById(R.id.widget_agent_status)).getStringExtra(AgentWidgetProvider.EXTRA_TAP))
+            assertEquals("chat", tap(root.findViewById(R.id.widget_agent_chat)).getStringExtra(AgentWidgetProvider.EXTRA_TAP))
+            if (width == 721) assertEquals(chat.bottom, root.bounds(R.id.agent_half_0).bottom)
+
+            val undo = AgentWidgetState.Undo(System.currentTimeMillis(), "Done", "day", "done", "no", "key")
+            val saving = draw(AgentWidgetState(undo = undo))
+            assertEquals(root.bounds(R.id.agent_headline).top, saving.bounds(R.id.agent_headline).top)
+            assertEquals(saving.bounds(R.id.widget_agent_chat).bottom, saving.bounds(R.id.widget_agent_undo).bottom)
+            assertEquals(View.GONE, saving.findViewById<View>(R.id.agent_chat_line).visibility)
+            val error = draw(AgentWidgetState(error = "Try again", health = AgentWidgetHealth("", "", 0, emptyMap(), true)))
+            assertEquals("Try again", error.findViewById<TextView>(R.id.widget_agent_status).text)
+            assertTrue(error.bounds(R.id.widget_agent_health).height() >= 48)
+            assertTrue(error.findViewById<View>(R.id.widget_agent_health).isClickable)
+            val short = drawPlacement(ctx, record.copy(state = AgentWidgetState(undo = undo,
+                health = AgentWidgetHealth("", "", 0, emptyMap(), true))), width, 110)
+            assertTrue(short.bounds(R.id.widget_agent_undo).bottom <= 110)
+            assertTrue(short.bounds(R.id.widget_agent_undo).height() >= 48)
+        }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun chatKeepsItsRowWhenTheFootWouldBeCutOrHasButtons() {
+        for (block in listOf(
+            """{"type":"stat","value":"123456","place":"bottom"}""",
+            """{"type":"repeat","items":"$.rows","place":"bottom","text":"Read",
+                "buttons":[{"label":"Done","action":{"kind":"refresh"}}]}""",
+        )) {
+            val spec = AgentWidgetParse.parse("""{"title":"Day","chat":true,"data":{"rows":[{}]},"blocks":[$block]}""")!!
+            val root = layout(spec, 180, 260)
+            assertEquals(View.GONE, root.findViewById<View>(R.id.widget_agent_status).visibility)
+            assertEquals(48, root.findViewById<View>(R.id.widget_agent_chat).width)
+            assertTrue(root.findViewById<View>(R.id.widget_agent_footer).height > 0)
+        }
+    }
+
+    @Test
+    fun widgetAndHealthTimesFollowThePhoneClock() {
+        val spec = AgentWidgetParse.parse("""{"title":"Day","health":["steps"],
+            "blocks":[{"type":"text","value":"$.health.as_of"}]}""")!!
+        val record = AgentWidgetStore.createOrUpdate(context, spec, "dash", "default")
+        AgentWidgetStore.bind(context, appWidgetId, record.id)
+        val zone = java.time.ZoneId.systemDefault()
+        val at = java.time.LocalDate.now(zone).atTime(15, 7).atZone(zone).toInstant().toEpochMilli()
+        val health = AgentWidgetHealth(AgentWidgetLogic.today(at), zone.id, at + 1,
+            mapOf("steps" to AgentWidgetHealth.Reading(120.0, at)), false)
+        AgentWidgetStore.updateState(context, record.id) { it.copy(health = health) }
+        for (mode in listOf("12", "24")) {
+            android.provider.Settings.System.putString(context.contentResolver, android.provider.Settings.System.TIME_12_24, mode)
+            val view = inflate(appWidgetId)
+            val time = android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date(at))
+            assertTrue(time.startsWith(if (mode == "24") "15:07" else "3:07"))
+            assertEquals("Updated $time", view.findViewById<TextView>(R.id.widget_agent_footer).text)
+            assertEquals(time, view.findViewById<TextView>(R.id.agent_text_value).text)
+        }
+    }
+
     private fun drawPlacement(ctx: Context, record: AgentWidgetRecord, width: Int, height: Int): ViewGroup {
         val size = SizeF(width.toFloat(), height.toFloat())
         val views = AgentWidgetProvider.placement(ctx, appWidgetId, record, record.shown, size, null, 0, null)

@@ -10,6 +10,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.text.format.DateFormat
 import android.util.SizeF
 import android.view.View
 import android.view.ViewGroup
@@ -218,7 +219,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
             if (isLocked(context)) return notice(context, tr("Locked — tap to open Conduit"))
             val options = AppWidgetManager.getInstance(context).getAppWidgetOptions(appWidgetId)
             val sizes = placementSizes(options)
-            val shown = record.shown
+            val shown = record.shown(DateFormat.getTimeFormat(context))
             val metrics = context.resources.displayMetrics
             // Leave room for the launcher and for the small progress strips.
             val budget = minOf(1_000_000, metrics.widthPixels * metrics.heightPixels / 2)
@@ -272,40 +273,40 @@ class AgentWidgetProvider : AppWidgetProvider() {
         internal fun preview(
             context: Context, record: AgentWidgetRecord, width: Float, picture: Bitmap?, icons: Map<String, Bitmap>,
         ): RemoteViews =
-            placement(context, -1, record, record.shown, SizeF(width, 0f), picture, 100_000,
+            placement(context, -1, record, record.shown(DateFormat.getTimeFormat(context)), SizeF(width, 0f), picture, 100_000,
                 AgentWidgetColors.palette(context, record.spec.colors, picture != null), icons)
 
         internal fun placement(
             context: Context, appWidgetId: Int, record: AgentWidgetRecord, shown: AgentWidgetSpec, size: SizeF,
             picture: Bitmap?, chartPixels: Int, colors: AgentWidgetColors?, icons: Map<String, Bitmap> = emptyMap(),
+            allowShare: Boolean = true,
         ): RemoteViews {
             val width = size.width.roundToInt().coerceIn(100, 1200)
             val height = size.height.roundToInt()
             val views = RemoteViews(context.packageName, R.layout.widget_agent)
             views.removeAllViews(R.id.widget_agent_blocks)
+            views.removeAllViews(R.id.widget_agent_chat_box)
+            views.setViewVisibility(R.id.widget_agent_status, View.GONE)
+            views.setViewVisibility(R.id.widget_agent_bottom, View.VISIBLE)
+            val chat = if (shown.chat) RemoteViews(context.packageName, R.layout.widget_agent_chat) else null
             views.setViewVisibility(R.id.widget_agent_fill, if (colors == null) View.GONE else View.VISIBLE)
             if (colors != null) {
                 views.setInt(R.id.widget_agent_fill, "setColorFilter", colors.background)
-                colors.action(views, R.id.widget_agent_chat)
+                chat?.let { colors.action(it, R.id.widget_agent_chat) }
                 colors.action(views, R.id.widget_agent_undo)
                 views.setTextColor(R.id.widget_agent_health, colors.text)
                 views.setTextColor(R.id.widget_agent_title, colors.text)
                 views.setTextColor(R.id.widget_agent_footer, colors.secondary)
+                views.setTextColor(R.id.widget_agent_status, colors.secondary)
             } else {
-                for (id in listOf(R.id.widget_agent_chat, R.id.widget_agent_undo)) {
-                    if (Build.VERSION.SDK_INT >= 31) views.setColorStateList(id, "setBackgroundTintList", null as android.content.res.ColorStateList?)
-                    else views.setInt(id, "setBackgroundResource", when {
-                        id == R.id.widget_agent_chat -> R.drawable.widget_agent_chat_circle
-                        record.state.undo != null -> R.drawable.widget_agent_pill
-                        else -> R.drawable.widget_agent_button_background
-                    })
-                }
-                views.setViewVisibility(R.id.widget_agent_chat_fill, View.GONE)
+                if (Build.VERSION.SDK_INT >= 31) {
+                    views.setColorStateList(R.id.widget_agent_undo, "setBackgroundTintList", null as android.content.res.ColorStateList?)
+                } else views.setInt(R.id.widget_agent_undo, "setBackgroundResource", R.drawable.widget_agent_pill)
                 views.setViewVisibility(R.id.widget_agent_undo_fill, View.GONE)
-                views.setColorRes(context, R.id.widget_agent_chat, "setColorFilter", R.color.widget_agent_text)
                 views.setColorRes(context, R.id.widget_agent_undo, "setTextColor", R.color.widget_agent_text)
                 views.setColorRes(context, R.id.widget_agent_health, "setTextColor", R.color.widget_agent_text)
                 views.setColorRes(context, R.id.widget_agent_title, "setTextColor", R.color.widget_agent_text)
+                views.setColorRes(context, R.id.widget_agent_status, "setTextColor", R.color.widget_agent_text_secondary)
                 views.setColorRes(context, R.id.widget_agent_footer, "setTextColor", R.color.widget_agent_text_secondary)
             }
             views.setViewVisibility(R.id.widget_agent_picture, if (picture == null) View.GONE else View.VISIBLE)
@@ -316,9 +317,9 @@ class AgentWidgetProvider : AppWidgetProvider() {
             else tap(context, appWidgetId, record.id, "", TAP_TARGET, target.key, record.nonce)
             views.setOnClickPendingIntent(R.id.widget_agent_root, body)
             views.setViewVisibility(R.id.widget_agent_chat_box, if (shown.chat) View.VISIBLE else View.GONE)
-            if (shown.chat) {
-                views.setContentDescription(R.id.widget_agent_chat, tr("Open Bot Chat"))
-                views.setOnClickPendingIntent(R.id.widget_agent_chat, tap(context, appWidgetId, record.id, "", TAP_CHAT, TAP_CHAT, record.nonce))
+            if (chat != null) {
+                chat.setContentDescription(R.id.widget_agent_chat, tr("Open Bot Chat"))
+                chat.setOnClickPendingIntent(R.id.widget_agent_chat, tap(context, appWidgetId, record.id, "", TAP_CHAT, TAP_CHAT, record.nonce))
             }
             val denied = record.state.health?.denied == true
             views.setViewVisibility(R.id.widget_agent_health, if (denied) View.VISIBLE else View.GONE)
@@ -326,7 +327,13 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 views.setTextViewText(R.id.widget_agent_health, tr("Allow health access"))
                 views.setOnClickPendingIntent(R.id.widget_agent_health, tap(context, appWidgetId, record.id, "", TAP_TITLE))
             }
-            val updated = AgentWidgetLogic.updatedLabel(AgentWidgetLogic.footerTime(record))
+            val at = AgentWidgetLogic.footerTime(record)
+            val updated = if (at <= 0) "" else {
+                val date = java.util.Date(at)
+                val time = DateFormat.getTimeFormat(context).format(date)
+                if (AgentWidgetLogic.today(at) == AgentWidgetLogic.today()) time
+                else DateFormat.getDateFormat(context).format(date) + " " + time
+            }
             val undo = record.state.undo?.takeIf { it.available() }
             val footer = when {
                 undo != null -> trf("%s · Undo", undo.label)
@@ -340,10 +347,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
             }
             views.setViewVisibility(R.id.widget_agent_footer, if (undo == null) View.VISIBLE else View.GONE)
             views.setViewVisibility(R.id.widget_agent_undo_box, if (undo == null) View.GONE else View.VISIBLE)
-            if (undo == null) {
-                views.setTextViewText(R.id.widget_agent_footer, footer)
-                views.setOnClickPendingIntent(R.id.widget_agent_footer, tap(context, appWidgetId, record.id, "", TAP_REFRESH))
-            } else {
+            if (undo != null) {
                 val label = if (height in 1..130 && shown.chat) tr("Undo") else footer
                 views.setTextViewText(R.id.widget_agent_undo, label)
                 views.setContentDescription(R.id.widget_agent_undo, footer)
@@ -351,7 +355,11 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 views.setOnClickPendingIntent(R.id.widget_agent_undo,
                     tap(context, appWidgetId, record.id, undo.started.toString(), TAP_UNDO, undo.actionKey, record.nonce))
             }
-            addBlocks(context, appWidgetId, record, shown, views, width, height, colors, chartPixels, icons)
+            val fits = addBlocks(context, appWidgetId, record, shown, views, width, height, colors, chartPixels,
+                icons, chat, allowShare, if (undo == null) footer else null)
+            if (!fits) {
+                return placement(context, appWidgetId, record, shown, size, picture, chartPixels, colors, icons, false)
+            }
             return views
         }
 
@@ -384,8 +392,8 @@ class AgentWidgetProvider : AppWidgetProvider() {
         private fun addBlocks(
             context: Context, id: Int, record: AgentWidgetRecord, shown: AgentWidgetSpec,
             views: RemoteViews, placementWidth: Int, height: Int, colors: AgentWidgetColors?, chartPixels: Int,
-            icons: Map<String, Bitmap>,
-        ) {
+            icons: Map<String, Bitmap>, chat: RemoteViews?, allowShare: Boolean, status: String?,
+        ): Boolean {
             val modern = record.spec.usesLayout
             val split = placementWidth >= WIDE && shown.layout.values.any { it.right }
             val repeats = record.spec.blocks.any { it is AgentWidgetBlock.Repeat }
@@ -394,7 +402,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
             val density = context.resources.displayMetrics.density
             val padding = if (compact) 4 else PADDING_DP
             val inner = placementWidth - 2 * padding
-            val width = if (split) (inner - 24) / 2 else inner
+            val columnWidth = if (split) (inner - 24) / 2 else inner
             val side = (padding * density).roundToInt()
             val vertical = if (compact) side / 2 else side
             views.setViewPadding(R.id.widget_agent_content, side, vertical, side, vertical)
@@ -404,14 +412,13 @@ class AgentWidgetProvider : AppWidgetProvider() {
             if (modern) {
                 views.setTextViewTextSize(R.id.widget_agent_health, android.util.TypedValue.COMPLEX_UNIT_PX,
                     minOf(android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 13f,
-                        context.resources.displayMetrics), width * density / 10))
+                        context.resources.displayMetrics), columnWidth * density / 10))
             }
             val parent = if (record.spec.usesLauncherPreview) FrameLayout(context) else null
             fun exact(dp: Int) = View.MeasureSpec.makeMeasureSpec((dp * density).roundToInt(), View.MeasureSpec.EXACTLY)
             // Measure the same layouts the launcher inflates, including font scaling and the footer.
-            val shell = parent?.let { views.apply(context, it) }
-            if (height > 0) shell?.measure(exact(placementWidth), exact(height))
-            fun room() = if (height > 0 && shell != null) shell.findViewById<View>(R.id.widget_agent_blocks).measuredHeight
+            var shell: View? = null
+            fun room() = if (height > 0) shell?.findViewById<View>(R.id.widget_agent_blocks)?.measuredHeight ?: Int.MAX_VALUE
                 else Int.MAX_VALUE
 
             fun cell(block: AgentWidgetBlock, space: Int): RemoteViews {
@@ -449,7 +456,10 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 row.apply(context, it).apply { measure(exact(space), 0) }
             }
 
-            fun line(blocks: List<AgentWidgetBlock>, stacked: Boolean = false, short: Boolean = false): List<Line> {
+            fun line(
+                blocks: List<AgentWidgetBlock>, stacked: Boolean = false, short: Boolean = false, sharing: Boolean = false,
+            ): List<Line> {
+                val width = if (sharing) columnWidth - 56 else columnWidth
                 val space = if (blocks.size == 1) width else width / blocks.size - 4
                 fun requested(block: AgentWidgetBlock): Int {
                     val percent = shown.layout[block.id]?.width ?: 100
@@ -486,7 +496,8 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 }
                 var child = measure(row, width)
                 val text = (child as? ViewGroup)?.descendants?.filterIsInstance<TextView>().orEmpty()
-                if (blocks.size > 1 && text.any { it.cut() }) {
+                if ((sharing || blocks.size > 1) && text.any { it.cut() }) {
+                    if (sharing) return emptyList()
                     return blocks.flatMap { line(listOf(it), stacked = true) }
                 }
                 if (modern && blocks.size == 1) {
@@ -516,15 +527,54 @@ class AgentWidgetProvider : AppWidgetProvider() {
             }
 
             val groups = groups(record.spec, shown)
+            val foot = groups.lastOrNull {
+                val pos = shown.layout[it.first().id]
+                pos?.bottom == true && (!split || pos.right)
+            }
+            // Try the last bottom group with 48dp for chat and an 8dp gap. Never stack it to make room.
+            val narrow = if (allowShare && chat != null && columnWidth > 56 && foot != null && foot.all {
+                it is AgentWidgetBlock.Text || it is AgentWidgetBlock.Stat || it is AgentWidgetBlock.Progress
+            }) line(foot, sharing = true).singleOrNull() else null
+            val shared = if (chat != null && narrow != null && status != null) {
+                views.setViewVisibility(R.id.widget_agent_bottom, View.GONE)
+                chat.setViewVisibility(R.id.agent_chat_line, View.VISIBLE)
+                chat.addView(R.id.agent_chat_line, narrow.views)
+                Line(chat, maxOf(narrow.height, (48 * density).roundToInt()), null, true, false)
+            } else null
+            if (shared == null && chat != null) views.addView(R.id.widget_agent_chat_box, chat)
+            val label = if (narrow == null) R.id.widget_agent_footer else R.id.widget_agent_status
+            if (narrow != null) {
+                views.setViewVisibility(label, if (status == null) View.INVISIBLE else View.VISIBLE)
+                views.setInt(label, "setMaxLines", if (record.state.error == null) 1 else 2)
+                views.setInt(label, "setMaxWidth", (columnWidth * density).roundToInt() + 2 * side)
+                views.setViewPadding(label, side, vertical, side, 0)
+            }
+            if (status != null) {
+                views.setTextViewText(label, status)
+                views.setOnClickPendingIntent(label, tap(context, id, record.id, "", TAP_REFRESH))
+            }
+            shell = parent?.let { views.apply(context, it) }
+            // Reserve only the words. The rest of the 48dp refresh target sits behind the content.
+            var topPadding = vertical
+            if (shell != null && narrow != null) {
+                val note = shell.findViewById<TextView>(label)
+                note.measure(exact(columnWidth + 2 * padding), 0)
+                topPadding += note.layout.height
+                views.setViewPadding(R.id.widget_agent_content, side, topPadding, side, vertical)
+                shell.findViewById<View>(R.id.widget_agent_content).setPadding(side, topPadding, side, vertical)
+            }
+            if (height > 0) shell?.measure(exact(placementWidth), exact(height))
             val columns = List(if (split) 2 else 1) { i ->
                 groups.filter { !split || (shown.layout[it.first().id]?.right == true) == (i == 1) }
-                    .flatMapTo(mutableListOf(), ::line)
+                    .flatMapTo(mutableListOf()) { if (it === foot && shared != null) listOf(shared) else line(it) }
             }
             if (shell != null && columns.any { col -> col.sumOf { it.height } > room() }) {
                 views.setViewVisibility(R.id.widget_agent_title, View.GONE)
                 shell.findViewById<View>(R.id.widget_agent_title).visibility = View.GONE
                 shell.measure(exact(placementWidth), exact(height))
             }
+            // On very short placements give up the empty status space before clipping Undo.
+            if (narrow != null && status == null && room() == 0) return false
             // The footer can grow when rows are dropped. Only remeasure a headline
             // that needs to give up its caption and use the full width.
             fun fit() = columns.map { column ->
@@ -535,8 +585,9 @@ class AgentWidgetProvider : AppWidgetProvider() {
                     val small = item.copy(headline = false, caption = null)
                     column[index] = line(listOf(small), short = true).single()
                     if (shell != null && column[index].height > room()) {
-                        views.setViewPadding(R.id.widget_agent_content, side, 0, side, 0)
-                        shell.findViewById<View>(R.id.widget_agent_content).setPadding(side, 0, side, 0)
+                        val top = if (narrow == null) 0 else topPadding
+                        views.setViewPadding(R.id.widget_agent_content, side, top, side, 0)
+                        shell.findViewById<View>(R.id.widget_agent_content).setPadding(side, top, side, 0)
                         shell.measure(exact(placementWidth), exact(height))
                     }
                 }
@@ -548,12 +599,13 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 val missingFirst = columns.indices.any { i ->
                     columns[i].any { it.item != null } && fitted[i].none { it.item != null }
                 }
-                val hint = if (missingFirst || width < 220) tr("Make taller for more") else tr("Make the widget taller to see more")
-                views.setTextViewText(R.id.widget_agent_footer, hint)
-                shell.findViewById<TextView>(R.id.widget_agent_footer).text = hint
+                val hint = if (missingFirst || columnWidth < 220) tr("Make taller for more") else tr("Make the widget taller to see more")
+                views.setTextViewText(label, hint)
+                shell.findViewById<TextView>(label).text = hint
                 shell.measure(exact(placementWidth), exact(height))
                 fitted = fit()
             }
+            if (shared != null && shared !in fitted.last()) return false
             val target = if (split) RemoteViews(context.packageName, R.layout.widget_agent_split) else views
             columns.forEachIndexed { i, column ->
                 val container = if (!split) R.id.widget_agent_blocks else if (i == 0) R.id.agent_half_0 else R.id.agent_half_1
@@ -563,6 +615,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 bottom.forEach { target.addView(container, it.views) }
             }
             if (split) views.addView(R.id.widget_agent_blocks, target)
+            return true
         }
 
         private val slots = listOf(R.id.agent_cell_0, R.id.agent_cell_1, R.id.agent_cell_2, R.id.agent_cell_3)
@@ -758,6 +811,8 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 setImageViewBitmap(R.id.widget_agent_picture, null)
                 setViewVisibility(R.id.widget_agent_health, View.GONE)
                 setViewVisibility(R.id.widget_agent_chat_box, View.GONE)
+                setViewVisibility(R.id.widget_agent_status, View.GONE)
+                setViewVisibility(R.id.widget_agent_bottom, View.VISIBLE)
                 setViewVisibility(R.id.widget_agent_gap, View.GONE)
                 setViewVisibility(R.id.widget_agent_header_gap, View.GONE)
                 setViewVisibility(R.id.widget_agent_undo_box, View.GONE)

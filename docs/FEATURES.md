@@ -594,7 +594,10 @@ saves a string under one key. Neither uses the daily call allowance.
   Leave out `tap` to open widget settings. The card shows the target
   before you add or update the widget. The input block still opens settings.
 - `"chat": true` adds a button for Bot Chat on this widget’s dashboard and
-  profile. While locked, a tap opens Conduit.
+  profile. When the last bottom line has room beside text, stats or
+  progress, the button shares that line and the refresh time moves to
+  the top. Tap the status line to refresh. Undo gets its own row with
+  chat. While locked, a tap opens Conduit.
 - `health` lists today's Health Connect totals. For example, use
   `"health": ["steps", "water"]`
   beside `"binding": {"kind":"page","page":"today"}`. A stat can read
@@ -611,7 +614,7 @@ saves a string under one key. Neither uses the daily call allowance.
   also applies to health sharing if you have turned sharing on.
   The widget reads the full local day, even offline, and skips reads while
   locked. A total shows … until read, then zero for a real zero or the
-  block's `empty` text for no records. The footer uses the oldest reading
+  block's `empty` text for no records. The update time uses the oldest reading
   or binding time. Grams show one decimal and other totals round to whole units.
   If a read fails or background access is off, the last available totals
   for today stay visible. Use `"show_if":"$.health.as_of"` with a text
@@ -661,7 +664,7 @@ saves a string under one key. Neither uses the daily call allowance.
   bar when the value is missing or null.
 
 Bindings, prompts, links and button labels outside `repeat` stay as written.
-When a source fails, the widget keeps its last values and its footer says why. Refresh
+When a source fails, the widget keeps its last values and the status line says why. Refresh
 prompts run in hidden chats, so they don't fill the chat list. By default on Android
 12 and later the widget takes its colours from the wallpaper and follows
 dark mode. A new widget is three cells tall. A short list widget may hide

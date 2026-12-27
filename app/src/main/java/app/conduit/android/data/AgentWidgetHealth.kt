@@ -47,7 +47,7 @@ data class AgentWidgetHealth(
 
     fun current(now: Long, local: ZoneId) = zone == local.id && day == AgentWidgetLogic.today(now, local)
 
-    fun display(now: Long, local: ZoneId = ZoneId.systemDefault()) = buildJsonObject {
+    fun display(now: Long, local: ZoneId = ZoneId.systemDefault(), clock: java.text.DateFormat? = null) = buildJsonObject {
         if (!current(now, local)) return@buildJsonObject
         for ((name, reading) in totals) {
             val value = reading.value
@@ -58,7 +58,8 @@ data class AgentWidgetHealth(
             }
         }
         totals.values.minOfOrNull { it.at }?.takeIf { it < attempted }?.let {
-            put("as_of", Instant.ofEpochMilli(it).atZone(local).format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)))
+            put("as_of", clock?.format(java.util.Date(it))
+                ?: Instant.ofEpochMilli(it).atZone(local).format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)))
         }
     }
 

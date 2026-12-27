@@ -5,8 +5,6 @@ import app.conduit.android.data.AgentWidgetLogic.valueAt
 import java.text.NumberFormat
 import java.time.Instant
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
 import java.util.Locale
 import java.util.UUID
 import kotlinx.serialization.ExperimentalSerializationApi
@@ -314,7 +312,8 @@ data class AgentWidgetRecord(
     val nonce: String = "",
 ) {
     /** The spec as the widget shows it, with its data filled in. */
-    val shown: AgentWidgetSpec get() = AgentWidgetLogic.filled(spec, state.data ?: spec.data, state)
+    val shown get() = shown(null)
+    fun shown(clock: java.text.DateFormat?) = AgentWidgetLogic.filled(spec, state.data ?: spec.data, state, clock = clock)
 
     /** The title for its chats, or "" when it comes from an answer: what a source says stays on the widget. */
     val chatTitle: String get() = if (PATH.matches(spec.title)) "" else spec.title
@@ -962,20 +961,22 @@ object AgentWidgetLogic {
         }
     }
 
-    internal fun displayData(spec: AgentWidgetSpec, data: JsonObject?, state: AgentWidgetState, now: Long) =
+    internal fun displayData(
+        spec: AgentWidgetSpec, data: JsonObject?, state: AgentWidgetState, now: Long, clock: java.text.DateFormat? = null,
+    ) =
         if (spec.health.isEmpty()) data else
-            JsonObject(data.orEmpty() + ("health" to (state.health?.display(now) ?: JsonNull)))
+            JsonObject(data.orEmpty() + ("health" to (state.health?.display(now, clock = clock) ?: JsonNull)))
 
     /** Both previews and the launcher use the same visibility, limits and item scope. */
     fun filled(
         spec: AgentWidgetSpec, data: JsonObject?, state: AgentWidgetState = AgentWidgetState(),
-        now: Long = System.currentTimeMillis(),
+        now: Long = System.currentTimeMillis(), clock: java.text.DateFormat? = null,
     ): AgentWidgetSpec {
         val hasSource = spec.binding != null || spec.data != null || spec.health.isNotEmpty()
         val bindingData = if (spec.health.isNotEmpty() && data?.containsKey("health") == true) {
             JsonObject(data - "health")
         } else data
-        val display = displayData(spec, bindingData, state, now)
+        val display = displayData(spec, bindingData, state, now, clock)
         val rows = spec.blocks.filterIsInstance<AgentWidgetBlock.Repeat>().associateWith { repeat ->
             repeat.labeledRows(bindingData, state).take(repeat.max)
         }
@@ -1086,16 +1087,6 @@ object AgentWidgetLogic {
         val oldest = health?.totals?.values?.minOfOrNull { it.at }
         val binding = state.updatedAt.takeIf { record.spec.hasBinding && it > 0 }
         return listOfNotNull(oldest, binding).minOrNull() ?: 0L
-    }
-
-    /** A short "Updated 14:05" line, or empty before the first refresh. */
-    fun updatedLabel(updatedAt: Long, now: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault()): String {
-        if (updatedAt <= 0L) return ""
-        val at = Instant.ofEpochMilli(updatedAt).atZone(zone)
-        val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
-        val format = if (at.toLocalDate() == today) DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault())
-        else DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT, FormatStyle.SHORT).withLocale(Locale.getDefault())
-        return format.format(at)
     }
 
     /** A new record id; the agent may name one, otherwise a UUID. */
