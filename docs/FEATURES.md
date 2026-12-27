@@ -536,6 +536,7 @@ saves a string under one key. Neither uses the daily call allowance.
 - Any block can have `show_if` or `hide_if` with a single path into the
   widget data. Missing fields, null, false, empty strings, empty arrays
   and empty objects count as absent. Zero counts as present.
+  A repeat list counts as absent while all its items are hidden.
 - On `stat` and `progress`, optional `empty` text replaces the number or
   bar when the value is missing or null.
 

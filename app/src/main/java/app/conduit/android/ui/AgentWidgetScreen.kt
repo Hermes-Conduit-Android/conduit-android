@@ -243,13 +243,13 @@ private fun bindingLine(binding: AgentWidgetBinding): String = when (binding) {
     is AgentWidgetBinding.Cron -> trf("Reads the cron job \"%s\"", binding.job)
     AgentWidgetBinding.Pulse -> tr("Reads the Pulse feed")
     is AgentWidgetBinding.Url -> tr("Reads ") + binding.url
-    is AgentWidgetBinding.Page -> trf("Reads Live Page “%s”", binding.page)
+    is AgentWidgetBinding.Page -> trf("Reads Live Page \"%s\"", binding.page)
     AgentWidgetBinding.Local -> tr("Keeps its state on this phone")
 }
 
 private fun actionLine(label: String, action: AgentWidgetAction): String = when (action) {
     is AgentWidgetAction.Prompt -> trf("Button \"%s\" asks your agent: %s", label, action.prompt.take(120))
-    is AgentWidgetAction.Page -> trf("Button “%s” saves to Live Page “%s”", label, action.page)
+    is AgentWidgetAction.Page -> trf("Button \"%s\" saves to Live Page \"%s\"", label, action.page)
     AgentWidgetAction.Refresh -> trf("Button \"%s\" refreshes the widget", label)
     is AgentWidgetAction.Open -> trf("Button \"%s\" opens %s", label, action.url)
 } + if (action.confirm != null) " " + tr("(asks for a second tap)") else ""

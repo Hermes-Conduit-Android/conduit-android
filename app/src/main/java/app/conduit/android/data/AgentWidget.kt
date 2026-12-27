@@ -748,16 +748,21 @@ object AgentWidgetLogic {
     /** Both previews and the launcher use the same visibility, limits and item scope. */
     fun filled(spec: AgentWidgetSpec, data: JsonObject?, state: AgentWidgetState = AgentWidgetState()): AgentWidgetSpec {
         val hasSource = spec.binding != null || spec.data != null
+        val rows = spec.blocks.filterIsInstance<AgentWidgetBlock.Repeat>().associateWith { repeat ->
+            repeat.rows(data).asSequence().filterNot { row -> row.keys().any { state.busy(it) } }.take(repeat.max).toList()
+        }
+        fun presentAt(path: String): Boolean {
+            val value = valueAt(path, data)
+            if (value !is JsonArray) return present(value)
+            val lists = rows.filterKeys { it.items == path }
+            return if (lists.isEmpty()) value.isNotEmpty() else lists.values.any { it.isNotEmpty() }
+        }
         val blocks = buildList {
             for (block in spec.blocks) {
                 val rule = spec.visibility[block.id]
-                if (rule?.showIf?.let { present(valueAt(it, data)) } == false ||
-                    rule?.hideIf?.let { present(valueAt(it, data)) } == true
-                ) continue
+                if (rule?.showIf?.let(::presentAt) == false || rule?.hideIf?.let(::presentAt) == true) continue
                 when (block) {
-                    is AgentWidgetBlock.Repeat -> addAll(
-                        block.rows(data).asSequence().filterNot { row -> row.keys().any { state.busy(it) } }.take(block.max),
-                    )
+                    is AgentWidgetBlock.Repeat -> addAll(rows.getValue(block))
                     is AgentWidgetBlock.Button -> resolve(block, data)?.let { add(it) }
                     else -> add(AgentWidgetParse.draw(block, data, hasSource))
                 }

@@ -1,6 +1,7 @@
 package app.conduit.android.launch
 
 import android.app.Application
+import android.app.PendingIntent
 import android.app.job.JobScheduler
 import android.appwidget.AppWidgetManager
 import android.content.Context
@@ -474,6 +475,68 @@ class AgentWidgetProviderTest {
 
     private fun jobs() = context.getSystemService(JobScheduler::class.java)!!.allPendingJobs
         .filter { it.extras.containsKey(AgentWidgetJobService.EXTRA_ACTION_KEY) }
+
+    @Test
+    fun oldSavedWidgetDrawsItsOriginalBlocks() {
+        val saved = """[{"id":"water","dashboardId":"dash","profile":"default","appWidgetId":$appWidgetId,
+            "nonce":"saved","spec":{"title":"Water","blocks":[
+              {"type":"text","id":"note","value":"Waiting"},
+              {"type":"counter","id":"water","label":"Water","unit":"glasses","value":0},
+              {"type":"button","id":"log","label":"Log","action":{"kind":"prompt","prompt":"Log water"}}]},
+            "state":{"values":{"note":"Today","log":"Saved"},"counters":{"water":3}}}]"""
+        context.getSharedPreferences("conduit_agent_widgets", Context.MODE_PRIVATE).edit().putString("records", saved).apply()
+        val view = inflate(appWidgetId)
+        val blocks = view.findViewById<ViewGroup>(R.id.widget_agent_blocks)
+        assertEquals(3, blocks.childCount)
+        assertEquals("Water", view.findViewById<TextView>(R.id.widget_agent_title).text)
+        assertEquals("Today", blocks.getChildAt(0).findViewById<TextView>(R.id.agent_text_value).text)
+        assertEquals("3 glasses", blocks.getChildAt(1).findViewById<TextView>(R.id.agent_counter_value).text)
+        assertEquals("Log", blocks.getChildAt(2).findViewById<TextView>(R.id.agent_button_label).text)
+        assertEquals("Saved", blocks.getChildAt(2).findViewById<TextView>(R.id.agent_button_result).text)
+        assertEquals("Tap to refresh", view.findViewById<TextView>(R.id.widget_agent_footer).text)
+    }
+
+    @Test
+    fun promptButtonKeepsItsPendingIntentAddress() {
+        val record = AgentWidgetStore.createOrUpdate(context, spec, "dash", "default")
+        AgentWidgetStore.bind(context, appWidgetId, record.id)
+        val intent = tap(rows().findViewById(R.id.agent_button_label))
+        assertEquals("conduit-widget-tap://$appWidgetId/water/restart/button", intent.dataString)
+        assertEquals("app.conduit.android.action.AGENT_WIDGET_TAP", intent.action)
+        assertEquals(AgentWidgetProvider::class.java.name, intent.component?.className)
+        assertNotNull(PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE))
+    }
+
+    @Test
+    fun allClearFollowsTheLastTapAndAFailedSave() = runBlocking {
+        val tasks = AgentWidgetParse.parse(
+            """{"title":"Today","blocks":[
+              {"type":"text","hide_if":"$.items","value":"All clear"},
+              {"type":"repeat","show_if":"$.items","items":"$.items","text":"$.title","buttons":[
+                {"label":"Done","action":{"kind":"page","page":"today","key":"tick.$.id","value":"done"}}]}]}""",
+        )!!.copy(data = todayWidget.data)
+        val record = AgentWidgetStore.createOrUpdate(context, tasks, "dash", "default")
+        AgentWidgetStore.bind(context, appWidgetId, record.id)
+        fun done() = AgentWidgetProvider().onReceive(context, tap(rows().findViewById(R.id.agent_repeat_first)))
+        fun assertOneTask() {
+            val list = rows()
+            assertEquals(1, list.childCount)
+            assertEquals("Done, Water the plants", list.findViewById<View>(R.id.agent_repeat_first).contentDescription)
+            assertNull(list.findViewById<View>(R.id.agent_text_value))
+        }
+        done()
+        assertOneTask()
+        val first = jobs().single().id
+        done()
+        assertEquals(1, rows().childCount)
+        assertEquals("All clear", rows().findViewById<TextView>(R.id.agent_text_value).text)
+
+        // The dashboard is no longer active when the second save runs.
+        val app = ConduitApp()
+        ReflectionHelpers.setField(app, "dashboardRegistry", DashboardRegistry(InMemoryRegistryStorage()))
+        AgentWidgetJobService.savePage(context, app, jobs().single { it.id != first }.extras)
+        assertOneTask()
+    }
 
     @Test
     @Config(sdk = [28, 35], qualifiers = "ldrtl")

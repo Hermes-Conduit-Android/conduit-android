@@ -103,8 +103,8 @@ class AgentWidgetCardUiTest {
     @Test
     fun pagePermissionsAreVisibleEvenWithoutPreviewItems() {
         composeRule.setContent { AgentWidgetCard(todayWidget.copy(data = null), dashboardId = "dash") }
-        composeRule.onNodeWithText("Reads Live Page “today”", substring = true).assertIsDisplayed()
-        composeRule.onNodeWithText("Button “Done” saves to Live Page “today”", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Reads Live Page \"today\"", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Button \"Done\" saves to Live Page \"today\"", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("Add to home screen").assertIsDisplayed()
     }
 
@@ -114,6 +114,6 @@ class AgentWidgetCardUiTest {
         val record = AgentWidgetStore.createOrUpdate(context, todayWidget, "dash", "default")
         composeRule.setContent { AgentWidgetScreen(record.id) {} }
         composeRule.onNodeWithText("Book dentist").assertIsDisplayed()
-        composeRule.onNodeWithText("Button “Done” saves to Live Page “today”", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Button \"Done\" saves to Live Page \"today\"", substring = true).assertIsDisplayed()
     }
 }
