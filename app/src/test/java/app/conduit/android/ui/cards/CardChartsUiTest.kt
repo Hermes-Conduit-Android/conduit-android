@@ -4,18 +4,29 @@ import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.view.View
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
 import app.conduit.android.proto.CardChart
 import app.conduit.android.proto.CardChartKind
@@ -25,6 +36,7 @@ import app.conduit.android.proto.Cards
 import app.conduit.android.proto.ComposedCard
 import app.conduit.android.ui.theme.ConduitColors
 import kotlinx.serialization.json.Json
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -102,6 +114,54 @@ class CardChartsUiTest {
             // Right of the axis numbers, and wide enough to read.
             assertTrue("$kind", across.first() >= 20 && across.last() - across.first() >= 20)
         }
+    }
+
+    @Test fun `holding a finger on a plot shows the values under it, not the message's menu`() {
+        var menus = 0
+        val series = listOf(CardChartSeries("In", listOf(3.0, 1.0)), CardChartSeries("Out", listOf(4.0, 5.0)))
+        composeRule.setContent {
+            Box(Modifier.padding(top = 200.dp).combinedClickable(onLongClick = { menus++ }, onClick = {})) {
+                ChartView(CardChart(CardChartKind.Line, listOf("Mon", "Tue"), series, "km"))
+            }
+        }
+        val plot = composeRule.onNodeWithContentDescription("In: Mon 3 km, Tue 1 km; Out: Mon 4 km, Tue 5 km")
+        plot.performTouchInput { down(percentOffset(0.3f, 0.5f)); advanceEventTime(1000); move() }
+        for (text in listOf("Mon", "In", "3 km", "Out", "4 km")) composeRule.onNodeWithText(text).assertExists()
+        plot.performTouchInput { moveTo(percentOffset(0.9f, 0.5f)) }
+        for (text in listOf("Tue", "1 km", "5 km")) composeRule.onNodeWithText(text).assertExists()
+        composeRule.onNodeWithText("Mon").assertDoesNotExist()
+        plot.performTouchInput { up() }
+        composeRule.onNodeWithText("Tue").assertDoesNotExist()
+        assertEquals(0, menus)
+    }
+
+    @Test fun `a hold reads out a waterfall's total and the points a scatter shares`() {
+        val shown = mutableStateOf(CardChart(CardChartKind.Waterfall, listOf("a", "b"), listOf(CardChartSeries(null, listOf(5.0, -2.0))), null))
+        composeRule.setContent { Box(Modifier.padding(top = 300.dp).testTag("chart")) { ChartView(shown.value) } }
+        fun hold(x: Float) = composeRule.onNodeWithTag("chart").performTouchInput { down(percentOffset(x, 0.5f)); advanceEventTime(1000); move() }
+        hold(0.9f)
+        composeRule.onNodeWithText("-2").assertExists()
+        composeRule.onNodeWithText("= 3").assertExists()
+        composeRule.onNodeWithTag("chart").performTouchInput { up() }
+        val across = CardChartSeries("Age", listOf(7.0, 7.0, 7.0, 7.0, 7.0, 1.0))
+        composeRule.runOnIdle {
+            shown.value = CardChart(CardChartKind.Scatter, List(6) { "p$it" }, listOf(across, CardChartSeries("Score", List(6) { it + 10.0 })), null)
+        }
+        hold(0.95f)
+        for (text in listOf("p0", "p3", "10", "13", "1 more")) composeRule.onNodeWithText(text).assertExists()
+        composeRule.onNodeWithText("p4").assertDoesNotExist()
+    }
+
+    @Test fun `a swipe that starts on a chart still scrolls`() {
+        val scroll = ScrollState(0)
+        composeRule.setContent {
+            Column(Modifier.height(300.dp).verticalScroll(scroll)) {
+                ChartView(CardChart(CardChartKind.Bar, listOf("a"), listOf(CardChartSeries(null, listOf(2.0))), null))
+                Spacer(Modifier.height(900.dp))
+            }
+        }
+        composeRule.onNodeWithContentDescription("a 2").performTouchInput { swipeUp() }
+        composeRule.runOnIdle { assertTrue(scroll.value > 0) }
     }
 
     @Test fun `a tiny value is never read out as nothing`() {

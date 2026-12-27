@@ -1721,8 +1721,10 @@ assets:
   an interactive card a chart's labels and values and a table's rows can
   follow the card's state. Charts are lines, bars, areas, pies, donuts,
   stacked bars, scatters, ranges, waterfalls, histograms, bars with lines
-  over them, and heatmaps, with up to 60 labels. A tap on a table's column
-  heading sorts by it.
+  over them, and heatmaps, with up to 60 labels. Hold a finger on one and
+  slide along it to see the values under it; a pie or donut lists its shares
+  beside it, or under it where it's narrow. A tap on a table's column heading
+  sorts by it.
 - **Interactive cards.** A card Hermes builds can carry its own state and
   code (a recipe scaler, a counter): sliders, steppers, segmented choices and
   its own buttons change what it shows at once, without a message to Hermes.

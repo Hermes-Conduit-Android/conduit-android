@@ -3,6 +3,11 @@ package app.conduit.android.ui.cards
 import android.icu.text.CompactDecimalFormat
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
+import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -12,11 +17,18 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -30,6 +42,8 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.AnnotatedString
@@ -41,11 +55,21 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import app.conduit.android.data.trf
 import app.conduit.android.proto.CardChart
 import app.conduit.android.proto.CardChartKind
+import app.conduit.android.ui.Haptics
 import app.conduit.android.ui.theme.ConduitColors
 import java.math.BigDecimal
 import java.math.MathContext
@@ -60,7 +84,8 @@ import kotlin.math.min
 /*
  * A chart Hermes shows: a chart card's, and one inside a composed card, where
  * its values may follow the card's state (iOS `Cards/RichChartView.swift`).
- * The screen reader hears every value.
+ * Holding a finger on a plot shows the values under it; the screen reader
+ * hears them all.
  */
 
 /**
@@ -120,11 +145,9 @@ private fun PlotChart(chart: CardChart) {
     val measurer = rememberTextMeasurer()
     Column(Modifier.spoken(chart), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         AxisName(chart.unit)
-        Canvas(
-            Modifier
-                .fillMaxWidth()
-                .height(210.dp),
-        ) { drawPlot(chart, measurer) }
+        HeldPlot(chart, 210.dp, across = { width -> plotFrame(chart, measurer, width).let { frame -> chart.labels.indices.map(frame::xOf) } }) {
+            drawPlot(chart, measurer)
+        }
         if (!chart.isOneColor) Legend(seriesNames(chart).mapIndexed { index, name -> name to seriesColor(chart, index) })
     }
 }
@@ -139,13 +162,32 @@ private fun reach(chart: CardChart): List<Double> = when (chart.kind) {
     else -> chart.series.flatMap { it.values }
 } + 0.0
 
-private fun DrawScope.drawPlot(chart: CardChart, measurer: TextMeasurer) {
+/** A plot's ends with their numbers, and where its labels sit. */
+private class PlotFrame(
+    val low: Double,
+    val high: Double,
+    val lowText: TextLayoutResult,
+    val highText: TextLayoutResult,
+    val left: Float,
+    val band: Float,
+) {
+    fun xOf(place: Int): Float = left + band * (place + 0.5f)
+}
+
+private fun Density.plotFrame(chart: CardChart, measurer: TextMeasurer, width: Float): PlotFrame {
     val values = reach(chart)
     val low = values.min()
     val high = values.max().let { if (it == low) low + 1 else it }
-    val lowText = axisNumber(low, measurer)
-    val highText = axisNumber(high, measurer)
-    val left = axisWidth(highText.size.width, if (low == 0.0) 0 else lowText.size.width)
+    val lowText = axisNumber(low, measurer, width)
+    val highText = axisNumber(high, measurer, width)
+    val left = axisWidth(width, highText.size.width, if (low == 0.0) 0 else lowText.size.width)
+    return PlotFrame(low, high, lowText, highText, left, (width - left) / chart.labels.size)
+}
+
+private fun DrawScope.drawPlot(chart: CardChart, measurer: TextMeasurer) {
+    val frame = plotFrame(chart, measurer, size.width)
+    val (low, high) = frame.low to frame.high
+    val (left, band) = frame.left to frame.band
     val top = 8.dp.toPx()
     val bottom = 16.dp.toPx()
     val plotHeight = size.height - top - bottom
@@ -153,18 +195,16 @@ private fun DrawScope.drawPlot(chart: CardChart, measurer: TextMeasurer) {
 
     // The axis at zero, and the range's ends.
     drawLine(ConduitColors.TextSecondary.copy(alpha = 0.25f), Offset(left, yOf(0.0)), Offset(size.width, yOf(0.0)), strokeWidth = 1f)
-    if (high != 0.0) drawText(highText, topLeft = Offset(0f, top - 4.dp.toPx()))
-    if (low != 0.0) drawText(lowText, topLeft = Offset(0f, top + plotHeight - 6.dp.toPx()))
+    if (high != 0.0) drawText(frame.highText, topLeft = Offset(0f, top - 4.dp.toPx()))
+    if (low != 0.0) drawText(frame.lowText, topLeft = Offset(0f, top + plotHeight - 6.dp.toPx()))
 
-    val band = (size.width - left) / chart.labels.size
-    fun xOf(place: Int): Float = left + band * (place + 0.5f)
     drawLabels(chart, measurer, left, band, size.height - bottom + 2.dp.toPx())
 
     fun bar(place: Int, from: Double, to: Double, color: Color, share: Float, corner: Float, side: Int = 0, sides: Int = 1) {
         val width = band * share / sides
         drawRoundRect(
             color = color,
-            topLeft = Offset(xOf(place) - band * share / 2 + side * width, min(yOf(from), yOf(to))),
+            topLeft = Offset(frame.xOf(place) - band * share / 2 + side * width, min(yOf(from), yOf(to))),
             size = Size(if (sides > 1) width * 0.9f else width, max(abs(yOf(to) - yOf(from)), 1f)),
             cornerRadius = CornerRadius(corner.dp.toPx()),
         )
@@ -172,7 +212,7 @@ private fun DrawScope.drawPlot(chart: CardChart, measurer: TextMeasurer) {
 
     fun line(index: Int, isArea: Boolean = false) {
         val color = seriesColor(chart, index)
-        val points = chart.series[index].values.mapIndexed { place, value -> Offset(xOf(place), yOf(value)) }
+        val points = chart.series[index].values.mapIndexed { place, value -> Offset(frame.xOf(place), yOf(value)) }
         val path = smoothPath(points)
         if (isArea) {
             val area = smoothPath(points).apply {
@@ -224,8 +264,8 @@ private fun DrawScope.drawPlot(chart: CardChart, measurer: TextMeasurer) {
 private const val AxisShare = 0.4f
 
 /** A number beside or under a plot: made short ("1.2M"), then small, where the whole of it leaves the plot too little room. Never cut. */
-private fun DrawScope.axisNumber(value: Double, measurer: TextMeasurer): TextLayoutResult {
-    val room = size.width * AxisShare - 6.dp.toPx()
+private fun Density.axisNumber(value: Double, measurer: TextMeasurer, width: Float): TextLayoutResult {
+    val room = width * AxisShare - 6.dp.toPx()
     fun text(words: String, style: TextStyle = axisStyle) = measurer.measure(AnnotatedString(words), style, softWrap = false)
     val whole = text(formatNumber(value))
     if (whole.size.width <= room) return whole
@@ -236,8 +276,8 @@ private fun DrawScope.axisNumber(value: Double, measurer: TextMeasurer): TextLay
 }
 
 /** Where a plot starts, right of its axis numbers. */
-private fun DrawScope.axisWidth(vararg numbers: Int): Float =
-    max(numbers.max() + 6.dp.toPx(), min(34.dp.toPx(), size.width * AxisShare))
+private fun Density.axisWidth(width: Float, vararg numbers: Int): Float =
+    max(numbers.max() + 6.dp.toPx(), min(34.dp.toPx(), width * AxisShare))
 
 /** The labels under a plot: every one, or as many as there's room for. */
 private fun DrawScope.drawLabels(chart: CardChart, measurer: TextMeasurer, left: Float, band: Float, y: Float) {
@@ -265,22 +305,129 @@ private fun seriesNames(chart: CardChart): List<String> {
     }
 }
 
+@Composable
+private fun Dot(color: Color) {
+    Box(
+        Modifier
+            .size(7.dp)
+            .clip(CircleShape)
+            .background(color),
+    )
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Legend(names: List<Pair<String, Color>>) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         names.forEach { (name, color) ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Box(
-                    Modifier
-                        .size(7.dp)
-                        .clip(CircleShape)
-                        .background(color),
-                )
+                Dot(color)
                 Text(name, color = ConduitColors.TextSecondary, fontSize = 11.sp)
             }
         }
     }
+}
+
+// MARK: - What a finger holds
+
+/**
+ * A plot that shows the values under a finger held on it, which can then
+ * move along (iOS `chartXSelection`). [across] is where each value sits in a
+ * plot of a width; [draw] is told the places held, which a scatter's points
+ * can share.
+ */
+@Composable
+private fun HeldPlot(chart: CardChart, height: Dp, across: Density.(width: Float) -> List<Float>, draw: DrawScope.(held: List<Int>) -> Unit) {
+    var held by remember(chart) { mutableStateOf<Held?>(null) }
+    val view = LocalView.current
+    Box {
+        Canvas(
+            Modifier
+                .fillMaxWidth()
+                .height(height)
+                .pointerInput(chart) {
+                    fun hold(x: Float) {
+                        val places = across(size.width.toFloat())
+                        val near = places.minBy { abs(it - x) }
+                        held = Held(places.indices.filter { places[it] == near }, near)
+                    }
+                    awaitEachGesture {
+                        // Taken here, or the hold would open the message's menu too. A scroll still starts.
+                        val down = awaitFirstDown().also { it.consume() }
+                        val start = awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
+                        Haptics.longPress(view)
+                        try {
+                            hold(start.position.x)
+                            drag(start.id) {
+                                it.consume()
+                                hold(it.position.x)
+                            }
+                        } finally {
+                            held = null
+                        }
+                    }
+                },
+        ) {
+            draw(held?.places.orEmpty())
+            held?.let { drawLine(ConduitColors.TextSecondary.copy(alpha = 0.6f), Offset(it.x, 0f), Offset(it.x, size.height - 16.dp.toPx()), strokeWidth = 1.dp.toPx()) }
+        }
+        held?.let { now -> Popup(remember(now.x) { AboveFinger(now.x) }) { Readout(chart, now.places) } }
+    }
+}
+
+private class Held(val places: List<Int>, val x: Float)
+
+/** Over the plot, centred on the line and inside the window; at the window's top where there's no room over it. */
+private class AboveFinger(private val x: Float) : PopupPositionProvider {
+    override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset =
+        IntOffset(
+            (anchorBounds.left + x.toInt() - popupContentSize.width / 2).coerceIn(0, max(0, windowSize.width - popupContentSize.width)),
+            max(0, anchorBounds.top - popupContentSize.height),
+        )
+}
+
+/** The values at a label, or at the first few a scatter has there. */
+@Composable
+private fun Readout(chart: CardChart, places: List<Int>) {
+    val shape = RoundedCornerShape(8.dp)
+    Column(
+        Modifier
+            .widthIn(max = 280.dp)
+            .background(ConduitColors.SurfaceVariant, shape)
+            .border(1.dp, ConduitColors.GlassBorder, shape)
+            .padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        places.take(4).forEach { ValuesAt(chart, it) }
+        if (places.size > 4) ReadoutText(trf("%s more", places.size - 4))
+    }
+}
+
+@Composable
+private fun ValuesAt(chart: CardChart, place: Int) {
+    val names = seriesNames(chart)
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        ReadoutText(chart.labels[place])
+        chart.series.forEachIndexed { index, series ->
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                heldColor(chart, index)?.let { Dot(it) }
+                if (names.size > 1) ReadoutText(names[index], Modifier.weight(1f, fill = false))
+                Text(written(series.values[place], chart), color = ConduitColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+        if (chart.kind == CardChartKind.Waterfall) ReadoutText("= " + written(chart.runningTotals[place].second, chart))
+    }
+}
+
+@Composable
+private fun ReadoutText(text: String, modifier: Modifier = Modifier) =
+    Text(text, color = ConduitColors.TextSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = modifier)
+
+/** The colour a series wears in its plot, where more than one is told apart. */
+private fun heldColor(chart: CardChart, index: Int): Color? = when {
+    chart.kind == CardChartKind.Heatmap -> null
+    chart.kind == CardChartKind.Scatter && chart.series.size > 1 -> if (index == 0 || chart.series.size == 2) null else paletteColor(index - 1)
+    else -> if (chart.isOneColor) null else paletteColor(index)
 }
 
 // MARK: - Scatter
@@ -293,36 +440,52 @@ private fun ScatterChart(chart: CardChart) {
     fun color(index: Int): Color = if (isOne) ConduitColors.Accent else paletteColor(index)
     Column(Modifier.spoken(chart), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         AxisName(listOfNotNull(chart.series[1].name.takeIf { isOne }, chart.unit).joinToString(", "))
-        Canvas(
-            Modifier
-                .fillMaxWidth()
-                .height(210.dp),
-        ) {
-            val across = Ends(chart.series[0].values)
-            val up = Ends(chart.series.drop(1).flatMap { it.values })
-            val (lowText, highText) = axisNumber(up.low, measurer) to axisNumber(up.high, measurer)
+        HeldPlot(chart, 210.dp, across = { width -> scatterFrame(chart, measurer, width).let { frame -> chart.series[0].values.map(frame::xOf) } }) { held ->
+            val frame = scatterFrame(chart, measurer, size.width)
+            val left = frame.left
             val inset = 8.dp.toPx()
-            val left = axisWidth(lowText.size.width, highText.size.width)
             val floor = size.height - 16.dp.toPx()
             val line = ConduitColors.TextSecondary.copy(alpha = 0.25f)
             drawLine(line, Offset(left, floor), Offset(size.width, floor), strokeWidth = 1f)
             drawLine(line, Offset(left, 0f), Offset(left, floor), strokeWidth = 1f)
-            drawText(highText, topLeft = Offset(0f, inset - highText.size.height / 2f))
-            drawText(lowText, topLeft = Offset(0f, floor - inset - lowText.size.height / 2f))
-            val (startText, endText) = axisNumber(across.low, measurer) to axisNumber(across.high, measurer)
+            drawText(frame.highText, topLeft = Offset(0f, inset - frame.highText.size.height / 2f))
+            drawText(frame.lowText, topLeft = Offset(0f, floor - inset - frame.lowText.size.height / 2f))
+            val startText = axisNumber(frame.across.low, measurer, size.width)
+            val endText = axisNumber(frame.across.high, measurer, size.width)
             drawText(startText, topLeft = Offset(left, floor + 2.dp.toPx()))
             drawText(endText, topLeft = Offset(size.width - endText.size.width, floor + 2.dp.toPx()))
             chart.series.drop(1).forEachIndexed { index, series ->
                 series.values.forEachIndexed { place, value ->
-                    val x = left + inset + across.part(chart.series[0].values[place]) * (size.width - left - inset * 2)
-                    val y = floor - inset - up.part(value) * (floor - inset * 2)
-                    drawCircle(color(index), radius = 4.dp.toPx(), center = Offset(x, y))
+                    val y = floor - inset - frame.up.part(value) * (floor - inset * 2)
+                    val radius = if (place in held) 5.5.dp else 4.dp
+                    drawCircle(color(index), radius = radius.toPx(), center = Offset(frame.xOf(chart.series[0].values[place]), y))
                 }
             }
         }
         AxisName(chart.series[0].name, Modifier.align(Alignment.CenterHorizontally))
         if (!isOne) Legend(seriesNames(chart).drop(1).mapIndexed { index, name -> name to color(index) })
     }
+}
+
+/** A scatter's ends with the numbers beside it, and where a value across sits. */
+private class ScatterFrame(
+    val across: Ends,
+    val up: Ends,
+    val lowText: TextLayoutResult,
+    val highText: TextLayoutResult,
+    val left: Float,
+    private val inset: Float,
+    private val width: Float,
+) {
+    fun xOf(value: Double): Float = left + inset + across.part(value) * (width - left - inset * 2)
+}
+
+private fun Density.scatterFrame(chart: CardChart, measurer: TextMeasurer, width: Float): ScatterFrame {
+    val up = Ends(chart.series.drop(1).flatMap { it.values })
+    val lowText = axisNumber(up.low, measurer, width)
+    val highText = axisNumber(up.high, measurer, width)
+    val left = axisWidth(width, lowText.size.width, highText.size.width)
+    return ScatterFrame(Ends(chart.series[0].values), up, lowText, highText, left, 8.dp.toPx(), width)
 }
 
 /** Where some values start and end, and how far between a value is. One value alone sits in the middle. */
@@ -343,19 +506,22 @@ private fun Heatmap(chart: CardChart) {
     // One row alone needs no number.
     val rows = if (chart.series.size > 1) seriesNames(chart) else listOf(chart.series.first().name.orEmpty())
     Column(Modifier.spoken(chart), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Canvas(
-            Modifier
-                .fillMaxWidth()
-                .height((26 * chart.series.size + 18).dp),
+        fun names(width: Float) = rows.map {
+            measurer.measure(
+                AnnotatedString(it), axisStyle,
+                overflow = TextOverflow.Ellipsis, maxLines = 1, constraints = Constraints(maxWidth = (width * 0.3f).toInt()),
+            )
+        }
+        fun Density.left(names: List<TextLayoutResult>): Float = names.maxOf { it.size.width }.let { if (it == 0) 0f else it + 6.dp.toPx() }
+        HeldPlot(
+            chart, (26 * chart.series.size + 18).dp,
+            across = { width ->
+                val left = left(names(width))
+                chart.labels.indices.map { left + (width - left) / chart.labels.size * (it + 0.5f) }
+            },
         ) {
-            val names = rows.map {
-                measurer.measure(
-                    AnnotatedString(it), axisStyle,
-                    overflow = TextOverflow.Ellipsis, maxLines = 1, constraints = Constraints(maxWidth = (size.width * 0.3f).toInt()),
-                )
-            }
-            val widest = names.maxOf { it.size.width }
-            val left = if (widest == 0) 0f else widest + 6.dp.toPx()
+            val names = names(size.width)
+            val left = left(names)
             val band = (size.width - left) / chart.labels.size
             val height = 26.dp.toPx()
             chart.series.forEachIndexed { row, series ->

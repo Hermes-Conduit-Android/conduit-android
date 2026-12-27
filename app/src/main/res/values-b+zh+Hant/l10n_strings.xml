@@ -285,6 +285,7 @@
     <string name="l_13c070d9c1de" formatted="false">"Daytona 映像檔"</string>
     <string name="l_13d11abaa7f2" formatted="false">"你可以登入 Hermes 儀表板。"</string>
     <string name="l_13eb268f942a" formatted="false">"Pulse 會忘記從你的捷徑收件匣保留的截止日期。"</string>
+    <string name="l_13f84887c9e6_other" formatted="false">"另外 %s 項"</string>
     <string name="l_13ff188c9be1" formatted="false">"由 Hermes 回答"</string>
     <string name="l_1405ef01d206" formatted="false">"%s 在機器人目錄中登記的、它擁有、維護或可取得的內容，讓你的其他機器人知道該找它。只有標題、簡短說明和位置，從不包含內容。"</string>
     <string name="l_140766fd7a2a" formatted="false">"報告時間：%s"</string>

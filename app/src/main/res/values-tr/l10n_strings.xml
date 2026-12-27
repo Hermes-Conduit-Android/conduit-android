@@ -230,6 +230,8 @@
     <string name="l_13c070d9c1de" formatted="false">"Daytona imajı"</string>
     <string name="l_13d11abaa7f2" formatted="false">"Hermes paneline giriş yapabiliyorsunuz."</string>
     <string name="l_13eb268f942a" formatted="false">"Pulse, Kestirmeler Gelen Kutusu'ndan sakladığı son tarihleri unutur."</string>
+    <string name="l_13f84887c9e6_one" formatted="false">"%s tane daha"</string>
+    <string name="l_13f84887c9e6_other" formatted="false">"%s tane daha"</string>
     <string name="l_13ff188c9be1" formatted="false">"Hermes yanıtlar"</string>
     <string name="l_1405ef01d206" formatted="false">"%s adlı botun bot dizinine bildirdiği, sahip olduğu, güncel tuttuğu ya da edinebildiği şeyler; böylece diğer botların ona sorması gerektiğini bilir. Yalnızca başlıklar, kısa açıklamalar ve konumlar, asla içerik değil."</string>
     <string name="l_142c6b7d32ef" formatted="false">"Tüm ölçütler kaldırılsın mı?"</string>
