@@ -10,15 +10,14 @@ import android.graphics.Path
 import android.graphics.Shader
 import android.os.Build
 import android.util.SizeF
-import kotlin.math.sqrt
 import android.util.LruCache
 import app.conduit.android.ConduitApp
 import app.conduit.android.data.AgentWidgetRecord
 import app.conduit.android.data.AgentWidgetStore
 import java.io.File
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 import kotlinx.coroutines.CancellationException
-import kotlinx.serialization.json.JsonObject
 
 internal object AgentWidgetPictures {
     private const val MAX_BYTES = 2 * 1024 * 1024
@@ -28,18 +27,17 @@ internal object AgentWidgetPictures {
         override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
     }
 
-    suspend fun fetch(
-        context: Context, app: ConduitApp, record: AgentWidgetRecord, data: JsonObject?, retry: Boolean = false,
-    ) {
-        val name = record.spec.pictureName(data) ?: return
+    /** True only if the cache changed and the launcher needs another redraw. */
+    suspend fun fetch(context: Context, app: ConduitApp, record: AgentWidgetRecord, retry: Boolean = false): Boolean {
+        val name = record.spec.pictureName(record.state.data ?: record.spec.data) ?: return false
         val file = File(AgentWidgetStore.pictureDir(context, record.id), name)
-        if (System.currentTimeMillis() - file.lastModified() in 0 until DAY && (!retry || file.length() > 0)) return
-        if (AgentWidgetRefresh.dashboard(app, record) == null) return
+        if (System.currentTimeMillis() - file.lastModified() in 0 until DAY && (!retry || file.length() > 0)) return false
+        if (AgentWidgetRefresh.dashboard(app, record) == null) return false
         val bytes = read(app, record, name)
         val source = bytes?.let(::decode)
-        synchronized(AgentWidgetStore) {
+        return synchronized(AgentWidgetStore) {
             val latest = AgentWidgetStore.get(context, record.id)
-            if (latest?.nonce != record.nonce || latest.spec != record.spec) return
+            if (latest?.nonce != record.nonce || latest.spec != record.spec) return false
             runCatching {
                 file.parentFile?.mkdirs()
                 // An empty file records a failed read until the next day or a manual refresh.
@@ -47,7 +45,7 @@ internal object AgentWidgetPictures {
                     file.writeBytes(bytes)
                     decoded.put(cacheKey(record, file), source)
                 }
-            }
+            }.isSuccess
         }
     }
 

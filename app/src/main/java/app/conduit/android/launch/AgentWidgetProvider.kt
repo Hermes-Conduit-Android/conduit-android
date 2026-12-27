@@ -214,7 +214,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
             val wide = dim(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH)
             val tall = dim(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT)
             val portrait = SizeF(w ?: wide ?: DEFAULT_WIDTH_DP.toFloat(), tall ?: h ?: 0f)
-            if (Build.VERSION.SDK_INT >= 31 && h == null && tall == null) return listOf(portrait)
+            if (portrait.height == 0f) return listOf(portrait)
             return listOf(SizeF(wide ?: portrait.width, h ?: portrait.height), portrait).distinct()
         }
 

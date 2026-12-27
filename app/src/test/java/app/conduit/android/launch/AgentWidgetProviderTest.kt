@@ -479,6 +479,15 @@ class AgentWidgetProviderTest {
         return org.robolectric.Shadows.shadowOf(RuntimeEnvironment.getApplication()).broadcastIntents.last()
     }
 
+    private fun signedInApp(credentials: Credentials): ConduitApp {
+        val app = ConduitApp()
+        val registry = DashboardRegistry(InMemoryRegistryStorage()).apply { upsert(credentials) }
+        val store = InMemoryCredentialStore().apply { save(credentials) }
+        ReflectionHelpers.setField(app, "dashboardRegistry", registry)
+        ReflectionHelpers.setField(app, "connection", Connection(store, OkHttpClient(), app.appScope))
+        return app
+    }
+
     private fun jobs() = context.getSystemService(JobScheduler::class.java)!!.allPendingJobs
         .filter { it.extras.containsKey(AgentWidgetJobService.EXTRA_ACTION_KEY) }
 
@@ -603,14 +612,10 @@ class AgentWidgetProviderTest {
 
     @Test
     fun savesSurviveReorderingAndFinishIndependently() = runBlocking {
-        val app = ConduitApp()
         MockWebServer().use { server ->
             val credentials = Credentials(server.url("/").toString(), AuthMode.Token("test"))
-            val registry = DashboardRegistry(InMemoryRegistryStorage())
-            registry.upsert(credentials)
-            val store = InMemoryCredentialStore().apply { save(credentials) }
-            ReflectionHelpers.setField(app, "dashboardRegistry", registry)
-            ReflectionHelpers.setField(app, "connection", Connection(store, OkHttpClient(), app.appScope))
+            val app = signedInApp(credentials)
+            val registry = app.dashboardRegistry
             val record = AgentWidgetStore.createOrUpdate(context, todayWidget, registry.activeId()!!, "default")
             AgentWidgetStore.bind(context, appWidgetId, record.id)
             fun next() = requireNotNull(server.takeRequest(3, java.util.concurrent.TimeUnit.SECONDS))
@@ -673,12 +678,14 @@ class AgentWidgetProviderTest {
     }
 
     @Test
-    fun standalonePageTapCannotSaveAChangedValueOrRunTwice() {
+    fun standalonePageTapCannotSaveAChangedValueOrRunTwice() = runBlocking {
         val spec = AgentWidgetParse.parse(
             """{"title":"Today","data":{"value":"morning"},"blocks":[{"type":"button","label":"Save",
               "action":{"kind":"page","page":"today","key":"time","value":"$.value"}}]}""",
         )!!
-        val record = AgentWidgetStore.createOrUpdate(context, spec, "dash", "default")
+        val server = MockWebServer()
+        val app = signedInApp(Credentials(server.url("/").toString(), AuthMode.Token("test")))
+        val record = AgentWidgetStore.createOrUpdate(context, spec, app.dashboardRegistry.activeId()!!, "default")
         AgentWidgetStore.bind(context, appWidgetId, record.id)
         val before = tap(rows().findViewById(R.id.agent_repeat_first))
         AgentWidgetStore.updateState(context, record.id) { it.copy(data = AgentWidgetParse.data("""{"value":"evening"}""")) }
@@ -688,7 +695,11 @@ class AgentWidgetProviderTest {
         assertTrue(jobs().isEmpty())
         repeat(2) { provider.onReceive(context, after) }
         assertEquals(1, jobs().size)
-        AgentWidgetStore.updateState(context, record.id) { it.copy(savedUntil = System.currentTimeMillis() + 4_000) }
+        server.use {
+            it.enqueue(MockResponse().setBody("{}"))
+            AgentWidgetJobService.savePage(context, app, jobs().single().extras)
+            assertEquals("""{"value":"evening"}""", requireNotNull(it.takeRequest(3, java.util.concurrent.TimeUnit.SECONDS)).body.readUtf8())
+        }
         assertEquals("Saved", inflate(appWidgetId).findViewById<TextView>(R.id.widget_agent_footer).text)
         AgentWidgetStore.updateState(context, record.id) { it.copy(savedUntil = 1) }
         assertEquals("Tap to refresh", inflate(appWidgetId).findViewById<TextView>(R.id.widget_agent_footer).text)
@@ -769,11 +780,8 @@ class AgentWidgetProviderTest {
     fun undoWinsBeforeOrDuringSaveAndReportsFailure() = runBlocking {
         MockWebServer().use { server ->
             val credentials = Credentials(server.url("/").toString(), AuthMode.Token("test"))
-            val registry = DashboardRegistry(InMemoryRegistryStorage()).apply { upsert(credentials) }
-            val app = ConduitApp()
-            ReflectionHelpers.setField(app, "dashboardRegistry", registry)
-            val store = InMemoryCredentialStore().apply { save(credentials) }
-            ReflectionHelpers.setField(app, "connection", Connection(store, OkHttpClient(), app.appScope))
+            val app = signedInApp(credentials)
+            val registry = app.dashboardRegistry
             val record = AgentWidgetStore.createOrUpdate(context, reversible.copy(binding = todayWidget.binding), registry.activeId()!!, "default")
             AgentWidgetStore.bind(context, appWidgetId, record.id)
             val provider = AgentWidgetProvider()
@@ -849,17 +857,14 @@ class AgentWidgetProviderTest {
         assertNull(AgentWidgetPictures.decode(byteArrayOf(1)))
         MockWebServer().use { server ->
             val credentials = Credentials(server.url("/").toString(), AuthMode.Token("test"), profile = "garden")
-            val registry = DashboardRegistry(InMemoryRegistryStorage()).apply { upsert(credentials) }
-            val app = ConduitApp()
-            val store = InMemoryCredentialStore().apply { save(credentials) }
-            ReflectionHelpers.setField(app, "dashboardRegistry", registry)
-            ReflectionHelpers.setField(app, "connection", Connection(store, OkHttpClient(), app.appScope))
+            val app = signedInApp(credentials)
+            val registry = app.dashboardRegistry
             val picture = spec.copy(pictures = mapOf("dim" to "~/art/dim.png"), picture = "dim")
             val record = AgentWidgetStore.createOrUpdate(context, picture, registry.activeId()!!, "garden")
             server.enqueue(MockResponse().setBody("""{"dataUrl":"data:image/png;base64,${java.util.Base64.getEncoder().encodeToString(bytes)}"}"""))
-            AgentWidgetPictures.fetch(context, app, record.copy(profile = "other"), null)
+            AgentWidgetPictures.fetch(context, app, record.copy(profile = "other"))
             assertEquals(0, server.requestCount)
-            repeat(2) { AgentWidgetPictures.fetch(context, app, record, null) }
+            repeat(2) { AgentWidgetPictures.fetch(context, app, record) }
             assertEquals(1, server.requestCount)
             val request = server.takeRequest().requestUrl!!
             assertEquals("~/art/dim.png", request.queryParameter("path"))
@@ -874,9 +879,9 @@ class AgentWidgetProviderTest {
 
             val next = AgentWidgetStore.createOrUpdate(context, picture, registry.activeId()!!, "garden")
             repeat(2) { server.enqueue(MockResponse().setResponseCode(404)) }
-            repeat(2) { AgentWidgetPictures.fetch(context, app, next, null) }
+            repeat(2) { AgentWidgetPictures.fetch(context, app, next) }
             assertEquals(2, server.requestCount)
-            AgentWidgetPictures.fetch(context, app, next, null, retry = true)
+            AgentWidgetPictures.fetch(context, app, next, retry = true)
             assertEquals(3, server.requestCount)
         }
     }
@@ -962,11 +967,8 @@ class AgentWidgetProviderTest {
     fun lockedPageRefreshLeavesStateUntouchedAndReadsUseTheSavedProfile() = runBlocking {
         MockWebServer().use { server ->
             val credentials = Credentials(server.url("/").toString(), AuthMode.Token("test"), profile = "other")
-            val registry = DashboardRegistry(InMemoryRegistryStorage()).apply { upsert(credentials) }
-            val app = ConduitApp()
-            val store = InMemoryCredentialStore().apply { save(credentials) }
-            ReflectionHelpers.setField(app, "dashboardRegistry", registry)
-            ReflectionHelpers.setField(app, "connection", Connection(store, OkHttpClient(), app.appScope))
+            val app = signedInApp(credentials)
+            val registry = app.dashboardRegistry
             val record = AgentWidgetStore.createOrUpdate(context, todayWidget, registry.activeId()!!, "garden")
             app.appLock.lockIfNeeded(credentials.copy(requireBiometric = true))
             AgentWidgetRefresh.refresh(context, app, record.id)

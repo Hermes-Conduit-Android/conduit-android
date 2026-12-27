@@ -243,8 +243,7 @@ object AgentWidgetRefresh {
                 } ?: continue
                 if (saved.spec != record.spec) continue
                 AgentWidgetProvider.refreshRecord(context, record.id)
-                if (saved.spec.pictures.isNotEmpty()) {
-                    AgentWidgetPictures.fetch(context, app, saved, saved.state.data ?: saved.spec.data, retryPicture)
+                if (AgentWidgetPictures.fetch(context, app, saved, retryPicture)) {
                     AgentWidgetProvider.refreshRecord(context, saved.id)
                 }
             }
@@ -257,7 +256,7 @@ object AgentWidgetRefresh {
         AgentWidgetLogic.ownsDashboard(record.dashboardId, app.dashboardRegistry.activeId())
 
     private fun canRefresh(app: ConduitApp, record: AgentWidgetRecord) =
-        owned(app, record) && (record.spec.binding !is AgentWidgetBinding.Page || !app.appLock.locked.value)
+        !app.appLock.locked.value && owned(app, record)
 
     internal fun pages(app: ConduitApp, record: AgentWidgetRecord, readOnly: Boolean = false): PagesApi? =
         dashboard(app, record, readOnly)?.let { app.connection.pagesApi(record.profile, it) }
