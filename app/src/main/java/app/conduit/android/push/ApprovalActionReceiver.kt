@@ -197,6 +197,8 @@ class ApprovalActionReceiver : BroadcastReceiver() {
         dashboardId: String? = null,
         execute: suspend () -> ApprovalAnswerOutcome,
     ) {
+        // The answer can come back after the phone switched dashboards: it ends the wait on this one only.
+        val dashboardScope = app.needsYouStore.currentDashboardId()
         val outcome = try {
             execute()
         } catch (e: CancellationException) {
@@ -214,7 +216,11 @@ class ApprovalActionReceiver : BroadcastReceiver() {
                 roomId = roomId,
                 requestId = requestId,
             )
-            app.needsYouStore.dropApproval(tap.sessionIds(resolvedSessionId(), fallbackSessionId), tap?.profile)
+            app.needsYouStore.dropApproval(
+                tap.sessionIds(resolvedSessionId(), fallbackSessionId),
+                tap?.profile,
+                dashboardId = dashboardScope,
+            )
         }
         NotificationActions.notSent(outcome, approve)?.let { copy ->
             app.pushNotifier.postApprovalNotSent(copy, tap, targetSession, roomId = roomId, dashboardId = dashboardId)

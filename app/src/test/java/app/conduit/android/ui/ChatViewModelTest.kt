@@ -1046,6 +1046,41 @@ class ChatViewModelTest {
     }
 
     @Test
+    fun `an answer that failed leaves no error beside the card once it ended`() = runTest {
+        val conn = FakeConnection()
+        conn.resumeErrorsById["hook-1"] = notFound()
+        conn.waitingApprovalOutcome = ApprovalAnswerOutcome.Failed
+        WaitingApprovalHandoff.put("hook-1", WaitingChatOpen(approval = waitingApproval(), approvalTap = true))
+        val vm = ChatViewModel.forStored(conn, "hook-1")
+        advanceUntilIdle()
+        vm.answerApproval("once")
+        advanceUntilIdle()
+        assertNotNull(vm.state.value.error)
+
+        conn.waitingApprovalOutcome = ApprovalAnswerOutcome.NotWaiting
+        vm.answerApproval("once")
+        advanceUntilIdle()
+
+        assertEquals(ApprovalStatus.Expired, vm.state.value.approval?.status)
+        assertNull(vm.state.value.error)
+    }
+
+    @Test
+    fun `an answer that failed leaves no error beside the card the list ended`() = runTest {
+        val conn = FakeConnection().apply { waitingApprovalStands += listOf(true, false) }
+        conn.waitingApprovalOutcome = ApprovalAnswerOutcome.Failed
+        val vm = openTap(conn, mutableListOf())
+        vm.answerApproval("once")
+        runCurrent()
+        assertNotNull(vm.state.value.error)
+
+        advanceUntilIdle()
+
+        assertEquals(ApprovalStatus.Expired, vm.state.value.approval?.status)
+        assertNull(vm.state.value.error)
+    }
+
+    @Test
     fun `an inline approval that could not be sent stays answerable`() = runTest {
         val conn = FakeConnection()
         conn.resumeErrorsById["hook-1"] = notFound()

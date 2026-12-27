@@ -300,6 +300,24 @@ class NeedsYouWorkstreamsTest {
     }
 
     @Test
+    fun `NeedsYouStore dropApproval ignores an answer from another dashboard`() {
+        val store = NeedsYouStore(clockMs = { 1_000_000L })
+        val approval = NeedsYouItem(
+            waitId = "w1",
+            profile = "default",
+            kind = NeedsYouKind.APPROVAL,
+            sessionIds = listOf("s1"),
+        )
+        store.apply(listOf(approval), profile = "default", dashboardId = "dash-b")
+
+        store.dropApproval(listOf("s1"), profile = "default", dashboardId = "dash-a")
+        assertEquals("the answer was for the other dashboard", listOf(approval), store.items.value)
+
+        store.dropApproval(listOf("s1"), profile = "default", dashboardId = "dash-b")
+        assertTrue(store.items.value.isEmpty())
+    }
+
+    @Test
     fun `NeedsYouStore dropAnsweredQuestion stays consistent across dashboardId scopes`() {
         var nowMs = 2_000_000L
         val store = NeedsYouStore(clockMs = { nowMs })

@@ -335,10 +335,12 @@ class NeedsYouStore(
     /**
      * Immediately removes the approvals waiting in a chat known by any of [sessionIds], once one was answered or
      * withdrawn, and suppresses those waits as [dropAnsweredQuestion] does. The plugin gives each wait its own id,
-     * so the chat's next approval still shows.
+     * so the chat's next approval still shows. A drop for another [dashboardId] than the store's now is ignored,
+     * as it is for a question.
      */
-    fun dropApproval(sessionIds: Collection<String>, profile: String?) {
+    fun dropApproval(sessionIds: Collection<String>, profile: String?, dashboardId: String? = null) {
         synchronized(lock) {
+            if (dashboardId != null && dashboardId != this.dashboardId) return
             val (ended, kept) = _items.value.partition { item ->
                 item.kind == NeedsYouKind.APPROVAL &&
                     (profile == null || item.profile.equals(profile, ignoreCase = true)) &&

@@ -364,7 +364,11 @@ object ChatReducer {
     fun expireApproval(s: ChatState, asked: Approval): ChatState {
         val approval = s.approval ?: return s
         if (approval.status == ApprovalStatus.Expired || !approval.asksSameAs(asked)) return s
-        return s.copy(approval = approval.copy(status = ApprovalStatus.Expired, notice = withdrawnNotice(null)))
+        // Its notice says what happened, so an earlier "couldn't answer" banner goes.
+        return s.copy(
+            approval = approval.copy(status = ApprovalStatus.Expired, notice = withdrawnNotice(null)),
+            error = null,
+        )
     }
 
     /** iOS' words for a withdrawn approval card (`AppState+Clarify.swift:1242`). */

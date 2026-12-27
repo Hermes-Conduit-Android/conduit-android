@@ -46,6 +46,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** A pin change accepted in the chat menu or Chats > All. */
 data class ChatPinChange(val dashboard: String?, val profile: String, val id: String, val pinned: Boolean)
@@ -543,6 +545,11 @@ interface ConduitConnection {
 
 /** Adapts the real [Connection] to [ConduitConnection]. */
 class ConnectionAdapter(val inner: Connection) : ConduitConnection {
+    private companion object {
+        /** How long a check waits for the plugin's capabilities after a start from a notification. */
+        const val CAPABILITIES_WAIT_MS = 5_000L
+    }
+
     override val state: StateFlow<SocketState> get() = inner.state
     override val dashboardProfile get() = inner.dashboardProfile
     override val status: StateFlow<ConnectionStatus> get() = inner.status
@@ -648,7 +655,11 @@ class ConnectionAdapter(val inner: Connection) : ConduitConnection {
     }
 
     override suspend fun waitingApprovalStands(a: Approval, profile: String?): Boolean? {
-        if (!inner.servesWaitingList) return null
+        // Right after a start from a notification the plugin hasn't been asked yet: that is not "no list".
+        val plugin = withTimeoutOrNull(CAPABILITIES_WAIT_MS) {
+            inner.pluginCapabilities.first { it.state != NotifierPluginCapabilities.State.Unknown }
+        } ?: error("the plugin's capabilities aren't known yet")
+        if (!plugin.servesWaitingList) return null
         val listed = inner.needsYouApi().fetchWaiting(profile?.trim()?.takeIf { it.isNotEmpty() } ?: "default")
             ?: error("the waiting list couldn't be read")
         return listed.any { it.kind == app.conduit.android.data.NeedsYouKind.APPROVAL && a.sessionId in it.sessionIds }
