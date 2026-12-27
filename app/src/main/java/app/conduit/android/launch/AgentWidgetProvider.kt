@@ -179,6 +179,9 @@ class AgentWidgetProvider : AppWidgetProvider() {
             val shown = record.shown
             val height = AppWidgetManager.getInstance(context).getAppWidgetOptions(appWidgetId)
                 .getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT)
+            val picture = AgentWidgetPictures.cached(context, record, contentWidthDp(context, appWidgetId) + 2 * PADDING_DP, height)
+            views.setViewVisibility(R.id.widget_agent_picture, if (picture == null) View.GONE else View.VISIBLE)
+            views.setImageViewBitmap(R.id.widget_agent_picture, picture)
             // Below 130dp, drop the title to fit a row. Padding and footer use 52dp, or 72dp with the title.
             val compact = height in 1 until 130 && shown.blocks.any { it is AgentWidgetBlock.Repeat }
             val title = shown.showTitle && !compact
@@ -334,6 +337,8 @@ class AgentWidgetProvider : AppWidgetProvider() {
             RemoteViews(context.packageName, R.layout.widget_agent).apply {
                 val row = RemoteViews(context.packageName, R.layout.widget_agent_empty)
                 row.setTextViewText(R.id.agent_empty_text, text)
+                setViewVisibility(R.id.widget_agent_picture, View.GONE)
+                setImageViewBitmap(R.id.widget_agent_picture, null)
                 setViewVisibility(R.id.widget_agent_chat, View.GONE)
                 setViewVisibility(R.id.widget_agent_undo, View.GONE)
                 setViewVisibility(R.id.widget_agent_footer, View.VISIBLE)

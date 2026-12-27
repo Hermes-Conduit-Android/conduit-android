@@ -6,6 +6,12 @@ import android.content.Context
 import android.os.Build
 import android.widget.Toast
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import app.conduit.android.data.AgentWidgetRecord
+import app.conduit.android.launch.AgentWidgetPictures
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -91,7 +97,8 @@ fun AgentWidgetCard(spec: AgentWidgetSpec, cardKey: String? = null, dashboardId:
     val state = record?.let { AgentWidgetLogic.stateAfterSaving(it, spec, profile) } ?: AgentWidgetState()
     CardFrame(title = AgentWidgetLogic.filled(spec, state.data ?: spec.data).title, source = null) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            AgentWidgetBlocks(spec, state)
+            val saved = record?.takeIf { it.profile == profile && it.spec.pictures == spec.pictures }
+            AgentWidgetBlocks(spec, state, saved ?: AgentWidgetRecord("", spec, activeDashboard, profile))
             // What saving grants, shown before the user agrees to it.
             Text(text = tr("What this widget does:"), color = ConduitColors.TextSecondary, fontSize = 11.sp)
             for (line in permissions(spec)) {
@@ -155,7 +162,30 @@ fun AgentWidgetCard(spec: AgentWidgetSpec, cardKey: String? = null, dashboardId:
 }
 
 @Composable
-internal fun AgentWidgetBlocks(spec: AgentWidgetSpec, state: AgentWidgetState) {
+internal fun AgentWidgetBlocks(spec: AgentWidgetSpec, state: AgentWidgetState, record: AgentWidgetRecord) {
+    val name = spec.pictureName(state.data ?: spec.data)
+    if (name == null) return PreviewBlocks(spec, state)
+    val context = LocalContext.current
+    var requested by remember(record, name) { mutableStateOf(false) }
+    val bitmap by produceState<android.graphics.Bitmap?>(null, record, name, requested) {
+        value = if (requested) {
+            val app = context.applicationContext as? ConduitApp ?: return@produceState
+            AgentWidgetPictures.read(app, record, name)?.let { AgentWidgetPictures.decode(it, 330, 450) }
+        } else if (record.id.isNotEmpty()) AgentWidgetPictures.cached(context, record, 330, 450) else null
+    }
+    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))) {
+        bitmap?.let {
+            Image(it.asImageBitmap(), null, Modifier.matchParentSize(), alignment = Alignment.TopCenter, contentScale = ContentScale.FillWidth)
+        }
+        PreviewBlocks(spec, state)
+    }
+    if (bitmap == null && !requested) {
+        androidx.compose.material3.TextButton(onClick = { requested = true }) { Text(tr("Preview picture")) }
+    }
+}
+
+@Composable
+private fun PreviewBlocks(spec: AgentWidgetSpec, state: AgentWidgetState) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         for (block in AgentWidgetLogic.filled(spec, state.data ?: spec.data, state).blocks) {
             when (block) {

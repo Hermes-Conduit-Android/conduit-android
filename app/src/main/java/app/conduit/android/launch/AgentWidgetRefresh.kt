@@ -222,6 +222,7 @@ object AgentWidgetRefresh {
             for (record in records) {
                 if (!owned(app, record)) continue
                 val result = resolve(context, app, record)
+                AgentWidgetPictures.fetch(context, app, record, result.data ?: record.state.data ?: record.spec.data)
                 // The dashboard may have switched, or the spec been edited, while
                 // we waited on the network: only commit to the record we resolved.
                 if (!owned(app, record)) continue
@@ -251,13 +252,16 @@ object AgentWidgetRefresh {
     internal fun owned(app: ConduitApp, record: AgentWidgetRecord): Boolean =
         AgentWidgetLogic.ownsDashboard(record.dashboardId, app.dashboardRegistry.activeId())
 
-    internal fun pages(app: ConduitApp, record: AgentWidgetRecord): PagesApi? {
+    internal fun pages(app: ConduitApp, record: AgentWidgetRecord): PagesApi? =
+        dashboard(app, record)?.let { app.connection.pagesApi(record.profile, it) }
+
+    internal fun dashboard(app: ConduitApp, record: AgentWidgetRecord): String? {
         val active = app.dashboardRegistry.active() ?: return null
         if (app.appLock.locked.value || !active.signedIn || !AgentWidgetLogic.ownsDashboard(record.dashboardId, active.id) ||
             active.profile.ifBlank { "default" } != record.profile ||
             app.connection.savedCredentials()?.profile?.ifBlank { "default" } != record.profile
         ) return null
-        return app.connection.pagesApi(record.profile, active.baseUrl)
+        return active.baseUrl
     }
 
     /** What one refresh found. A source that failed leaves its last values alone and says why in [error]. */

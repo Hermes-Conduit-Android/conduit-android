@@ -43,10 +43,18 @@ data class AgentWidgetSpec(
     /** The values for those paths until [binding] first answers. */
     val data: JsonObject? = null,
     val showTitle: Boolean = true,
+    val pictures: Map<String, String> = emptyMap(),
+    val picture: String? = null,
     val chat: Boolean = false,
     val maxAge: MaxAge? = null,
     val visibility: Map<String, Visibility> = emptyMap(),
 ) {
+    fun pictureName(data: JsonObject?): String? {
+        val pick = picture ?: return null
+        val name = if (PATH.matches(pick)) (valueAt(pick, data) as? JsonPrimitive)?.takeIf { it.isString }?.content else pick
+        return name?.takeIf { it in pictures }
+    }
+
     data class MaxAge(val time: String, val minutes: Int) {
         fun expires(data: JsonObject?, now: Long): Long {
             val raw = (valueAt(time, data) as? JsonPrimitive)?.contentOrNull ?: return 0
@@ -356,6 +364,16 @@ object AgentWidgetParse {
             refreshMinutes = refresh,
             blocks = blocks,
             visibility = visibility,
+            picture = root.string("picture"),
+            pictures = root.obj("pictures")?.entries.orEmpty().take(4).mapNotNull { (name, value) ->
+                val path = (value as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return@mapNotNull null
+                if (!isSafeId(name) || !WorkspacePaths.isExact(path) || path.length > 512 ||
+                    '$' in path || path.any { it.isISOControl() } || path.startsWith("//") ||
+                    (':' in path && !WorkspacePaths.isAbsolute(path)) || ".." in path.split('/', '\\') ||
+                    path.substringAfterLast('.').lowercase() !in setOf("png", "jpg", "jpeg", "webp")
+                ) return@mapNotNull null
+                name to path
+            }.toMap(),
             chat = root["chat"] == JsonPrimitive(true),
             maxAge = root.obj("max_age")?.let {
                 AgentWidgetSpec.MaxAge(it.path("time") ?: return null, it.integer("minutes")?.takeIf { n -> n > 0 } ?: return null)
@@ -512,6 +530,8 @@ object AgentWidgetParse {
         spec.id?.let { put("id", it) }
         put("title", spec.title)
         spec.maxAge?.let { put("max_age", buildJsonObject { put("time", it.time); put("minutes", it.minutes) }) }
+        spec.picture?.let { put("picture", it) }
+        if (spec.pictures.isNotEmpty()) put("pictures", buildJsonObject { spec.pictures.forEach { (k, v) -> put(k, v) } })
         if (spec.chat) put("chat", true)
         if (!spec.showTitle) put("show_title", false)
         put("refresh_minutes", spec.refreshMinutes)

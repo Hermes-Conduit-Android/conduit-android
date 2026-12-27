@@ -2,61 +2,76 @@
 <!-- An agent-built widget (#365): the agent's title, the blocks it asked for,
      and when the bindings last refreshed. The provider adds one child view per
      block into widget_agent_blocks. -->
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_agent_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:orientation="vertical"
-    android:padding="14dp"
+    android:clipToOutline="true"
     android:background="@drawable/widget_agent_background">
 
-    <TextView
-        android:id="@+id/widget_agent_title"
+    <ImageView
+        android:id="@+id/widget_agent_picture"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:ellipsize="end"
-        android:maxLines="1"
-        android:textColor="@color/widget_agent_text"
-        android:textSize="15sp"
-        android:textStyle="bold" />
-
-    <LinearLayout
-        android:id="@+id/widget_agent_blocks"
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
-        android:layout_marginTop="6dp"
-        android:orientation="vertical" />
+        android:adjustViewBounds="true"
+        android:importantForAccessibility="no"
+        android:scaleType="fitXY"
+        android:visibility="gone" />
 
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:padding="14dp">
 
         <TextView
-            android:id="@+id/widget_agent_footer"
-            android:layout_width="0dp"
-            android:layout_weight="1"
+            android:id="@+id/widget_agent_title"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            style="@style/AgentWidgetNote"
-            android:maxLines="2"
-            android:textSize="11sp" />
-        <TextView
-            android:id="@+id/widget_agent_undo"
-            style="@style/AgentWidgetAction"
-            android:layout_width="0dp"
-            android:layout_weight="1"
-            android:visibility="gone" />
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:textColor="@color/widget_agent_text"
+            android:textSize="15sp"
+            android:textStyle="bold" />
 
-        <ImageView
-            android:id="@+id/widget_agent_chat"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
-            android:background="@drawable/widget_agent_chat_circle"
-            android:padding="12dp"
-            android:src="@drawable/widget_agent_chat"
-            android:visibility="gone" />
+        <LinearLayout
+            android:id="@+id/widget_agent_blocks"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:layout_marginTop="6dp"
+            android:orientation="vertical" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/widget_agent_footer"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                style="@style/AgentWidgetNote"
+                android:maxLines="2"
+                android:textSize="11sp" />
+            <TextView
+                android:id="@+id/widget_agent_undo"
+                style="@style/AgentWidgetAction"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:visibility="gone" />
+
+            <ImageView
+                android:id="@+id/widget_agent_chat"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="@drawable/widget_agent_chat_circle"
+                android:padding="12dp"
+                android:src="@drawable/widget_agent_chat"
+                android:visibility="gone" />
+        </LinearLayout>
     </LinearLayout>
-</LinearLayout>
+</FrameLayout>

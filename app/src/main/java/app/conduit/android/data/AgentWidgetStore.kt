@@ -80,6 +80,7 @@ object AgentWidgetStore {
         val records = all(context)
         val current = records.firstOrNull { it.id == id && (nonce == null || it.nonce == nonce) } ?: return null
         val next = change(current)
+        if (current.spec.pictures != next.spec.pictures) pictureDir(context, id).deleteRecursively()
         write(context, records.map { if (it.id == id) next else it })
         return next
     }
@@ -112,6 +113,7 @@ object AgentWidgetStore {
                 // A refresh or a button prompt still running for another profile must not write into this one.
                 nonce = if (newProfile == existing.profile) existing.nonce else AgentWidgetLogic.newId(),
             )
+            if (existing.profile != newProfile || existing.spec.pictures != spec.pictures) pictureDir(context, existing.id).deleteRecursively()
             write(context, records.map { if (it.id == existing.id) updated else it })
             return updated
         }
@@ -197,6 +199,7 @@ object AgentWidgetStore {
     @Synchronized
     fun delete(context: Context, id: String) {
         write(context, all(context).filterNot { it.id == id })
+        if (AgentWidgetParse.isSafeId(id)) pictureDir(context, id).deleteRecursively()
     }
 
     /** The launcher removed a placement: the record stays (its page can re-pin it) but stops refreshing. */
@@ -239,6 +242,8 @@ object AgentWidgetStore {
         prefs(context).edit().putString(KEY_RECORDS, AgentWidgetCodec.encodeList(records)).apply()
         _revision.value++
     }
+
+    internal fun pictureDir(context: Context, id: String) = java.io.File(context.cacheDir, "widget-$id")
 
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)

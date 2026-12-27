@@ -3506,6 +3506,7 @@ class Connection(
 
     /** The Folder screen's reads over the current dashboard (iOS `WorkspaceFilesClient`). */
     fun workspaceApi(): WorkspaceApi = WorkspaceApi(restClient())
+    fun workspaceApi(dashboardScope: String): WorkspaceApi? = restClientFor(dashboardScope)?.let(::WorkspaceApi)
 
     /** The Artifacts screen's reads over the current dashboard (iOS `ArtifactsClient`). */
     fun artifactsApi(): ArtifactsApi = ArtifactsApi(restClient())

@@ -76,7 +76,7 @@ fun AgentWidgetScreen(widgetId: String, onBack: () -> Unit) {
     val title = current.shown.title
     InfoPage(title, onBack) {
         InfoSection(tr("Preview")) {
-            AgentWidgetBlocks(current.spec, current.state)
+            AgentWidgetBlocks(current.spec, current.state, current)
             Footnote(tr("This is what the home-screen widget shows. Counters and buttons work on the widget itself."))
         }
         InfoSection(tr("Tell the agent what to change")) {
@@ -148,7 +148,8 @@ fun AgentWidgetScreen(widgetId: String, onBack: () -> Unit) {
             // Nothing the agent proposed runs until the user applies it: new
             // prompts and URLs are listed here first, like on the chat card.
             InfoSection(tr("Proposed change")) {
-                AgentWidgetBlocks(next, AgentWidgetLogic.carryState(current.spec, next, current.state))
+                AgentWidgetBlocks(next, AgentWidgetLogic.carryState(current.spec, next, current.state),
+                    current.copy(id = "", spec = next))
                 Footnote(tr("What this widget does:"))
                 for (line in permissions(next)) {
                     Text(text = "• $line", color = ConduitColors.TextPrimary)
@@ -220,6 +221,7 @@ internal fun refreshStatus(asked: Long, latest: AgentWidgetRecord?, owned: Boole
 
 /** What the widget may do, in the user's words: one line per binding and action. */
 internal fun permissions(spec: AgentWidgetSpec): List<String> = buildList {
+    spec.pictures.values.distinct().forEach { add(trf("Reads picture \"%s\"", it)) }
     if (spec.chat) add(tr("Opens Bot Chat"))
     spec.binding?.let { add(bindingLine(it)) }
     for (block in spec.blocks) {

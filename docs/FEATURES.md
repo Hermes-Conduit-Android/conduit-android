@@ -502,9 +502,11 @@ saves a string under one key. Neither uses the daily call allowance.
 {
   "title": "Today",
   "chat": true,
+  "pictures": {"dim": "art/dim.png", "bright": "art/bright.webp"},
+  "picture": "$.scene",
   "max_age": {"time": "$.checked_at", "minutes": 120},
   "binding": {"kind": "page", "page": "today"},
-  "data": {"items": [
+  "data": {"scene": "dim", "items": [
     {"id": "dentist", "title": "Book dentist", "due": "Morning"},
     {"id": "plants", "title": "Water the plants", "due": "Evening"}
   ]},
@@ -522,6 +524,10 @@ saves a string under one key. Neither uses the daily call allowance.
 }
 ```
 
+- `pictures` names up to four PNG, JPEG or WebP files on the widget's
+  dashboard (2 MiB each). `picture` is a name or a path to a name.
+  Unknown names leave the background plain. The card lists the files
+  before you add the widget. Tap **Preview picture** to load one.
 - `"chat": true` adds a button for Bot Chat on this widget’s dashboard and
   profile. While locked, a tap opens Conduit.
 - `max_age` gives the widget a time path and a positive number of minutes.

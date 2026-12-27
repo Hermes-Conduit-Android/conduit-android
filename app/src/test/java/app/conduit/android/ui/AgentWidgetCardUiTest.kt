@@ -126,4 +126,12 @@ class AgentWidgetCardUiTest {
         composeRule.onNodeWithText("Item buttons can save to Live Page \"today\"", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("Add to home screen").assertIsDisplayed()
     }
+
+    @Test
+    fun cardNamesPicturesBeforeReadingThem() {
+        val spec = todayWidget.copy(pictures = mapOf("dim" to "art/dim.png"), picture = "dim")
+        composeRule.setContent { AgentWidgetCard(spec, dashboardId = "dash") }
+        composeRule.onNodeWithText("Reads picture \"art/dim.png\"", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Preview picture").assertIsDisplayed()
+    }
 }

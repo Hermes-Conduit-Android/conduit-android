@@ -826,4 +826,38 @@ class AgentWidgetProviderTest {
         assertEquals(ConduitBotLink("garden", "dash"), BotLinkBus.pending.value)
         BotLinkBus.consume()
     }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun picturesUseTheSignedInFileOnceAndCropFromTheBottom() = runBlocking {
+        val source = android.graphics.Bitmap.createBitmap(800, 800, android.graphics.Bitmap.Config.ARGB_8888)
+        source.eraseColor(android.graphics.Color.RED)
+        android.graphics.Canvas(source).drawRect(0f, 400f, 800f, 800f, android.graphics.Paint())
+        val bytes = java.io.ByteArrayOutputStream().apply { source.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, this) }.toByteArray()
+        assertNull(AgentWidgetPictures.decode(ByteArray(3_000_000), 330, 260))
+        assertNull(AgentWidgetPictures.decode(byteArrayOf(1), 330, 260))
+        MockWebServer().use { server ->
+            val credentials = Credentials(server.url("/").toString(), AuthMode.Token("test"), profile = "garden")
+            val registry = DashboardRegistry(InMemoryRegistryStorage()).apply { upsert(credentials) }
+            val app = ConduitApp()
+            val store = InMemoryCredentialStore().apply { save(credentials) }
+            ReflectionHelpers.setField(app, "dashboardRegistry", registry)
+            ReflectionHelpers.setField(app, "connection", Connection(store, OkHttpClient(), app.appScope))
+            val picture = spec.copy(pictures = mapOf("dim" to "art/dim.png"), picture = "dim")
+            val record = AgentWidgetStore.createOrUpdate(context, picture, registry.activeId()!!, "garden")
+            server.enqueue(MockResponse().setBody("""{"dataUrl":"data:image/png;base64,${java.util.Base64.getEncoder().encodeToString(bytes)}"}"""))
+            AgentWidgetPictures.fetch(context, app, record.copy(profile = "other"), null)
+            assertEquals(0, server.requestCount)
+            repeat(2) { AgentWidgetPictures.fetch(context, app, record, null) }
+            assertEquals(1, server.requestCount)
+            val request = server.takeRequest().requestUrl!!
+            assertEquals("art/dim.png", request.queryParameter("path"))
+            assertEquals("garden", request.queryParameter("profile"))
+            val bitmap = AgentWidgetPictures.cached(context, record, 330, 120)!!
+            assertEquals(120, bitmap.height)
+            assertEquals(android.graphics.Color.RED, bitmap.getPixel(100, 119))
+            AgentWidgetStore.delete(context, record.id)
+            assertNull(AgentWidgetPictures.cached(context, record, 330, 120))
+        }
+    }
 }
