@@ -6,6 +6,7 @@ import app.conduit.android.health.HealthSyncJobService
 import app.conduit.android.launch.AgentWidgetJobService
 import app.conduit.android.proto.ChatMessage
 import app.conduit.android.proto.Role
+import app.conduit.android.proto.SessionSummary
 import app.conduit.android.push.DashboardRequest
 import app.conduit.android.push.DirectPushJobService
 import app.conduit.android.push.OfflineChatsJobService
@@ -491,5 +492,26 @@ class OfflineChatKeeperTest {
         }
         assertTrue(forget())
         assertEquals(emptySet<String>(), kept())
+    }
+
+    @Test
+    fun `an answer for the last account isn't saved once another turned the same bot on`() {
+        chats["default"] = listOf(HostChat("a", 1.0, listOf("hi")), HostChat("b", 2.0, listOf("hi")))
+        turnOn("default" to OfflineBot(30))
+        val keeper = keeper()
+        before = {
+            if (it.endsWith("/a/messages")) {
+                assertTrue(keeper.forget(home))
+                turnOn("default" to OfflineBot(30))
+            }
+        }
+        assertEquals(OfflineChatKeeper.Outcome.TRY_LATER, runBlocking { keeper.run() })
+        assertEquals(emptySet<String>(), kept())
+        assertFalse("chat b" in asked)
+
+        val chat = SessionSummary("a", "Title a", "", now / 1000.0, "default", false)
+        val messages = listOf(ChatMessage("1", Role.User, "hi", timestamp = 1.0))
+        assertEquals(ChatCache.Kept.UNWANTED, cache.saveFetched(home, "default", chat, shared = false, messages) { false })
+        assertEquals(ChatCache.Kept.SAVED, cache.saveFetched(home, "default", chat, shared = false, messages) { true })
     }
 }

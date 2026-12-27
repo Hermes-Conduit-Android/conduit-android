@@ -7,6 +7,7 @@ import app.conduit.android.push.DashboardRequest
 import app.conduit.android.ui.ChatStoredRoute
 import java.io.IOException
 import java.net.URLEncoder
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -82,6 +83,8 @@ class OfflineChatKeeper(
 
     private val running = Mutex()
     private val choosing = Mutex()
+    /** Goes up when another account signs in at an address: what a run before that still gets is the last one's. */
+    private val accounts = AtomicInteger()
     private var job: Job? = null
     /** The dashboard of the last run that finished, and when. */
     @Volatile private var lastDone: Pair<String, Long>? = null
@@ -113,6 +116,8 @@ class OfflineChatKeeper(
 
     /** Another account signs in at the same address: what the last one chose isn't its choice. False when that couldn't be cleared. */
     suspend fun forget(address: String): Boolean = withContext(dispatcher) {
+        // Before the cleanup, so a chat on its way is either saved in time to be cleaned up or not at all.
+        accounts.incrementAndGet()
         // The copies are filed under the address as it was typed.
         val dashboard = dashboard()?.takeIf { ChatCache.normalizeDashboard(it) == ChatCache.normalizeDashboard(address) } ?: address
         cache.forgetOfflineChats(dashboard).also { if (it) onScheduleChanged() }
@@ -132,6 +137,7 @@ class OfflineChatKeeper(
     /** One pass over every bot that is on. */
     suspend fun run(skipRecent: Boolean = false): Outcome = running.withLock {
         withContext(dispatcher) {
+            val account = accounts.get()
             val dashboard = dashboard() ?: return@withContext Outcome.DONE
             val last = lastDone
             if (skipRecent && last?.first == dashboard && clock() - last.second in 0 until MIN_GAP_MS) return@withContext Outcome.DONE
@@ -139,7 +145,7 @@ class OfflineChatKeeper(
             if (chats.bots.isEmpty()) return@withContext Outcome.DONE
             val request = requests(dashboard) ?: return@withContext Outcome.TRY_LATER
             try {
-                val host = Host(dashboard, request)
+                val host = Host(dashboard, request, account)
                 chats.bots.forEach { (profile, bot) -> fetch(host, profile, bot) }
                 lastDone = dashboard to clock()
                 Outcome.DONE
@@ -154,8 +160,10 @@ class OfflineChatKeeper(
         }
     }
 
-    private inner class Host(val dashboard: String, private val request: DashboardRequest) {
+    private inner class Host(val dashboard: String, private val request: DashboardRequest, private val account: Int) {
         private var rest = 0L
+
+        fun isCurrent(): Boolean = accounts.get() == account
 
         suspend fun get(path: String, profile: String, query: List<Pair<String, String>>): JsonObject {
             if (rest > 0) pause(rest)
@@ -166,7 +174,10 @@ class OfflineChatKeeper(
             val named = if (profile == ChatStoredRoute.DEFAULT_PROFILE) listOf("profile" to profile) else emptyList()
             val asked = clock()
             return request.request("GET", path, profile, named + query, null)
-                .also { rest = (clock() - asked).coerceIn(MIN_REST_MS, MAX_REST_MS) }
+                .also {
+                    rest = (clock() - asked).coerceIn(MIN_REST_MS, MAX_REST_MS)
+                    if (!isCurrent()) throw IOException("another account signed in")
+                }
         }
     }
 
@@ -200,7 +211,7 @@ class OfflineChatKeeper(
                 if (e.status in BUSY || refused == MAX_REFUSED) throw e
                 return@forEachIndexed
             }
-            when (cache.saveFetched(host.dashboard, profile, next.chat, next.shared, messages)) {
+            when (cache.saveFetched(host.dashboard, profile, next.chat, next.shared, messages, host::isCurrent)) {
                 ChatCache.Kept.SAVED, ChatCache.Kept.UNWANTED -> Unit
                 ChatCache.Kept.FULL -> {
                     _full.value += profile

@@ -475,10 +475,19 @@ class ChatCache(
     /**
      * Saves a chat fetched ahead, unless what the user chose no longer covers it. It pushes out only
      * older chats fetched ahead, never one the user opened, and its file is as old as its last message,
-     * so it is among the first to go when the chats the user opens need the room.
+     * so it is among the first to go when the chats the user opens need the room. [isCurrent] is asked
+     * under the lock, so nothing is saved for an account that [forgetOfflineChats] has cleaned up after.
      */
     @Synchronized
-    fun saveFetched(dashboard: String, profile: String, chat: SessionSummary, shared: Boolean, messages: List<ChatMessage>): Kept {
+    fun saveFetched(
+        dashboard: String,
+        profile: String,
+        chat: SessionSummary,
+        shared: Boolean,
+        messages: List<ChatMessage>,
+        isCurrent: () -> Boolean = { true },
+    ): Kept {
+        if (!isCurrent()) return Kept.UNWANTED
         val bot = offlineChats(dashboard).bots[profile] ?: return Kept.UNWANTED
         if (shared && !bot.groupChats) return Kept.UNWANTED
         val now = clock()
