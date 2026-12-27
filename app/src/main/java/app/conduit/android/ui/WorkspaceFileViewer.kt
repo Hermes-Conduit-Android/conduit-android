@@ -31,6 +31,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -55,6 +56,7 @@ import app.conduit.android.proto.WorkspaceEntry
 import app.conduit.android.ui.theme.ConduitColors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
 /**
@@ -313,9 +315,21 @@ private val PYTHON_LINE_END = Regex("\r\n|[\n\r\u000B\u000C\u001C-\u001E\u0085\u
 @Composable
 private fun WorkspaceCodeText(text: String, line: Int?, pythonLines: Boolean, modifier: Modifier = Modifier) {
     val lines = remember(text, pythonLines) { if (pythonLines) text.split(PYTHON_LINE_END) else text.split("\n") }
+    val start = ((line ?: 1) - 1 - LINES_ABOVE).coerceAtLeast(0)
+    val list = rememberLazyListState(start)
+    // Long lines above can push the one found out of sight: it goes first then.
+    LaunchedEffect(line) {
+        val found = (line ?: return@LaunchedEffect) - 1
+        val layout = snapshotFlow { list.layoutInfo }.first { it.visibleItemsInfo.isNotEmpty() }
+        val row = layout.visibleItemsInfo.find { it.index == found }
+        val inSight = row != null && row.offset + row.size <= layout.viewportEndOffset
+        // Not after a rotation, when it has been scrolled.
+        val untouched = list.firstVisibleItemIndex == start && list.firstVisibleItemScrollOffset == 0
+        if (found in lines.indices && !inSight && untouched) list.scrollToItem(found)
+    }
     LazyColumn(
         modifier = modifier.fillMaxWidth(),
-        state = rememberLazyListState(((line ?: 1) - 1 - LINES_ABOVE).coerceAtLeast(0)),
+        state = list,
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
     ) {
         itemsIndexed(lines) { index, content ->

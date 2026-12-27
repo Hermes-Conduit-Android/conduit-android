@@ -14,8 +14,10 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -42,6 +44,7 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowDialog
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -305,6 +308,28 @@ class WorkspaceSearchUiTest {
     }
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `a line found is in sight past long lines, below the ones above it when they fit`() {
+        host.put("/w/long.txt", List(3) { "word ".repeat(2_000) }.joinToString("\n") + "\nneedle one\n" + "end\n".repeat(100))
+        host.put("/w/short.txt", "a\nb\nfirst above\nc\nd\nneedle two\n" + "end\n".repeat(100))
+        show("long.txt")
+        search("needle")
+        waitFor("Inside Files")
+        compose.onNodeWithContentDescription("Line 4: needle one").performClick()
+        // The result behind the viewer has the same words.
+        fun inViewer(text: String) = compose.onAllNodes(hasText(text) and hasAnyAncestor(isDialog()))
+        compose.waitUntil(10_000) { (1..4).any { inViewer("$it").fetchSemanticsNodes().isNotEmpty() } }
+        compose.waitForIdle()
+        inViewer("needle one").onFirst().assertIsDisplayed()
+        closeViewer()
+        compose.onNodeWithContentDescription("Line 6: needle two").performClick()
+        waitFor("first above")
+        compose.waitForIdle()
+        compose.onNodeWithText("first above").assertIsDisplayed()
+        inViewer("needle two").onFirst().assertIsDisplayed()
+    }
+
+    @Test
     fun `a result whose file changed or went shows the host's answer, not the kept copy`() {
         host.ssh = true
         host.put("/w/needle.txt", "old needle")
@@ -502,6 +527,28 @@ class WorkspaceSearchUiTest {
         // Time for a read that shouldn't come: the found folder's, asked of the other project.
         repeat(10) { Thread.sleep(50); compose.waitForIdle() }
         assertEquals(2, lists.get())
+    }
+
+    @Test
+    fun `the same words typed again don't open the folder tapped before`() {
+        host.folders += listOf("/w/src", "/w/src/deep")
+        show("src")
+        search("deep")
+        waitFor("Names")
+        val lists = AtomicInteger()
+        val release = CountDownLatch(1)
+        host.afterGet = { action ->
+            if (action == "list" && lists.incrementAndGet() == 1) release.await(10, TimeUnit.SECONDS)
+        }
+        compose.onAllNodesWithText("deep").onLast().performClick()
+        compose.waitUntil(10_000) { lists.get() == 1 }
+        back()
+        search("deep")
+        waitFor("Names")
+        release.countDown()
+        // Time for the folder to open, which it shouldn't.
+        repeat(10) { Thread.sleep(50); compose.waitForIdle() }
+        compose.onNodeWithText("Names").assertExists()
     }
 
     @Test

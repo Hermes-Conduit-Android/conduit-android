@@ -296,6 +296,7 @@ fun WorkspaceScreen(
     val leavesSearch = controller.canChange && (leftQuery != null || query.isNotEmpty())
     val back = {
         if (leavesSearch) {
+            revealing?.cancel()
             query = leftQuery.orEmpty()
             if (leftQuery != null) list.requestScrollToItem(leftAt.first, leftAt.second)
             leftQuery = null
@@ -465,6 +466,7 @@ fun WorkspaceScreen(
                     if (controller.canChange) {
                         item(key = "search") {
                             ExtraSearchBar(query, tr("Search names and inside files")) {
+                                revealing?.cancel()
                                 query = it
                                 leftQuery = null
                             }
