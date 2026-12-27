@@ -487,7 +487,11 @@ class AgentWidgetProvider : AppWidgetProvider() {
                     for (button in buttons) {
                         val widest = button.paint.measureText(button.text.toString())
                         val size = button.textSize * (button.measuredWidth - 2).coerceAtLeast(1) / widest.coerceAtLeast(1f)
-                        row.setTextViewTextSize(button.id, android.util.TypedValue.COMPLEX_UNIT_PX, minOf(button.textSize, size))
+                        val floor = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP,
+                            11f, context.resources.displayMetrics)
+                        if (size < floor) row.setInt(button.id, "setMaxLines", 2)
+                        row.setTextViewTextSize(button.id, android.util.TypedValue.COMPLEX_UNIT_PX,
+                            minOf(button.textSize, size).coerceAtLeast(floor))
                         child = measure(row, width)
                     }
                 }

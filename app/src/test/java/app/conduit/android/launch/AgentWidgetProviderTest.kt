@@ -1357,6 +1357,20 @@ class AgentWidgetProviderTest {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun longLabelsKeepReadableTypeAndTheirFullSpokenText() {
+        val label = "Move to next Thursday after breakfast"
+        val spec = AgentWidgetParse.parse("""{"title":"Day","data":{"items":[{"name":"Walk"}]},"blocks":[
+            {"type":"repeat","width":80,"items":"$.items","text":"$.name","buttons":[
+              {"label":"$label","action":{"kind":"refresh"}},{"label":"Keep","action":{"kind":"refresh"}}]}]}""")!!
+        val button = layout(spec, 200, 300).findViewById<TextView>(R.id.agent_repeat_first)
+        assertTrue(button.textSize >= 11f)
+        assertEquals(2, button.lineCount)
+        assertTrue(button.layout.getEllipsisCount(1) > 0)
+        assertEquals("$label, Walk", button.contentDescription)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun pageButtonsAndConditionalBlocksFitBeforeAndAfterSaving() {
         val spec = AgentWidgetParse.parse("""{"title":"Today","blocks":[
             {"type":"button","label":"Save","action":{"kind":"page","page":"today","key":"day","value":"done"}},
