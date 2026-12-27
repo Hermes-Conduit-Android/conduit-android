@@ -54,7 +54,8 @@ data class MiniAppRecord(
 )
 
 object MiniAppParse {
-    const val MAX_HTML = 200_000
+    /** Characters in the longest page: more than a model writes in one reply. */
+    const val MAX_HTML = 1_000_000
     const val MAX_TITLE = 40
     /** UTF-16 units in the longest icon accepted (family and flag emoji run long). */
     const val MAX_ICON_UNITS = 16

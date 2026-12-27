@@ -9,6 +9,14 @@ Sections remains the iOS layout and the default. The folder icon uses the
 teal feed colour, or slate with a teal accent. The choice and open folders
 stay local. Both views share the same category order and filings.
 
+## Android-only: agent widgets and mini apps, and their limits
+
+iOS has neither the ```conduit-widget nor the ```conduit-app fence, and the
+notifier plugin doesn't read them, so Android sets their limits:
+`AgentWidgetParse`, `MiniAppParse` and `MiniAppHttp`. A page is capped at
+1,000,000 characters; the plugin's own Pages take 2 MB (`page_store.py`). An
+answer from a rich card's code keeps iOS' 2 MB (`CardRuntime.maxAnswerBytes`).
+
 ## Android-only: no cap on the files a share keeps (#552)
 
 A share into Conduit keeps every file it brings, and **Document or file**

@@ -425,8 +425,8 @@ list; there are no Bots, Pulse, Usage, or Conduit-chan widgets.
 Ask your agent in chat for a home-screen widget and it replies with a small
 declarative spec in a ```conduit-widget fence. Conduit draws the spec as a
 card with **Add to home screen** (Android's pin-widget flow); the pinned
-widget stays connected to the agent, refreshes its bindings every 15–60
-minutes (JobScheduler), and runs its buttons without opening the app.
+widget stays connected to the agent, refreshes its bindings every 15
+minutes to 24 hours (`refresh_minutes`, JobScheduler), and runs its buttons without opening the app.
 
 ```conduit-widget
 {
@@ -452,7 +452,7 @@ final reply; runs that said nothing are skipped; a script's output can't be
 read from a profile whose workspace is on another machine over SSH), `pulse`
 (top Pulse card),
 `url` (an http/https URL listed on the card before you add it; fetched
-without dashboard credentials or redirects, first 16 KB only), `local`.
+without dashboard credentials or redirects, first 64 KB only), `local`.
 Actions: `prompt` (with optional `confirm` for a second tap), `refresh`,
 `open`.
 
@@ -490,9 +490,14 @@ chat card is a true preview.
   says which direction is green; without it the change has no colour.
 - `progress`: `value` from 0 to 1, and optionally `label`, `start_label`,
   `end_label` and `caption`.
-- `chart`: up to 3 `series` of up to 120 `points`, each a `line` or `dots`,
+- `chart`: up to 6 `series` of up to 366 `points`, each a `line` or `dots`,
   with an optional `label`, `goal` line and `caption`. `null` is a day without
   a number. Series that differ in length end at the same, latest point.
+
+A widget holds up to 20 blocks, a list up to 20 items, a prompt up to 32,000
+characters and an answer up to 64 KB of JSON. When the blocks don't fit the
+widget's height, a list keeps its first 6 items and gives up the ones after
+them, so what comes below it stays in view.
 
 An answer only ever fills in values: a `$.path` in a button or a binding is
 not replaced. When a source fails, the widget keeps its last values and its
@@ -596,7 +601,7 @@ The page's own tags describe it: `<title>` (up to 40 characters),
 `conduit-app-id` (lowercase letters, digits and `-`; send the same id again
 to update the app, and the card shows **Use this version**), `conduit-app-icon`
 (one emoji or letter drawn on the icon; the title's first letter otherwise), and `theme-color` (`#rrggbb`, the icon's background). A page
-without an id gets one from its content. Pages are capped at 200,000
+without an id gets one from its content. Pages are capped at 1,000,000
 characters.
 
 The page runs its own scripts, can use the internet (fetch, images,
@@ -662,7 +667,8 @@ unguessable, so it keeps out DNS rebinding, websites, and other apps on the
 phone that don't already know the app's address. `hermes.ask`
 (`POST /api/ask`) additionally needs the app's own `Origin` and
 `Sec-Fetch-Site: same-origin`, which browsers set and pages can't fake.
-Requests are limited to 16 KB of headers and 16 KB of body, one per
+A prompt can be up to 32,000 characters.
+Requests are limited to 16 KB of headers and 256 KB of body, one per
 connection, with a 5 s per-read timeout and a 10 s deadline for the whole
 request. The server binds both `127.0.0.1` and `::1` and refuses to start if
 another app holds either (a phone without IPv6 loopback runs on IPv4 alone).

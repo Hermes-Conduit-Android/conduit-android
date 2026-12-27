@@ -21,6 +21,7 @@ import app.conduit.android.data.AgentWidgetRecord
 import app.conduit.android.data.AgentWidgetStore
 import app.conduit.android.data.tr
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 /**
  * The agent-built widget provider (#365). Each placement shows one
@@ -143,6 +144,15 @@ class AgentWidgetProvider : AppWidgetProvider() {
         private const val PADDING_DP = 14
         private const val DEFAULT_WIDTH_DP = 250
 
+        /**
+         * Android throws when a widget's bitmaps need more than 1.5 times the screen's memory. More charts
+         * than this are drawn coarser, so together they never take more than this many do.
+         */
+        private const val FULL_SIZE_CHARTS = 8
+
+        /** The items of a list that always keep their space; the ones after them make room for the blocks below. */
+        private const val FIXED_ITEMS = 6
+
         /** The RemoteViews for one placement: placeholder when unbound, locked when App Lock is on. */
         fun views(context: Context, appWidgetId: Int): RemoteViews {
             val record = AgentWidgetStore.recordForAppWidget(context, appWidgetId)
@@ -155,8 +165,19 @@ class AgentWidgetProvider : AppWidgetProvider() {
             views.setTextViewText(R.id.widget_agent_title, shown.title)
             views.setViewVisibility(R.id.widget_agent_title, if (shown.showTitle) View.VISIBLE else View.GONE)
             views.setOnClickPendingIntent(R.id.widget_agent_root, tap(context, appWidgetId, record.id, "", TAP_TITLE))
+            val charts = shown.blocks.count { it is AgentWidgetBlock.Chart }
+            val chartScale = if (charts <= FULL_SIZE_CHARTS) 1f else sqrt(FULL_SIZE_CHARTS / charts.toFloat())
             for (block in shown.blocks) {
-                views.addView(R.id.widget_agent_blocks, blockView(context, appWidgetId, record, block))
+                views.addView(R.id.widget_agent_blocks, blockView(context, appWidgetId, record, block, chartScale))
+                val rest = (block as? AgentWidgetBlock.ListBlock)?.let { AgentWidgetLogic.listText(it, record.state).lines().drop(FIXED_ITEMS) }
+                if (!rest.isNullOrEmpty()) {
+                    views.addView(
+                        R.id.widget_agent_blocks,
+                        RemoteViews(context.packageName, R.layout.widget_agent_list_rest).apply {
+                            setTextViewText(R.id.agent_list_rest, rest.joinToString("\n"))
+                        },
+                    )
+                }
             }
             val updated = AgentWidgetLogic.updatedLabel(record.state.updatedAt)
             val footer = when {
@@ -169,7 +190,13 @@ class AgentWidgetProvider : AppWidgetProvider() {
             return views
         }
 
-        private fun blockView(context: Context, appWidgetId: Int, record: AgentWidgetRecord, block: AgentWidgetBlock): RemoteViews =
+        private fun blockView(
+            context: Context,
+            appWidgetId: Int,
+            record: AgentWidgetRecord,
+            block: AgentWidgetBlock,
+            chartScale: Float,
+        ): RemoteViews =
             when (block) {
                 is AgentWidgetBlock.Text -> RemoteViews(context.packageName, R.layout.widget_agent_text).apply {
                     setTextOrHide(R.id.agent_text_label, block.label)
@@ -177,7 +204,10 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 }
                 is AgentWidgetBlock.ListBlock -> RemoteViews(context.packageName, R.layout.widget_agent_list).apply {
                     setTextOrHide(R.id.agent_list_label, block.label)
-                    setTextViewText(R.id.agent_list_items, AgentWidgetLogic.listText(block, record.state).ifEmpty { "…" })
+                    val lines = AgentWidgetLogic.listText(block, record.state).lines()
+                    setTextViewText(R.id.agent_list_items, lines.take(FIXED_ITEMS).joinToString("\n").ifEmpty { "…" })
+                    // Items that wrap mustn't lose their ends in the middle of a list that goes on.
+                    if (lines.size > FIXED_ITEMS) setInt(R.id.agent_list_items, "setMaxLines", Int.MAX_VALUE)
                 }
                 is AgentWidgetBlock.Stat -> RemoteViews(context.packageName, R.layout.widget_agent_stat).apply {
                     setTextOrHide(R.id.agent_stat_label, block.label)
@@ -201,7 +231,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 }
                 is AgentWidgetBlock.Chart -> RemoteViews(context.packageName, R.layout.widget_agent_chart).apply {
                     setTextOrHide(R.id.agent_chart_label, block.label)
-                    val density = context.resources.displayMetrics.density
+                    val density = context.resources.displayMetrics.density * chartScale
                     setImageViewBitmap(R.id.agent_chart_image, AgentWidgetChart.bitmap(block, contentWidthDp(context, appWidgetId), CHART_HEIGHT_DP, density))
                     setColorRes(context, R.id.agent_chart_image, "setColorFilter", R.color.widget_agent_accent)
                     setContentDescription(R.id.agent_chart_image, AgentWidgetLogic.chartDescription(block))

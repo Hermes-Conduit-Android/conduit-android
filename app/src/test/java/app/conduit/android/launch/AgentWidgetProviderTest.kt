@@ -1,6 +1,7 @@
 package app.conduit.android.launch
 
 import android.app.Application
+import android.app.job.JobScheduler
 import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
@@ -9,6 +10,7 @@ import android.graphics.PorterDuffColorFilter
 import android.graphics.drawable.BitmapDrawable
 import android.os.Bundle
 import android.view.View
+import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.ProgressBar
@@ -25,6 +27,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -436,6 +439,88 @@ class AgentWidgetProviderTest {
         )
         val chart = inflate(appWidgetId).findViewById<ImageView>(R.id.agent_chart_image)
         assertEquals((300 * context.resources.displayMetrics.density).toInt(), (chart.drawable as BitmapDrawable).bitmap.width)
+    }
+
+    private fun place(json: String): AgentWidgetRecord {
+        val record = AgentWidgetStore.createOrUpdate(context, AgentWidgetParse.parse(json)!!, "dash", "ada")
+        AgentWidgetStore.bind(context, appWidgetId, record.id)
+        return record
+    }
+
+    /** Android refuses a widget whose bitmaps take more than 1.5 times the screen's memory. */
+    @Test
+    fun manyChartsTakeNoMoreMemoryThanEight() {
+        fun chartBytes(count: Int): Int {
+            val chart = """{"type":"chart","series":[{"points":[1,2]}]}"""
+            place("""{"id":"charts","title":"T","blocks":[${List(count) { chart }.joinToString(",")}]}""")
+            val blocks = inflate(appWidgetId).findViewById<ViewGroup>(R.id.widget_agent_blocks)
+            assertEquals(count, blocks.childCount)
+            return (0 until count).sumOf { index ->
+                val image = blocks.getChildAt(index).findViewById<ImageView>(R.id.agent_chart_image)
+                (image.drawable as BitmapDrawable).bitmap.let { it.width * it.height * 4 }
+            }
+        }
+        val eight = chartBytes(8)
+        assertTrue(chartBytes(20) in eight * 9 / 10..eight)
+    }
+
+    @Test
+    @Config(sdk = [28, 31, 35])
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun aLongListGivesWayToTheBlocksAfterItButKeepsItsFirstItems() {
+        /** The blocks of a widget with a list of [items] lines and [buttons], laid out [height] px tall. */
+        fun laidOut(items: Int, buttons: Int, height: Int): ViewGroup {
+            val lines = (1..items).joinToString(",") { "\"line $it\"" }
+            val button = """{"type":"button","label":"Go","action":{"kind":"refresh"}}"""
+            place("""{"id":"l","title":"T","blocks":[{"type":"list","items":[$lines]},${List(buttons) { button }.joinToString(",")}]}""")
+            val view = inflate(appWidgetId)
+            fun exactly(size: Int) = View.MeasureSpec.makeMeasureSpec(size, View.MeasureSpec.EXACTLY)
+            view.measure(exactly(250), exactly(height))
+            view.layout(0, 0, 250, height)
+            return view.findViewById(R.id.widget_agent_blocks)
+        }
+        fun ViewGroup.space() = (parent as View).height
+        val six = laidOut(items = 6, buttons = 1, height = 900)
+        assertEquals(2, six.childCount)
+        val tall = laidOut(items = 20, buttons = 1, height = 900)
+        val rest = tall.findViewById<TextView>(R.id.agent_list_rest)
+        assertEquals((7..20).joinToString("\n") { "• line $it" }, rest.text.toString())
+        assertEquals(14, rest.lineCount)
+        assertEquals(rest.layout.height, rest.height - rest.paddingBottom)
+        assertTrue("the blocks stay together at the top", tall.getChildAt(2).bottom < tall.space())
+        val short = laidOut(items = 20, buttons = 1, height = 250)
+        assertTrue(short.findViewById<View>(R.id.agent_list_rest).height in 1 until rest.height)
+        assertTrue(short.getChildAt(2).height > 0 && short.getChildAt(2).bottom <= short.space())
+        val full = laidOut(items = 20, buttons = 5, height = 250)
+        assertEquals(0, full.findViewById<View>(R.id.agent_list_rest).height)
+        assertEquals(six.getChildAt(0).height, full.getChildAt(0).height)
+    }
+
+    @Test
+    fun aListThatGoesOnShowsItsFirstItemsWhole() {
+        fun maxLines(items: Int): Int {
+            place("""{"id":"l","title":"T","blocks":[{"type":"list","items":[${(1..items).joinToString(",")}]}]}""")
+            return inflate(appWidgetId).findViewById<TextView>(R.id.agent_list_items).maxLines
+        }
+        assertEquals(6, maxLines(6))
+        assertEquals(Int.MAX_VALUE, maxLines(7))
+    }
+
+    @Test
+    fun aDailyWidgetIsStillLookedAtEveryHour() {
+        place("""{"id":"daily","title":"T","refresh_minutes":1440,"blocks":[{"type":"text","value":"v"}]}""")
+        AgentWidgetJobService.schedulePeriodic(context)
+        val job = context.getSystemService(JobScheduler::class.java).getPendingJob(AgentWidgetJobService.JOB_ID_REFRESH)!!
+        assertEquals(60 * 60_000L, job.intervalMillis)
+    }
+
+    @Test
+    fun theStoredWidgetsAreParsedOnceBetweenChanges() {
+        val record = place("""{"id":"once","title":"T","blocks":[{"type":"text","value":"v"}]}""")
+        val read = AgentWidgetStore.all(context)
+        assertSame(read, AgentWidgetStore.all(context))
+        AgentWidgetStore.updateState(context, record.id) { it.copy(error = "new") }
+        assertEquals("new", AgentWidgetStore.get(context, record.id)!!.state.error)
     }
 
     /** The launcher draws every pinned widget when the app starts: one that threw would keep Conduit from opening. */
