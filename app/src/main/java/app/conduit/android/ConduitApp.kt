@@ -1251,7 +1251,7 @@ class ConduitApp : Application() {
         }
         // Agent-built widgets publish only now that the lock is decided, so a
         // locked cold start never shows cached content (#365).
-        app.conduit.android.launch.AgentWidgetProvider.refreshAll(this)
+        appScope.launch(Dispatchers.IO) { app.conduit.android.launch.AgentWidgetProvider.refreshAll(this@ConduitApp) }
         app.conduit.android.launch.AgentWidgetJobService.schedulePeriodic(this)
         syncOutboxSchedule()
         syncHealthSchedule()

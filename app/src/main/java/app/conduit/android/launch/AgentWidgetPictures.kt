@@ -22,7 +22,6 @@ import kotlin.math.roundToInt
 import kotlin.math.sqrt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal fun AgentWidgetRecord.background(size: SizeF) =
@@ -30,7 +29,7 @@ internal fun AgentWidgetRecord.background(size: SizeF) =
 
 internal object AgentWidgetPictures {
     private const val MAX_BYTES = 2 * 1024 * 1024
-    private const val DAY = 86_400_000L
+    private const val HOUR = 3_600_000L
 
     private val decoded = object : LruCache<String, Bitmap>(16 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
@@ -89,7 +88,12 @@ internal object AgentWidgetPictures {
         context: Context, app: ConduitApp, record: AgentWidgetRecord, name: String, retry: Boolean,
     ): Boolean {
         val file = File(AgentWidgetStore.pictureDir(context, record.id), name)
-        if (System.currentTimeMillis() - file.lastModified() in 0 until DAY && (!retry || file.length() > 0)) return false
+        val lifetime = when {
+            file.length() > 0 -> 24 * HOUR
+            retry -> 0L
+            else -> HOUR
+        }
+        if (System.currentTimeMillis() - file.lastModified() in 0 until lifetime) return false
         if (AgentWidgetRefresh.dashboard(app, record, readOnly = true) == null) return false
         val bytes = read(app, record, name)
         val source = withContext(Dispatchers.IO) { bytes?.let { decode(it, record) } }
@@ -98,7 +102,7 @@ internal object AgentWidgetPictures {
             if (latest?.nonce != record.nonce || latest.spec != record.spec) return false
             runCatching {
                 file.parentFile?.mkdirs()
-                // An empty file records a failed read until the next day or a manual refresh.
+                // An empty file records a failed read for an hour or until a manual refresh.
                 if (source == null) {
                     if (!file.createNewFile()) file.setLastModified(System.currentTimeMillis())
                 } else {
@@ -131,13 +135,7 @@ internal object AgentWidgetPictures {
         if (file.length() !in 1..MAX_BYTES.toLong()) return null
         val key = cacheKey(record, file)
         decoded.get(key)?.let { return it }
-        fun load() = runCatching { decode(file.readBytes(), record) }.getOrNull()?.also { decoded.put(key, it) }
-        val app = context.applicationContext as? ConduitApp
-        if (app == null || android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) return load()
-        app.appScope.launch(Dispatchers.IO) {
-            if (load() != null) AgentWidgetProvider.refreshRecord(context, record.id)
-        }
-        return null
+        return runCatching { decode(file.readBytes(), record) }.getOrNull()?.also { decoded.put(key, it) }
     }
 
     fun decode(bytes: ByteArray, record: AgentWidgetRecord? = null): Bitmap? {

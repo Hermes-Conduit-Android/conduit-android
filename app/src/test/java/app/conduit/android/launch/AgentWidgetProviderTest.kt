@@ -953,27 +953,24 @@ class AgentWidgetProviderTest {
             server.enqueue(MockResponse().setResponseCode(503))
             repeat(2) { AgentWidgetPictures.fetch(context, app, record) }
             assertEquals(2, server.requestCount)
-            val restarted = ConduitApp()
-            ReflectionHelpers.setField(restarted, "mBase", context)
+            cached.setLastModified(System.currentTimeMillis() - 3_600_001)
+            assertFalse(AgentWidgetPictures.fetch(context, app, record))
             val launcher = object : ContextWrapper(context) {
-                override fun getApplicationContext(): Context = restarted
+                override fun getApplicationContext(): Context = app
             }
-            // A cold cache must return immediately, then serve the decoded image.
-            assertNull(AgentWidgetPictures.cached(launcher, record))
-            kotlinx.coroutines.withTimeout(5000) {
-                restarted.appScope.coroutineContext[kotlinx.coroutines.Job]!!.children.toList().forEach { it.join() }
-            }
-            assertNotNull(AgentWidgetPictures.cached(launcher, record))
-            assertNotNull(AgentWidgetPictures.cached(context, record))
+            assertEquals(android.graphics.Color.RED, AgentWidgetPictures.cached(launcher, record)!!.getPixel(0, 0))
             AgentWidgetStore.delete(context, record.id)
             assertNull(AgentWidgetPictures.cached(context, record))
 
             val next = AgentWidgetStore.createOrUpdate(context, picture, registry.activeId()!!, "garden")
-            repeat(2) { server.enqueue(MockResponse().setResponseCode(404)) }
+            repeat(3) { server.enqueue(MockResponse().setResponseCode(404)) }
             repeat(2) { AgentWidgetPictures.fetch(context, app, next) }
             assertEquals(3, server.requestCount)
-            AgentWidgetPictures.fetch(context, app, next, retry = true)
+            java.io.File(AgentWidgetStore.pictureDir(context, next.id), "dim").setLastModified(System.currentTimeMillis() - 3_600_001)
+            AgentWidgetPictures.fetch(context, app, next)
             assertEquals(4, server.requestCount)
+            AgentWidgetPictures.fetch(context, app, next, retry = true)
+            assertEquals(5, server.requestCount)
         }
     }
 

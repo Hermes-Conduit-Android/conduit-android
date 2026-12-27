@@ -556,8 +556,8 @@ saves a string under one key. Neither uses the daily call allowance.
 - `pictures` names up to ten PNG, JPEG or WebP files on the widget's
   dashboard (2 MiB each). Give an absolute path or one starting with
   `~/`. Relative paths are ignored. `picture` is a name or a path to a name.
-  Pictures and failed reads are cached for a day. Refresh by hand to
-  retry a failed read. Unknown names leave the background plain.
+  Pictures are cached for a day. If there is no saved picture, a failed
+  read can retry after an hour or on a manual refresh. Unknown names leave the background plain.
   At 560 dp and wider, `picture_wide` replaces `picture` if supplied.
   Both take a name or a path to a name. The phone selects files for
   the current sizes and shades the areas that need more text contrast.
