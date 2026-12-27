@@ -458,10 +458,9 @@ class ChatCache(
         ensureMigrated()
         val file = offlineFile(dashboard)?.takeIf { it.isFile } ?: return true
         if (files.isLocked(file)) return false
-        // First, so a chat still being fetched isn't saved after the others are gone.
-        if (!file.delete()) return false
-        dropAllFetched(dashboard)
-        return true
+        // Off first, so a chat still being fetched isn't saved after the others are gone. The file goes
+        // last: while it is there, a cleanup that was cut off or couldn't delete a chat is done again.
+        return setOfflineChats(dashboard, OfflineChats()) && dropAllFetched(dashboard) && file.delete()
     }
 
     enum class Kept { SAVED, UNWANTED, FULL, FAILED }
@@ -513,19 +512,25 @@ class ChatCache(
         dropFetched(savedChats(dashboard, profile), keep)
     }
 
-    /** As [dropFetched], for every bot of the dashboard. */
-    private fun dropAllFetched(dashboard: String) {
-        ensureMigrated()
-        val profiles = File(effectiveRoot ?: return, scopeKey(dashboard)).listFiles { f -> f.isDirectory }.orEmpty()
-        profiles.forEach { dropFetched(savedChats(it)) { false } }
+    /** As [dropFetched], for every bot of the dashboard. False when one is still there. */
+    private fun dropAllFetched(dashboard: String): Boolean {
+        val profiles = File(effectiveRoot ?: return true, scopeKey(dashboard)).listFiles { f -> f.isDirectory }.orEmpty()
+        return profiles.map { dropFetched(savedChats(it)) { false } }.all { it }
     }
 
-    private fun dropFetched(chats: List<SavedChat>, keep: (SavedChat) -> Boolean) {
+    private fun dropFetched(chats: List<SavedChat>, keep: (SavedChat) -> Boolean): Boolean {
+        var isDone = true
         for (chat in chats) {
             if (!chat.fetched || keep(chat)) continue
-            // Looked at again under the lock: the user can have opened it meanwhile.
-            synchronized(this) { if (isFetched(chat.file)) forget(chat.file) }
+            synchronized(this) {
+                // Looked at again under the lock: the user can have opened it meanwhile.
+                if (isFetched(chat.file)) {
+                    forget(chat.file)
+                    if (chat.file.exists()) isDone = false
+                }
+            }
         }
+        return isDone
     }
 
     private fun isFetched(file: File): Boolean = head(file)?.let { SavedChat(file, it).fetched } == true

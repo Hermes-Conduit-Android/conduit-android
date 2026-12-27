@@ -459,4 +459,22 @@ class OfflineChatKeeperTest {
         assertEquals(setOf("opened"), kept())
         assertEquals("opened", find("more").single().sessionId)
     }
+
+    @Test
+    fun `another account waits while a fetched chat can't be deleted, and the cleanup is done again`() {
+        chats["default"] = listOf(HostChat("a", 1.0, listOf("hi")))
+        turnOn("default" to OfflineBot(30))
+        run()
+        val folder = root.walkTopDown().single { it.isFile && it.name.startsWith("chat-") }.parentFile!!
+        assertTrue(folder.setWritable(false))
+        try {
+            assertFalse(keeper().forget(home))
+            assertEquals(OfflineChats(), cache.offlineChats(home))
+            assertFalse(keeper().forget(home))
+        } finally {
+            folder.setWritable(true)
+        }
+        assertTrue(keeper().forget(home))
+        assertEquals(emptySet<String>(), kept())
+    }
 }

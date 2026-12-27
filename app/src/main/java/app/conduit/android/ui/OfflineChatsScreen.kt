@@ -89,7 +89,9 @@ internal fun OfflineChatsScreen(
             // An older choice says nothing about the one made after it.
             if (mine != latest) return@launch
             failed = !isSaved
-            if (failed) chosen = withContext(Dispatchers.IO) { cache.offlineChatsOrNull(dashboard) }
+            if (isSaved) return@launch
+            val kept = withContext(Dispatchers.IO) { cache.offlineChatsOrNull(dashboard) }
+            if (mine == latest) chosen = kept
         }
     }
 
