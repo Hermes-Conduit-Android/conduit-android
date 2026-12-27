@@ -171,28 +171,25 @@ class AgentWidgetJobService : JobService() {
 
         /** Reserve each key before scheduling so another tap cannot queue it twice. */
         fun runAction(context: Context, record: AgentWidgetRecord, block: AgentWidgetBlock.Button) {
-            val action = block.action
-            val page = action as? AgentWidgetAction.Page
-            val started = System.currentTimeMillis()
-            if (page != null) {
-                var accepted = false
-                AgentWidgetStore.update(context, record.id, record.nonce) { latest ->
-                    if (latest.state.busy(page.key) || AgentWidgetLogic.button(latest, block.id) != block) return@update latest
-                    accepted = true
-                    val saving = latest.state.saving.filterValues { started - it in 0..AgentWidgetLogic.ACTION_STALE_MS }
-                    latest.copy(state = latest.state.copy(saving = saving + (page.key to started), error = null))
-                }
-                if (!accepted) return
-            }
             val extras = PersistableBundle().apply {
                 putString(AgentWidgetProvider.EXTRA_WIDGET_ID, record.id)
                 putString(AgentWidgetProvider.EXTRA_NONCE, record.nonce)
                 putString(AgentWidgetProvider.EXTRA_BLOCK_ID, block.id)
-                putString(EXTRA_ACTION_KEY, AgentWidgetLogic.actionKey(action))
-                if (page != null) {
-                    putString(PAGE_KEY, page.key)
-                    putLong(STARTED, started)
+                putString(EXTRA_ACTION_KEY, AgentWidgetLogic.actionKey(block.action))
+            }
+            val key = (block.action as? AgentWidgetAction.Page)?.key
+            val started = System.currentTimeMillis()
+            if (key != null) {
+                var accepted = false
+                AgentWidgetStore.update(context, record.id, record.nonce) { latest ->
+                    if (latest.state.busy(key) || AgentWidgetLogic.button(latest, block.id) != block) return@update latest
+                    accepted = true
+                    val saving = latest.state.saving.filterValues { started - it in 0..AgentWidgetLogic.ACTION_STALE_MS }
+                    latest.copy(state = latest.state.copy(saving = saving + (key to started), error = null))
                 }
+                if (!accepted) return
+                extras.putString(PAGE_KEY, key)
+                extras.putLong(STARTED, started)
             }
             val info = JobInfo.Builder(nextActionJobId(context), ComponentName(context, AgentWidgetJobService::class.java))
                 .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
@@ -200,8 +197,8 @@ class AgentWidgetJobService : JobService() {
                 .setOverrideDeadline(1_000L)
                 .build()
             val scheduled = runCatching { scheduler(context)?.schedule(info) }.getOrNull()
-            if (page != null && scheduled != JobScheduler.RESULT_SUCCESS) {
-                finishPage(context, record, page.key, started, tr("Couldn't start the save"))
+            if (key != null && scheduled != JobScheduler.RESULT_SUCCESS) {
+                finishPage(context, record, key, started, tr("Couldn't start the save"))
             }
         }
 

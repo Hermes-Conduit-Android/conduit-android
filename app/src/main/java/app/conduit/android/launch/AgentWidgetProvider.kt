@@ -107,9 +107,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 val block = AgentWidgetLogic.button(record, blockId) ?: return
                 val expected = intent.getStringExtra(AgentWidgetJobService.EXTRA_ACTION_KEY)
                 if (block.action is AgentWidgetAction.Page || expected != null) {
-                    if (intent.getStringExtra(EXTRA_NONCE) != record.nonce ||
-                        expected != AgentWidgetLogic.actionKey(block.action)
-                    ) return
+                    if (intent.getStringExtra(EXTRA_NONCE) != record.nonce || expected != AgentWidgetLogic.actionKey(block.action)) return
                 }
                 if (block.action is AgentWidgetAction.Page && record.state.busy(block.action.key)) return
                 when (val action = block.action) {
@@ -162,18 +160,21 @@ class AgentWidgetProvider : AppWidgetProvider() {
             val shown = record.shown
             val height = AppWidgetManager.getInstance(context).getAppWidgetOptions(appWidgetId)
                 .getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT)
-            val compact = height in 1..129 && shown.blocks.any { it is AgentWidgetBlock.Repeat }
+            // Below 130dp, drop the title to fit a row. Padding and footer use 52dp, or 72dp with the title.
+            val compact = height in 1 until 130 && shown.blocks.any { it is AgentWidgetBlock.Repeat }
             val title = shown.showTitle && !compact
             views.setTextViewText(R.id.widget_agent_title, shown.title)
             views.setViewVisibility(R.id.widget_agent_title, if (title) View.VISIBLE else View.GONE)
             views.setOnClickPendingIntent(R.id.widget_agent_root, tap(context, appWidgetId, record.id, "", TAP_TITLE))
-            // Leave room for the padding, footer and optional title before fitting whole buttons.
             var remaining = if (height > 0) height - (if (title) 72 else 52) else Int.MAX_VALUE
             for (block in shown.blocks) {
-                val stacked = block is AgentWidgetBlock.Repeat && block.buttons.isNotEmpty() && remaining >= 90 &&
-                    contentWidthDp(context, appWidgetId) < 112 * block.buttons.size * context.resources.configuration.fontScale
+                var stacked = false
                 if (block is AgentWidgetBlock.Repeat) {
+                    // A 48dp button with padding takes 52dp. Allow 90dp to stack text above
+                    // the buttons when each has less than 112dp including its share of the text.
                     if (remaining < 52) continue
+                    stacked = remaining >= 90 &&
+                        contentWidthDp(context, appWidgetId) < 112 * block.buttons.size * context.resources.configuration.fontScale
                     remaining -= if (stacked) 90 else 52
                 }
                 views.addView(R.id.widget_agent_blocks, blockView(context, appWidgetId, record, block, stacked))

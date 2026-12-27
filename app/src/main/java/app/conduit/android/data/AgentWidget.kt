@@ -682,13 +682,6 @@ object AgentWidgetLogic {
             }
         }
 
-    private fun present(value: JsonElement?): Boolean = when (value) {
-        null, JsonNull -> false
-        is JsonArray -> value.isNotEmpty()
-        is JsonObject -> value.isNotEmpty()
-        is JsonPrimitive -> value.content.isNotEmpty() && (value.isString || value.booleanOrNull != false)
-    }
-
     /** Substitute once. Missing or non-scalar fields must never leave a usable key prefix. */
     private fun expand(template: String, data: JsonElement?): String? {
         if ('$' !in template) return template
@@ -724,8 +717,8 @@ object AgentWidgetLogic {
         }
         // A key shared by two items cannot identify either one safely.
         val counts = rows.flatMap { it.buttons }.groupingBy { it.id }.eachCount()
-        return if (counts.values.all { it == 1 }) rows
-        else rows.map { row -> row.copy(buttons = row.buttons.filter { counts[it.id] == 1 }) }
+        if (counts.values.all { it == 1 }) return rows
+        return rows.map { row -> row.copy(buttons = row.buttons.filter { counts[it.id] == 1 }) }
     }
 
     private fun AgentWidgetBlock.Repeat.keys() = buttons.mapNotNull { (it.action as? AgentWidgetAction.Page)?.key }
@@ -749,13 +742,16 @@ object AgentWidgetLogic {
     fun filled(spec: AgentWidgetSpec, data: JsonObject?, state: AgentWidgetState = AgentWidgetState()): AgentWidgetSpec {
         val hasSource = spec.binding != null || spec.data != null
         val rows = spec.blocks.filterIsInstance<AgentWidgetBlock.Repeat>().associateWith { repeat ->
-            repeat.rows(data).asSequence().filterNot { row -> row.keys().any { state.busy(it) } }.take(repeat.max).toList()
+            repeat.rows(data).filterNot { row -> row.keys().any(state::busy) }.take(repeat.max)
         }
-        fun presentAt(path: String): Boolean {
-            val value = valueAt(path, data)
-            if (value !is JsonArray) return present(value)
-            val lists = rows.filterKeys { it.items == path }
-            return if (lists.isEmpty()) value.isNotEmpty() else lists.values.any { it.isNotEmpty() }
+        fun presentAt(path: String): Boolean = when (val value = valueAt(path, data)) {
+            null, JsonNull -> false
+            is JsonArray -> {
+                val lists = rows.filterKeys { it.items == path }
+                if (lists.isEmpty()) value.isNotEmpty() else lists.values.any { it.isNotEmpty() }
+            }
+            is JsonObject -> value.isNotEmpty()
+            is JsonPrimitive -> value.content.isNotEmpty() && (value.isString || value.booleanOrNull != false)
         }
         val blocks = buildList {
             for (block in spec.blocks) {
@@ -769,7 +765,7 @@ object AgentWidgetLogic {
             }
         }
         val title = if (hasSource && PATH.matches(spec.title)) {
-            (valueAt(spec.title, data) as? JsonPrimitive)?.contentOrNull?.trim()?.take(AgentWidgetParse.MAX_TITLE)?.ifEmpty { null } ?: "…"
+            expand(spec.title, data).orEmpty().trim().take(AgentWidgetParse.MAX_TITLE).ifEmpty { "…" }
         } else spec.title
         return spec.copy(title = title, blocks = blocks)
     }
