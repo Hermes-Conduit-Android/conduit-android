@@ -335,6 +335,8 @@ class PagesUiTest {
         assertEquals(listOf("default" to null, "furina" to "Furina"), connection.pageStores("default").map { it.profile to it.label })
         connection.roster = null
         assertEquals(listOf("default"), connection.pageStores("default").map { it.profile })
+        val known = listOf(PageStore(api, "default"), PageStore(api, "furina", "Furina"))
+        assertEquals(listOf("default" to null, "furina" to "Furina"), connection.pageStores("default", known).map { it.profile to it.label })
     }
 
     @Test fun `a host without the route says to update the plugin`() {

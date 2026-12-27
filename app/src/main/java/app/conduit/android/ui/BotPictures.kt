@@ -5,6 +5,7 @@ import android.util.Log
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -185,7 +186,7 @@ internal fun BotPictureFace(bot: BotProfile, size: Dp, pictures: BotPictureCache
 
 /** [name]'s face when no [BotProfile] is known (the profile picker): its picture, else [label]'s initial. */
 @Composable
-internal fun NamedFace(name: String, label: String, size: Dp, pictures: BotPictureCache) {
+internal fun NamedFace(name: String, label: String, size: Dp, pictures: BotPictureCache, fillInitialWidth: Boolean = false) {
     LaunchedEffect(pictures, name) { pictures.load(name) }
     val picture = pictures.pictures[name]
     if (picture != null) {
@@ -196,19 +197,20 @@ internal fun NamedFace(name: String, label: String, size: Dp, pictures: BotPictu
             modifier = Modifier.size(size).clip(botFaceShape()),
         )
     } else {
-        InitialFace(label, size)
+        InitialFace(label, size, fillInitialWidth)
     }
 }
 
 /** The gold monogram the profile picker draws before a picture is known. */
 @Composable
-internal fun InitialFace(label: String, size: Dp) {
+internal fun InitialFace(label: String, size: Dp, fillInitialWidth: Boolean = false) {
     Box(
         modifier = Modifier.size(size).clip(botFaceShape()).background(ConduitColors.Accent),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             label.take(1).uppercase(),
+            modifier = if (fillInitialWidth) Modifier.fillMaxWidth() else Modifier,
             color = ConduitColors.Background,
             fontWeight = FontWeight.Bold,
             fontSize = (size.value * 0.42f).sp,

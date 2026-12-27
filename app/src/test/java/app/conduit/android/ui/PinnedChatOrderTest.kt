@@ -1,6 +1,7 @@
 package app.conduit.android.ui
 
 import android.app.Application
+import android.os.Looper
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -26,6 +27,7 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /** Reorder pinned chats: a move takes the chat it names, whatever else is pinned, and the order stays. */
@@ -56,11 +58,14 @@ class PinnedChatOrderTest {
     /** Pinned on the host, but left out of the list, as Pulse's home chat and a workstream's chat are. */
     private fun hidden(id: String) = chat(id, archived = true)
 
+    /** [compose] would wait two seconds for a screen, and most tests here draw none. */
+    private fun settle() = shadowOf(Looper.getMainLooper()).idle()
+
     /** The app started anew: only what the phone keeps is left of the last run. */
     private fun open(vararg rows: SessionSummary, cache: ChatCache? = null): SessionsViewModel {
         connection.sessionsResult = rows.toList()
         return SessionsViewModel(connection, store, cache, pinOrders = PinnedChatOrders(prefs))
-            .also { compose.waitForIdle() }
+            .also { settle() }
     }
 
     /** The order c, a, b is set; [then] happens; a full listing afterwards still has it. */
@@ -78,7 +83,7 @@ class PinnedChatOrderTest {
     private fun SessionsViewModel.listNow(vararg rows: SessionSummary) {
         connection.sessionsResult = rows.toList()
         refresh()
-        compose.waitForIdle()
+        settle()
     }
 
     private fun SessionsViewModel.shown() = state.value.pinnedAll.map { it.id }
@@ -174,11 +179,11 @@ class PinnedChatOrderTest {
         vm.movePinned("c", 0)
         connection.sessionsResult = listOf(chat("a"), chat("b", pinned = false), chat("c"))
         vm.togglePin(chat("b"))
-        compose.waitForIdle()
+        settle()
         assertEquals(listOf("c", "a"), vm.shown())
         connection.sessionsResult = listOf(chat("a"), chat("b"), chat("c"))
         vm.togglePin(chat("b"))
-        compose.waitForIdle()
+        settle()
 
         assertEquals(listOf("b", "c", "a"), open(chat("a"), chat("b"), chat("c")).shown())
     }
@@ -218,7 +223,7 @@ class PinnedChatOrderTest {
         vm.movePinned("c", 0)
         connection.pinError = DashboardHttpException(403, "")
         vm.togglePin(chat("a"))
-        compose.waitForIdle()
+        settle()
         connection.pinError = null
 
         assertEquals(listOf("c", "a", "b"), open(chat("a"), chat("b"), chat("c")).shown())
@@ -231,14 +236,14 @@ class PinnedChatOrderTest {
         val answer = CompletableDeferred<Unit>()
         connection.pinGate = answer
         vm.togglePin(chat("b"))
-        compose.waitForIdle()
+        settle()
         connection.pinGate = null
         vm.togglePin(chat("b"))
-        compose.waitForIdle()
+        settle()
         vm.movePinned("b", 1)
 
         answer.complete(Unit)
-        compose.waitForIdle()
+        settle()
 
         assertEquals(listOf("c", "b", "a"), open(chat("a"), chat("b"), chat("c")).shown())
     }
@@ -252,16 +257,16 @@ class PinnedChatOrderTest {
         signIns.save(Credentials("https://dash.example", AuthMode.Token("t"), "default"))
         connection.sessionsResult = listOf(chat("a"), chat("b"), chat("c"))
         val vm = SessionsViewModel(connection, signIns, pinOrders = PinnedChatOrders(prefs))
-        compose.waitForIdle()
+        settle()
         vm.movePinned("c", 0)
         val answer = CompletableDeferred<Unit>()
         connection.pinGate = answer
         vm.togglePin(chat("c"))
-        compose.waitForIdle()
+        settle()
 
         registry.setActive("id1")
         answer.complete(Unit)
-        compose.waitForIdle()
+        settle()
 
         assertEquals("a\nb", prefs.getString("id2|default", null))
     }
@@ -271,7 +276,7 @@ class PinnedChatOrderTest {
         val vm = open(chat("a"), chat("b", pinned = false))
         connection.pinError = DashboardHttpException(403, "")
         vm.togglePin(chat("b", pinned = false))
-        compose.waitForIdle()
+        settle()
         vm.movePinned("b", 1)
 
         vm.listNow(chat("a"), chat("b", pinned = false))

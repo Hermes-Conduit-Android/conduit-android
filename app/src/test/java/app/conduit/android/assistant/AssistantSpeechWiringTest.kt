@@ -19,6 +19,8 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import app.conduit.android.*
 import app.conduit.android.data.AppStrings
 import app.conduit.android.data.ChatIds
@@ -80,9 +82,11 @@ class AssistantSpeechWiringTest {
         AppStrings.resolver = null; LiquidOrbFramePolicy.isHeldStillForTests = false; OrbClock.isHeldStillForTests = false
     }
 
-    private fun pass(millis: Long) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(millis)); rule.waitForIdle() }
+    private fun pass(millis: Long) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(millis)); settle() }
+    /** [rule] waits two seconds for a screen when none is in front, as behind the bubble. */
+    private fun settle() { if (ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).isNotEmpty()) rule.waitForIdle() }
     private fun hasClickLabel(label: String) = SemanticsMatcher("click label $label") { it.config.getOrNull(SemanticsActions.OnClick)?.label == label }
-    private fun tap(label: String) { rule.onNodeWithContentDescription(label).performClick(); rule.waitForIdle() }
+    private fun tap(label: String) { rule.onNodeWithContentDescription(label).performClick(); settle() }
 
     /** Opens the keyboard view with a reply being read. The phone's voice never starts here, so the reply stays held and is still being prepared. */
     private fun whileSpeaking(block: (ActivityController<AssistantActivity>, AssistantSpeech) -> Unit) {
@@ -93,7 +97,7 @@ class AssistantSpeechWiringTest {
             activity.session = AssistantSession(ChatViewModel(connection, ChatIds("live-7", "stored-7"), ioDispatcher = Dispatchers.Unconfined), "default")
             pass(1_500)
             val speech = activity.activeSpeech!!
-            speech.speak("Water, a light rain jacket and something to eat.", useHermes = false, rate = 1f); rule.waitForIdle()
+            speech.speak("Water, a light rain jacket and something to eat.", useHermes = false, rate = 1f); settle()
             rule.onNodeWithText(PREPARING_TO_SPEAK).assertIsDisplayed()
             block(controller, speech)
         } finally { controller.pause().stop().destroy() }
@@ -127,7 +131,7 @@ class AssistantSpeechWiringTest {
     }
 
     @Test fun `typing leaves the reply playing and Send ends it`() = whileSpeaking { _, speech ->
-        rule.onNode(hasSetTextAction()).performTextInput("What about shoes?"); rule.waitForIdle()
+        rule.onNode(hasSetTextAction()).performTextInput("What about shoes?"); settle()
         assertEquals(AssistantSpeech.State.Preparing, speech.state)
         tap("Send"); pass(300)
         assertEquals(listOf("What about shoes?"), connection.sendCalls.map { it.second }); assertFalse(speech.isHeld)
@@ -172,7 +176,7 @@ class AssistantSpeechWiringTest {
 
     @Test fun `a typed question is still answered out loud after leaving`() = whileSpeaking { controller, speech ->
         val chat = controller.get().session!!.chat
-        rule.onNode(hasSetTextAction()).performTextInput("What about shoes?"); rule.waitForIdle(); tap("Send"); pass(300)
+        rule.onNode(hasSetTextAction()).performTextInput("What about shoes?"); settle(); tap("Send"); pass(300)
         assertFalse(speech.isHeld); assertEquals(ReplyState.None, now.state)
         leave(controller); assertEquals(ReplyState.Thinking, now.state)
         connection.events.tryEmit(StreamEvent.MessageStart("live-7")); connection.events.tryEmit(StreamEvent.MessageDelta("live-7", "Take the sturdy ones.")); pass(100)
@@ -183,7 +187,7 @@ class AssistantSpeechWiringTest {
     private fun write(text: String) {
         connection.events.tryEmit(StreamEvent.MessageStart("live-7")); connection.events.tryEmit(StreamEvent.MessageDelta("live-7", text)); pass(300)
     }
-    private fun type(words: String) { rule.onNode(hasSetTextAction()).performTextInput(words); rule.waitForIdle(); tap("Send"); pass(300) }
+    private fun type(words: String) { rule.onNode(hasSetTextAction()).performTextInput(words); settle(); tap("Send"); pass(300) }
 
     @Test fun `an answer is read while it is written, also across the keyboard and Pause`() = whileSpeaking { controller, speech ->
         val chat = controller.get().session!!.chat
@@ -222,7 +226,7 @@ class AssistantSpeechWiringTest {
     }
 
     @Test fun `an answer that never comes is given up on`() = whileSpeaking { controller, _ ->
-        rule.onNode(hasSetTextAction()).performTextInput("What about shoes?"); rule.waitForIdle(); tap("Send"); pass(300)
+        rule.onNode(hasSetTextAction()).performTextInput("What about shoes?"); settle(); tap("Send"); pass(300)
         leave(controller); assertEquals(ReplyState.Thinking, now.state)
         pass(11 * 60_000L); assertEquals(ReplyState.None, now.state)
     }
@@ -249,7 +253,7 @@ class AssistantSpeechWiringTest {
     private fun allowBubble() { ShadowSettings.setCanDrawOverlays(true); app.assistantPrefs.bubble = true }
     private fun label(controller: ActivityController<AssistantActivity>) = controller.get().bubble?.view?.contentDescription?.toString()
     private fun ask(controller: ActivityController<AssistantActivity>) {
-        rule.onNode(hasSetTextAction()).performTextInput("What about shoes?"); rule.waitForIdle(); tap("Send"); pass(300); leave(controller)
+        rule.onNode(hasSetTextAction()).performTextInput("What about shoes?"); settle(); tap("Send"); pass(300); leave(controller)
     }
     private fun answer() {
         connection.events.tryEmit(StreamEvent.MessageStart("live-7")); connection.events.tryEmit(StreamEvent.MessageDelta("live-7", "Take the sturdy ones.")); pass(100)
@@ -268,7 +272,7 @@ class AssistantSpeechWiringTest {
     }
 
     @Test fun `a typed answer nobody asked to hear shows as ready`() = whileSpeaking { controller, speech ->
-        allowBubble(); rule.onNodeWithText("Speak replies").performClick(); rule.waitForIdle(); assertFalse(speech.isHeld)
+        allowBubble(); rule.onNodeWithText("Speak replies").performClick(); settle(); assertFalse(speech.isHeld)
         ask(controller); assertEquals("Hermes · Thinking", label(controller)); assertEquals(ReplyState.None, now.state)
         answer(); assertEquals("Hermes · Answer ready", label(controller))
         comeBack(controller, Intent(app, AssistantActivity::class.java).setAction(Intent.ACTION_ASSIST)); assertNull(label(controller))

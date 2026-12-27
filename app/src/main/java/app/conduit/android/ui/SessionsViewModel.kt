@@ -173,6 +173,19 @@ class SessionsViewModel(
     private var pulseHomeProfile: String? = null
     private var pulseHomeLoaded: Boolean = false
 
+    private var placesScope: Pair<String, String>? = null
+    private var places = PlacesState()
+
+    internal fun placesFor(dashboard: String, profile: String): PlacesState {
+        val scope = dashboard to profile
+        if (placesScope != scope) {
+            val sameDashboard = placesScope?.first == dashboard
+            placesScope = scope
+            places = PlacesState().also { if (sameDashboard) it.keepCount(places) }
+        }
+        return places
+    }
+
     /** Last profile confirmed by the connection; failed switches roll back here. */
     private var committedProfile: String = profileName()
 
@@ -400,7 +413,10 @@ class SessionsViewModel(
         }
         // Pulse's home chat (iOS `rememberPulseHome`): gateway-wide, read once per connection / refresh.
         if (includePulse) launch {
+            val previews = placesFor(activeDashboardId() ?: dashboardKey(), profile)
+            val asked = PulseReads.count
             val page = answerOrNull { connection.pulseApi()?.feed(proposals = false, looks = false) } ?: return@launch
+            if (previews.cards == null) previews.count(page.unseen, asked)
             pulseHomeChatId = page.homeChatId
             pulseHomeProfile = page.profile
             pulseHomeLoaded = true
@@ -929,6 +945,8 @@ class SessionsViewModel(
         hiddenSourcesSync?.cancel()
         profileSnapshots.clear()
         pulseHomeLoaded = false
+        placesScope = null
+        places = PlacesState()
         pulseHomeChatId = null
         pulseHomeProfile = null
     }

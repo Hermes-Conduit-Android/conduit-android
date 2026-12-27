@@ -53,6 +53,7 @@ phone after you sign out and are deleted when you remove the dashboard.
 So is the order you set with **Reorder pinned chats** (chat ids, no text).
 The category display choice and the names used to remember open folders
 and folded sections stay on this phone across dashboards and never sync.
+So does the order you give the sections in **Places**.
 
 ## Notifications
 
