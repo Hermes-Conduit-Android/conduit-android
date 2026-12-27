@@ -721,6 +721,22 @@ object AgentWidgetLogic {
         return rows.map { row -> row.copy(buttons = row.buttons.filter { counts[it.id] == 1 }) }
     }
 
+    /** Resolve labels after checking keys, so a missing label cannot bring a saved item back. */
+    private fun AgentWidgetBlock.Repeat.labeledRows(data: JsonObject?, state: AgentWidgetState? = null): List<AgentWidgetBlock.Repeat> {
+        val list = valueAt(items, data) as? JsonArray ?: return emptyList()
+        return rows(data).mapIndexedNotNull { index, row ->
+            if (state != null && row.keys().any(state::busy)) return@mapIndexedNotNull null
+            if (row.buttons.none { PATH.matches(it.label) }) return@mapIndexedNotNull row
+            row.copy(buttons = row.buttons.mapNotNull { button ->
+                if (!PATH.matches(button.label)) return@mapNotNull button
+                val label = expand(button.label, list[index])?.trim()?.take(AgentWidgetParse.MAX_LABEL)?.trimEnd()
+                if (label.isNullOrEmpty()) return@mapNotNull null
+                // A new label needs its own tap and confirmation.
+                button.copy(id = "${button.id}:${fingerprint(label)}", label = label)
+            })
+        }
+    }
+
     private fun AgentWidgetBlock.Repeat.keys() = buttons.mapNotNull { (it.action as? AgentWidgetAction.Page)?.key }
 
     /** Check the whole list, including items that have moved below the display limit. */
@@ -733,7 +749,7 @@ object AgentWidgetLogic {
         val data = record.state.data ?: record.spec.data
         return when (val block = record.spec.blocks.find { it.id == id.substringBefore(':') }) {
             is AgentWidgetBlock.Button -> block.takeIf { it.id == id }?.let { resolve(it, data) }
-            is AgentWidgetBlock.Repeat -> block.rows(data).flatMap { it.buttons }.singleOrNull { it.id == id }
+            is AgentWidgetBlock.Repeat -> block.labeledRows(data).flatMap { it.buttons }.singleOrNull { it.id == id }
             else -> null
         }
     }
@@ -742,7 +758,7 @@ object AgentWidgetLogic {
     fun filled(spec: AgentWidgetSpec, data: JsonObject?, state: AgentWidgetState = AgentWidgetState()): AgentWidgetSpec {
         val hasSource = spec.binding != null || spec.data != null
         val rows = spec.blocks.filterIsInstance<AgentWidgetBlock.Repeat>().associateWith { repeat ->
-            repeat.rows(data).filterNot { row -> row.keys().any(state::busy) }.take(repeat.max)
+            repeat.labeledRows(data, state).take(repeat.max)
         }
         fun presentAt(path: String): Boolean = when (val value = valueAt(path, data)) {
             null, JsonNull -> false
@@ -900,6 +916,10 @@ object AgentWidgetLogic {
         // Preserve confirmations already armed for existing prompt buttons.
         val text = if (action is AgentWidgetAction.Prompt) action.prompt + "\u0000" + action.confirm.orEmpty()
         else AgentWidgetParse.actionJson(action).toString()
+        return fingerprint(text)
+    }
+
+    private fun fingerprint(text: String): String {
         val digest = java.security.MessageDigest.getInstance("SHA-256")
             .digest(text.toByteArray(Charsets.UTF_8))
         return digest.take(8).joinToString("") { "%02x".format(it) }

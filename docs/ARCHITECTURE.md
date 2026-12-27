@@ -216,6 +216,8 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
   conditions, missing values and item paths for both previews and launcher
   views. Each page button's immutable intent identifies the placement,
   record nonce, button and resolved action, including the item's key.
+  A repeated button with a label path includes a hash of the displayed
+  label in its ID, so a wording change invalidates old taps and confirmations.
   `AgentWidgetStore` records pending keys before scheduling separate jobs.
   `AgentWidgetJobService` checks the action again and merges each result
   into the latest state. Failed saves release their keys. Successful ones

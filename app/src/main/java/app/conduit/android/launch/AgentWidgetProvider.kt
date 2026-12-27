@@ -104,10 +104,12 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 refreshRecord(context, widgetId)
             }
             TAP_BUTTON -> {
-                val block = AgentWidgetLogic.button(record, blockId) ?: return
+                val block = AgentWidgetLogic.button(record, blockId) ?: return refreshRecord(context, widgetId)
                 val expected = intent.getStringExtra(AgentWidgetJobService.EXTRA_ACTION_KEY)
                 if (block.action is AgentWidgetAction.Page || expected != null) {
-                    if (intent.getStringExtra(EXTRA_NONCE) != record.nonce || expected != AgentWidgetLogic.actionKey(block.action)) return
+                    if (intent.getStringExtra(EXTRA_NONCE) != record.nonce || expected != AgentWidgetLogic.actionKey(block.action)) {
+                        return refreshRecord(context, widgetId)
+                    }
                 }
                 if (block.action is AgentWidgetAction.Page && record.state.busy(block.action.key)) return
                 when (val action = block.action) {

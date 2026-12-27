@@ -229,7 +229,11 @@ internal fun permissions(spec: AgentWidgetSpec): List<String> = buildList {
         }
         binding?.let { add(bindingLine(it)) }
         when (block) {
-            is AgentWidgetBlock.Repeat -> block.buttons.forEach { add(actionLine(it.label, it.action)) }
+            is AgentWidgetBlock.Repeat -> block.buttons.forEach {
+                val itemLabel = AgentWidgetLogic.PATH.matches(it.label)
+                val line = actionLine(it.label, it.action, itemLabel)
+                if (!itemLabel || line !in this) add(line)
+            }
             is AgentWidgetBlock.Button -> add(actionLine(block.label, block.action))
             is AgentWidgetBlock.Counter -> add(trf("Counter \"%s\" is kept on this phone", block.label))
             is AgentWidgetBlock.Input -> add(tr("The text box opens this page to ask your agent"))
@@ -247,9 +251,11 @@ private fun bindingLine(binding: AgentWidgetBinding): String = when (binding) {
     AgentWidgetBinding.Local -> tr("Keeps its state on this phone")
 }
 
-private fun actionLine(label: String, action: AgentWidgetAction): String = when (action) {
+private fun actionLine(label: String, action: AgentWidgetAction, itemLabel: Boolean = false): String = when (action) {
     is AgentWidgetAction.Prompt -> trf("Button \"%s\" asks your agent: %s", label, action.prompt.take(120))
-    is AgentWidgetAction.Page -> trf("Button \"%s\" saves to Live Page \"%s\"", label, action.page)
+    is AgentWidgetAction.Page -> if (itemLabel) {
+        trf("Item buttons can save to Live Page \"%s\"", action.page)
+    } else trf("Button \"%s\" saves to Live Page \"%s\"", label, action.page)
     AgentWidgetAction.Refresh -> trf("Button \"%s\" refreshes the widget", label)
     is AgentWidgetAction.Open -> trf("Button \"%s\" opens %s", label, action.url)
 } + if (action.confirm != null) " " + tr("(asks for a second tap)") else ""

@@ -524,8 +524,13 @@ saves a string under one key. Neither uses the daily call allowance.
   two buttons. Inside each item, paths start at that item. Use a stable,
   unique key per item. **Done** on **Book dentist** saves `"done"` under
   `tick.dentist`. The page can read that key and update its list.
+  A button's entire `label` can be an item path such as `$.yes`, so one
+  item can offer **Tuesday** and another **Yes**. Labels are limited to
+  40 characters after filling. A missing, null or blank label hides the
+  button and leaves the item text in place. If a refresh changes the
+  label or value, tapping the old choice redraws the widget without saving.
 - The page ID is literal and must match across all actions and the binding.
-  Only a page action's `key` and `value` accept paths. The key must resolve
+  Within a page action, only `key` and `value` accept paths. The key must resolve
   fully to 1–128 ASCII letters, digits, dots, underscores or hyphens and
   cannot be `.` or `..`. A missing field, invalid key or duplicate key
   for the same button hides that button. Values are strings limited to
@@ -540,8 +545,8 @@ saves a string under one key. Neither uses the daily call allowance.
 - On `stat` and `progress`, optional `empty` text replaces the number or
   bar when the value is missing or null.
 
-Bindings, button labels, prompts and links stay as written. When a source
-fails, the widget keeps its last values and its footer says why. Refresh
+Bindings, prompts, links and button labels outside `repeat` stay as written.
+When a source fails, the widget keeps its last values and its footer says why. Refresh
 prompts run in hidden chats, so they don't fill the chat list. On Android
 12 and later the widget takes its colours from the wallpaper and follows
 dark mode. A new widget is three cells tall. A short list widget may hide
