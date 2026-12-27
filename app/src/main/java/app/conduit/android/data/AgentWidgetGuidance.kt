@@ -50,14 +50,15 @@ internal object AgentWidgetGuidance {
 
             Example for York. Save york.py:
             import json, time, urllib.request
-            url = "https://api.open-meteo.com/v1/forecast?latitude=53.96&longitude=-1.08&current=temperature_2m"
+            url = "https://api.open-meteo.com/v1/forecast?latitude=53.96&longitude=-1.08&timezone=auto&forecast_days=1&current=temperature_2m&daily=precipitation_probability_max"
             data = {}
             try:
                 with urllib.request.urlopen(url, timeout=10) as r:
-                    t = json.load(r)["current"]["temperature_2m"]
-                if t is not None:
-                    data = dict(weather=f"{t}°C", checked_at=int(time.time()))
-            except (OSError, ValueError, KeyError, TypeError):
+                    w = json.load(r)
+                t, rain = w["current"]["temperature_2m"], w["daily"]["precipitation_probability_max"][0]
+                if None not in (t, rain):
+                    data = dict(weather=f"{t:.0f}°C", rain=f"rain {rain}%", checked_at=int(time.time()))
+            except (OSError, ValueError, LookupError, TypeError):
                 pass
             print(json.dumps(data))
 
@@ -65,10 +66,10 @@ internal object AgentWidgetGuidance {
             cronjob(action="create",name="York weather",schedule="every 30m",script="york.py",no_agent=True,deliver="local")
             Prefer the returned job_id. Test with:
             cronjob(action="run",job_id=job_id)
-            Sample output: {"weather":"12°C","checked_at":1780000000}
+            Sample output: {"weather":"12°C","rain":"rain 20%","checked_at":1780000000}
             Replace the sample job id and data with the actual result.
             ```${AgentWidgetSpec.FENCE_LANGUAGE}
-            {"id":"york","title":"York","health":["steps"],"binding":{"kind":"cron","job":"abc123"},"data":{"weather":"12°C","checked_at":1780000000},"max_age":{"time":"$.checked_at"},"blocks":[{"type":"stat","label":"Steps","value":"$.health.steps","empty":"No steps yet"},{"type":"stat","label":"Weather","value":"$.weather","empty":"Weather unavailable"}]}
+            {"id":"york","title":"York","health":["steps"],"binding":{"kind":"cron","job":"abc123"},"data":{"weather":"12°C","rain":"rain 20%","checked_at":1780000000},"max_age":{"time":"$.checked_at"},"blocks":[{"type":"stat","label":"Steps","value":"$.health.steps","empty":"No steps yet"},{"type":"stat","label":"Weather","value":"$.weather","caption":"$.rain","empty":"Weather unavailable"}]}
             ```
             """.trimIndent(),
         )

@@ -281,6 +281,7 @@ object AgentWidgetRefresh {
                             },
                             error = latest.state.error?.takeIf { it != record.state.error } ?: result.error,
                             updatedAt = if (result.error == null) System.currentTimeMillis() else latest.state.updatedAt,
+                            triedAt = System.currentTimeMillis(),
                         ),
                     )
                 } ?: continue

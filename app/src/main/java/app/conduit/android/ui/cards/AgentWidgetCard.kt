@@ -156,7 +156,7 @@ fun AgentWidgetCard(spec: AgentWidgetSpec, cardKey: String? = null, dashboardId:
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 WidgetCardButton(
-                    label = if (record != null) tr("Update widget") else tr("Add to home screen"),
+                    label = if (record?.placements.isNullOrEmpty()) tr("Add to home screen") else tr("Update widget"),
                     primary = true,
                     modifier = Modifier.weight(1f),
                     onClick = {

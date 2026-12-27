@@ -1420,6 +1420,7 @@ class AgentWidgetProviderTest {
             server.enqueue(MockResponse().setResponseCode(503))
             val failed = refresh()
             assertEquals(0L, failed.updatedAt)
+            assertTrue(failed.triedAt > 0)
             assertEquals(123456.0, failed.health!!.totals["steps"]?.value)
             assertNotNull(failed.error)
             source.onRead = { error("Private reading") }

@@ -255,6 +255,10 @@ class AgentWidgetTest {
         assertTrue(AgentWidgetLogic.isDue(spec, AgentWidgetState(), now))
         assertFalse(AgentWidgetLogic.isDue(spec, AgentWidgetState(updatedAt = now - 20 * 60_000L), now))
         assertTrue(AgentWidgetLogic.isDue(spec, AgentWidgetState(updatedAt = now - 59 * 60_000L), now))
+        // A failed refresh keeps the old "Updated" time, and still waits its turn.
+        val failed = AgentWidgetState(updatedAt = now - 300 * 60_000L, triedAt = now - 20 * 60_000L)
+        assertFalse(AgentWidgetLogic.isDue(spec, failed, now))
+        assertTrue(AgentWidgetLogic.isDue(spec, failed, now + 39 * 60_000L))
     }
 
     @Test

@@ -283,6 +283,8 @@ data class AgentWidgetState(
     val items: Map<String, List<String>> = emptyMap(),
     val counters: Map<String, Int> = emptyMap(),
     val updatedAt: Long = 0L,
+    /** The last refresh that ended, failed ones too. A failing source must not be asked again at every sweep. */
+    val triedAt: Long = 0L,
     val callsDate: String = "",
     val callsToday: Int = 0,
     val error: String? = null,
@@ -1222,7 +1224,7 @@ object AgentWidgetLogic {
 
     /** Whether a periodic sweep should refresh this widget yet, by its own `refresh_minutes`. */
     fun isDue(spec: AgentWidgetSpec, state: AgentWidgetState, now: Long = System.currentTimeMillis()): Boolean =
-        state.updatedAt <= 0L || now - state.updatedAt >= spec.refreshMinutes * 60_000L - REFRESH_SLACK_MS
+        maxOf(state.updatedAt, state.triedAt).let { it <= 0L || now - it >= spec.refreshMinutes * 60_000L - REFRESH_SLACK_MS }
 
     /**
      * The state an edited widget keeps: resolved content only for blocks
@@ -1333,6 +1335,7 @@ object AgentWidgetCodec {
         })
         put("counters", buildJsonObject { state.counters.forEach { (k, v) -> put(k, v) } })
         put("updatedAt", state.updatedAt)
+        if (state.triedAt > 0) put("triedAt", state.triedAt)
         put("callsDate", state.callsDate)
         put("callsToday", state.callsToday)
         state.error?.let { put("error", it) }
@@ -1364,6 +1367,7 @@ object AgentWidgetCodec {
                 (v as? JsonPrimitive)?.contentOrNull?.toIntOrNull()?.let { k to it }
             }.toMap(),
             updatedAt = (obj["updatedAt"] as? JsonPrimitive)?.contentOrNull?.toLongOrNull() ?: 0L,
+            triedAt = (obj["triedAt"] as? JsonPrimitive)?.contentOrNull?.toLongOrNull() ?: 0L,
             callsDate = (obj["callsDate"] as? JsonPrimitive)?.contentOrNull.orEmpty(),
             callsToday = (obj["callsToday"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull() ?: 0,
             error = (obj["error"] as? JsonPrimitive)?.contentOrNull,

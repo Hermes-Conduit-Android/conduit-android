@@ -82,7 +82,10 @@ class AgentWidgetCardUiTest {
         composeRule.waitForIdle()
         composeRule.runOnUiThread { shown = true }
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("Update widget").assertIsDisplayed()
+        composeRule.onNodeWithText("Edit").assertIsDisplayed()
+        // Saved, but not on the home screen yet.
+        composeRule.onNodeWithText("Add to home screen").performClick()
+        composeRule.waitForIdle()
         assertEquals(1, AgentWidgetStore.all(context).size)
     }
 
@@ -120,7 +123,7 @@ class AgentWidgetCardUiTest {
         }
         composeRule.onAllNodesWithText("Add to home screen")[0].performClick()
         composeRule.waitForIdle()
-        composeRule.onAllNodesWithText("Add to home screen")[0].performClick()
+        composeRule.onAllNodesWithText("Add to home screen")[1].performClick()
         composeRule.waitForIdle()
         assertEquals(setOf("Water", "Steps"), AgentWidgetStore.all(context).map { it.spec.title }.toSet())
     }
@@ -196,7 +199,7 @@ class AgentWidgetCardUiTest {
         composeRule.onNodeWithText("The widget never sends these totals anywhere.", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText(healthNotice(context)!!).assertIsDisplayed()
         composeRule.onNodeWithText("Add to home screen").performClick()
-        composeRule.onNodeWithText("Update widget").assertIsDisplayed()
+        composeRule.onNodeWithText("Edit").assertIsDisplayed()
         val id = shadowOf(AppWidgetManager.getInstance(context))
             .createWidget(AgentWidgetProvider::class.java, R.layout.widget_agent)
         assertEquals(totals.health, AgentWidgetStore.recordForAppWidget(context, id)!!.spec.health)
