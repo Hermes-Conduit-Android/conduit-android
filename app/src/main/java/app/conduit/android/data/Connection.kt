@@ -175,6 +175,8 @@ class Connection(
     private val quietReturnWindowMs: Long = QUIET_RETURN_WINDOW_MS,
     /** How long one page of the chat list may take, a sign-in retry and a 429 wait included. */
     private val sessionListTimeoutMs: Long = SESSION_LIST_TIMEOUT_MS,
+    /** [RpcSocket]'s clock for its calls' timeouts. */
+    rpcTimeoutClock: CoroutineDispatcher = Dispatchers.Default,
     /**
      * This device's installation id for the plugin's `present/exchange`
      * ([InstallationId]); blank says nothing, as the host refuses an id it
@@ -198,8 +200,6 @@ class Connection(
     private val access: CloudflareAccessCell = CloudflareAccessHolder,
     /** Whether Read replies aloud will read the replies of the chat with this id ([TurnSurface]). */
     private val readsReplyAloud: (id: String) -> Boolean = { false },
-    /** [RpcSocket]'s clock for its calls' timeouts. */
-    rpcTimeoutClock: CoroutineDispatcher = Dispatchers.Default,
 ) {
 
     private val socket = RpcSocket(http, scope, log = log, timeoutClock = rpcTimeoutClock)
@@ -4362,9 +4362,6 @@ class Connection(
         private const val METHOD_PROJECTS_UPDATE = "projects.update"
         private const val METHOD_PROJECTS_DELETE = "projects.delete"
 
-        /** The LLM-scale budget a manual compression gets (iOS `sessionCompressTimeout`, HermesClient.swift:1520). */
-        private const val SESSION_COMPRESS_TIMEOUT_MS = 660_000L
-
         /**
          * A send given up on goes back to the composer, and sent again it runs twice, so a busy host gets time
          * (iOS `promptSubmitTimeout`). A dead connection ends it sooner, through the socket's pings.
@@ -4373,6 +4370,9 @@ class Connection(
 
         /** A resume brings the whole transcript along (iOS `legacyResumeTimeout`). */
         private const val SESSION_RESUME_TIMEOUT_MS = 60_000L
+
+        /** The LLM-scale budget a manual compression gets (iOS `sessionCompressTimeout`, HermesClient.swift:1520). */
+        private const val SESSION_COMPRESS_TIMEOUT_MS = 660_000L
 
         private const val REVISION_CONFLICT = "revision_conflict"
 
