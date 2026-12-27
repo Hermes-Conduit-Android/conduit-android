@@ -4,6 +4,8 @@ import app.conduit.android.proto.Parse
 import kotlinx.serialization.json.Json
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
+import java.util.Base64
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -18,15 +20,15 @@ class AttachmentsTest {
     @Test
     fun rejectsOversizeAttachment() {
         val fortyMegabytes = 40L * 1024 * 1024
-        assertFalse(AttachmentSizeLimit.allows(fortyMegabytes))
+        assertFalse(AttachmentSizeLimit.allows(fortyMegabytes, 16))
         assertEquals(
             "clip.mp4 is larger than the 16 MB attachment limit. You can raise the limit in Settings › Chat.",
-            AttachmentSizeLimit.tooLargeMessage(listOf("clip.mp4")),
+            AttachmentSizeLimit.tooLargeMessage(listOf("clip.mp4"), 16),
         )
         assertEquals(
             "These files are larger than the 16 MB attachment limit: a.mov, b.pdf. " +
                 "You can raise the limit in Settings › Chat.",
-            AttachmentSizeLimit.tooLargeMessage(listOf("a.mov", "b.pdf")),
+            AttachmentSizeLimit.tooLargeMessage(listOf("a.mov", "b.pdf"), 16),
         )
     }
 
@@ -34,14 +36,21 @@ class AttachmentsTest {
     fun aFileAtTheLimitIsAllowedAndOneByteMoreIsNot() {
         val limit = AttachmentSizeLimit.byteLimit(16)
         assertEquals(16L * 1024 * 1024, limit)
-        assertTrue(AttachmentSizeLimit.allows(limit))
-        assertFalse(AttachmentSizeLimit.allows(limit + 1))
+        assertTrue(AttachmentSizeLimit.allows(limit, 16))
+        assertFalse(AttachmentSizeLimit.allows(limit + 1, 16))
+    }
+
+    @Test
+    fun withoutAChoiceTheLimitIsAllHermesTakes() {
+        val hundredMegabytes = 100L * 1024 * 1024
+        assertTrue(AttachmentSizeLimit.allows(hundredMegabytes))
+        assertFalse(AttachmentSizeLimit.allows(hundredMegabytes + 1))
     }
 
     @Test
     fun theLimitClampsToWhatHermesTakes() {
-        assertEquals(16, AttachmentSizeLimit.clampedMegabytes(0))
-        assertEquals(16, AttachmentSizeLimit.clampedMegabytes(-4))
+        assertEquals(100, AttachmentSizeLimit.clampedMegabytes(0))
+        assertEquals(100, AttachmentSizeLimit.clampedMegabytes(-4))
         assertEquals(32, AttachmentSizeLimit.clampedMegabytes(32))
         assertEquals(100, AttachmentSizeLimit.clampedMegabytes(500))
         assertEquals(100, AttachmentSizeLimit.clampedMegabytes(1_000))
@@ -201,6 +210,18 @@ class AttachmentsTest {
         assertFalse(DataURLLimits.isBoundedBase64DataUrl("data:text/plain;base64,aGVsbG8=", prefix = "data:image/"))
         assertEquals("hello", String(DataURLLimits.decodeBase64DataUrl("data:text/plain;base64,aGVsbG8=")!!))
         assertNull(DataURLLimits.decodeBase64DataUrl("data:text/plain;base64,!!!"))
+        assertNull(DataURLLimits.decodeBase64DataUrl("data:text/plain;base64,aGVsbG8é"))
+        assertEquals("hello!", String(DataURLLimits.decodeBase64DataUrl("data:a;n=\uD83D\uDE00;base64,aGVsbG8h")!!))
+        assertNull(DataURLLimits.decodeBase64DataUrl("data:text/plain;base64,"))
+    }
+
+    @Test
+    fun aDataUrlMayHoldThirtyTwoMegabytesAndLineBreaks() {
+        assertEquals(32 * 1024 * 1024, DataURLLimits.MAX_DECODED_BYTES)
+        val picture = ByteArray(DataURLLimits.MAX_DECODED_BYTES) { it.toByte() }
+        val url = "data:image/png;base64," + Base64.getMimeEncoder().encodeToString(picture)
+        assertArrayEquals(picture, DataURLLimits.decodeBase64DataUrl(url, prefix = "DATA:image/"))
+        assertFalse("one group more", DataURLLimits.isBoundedBase64DataUrl(url + "AAAA"))
     }
 
     // --- picture upload (iOS PictureUpload.swift:12-30) ---
@@ -209,8 +230,26 @@ class AttachmentsTest {
     fun aPictureOver2048PixelsIsResized() {
         assertTrue(PictureUpload.shouldResize(4000, 3000))
         assertFalse(PictureUpload.shouldResize(2048, 1500))
+        assertEquals(listOf(4096, 3072, 2048), PictureUpload.PIXEL_SIZES)
         assertEquals("image/png", PictureUpload.outputMimeType(seeThrough = true))
         assertEquals("image/jpeg", PictureUpload.outputMimeType(seeThrough = false))
+    }
+
+    @Test
+    fun aMessageFullOfPicturesStaysWithinWhatHermesTakes() {
+        assertEquals(3_932_160L, PictureUpload.targetBytes(1))
+        assertEquals(3_932_160L, PictureUpload.targetBytes(34))
+        assertTrue(100 * PictureUpload.targetBytes(100) <= 128L * 1024 * 1024)
+    }
+
+    @Test
+    fun aPictureIsDecodedWithinAHundredMegabytes() {
+        assertEquals("12 MP", 1, PictureUpload.sampleSize(4080, 3060, 4096))
+        assertEquals("24 MP", 1, PictureUpload.sampleSize(5712, 4284, 4096))
+        assertEquals("36 MP, square", 2, PictureUpload.sampleSize(6000, 6000, 4096))
+        assertEquals("50 MP", 2, PictureUpload.sampleSize(8160, 6120, 4096))
+        assertEquals("200 MP", 4, PictureUpload.sampleSize(16320, 12240, 4096))
+        assertEquals("panorama", 2, PictureUpload.sampleSize(12000, 1000, 4096))
     }
 
     @Test

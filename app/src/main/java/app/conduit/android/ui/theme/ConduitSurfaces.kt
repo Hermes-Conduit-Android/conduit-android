@@ -668,6 +668,7 @@ fun SettingsBadgeRow(
     iconTint: Color? = null,
     showChevron: Boolean = true,
     enabled: Boolean = true,
+    statusDot: Color? = null,
     statusPill: (@Composable () -> Unit)? = null,
     subtitleMaxLines: Int = 2,
 ) {
@@ -733,6 +734,14 @@ fun SettingsBadgeRow(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+        }
+        if (statusDot != null) {
+            Box(
+                modifier = Modifier
+                    .size(9.dp)
+                    .clip(CircleShape)
+                    .background(statusDot),
+            )
         }
         if (statusPill != null) {
             statusPill()

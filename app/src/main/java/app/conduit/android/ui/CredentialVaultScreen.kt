@@ -189,7 +189,11 @@ private fun VaultPage(vault: CredentialVault, reconnected: Flow<Unit>, profileNa
     }
 
     PullToRefreshBox(isRefreshing = loading && snapshot != null, onRefresh = { scope.launch { reload() } }) {
-        SettingsSubpageScaffold(title = tr("Passwords & logins"), onBack = onBack) {
+        SettingsSubpageScaffold(
+            title = tr("Passwords & logins"),
+            onBack = onBack,
+            anchorItemKeys = mapOf(tr("Saved") to "saved", tr("Password managers") to "managers"),
+        ) {
             item(key = "intro") {
                 Note(trf("For the %s profile. Ask Hermes to sign in to a site and it asks you for the login once, on the spot, then signs in by itself. Passwords stay encrypted on the Hermes computer and go straight into the page: the model never sees them, and Conduit never shows them.", profileName))
             }

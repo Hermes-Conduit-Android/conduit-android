@@ -63,13 +63,13 @@ class AnimatedPictureTest {
     }
 
     @Test fun `a light picture keeps its size and frames`() {
-        val picture = parsed(runBlocking { AnimatedPicture.encode(List(36) { solid(palette[it % 4], 256) to 80 }) }!!)
-        assertEquals(256 to 36, picture.width to picture.frames.size)
+        val picture = parsed(runBlocking { AnimatedPicture.encode(List(72) { solid(palette[it % 4], 256) to 80 }) }!!)
+        assertEquals(256 to 72, picture.width to picture.frames.size)
     }
 
     @Test fun `a heavy picture gets smaller before it drops frames, keeping its length`() {
         val random = Random(1)
-        val noise = List(36) {
+        val noise = List(72) {
             val colors = IntArray(256 * 256) { random.nextInt() or (0xFF shl 24) }
             Bitmap.createBitmap(colors, 256, 256, Bitmap.Config.ARGB_8888) to 80
         }
@@ -80,12 +80,12 @@ class AnimatedPictureTest {
             val bytes = runBlocking { AnimatedPicture.encode(noise, limit) } ?: break
             assertTrue(bytes.size <= limit)
             val picture = parsed(bytes)
-            assertEquals(36 * 80, picture.frames.sumOf { it.delayMs })
+            assertEquals(72 * 80, picture.frames.sumOf { it.delayMs })
             attempts += picture.width to picture.frames.size
             limit = bytes.size - 1
         }
-        assertEquals(listOf(256 to 36, 192 to 36, 160 to 36, 192 to 18, 160 to 18, 128 to 18), attempts)
-        assertTrue(runBlocking { AnimatedPicture.encode(noise) }!!.size <= 1_500_000)
+        assertEquals(listOf(256 to 72, 192 to 72, 160 to 72, 192 to 36, 160 to 36, 128 to 36), attempts)
+        assertTrue(runBlocking { AnimatedPicture.encode(noise) }!!.size <= 2_000_000)
     }
 
     @Test fun `the file loops forever, numbers its chunks in order and signs each one`() {
@@ -111,8 +111,8 @@ class AnimatedPictureTest {
         assertEquals(3, AnimatedPicture.thinned(List(3) { 100 }, 4).size)
     }
 
-    @Test fun `only the first three seconds are kept`() {
-        assertEquals(6, AnimatedPicture.countWithinLimit(List(16) { 500 }))
+    @Test fun `only the first six seconds are kept`() {
+        assertEquals(12, AnimatedPicture.countWithinLimit(List(16) { 500 }))
         assertEquals(2, AnimatedPicture.countWithinLimit(listOf(100, 100)))
     }
 

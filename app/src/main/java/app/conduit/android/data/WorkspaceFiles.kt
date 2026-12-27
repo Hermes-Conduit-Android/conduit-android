@@ -16,6 +16,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
+import java.io.File
 import java.io.IOException
 
 /**
@@ -26,9 +27,9 @@ import java.io.IOException
  * doesn't serve (an older host, or the plugin off for the profile) falls back
  * to Hermes' own `/api/fs/list`, which has names only.
  *
- * The plugin also makes, saves, renames and deletes. No change is ever sent
- * twice: one without an answer may still have been done ([isWorkspaceRefusal]).
- * Moving to another folder, uploads, copies and search stay out of this port.
+ * The plugin also makes, saves, renames, moves, copies, uploads and deletes. No change is
+ * ever sent twice: one without an answer may still have been done ([isWorkspaceRefusal]).
+ * Search stays out of this port.
  */
 class WorkspaceApi(private val http: DashboardHttp) {
 
@@ -86,11 +87,11 @@ class WorkspaceApi(private val http: DashboardHttp) {
 
     /** Makes a folder; the host answers 409 when the name is taken. */
     suspend fun makeFolder(root: String, folder: String, name: String, profile: String): WorkspaceEntry? =
-        change("mkdir", profile, mapOf("root" to root, "path" to folder), folderAt(folder)) { put("name", name) }
+        change("mkdir", profile, mapOf("root" to root, "path" to folder), listOf(folderAt(folder))) { put("name", name) }
 
     /** Makes an empty file; the host answers 409 when the name is taken. */
     suspend fun makeFile(root: String, folder: String, name: String, profile: String): WorkspaceEntry? =
-        change("new-file", profile, mapOf("root" to root, "path" to folder), folderAt(folder)) {
+        change("new-file", profile, mapOf("root" to root, "path" to folder), listOf(folderAt(folder))) {
             put("name", name)
             put("content", "")
         }
@@ -107,14 +108,48 @@ class WorkspaceApi(private val http: DashboardHttp) {
 
     /** A rename is a move within [folder], the one holding [entry]; it never replaces anything. */
     suspend fun rename(root: String, entry: WorkspaceEntry, folder: String, name: String, profile: String): WorkspaceEntry? =
-        change("move", profile, mapOf("root" to root, "path" to entry.path, "to" to folder), entry) {
+        change("move", profile, mapOf("root" to root, "path" to entry.path, "to" to folder), listOf(entry)) {
             put("name", name)
             put("overwrite", false)
         }
 
+    /** Moves [entry] into [folder] under its own name; the host answers 409 when that is taken there. */
+    suspend fun move(root: String, entry: WorkspaceEntry, folder: String, profile: String): WorkspaceEntry? {
+        // The plugin strips a name as it does a path, so " b" would arrive as "b".
+        if (!WorkspacePaths.isExact(entry.name)) throw DashboardHttpException(400, tr(INEXACT_PATH))
+        val paths = mapOf("root" to root, "path" to entry.path, "to" to folder)
+        return change("move", profile, paths, listOf(entry, folderAt(folder)), asOwnRoot = true) {
+            put("name", entry.name)
+            put("overwrite", false)
+        }
+    }
+
+    /**
+     * Copies [entry] beside itself, or into [folder] when the host reports
+     * [NotifierPluginCapabilities.CAPABILITY_WORKSPACE_COPY]. The host picks a free name.
+     */
+    suspend fun duplicate(root: String, entry: WorkspaceEntry, folder: String?, profile: String): WorkspaceEntry? {
+        val paths = mapOf("root" to root, "path" to entry.path) + listOfNotNull(folder?.let { "to" to it })
+        return change("duplicate", profile, paths, listOfNotNull(entry, folder?.let(::folderAt)), asOwnRoot = true) {}
+    }
+
+    /**
+     * Uploads [file] into [folder] as [name], which has to pass [WorkspacePaths.isExactName];
+     * the host answers 409 when it is taken. [onSending] is called once the host may be getting it.
+     */
+    suspend fun upload(
+        root: String, folder: String, name: String, file: File, profile: String, onSending: () -> Unit,
+    ): WorkspaceEntry? = change(
+        "upload", profile, mapOf("root" to root, "path" to folder), listOf(folderAt(folder)), asOwnRoot = true,
+        send = { path, body -> http.upload(path, profileQuery(profile), WorkspaceUploadBody(body, file, onSending)) },
+    ) {
+        put("name", name)
+        put("overwrite", false)
+    }
+
     /** Deletes a file, or a folder with everything in it. The host keeps no copy. */
     suspend fun delete(root: String, entry: WorkspaceEntry, profile: String) {
-        change("delete", profile, mapOf("root" to root, "path" to entry.path), entry) {}
+        change("delete", profile, mapOf("root" to root, "path" to entry.path), listOf(entry)) {}
     }
 
     private fun folderAt(path: String) = WorkspaceEntry(path, path, isDirectory = true)
@@ -123,20 +158,26 @@ class WorkspaceApi(private val http: DashboardHttp) {
      * Refuses unless the host reads [entry]'s path as it is. The plugin follows
      * links, and decodes a missing "a%20b", before it changes anything, so the
      * change would land somewhere else.
+     *
+     * An SSH profile's listing repeats the asked path even for a link. With
+     * [asOwnRoot] a folder is listed as its own root, which the plugin resolves
+     * everywhere, and both answers have to match.
      */
-    private suspend fun checkPath(root: String, entry: WorkspaceEntry, profile: String) {
+    private suspend fun checkPath(root: String, entry: WorkspaceEntry, profile: String, asOwnRoot: Boolean) {
         val (route, query) = if (entry.isDirectory) {
-            "$PLUGIN_PATH/list" to listOf("path" to entry.path, "root" to root)
+            "$PLUGIN_PATH/list" to listOf("path" to entry.path, "root" to if (asOwnRoot) entry.path else root)
         } else {
             FS_STAT_PATH to listOf("path" to entry.path)
         }
+        val answers = if (asOwnRoot && entry.isDirectory) listOf("path", "root") else listOf("path")
         val real = try {
-            (http.json("GET", route, query + profileQuery(profile), callTimeoutMs = CALL_TIMEOUT_MS)["path"] as? JsonPrimitive)?.contentOrNull
+            val answer = http.json("GET", route, query + profileQuery(profile), callTimeoutMs = CALL_TIMEOUT_MS)
+            answers.map { (answer[it] as? JsonPrimitive)?.contentOrNull }
         } catch (e: IOException) {
             if (isWorkspaceRefusal(e)) throw e
-            null
+            listOf(null)
         }
-        if (real != entry.path) throw DashboardHttpException(400, tr(if (real == null) UNCHECKED_PATH else LINKED_PATH))
+        if (real.any { it != entry.path }) throw DashboardHttpException(400, tr(if (null in real) UNCHECKED_PATH else LINKED_PATH))
     }
 
     /** One change through the plugin, and the row it answers with. Anything but a clear yes throws. */
@@ -144,16 +185,20 @@ class WorkspaceApi(private val http: DashboardHttp) {
         action: String,
         profile: String,
         paths: Map<String, String>,
-        checked: WorkspaceEntry? = null,
+        checked: List<WorkspaceEntry> = emptyList(),
+        asOwnRoot: Boolean = false,
+        send: suspend (path: String, body: JsonObject) -> JsonObject = { path, body ->
+            http.json("POST", path, profileQuery(profile), body, callTimeoutMs = CALL_TIMEOUT_MS, sendOnce = true)
+        },
         fields: JsonObjectBuilder.() -> Unit,
     ): WorkspaceEntry? {
         if (!paths.values.all(WorkspacePaths::isExact)) throw DashboardHttpException(400, tr(INEXACT_PATH))
-        if (checked != null) checkPath(paths.getValue("root"), checked, profile)
+        checked.forEach { checkPath(paths.getValue("root"), it, profile, asOwnRoot) }
         val body = buildJsonObject {
             paths.forEach { (key, path) -> put(key, path) }
             fields()
         }
-        val answer = http.json("POST", "$PLUGIN_PATH/$action", profileQuery(profile), body, callTimeoutMs = CALL_TIMEOUT_MS, sendOnce = true)
+        val answer = send("$PLUGIN_PATH/$action", body)
         if ((answer["ok"] as? JsonPrimitive)?.booleanOrNull != true) throw WorkspaceFailure(tr(MALFORMED))
         return answer["entry"]?.let(WorkspaceParse::entry)
     }
@@ -186,6 +231,9 @@ class WorkspaceApi(private val http: DashboardHttp) {
         const val FS_STAT_PATH = "/api/fs/stat"
         const val FS_READ_TEXT_PATH = "/api/fs/read-text"
         const val FS_READ_DATA_URL_PATH = "/api/fs/read-data-url"
+
+        /** The most the plugin takes in one upload (its `UPLOAD_MAX_BYTES`). */
+        const val MAX_UPLOAD_BYTES = 25L * 1024 * 1024
 
         /** Past the 30 s after which the plugin itself gives up on a change. */
         const val CALL_TIMEOUT_MS = 45_000L

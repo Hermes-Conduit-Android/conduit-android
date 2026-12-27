@@ -4,15 +4,23 @@ import android.app.Application
 import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
+import android.graphics.drawable.BitmapDrawable
+import android.os.Bundle
 import android.view.View
 import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.ProgressBar
 import android.widget.TextView
 import app.conduit.android.R
 import app.conduit.android.data.AgentWidgetAction
 import app.conduit.android.data.AgentWidgetLogic
 import app.conduit.android.data.AgentWidgetParse
 import app.conduit.android.data.AgentWidgetRecord
+import app.conduit.android.data.AgentWidgetState
 import app.conduit.android.data.AgentWidgetStore
+import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -24,6 +32,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
@@ -113,7 +122,7 @@ class AgentWidgetProviderTest {
             putExtra(AgentWidgetProvider.EXTRA_TAP, AgentWidgetProvider.TAP_BUTTON)
         }
         AgentWidgetProvider().onReceive(context, tap)
-        assertTrue(AgentWidgetStore.isConfirmArmed(context, confirmKey(record.id)))
+        assertTrue(AgentWidgetStore.isConfirmArmed(context, confirmKey(record)))
         val view = inflate(appWidgetId)
         val values = mutableListOf<String>()
         fun collect(v: View) {
@@ -124,11 +133,11 @@ class AgentWidgetProviderTest {
         assertTrue(values.contains("Really?"))
         // The second tap consumes the arm and schedules the prompt job instead of arming again.
         AgentWidgetProvider().onReceive(context, tap)
-        assertFalse(AgentWidgetStore.isConfirmArmed(context, confirmKey(record.id)))
+        assertFalse(AgentWidgetStore.isConfirmArmed(context, confirmKey(record)))
     }
 
-    private fun confirmKey(widgetId: String, prompt: String = "Restart"): String =
-        AgentWidgetStore.confirmKey(appWidgetId, widgetId, "restart", AgentWidgetAction.Prompt(prompt, "Really?"))
+    private fun confirmKey(record: AgentWidgetRecord, prompt: String = "Restart"): String =
+        AgentWidgetStore.confirmKey(appWidgetId, record, "restart", AgentWidgetAction.Prompt(prompt, "Really?"))
 
     private fun buttonTap(widgetId: String, placement: Int = appWidgetId) =
         Intent(context, AgentWidgetProvider::class.java).apply {
@@ -144,12 +153,24 @@ class AgentWidgetProviderTest {
         val record = AgentWidgetStore.createOrUpdate(context, spec, "dash", "ada")
         AgentWidgetStore.bind(context, appWidgetId, record.id)
         AgentWidgetProvider().onReceive(context, buttonTap(record.id))
-        assertTrue(AgentWidgetStore.isConfirmArmed(context, confirmKey(record.id)))
+        assertTrue(AgentWidgetStore.isConfirmArmed(context, confirmKey(record)))
         val edited = AgentWidgetParse.parse(AgentWidgetParse.toJson(spec).toString().replace("\"Restart\",\"confirm\"", "\"Wipe the disk\",\"confirm\""))!!
         AgentWidgetStore.updateSpec(context, record.id, edited)
         // The old arm doesn't cover the new prompt: this tap arms it instead of running it.
         AgentWidgetProvider().onReceive(context, buttonTap(record.id))
-        assertTrue(AgentWidgetStore.isConfirmArmed(context, confirmKey(record.id, "Wipe the disk")))
+        assertTrue(AgentWidgetStore.isConfirmArmed(context, confirmKey(record, "Wipe the disk")))
+    }
+
+    @Test
+    fun aButtonOfAnotherProfileNeedsItsOwnFirstTapAndSaysItsLastRunWasInterrupted() {
+        val first = AgentWidgetStore.createOrUpdate(context, spec, "dash", "ada")
+        AgentWidgetStore.bind(context, appWidgetId, first.id)
+        AgentWidgetStore.updateState(context, first.id) { it.copy(values = mapOf("restart" to "…"), running = mapOf("restart" to 1L)) }
+        AgentWidgetProvider().onReceive(context, buttonTap(first.id))
+        assertTrue(AgentWidgetStore.isConfirmArmed(context, confirmKey(first)))
+        val moved = AgentWidgetStore.createOrUpdate(context, spec, "dash", "roman")
+        assertFalse(AgentWidgetStore.isConfirmArmed(context, confirmKey(moved)))
+        assertEquals("Interrupted — check the chat", inflate(appWidgetId).findViewById<TextView>(R.id.agent_button_result).text.toString())
     }
 
     @Test
@@ -160,7 +181,7 @@ class AgentWidgetProviderTest {
             .createWidget(AgentWidgetProvider::class.java, R.layout.widget_agent)
         AgentWidgetStore.bind(context, other, record.id)
         AgentWidgetProvider().onReceive(context, buttonTap(record.id, placement = appWidgetId))
-        assertFalse(AgentWidgetStore.isConfirmArmed(context, confirmKey(record.id)))
+        assertFalse(AgentWidgetStore.isConfirmArmed(context, confirmKey(record)))
     }
 
     @Test
@@ -172,6 +193,21 @@ class AgentWidgetProviderTest {
         assertEquals("Water", AgentWidgetStore.get(context, mine.id)!!.spec.title)
         assertEquals(appWidgetId, AgentWidgetStore.get(context, mine.id)!!.appWidgetId)
         assertNull(theirs.appWidgetId)
+    }
+
+    @Test
+    fun aWidgetSavedForAnotherProfileDropsWhatTheLastOnesSourcesSaid() {
+        val first = AgentWidgetStore.createOrUpdate(context, spec, "dash", "ada")
+        fun say(text: String) = AgentWidgetStore.updateState(context, first.id, first.nonce) {
+            it.copy(values = mapOf("status" to text), data = JsonObject(emptyMap()), counters = mapOf("water" to 5), callsToday = 4)
+        }
+        say("Ada's")
+        assertEquals("Ada's", AgentWidgetStore.createOrUpdate(context, spec, "dash", "ada").state.values["status"])
+        val moved = AgentWidgetStore.createOrUpdate(context, spec, "dash", "roman")
+        assertEquals(AgentWidgetState(counters = mapOf("water" to 5), callsToday = 4), moved.state)
+        // A refresh that was still running for the first profile can't save its answer any more.
+        assertNull(say("Ada's again"))
+        assertEquals(moved, AgentWidgetStore.get(context, first.id))
     }
 
     @Test
@@ -312,5 +348,102 @@ class AgentWidgetProviderTest {
             "Refresh didn't finish — check the widget.",
             app.conduit.android.ui.refreshStatus(asked, record, true),
         )
+    }
+
+    private val weight = AgentWidgetParse.parse(
+        """{
+          "id": "weight", "title": "$.name", "show_title": false,
+          "binding": {"kind": "cron", "job": "weight-widget"},
+          "blocks": [
+            {"type": "stat", "label": "Trend", "value": "$.trend", "unit": "kg", "delta": "$.change", "delta_good": "down"},
+            {"type": "progress", "value": "$.progress", "end_label": "70 kg"},
+            {"type": "chart", "label": "30 days", "goal": 72, "series": [{"points": "$.scale", "style": "dots"}, {"points": "$.smooth"}]},
+            {"type": "list", "bullets": false, "items": "$.workout"}
+          ]
+        }""",
+    )!!
+
+    /** The launcher inflates these views with the platform's own rules, so each Android version gets a turn. */
+    @Test
+    @Config(sdk = [28, 31, 35])
+    fun aRichWidgetIsDrawnFromItsData() {
+        val record = AgentWidgetStore.createOrUpdate(context, weight, "dash", "ada")
+        AgentWidgetStore.bind(context, appWidgetId, record.id)
+        assertEquals("…", inflate(appWidgetId).findViewById<TextView>(R.id.agent_stat_value).text.toString())
+        AgentWidgetStore.updateState(context, record.id) {
+            it.copy(data = AgentWidgetParse.data("""{"name":"Weight","trend":73.2,"change":-0.8,"progress":0.6,"scale":[75,null,74],"smooth":[75,73.9,73.2],"workout":["Run"]}"""))
+        }
+        val view = inflate(appWidgetId)
+        fun text(id: Int) = view.findViewById<TextView>(id)
+        assertEquals("73.2", text(R.id.agent_stat_value).text.toString())
+        assertEquals("kg", text(R.id.agent_stat_unit).text.toString())
+        assertEquals("▼ 0.8", text(R.id.agent_stat_delta).text.toString())
+        assertEquals("down 0.8", text(R.id.agent_stat_delta).contentDescription)
+        assertEquals(context.getColor(R.color.widget_agent_good), text(R.id.agent_stat_delta).currentTextColor)
+        assertEquals(View.GONE, text(R.id.agent_stat_caption).visibility)
+        assertEquals("60%", text(R.id.agent_progress_percent).text.toString())
+        assertEquals(60, view.findViewById<ProgressBar>(R.id.agent_progress_bar).progress)
+        val chart = view.findViewById<ImageView>(R.id.agent_chart_image)
+        assertEquals("30 days, from 75 to 73.2, goal 72", chart.contentDescription)
+        assertNotNull(chart.drawable)
+        assertEquals(PorterDuffColorFilter(context.getColor(R.color.widget_agent_accent), PorterDuff.Mode.SRC_ATOP), chart.colorFilter)
+        assertEquals("Run", text(R.id.agent_list_items).text.toString())
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun aLongNumberIsCutBeforeItsUnitAndChange() {
+        fun statRow(value: String): List<View> {
+            val stat = AgentWidgetParse.parse(
+                """{"id":"s","title":"T","blocks":[{"type":"stat","value":"$value","unit":"kg","delta":"-0.8"}]}""",
+            )!!
+            val id = AgentWidgetStore.createOrUpdate(context, stat, "dash", "ada").id
+            AgentWidgetStore.bind(context, appWidgetId, id)
+            val view = inflate(appWidgetId)
+            fun exactly(size: Int) = View.MeasureSpec.makeMeasureSpec(size, View.MeasureSpec.EXACTLY)
+            view.measure(exactly(180), exactly(200)) // 1 px is 1 dp here
+            return listOf(R.id.agent_stat_value, R.id.agent_stat_unit, R.id.agent_stat_delta).map(view::findViewById)
+        }
+        val short = statRow("7").map { it.measuredWidth }
+        val long = statRow("1234567890.12").map { it.measuredWidth }
+        assertEquals(short.drop(1), long.drop(1))
+        assertTrue("$long", long[0] > short[0] && long.sum() + 14 <= 180 - 2 * 14)
+        assertTrue("a short number leaves no gap: $short", short[0] < 40)
+    }
+
+    @Test
+    fun aHiddenTitleLeavesTheWholeWidgetToOpenItsPage() {
+        val record = AgentWidgetStore.createOrUpdate(context, weight, "dash", "ada")
+        AgentWidgetStore.bind(context, appWidgetId, record.id)
+        val view = inflate(appWidgetId)
+        assertEquals(View.GONE, view.findViewById<TextView>(R.id.widget_agent_title).visibility)
+        view.findViewById<View>(R.id.widget_agent_root).performClick()
+        val tap = org.robolectric.Shadows.shadowOf(RuntimeEnvironment.getApplication()).broadcastIntents.last()
+        assertEquals(AgentWidgetProvider.TAP_TITLE, tap.getStringExtra(AgentWidgetProvider.EXTRA_TAP))
+        // Without a widget there is a title again, also when the launcher reuses the old view.
+        AgentWidgetStore.delete(context, record.id)
+        AgentWidgetProvider.views(context, appWidgetId).reapply(context, view)
+        assertEquals(View.VISIBLE, view.findViewById<TextView>(R.id.widget_agent_title).visibility)
+    }
+
+    @Test
+    fun aChartIsAsWideAsItsPlacement() {
+        val record = AgentWidgetStore.createOrUpdate(context, weight, "dash", "ada")
+        AgentWidgetStore.bind(context, appWidgetId, record.id)
+        AppWidgetManager.getInstance(context).updateAppWidgetOptions(
+            appWidgetId,
+            Bundle().apply { putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 328) },
+        )
+        val chart = inflate(appWidgetId).findViewById<ImageView>(R.id.agent_chart_image)
+        assertEquals((300 * context.resources.displayMetrics.density).toInt(), (chart.drawable as BitmapDrawable).bitmap.width)
+    }
+
+    /** The launcher draws every pinned widget when the app starts: one that threw would keep Conduit from opening. */
+    @Test
+    fun aChartWithoutASeriesIsDrawnEmpty() {
+        val goalOnly = AgentWidgetParse.parse("""{"id":"goal","title":"T","blocks":[{"type":"chart","goal":72,"series":"$.all"}]}""")!!
+        val record = AgentWidgetStore.createOrUpdate(context, goalOnly, "dash", "ada")
+        AgentWidgetStore.bind(context, appWidgetId, record.id)
+        assertEquals("Chart, goal 72", inflate(appWidgetId).findViewById<ImageView>(R.id.agent_chart_image).contentDescription)
     }
 }

@@ -49,7 +49,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.conduit.android.data.Attachment
-import app.conduit.android.data.AttachmentSizeLimit
 import app.conduit.android.data.AttachmentStaging
 import app.conduit.android.data.RoomChoices
 import app.conduit.android.data.RoomFiles
@@ -83,7 +82,7 @@ fun rememberRoomFilePicker(
 ): RoomFilePicker {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val limit = RoomFiles.stagingLimit(AttachmentSizeLimit.DEFAULT_MEGABYTES, capMegabytes)
+    val limit = RoomFiles.stagingLimit(RoomFiles.STAGING_MEGABYTES, capMegabytes)
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         scope.launch {
             val results = withContext(Dispatchers.IO) { uris.map { AttachmentStaging.stage(context, it, limit) } }

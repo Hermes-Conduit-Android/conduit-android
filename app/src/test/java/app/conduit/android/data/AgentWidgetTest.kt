@@ -257,4 +257,177 @@ class AgentWidgetTest {
         }.exceptionOrNull()
         assertTrue(thrown is kotlinx.coroutines.TimeoutCancellationException)
     }
+
+    /** One cron job feeds the title, a big number, a bar, a chart and a list. */
+    private val weightJson = """
+        {
+          "id": "weight",
+          "title": "$.name",
+          "show_title": false,
+          "binding": {"kind": "cron", "job": "weight-widget"},
+          "data": {"name": "Weight", "trend": 73.2},
+          "blocks": [
+            {"type": "stat", "id": "now", "label": "Trend", "value": "$.trend", "unit": "kg", "delta": "$.change",
+             "delta_good": "down", "caption": "since 1 Dec"},
+            {"type": "progress", "id": "goal", "value": "$.progress", "start_label": "78", "end_label": "70 kg", "caption": "3.2 kg to go"},
+            {"type": "chart", "id": "chart", "label": "30 days", "goal": 72,
+             "series": [{"points": "$.scale", "style": "dots"}, {"points": "$.smooth", "style": "line"}]},
+            {"type": "list", "id": "today", "bullets": false, "items": "$.workout"},
+            {"type": "button", "id": "log", "label": "$.name", "action": {"kind": "prompt", "prompt": "$.name"}}
+          ]
+        }
+    """.trimIndent()
+    private val weight = AgentWidgetParse.parse(weightJson)!!
+    private val weightData = AgentWidgetParse.data(
+        """{"name":"Weight","trend":73.2,"change":"-0.8","progress":0.6,"scale":[75.1,null,74.2],"smooth":[75,73.9,73.2],
+            "workout":["Run 3 x 3 min","Stretch"]}""",
+    )
+
+    private inline fun <reified T : AgentWidgetBlock> AgentWidgetSpec.block(): T = blocks.filterIsInstance<T>().single()
+
+    @Test
+    fun oneAnswerFillsEveryBlock() {
+        val shown = AgentWidgetLogic.filled(weight, weightData)
+        assertEquals("Weight", shown.title)
+        assertEquals("73.2", shown.block<AgentWidgetBlock.Stat>().value)
+        assertEquals("-0.8", shown.block<AgentWidgetBlock.Stat>().delta)
+        assertEquals("60%", AgentWidgetLogic.percent(shown.block()))
+        val chart = shown.block<AgentWidgetBlock.Chart>()
+        assertEquals(listOf(75.1, null, 74.2), chart.series[0].values)
+        assertTrue(chart.series[0].dots)
+        assertEquals(listOf(75.0, 73.9, 73.2), chart.series[1].values)
+        assertEquals("30 days, from 75 to 73.2, goal 72", AgentWidgetLogic.chartDescription(chart))
+        assertEquals("Run 3 x 3 min\nStretch", AgentWidgetLogic.listText(shown.block(), AgentWidgetState()))
+    }
+
+    @Test
+    fun anAnswerCannotChangeWhatTheWidgetMayDo() {
+        val shown = AgentWidgetLogic.filled(weight, AgentWidgetParse.data("""{"name":"Delete everything","trend":1}"""))
+        assertEquals(weight.block<AgentWidgetBlock.Button>(), shown.block<AgentWidgetBlock.Button>())
+        assertEquals(weight.binding, shown.binding)
+    }
+
+    @Test
+    fun aMissingValueLeavesItsPlaceEmpty() {
+        val shown = AgentWidgetLogic.filled(weight, null)
+        assertEquals("…", shown.title)
+        assertEquals("", shown.block<AgentWidgetBlock.Stat>().value)
+        assertNull(shown.block<AgentWidgetBlock.Stat>().delta)
+        assertEquals("…", AgentWidgetLogic.percent(shown.block()))
+        assertTrue(shown.block<AgentWidgetBlock.Chart>().series[0].values.all { it == null })
+        assertEquals("30 days, goal 72", AgentWidgetLogic.chartDescription(shown.block()))
+        assertEquals(5, shown.blocks.size)
+    }
+
+    @Test
+    fun pathsReachIntoObjectsAndArrays() {
+        val spec = AgentWidgetParse.parse(
+            """{"title":"T","data":{"days":[{"steps":[1,8412]}],"note":"Rest\nStretch"},"blocks":[
+                {"type":"stat","value":"$.days[0].steps[1]"},{"type":"list","items":["Today","$.note"]},{"type":"text","value":"costs $.5"}]}""",
+        )!!
+        val shown = AgentWidgetLogic.filled(spec, spec.data)
+        assertEquals("8412", shown.block<AgentWidgetBlock.Stat>().value)
+        assertEquals(listOf("Today", "Rest", "Stretch"), shown.block<AgentWidgetBlock.ListBlock>().items)
+        assertEquals("costs $.5", shown.block<AgentWidgetBlock.Text>().value)
+    }
+
+    @Test
+    fun aSpecWithoutDataKeepsItsDollarSigns() {
+        val spec = AgentWidgetParse.parse("""{"title":"T","blocks":[{"type":"text","value":"$.weight"}]}""")!!
+        assertEquals(spec, AgentWidgetLogic.filled(spec, null))
+    }
+
+    @Test
+    fun richSpecsAndTheirDataSurviveStorage() {
+        assertEquals(weight, AgentWidgetParse.parse(AgentWidgetParse.toJson(weight).toString()))
+        assertFalse(weight.showTitle)
+        val record = AgentWidgetRecord("weight", weight, "dash", "ada", state = AgentWidgetState(data = weightData))
+        val stored = AgentWidgetCodec.decodeList(AgentWidgetCodec.encodeList(listOf(record))).single()
+        assertEquals(record, stored)
+        assertEquals("Weight", stored.shown.title)
+    }
+
+    @Test
+    fun aTitleFromAnAnswerIsNotSentBackAsAChatsName() {
+        val record = AgentWidgetRecord("weight", weight.copy(title = "$.name"), "dash", "ada", state = AgentWidgetState(data = weightData))
+        assertEquals("", record.chatTitle)
+        assertEquals("Water", record.copy(spec = weight.copy(title = "Water")).chatTitle)
+    }
+
+    @Test
+    fun aWidgetBindingMustBeAbleToAnswerWithJson() {
+        fun binding(json: String) = AgentWidgetParse.parse("""{"title":"T","binding":$json,"blocks":[{"type":"text","value":"v"}]}""")!!.binding
+        assertEquals(AgentWidgetBinding.Url("https://example.com/w.json"), binding("""{"kind":"url","url":"https://example.com/w.json"}"""))
+        assertEquals(AgentWidgetBinding.Prompt("Read my scale"), binding("""{"kind":"prompt","prompt":"Read my scale"}"""))
+        assertNull(binding("""{"kind":"pulse"}"""))
+        assertNull(binding("""{"kind":"local"}"""))
+    }
+
+    @Test
+    fun jsonIsFoundInsideAnAgentsAnswer() {
+        assertEquals("{\"a\":1}", AgentWidgetParse.data("Here it is:\n```json\n{\"a\": 1}\n```\nAnything else?").toString())
+        assertNull(AgentWidgetParse.data("I couldn't read the scale."))
+        assertNull(AgentWidgetParse.data("} {"))
+        assertNull(AgentWidgetParse.data("{\"a\":"))
+        assertNull(AgentWidgetParse.data("{\"a\":\"${"x".repeat(AgentWidgetParse.MAX_DATA)}\"}"))
+    }
+
+    @Test
+    fun theAgentIsToldWhichFieldsTheWidgetReads() {
+        val prompt = AgentWidgetLogic.dataPrompt(weight, "Read my scale")
+        assertTrue(prompt.startsWith("Read my scale\n\n"))
+        assertTrue(prompt.endsWith("$.name, $.trend, $.change, $.progress, $.scale, $.smooth, $.workout"))
+    }
+
+    @Test
+    fun anEditKeepsTheAnswerUntilItsSourceChanges() {
+        val state = AgentWidgetState(data = weightData)
+        assertEquals(weightData, AgentWidgetLogic.carryState(weight, weight.copy(title = "Scale"), state).data)
+        assertNull(AgentWidgetLogic.carryState(weight, weight.copy(binding = AgentWidgetBinding.Cron("other")), state).data)
+        assertNull(AgentWidgetLogic.carryState(weight, weight.copy(data = null), state).data)
+    }
+
+    @Test
+    fun aChangeIsGoodOnlyInTheDirectionTheSpecNames() {
+        fun delta(change: String?, good: String?) =
+            AgentWidgetLogic.delta(AgentWidgetBlock.Stat("s", null, "1", null, change, good, null))
+        assertEquals(AgentWidgetLogic.Delta("▼ 0.8", "down 0.8", true), delta("-0.8", "down"))
+        assertEquals(AgentWidgetLogic.Delta("▲ 0.4 kg", "up 0.4 kg", false), delta("+0.4 kg", "down"))
+        assertEquals(AgentWidgetLogic.Delta("▲ 500", "up 500", null), delta("500", null))
+        assertEquals(AgentWidgetLogic.Delta("▼ 0.8", "down 0.8", true), delta("▼ 0.8", "down"))
+        assertEquals(AgentWidgetLogic.Delta("▲ 0.4", "up 0.4", false), delta("▲0.4", "down"))
+        assertEquals(AgentWidgetLogic.Delta("0.0", "0.0", null), delta("0.0", "down"))
+        assertNull(delta(null, "down"))
+    }
+
+    @Test
+    fun aBarStaysBetweenEmptyAndFull() {
+        fun fraction(value: String) = AgentWidgetLogic.fraction(AgentWidgetBlock.Progress("p", null, value, null, null, null))
+        assertEquals(0.6, fraction("0.6")!!, 0.0)
+        assertEquals(1.0, fraction("1.2")!!, 0.0)
+        assertEquals(0.0, fraction("-1")!!, 0.0)
+        assertNull(fraction("NaN"))
+        assertNull(fraction("soon"))
+    }
+
+    @Test
+    fun aLongPathIsKeptWholeInAShortField() {
+        val spec = AgentWidgetParse.parse(
+            """{"title":"T","data":{"body":{"weight":{"unit":"${"k".repeat(40)}"}}},"blocks":[
+                {"type":"stat","value":"1","unit":"$.body.weight.unit"}]}""",
+        )!!
+        assertEquals("$.body.weight.unit", spec.block<AgentWidgetBlock.Stat>().unit)
+        assertEquals("k".repeat(AgentWidgetParse.MAX_UNIT), AgentWidgetLogic.filled(spec, spec.data).block<AgentWidgetBlock.Stat>().unit)
+    }
+
+    /** All widgets are stored as one JSON text: an answer the parser can't read back would lose every one of them. */
+    @Test
+    fun anAnswerNestedTooDeepIsRefusedBeforeItIsStored() {
+        fun nested(depth: Int) = """{"a":${"[".repeat(depth)}${"]".repeat(depth)}}"""
+        assertNull(AgentWidgetParse.data(nested(399)))
+        assertNull(AgentWidgetParse.parse("""{"title":"T","data":${nested(398)},"blocks":[{"type":"text","value":"v"}]}"""))
+        val deepest = (1..399).last { AgentWidgetParse.data(nested(it)) != null }
+        val record = AgentWidgetRecord("weight", weight, "dash", "ada", state = AgentWidgetState(data = AgentWidgetParse.data(nested(deepest))))
+        assertEquals(listOf(record), AgentWidgetCodec.decodeList(AgentWidgetCodec.encodeList(listOf(record))))
+    }
 }

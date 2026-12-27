@@ -15,6 +15,8 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.WebSocketListener
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -153,6 +155,39 @@ class DashboardHttpTest {
         http.json("POST", "/api/change", body = Json.parseToJsonElement("""{"a":1}""").jsonObject, sendOnce = true)
 
         assertEquals(listOf("""{"a":1}""", """{"a":1}"""), bodies.toList())
+
+        bodies.clear()
+        http.upload("/api/up", emptyList(), "file".toRequestBody())
+        assertEquals(listOf("file", "file"), bodies.toList())
+    }
+
+    @Test
+    fun `an upload may take any time as long as it moves`() = runBlocking {
+        val limits = mutableListOf<Long>()
+        val watched = client.newBuilder().addInterceptor { chain ->
+            limits += listOf(chain.readTimeoutMillis().toLong(), chain.writeTimeoutMillis().toLong(), chain.call().timeout().timeoutNanos())
+            chain.proceed(chain.request())
+        }.build()
+        server.enqueue(MockResponse().setBody("{}"))
+
+        DashboardHttp(baseUrl(), AuthMode.Token("tok"), watched).upload("/api/up", emptyList(), "x".toRequestBody())
+
+        assertEquals(listOf(120_000L, 120_000L, 0L), limits)
+    }
+
+    @Test
+    fun `only an upload leaves HTTP 2`() = runBlocking {
+        val prior = client.newBuilder().protocols(listOf(Protocol.H2_PRIOR_KNOWLEDGE)).build()
+        // Each server speaks one protocol, so an answer says which was used.
+        MockWebServer().use { http2 ->
+            http2.protocols = listOf(Protocol.H2_PRIOR_KNOWLEDGE)
+            http2.enqueue(MockResponse().setBody("""{"ok":true}"""))
+            val http = DashboardHttp(http2.url("/").toString(), AuthMode.Token("tok"), prior)
+            assertTrue(http.json("POST", "/api/change", readTimeoutMs = 5_000, sendOnce = true)["ok"]!!.jsonPrimitive.boolean)
+        }
+        server.enqueue(MockResponse().setBody("""{"ok":true}"""))
+        val answer = DashboardHttp(baseUrl(), AuthMode.Token("tok"), prior).upload("/api/up", emptyList(), "x".toRequestBody())
+        assertTrue(answer["ok"]!!.jsonPrimitive.boolean)
     }
 
     @Test

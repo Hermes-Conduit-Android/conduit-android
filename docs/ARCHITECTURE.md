@@ -18,13 +18,13 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
 | `push/` | Pairing, 3 push transports, notifications, E2E | `PushTransport.kt`, `PushNotifier.kt`, `NotificationE2E.kt`, `RelayClient.kt`, `TokenProof.kt` |
 | `voice/` | Classic voice loop, dictation, read-aloud, wake phrase, live transcription | `VoiceMode.kt`, `VoiceConversation.kt`, `HermesLiveTranscription.kt` |
 | `voice/live/` | Streaming live-voice provider wires | `GeminiLiveProtocol.kt`, `QwenLiveProtocol.kt`, `GrokLiveProtocol.kt`, `LocalLiveProtocol.kt` |
-| `assistant/` | Android default digital assistant (`VoiceInteractionService`), unbounded dictation overlay, screen context handoff, recognition proxy | `ConduitVoiceInteractionSession.kt` (also hosts `ConduitVoiceInteractionService` & `ConduitVoiceInteractionSessionService`), `ConduitRecognitionService.kt`, `AssistantActivity.kt`, `AssistantDictationController.kt`, `AssistantSpeech.kt`, `AssistantSheet.kt`, `LiveTranscriptText.kt`, `AssistantTriggerAnimation.kt`, `AssistantContextStore.kt`, `AssistantPrefs.kt`, `AssistantRole.kt` |
+| `assistant/` | Android default digital assistant (`VoiceInteractionService`), unbounded dictation overlay, screen context handoff, recognition proxy | `ConduitVoiceInteractionSession.kt` (also hosts `ConduitVoiceInteractionService` & `ConduitVoiceInteractionSessionService`), `ConduitRecognitionService.kt`, `AssistantActivity.kt`, `AssistantDictationController.kt`, `AssistantTurn.kt`, `AssistantBubble.kt`, `BubbleMicrophoneService.kt`, `AssistantSpeech.kt`, `AssistantSheet.kt`, `LiveTranscriptText.kt`, `AssistantTriggerAnimation.kt`, `AssistantContextStore.kt`, `AssistantPrefs.kt`, `AssistantRole.kt` |
 | `calls/` | Hermes calls as Android Telecom calls | `ConduitCallManager.kt`, `ConduitConnectionService.kt`, `IncomingCalls.kt`, `CallPlan.kt` |
 | `computer/` | Conduit for desktop: its codes, the sealed sign-in exchange, the one-time offer | `ComputerPairing.kt`, `ComputerMailbox.kt`, `DesktopOffer.kt`, `Bip39Words.kt` |
 | `location/` | Sealed location sharing, spots/geofences | `LocationController.kt`, `LocationCrypto.kt`, `SealedHostClient.kt` |
 | `health/` | Sealed Health Connect sharing | `HealthController.kt`, `HealthConnectSource.kt`, `HealthSyncEngine.kt`, `HealthSyncJobService.kt` |
 | `phone/` | Sealed Calendar & Reminders sync, alarms, status/Focus, contacts, and shortcuts | `PhoneSyncCrypto.kt`, `PhoneSyncModels.kt`, `PhoneSyncEngine.kt`, `PhoneSyncController.kt`, `CalendarContractPhoneSource.kt`, `LocalRemindersPhoneSource.kt`, `AndroidPhoneAlarmSource.kt`, `AndroidPhoneStatusSource.kt`, `PhonePeople.kt`, `AndroidShortcutRunner.kt` |
-| `launch/` | Shortcuts, indexed chat shortcuts, App Actions, widget, Quick Settings tiles, screen capture, share sheet, deep links, pending voice launches, sealed shortcut inbox | `AppShortcuts.kt`, `ChatShortcutIndexer.kt`, `ConduitActionActivity.kt`, `CallBotAction.kt`, `LauncherWidget.kt`, `AgentWidgetProvider.kt`, `AgentWidgetJobService.kt`, `AgentWidgetRefresh.kt`, `MiniAppActivity.kt`, `ConduitTileService.kt`, `AskScreenTileService.kt`, `ScreenCaptureActivity.kt`, `ScreenCaptureService.kt`, `ScreenCaptureStride.kt`, `ScreenQuestion.kt`, `PendingVoiceLaunch.kt`, `ShortcutSender.kt`, `ShortcutSendRuntime.kt`, `ShareIntentReader.kt`, `ConduitBotLink.kt`, `ConduitSessionLink.kt`, `WidgetLaunchLink.kt`, `ShortcutInbox.kt`, `ShortcutInboxController.kt`, `LogToHermesReceiver.kt` |
+| `launch/` | Shortcuts, indexed chat shortcuts, App Actions, widget, Quick Settings tiles, screen capture, share sheet, deep links, pending voice launches, sealed shortcut inbox | `AppShortcuts.kt`, `ChatShortcutIndexer.kt`, `ConduitActionActivity.kt`, `CallBotAction.kt`, `LauncherWidget.kt`, `AgentWidgetProvider.kt`, `AgentWidgetJobService.kt`, `AgentWidgetRefresh.kt`, `AgentWidgetChart.kt`, `MiniAppActivity.kt`, `ConduitTileService.kt`, `AskScreenTileService.kt`, `ScreenCaptureActivity.kt`, `ScreenCaptureService.kt`, `ScreenCaptureStride.kt`, `ScreenQuestion.kt`, `PendingVoiceLaunch.kt`, `ShortcutSender.kt`, `ShortcutSendRuntime.kt`, `ShareIntentReader.kt`, `ConduitBotLink.kt`, `ConduitSessionLink.kt`, `WidgetLaunchLink.kt`, `ShortcutInbox.kt`, `ShortcutInboxController.kt`, `LogToHermesReceiver.kt` |
 | `update/` | GitHub Releases self-update | `AppUpdateController.kt`, `GitHubReleaseClient.kt`, `ApkInstaller.kt`, `UpdateCache.kt`, `UpdateNotifier.kt` |
 | `ui/` | Compose screens, ViewModels, navigation (incl. `ConduitTheme`, `LockScreen`) | `AppNav.kt`, `ConduitTheme.kt`, `LockScreen.kt`, `ChatScreen.kt`, `ChatViewModel.kt`, `BotScreenView.kt`, `WebRender.kt`, `MarkdownContent.kt` |
 | `ui/cards/` | Rich-card views (`conduit_show` output) | `CardFrame.kt`, `ComposedCard.kt`, `MapCard.kt`, `DiffCard.kt` |
@@ -90,7 +90,8 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
 
 - **`data/`**. App logic and state, no UI: `Connection` is the dashboard client facade (WebSocket RPC plus plugin REST, reconnect,
   profiles, sessions, prompts, approvals; cold-launch `resumeSaved` dials immediately when a network path is usable, and session/catalog
-  reads run chat and cron pages plus `SessionsViewModel` metadata calls in parallel, the chats showing without waiting for the metadata); `ChatReducer` (`data/ChatReducer.kt`) is the pure chat state machine; `ChatCache`
+  reads run chat and cron pages plus `SessionsViewModel` metadata calls in parallel, the chats showing without waiting for the metadata; `Connection.sessions` walks up to 25 pages of 200 chats and keeps
+  that walk, so a change event reads the newest page alone while the host's total and the chats changed here say the rest still stands); `ChatReducer` (`data/ChatReducer.kt`) is the pure chat state machine; `ChatCache`
   (`data/ChatCache.kt`) is the offline copy of the chat list, opened chats, and normalized per-dashboard `bots.json` roster; `LocalChatNoteStore` (`data/LocalChatNoteStore.kt`)
   keeps device-local chat notes (Hermes in-chat notices) per dashboard in the same cache root; `CredentialVault` (`data/CredentialVault.kt`)
   is Settings > Passwords & logins over `vault.*`, each call pinned to its page's dashboard and profile, with typed secrets only in the
@@ -102,17 +103,22 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
   keep encrypted saved sign-ins for multiple dashboards; `AppLock` (`data/AppLock.kt`) is the one-unlock-per-launch biometric gate a saved sign-in
   can require. Feature APIs/stores sit beside `Connection` and are reached through it or through `ConduitApp` wiring: Kanban
   (`KanbanApi`, `KanbanBoardAdmin`, `KanbanComposer`), Cron (`CronApi`, `CronBlueprint`, `CronPins`), Pulse (`PulseApi`), Groups/rooms
-  + files + invites (`GroupsApi`, `RoomFiles`, `RoomInvites`), Artifacts (`ArtifactsApi`), Workspace files (`WorkspaceFiles`, `WorkspaceDocument`,
+  + files + invites (`GroupsApi`, `RoomFiles`, `RoomInvites`), Artifacts (`ArtifactsApi`), Workspace files (`WorkspaceFiles`, `WorkspaceUpload`, `WorkspaceDocument`,
   `WorkspacePaths`, `WorkspaceTextCache`), BotWork (`BotWorkApi`, `BotWorkStore`, `BotWorkDiskCache`), SkillHub (`SkillHub.kt`),
   Connectors (`Connectors.kt`), hosted apps (`HostedApps.kt`: `HostedAppsApi` over the `connectors.*` JSON-RPCs, bound to the dashboard it was
   made for; `ui/HostedAppsViewModel.kt` runs a sign-in and gives up one left unfinished; `ui/HostedAppLogo.kt` loads logos with a client of
   its own that carries no sign-in), Capabilities/plugins (`Capabilities.kt`, `NotifierPluginCapabilities`), Profile/model config
-  (`ProfileConfigApi`, `ModelDefaults`, `ModelExtras`, `ProviderSettingsApi`), `NeedsYou` (`NeedsYou.kt`: `NeedsYouApi`/`NeedsYouStore` over
+  (`ProfileConfigApi`, `ModelDefaults`, `ModelExtras`, `ProviderSettingsApi`), indexed Settings search and landing state
+  (`data/SettingsSearch.kt`: `SettingsDestination`, `SettingsSearchIndex`, `SettingsSearchEngine`, `SettingsLandingController`),
+  `NeedsYou` (`NeedsYou.kt`: `NeedsYouApi`/`NeedsYouStore` over
   `GET /api/plugins/conduit_push/waiting`), scheduled-job Inbox (`HermesInbox.kt` pure state machine/decoders and app-scoped
   `HermesInboxStore.kt` over profile-scoped `inbox.list` / `inbox.read` JSON-RPCs plus `gateway.ready` `change_events` and
   `sessions.changed` coalescing), Inbox feeds (`Feeds.kt` models without sender tokens, list rules and `FeedsApi` over
   `/api/plugins/conduit_push/feeds`; app-scoped `FeedsStore.kt` reads every profile's feeds, binds each request to the
-  dashboard it was opened on, and broadcasts read marks; `FeedIcons.kt` suggests each feed's icon and keeps chosen ones on the phone; `FeedDots.kt` keeps there which feeds light the Inbox dot with critical reports only),
+  dashboard it was opened on, and broadcasts read marks; `FeedIcons.kt` suggests each feed's icon and keeps chosen ones on the phone; `FeedDots.kt` keeps the two local choices for older plugins.
+  On fresh listings the store carries a local critical-only choice to a feed still on `all`, once per dashboard
+  session, retaining failed choices for the next session. The host's `dot_unread` counts toward the Inbox dot
+  independently of the mailbox count. Only `by: "hermes"` identifies a report filed by Hermes),
   chat categories (`ChatCategories.kt` is the synced value, its merge and the Chats list's split; app-scoped `ChatCategoriesStore.kt` keeps a copy per
   dashboard and the copy last agreed on per profile, and merges over `/api/plugins/conduit_push/conduit-prefs`),
   Let Hermes change settings (`AgentSettings.kt` model and per-request decision; app-scoped, main-thread `AgentSettingsSync.kt` exchanges the
@@ -209,7 +215,9 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
   switch a widget/shortcut link's saved dashboard and profile, including profile-scoped Talk links that match iOS's profile
   parameter on the voice intent, respecting saved credentials and the biometric lock), screens
   (`ChatScreen`, `BotsScreen`, `ProjectsScreen`, `SessionsScreen`, `PulseScreen`, `InboxScreen`, `FeedsMailbox`, `FeedReportsScreen`, `FeedReportScreen`, `FeedSettingsScreen`, `TasksScreen`, `WorkspaceScreen`,
-  `ArtifactsScreen`, `ShortcutInboxScreen`, settings, sign-in, pairing), ViewModels (`ChatViewModel`, `BotsViewModel`,
+  `PlacesScreen` (previews scoped to the current dashboard and profile in `SessionsViewModel`),
+  `PagesScreen`, `ArtifactsScreen`, `ShortcutInboxScreen`, `SettingsHome` + `SettingsSearchIndex` + `SettingsLanding` for six-group Settings home
+  and jump-to-section search landing, settings, sign-in, pairing), ViewModels (`ChatViewModel`, `BotsViewModel`,
   `SignInViewModel`, `WorkspaceEditsViewModel` for the Folder screen's drafts and changes, …), `MarkdownContent`, `LockScreen`, and `ConduitTheme` (`ConduitTheme` lives **directly in `ui/`** at
   `ui/ConduitTheme.kt`, not in `ui/theme/`).
 - **`ui/cards/`**. Views for `proto` rich cards, dispatched by the exhaustive `when` over `RichCard` in `CardFrame.kt` (that `when`
@@ -219,6 +227,8 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
   Java-only (`java.util.Locale`, no Compose types), while `InlineMarkdownParser` and `CodeHighlighter` import
   `androidx.compose.ui.*` types (`Color`, `AnnotatedString`, `SpanStyle`). Only the parser/splitter are free of Compose types;
   `MarkdownContent.kt` (in `ui/`) assembles the blocks and hands math/diagram segments to the bundled WebView renderers.
+  `LongText` holds the page sizes of long code, thoughts, tool results and tables, and splits code into one `Text` per 100 lines:
+  laying out a single coloured `Text` takes time that grows with the square of its length.
 - **`ui/theme/`**. Visual tokens/appearance: `ConduitColors` (dark default, light values), `AppearanceSettings` (persisted
   theme/accent/moving-background, loaded in `ConduitApp.onCreate` immediately after `AppLanguageController.init`, which runs first;
   `ConduitTheme` also keeps its system increased-contrast state current),
@@ -237,6 +247,10 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
 ## Dashboard transport, auth, and wire parsing
 
 One active dashboard + profile at a time (`Connection` in `data/Connection.kt`; saved sign-ins in `data/DashboardRegistry.kt`).
+Combine Dashboards (`data/CombinedDashboards.kt`) keeps up to three more beside it: a `KeptDashboard` each, with its own
+`Connection`, `KeptCredentialStore`, `CloudflareAccessCell`, voice backend, `NeedsYouStore` and `BotWorkStore`. Screens read the whole group from
+`CombinedDashboards.group`; one opened in place for another dashboard has a `far/{dashboard}/` route (`dashboardComposable` in
+`ui/AppNav.kt`) and `LocalFarDashboard` set, which keeps the app-wide stores of the dashboard on screen out of it.
 
 - **Chat over WebSocket JSON-RPC 2.0** (`net/RpcSocket.kt`): the socket URL is `/api/ws?token=…` or `?ticket=…` (built in
   `net/DashboardAuth.kt`). Client requests are `{jsonrpc,id,method,params}`, and `event` notifications arrive on the same socket
@@ -258,6 +272,12 @@ One active dashboard + profile at a time (`Connection` in `data/Connection.kt`; 
   capabilities: `?profile=` vs `?conduit_profile=`, omitted for `default`), and signed audio sockets via `Connection.openAudioSocket`
   for Hermes speech and live-voice relays (`/api/audio/transcribe-stream`, `/api/audio/speak-stream`, the speech server's speak
   socket, and Grok/Local Live plugin sockets).
+- **Bots' names and pictures.** Every `profiles.list` read goes out on `Connection.botRosters`, so a change one screen hears of reaches all
+  of them (`BotsViewModel`, `ChatViewModel`; `ConduitApp` through `onBotRosterLoaded`). `ConduitApp` reads it again when the app comes to
+  the front, Bots Home as it shows and with its group chats' 30 s round. After each read `Connection.recheckPictures` asks
+  `GET /api/plugins/conduit_push/profiles/avatars` for each picture's revision (`data/BotPictureRevisions.kt`; without that route the
+  roster's `ui_meta_revisions`) and sends the roster once more if one moved. `BotPictureStore` keeps the revision beside the bytes and
+  downloads a picture again only when the two differ.
 - **Where a message was sent from.** `Connection.send` and `sendQueued` first `POST /api/plugins/conduit_push/turn-surface` (chat id,
   SHA-256 of the exact text, `android`, `typed` or `spoken`, and `heard` when Read replies aloud will read the reply) when the plugin
   reports `turn-surface-android` (0.338.0). The send waits at most 600 ms for it, and a send that was refused or never left posts `turn-surface/discard`
@@ -462,7 +482,7 @@ phone (`ConduitApp`).
   and configures `EXTRA_SEGMENTED_SESSION` for multi-utterance profiles (`Dictation`, `VoiceTurnManual`, `Wake`) while keeping hands-free `VoiceTurn` in fast single-utterance mode (backed by bounded post-`onEndOfSpeech`/post-segment settle and partial-idle stop timers in `VoiceListener`, where a longer `TurnPause` makes the partial-idle timer alone end the turn and restarts a recognizer that stops sooner, `DictationTranscript.receiveSegment` accumulating segments,
   `SpeechRecognizers.pickFormattedHypothesis` preferring same-word punctuated hypotheses, `SpeechRecognizers.extractPartialText` merging `RESULTS_RECOGNITION` + `UNSTABLE_TEXT`,
   and `DictationFormatter` applying an on-device punctuation/capitalization/custom-word cleanup pass on finalized Android segments and turns).
-  Hermes STT shares `HermesLiveFeed` (`/api/audio/transcribe-stream` with WAV upload fallback) across both `ComposerDictationService` (10 s silence, 300 ms manual-stop tail) and `VoiceListener` (2.2 s hands-free silence, or the chosen `TurnPause`, 300 ms PTT release tail) with RMS level metering in `PcmRecorder`.
+  Hermes STT shares `HermesLiveFeed` (`/api/audio/transcribe-stream` with WAV upload fallback) across both `ComposerDictationService` (10 s silence, 300 ms manual-stop tail) and `VoiceListener` (1.25 s of silence unless a longer `TurnPause` is chosen, which Classic and the assistant each store for themselves, 300 ms PTT release tail) with RMS level metering in `PcmRecorder`.
   Dictation and Classic voice gate ready cues on `onReadyForSpeech` (with a ready-timeout failover). `WakeController` gates
   foreground eligibility on resumed activity state (`onActivityResumed`/`onActivityPaused`) plus `MainActivity.onTopResumedActivityChanged`
   on Android 10+ so wake yields when another app takes focus in split-screen/multi-window (falling back to pause/resume on
@@ -516,7 +536,7 @@ plus the translucent `AssistantActivity` (`ACTION_ASSIST`/`ACTION_VOICE_COMMAND`
   finishing early once expected callbacks arrive) to receive `onHandleAssist(AssistState)` / `onHandleScreenshot(Bitmap?)`,
   skipping Conduit's own overlay and preserving focused-window preference without dropping multi-window fallbacks, then
   extracts screen context into RAM with `AssistContextExtractor` (skipping hidden, password, PIN, OTP/card autofill fields;
-  `http`/`https` URLs only; 8,000-char cap). `AssistantContextStore` recycles held Bitmaps on replacement/expiry/dismiss and
+  `http`/`https` URLs only; 100,000-char cap). `AssistantContextStore` recycles held Bitmaps on replacement/expiry/dismiss and
   is cleared on sign-out, dashboard change, and overlay close. `onLockscreenShown()` and `ACTION_SCREEN_OFF` stop voice
   capture immediately and dismiss the overlay.
 - **Delegate recognition service.** AOSP requires a `recognitionService` in the voice-interaction metadata. `ConduitRecognitionService`
@@ -536,11 +556,14 @@ plus the translucent `AssistantActivity` (`ACTION_ASSIST`/`ACTION_VOICE_COMMAND`
   `VoiceListener` (auto-muting the mic while Hermes speaks and auto-unmuting on completion, and stopping
   capture while the activity is stopped). One `AssistantSpeech` per chat owns the `ReplySpeaker` for both voice and keyboard
   mode, so the reply it holds, playing or paused, outlives the dictation loop: it ends when it finishes, when new words are
-  sent, or when the overlay closes. When unlocked, `AssistantSheet.kt` also renders pending `PhoneChangeCard`,
+  sent, or when the overlay closes. `AssistantTurn` follows a sent turn to the end of its reply for both modes, outside Compose, as
+  composition stops with the activity, and passes its words on as they are written (`ReplyPieces`, shared with Classic). A card
+  (`VoiceChatPort.waitsForUser`) ends the part being read, so the loop can listen for the answer; later words start a new part.
+  Words over a running turn wait for it to end, or go to the server's queue if the overlay closes first. When unlocked, `AssistantSheet.kt` also renders pending `PhoneChangeCard`,
   `PhoneAutoAddedBanner`, and `PhoneChangeErrorBanner` (awaiting a non-queuing `PhoneSyncController.checkPendingChanges()` on open, turn end, and while a turn is busy
   when phone sync accepts changes and no phone prompt is visible, pausing while prompts are shown and keeping committed native mutations plus receipt recording cancellation-safe in `PhoneSyncEngine.applyNow`) and chat `ApprovalCard` inline inside a bounded scrollable stage above the pinned orb or keyboard composer; `AssistantConfirmation.kt`
   matches unambiguous spoken or typed confirm/deny phrases (including card-specific verbs and explicit approval scopes, without mapping generic affirmatives to persistent grants or guessing between simultaneous cards), binds keyboard confirmation drafts to the card visible when typing began (via `nextDraftConfirmationKey` / `matchAssistantConfirmation`, while keeping **Stop** available alongside **Send** during busy turns), and binds approval answers to the rendered `Approval` identity via `ChatViewModel.answerApproval(expected, choice)` (returning `Boolean` so stale or replaced cards trigger retry feedback instead of silent consumption or leaking into chat). Unrelated speech while busy queues through `chat.queue(...)` without burning silence retries, and `AssistantDictationController.setConfirmationKey` wakes the mic during blocked turns, restarts capture on card-to-card transitions, preserves active `Listening`/`Transcribing` captures on blank replies, and keeps the active `VoiceTurnWatcher` alive (unless manually muted). Swiping up
-  deep-links `conduit://session/<id>?profile=<profile>` (or `conduit://new?profile=<profile>` when an empty chat uses a non-active profile, else `conduit://new`, without switching shared credentials) and hands any held `ReplySpeaker` (playing or paused) directly to `ReadAloudController.adopt(...)` without interrupting audio while keeping wake listening held until playback ends or stops; tapping **Live** adds a `VoiceLaunch.request`
+  deep-links `conduit://session/<id>?profile=<profile>` (or `conduit://new?profile=<profile>` when an empty chat uses a non-active profile, else `conduit://new`, without switching shared credentials) and hands any held `ReplySpeaker` (playing or paused) directly to `ReadAloudController.adopt(...)` without interrupting audio while keeping wake listening held until playback ends or stops (a half-written reply is told to finish there, and "Read replies aloud" does not start it again); tapping **Live** adds a `VoiceLaunch.request`
   handoff into `VoiceConversationSheet` (all six voice modes), dismissing Keyguard first on the lock screen. Opt-in screen text
   wraps prompts via `ScreenContextPromptBuilder`; opt-in screenshots are copied safely from RAM, JPEG-compressed (quality 85,
   1920 px long edge) into `AttachmentStaging` only on submit, and await `ChatViewModel.awaitOpen()` before upload. While started,
@@ -550,6 +573,36 @@ plus the translucent `AssistantActivity` (`ACTION_ASSIST`/`ACTION_VOICE_COMMAND`
   on its window so the display does not dim or sleep automatically during voice or keyboard turns, clearing it when leaving
   `Ready`, stopping, or closing the overlay. Settings live in `ui/AssistantSettingsScreen.kt` (Settings > Voice > Digital assistant), which
   also surfaces Android's `assist_structure_enabled` / `assist_screenshot_enabled` toggles via `AssistantRole.systemScreenAccess`.
+
+- **Leaving with a reply.** `AssistantActivity.onStop` keeps the chat when a reply is held or on its way (never a lock-screen
+  chat): the activity goes to the back of the task stack instead of finishing, dictation refuses to listen (`leave`/`comeBack`),
+  the screen capture is dropped, and `voice/ReplyPlayback` learns the state. The same instance comes back, so nothing about the
+  chat is saved or handed around; if Android destroys it, the reply ends with it. Android files the assistant button's activity
+  in a task of its own type, so a plain start from elsewhere makes a second instance: that one brings the first forward
+  (`EXTRA_RETURN`) or closes it. `AssistantActivity.endMinimised` ends a chat out of sight on sign-out, dashboard or profile
+  change, App Lock and `VoiceLaunch.onCall`. The manifest handles size, fold and dark-mode changes, as a rebuild would end the
+  reply; `AppLanguageController.wrap` therefore overrides only the locale.
+- **Floating bubble.** `AssistantBubble.kt` is one small `TYPE_APPLICATION_OVERLAY` window of plain views, as a Compose
+  window would need a lifecycle of its own. `AssistantActivity.syncBubble` shows it only while the chat is out of sight, the
+  setting is on and Android's permission is given; a hold brings the waiting task forward. Minimizing shows it at
+  once, for the overlay to shrink into, and counts as out of sight before Android stops the activity. After a swipe up, `ReadAloudController.handBack` returns the speaker it
+  adopted: a new assistant then opens the stored chat instead of a fresh one. The picture comes from
+  `NotificationAvatarCache` and is drawn once; only the ring redraws, and only while thinking, speaking or hearing a voice with motion allowed.
+  Android hides the window on the lock screen and wherever an app refuses overlays.
+- **Talking from the bubble.** `AssistantActivity.bubbleTapped` runs `AssistantDictationController.talk`: one capture while away,
+  which `listen()` still refuses everywhere else. The keyboard view has a controller too, active only for this. Android silences
+  the microphone of an app out of sight, and `SpeechRecognizer` refuses such a caller with `ERROR_INSUFFICIENT_PERMISSIONS`,
+  so each capture runs under `BubbleMicrophoneService`, a `microphone` foreground service. An app may start one from the
+  background only in a few cases, among them a visible window, which the tapped bubble is; being the default assistant isn't
+  needed. The service checks `OPSTR_RECORD_AUDIO` before anything listens, as a refusal is an exception only from Android 14.
+  Refused, or if the recognizer fails, the assistant opens. `syncReply` stops the service with the capture and keeps a reply that
+  arrives meanwhile paused.
+- **Reply playback.** `voice/ReplyPlayback.kt` is the one owner in front of the assistant's reply and `ReadAloudController`:
+  audio focus, one voice at a time, and the state that
+  `voice/ReplyMediaService.kt` shows. After a temporary focus loss, only an explicit handoff of the same
+  paused reply carries the pending resume to a new source. The service is a `mediaPlayback` foreground service with a platform `MediaSession`; it starts
+  while the overlay is still visible, stops itself when there is nothing to control or the chat waits for the person, and puts
+  only the bot's name (or "Read Aloud") in its metadata. If Android refuses it, the reply plays on without controls.
 
 ## Rendering, BotWork, and sealed phone data
 

@@ -33,6 +33,17 @@ class WorkspacePathsTest {
     }
 
     @Test
+    fun `an entry moves only somewhere new, and a folder never into itself`() {
+        assertTrue(WorkspacePaths.canMove("/w/docs/a.md", "/w/out"))
+        assertTrue("a sibling sharing its start", WorkspacePaths.canMove("/w/docs", "/w/docs2"))
+        assertTrue(WorkspacePaths.canMove("/w/docs/a.md", "/w"))
+        listOf("/w/docs", "/w/docs/").forEach { assertFalse("already there", WorkspacePaths.canMove("/w/docs/a.md", it)) }
+        listOf("/w/docs", "/w/docs/", "/w/docs/sub").forEach { assertFalse("into itself", WorkspacePaths.canMove("/w/docs", it)) }
+        assertTrue(WorkspacePaths.canMove("""C:\dev\Site\a.md""", """C:\dev\Site\out"""))
+        assertFalse(WorkspacePaths.canMove("""C:\dev\Site\docs""", """C:\dev\Site\docs\sub"""))
+    }
+
+    @Test
     fun `the folder above a path, or none at the top of a disk`() {
         assertEquals("/w/atlas", WorkspacePaths.parent("/w/atlas/main.py"))
         assertEquals("/", WorkspacePaths.parent("/w"))
@@ -57,6 +68,13 @@ class WorkspacePathsTest {
         assertTrue(WorkspacePaths.isAbsolute("~/notes.txt"))
         assertTrue(WorkspacePaths.isAbsolute("C:\\work\\app.ts"))
         assertFalse(WorkspacePaths.isAbsolute("src/app.ts"))
+    }
+
+    @Test
+    fun `a name is exact only when the plugin takes it and keeps it`() {
+        listOf("a", ".hidden", "a b.txt", "a:b", "...", "ñ".repeat(127)).forEach { assertTrue(it, WorkspacePaths.isExactName(it)) }
+        listOf("", " ", ".", "..", "a/b", "a\\b", "a\u0000", " a", "a ", "a\n", "a\u0085", "ñ".repeat(128), "a\uD800")
+            .forEach { assertFalse(it, WorkspacePaths.isExactName(it)) }
     }
 
     @Test

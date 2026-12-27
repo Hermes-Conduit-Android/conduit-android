@@ -10,9 +10,7 @@
         android:id="@+id/agent_text_label"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:ellipsize="end"
-        android:maxLines="1"
-        android:textColor="#99FFFFFF"
+        style="@style/AgentWidgetNote"
         android:textSize="10sp" />
 
     <TextView
@@ -21,6 +19,6 @@
         android:layout_height="wrap_content"
         android:ellipsize="end"
         android:maxLines="4"
-        android:textColor="@android:color/white"
+        android:textColor="@color/widget_agent_text"
         android:textSize="14sp" />
 </LinearLayout>

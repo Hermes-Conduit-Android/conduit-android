@@ -37,6 +37,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -235,8 +237,13 @@ fun PulseScreen(
     onNewChat: () -> Unit,
     showBackButton: Boolean = true,
     initialShowSettings: Boolean = false,
+    initialCardId: Int? = null,
+    onSeen: () -> Unit = {},
     onOpenPhoneSettings: () -> Unit = {},
+    /** The combined dashboards' chips, under the title. */
+    chips: @Composable () -> Unit = {},
 ) {
+    val far = LocalFarDashboard.current
     val api = remember(connection) { connection.pulseApi() }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -295,8 +302,15 @@ fun PulseScreen(
 
     fun messageOf(e: Throwable): String = dashboardErrorMessage(e)
 
+    /** Pulse's settings also hold this phone's own sharing, which goes to the dashboard on screen alone. */
+    fun openSettings() {
+        if (far == null) showSettings = true
+        else errorMessage = tr("Open this dashboard to change its Pulse settings.")
+    }
+
     /** Whether location sharing is bound to the dashboard this screen shows. */
     fun locationBoundHere(): Boolean {
+        if (far != null) return false
         val s = locationController.state.value
         val bound = s.config.binding ?: return false
         val here = s.destination ?: return false
@@ -328,8 +342,11 @@ fun PulseScreen(
             }
             loadError = null
             errorMessage = null
-            if (loaded.unseen > 0) runCatchingDashboard { client.markSeen(proposals = true) }
-            (context.applicationContext as? ConduitApp)?.pushNotifier?.clearForPulse(
+            if (loaded.unseen == 0) onSeen() else runCatchingDashboard {
+                client.markSeen(proposals = true)
+                onSeen()
+            }
+            (context.applicationContext as? ConduitApp)?.takeIf { far == null }?.pushNotifier?.clearForPulse(
                 homeChatId = loaded.homeChatId,
                 profile = loaded.profile,
             )
@@ -399,7 +416,7 @@ fun PulseScreen(
     LifecycleStartEffect(page?.homeChatId, page?.profile) {
         val loaded = page
         if (loaded != null) {
-            (context.applicationContext as? ConduitApp)?.pushNotifier?.clearForPulse(
+            (context.applicationContext as? ConduitApp)?.takeIf { far == null }?.pushNotifier?.clearForPulse(
                 homeChatId = loaded.homeChatId,
                 profile = loaded.profile,
             )
@@ -428,9 +445,19 @@ fun PulseScreen(
     fun openWords(card: PulseCard, words: String) {
         if (pulseCardHasChat(card, page?.homeChatId)) {
             // The chat's screen puts the words in its composer once loaded (iOS prefillComposer).
-            val dashboardId = (context.applicationContext as? ConduitApp)?.dashboardRegistry?.activeId()
+            val dashboardId = far?.id ?: (context.applicationContext as? ConduitApp)?.dashboardRegistry?.activeId()
             ChatComposerHandoff.put(dashboardId, card.chatId, words)
             onOpenChat(card.chatId, card.profile.ifEmpty { null })
+        } else if (far != null) {
+            // A new chat there: the New Chat screen makes one on the dashboard on screen.
+            scope.launch {
+                runCatchingDashboard { connection.createSession() }
+                    .onSuccess { chat ->
+                        ChatComposerHandoff.put(far.id, chat.stored, words)
+                        onOpenChat(chat.stored, null)
+                    }
+                    .onFailure { errorMessage = messageOf(it) }
+            }
         } else {
             ShareDraftBus.set(ShareDraft(words, emptyList()))
             onNewChat()
@@ -585,6 +612,11 @@ fun PulseScreen(
     val canAddReminders = phonePrefs.isOn && phonePrefs.reminders && !phonePrefs.remindersReadOnly
     fun applyProposalAction(card: PulseCard, isUndo: Boolean) {
         val proposal = card.proposal ?: return
+        // This phone's calendar and reminders are linked to the dashboard on screen: asked elsewhere, nothing would come of it.
+        if (far != null) {
+            errorMessage = tr("Open this dashboard to change your calendar or reminders from its Pulse.")
+            return
+        }
         if (!isUndo && !(if (proposal.isEvent) canAddCalendar else canAddReminders)) {
             onOpenPhoneSettings()
             return
@@ -715,9 +747,11 @@ fun PulseScreen(
                     },
                     onOpenSettings = {
                         Haptics.tap(view)
-                        showSettings = true
+                        openSettings()
                     },
                 )
+
+                chips()
 
                 errorMessage?.let { error ->
                     ConduitChatCard(
@@ -752,7 +786,7 @@ fun PulseScreen(
                     pulseState?.enabled == false && current.cards.isEmpty() -> {
                         PulseUnavailableView(
                             message = tr("Pulse is not enabled on this Hermes dashboard."),
-                            onOpenSettings = { showSettings = true },
+                            onOpenSettings = { openSettings() },
                         )
                     }
                     current.cards.isEmpty() -> {
@@ -785,7 +819,19 @@ fun PulseScreen(
                                 modifier = Modifier.fillMaxSize(),
                                 maxWidth = ConduitReadableWidth.CHAT_BASE,
                             ) {
+                                var revealed by remember { mutableStateOf(false) }
+                                val briefIndex = visibleBriefs.indexOfFirst { brief ->
+                                    initialCardId != null && (brief.card.id == initialCardId || brief.items.any { it.id == initialCardId })
+                                }
+                                val cardIndex = visibleOpen.indexOfFirst { it.id == initialCardId }
+                                val headers = listOf(current.trouble != null, current.quietNow != null, filters.isNotEmpty()).count { it }
+                                val start = when {
+                                    briefIndex >= 0 -> headers + briefIndex
+                                    cardIndex >= 0 -> headers + visibleBriefs.size + cardIndex
+                                    else -> 0
+                                }
                                 LazyColumn(
+                                    state = rememberLazyListState(initialFirstVisibleItemIndex = start),
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .conduitSoftEdgeFade(bottom = 28.dp),
@@ -812,7 +858,7 @@ fun PulseScreen(
                                                         setQuietForToday(false)
                                                     } else {
                                                         scrollSettingsToQuiet = true
-                                                        showSettings = true
+                                                        openSettings()
                                                     }
                                                 },
                                             )
@@ -835,6 +881,9 @@ fun PulseScreen(
                                             ?: (!brief.isSummary && brief.isHandled)
                                         PulseBriefSectionCard(
                                             brief = brief,
+                                            initialCardId = initialCardId,
+                                            revealed = revealed,
+                                            onRevealed = { revealed = true },
                                             folded = folded,
                                             actions = actions,
                                             onToggleFold = {
@@ -961,7 +1010,7 @@ fun PulseScreen(
             onOpenQuietSettings = {
                 showQuietDialog = false
                 scrollSettingsToQuiet = true
-                showSettings = true
+                openSettings()
             },
             onCancel = { showQuietDialog = false },
         )
@@ -1265,6 +1314,10 @@ private fun PulseFilterPill(
 @Composable
 private fun PulseBriefSectionCard(
     brief: PulseLayout.Brief,
+    initialCardId: Int?,
+    /** [initialCardId] has been scrolled to, which happens once. */
+    revealed: Boolean,
+    onRevealed: () -> Unit,
     folded: Boolean,
     actions: PulseCardActions,
     onToggleFold: () -> Unit,
@@ -1356,7 +1409,18 @@ private fun PulseBriefSectionCard(
                     }
                     brief.items.forEach { child ->
                         HorizontalDivider(thickness = 0.5.dp, color = ConduitColors.Divider)
-                        PulseCardItem(card = child, actions = actions)
+                        if (child.id == initialCardId) {
+                            val target = remember { BringIntoViewRequester() }
+                            Box(Modifier.bringIntoViewRequester(target)) { PulseCardItem(child, actions) }
+                            LaunchedEffect(target) {
+                                if (!revealed) {
+                                    target.bringIntoView()
+                                    onRevealed()
+                                }
+                            }
+                        } else {
+                            PulseCardItem(child, actions)
+                        }
                     }
                 }
             }
@@ -2713,6 +2777,13 @@ private fun PulseSettingsSubpage(
         subtitle = state?.profile?.let { profileDisplayName(it) },
         onBack = onBack,
         listState = listState,
+        anchorItemKeys = mapOf(
+            tr("Pulse") to "sec_overview",
+            tr("When Pulse speaks up") to "sec_speak",
+            tr("Quiet times") to "sec_quiet",
+            tr("What Pulse reads & remembers") to "sec_reads",
+            tr("Behind the scenes") to "sec_behind",
+        ),
     ) {
         when {
             state == null && loadError != null -> {

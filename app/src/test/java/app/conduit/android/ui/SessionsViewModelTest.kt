@@ -11,6 +11,8 @@ import app.conduit.android.data.DashboardRegistry
 import app.conduit.android.data.InMemoryCredentialStore
 import app.conduit.android.data.InMemoryRegistryStorage
 import app.conduit.android.data.PulseApi
+import app.conduit.android.data.PulseCard
+import app.conduit.android.data.PulseFeedPage
 import app.conduit.android.data.RegistryCredentialStore
 import app.conduit.android.data.SessionManagement
 import app.conduit.android.data.SessionsFilter
@@ -26,8 +28,11 @@ import app.conduit.android.proto.ChatMessage
 import app.conduit.android.proto.Parse
 import app.conduit.android.proto.Role
 import app.conduit.android.proto.SessionSummary
+import app.conduit.android.proto.StreamEvent
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -85,6 +90,22 @@ class SessionsViewModelTest {
         }
 
     // --- listing ---
+    @Test fun latePlacesReadsCannotCrossDashboardOrProfileChanges() = runTest(dispatcher) {
+        val vm = SessionsViewModel(FakeConnection(), store)
+        for ((dashboard, profile) in listOf("second" to "default", "first" to "other")) {
+            val old = vm.placesFor("first", "default")
+            val answer = CompletableDeferred<PulseFeedPage>()
+            val request = launch { old.readPulse { answer.await() } }
+            advanceUntilIdle()
+            val current = vm.placesFor(dashboard, profile)
+            answer.complete(PulseFeedPage(listOf(PulseCard(1)), unseen = 1))
+            request.join()
+            assertEquals(1, old.unseen)
+            assertNull(current.cards)
+            assertEquals(0, vm.placesFor(dashboard, profile).unseen)
+        }
+    }
+
     @Test
     fun `a late hidden activity check cannot hide a newer reply`() = runTest {
         val chat = fixtureSessions().first { !SessionManagement.isCron(it) }
@@ -109,6 +130,40 @@ class SessionsViewModelTest {
         assertEquals(true, vm.state.value.sessions.single().unread)
     }
 
+
+    @Test
+    fun `a host that keeps changing doesn't stop a long list from landing`() = runTest {
+        val base = connection()
+        val conn = object : ConduitConnection by base {
+            override suspend fun sessions(): List<SessionSummary> {
+                delay(3_000) // many pages
+                return fixtureSessions()
+            }
+        }
+        val vm = SessionsViewModel(conn, store)
+        vm.reload()
+        repeat(5) {
+            advanceTimeBy(1_000)
+            base.tryEmitEvent(StreamEvent.SessionsChanged("s"))
+        }
+        assertTrue(vm.state.value.sessions.isNotEmpty())
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun `only pull to refresh asks for every page again`() = runTest {
+        var forgotten = 0
+        val conn = object : ConduitConnection by connection() {
+            override fun forgetWholeChatList() { forgotten++ }
+        }
+        val vm = SessionsViewModel(conn, store)
+        vm.reload()
+        advanceUntilIdle()
+        assertEquals(0, forgotten)
+        vm.refresh()
+        advanceUntilIdle()
+        assertEquals(1, forgotten)
+    }
 
     @Test
     fun `loads the recorded list with no pins and reads the done marks`() = runTest {
@@ -282,7 +337,7 @@ class SessionsViewModelTest {
         // Each new pin goes on top.
         assertEquals(listOf(c.id, b.id, a.id), vm.state.value.pinnedIds)
 
-        vm.movePinned(2, 0)
+        vm.movePinned(a.id, 0)
         assertEquals(listOf(a.id, c.id, b.id), vm.state.value.pinnedIds)
         assertEquals(listOf(a, c, b), vm.state.value.pinned)
     }
@@ -305,7 +360,7 @@ class SessionsViewModelTest {
         assertEquals(listOf(b), vm.state.value.pinned)
         assertEquals(listOf(b, a), vm.state.value.pinnedAll)
 
-        vm.movePinned(1, 0)
+        vm.movePinned(a.id, 0)
         assertEquals(listOf(a.id, b.id), vm.state.value.pinnedIds)
         assertEquals(listOf(a, b), vm.state.value.pinnedAll)
     }
@@ -658,6 +713,37 @@ class SessionsViewModelTest {
             assertEquals(listOf(rows[1]), vm.state.value.sessions)
         } finally {
             server.shutdown()
+        }
+    }
+
+    @Test
+    fun `a Pulse count asked for before Pulse was read does not bring the Places dot back`() = runTest {
+        MockWebServer().use { server ->
+            val pulse = PulseApi(DashboardHttp(server.url("/").toString().trimEnd('/'), AuthMode.Token("t"), OkHttpClient()))
+            val dashboard = server.url("/").toString()
+            val rows = fixtureSessions().filterNot { SessionManagement.isCron(it) }.take(2)
+            val base = connection(rows).apply { saved = Credentials(dashboard, AuthMode.Token("t"), "default") }
+            val vm = SessionsViewModel(object : ConduitConnection by base { override fun pulseApi() = pulse }, store)
+            suspend fun answer(unseen: Int, done: () -> Boolean) {
+                server.enqueue(MockResponse().setBody("""{"profile":"${rows[0].profile ?: "default"}","home_chat_id":"${rows[0].id}","cards":[],"unseen":$unseen}"""))
+                val deadline = System.currentTimeMillis() + 3_000L
+                while (!done() && System.currentTimeMillis() < deadline) { advanceUntilIdle(); Thread.sleep(5) }
+                assertTrue(done())
+            }
+            advanceUntilIdle()
+            assertNotNull(server.takeRequest(3, TimeUnit.SECONDS))
+            val places = vm.placesFor(dashboard, "default")
+            PulseReads.mark() // Read in any of the ways Pulse opens.
+            answer(2) { vm.state.value.sessions.size == 1 } // Its home chat has left the list.
+            assertEquals(0, places.unseen)
+            vm.refresh()
+            answer(3) { places.unseen == 3 }
+            // Pulse is the dashboard's, so another profile has the same count and another dashboard hasn't.
+            assertEquals(3, vm.placesFor(dashboard, "other").unseen)
+            PulseReads.mark()
+            assertEquals(0, vm.placesFor(dashboard, "default").unseen)
+            vm.placesFor(dashboard, "default").count(4, PulseReads.count)
+            assertEquals(0, vm.placesFor("elsewhere", "default").unseen)
         }
     }
 

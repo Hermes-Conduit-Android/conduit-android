@@ -19,6 +19,7 @@ import app.conduit.android.data.BotWorkStore
 import app.conduit.android.data.ChatCache
 import app.conduit.android.data.ChatCategoriesScope
 import app.conduit.android.data.ChatCategoriesStore
+import app.conduit.android.data.CombinedDashboards
 import app.conduit.android.data.Connection
 import app.conduit.android.data.AppLock
 import app.conduit.android.data.CredentialStore
@@ -36,12 +37,16 @@ import app.conduit.android.data.FeedSource
 import app.conduit.android.data.FeedsStore
 import app.conduit.android.data.HermesInboxStore
 import app.conduit.android.data.HiddenChatSources
+import app.conduit.android.data.KeptCredentialStore
+import app.conduit.android.data.KeptDashboard
 import app.conduit.android.data.ModelPickerPrefs
 import app.conduit.android.data.NeedsYouStore
 import app.conduit.android.data.NotifierPluginCapabilities
 import app.conduit.android.data.OutboxDrainController
 import app.conduit.android.data.RegistryCredentialStore
 import app.conduit.android.data.InstallationId
+import app.conduit.android.data.PinnedChatOrders
+import app.conduit.android.data.SavedDashboardEntry
 import app.conduit.android.data.PinnedReplies
 import app.conduit.android.data.ReplySpeedSetting
 import app.conduit.android.data.WorkspaceTextCache
@@ -56,6 +61,7 @@ import app.conduit.android.launch.ChatShortcutIndexer
 import app.conduit.android.launch.ScreenQuestionStore
 import app.conduit.android.launch.ThingLookupBus
 import app.conduit.android.net.BoundDestinationChangedException
+import app.conduit.android.net.CloudflareAccessCell
 import app.conduit.android.net.CloudflareAccessHolder
 import app.conduit.android.net.CloudflareAccessInterceptor
 import app.conduit.android.net.CustomHeaderStore
@@ -146,6 +152,48 @@ class ConduitApp : Application() {
     /** [ConduitConnection] adapter over [connection]. */
     lateinit var conduitConnection: ConduitConnection
         private set
+
+    /** The combined dashboards kept connected beside the one on screen (Settings > Saved Dashboards). */
+    lateinit var combinedDashboards: CombinedDashboards
+        private set
+
+    /** What this phone's notifications know a chat's dashboard by: [far], or the one on screen for null. */
+    fun pushIdOf(far: KeptDashboard?): String? =
+        if (far != null) pushService.dashboardIdOf(far.baseUrl) else pushService.signedInDashboardId()
+
+    private fun openKeptDashboard(
+        entry: SavedDashboardEntry,
+        client: (CloudflareAccessCell) -> OkHttpClient,
+    ): KeptDashboard {
+        val access = CloudflareAccessCell()
+        val store = KeptCredentialStore(dashboardRegistry, entry.id)
+        val scope = CoroutineScope(SupervisorJob(appScope.coroutineContext[Job]) + Dispatchers.Default)
+        val connection = Connection(
+            store = store,
+            http = client(access),
+            scope = scope,
+            log = { android.util.Log.i("Conduit", "kept: $it") },
+            installationId = InstallationId.of(this),
+            deviceName = android.os.Build.MODEL.orEmpty(),
+            appVersion = appVersionName(),
+            autoRefreshPluginCapabilities = true,
+            access = access,
+            readsReplyAloud = ::readsReplyAloud,
+        )
+        return KeptDashboard(
+            id = entry.id,
+            baseUrl = entry.baseUrl,
+            connection = connection,
+            botWork = BotWorkStore(
+                api = connection::botWorkApi,
+                isConnected = { connection.state.value == SocketState.Open },
+                servesWorkstreams = { connection.servesBotWorkstreams },
+                backgroundScope = scope,
+            ),
+            store = store,
+            scope = scope,
+        )
+    }
 
     /** Debounced (2 s) index of pinned, recent and bot chats as long-lived launcher shortcuts. */
     lateinit var chatShortcuts: ChatShortcutIndexer
@@ -284,6 +332,10 @@ class ConduitApp : Application() {
     /** Disk + memory cache of circular bot avatars for notifications. */
     lateinit var notificationAvatarCache: NotificationAvatarCache
         private set
+
+    /** [profile]'s picture as notifications draw it, or null while there is none. */
+    fun notificationPicture(profile: String): android.graphics.Bitmap? = notificationAvatarCache.get(profile, currentDashboardScope())
+
     private val avatarFillLock = Any()
     private var notificationAvatarFill: Job? = null
     private var rosterScope: String? = null
@@ -324,18 +376,9 @@ class ConduitApp : Application() {
         private set
 
     /** Hermes' speech to text and text to speech, over the signed-in dashboard. */
-    val voiceBackend: app.conduit.android.data.VoiceBackend by lazy {
-        app.conduit.android.data.HermesVoiceApi(
-            request = DashboardRequest { method, path, profile, query, body ->
-                connection.dashboardPluginRequest(method, path, profile, query, body)
-            },
-            profile = { connection.savedCredentials()?.profile ?: "default" },
-            openSocket = { path, profile, extraQuery, pingIntervalMs, requireSecure, listener ->
-                connection.openAudioSocket(path, profile, extraQuery, pingIntervalMs, requireSecure, listener)
-            },
-            dashboardScope = { connection.savedCredentials()?.baseUrl?.trim()?.trimEnd('/')?.lowercase().orEmpty() },
-        )
-    }
+    val voiceBackend: app.conduit.android.data.VoiceBackend by lazy { app.conduit.android.data.hermesVoice(connection) }
+
+    private fun readsReplyAloud(sessionId: String): Boolean = voicePrefs.readRepliesAloud && VisibleChat.isMainChat(sessionId)
 
     /** Gemini Live's credentials, minted by the Hermes host (never held on this phone). */
     val geminiLiveTokens: app.conduit.android.voice.live.GeminiLiveTokenClient by lazy {
@@ -442,6 +485,13 @@ class ConduitApp : Application() {
     /** The reply being read aloud, shared by every chat and the player bar. */
     lateinit var readAloud: app.conduit.android.voice.ReadAloudController
         private set
+
+    /** Whichever reply is being spoken, behind the media controls. */
+    lateinit var replies: app.conduit.android.voice.ReplyPlayback
+        private set
+
+    /** With App Lock on, no reply plays on behind it, whoever is reading it. */
+    fun endReplies() { AssistantActivity.endMinimised(); stopReadAloudOnMain() }
 
     private fun stopReadAloudOnMain() {
         if (!::readAloud.isInitialized) return
@@ -569,15 +619,11 @@ class ConduitApp : Application() {
         app.conduit.android.launch.LauncherWidget.refreshAll(this)
 
         CustomHeaderStore.shared = CustomHeaderStore { EncryptedRegistryStorage(this, "conduit_headers") }
-        httpClient = OkHttpClient.Builder()
+        val baseClient = OkHttpClient.Builder()
             .pingInterval(25, TimeUnit.SECONDS)   // websocket protocol pings: one slow pong must not drop the socket
             .readTimeout(0, TimeUnit.MILLISECONDS)    // no read timeout for the socket
-            // A dashboard behind Cloudflare Access hears its service token on
-            // every request: probe, login, ticket, REST and the socket handshake.
-            .addInterceptor(CloudflareAccessInterceptor { CloudflareAccessHolder.current })
-            // Then the extra headers its reverse proxy checks, if any.
-            .addInterceptor(CustomHeadersInterceptor())
             .build()
+        httpClient = clientFor(baseClient, CloudflareAccessHolder)
 
         dashboardRegistry = DashboardRegistry(EncryptedRegistryStorage(this))
         credentialStore = RegistryCredentialStore(EncryptedCredentialStore(this), dashboardRegistry)
@@ -595,7 +641,10 @@ class ConduitApp : Application() {
         readAloud.microphoneIsHeld = { wake.microphoneHeld || VoiceLaunch.active }
         readAloud.pauseWake = wake::pauseForReadAloud
         readAloud.resumeWake = wake::resumeFromReadAloud
-        InlineAudio.stopReading = readAloud::stop
+        replies = app.conduit.android.voice.ReplyPlayback(this)
+        readAloud.replies = replies
+        VoiceLaunch.onCall = AssistantActivity::endMinimised
+        InlineAudio.stopReading = { readAloud.stop(); replies.stopSpeaking() }
         InlineAudio.pauseWake = wake::pauseForReadAloud
         InlineAudio.resumeWake = wake::resumeFromReadAloud
         InlineAudio.microphoneHeld = readAloud.microphoneIsHeld
@@ -618,10 +667,20 @@ class ConduitApp : Application() {
             deviceName = android.os.Build.MODEL.orEmpty(),
             appVersion = appVersionName(),
             autoRefreshPluginCapabilities = true,
-            readsReplyAloud = { id -> voicePrefs.readRepliesAloud && VisibleChat.isMainChat(id) },
+            readsReplyAloud = ::readsReplyAloud,
         )
 
         conduitConnection = ConnectionAdapter(connection)
+        combinedDashboards = CombinedDashboards(
+            registry = dashboardRegistry,
+            onScreen = conduitConnection,
+            scope = appScope,
+            locked = appLock.locked,
+            needsUnlock = appLock::needsUnlock,
+        ) { entry -> openKeptDashboard(entry) { access -> clientFor(baseClient, access) } }
+        dashboardRegistry.onRenewedLate = { id, from, renewed ->
+            (combinedDashboards.kept(id)?.connection ?: connection).adoptRenewal(from, renewed)
+        }
         screenQuestions = ScreenQuestionStore.create(this)
         hermesInboxStore = HermesInboxStore(
             connection = conduitConnection,
@@ -654,6 +713,7 @@ class ConduitApp : Application() {
             phoneSyncController.forgetDashboard(removed.id)
             ModelPickerPrefs.forgetDashboard(this, removed.id)
             HiddenChatSources.forgetDashboard(HiddenChatSources.prefs(this), removed.id)
+            PinnedChatOrders.forgetDashboard(PinnedChatOrders.prefs(this), removed.id)
             CustomHeaderStore.shared.forget(removed.baseUrl, remaining = dashboardRegistry.dashboards().map { it.baseUrl })
             chatCategories.forgetDashboard(removed.id)
             FeedOrders.forgetDashboard(this, removed.id)
@@ -756,6 +816,7 @@ class ConduitApp : Application() {
         }
         val isSignedIn = { connection.savedCredentials() != null || credentialStore.load() != null }
         feedsStore = FeedsStore(
+            dotContext = this,
             scope = appScope,
             dashboardId = { pushService.signedInDashboardId() },
             bind = { id ->
@@ -892,10 +953,10 @@ class ConduitApp : Application() {
                 for (bot in snapshot.bots) {
                     val label = bot.botTitle?.trim()?.takeIf { it.isNotEmpty() }
                         ?: bot.displayName.trim().takeIf { it.isNotEmpty() }
-                    if (label != null) put(scopedProfileKey(bot.name), label)
+                    if (label != null) put(scopedProfileKey(bot.name), label) else remove(scopedProfileKey(bot.name))
                 }
             }
-            if (displayNames.isNotEmpty()) pushStore.directProfileNames = displayNames
+            if (displayNames != pushStore.directProfileNames) pushStore.directProfileNames = displayNames
             feedsStore.onSourcesChanged()
             val canonicalChats = buildMap {
                 putAll(pushStore.directCanonicalBotChats)
@@ -1059,6 +1120,7 @@ class ConduitApp : Application() {
             listProfiles = { connection.profilesForBackground() },
         )
         connection.onSignedOut = {
+            AssistantActivity.endMinimised()
             lastKnownBotProfiles = emptyList()
             lastPluginCapabilities = null
             botWorkStore.switchDashboard()
@@ -1104,6 +1166,7 @@ class ConduitApp : Application() {
             }
         }
         connection.onDashboardChanged = {
+            AssistantActivity.endMinimised()
             lastKnownBotProfiles = emptyList()
             lastPluginCapabilities = null
             botWorkStore.switchDashboard()
@@ -1132,6 +1195,7 @@ class ConduitApp : Application() {
             phoneSyncController.onDashboardChanged()
         }
         connection.onProfileChanged = { profile ->
+            AssistantActivity.endMinimised()
             hermesInboxStore.onProfileChanged(profile)
             agentSettings.sync()
             feedsStore.onSourcesChanged()
@@ -1149,6 +1213,7 @@ class ConduitApp : Application() {
         // Whether a path exists now, so the status doesn't claim a reconnect
         // nobody can make (iOS `networkPathUsable`, AppState.swift:257).
         connection.networkChanged(available = connectivityManager?.activeNetwork != null)
+        combinedDashboards.networkChanged(available = connectivityManager?.activeNetwork != null)
 
         // Resume saved credentials once per process (not per Activity/onCreate):
         // marks signed in + starts reconnect; offline at launch still retries.
@@ -1186,6 +1251,7 @@ class ConduitApp : Application() {
         appScope.launch { connection.lastError.drop(1).collect { syncOutboxSchedule() } }
         appScope.launch {
             appLock.locked.drop(1).collect { locked ->
+                if (locked) endReplies()
                 app.conduit.android.launch.AgentWidgetProvider.refreshAll(this@ConduitApp)
                 syncOutboxSchedule()
                 syncHealthSchedule()
@@ -1201,6 +1267,7 @@ class ConduitApp : Application() {
             override fun onAvailable(network: Network) {
                 if (skipInitialAvailable.compareAndSet(true, false)) return
                 connection.networkChanged(available = true)
+                combinedDashboards.networkChanged(available = true)
                 appUpdater.refreshNetworkState()
                 outboxDrainController.drainNow()
                 if (pushService.shouldRunDirectWatcher()) {
@@ -1218,6 +1285,7 @@ class ConduitApp : Application() {
             override fun onLost(network: Network) {
                 skipInitialAvailable.set(false)
                 connection.networkChanged(available = false)
+                combinedDashboards.networkChanged(available = false)
                 appUpdater.refreshNetworkState()
             }
         }
@@ -1300,6 +1368,8 @@ class ConduitApp : Application() {
                     }
                 }
                 if (startedActivities == 1) {
+                    recheckBotRoster()
+                    combinedDashboards.onForegroundChanged(true)
                     hermesInboxStore.onForegroundChanged(true)
                     feedsStore.sync()
                     // A config change recreates the sole activity (stop to
@@ -1349,6 +1419,7 @@ class ConduitApp : Application() {
                     if (startedMainActivities == 0 && !mainActivityRotating) liveTurnController.onForegroundChanged(false)
                 }
                 if (startedActivities == 0) {
+                    combinedDashboards.onForegroundChanged(false)
                     hermesInboxStore.onForegroundChanged(false)
                     feedsStore.sync()
                     chatOnScreenSync.clear()
@@ -1413,9 +1484,36 @@ class ConduitApp : Application() {
             notificationAvatarFill?.cancel()
             notificationAvatarCache.removeWithoutPicture(bots, scope)
             notificationAvatarFill = appScope.launch(Dispatchers.IO) {
-                notificationAvatarCache.readMissing(bots, scope, isCurrent = { currentDashboardScope() == scope }) {
-                    connection.botProfilesApi().avatar(it)
+                val revisions = bots.associate { it.name to it.pictureRevision }
+                notificationAvatarCache.readMissing(
+                    bots,
+                    scope,
+                    isCurrent = { currentDashboardScope() == scope },
+                    isOutdated = { botPictureStore.isOutdated(it.name, it.pictureRevision) },
+                ) { name ->
+                    // Without a revision the stored copy could be another dashboard's bot of that name.
+                    val revision = revisions[name] ?: return@readMissing connection.botProfilesApi().avatar(name)
+                    // Nor may that one stand in when this picture can't be read.
+                    botPictureStore.resolve(name, { connection.botAvatar(name) }, appScope, revision = revision)
+                        ?.takeUnless { botPictureStore.isOutdated(name, revision) }
                 }
+            }
+        }
+    }
+
+    /**
+     * A bot renamed or given a new picture on another device while this app was away: Hermes announces
+     * neither, so the roster is read again on return. A socket that is still opening reads it by itself.
+     */
+    private fun recheckBotRoster() {
+        if (connection.state.value != SocketState.Open) return
+        appScope.launch {
+            try {
+                connection.botRoster()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // The last known names and pictures stay.
             }
         }
     }
@@ -1502,3 +1600,12 @@ class ConduitApp : Application() {
         const val AGENT_SETTINGS_REQUEST_TIMEOUT_MS = 20_000L
     }
 }
+
+/**
+ * [base] for one dashboard's connection. Every request of it (probe, login, ticket, REST and the socket
+ * handshake) carries that dashboard's Cloudflare Access token, then the extra headers its reverse proxy checks.
+ */
+internal fun clientFor(base: OkHttpClient, access: CloudflareAccessCell): OkHttpClient = base.newBuilder()
+    .addInterceptor(CloudflareAccessInterceptor { access.current })
+    .addInterceptor(CustomHeadersInterceptor())
+    .build()

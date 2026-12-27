@@ -94,17 +94,21 @@ val LocalPages = compositionLocalOf<PagesApi?> { null }
 /** The stores a chat's page lists under All Live Pages; null leaves that out. */
 internal val LocalPageStores = compositionLocalOf<(suspend () -> List<PageStore>)?> { null }
 
-/** [profile]'s pages, then every other profile's under its bot's name: a bot publishes into its own. */
-internal suspend fun ConduitConnection.pageStores(profile: String): List<PageStore> {
+/**
+ * [profile]'s pages, then every other profile's under its bot's name: a bot publishes into its own.
+ * While the bots can't be read, the [known] stores stand in for theirs.
+ */
+internal suspend fun ConduitConnection.pageStores(profile: String, known: List<PageStore> = emptyList()): List<PageStore> {
+    val own = pagesApi(profile)?.let { PageStore(it, profile) }
     val bots = try {
         botRoster()?.bots.orEmpty()
     } catch (_: Throwable) {
         // A roster that doesn't answer in time also ends in a CancellationException.
         currentCoroutineContext().ensureActive()
-        emptyList()
+        return (listOfNotNull(own) + known).distinctBy { it.profile }
     }
-    val others = bots.filterNot { it.name.equals(profile, ignoreCase = true) }.map { it.name to it.displayLabel }
-    return (listOf(profile to null) + others).mapNotNull { (name, label) -> pagesApi(name)?.let { PageStore(it, name, label) } }
+    return listOfNotNull(own) + bots.filterNot { it.name.equals(profile, ignoreCase = true) }
+        .mapNotNull { bot -> pagesApi(bot.name)?.let { PageStore(it, bot.name, bot.displayLabel) } }
 }
 
 private fun isGone(error: Throwable) = (error as? DashboardHttpException)?.status == 404
@@ -362,12 +366,12 @@ private fun PageIconButton(
 
 /** Every page Hermes published, [profile]'s and the other bots': open one, or delete it from the host. */
 @Composable
-fun PagesScreen(connection: ConduitConnection, profile: String, onBack: () -> Unit) {
+fun PagesScreen(connection: ConduitConnection, profile: String, onBack: (() -> Unit)?) {
     PagesScreen(remember(connection, profile) { suspend { connection.pageStores(profile) } }, onBack)
 }
 
 @Composable
-internal fun PagesScreen(stores: suspend () -> List<PageStore>, onBack: () -> Unit) {
+internal fun PagesScreen(stores: suspend () -> List<PageStore>, onBack: (() -> Unit)?, initialPage: ListedPage? = null) {
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     var pages by remember(stores) { mutableStateOf<List<ListedPage>?>(null) }
@@ -414,7 +418,10 @@ internal fun PagesScreen(stores: suspend () -> List<PageStore>, onBack: () -> Un
         }
     }
 
-    BackHandler(onBack = onBack)
+    LaunchedEffect(initialPage) {
+        initialPage?.let { row -> run(row) { open = row to it.open(row.page.id) } }
+    }
+    if (onBack != null) BackHandler(onBack = onBack)
     SettingsSubpageScaffold(
         title = tr("Live Pages"),
         onBack = onBack,
@@ -490,7 +497,10 @@ internal fun PagesScreen(stores: suspend () -> List<PageStore>, onBack: () -> Un
     }
 
     open?.let { (row, page) ->
-        PageViewer(row.store.api, row.page.id, page, onPage = { if (open != null) open = row to it }, onClose = { open = null })
+        PageViewer(row.store.api, row.page.id, page, onPage = { if (open != null) open = row to it }, onClose = {
+            open = null
+            if (initialPage != null) onBack?.invoke()
+        })
     }
 
     deleting?.let { row ->

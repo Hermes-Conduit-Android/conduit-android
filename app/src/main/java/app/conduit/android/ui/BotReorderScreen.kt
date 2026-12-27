@@ -34,13 +34,14 @@ fun BotReorderScreen(viewModel: BotsViewModel, onBack: () -> Unit) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     // The bots as the order puts them, pinned or not: the order is by name.
     val shown = state.visible
-    val names = shown.map { it.name }
+    val names = shown.map(state::orderKey)
     InfoPage(title = tr("Reorder Bots"), onBack = onBack) {
         Footnote("Bots Home, New Group Chat and Mention a Bot follow this order. Pinned bots stay first.")
         InfoSection(tr("Bots")) {
             shown.forEachIndexed { index, bot ->
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    BotFace(bot, size = 40.dp, picture = state.pictures[bot.name])
+                    BotFace(bot, size = 40.dp, picture = state.pictureOf(bot))
+                    state.combined?.mark(bot)?.let { DashboardBadge(it, Modifier.padding(start = 6.dp)) }
                     Spacer(Modifier.width(12.dp))
                     Text(
                         tr(bot.displayLabel),
@@ -53,13 +54,13 @@ fun BotReorderScreen(viewModel: BotsViewModel, onBack: () -> Unit) {
                     )
                     IconButton(
                         enabled = index > 0 && shown[index - 1].isPinned == bot.isPinned,
-                        onClick = { viewModel.stepBot(bot.name, -1, names) },
+                        onClick = { viewModel.stepBot(state.orderKey(bot), -1, names) },
                     ) {
                         Icon(ConduitIcons.ArrowUp, tr("Move Earlier"), tint = ConduitColors.TextPrimary, modifier = Modifier.size(20.dp))
                     }
                     IconButton(
                         enabled = index < shown.lastIndex && shown[index + 1].isPinned == bot.isPinned,
-                        onClick = { viewModel.stepBot(bot.name, 1, names) },
+                        onClick = { viewModel.stepBot(state.orderKey(bot), 1, names) },
                     ) {
                         Icon(ConduitIcons.ArrowUp, tr("Move Later"), tint = ConduitColors.TextPrimary, modifier = Modifier.size(20.dp).rotate(180f))
                     }

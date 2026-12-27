@@ -158,4 +158,20 @@ class ChatCategoriesTest {
         val listed = (lists.above + lists.below).flatMap { it.second } + lists.headings.flatMap { it.items }
         assertEquals(days.flatMap { it.second }.sorted(), listed.sorted())
     }
+
+    @Test fun `folders follow category order across new activity and keep unfiled days intact`() {
+        val categories = filed("t1" to "Travel", "y1" to "Shopping", "o1" to "Travel", "absent" to "Reports")
+        fun folders(rows: List<Pair<String, List<String>>>, filed: ChatCategories = categories) =
+            CategorizedChats.folders(rows, filed) { filed.name(setOf(it), "default") }
+        val result = folders(days)
+        assertEquals(listOf("Shopping", "Travel"), result.headings.map { it.name })
+        assertEquals(listOf("t1", "o1"), result.headings.last().items)
+        assertEquals(days.map { (day, rows) -> day to rows.takeLast(1) }, result.below)
+        val listed = (result.above + result.below).flatMap { it.second } + result.headings.flatMap { it.items }
+        assertEquals(days.flatMap { it.second }.sorted(), listed.sorted())
+        val updated = listOf("today" to listOf("y1", "t1", "o1"))
+        assertEquals(listOf("Shopping", "Travel"), folders(updated).headings.map { it.name })
+        val moved = categories.moving("Travel", -1, listOf("Shopping", "Travel"))
+        assertEquals(listOf("Travel", "Shopping"), folders(updated, moved).headings.map { it.name })
+    }
 }

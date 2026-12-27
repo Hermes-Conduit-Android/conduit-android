@@ -220,7 +220,7 @@ internal fun FeedsMailbox(
             FeedListRow(
                 row = row,
                 look = looks.of(row.feed),
-                quiet = state.isCriticalOnly(row, criticalOnly),
+                quiet = state.dotUnread(row, criticalOnly) == 0,
                 onOpen = { onNavigate(FeedRoutes.reports(state.dashboardId, row)) },
                 onMarkAllRead = { onMarkAllRead(row) },
                 onChange = { onChange(row, it) },
@@ -417,7 +417,8 @@ internal fun FeedUnreadBadge(count: Int, critical: Boolean, quiet: Boolean = fal
         else -> ConduitColors.Accent
     },
     maxCount = 999,
-    contentDescription = trf("%s unread", count),
+    // Grey says it to the eye only; TalkBack gets the words.
+    contentDescription = if (quiet) trf("%s unread, not lighting the Inbox dot", count) else trf("%s unread", count),
 )
 
 @OptIn(ExperimentalFoundationApi::class)

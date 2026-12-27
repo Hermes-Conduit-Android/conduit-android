@@ -18,6 +18,7 @@ class ArtifactsApi(private val http: DashboardHttp) {
     /**
      * One page of the list. [sessionIds] names one chat by every id it's
      * known by; empty reads every chat in [profile] (iOS `ArtifactsClient.page`).
+     * [callTimeoutMs] gives up on a host that never answers; without it the read waits.
      */
     suspend fun page(
         profile: String,
@@ -26,8 +27,11 @@ class ArtifactsApi(private val http: DashboardHttp) {
         query: String = "",
         showMissing: Boolean = true,
         before: Int? = null,
+        callTimeoutMs: Long? = null,
     ): ArtifactPage {
-        val answer = http.json("GET", PATH, requestQuery(profile, sessionIds, filter, query, showMissing, before))
+        val answer = http.json(
+            "GET", PATH, requestQuery(profile, sessionIds, filter, query, showMissing, before), callTimeoutMs = callTimeoutMs,
+        )
         return ArtifactParse.page(answer, showMissing)
             ?: throw ArtifactFailure(tr(MALFORMED))
     }

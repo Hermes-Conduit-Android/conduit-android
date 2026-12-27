@@ -14,9 +14,9 @@ import android.content.Context
  * takes them as biasing strings.
  */
 object DictationCustomWords {
-    /** Apple suggests about a hundred; iOS keeps this limit, so does the port. */
-    const val MAXIMUM_COUNT = 100
-    const val MAXIMUM_LENGTH = 60
+    /** iOS stops at 100 words of 60 characters, as Apple suggests for its recognizer. Android names no limit. */
+    const val MAXIMUM_COUNT = 500
+    const val MAXIMUM_LENGTH = 100
 
     /** One entry as it is kept: spaces collapsed, ends trimmed, capitals left alone. */
     fun canonicalized(word: String): String =

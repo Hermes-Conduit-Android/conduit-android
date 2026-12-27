@@ -127,6 +127,7 @@ fun DiagnosticsScreen(onBack: () -> Unit) {
     SettingsSubpageScaffold(
         title = tr("Diagnostics"),
         onBack = onBack,
+        anchorItemKeys = mapOf(tr("Diagnostics") to "diagnostics-readouts"),
         actions = {
             ConduitControlCapsule {
                 ConduitCapsuleIconButton(

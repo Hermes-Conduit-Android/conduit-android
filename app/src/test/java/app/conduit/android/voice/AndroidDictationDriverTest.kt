@@ -529,4 +529,16 @@ class AndroidDictationDriverTest {
         backup.callbacks.onFinalResult("Backup worked.")
         assertEquals("Backup worked.", h2.transcripts.last())
     }
+
+    @Test fun aDictationLeftRunningStopsAfterAnHour() {
+        val h = Harness()
+        h.driver.start(listOf(h.maker()))
+        val recognizer = h.activeRecognizer!!
+        recognizer.callbacks.onReadyForSpeech()
+        h.clock.advanceBy(60 * 60_000L - 1)
+        assertTrue(h.driver.isCapturing)
+        h.clock.advanceBy(1)
+        assertFalse(h.driver.isCapturing)
+        assertEquals(1, recognizer.stopCount)
+    }
 }

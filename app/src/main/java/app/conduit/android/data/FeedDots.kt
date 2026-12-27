@@ -9,17 +9,23 @@ import kotlinx.coroutines.flow.asStateFlow
 
 /** Which of a feed's unread reports light the Inbox dot. */
 enum class FeedDot(val wire: String) {
-    ALL("all"), CRITICAL("critical");
+    ALL("all"), WARNING("warning"), CRITICAL("critical"), NEVER("never");
 
     val title: String
         get() = when (this) {
             ALL -> tr("All reports")
+            WARNING -> tr("Warning and critical")
             CRITICAL -> tr("Critical only")
+            NEVER -> tr("Never")
         }
+
+    companion object {
+        fun of(wire: String?): FeedDot? = entries.firstOrNull { it.wire == wire }
+    }
 }
 
 /**
- * Feeds whose ordinary reports don't light the Inbox dot, chosen on this phone like [FeedIcons].
+ * The phone's choices for plugins that don't yet keep the setting.
  * Each is kept under its dashboard, profile and feed ([FeedsState.dotKey]).
  */
 object FeedDots {
@@ -28,7 +34,7 @@ object FeedDots {
 
     private val _criticalOnly = MutableStateFlow<Set<String>>(emptySet())
 
-    /** The keys of the Critical only feeds; every other feed lights the dot with any report. */
+    /** Keys with a local Critical only choice. */
     val criticalOnly: StateFlow<Set<String>> = _criticalOnly.asStateFlow()
 
     /** Read the saved choices once, when the app starts. */
@@ -39,10 +45,13 @@ object FeedDots {
     }
 
     /** [dot] null forgets the choice, for a feed that is gone. */
+    @Synchronized
     fun choose(context: Context, key: String, dot: FeedDot?) {
         _criticalOnly.value = if (dot == FeedDot.CRITICAL) _criticalOnly.value + key else _criticalOnly.value - key
         prefs(context).edit { if (dot == null) remove(KEY_PREFIX + key) else putString(KEY_PREFIX + key, dot.wire) }
     }
+
+    fun hasChoice(context: Context, key: String): Boolean = prefs(context).contains(KEY_PREFIX + key)
 
     private fun prefs(context: Context): SharedPreferences =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)

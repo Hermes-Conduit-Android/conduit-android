@@ -14,7 +14,7 @@
         android:layout_weight="1"
         android:ellipsize="end"
         android:maxLines="2"
-        android:textColor="@android:color/white"
+        android:textColor="@color/widget_agent_text"
         android:textSize="14sp" />
 
     <TextView
@@ -22,7 +22,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginEnd="8dp"
-        android:textColor="@android:color/white"
+        android:textColor="@color/widget_agent_text"
         android:textSize="14sp"
         android:textStyle="bold" />
 
@@ -30,10 +30,10 @@
         android:id="@+id/agent_counter_minus"
         android:layout_width="34dp"
         android:layout_height="34dp"
-        android:background="@drawable/widget_button_background"
+        android:background="@drawable/widget_agent_button_background"
         android:gravity="center"
         android:text="−"
-        android:textColor="@android:color/white"
+        android:textColor="@color/widget_agent_text"
         android:textSize="16sp" />
 
     <TextView
@@ -41,9 +41,9 @@
         android:layout_width="34dp"
         android:layout_height="34dp"
         android:layout_marginStart="6dp"
-        android:background="@drawable/widget_button_background"
+        android:background="@drawable/widget_agent_button_background"
         android:gravity="center"
         android:text="+"
-        android:textColor="@android:color/white"
+        android:textColor="@color/widget_agent_text"
         android:textSize="16sp" />
 </LinearLayout>

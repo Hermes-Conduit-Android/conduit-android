@@ -157,6 +157,24 @@ fun VoiceSettingsScreen(onBack: () -> Unit, profile: String? = null) {
     var openScreenQuestion by rememberSaveable { mutableStateOf(false) }
     var openAssistant by rememberSaveable { mutableStateOf(false) }
     val pluginCapabilities by app.connection.pluginCapabilities.collectAsStateWithLifecycle()
+    val landing = LocalSettingsLanding.current
+    val classicTitle = tr("Classic")
+    val gptLiveTitle = tr("GPT-Live")
+    val speechServerTitle = tr("Speech server & Local Live")
+    val assistantAnchors = setOf(
+        tr("Default assistant"),
+        tr("Behavior"),
+        tr("Screen context & lock screen"),
+        tr("Preview"),
+    )
+    var revealMode by remember(landing) {
+        mutableStateOf(
+            landing?.let { voiceLandingRevealMode(it.anchors, classicTitle, gptLiveTitle, speechServerTitle) },
+        )
+    }
+    LaunchedEffect(landing) {
+        if (landing != null && landing.anchors.any { it in assistantAnchors }) openAssistant = true
+    }
     LaunchedEffect(Unit) { app.agentSettings.sync() }
 
     if (openAssistant) {
@@ -236,6 +254,19 @@ fun VoiceSettingsScreen(onBack: () -> Unit, profile: String? = null) {
         title = tr("Voice"),
         subtitle = tr(mode.title),
         onBack = onBack,
+        anchorItemKeys = mapOf(
+            tr("Voice mode") to "voice-mode",
+            gptLiveTitle to "gpt-live",
+            speechServerTitle to "speech-server",
+            classicTitle to "classic-voice",
+            tr("Call audio & screen") to "call-audio-screen",
+            tr("Read Aloud") to "read-aloud",
+            tr("Wake phrase") to "wake-phrase",
+            tr("Hermes and your settings") to "agent-settings",
+            tr("Dictation & voice messages") to "dictation",
+            tr("Ask Hermes About Screen") to "screen-question",
+            tr("Digital assistant") to "digital-assistant",
+        ),
     ) {
         // 1. Voice mode radio card
         item(key = "voice-mode") {
@@ -244,6 +275,7 @@ fun VoiceSettingsScreen(onBack: () -> Unit, profile: String? = null) {
                 selectedMode = mode,
                 onSelectMode = { picked ->
                     mode = picked
+                    revealMode = null
                     prefs.voiceMode = picked
                 },
             )
@@ -298,7 +330,7 @@ fun VoiceSettingsScreen(onBack: () -> Unit, profile: String? = null) {
             }
         }
 
-        if (mode == VoiceMode.GptLive) {
+        if (mode == VoiceMode.GptLive || revealMode == VoiceMode.GptLive) {
             item(key = "gpt-live") {
                 val client = remember(speakingProfile) { app.gptLiveClient { speakingProfile } }
                 GptLiveSettingsSection(client, prefs, granted = GptLiveProvider in liveConsent, answerLength, ::pickAnswerLength)
@@ -306,14 +338,14 @@ fun VoiceSettingsScreen(onBack: () -> Unit, profile: String? = null) {
         }
 
         // 3. Local Live speech server
-        if (mode == VoiceMode.LocalLive) {
+        if (mode == VoiceMode.LocalLive || revealMode == VoiceMode.LocalLive) {
             item(key = "speech-server") {
                 SpeechServerSection(app)
             }
         }
 
         // 4. Classic voice controls
-        if (mode == VoiceMode.Classic) {
+        if (mode == VoiceMode.Classic || revealMode == VoiceMode.Classic) {
             item(key = "classic-voice") {
                 ConduitSectionHeader(title = tr("Classic"), horizontalPadding = 0.dp)
                 ConduitSettingsCard(modifier = Modifier.fillMaxWidth()) {
@@ -539,6 +571,19 @@ fun VoiceSettingsScreen(onBack: () -> Unit, profile: String? = null) {
             }
         }
     }
+}
+
+/** Mode section to reveal on [VoiceSettingsScreen] for a search landing without mutating [VoicePrefs.voiceMode]. */
+internal fun voiceLandingRevealMode(
+    anchors: List<String>,
+    classicTitle: String,
+    gptLiveTitle: String,
+    speechServerTitle: String,
+): VoiceMode? = when {
+    classicTitle in anchors -> VoiceMode.Classic
+    gptLiveTitle in anchors -> VoiceMode.GptLive
+    speechServerTitle in anchors -> VoiceMode.LocalLive
+    else -> null
 }
 
 /** What the Hermes host says about a live mode; [isAvailable] is null while it is being asked. */

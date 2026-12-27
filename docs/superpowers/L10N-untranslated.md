@@ -9,6 +9,11 @@ Shown in English in every language until iOS has a translation to copy (port, do
 ### `ConduitApp.kt`
 - plugin capabilities unknown
 
+### `assistant/AssistantBubble.kt`
+- Conduit assistant
+- ViewConstructor
+- ClickableViewAccessibility
+
 ### `assistant/AssistantConfirmation.kt`
 - start timer
 - set alarm
@@ -298,7 +303,9 @@ reach them. Wrap them where they are drawn (`Text(tr(item.title))`) or turn the 
 - Bots
 - Chats
 - Tasks
+- Places
 - Pulse
 - Artifacts
 - Inbox
+- Live Pages
 - Settings

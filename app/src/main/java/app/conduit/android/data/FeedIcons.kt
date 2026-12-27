@@ -26,7 +26,8 @@ enum class FeedIcon(vararg val words: String) {
     WEATHER("weather", "rain", "forecast"),
     CAR("car", "vehicle", "tesla", "charging"),
     SHOPPING("shopping", "shop", "deal", "price"),
-    SENSOR("sensor", "temperature", "iot", "automation");
+    SENSOR("sensor", "temperature", "iot", "automation"),
+    TRAVEL("travel", "trip", "flight", "holiday", "vacation", "itinerary");
 
     val title: String
         get() = when (this) {
@@ -47,6 +48,7 @@ enum class FeedIcon(vararg val words: String) {
             CAR -> tr("Car")
             SHOPPING -> tr("Shopping")
             SENSOR -> tr("Sensor")
+            TRAVEL -> tr("Travel")
         }
 
     companion object {

@@ -43,6 +43,8 @@ data class SavedDashboardEntry(
     val cfCookieHeader: String = "",
     /** Dashboard session cookies from the legacy embedded browser sign-in; wiped on Sign Out. Never logged. */
     val sessionCookieHeader: String = "",
+    /** Switched on under Combine Dashboards (iOS `SavedDashboard.combined`). */
+    val combined: Boolean = false,
 ) {
     /** The name the list shows: the typed name, else the address's host. */
     val displayName: String
@@ -111,6 +113,15 @@ class DashboardRegistry(
     /** Called when a dashboard leaves the list, so its per-dashboard data can be forgotten. */
     @Volatile var onDashboardRemoved: ((SavedDashboardEntry) -> Unit)? = null
 
+    /** Called before a dashboard's sign-in goes to the connection on screen, so its kept connection lets go first. */
+    @Volatile var onSignInTaken: ((String) -> Unit)? = null
+
+    /**
+     * Called when a dashboard's sign-in was renewed by a connection already let go: the dashboard's id, the mode it
+     * renewed and the new sign-in. Whoever connects there now must not spend the retired one.
+     */
+    @Volatile var onRenewedLate: ((id: String, from: AuthMode?, renewed: Credentials) -> Unit)? = null
+
     @Volatile private var state: SavedDashboardRegistryState = load()
     private val _dashboards = MutableStateFlow(state.dashboards)
     val dashboardsFlow: StateFlow<List<SavedDashboardEntry>> = _dashboards.asStateFlow()
@@ -119,6 +130,11 @@ class DashboardRegistry(
 
     /** Monotonic counter incremented each time [upsert] creates a new dashboard entry. */
     @Synchronized fun creationSequence(): Long = creationSeq
+
+    private val _revision = MutableStateFlow(0)
+
+    /** Moves with every change to the list, so the combined group follows it. */
+    val revision: StateFlow<Int> = _revision.asStateFlow()
 
     private fun load(): SavedDashboardRegistryState {
         val raw = storage.read() ?: return SavedDashboardRegistryState()
@@ -133,6 +149,7 @@ class DashboardRegistry(
         state = next
         _dashboards.value = next.dashboards
         storage.write(json.encodeToString(SavedDashboardRegistryState.serializer(), next))
+        _revision.value += 1
     }
 
     @Synchronized fun dashboards(): List<SavedDashboardEntry> = state.dashboards
@@ -155,6 +172,32 @@ class DashboardRegistry(
      */
     @Synchronized fun upsert(c: Credentials) {
         val existing = find(c.baseUrl)
+        val entry = entryFor(c, existing)
+        if (existing == null) createdAtSeq[entry.id] = ++creationSeq
+        commit(
+            SavedDashboardRegistryState(
+                activeId = entry.id,
+                dashboards = if (existing == null) state.dashboards + entry
+                else state.dashboards.map { if (it.id == existing.id) entry else it },
+            ),
+        )
+    }
+
+    /**
+     * A kept connection's sign-in changed (a renewed token): saved for that dashboard, and the active one stays.
+     * Nothing is saved, and null returned, unless the dashboard still holds [from], the sign-in that was renewed:
+     * it may have signed out, moved to another address or got a newer one. Returns the sign-in as saved.
+     */
+    @Synchronized fun renewSignIn(id: String, from: AuthMode?, c: Credentials): Credentials? {
+        val existing = entry(id) ?: return null
+        val held = existing.credentials() ?: return null
+        if (held.mode != from || key(held.baseUrl) != key(c.baseUrl)) return null
+        val entry = entryFor(c, existing)
+        if (entry != existing) commit(state.copy(dashboards = state.dashboards.map { if (it.id == id) entry else it }))
+        return entry.credentials()
+    }
+
+    private fun entryFor(c: Credentials, existing: SavedDashboardEntry?): SavedDashboardEntry {
         val (type, token, user, pass) = when (val m = c.mode) {
             is AuthMode.Token -> listOf("token", m.token, "", "")
             is AuthMode.Password -> listOf("password", "", m.user, m.pass)
@@ -163,7 +206,7 @@ class DashboardRegistry(
             null -> listOf("", "", "", "")
         }
         val oauth = c.mode as? AuthMode.Bearer
-        val entry = SavedDashboardEntry(
+        return SavedDashboardEntry(
             id = existing?.id ?: newId(),
             baseUrl = c.baseUrl,
             name = existing?.name.orEmpty(),
@@ -185,14 +228,7 @@ class DashboardRegistry(
             sessionCookieHeader = LegacySessionCookies.sanitize(
                 (c.mode as? AuthMode.CookieSession)?.cookieHeader.orEmpty(),
             ),
-        )
-        if (existing == null) createdAtSeq[entry.id] = ++creationSeq
-        commit(
-            SavedDashboardRegistryState(
-                activeId = entry.id,
-                dashboards = if (existing == null) state.dashboards + entry
-                else state.dashboards.map { if (it.id == existing.id) entry else it },
-            ),
+            combined = existing?.combined == true,
         )
     }
 
@@ -230,10 +266,13 @@ class DashboardRegistry(
     @Synchronized fun remove(id: String) {
         val removed = entry(id)
         createdAtSeq.remove(id)
+        val left = state.dashboards.filterNot { it.id == id }
+        // A group of two falls to none: the one left would otherwise join whatever is combined next (iOS #4709).
+        val groupEnds = removed?.combined == true && left.count { it.combined } == 1
         commit(
             SavedDashboardRegistryState(
                 activeId = if (state.activeId == id) null else state.activeId,
-                dashboards = state.dashboards.filterNot { it.id == id },
+                dashboards = if (groupEnds) left.map { it.copy(combined = false) } else left,
             ),
         )
         removed?.let { onDashboardRemoved?.invoke(it) }
@@ -259,6 +298,21 @@ class DashboardRegistry(
         val folded = foldLabel(clean)
         if (state.dashboards.any { it.id != target.id && foldLabel(it.displayName) == folded }) return
         rename(target.id, clean)
+    }
+
+    /** Settings > Saved Dashboards > Combine Dashboards: switches [id] in or out of the group. */
+    @Synchronized fun setCombined(id: String, on: Boolean) {
+        if (entry(id)?.combined == on) return
+        commit(state.copy(dashboards = state.dashboards.map { if (it.id == id) it.copy(combined = on) else it }))
+    }
+
+    /**
+     * [id]'s sign-in for the connection on screen. A connection kept for it lets go first, so two
+     * connections never renew the same token at once.
+     */
+    fun takeSignIn(id: String): Credentials? {
+        onSignInTaken?.invoke(id)
+        return entry(id)?.credentials()
     }
 
     companion object {

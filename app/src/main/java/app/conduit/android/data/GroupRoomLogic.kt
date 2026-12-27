@@ -25,7 +25,7 @@ class GroupRoomReplay(val roomId: String) {
     /** The `since_seq` the next `groups.log` call sends. */
     val sinceSeq: Int get() = cursor
 
-    /** The initial bounded tail: its truncation point is by design, not a gap. */
+    /** The bounded tail, on opening and after a gap: its truncation point is by design, not a gap. */
     fun adoptInitialTail(page: GroupLogPage) {
         val incoming = page.events.filter { it.roomId == roomId }.sortedBy { it.seq }
         events = incoming
@@ -56,12 +56,9 @@ class GroupRoomReplay(val roomId: String) {
         events = if (grown.size > RETAINED_LIMIT) grown.takeLast(TAIL_WINDOW) else grown
     }
 
-    /** A full resync from an authoritative page; clears the gap flag. */
-    fun replaceAll(page: GroupLogPage) = adoptInitialTail(page)
-
     companion object {
-        /** The bounded tail an open room fetches (upstream keeps 200). */
-        const val TAIL_WINDOW = 200
+        /** The bounded tail an open room fetches: the most Hermes gives in one page (iOS keeps 200). */
+        const val TAIL_WINDOW = 500
         const val RETAINED_LIMIT = 2 * TAIL_WINDOW
     }
 }

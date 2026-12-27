@@ -2,20 +2,24 @@ package app.conduit.android.data
 
 import java.io.File
 import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
  * Durable on-device copy of bot pictures, shared by every screen that draws
- * one (the pickers, a chat's header and Bots Home through [resolve]).
+ * one (the pickers, a chat's header, notifications and Bots Home through [resolve]).
  *
  * On disk, under the store's root (production: `filesDir/bot-pictures`, app
  * private): one raw-bytes file per profile plus a sidecar holding the
- * fetch time in epoch millis. The sidecar is written after the bytes, so a
+ * fetch time in epoch millis and, on a second line, the revision of the
+ * picture ([BotPictureRevisions]). The sidecar is written after the bytes, so a
  * crash in between leaves the older timestamp on newer bytes — the copy
  * only revalidates sooner, never poses as fresher than it is. A bot with
  * no picture has no entry; a host without the asset route answers null
@@ -25,10 +29,9 @@ import kotlinx.coroutines.withContext
  * is served without touching the host, a stale one is served at once
  * while [scope] re-reads the host in the background (replacing the bytes
  * on disk and reporting a change through `onRefreshed`), and a missing
- * one is fetched in line. A failed fetch never loses a copy already on
- * disk. [TTL_MS] is a day: pictures change only when the person edits the
- * bot, edits also invalidate explicitly (see `BotsViewModel`), and a day
- * bounds how long a picture changed on another client can lag here.
+ * one, or one whose revision moved, is fetched in line. A failed fetch
+ * never loses a copy already on disk. [TTL_MS] is a day: it only matters
+ * where the picture's revision isn't known.
  */
 class BotPictureStore(
     private val root: File?,
@@ -37,8 +40,11 @@ class BotPictureStore(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
 
-    /** One stored picture: its bytes and when they were fetched (epoch millis). */
-    class Stored(val bytes: ByteArray, val fetchedAt: Long)
+    /** One stored picture: its bytes, when they were fetched (epoch millis), and its revision when known. */
+    class Stored(val bytes: ByteArray, val fetchedAt: Long, val revision: String? = null)
+
+    /** One fetch at a time per bot, so the screens and the notifications share a changed picture's. */
+    private val fetching = ConcurrentHashMap<String, Mutex>()
 
     /** Whether there is a directory to write to (tests may pass none). */
     val enabled: Boolean get() = root != null
@@ -49,11 +55,12 @@ class BotPictureStore(
         val bin = binFile(name) ?: return null
         val meta = metaFile(name) ?: return null
         if (!bin.isFile || !meta.isFile) return null
-        val fetchedAt = try {
-            meta.readText().trim().toLongOrNull()
+        val lines = try {
+            meta.readLines()
         } catch (t: Throwable) {
-            null
+            emptyList()
         }
+        val fetchedAt = lines.firstOrNull()?.trim()?.toLongOrNull()
         val bytes = try {
             if (fetchedAt == null) null else bin.readBytes()
         } catch (t: Throwable) {
@@ -65,12 +72,16 @@ class BotPictureStore(
             meta.delete()
             return null
         }
-        return Stored(bytes, fetchedAt)
+        return Stored(bytes, fetchedAt, lines.getOrNull(1))
     }
 
-    /** Keeps [bytes] as [name]'s picture, fetched now (or at [fetchedAt]). */
+    /** Whether the picture [revision] names isn't the copy kept for [name]. */
+    fun isOutdated(name: String, revision: String?): Boolean =
+        enabled && revision != null && read(name)?.revision != revision
+
+    /** Keeps [bytes] as [name]'s picture [revision], fetched now (or at [fetchedAt]). */
     @Synchronized
-    fun put(name: String, bytes: ByteArray, fetchedAt: Long = clock()): Boolean {
+    fun put(name: String, bytes: ByteArray, fetchedAt: Long = clock(), revision: String? = null): Boolean {
         if (name.isBlank() || bytes.isEmpty()) return false
         val bin = binFile(name) ?: return false
         val meta = metaFile(name) ?: return false
@@ -78,7 +89,7 @@ class BotPictureStore(
             bin.parentFile?.mkdirs()
             // Bytes first, sidecar second: see the class note on crashes.
             if (!writeAtomically(bin, bytes)) return false
-            writeAtomically(meta, fetchedAt.toString().toByteArray())
+            writeAtomically(meta, listOfNotNull(fetchedAt, revision).joinToString("\n").toByteArray())
         } catch (t: Throwable) {
             false
         }
@@ -103,44 +114,55 @@ class BotPictureStore(
      * The picture bytes for [name] through the store: fresh disk copy at
      * once, stale disk copy at once with a background re-read in [scope]
      * (changed bytes replace the stored copy and are reported through
-     * [onRefreshed]), or — with no copy, or when [forceRefresh] says the
-     * caller knows better — [fetch] in line, stored on success. A fetch
-     * that fails or answers nothing falls back to any copy on disk.
+     * [onRefreshed]), or — with no copy, one that isn't [revision], or when
+     * [forceRefresh] says the caller knows better — [fetch] in line, stored
+     * on success. A fetch that fails or answers nothing falls back to any
+     * copy on disk.
      */
     suspend fun resolve(
         name: String,
         fetch: suspend () -> ByteArray?,
         scope: CoroutineScope,
         forceRefresh: Boolean = false,
+        revision: String? = null,
         onRefreshed: suspend (ByteArray) -> Unit = {},
     ): ByteArray? {
         if (name.isBlank()) return null
-        val cached = withContext(ioDispatcher) { read(name) }
-        if (cached != null && !forceRefresh) {
-            if (!isStale(cached)) return cached.bytes
-            // Serve the stale copy now; the re-read happens behind it.
-            scope.launch { refreshInBackground(name, cached.bytes, fetch, onRefreshed) }
+        suspend fun wanted() = withContext(ioDispatcher) { read(name) }
+            ?.takeUnless { forceRefresh || (revision != null && it.revision != revision) }
+        wanted()?.let { cached ->
+            // Serve a stale copy now; the re-read happens behind it.
+            if (isStale(cached)) {
+                scope.launch { refreshInBackground(name, cached, fetch, onRefreshed) }
+            }
             return cached.bytes
         }
-        val fresh = fetchQuietly(fetch)
-        if (fresh != null && fresh.isNotEmpty()) {
-            withContext(ioDispatcher) { put(name, fresh) }
-            return fresh
+        return fetching.getOrPut(name, ::Mutex).withLock {
+            // Another screen may have fetched it while this one waited.
+            wanted()?.let { return it.bytes }
+            val fresh = fetchQuietly(fetch)?.takeIf { it.isNotEmpty() }
+            withContext(ioDispatcher) {
+                if (fresh != null) put(name, fresh, revision = revision)
+                fresh ?: read(name)?.bytes
+            }
         }
-        return cached?.bytes
     }
 
     private suspend fun refreshInBackground(
         name: String,
-        staleBytes: ByteArray,
+        stale: Stored,
         fetch: suspend () -> ByteArray?,
         onRefreshed: suspend (ByteArray) -> Unit,
     ) {
-        val fresh = fetchQuietly(fetch)
-        if (fresh == null || fresh.isEmpty()) return
-        val changed = !fresh.contentEquals(staleBytes)
-        withContext(ioDispatcher) { put(name, fresh) }
-        if (!changed) return
+        val fresh = fetching.getOrPut(name, ::Mutex).withLock {
+            // A newer picture may have replaced the stale one while this waited.
+            val kept = withContext(ioDispatcher) { read(name) }
+            if (kept?.fetchedAt != stale.fetchedAt || kept.revision != stale.revision) return
+            val read = fetchQuietly(fetch)?.takeIf { it.isNotEmpty() } ?: return
+            withContext(ioDispatcher) { put(name, read, revision = stale.revision) }
+            read
+        }
+        if (fresh.contentEquals(stale.bytes)) return
         try {
             onRefreshed(fresh)
         } catch (e: CancellationException) {

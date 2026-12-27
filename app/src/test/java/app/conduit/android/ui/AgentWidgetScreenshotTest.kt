@@ -4,6 +4,7 @@ import android.app.Application
 import android.appwidget.AppWidgetManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.os.Bundle
 import android.view.View
 import android.widget.FrameLayout
 import androidx.compose.foundation.background
@@ -17,6 +18,7 @@ import androidx.compose.ui.unit.dp
 import androidx.activity.ComponentActivity
 import app.conduit.android.R
 import app.conduit.android.data.AgentWidgetParse
+import app.conduit.android.data.AgentWidgetSpec
 import app.conduit.android.data.AgentWidgetState
 import app.conduit.android.data.AgentWidgetStore
 import app.conduit.android.launch.AgentWidgetProvider
@@ -127,17 +129,18 @@ class AgentWidgetScreenshotTest {
         captureWindow("chat-card.png")
     }
 
-    @Test
-    fun homeScreenWidget() {
+    /** Draws a pinned widget the way a launcher does. */
+    private fun captureWidget(spec: AgentWidgetSpec, state: AgentWidgetState, heightDp: Int, name: String) {
         val record = AgentWidgetStore.createOrUpdate(context, spec, "dash", "ada")
         AgentWidgetStore.updateState(context, record.id) { state }
         val manager = AppWidgetManager.getInstance(context)
         val id = shadowOf(manager).createWidget(AgentWidgetProvider::class.java, R.layout.widget_agent)
+        manager.updateAppWidgetOptions(id, Bundle().apply { putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 340) })
         AgentWidgetStore.bind(context, id, record.id)
         val view = AgentWidgetProvider.views(context, id).apply(context, FrameLayout(context))
         val density = context.resources.displayMetrics.density
         val width = (340 * density).toInt()
-        val height = (230 * density).toInt()
+        val height = (heightDp * density).toInt()
         view.measure(
             View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY),
@@ -147,7 +150,52 @@ class AgentWidgetScreenshotTest {
         val canvas = Canvas(bitmap)
         canvas.drawColor(0xFF3A4055.toInt())
         view.draw(canvas)
-        save(bitmap, "home-screen-widget.png")
+        save(bitmap, name)
+    }
+
+    @Test
+    fun homeScreenWidget() = captureWidget(spec, state, 230, "home-screen-widget.png")
+
+    /** A weight tracker fed by one cron job: a big number, a bar, dots with a smoothed line and a goal, and a plain list. */
+    private val weight = AgentWidgetParse.parse(
+        """{
+          "id": "weight", "title": "Weight", "show_title": false, "refresh_minutes": 60,
+          "binding": {"kind": "cron", "job": "weight-widget"},
+          "data": {"trend": 73.2, "change": -0.8, "progress": 0.6, "to_go": "3.2 kg to go", "workout": ["Run 6 x 3 min", "Stretch"],
+            "scale": [75.1, 74.2, null, 74.9, 74.0, 74.6, null, 73.6, 74.3, 73.4, 73.9, null, 73.1, 73.8, 72.8, 73.3],
+            "smooth": [74.8, 74.7, 74.6, 74.6, 74.5, 74.5, 74.4, 74.2, 74.2, 74.0, 74.0, 73.9, 73.7, 73.7, 73.4, 73.2]},
+          "blocks": [
+            {"type": "stat", "label": "Trend", "value": "$.trend", "unit": "kg", "delta": "$.change", "delta_good": "down", "caption": "since 1 Dec"},
+            {"type": "progress", "label": "Next milestone", "value": "$.progress", "start_label": "78", "end_label": "70 kg", "caption": "$.to_go"},
+            {"type": "chart", "goal": 72, "series": [{"points": "$.scale", "style": "dots"}, {"points": "$.smooth", "style": "line"}]},
+            {"type": "list", "label": "Today", "bullets": false, "items": "$.workout"}
+          ]
+        }""",
+    )!!
+    private val weightState = AgentWidgetState(updatedAt = System.currentTimeMillis())
+
+    @Test
+    @Config(qualifiers = "+night")
+    fun richWidgetDark() = captureWidget(weight, weightState, 330, "rich-widget-dark.png")
+
+    @Test
+    @Config(qualifiers = "+notnight")
+    fun richWidgetLight() = captureWidget(weight, weightState, 330, "rich-widget-light.png")
+
+    @Test
+    @Config(sdk = [28])
+    fun richWidgetBeforeAndroid12() = captureWidget(weight, weightState, 330, "rich-widget-api28.png")
+
+    @Test
+    fun richChatCard() {
+        composeRule.setContent {
+            MaterialTheme(typography = ConduitTypography) {
+                Box(Modifier.fillMaxSize().background(ConduitColors.Background).padding(16.dp)) {
+                    MarkdownContent(content = "```conduit-widget\n${AgentWidgetParse.toJson(weight)}\n```")
+                }
+            }
+        }
+        captureWindow("rich-chat-card.png")
     }
 
     @Test

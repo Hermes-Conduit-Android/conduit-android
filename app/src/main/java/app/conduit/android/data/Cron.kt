@@ -103,6 +103,10 @@ data class CronRun(
     val executionId: String? = null,
     /** What its notification came to, when the notifier has a record ([CronPushOutcome.merged]). */
     val pushOutcome: CronPushOutcome? = null,
+    /** Still running, so it has no final answer yet. */
+    val isActive: Boolean = false,
+    /** Hermes says it failed; older ones don't, see [CronParse.scriptFailed]. */
+    val failed: Boolean = false,
 ) {
     /** The run's name: its title, else its preview, else its id. A blank one is no name. */
     val displayName: String
@@ -221,8 +225,26 @@ object CronParse {
             source = text(o["source"]) ?: text(raw["source"]),
             executionId = text(o["cron_execution_id"])?.takeIf { it.isNotEmpty() }
                 ?: text(raw["cron_execution_id"])?.takeIf { it.isNotEmpty() },
+            isActive = bool(o["is_active"]) ?: false,
+            // An agent run carries the verdict; a script run has it only in its title.
+            failed = (o["execution_outcome"] as? JsonObject)?.let { text(it["status"]) } == "failed" ||
+                (text(o["source"]) == "cron_output" && text(o["title"]).orEmpty().startsWith("FAILED")),
         )
     }
+
+    private const val SCRIPT_BODY = "**Mode:** no_agent (script)\n\n---\n\n"
+    private const val SCRIPT_FAILED = "\n**Status:** script failed\n"
+
+    /**
+     * What a script-only job printed, from the document Hermes keeps of the
+     * run (`_run_no_agent_job` in its scheduler), or null when it printed
+     * nothing or failed.
+     */
+    fun scriptOutput(document: String): String? =
+        document.replace("\r\n", "\n").substringAfter(SCRIPT_BODY, "").trim().ifEmpty { null }
+
+    fun scriptFailed(document: String): Boolean =
+        SCRIPT_FAILED in document.replace("\r\n", "\n").substringBefore(SCRIPT_BODY)
 
     /** `GET /api/cron/delivery-targets`. */
     fun deliveryTargets(root: JsonObject): List<CronDeliveryTarget> =

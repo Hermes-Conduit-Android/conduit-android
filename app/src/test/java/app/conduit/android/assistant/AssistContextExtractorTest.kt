@@ -19,7 +19,9 @@ class AssistContextExtractorTest {
     @Test fun `allows only http and https urls`() {
         assertEquals("https://example.com/a?b=1", AssistContextExtractor.sanitizeUrl(" https://example.com/a?b=1 "))
         assertEquals("http://example.com", AssistContextExtractor.sanitizeUrl("http://example.com"))
-        listOf("javascript:alert(1)", "content://com.example/secret", "file:///sdcard/secret.txt", "data:text/html,hi", "example.com", "https://", "https://example.com/\nnext", "https://example.com/" + "a".repeat(600))
+        val long = "https://example.com/?q=" + "a".repeat(2_000)
+        assertEquals(long, AssistContextExtractor.sanitizeUrl(long))
+        listOf("javascript:alert(1)", "content://com.example/secret", "file:///sdcard/secret.txt", "data:text/html,hi", "example.com", "https://", "https://example.com/\nnext", "https://example.com/" + "a".repeat(8_000))
             .forEach { assertNull(it, AssistContextExtractor.sanitizeUrl(it)) }
 
         val fromTree = AssistContextExtractor.extract(AssistNode(webUrl = "content://private", children = listOf(AssistNode(webUrl = "https://example.com/page", text = "Page"))), "Browser")
@@ -28,11 +30,17 @@ class AssistContextExtractorTest {
         assertEquals("https://fallback.example/docs", fallback.url)
     }
 
-    @Test fun `caps extracted text at 8000 characters and records truncation`() {
-        val longLine = "a".repeat(4_500)
-        val context = AssistContextExtractor.extract(AssistNode(children = listOf(AssistNode(text = longLine), AssistNode(text = "b".repeat(4_000)))), "Notes")
-        assertEquals(AssistContextExtractor.MAX_TEXT_CHARS, context.text.length); assertTrue(context.truncated)
-        assertEquals(longLine, context.text.substring(0, 4_500)); assertTrue(context.text.substring(4_501).all { it == 'b' })
+    @Test fun `caps extracted text at 100000 characters and records truncation`() {
+        val longLine = "a".repeat(60_000)
+        val context = AssistContextExtractor.extract(AssistNode(children = listOf(AssistNode(text = longLine), AssistNode(text = "b".repeat(60_000)))), "Notes")
+        assertEquals(100_000, context.text.length); assertTrue(context.truncated)
+        assertEquals(longLine, context.text.substring(0, 60_000)); assertTrue(context.text.substring(60_001).all { it == 'b' })
+    }
+
+    @Test fun `counts an emoji as one character and never cuts it in half`() {
+        val fits = "😀".repeat(60_000)
+        assertEquals(fits, AssistContextExtractor.extract(AssistNode(text = fits), "Notes").text)
+        assertEquals("a" + "😀".repeat(99_999), AssistContextExtractor.extract(AssistNode(text = "a" + "😀".repeat(100_000)), "Notes").text)
     }
 
     @Test fun `scrubs password fields, pin fields, otp hints and hidden nodes`() {

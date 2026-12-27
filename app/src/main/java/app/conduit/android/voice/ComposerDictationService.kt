@@ -275,7 +275,7 @@ class ComposerDictationService(
         isTranscribing = false
         settleCanEnd = false
         isDictating = true
-        scheduleHermesTimer(AndroidDictationDriver.MAXIMUM_MILLIS) { stopHermes(gen) }
+        scheduleHermesTimer(PcmRecorder.MAXIMUM_SECONDS * 1_000L) { stopHermes(gen) }
     }
 
     /**
@@ -316,17 +316,16 @@ class ComposerDictationService(
         val audio = recorder.stop()
         val hermes = backend()
         // Under a third of a second is a mis-tap, not speech.
-        if (hermes == null || audio.size < MINIMUM_CLIP_BYTES) {
+        if (hermes == null || audio.sumOf { it.size } < MINIMUM_CLIP_BYTES) {
             feed?.cancel()
             finishHermes()
             return
         }
         isTranscribing = true
-        val dataUrl = HermesSpeech.wavDataUrl(audio, PcmRecorder.SAMPLE_RATE)
         hermesJob = scope.launch {
             try {
                 val live = withContext(Dispatchers.Default) { feed?.finish() }
-                val text = live ?: withContext(Dispatchers.Default) { hermes.transcribe(dataUrl) }
+                val text = live ?: withContext(Dispatchers.Default) { hermes.transcribe(audio) }
                 if (hermesGeneration != gen) return@launch
                 if (text.isNotEmpty()) {
                     hermesTranscript.receive(text, endsUtterance = true)

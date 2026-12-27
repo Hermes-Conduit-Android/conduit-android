@@ -176,6 +176,22 @@ class HostedAppsViewModelTest {
     }
 
     @Test
+    fun `a sign-in goes on over the connection a combined dashboard comes back on`() = test { model ->
+        model.signIn("slack")
+        wait(2_100)
+        hermes.answers["connectors.operation.status"] = { throw RpcSocketClosedException("let go") }
+        wait(2_100)
+        val back = FakeApps()
+        back.answers["connectors.accounts"] = { """{"accounts":[${FakeApps.account("new", app = "slack", status = "active")}]}""" }
+        back.answers["connectors.operation.status"] = { FakeApps.operation("connected", account = "new", settled = true) }
+        model.api = back.api
+        advanceUntilIdle()
+        assertNull(model.state.value.signingIn)
+        assertEquals("Connected. Hermes can use it in new chats.", model.state.value.notes["slack"])
+        assertTrue(model.state.value.snapshot!!.app("slack").connected)
+    }
+
+    @Test
     fun `without a browser the sign-in stops and says why`() = test { model ->
         model.signIn("slack")
         runCurrent()

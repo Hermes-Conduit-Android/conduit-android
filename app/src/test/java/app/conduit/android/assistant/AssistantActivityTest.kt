@@ -281,7 +281,7 @@ class AssistantActivityTest {
             override fun stop() = Unit
         }
         val dictation = AssistantDictationController(
-            chat, listener, speech, { DictationEngine.Android }, { false }, { 1f }, dispatcher = Dispatchers.Unconfined,
+            chat, listener, speech, AssistantTurn(chat, Dispatchers.Unconfined) { speech.speak(it, useHermes = false, rate = 1f) }, { DictationEngine.Android },
         )
         dictation.start()
         val controller = Robolectric.buildActivity(AssistantActivity::class.java, assistIntent("token-stop-mic")).setup()
@@ -363,7 +363,9 @@ class AssistantActivityTest {
         }
         val updates = MutableStateFlow(emptyList<ChatMessage>() to false)
         val chatPort = object : VoiceChatPort { override val updates = updates; override fun send(text: String) = Unit; override fun stop() = Unit }
-        val dictation = AssistantDictationController(chatPort, listener, speech, { DictationEngine.Android }, { true }, { 1f }, dispatcher = Dispatchers.Unconfined)
+        val dictation = AssistantDictationController(
+            chatPort, listener, speech, AssistantTurn(chatPort, Dispatchers.Unconfined) { speech.speak(it, useHermes = true, rate = 1f) }, { DictationEngine.Android },
+        )
         try {
             speech.speak("Still talking!", useHermes = true, rate = 1f); speech.pause(); idle()
             withActivity("token-live-no-handoff") { a ->

@@ -162,6 +162,16 @@ class MarkdownSelectionTest {
     }
 
     @Test
+    fun codeDrawnInPiecesIsCopiedAsWritten() {
+        val code = "first\n" + "x".repeat(4_000) + "\n\nlast"
+        show { MarkdownContent("```\n$code\n```") }
+        composeRule.onNodeWithText("first").performTouchInput { longClick() }
+        tapInMenu(TextContextMenuKeys.SelectAllKey)
+        tapInMenu(TextContextMenuKeys.CopyKey)
+        assertEquals(code, clipboard())
+    }
+
+    @Test
     fun theQuotesButtonCopiesAllOfItAsPlainText() {
         show { MarkdownContent("Before\n\n> **First** line\n> second line\n>\n> Last\n\nAfter") }
         composeRule.onNodeWithContentDescription("Copy quote").performClick()

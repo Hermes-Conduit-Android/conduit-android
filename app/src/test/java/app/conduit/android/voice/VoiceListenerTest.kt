@@ -74,6 +74,72 @@ class VoiceListenerTest {
         assertEquals(VoiceListener.Result.Words("I was thinking."), result)
     }
 
+    @Test fun `hearing follows the voice, not the open microphone`() {
+        val hearing = mutableListOf<Boolean>()
+        listener.onHearing = { hearing += it }
+        listen(TurnPause.Longer)
+        callbacks.onRmsChanged(4f)
+        assertEquals(emptyList<Boolean>(), hearing)
+        callbacks.onBeginningOfSpeech()
+        callbacks.onRmsChanged(6f)
+        assertEquals(listOf(true), hearing)
+        callbacks.onEndOfSpeech()
+        assertEquals(listOf(true, false), hearing)
+        callbacks.onPartialResults(heard("about dinner"))
+        pass(1_000)
+        callbacks.onRmsChanged(0f)
+        assertEquals(listOf(true, false, true, false), hearing)
+        listener.onHearing = null
+    }
+
+    @Test fun `hearing ends after late words even without another level`() {
+        val hearing = mutableListOf<Boolean>()
+        listener.onHearing = { hearing += it }
+        listen(TurnPause.Longer)
+        callbacks.onBeginningOfSpeech()
+        callbacks.onEndOfSpeech()
+        callbacks.onPartialResults(heard("about dinner"))
+        assertEquals(listOf(true, false, true), hearing)
+        pass(1_000)
+        assertEquals(listOf(true, false, true, false), hearing)
+        listener.onHearing = null
+    }
+
+    @Test fun `hearing lasts until speech ends even without partial results`() {
+        val hearing = mutableListOf<Boolean>()
+        listener.onHearing = { hearing += it }
+        listen(TurnPause.Standard)
+        callbacks.onBeginningOfSpeech()
+        repeat(3) {
+            pass(1_000)
+            callbacks.onRmsChanged(6f)
+        }
+        assertEquals(listOf(true), hearing)
+        callbacks.onEndOfSpeech()
+        assertEquals(listOf(true, false), hearing)
+        listener.onHearing = null
+    }
+
+    @Test fun `hearing ends when the recognizer stops, is replaced or is cancelled`() {
+        val hearing = mutableListOf<Boolean>()
+        listener.onHearing = { hearing += it }
+        fun endsHearing(stop: () -> Unit) {
+            hearing.clear()
+            listen(TurnPause.Longer)
+            callbacks.onBeginningOfSpeech()
+            stop()
+            assertEquals(listOf(true, false), hearing)
+        }
+        endsHearing { listener.cancel() }
+        endsHearing { callbacks.onError(SpeechRecognizer.ERROR_RECOGNIZER_BUSY) }
+        endsHearing {
+            // The longer pause keeps this turn going, but the recognizer has stopped.
+            callbacks.onPartialResults(heard("I was thinking"))
+            callbacks.onResults(heard("I was thinking"))
+        }
+        listener.onHearing = null
+    }
+
     @Test fun `a longer pause outlasts a recognizer that stops early and keeps every word`() {
         listen(TurnPause.Longer)
         assertEquals(4_500, silenceAskedFor())
@@ -172,27 +238,43 @@ class VoiceListenerTest {
         })
         fun hear(speech: Boolean, millis: Int) {
             loud = speech
-            repeat(millis / 100) {
+            repeat(millis / 50) {
                 slices.release()
                 read.acquire()
-                pass(100)
+                pass(50)
             }
         }
         try {
-            for ((pause, millis) in listOf(TurnPause.Standard to 2_200, TurnPause.Longer to 3_500, TurnPause.Longest to 5_000)) {
+            for ((pause, millis) in listOf(TurnPause.Standard to 1_250, TurnPause.Longer to 3_500, TurnPause.Longest to 5_000)) {
                 var ended = false
+                val hearing = mutableListOf<Boolean>()
+                listener.onHearing = { hearing += it }
                 listener.onTranscribing = { ended = true }
                 listener.listen(DictationEngine.Hermes, emptyList(), pause = pause) {}
                 read.acquire()
+                assertEquals(emptyList<Boolean>(), hearing)
                 hear(speech = true, millis = 500)
-                hear(speech = false, millis = millis - 100)
+                assertEquals(listOf(true), hearing)
+                hear(speech = false, millis = millis - 50)
+                assertEquals(listOf(true, false), hearing)
                 assertFalse("$pause ended early", ended)
-                hear(speech = false, millis = 100)
+                hear(speech = false, millis = 50)
                 assertTrue("$pause did not end", ended)
                 listener.cancel()
                 slices.release()
                 read.drainPermits()
             }
+
+            // Push to talk can be let go while the voice is still heard.
+            val hearing = mutableListOf<Boolean>()
+            listener.onHearing = { hearing += it }
+            listener.listen(DictationEngine.Hermes, emptyList(), manual = true) {}
+            read.acquire()
+            hear(speech = true, millis = 500)
+            assertEquals(listOf(true), hearing)
+            listener.finishManual()
+            pass(300)
+            assertEquals(listOf(true, false), hearing)
         } finally {
             slices.release(100)
             ShadowAudioRecord.clearSource()

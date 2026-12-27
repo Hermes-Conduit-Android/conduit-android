@@ -73,6 +73,33 @@ class ReplySpeakerTest {
         }
     }
 
+    @Test fun `words left to read afterwards follow under the same callbacks, paused if the ones before were`() {
+        val players = mutableListOf<ShadowMediaPlayer>()
+        ShadowMediaPlayer.setMediaInfoProvider { ShadowMediaPlayer.MediaInfo(10_000, 0) }
+        ShadowMediaPlayer.setCreateListener { _, s -> players += s }
+        val ended = mutableListOf<Outcome>()
+        val speaker = ReplySpeaker(RuntimeEnvironment.getApplication()) {
+            object : VoiceBackend {
+                override suspend fun transcribe(dataUrl: String) = ""
+                override suspend fun speak(text: String) = byteArrayOf(1, 2, 3, 4)
+            }
+        }
+        try {
+            speaker.speak("One.", VoiceSpeechOutput.Hermes, rate = 1f) { ended += it }
+            speaker.readAfterwards(" Two."); ShadowLooper.idleMainLooper()
+            speaker.pause(); players.single().invokeCompletionListener(); ShadowLooper.idleMainLooper()
+            assertTrue(ended.isEmpty()); assertTrue(speaker.isPaused); assertEquals(2, players.size)
+            speaker.resume(); players.last().invokeCompletionListener(); ShadowLooper.idleMainLooper()
+            assertEquals(listOf<Outcome>(Outcome.Finished), ended); assertFalse(speaker.isSpeaking)
+
+            ended.clear(); speaker.speak("One.", VoiceSpeechOutput.Hermes, rate = 1f) { ended += it }
+            speaker.readAfterwards(" Two."); speaker.stop(); ShadowLooper.idleMainLooper()
+            assertEquals(listOf<Outcome>(Outcome.Stopped), ended); assertFalse(speaker.isSpeaking)
+        } finally {
+            speaker.shutdown(); ShadowMediaPlayer.resetStaticState()
+        }
+    }
+
     @Test fun `pausing before one-shot audio is ready keeps it quiet until resumed`() {
         lateinit var shadow: ShadowMediaPlayer
         ShadowMediaPlayer.setMediaInfoProvider { ShadowMediaPlayer.MediaInfo(10_000, 100) }

@@ -12,8 +12,10 @@ import app.conduit.android.data.ChatMutes
 import app.conduit.android.data.ChatMutesApi
 import app.conduit.android.data.CredentialStore
 import app.conduit.android.data.Credentials
+import app.conduit.android.data.FeedOrder
 import app.conduit.android.data.HiddenChatSources
 import app.conduit.android.data.NotifierPluginCapabilities
+import app.conduit.android.data.PinnedChatOrders
 import app.conduit.android.data.SessionManagement
 import app.conduit.android.data.SessionSource
 import app.conduit.android.data.SessionsFilter
@@ -81,7 +83,9 @@ data class SessionsUiState(
     val mutes: ChatMutes = ChatMutes(),
     /** The dashboard's chat categories; the Chats list draws a heading for each. */
     val categories: ChatCategories = ChatCategories(),
-    /** Folded headings, by `BotCategories.key`. */
+    val useFolders: Boolean = false,
+    /** Open folders and folded sections are independent, both keyed by `BotCategories.key`. */
+    val openFolders: Set<String> = emptySet(),
     val foldedCategories: Set<String> = emptySet(),
 ) {
     /** The category [session] is filed under. */
@@ -118,8 +122,8 @@ class SessionsViewModel(
     private val botWorkStore: BotWorkStore? = null,
     /** Offline disk cache for bot workstreams wiped on Delete Saved Chats / Remove Dashboard. */
     private val botWorkCache: BotWorkDiskCache? = null,
-    /** Clears delivered notifications when a chat is marked done, archived, or deleted from the list. */
-    private val onChatCleared: (profile: String, sessionId: String, includeWaiting: Boolean) -> Unit = { _, _, _ -> },
+    /** Clears what the phone shows of a chat marked Done, archived or deleted: its notifications and live turn. */
+    val onChatCleared: (profile: String, sessionId: String, includeWaiting: Boolean) -> Unit = { _, _, _ -> },
     /** Receives the visible dashboard chats and pin order for the launcher chat index. */
     private val onChatListChanged: ((List<SessionSummary>, List<String>) -> Unit)? = null,
     /** Called when the active sign-in's biometric lock setting toggles. */
@@ -130,6 +134,8 @@ class SessionsViewModel(
     private val categoryStore: ChatCategoriesStore? = null,
     /** What Show in Chats leaves out; null = feature off, as tests keep it. */
     private val hiddenSources: HiddenChatSources? = null,
+    /** The order set with Reorder pinned chats; null = not kept, as tests have it. */
+    private val pinOrders: PinnedChatOrders? = null,
 ) : ViewModel() {
 
     private data class ProfileSnapshot(
@@ -155,13 +161,30 @@ class SessionsViewModel(
     /** The listing's scheduled (cron) runs, split off so they list under Scheduled alone (iOS `cronSessions`). */
     private var cronRows: List<SessionSummary> = emptyList()
 
-    /** Pins drawn from the saved list: a live listing drops those the host no longer reports. */
-    private var savedPins: Set<String> = emptySet()
+    /** Pin changes the listing hasn't caught up with, by profile and chat. */
+    private val pendingPinsByProfile = mutableMapOf<String, MutableMap<String, Boolean>>()
+    private fun pendingPins(profile: String) = pendingPinsByProfile.getOrPut(profile) { mutableMapOf() }
+
+    /** How many times each chat was pinned or unpinned here, so a late answer can tell it is old. */
+    private val pinTurns = mutableMapOf<String, Int>()
 
     /** Pulse's home chat (iOS `pulseHomeChat`): its row never lists as a chat. */
     private var pulseHomeChatId: String? = null
     private var pulseHomeProfile: String? = null
     private var pulseHomeLoaded: Boolean = false
+
+    private var placesScope: Pair<String, String>? = null
+    private var places = PlacesState()
+
+    internal fun placesFor(dashboard: String, profile: String): PlacesState {
+        val scope = dashboard to profile
+        if (placesScope != scope) {
+            val sameDashboard = placesScope?.first == dashboard
+            placesScope = scope
+            places = PlacesState().also { if (sameDashboard) it.keepCount(places) }
+        }
+        return places
+    }
 
     /** Last profile confirmed by the connection; failed switches roll back here. */
     private var committedProfile: String = profileName()
@@ -191,6 +214,18 @@ class SessionsViewModel(
         // is asked again (iOS `SavedChatList`, OfflineChatCache.swift:211-232).
         seedFromCache(committedProfile)
         seedProfilesFromCache()
+        viewModelScope.launch {
+            connection.chatPinChanges.collect { change ->
+                if (change.dashboard != connection.savedCredentials()?.baseUrl) return@collect
+                profileSnapshots.remove(change.profile)
+                if (change.profile != currentProfile) return@collect
+                val row = (rows + cronRows).firstOrNull { change.id in it.pinIds } ?: return@collect
+                pendingPins(currentProfile)[row.id] = change.pinned
+                dropFromPinOrder(row)
+                val order = SessionManagement.withPin(_state.value.pinnedIds, row.id, change.pinned)
+                replaceRow(row.id, order) { it.copy(pinned = change.pinned) }
+            }
+        }
         // reload on StreamEvent.SessionsChanged, debounced 500 ms
         viewModelScope.launch {
             connection.events
@@ -201,6 +236,8 @@ class SessionsViewModel(
             sessionsChanged
                 .debounce(RELOAD_DEBOUNCE_MS)
                 .collect {
+                    // A read under way finishes first: a long list takes longer than a busy host waits between two changes.
+                    reloadJob?.join()
                     profileSnapshots.remove(_state.value.currentProfile)
                     reload()
                 }
@@ -228,7 +265,14 @@ class SessionsViewModel(
             }
         }
         categoryStore?.let { store ->
-            _state.update { it.copy(categories = store.categories.value, foldedCategories = store.folded.value) }
+            _state.update {
+                it.copy(
+                    categories = store.categories.value, foldedCategories = store.folded.value,
+                    useFolders = store.useFolders.value, openFolders = store.openFolders.value,
+                )
+            }
+            viewModelScope.launch { store.useFolders.collect { enabled -> _state.update { it.copy(useFolders = enabled) } } }
+            viewModelScope.launch { store.openFolders.collect { keys -> _state.update { it.copy(openFolders = keys) } } }
             viewModelScope.launch { store.categories.collect { filed -> _state.update { it.copy(categories = filed) } } }
             viewModelScope.launch { store.folded.collect { keys -> _state.update { it.copy(foldedCategories = keys) } } }
         }
@@ -257,6 +301,7 @@ class SessionsViewModel(
     /** Pull-to-refresh. */
     fun refresh() {
         categoryStore?.refresh()
+        connection.forgetWholeChatList()
         reloadJob?.cancel()
         reloadJob = viewModelScope.launch {
             profileSnapshots.remove(_state.value.currentProfile)
@@ -285,10 +330,24 @@ class SessionsViewModel(
         val extras = viewModelScope.launch { readExtras(current, includeProfiles, includePulse) }
         extrasJob = extras
         try {
-            val sessions = connection.sessions()
+            val listed = connection.sessions()
             if (generation != listingGeneration) return
             val fetchedAtMs = nowMs()
-            val order = SessionManagement.reconcilingPins(sessions, _state.value.pinnedIds, savedPins)
+            val previous = _state.value.pinnedIds
+            val pending = pendingPins(current)
+            val sessions = listed.map { row ->
+                // Ignore one stale answer after an unpin. Keep a new pin until Hermes lists it.
+                val change = pending[row.id]
+                if (row.pinned || change == false) pending.remove(row.id)
+                when {
+                    change == false && row.pinned -> row.copy(pinned = false)
+                    !row.pinReported && change == null && row.id in previous -> row.copy(pinned = true)
+                    else -> row
+                }
+            }
+            val pins = SessionManagement.reconcilingPins(sessions, previous, pending.keys)
+            pinOrders?.dropUnpinned(activeDashboardId(), current, pins, sessions)
+            val order = arranged(pins, sessions, current)
             // iOS fetches cron runs apart from the main list (`source=cron` vs
             // `exclude_sources=cron`, AppState+SessionCatalog.swift:759-823);
             // Connection's one listing carries both, so split them here.
@@ -354,7 +413,10 @@ class SessionsViewModel(
         }
         // Pulse's home chat (iOS `rememberPulseHome`): gateway-wide, read once per connection / refresh.
         if (includePulse) launch {
+            val previews = placesFor(activeDashboardId() ?: dashboardKey(), profile)
+            val asked = PulseReads.count
             val page = answerOrNull { connection.pulseApi()?.feed(proposals = false, looks = false) } ?: return@launch
+            if (previews.cards == null) previews.count(page.unseen, asked)
             pulseHomeChatId = page.homeChatId
             pulseHomeProfile = page.profile
             pulseHomeLoaded = true
@@ -365,8 +427,7 @@ class SessionsViewModel(
     /**
      * Draws the last saved list for this (dashboard, profile) until the live
      * listing lands. Presentation only: [reloadInternal]'s answer replaces
-     * it. Its pins show only while no others are known (iOS `isSessionPinned`),
-     * and [savedPins] lets that answer drop them.
+     * it. Its pins show only while no others are known (iOS `isSessionPinned`).
      */
     private fun seedFromCache(profile: String = profileName()): Boolean {
         val cached = cache?.loadList(dashboardKey(), profile) ?: return false
@@ -380,9 +441,9 @@ class SessionsViewModel(
             )
         }
         val order = _state.value.pinnedIds.ifEmpty {
-            cached.sessions.filter { it.pinned }.map { it.id }.also { savedPins = it.toSet() }
+            cached.sessions.filter { it.pinned }.map { it.id }
         }
-        publish(order = order)
+        publish(order = arranged(order, cached.sessions, profile))
         return true
     }
 
@@ -475,14 +536,19 @@ class SessionsViewModel(
     }
 
     /** The current rows with one changed, then the sections worked out again. */
-    private fun replaceRow(id: String, change: (SessionSummary) -> SessionSummary) {
+    private fun replaceRow(
+        id: String,
+        order: List<String> = _state.value.pinnedIds,
+        change: (SessionSummary) -> SessionSummary,
+    ) {
         rows = rows.map { if (it.id == id) change(it) else it }
         cronRows = cronRows.map { if (it.id == id) change(it) else it }
         profileSnapshots.remove(_state.value.currentProfile)
-        publish()
+        publish(order = order)
     }
 
     private fun dropRow(id: String) {
+        (rows + cronRows).firstOrNull { it.id == id }?.let { dropFromPinOrder(it) }
         rows = rows.filterNot { it.id == id }
         cronRows = cronRows.filterNot { it.id == id }
         profileSnapshots.remove(_state.value.currentProfile)
@@ -515,11 +581,22 @@ class SessionsViewModel(
         val pinned = session.id !in _state.value.pinnedIds
         val order = SessionManagement.withPin(_state.value.pinnedIds, session.id, pinned)
         profileSnapshots.remove(_state.value.currentProfile)
-        if (pinned) savedPins -= session.id
+        val profile = _state.value.currentProfile
+        val dashboard = activeDashboardId()
+        val turn = (pinTurns[session.id] ?: 0) + 1
+        pinTurns[session.id] = turn
+        // A new pin goes on top. An unpinned chat loses its place only once Hermes takes the unpin.
+        if (pinned) {
+            pendingPins(profile)[session.id] = true
+            dropFromPinOrder(session)
+        } else {
+            pendingPins(profile).remove(session.id)
+        }
         publish(order = order)
         viewModelScope.launch {
             try {
-                connection.setPinned(session.id, pinned, _state.value.currentProfile)
+                connection.setPinned(session.id, pinned, profile)
+                if (!pinned && pinTurns[session.id] == turn) dropFromPinOrder(session, profile, dashboard)
                 reloadInternal(clearError = false)
             } catch (t: Throwable) {
                 val where = if (pinned) "Pinned on this phone only." else "Unpinned on this phone only."
@@ -528,12 +605,30 @@ class SessionsViewModel(
         }
     }
 
-    /** A drag in the Reorder pinned chats sheet: [from] and [to] are places in the Pinned section. */
-    fun movePinned(from: Int, to: Int) {
-        val order = SessionManagement.moved(_state.value.pinnedIds, from, to)
-        if (order == _state.value.pinnedIds) return
+    /**
+     * Reorder pinned chats: the chat [id] goes to place [to] among those the sheet shows. Other
+     * pins can be in the order too (Pulse's home chat, a workstream's), so places there don't count.
+     */
+    fun movePinned(id: String, to: Int) {
+        // Until a profile switch commits, the chats shown can still be the last profile's.
+        if (_state.value.currentProfile != committedProfile) return
+        val shown = _state.value.pinnedAll.map { it.id }
+        val moved = SessionManagement.moved(shown, shown.indexOf(id), to)
+        if (moved == shown) return
         profileSnapshots.remove(_state.value.currentProfile)
-        publish(order = order)
+        publish(order = FeedOrder.merge(_state.value.pinnedIds, moved))
+        pinOrders?.save(activeDashboardId(), _state.value.currentProfile, _state.value.pinnedAll)
+    }
+
+    private fun arranged(pins: List<String>, sessions: List<SessionSummary>, profile: String): List<String> =
+        pinOrders?.arrange(activeDashboardId(), profile, pins, sessions) ?: pins
+
+    private fun dropFromPinOrder(
+        chat: SessionSummary,
+        profile: String = _state.value.currentProfile,
+        dashboard: String? = activeDashboardId(),
+    ) {
+        pinOrders?.drop(dashboard, profile, chat)
     }
 
     // --- archive / delete ---
@@ -659,6 +754,10 @@ class SessionsViewModel(
     /** Moves a heading one place ([step] -1 or 1) among the [shown] ones. */
     fun moveCategory(name: String, step: Int, shown: List<String>) = categoryStore?.move(name, step, shown)
 
+    fun setUseFolders(enabled: Boolean) { categoryStore?.setUseFolders(enabled) }
+
+    fun toggleFolder(name: String) { categoryStore?.toggleFolder(name) }
+
     fun toggleCategoryFold(name: String) = categoryStore?.toggleFold(name)
 
     // --- filters ---
@@ -676,6 +775,10 @@ class SessionsViewModel(
         _state.update { it.copy(sources = sources) }
         publish()
     }
+
+    /** What Show in Chats leaves out for [profile] on [dashboardId]: Chats > All asks for each chat's own. */
+    fun hiddenSourcesOf(dashboardId: String, profile: String): Set<SessionSource> =
+        hiddenSources?.get(dashboardId, profile).orEmpty()
 
     /** Filter > Show in Chats: the list leaves out the chats of [hidden] sources, for this dashboard and profile. */
     fun setHiddenSources(hidden: Set<SessionSource>) {
@@ -842,6 +945,8 @@ class SessionsViewModel(
         hiddenSourcesSync?.cancel()
         profileSnapshots.clear()
         pulseHomeLoaded = false
+        placesScope = null
+        places = PlacesState()
         pulseHomeChatId = null
         pulseHomeProfile = null
     }
@@ -929,12 +1034,12 @@ class SessionsViewModel(
     fun switchDashboard(id: String): Boolean {
         val registry = registry ?: return false
         val entry = registry.entry(id) ?: return false
-        val credentials = entry.credentials()
         resetLocalSessionState()
         // Nothing active while the outgoing dashboard is closed: its sign-in
         // is not Signed Out, only left.
         registry.setActive(null)
         connection.signOut()
+        val credentials = registry.takeSignIn(id)
         if (credentials == null) {
             credentialStore.remember(app.conduit.android.data.RememberedDashboard(entry.baseUrl, entry.username))
             return false
@@ -955,6 +1060,11 @@ class SessionsViewModel(
      * on failure.
      */
     fun addDashboard() = Unit
+
+    /** Saved Dashboards > Combine Dashboards: switches [id] in or out of the group. */
+    fun setDashboardCombined(id: String, on: Boolean) {
+        registry?.setCombined(id, on)
+    }
 
     fun renameDashboard(id: String, name: String) {
         registry?.rename(id, name)

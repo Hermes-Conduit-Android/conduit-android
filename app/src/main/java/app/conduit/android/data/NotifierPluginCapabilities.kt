@@ -133,6 +133,8 @@ data class NotifierPluginCapabilities(
         const val CAPABILITY_DASHBOARD_PROFILES = BotWorkApi.CAPABILITY_DASHBOARD_PROFILES
         const val CAPABILITY_WAITING_LIST = "waiting-list"
         const val CAPABILITY_HERMES_CALLS = "hermes-calls"
+        const val CAPABILITY_PULSE = "pulse"
+        const val CAPABILITY_BOT_DIRECTORY = "bot-directory"
         const val CAPABILITY_WORK_ADOPT = BotWorkApi.CAPABILITY_ADOPT
         const val CAPABILITY_WORK_CALL_ENDED = BotWorkApi.CAPABILITY_CALL_ENDED
         const val CAPABILITY_SHORTCUT_INBOX = "shortcut-inbox"
@@ -147,6 +149,9 @@ data class NotifierPluginCapabilities(
         const val CAPABILITY_PHONE_HEALTH_PROFILES = "phone-health-profiles"
         const val CAPABILITY_CRON_PUSH_OUTCOMES = "cron-push-outcomes"
         const val CAPABILITY_CONDUIT_SETTINGS = "conduit-settings"
+
+        /** Pastes a copy into another folder. A plugin without it ignores the folder and copies beside. */
+        const val CAPABILITY_WORKSPACE_COPY = "workspace-copy"
 
         /** Convenience builder for tests and fakes. */
         fun reported(

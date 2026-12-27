@@ -444,8 +444,8 @@ internal class AndroidDictationDriver(
     }
 
     companion object {
-        /** As iOS' `VoiceMessageRecorder.maximumDuration`: 15 minutes. */
-        const val MAXIMUM_MILLIS = 15 * 60 * 1000L
+        /** For a dictation left running. Only its words are kept, so it may last longer than iOS' 15 minutes. */
+        const val MAXIMUM_MILLIS = 60 * 60 * 1000L
         /** Generous settle after manual stop so formatted final segments can land. */
         const val SETTLE_MILLIS = 3_000L
         /** Brief trailing settle once a post-stop segment has already arrived. */

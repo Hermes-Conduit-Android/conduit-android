@@ -382,9 +382,9 @@ private fun FolderRow(
     }
 }
 
-/** One feed: its mark and name, then the handle that moves it. */
+/** A feed or Places section with its mark, name and move handle. */
 @Composable
-private fun ReorderRow(
+internal fun ReorderRow(
     name: String,
     handle: ReorderRowHandle?,
     mark: @Composable () -> Unit,
