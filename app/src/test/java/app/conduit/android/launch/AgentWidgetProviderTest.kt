@@ -1029,4 +1029,32 @@ class AgentWidgetProviderTest {
         assertEquals(PorterDuffColorFilter(android.graphics.Color.BLACK, PorterDuff.Mode.SRC_ATOP), chat.colorFilter)
         assertTrue(root.findViewById<ImageView>(R.id.widget_agent_fill).drawable is android.graphics.drawable.GradientDrawable)
     }
+
+    @Test
+    @Config(sdk = [28, 35])
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun pictureContrastHoldsAcrossTheGradientInBothDirections() {
+        val dark = AgentWidgetColors.palette(context, emptyMap(), picture = true)!!
+        assertEquals(android.graphics.Color.WHITE, dark.text)
+        val light = AgentWidgetColors(context, mapOf("background" to "#FFFFFF", "text" to "#000000"))
+        for (colors in listOf(dark, light)) {
+            val source = if (colors === dark) android.graphics.Color.WHITE else android.graphics.Color.BLACK
+            fun shaded(rtl: Boolean) = android.graphics.Bitmap.createBitmap(300, 200, android.graphics.Bitmap.Config.ARGB_8888).apply {
+                eraseColor(source)
+                AgentWidgetPictures.shade(this, 300f, colors, rtl)
+            }
+            val left = shaded(false)
+            val right = shaded(true)
+            if (android.os.Build.VERSION.SDK_INT < 31) assertEquals(0, left.getPixel(0, 0))
+            for (bitmap in listOf(left, right)) {
+                for (x in listOf(24, 150, 275)) for (y in listOf(10, 100, 190)) {
+                    for (ink in listOf(colors.text, colors.secondary)) {
+                        assertTrue(androidx.core.graphics.ColorUtils.calculateContrast(ink, bitmap.getPixel(x, y)) >= 4.5)
+                    }
+                }
+            }
+            assertTrue(left.getPixel(24, 10) != right.getPixel(24, 10))
+            assertTrue(left.getPixel(275, 10) != left.getPixel(275, 190))
+        }
+    }
 }

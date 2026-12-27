@@ -228,12 +228,14 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
   for ten seconds. A lock orders writes to the same key. Undo retires a
   queued save or follows a write already in progress.
   A single persisted job redraws placements at the next age or Undo
-  deadline without a network constraint. The chat button passes the
+  deadline or pending save expiry without a network constraint. Page
+  saves survive reboot. Undo rereads a bound page after a successful write. The chat button passes the
   saved dashboard and profile to the existing Bot Chat link handler.
   `AgentWidgetPictures` uses `WorkspaceApi.fileBytes` for the selected
-  file and caches it for a day. Only a sampled, top-aligned bitmap goes
-  to the launcher. Previews and placements share the colour checks.
-  The provider measures blocks at the placement width before adding them.
+  file after committing the new data. A failed read also waits a day
+  unless the user retries. The provider measures each launcher size
+  and shares a pixel budget across charts and top-aligned picture crops.
+  Previews and placements use the same shading and contrast checks.
 - **`ui/`**. Compose UI: `AppNav` (navigation host, routes above; calls `resolveWidgetLaunch` in `ui/WidgetLaunchRouting.kt` to
   switch a widget/shortcut link's saved dashboard and profile, including profile-scoped Talk links that match iOS's profile
   parameter on the voice intent, respecting saved credentials and the biometric lock), screens

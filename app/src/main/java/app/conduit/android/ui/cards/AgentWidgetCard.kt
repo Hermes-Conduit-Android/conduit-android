@@ -4,6 +4,9 @@ import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
 import android.os.Build
+import android.util.SizeF
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import android.widget.Toast
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
@@ -175,16 +178,23 @@ private val accent @Composable get() = LocalColors.current?.let { Color(it.accen
 internal fun AgentWidgetBlocks(spec: AgentWidgetSpec, state: AgentWidgetState, record: AgentWidgetRecord) {
     val name = spec.pictureName(state.data ?: spec.data)
     val context = LocalContext.current
-    val colors = spec.colors.takeIf { it.isNotEmpty() }?.let { AgentWidgetColors(context, it) }
-    if (name == null && colors == null) return PreviewBlocks(spec, state)
+    if (name == null && spec.colors.isEmpty()) return PreviewBlocks(spec, state)
     var requested by remember(record, name) { mutableStateOf(false) }
-    val bitmap by produceState<android.graphics.Bitmap?>(null, record, name, requested) {
-        if (name == null) return@produceState
-        value = if (requested) {
-            val app = context.applicationContext as? ConduitApp ?: return@produceState
-            AgentWidgetPictures.read(app, record, name)?.let(AgentWidgetPictures::decode)
-        } else if (record.id.isNotEmpty()) AgentWidgetPictures.cached(context, record) else null
+    val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
+    val bitmap by produceState<android.graphics.Bitmap?>(null, record, name, requested, rtl) {
+        value = if (name == null) null else withContext(Dispatchers.IO) {
+            val source = if (requested) {
+                val app = context.applicationContext as? ConduitApp ?: return@withContext null
+                AgentWidgetPictures.read(app, record, name)?.let(AgentWidgetPictures::decode)
+            } else if (record.id.isNotEmpty()) AgentWidgetPictures.cached(context, record) else null
+            if (source == null) return@withContext null
+            val density = context.resources.displayMetrics.density
+            AgentWidgetPictures.crops(source, listOf(SizeF(330f, 0f)), density, 1_000_000).values.single().also {
+                AgentWidgetPictures.shade(it, 330f, requireNotNull(AgentWidgetColors.palette(context, spec.colors, true)), rtl)
+            }
+        }
     }
+    val colors = AgentWidgetColors.palette(context, spec.colors, bitmap != null)
     Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
         .background(colors?.let { Color(it.background) } ?: Color.Transparent)) {
         bitmap?.let {

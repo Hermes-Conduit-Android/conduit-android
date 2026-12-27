@@ -15,6 +15,14 @@ import app.conduit.android.data.AgentWidgetBlock
 import app.conduit.android.data.AgentWidgetLogic
 
 internal class AgentWidgetColors(context: Context, colors: Map<String, String>) {
+    companion object {
+        fun palette(context: Context, colors: Map<String, String>, picture: Boolean): AgentWidgetColors? = when {
+            colors.isNotEmpty() -> AgentWidgetColors(context, colors)
+            picture -> AgentWidgetColors(context, mapOf("background" to "#0B1526", "text" to "#FFFFFF", "accent" to "#F8CA80"))
+            else -> null
+        }
+    }
+
     fun ink(fill: Int) = if (ColorUtils.calculateLuminance(fill) > 0.179) Color.BLACK else Color.WHITE
 
     val background = colors["background"]?.let(Color::parseColor) ?: context.getColor(R.color.widget_agent_surface)
@@ -24,6 +32,18 @@ internal class AgentWidgetColors(context: Context, colors: Map<String, String>) 
         .takeIf { ColorUtils.calculateContrast(it, background) >= 4.5 } ?: text
     val accent = colors["accent"]?.let(Color::parseColor) ?: context.getColor(R.color.widget_agent_accent)
     val button = colors["button"]?.let(Color::parseColor) ?: ColorUtils.blendARGB(background, text, 0.16f)
+
+    /** Even the lightest part of the overlay must work against either extreme. */
+    fun overlay(): Int {
+        for (alpha in 90..250 step 5) {
+            val layer = ColorUtils.setAlphaComponent(background, alpha)
+            if (listOf(Color.WHITE, Color.BLACK).all {
+                val behind = ColorUtils.compositeColors(layer, it)
+                ColorUtils.calculateContrast(text, behind) >= 4.6 && ColorUtils.calculateContrast(secondary, behind) >= 4.6
+            }) return layer
+        }
+        return background
+    }
 
     fun action(views: RemoteViews, id: Int, primary: Boolean = false) = with(views) {
         val fill = if (primary) accent else button

@@ -4,7 +4,11 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
+import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.Shader
+import android.os.Build
 import android.util.SizeF
 import kotlin.math.sqrt
 import android.util.LruCache
@@ -81,6 +85,22 @@ internal object AgentWidgetPictures {
             options.inSampleSize *= 2
         }
         return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+    }
+
+    fun shade(bitmap: Bitmap, widthDp: Float, colors: AgentWidgetColors, rtl: Boolean) {
+        val canvas = Canvas(bitmap)
+        val width = bitmap.width.toFloat()
+        val height = bitmap.height.toFloat()
+        val paint = Paint().apply {
+            shader = LinearGradient(if (rtl) 0f else width, 0f, if (rtl) width else 0f, height,
+                colors.overlay(), colors.background, Shader.TileMode.CLAMP)
+        }
+        canvas.drawPaint(paint)
+        if (Build.VERSION.SDK_INT < 31) {
+            val radius = 22f * width / widthDp
+            canvas.clipOutPath(Path().apply { addRoundRect(0f, 0f, width, height, radius, radius, Path.Direction.CW) })
+            canvas.drawColor(0, android.graphics.PorterDuff.Mode.CLEAR)
+        }
     }
 
     /** Equal crops share a bitmap. Split the pixel allowance across different aspect ratios. */

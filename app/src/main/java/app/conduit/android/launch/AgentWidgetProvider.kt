@@ -185,12 +185,17 @@ class AgentWidgetProvider : AppWidgetProvider() {
             // Leave room for the launcher and for the small progress strips.
             val budget = minOf(1_000_000, metrics.widthPixels * metrics.heightPixels / 2)
             val source = AgentWidgetPictures.cached(context, record)
+            val colors = AgentWidgetColors.palette(context, shown.colors, source != null)
             val charts = shown.blocks.count { it is AgentWidgetBlock.Chart }
             val chartPixels = budget / (if (source == null) 1 else 3) / sizes.size / charts.coerceAtLeast(1)
             val pictures = source?.let {
                 AgentWidgetPictures.crops(it, sizes, metrics.density, budget - chartPixels * sizes.size * charts)
             }
-            fun draw(size: SizeF) = placement(context, appWidgetId, record, shown, size, pictures?.get(size), chartPixels)
+            val rtl = context.resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL
+            pictures?.entries?.distinctBy { it.value }?.forEach { (size, bitmap) ->
+                AgentWidgetPictures.shade(bitmap, size.width, requireNotNull(colors), rtl)
+            }
+            fun draw(size: SizeF) = placement(context, appWidgetId, record, shown, size, pictures?.get(size), chartPixels, colors)
             if (sizes.size == 1) return draw(sizes.first())
             return if (Build.VERSION.SDK_INT >= 31) RemoteViews(sizes.associateWith(::draw))
             else RemoteViews(draw(sizes.first()), draw(sizes.last()))
@@ -215,13 +220,12 @@ class AgentWidgetProvider : AppWidgetProvider() {
 
         private fun placement(
             context: Context, appWidgetId: Int, record: AgentWidgetRecord, shown: AgentWidgetSpec, size: SizeF,
-            picture: Bitmap?, chartPixels: Int,
+            picture: Bitmap?, chartPixels: Int, colors: AgentWidgetColors?,
         ): RemoteViews {
             val width = size.width.roundToInt().coerceIn(100, 1200)
             val height = size.height.roundToInt()
             val views = RemoteViews(context.packageName, R.layout.widget_agent)
             views.removeAllViews(R.id.widget_agent_blocks)
-            val colors = shown.colors.takeIf { it.isNotEmpty() }?.let { AgentWidgetColors(context, it) }
             views.setViewVisibility(R.id.widget_agent_fill, if (colors == null) View.GONE else View.VISIBLE)
             if (colors != null) {
                 views.setInt(R.id.widget_agent_fill, "setColorFilter", colors.background)
