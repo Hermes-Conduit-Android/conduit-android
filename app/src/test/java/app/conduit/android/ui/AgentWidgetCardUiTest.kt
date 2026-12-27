@@ -152,6 +152,17 @@ class AgentWidgetCardUiTest {
     }
 
     @Test
+    fun picturePermissionsNameEveryFileOncePerFolder() {
+        val files = (1..9).associate { "scene$it" to "/art/$it.png" }
+        val widget = spec.copy(pictures = files + ("sky" to "~/sky.png"))
+        val line = "Reads 9 pictures from the dashboard folder \"/art/\": " + (1..9).joinToString { "$it.png" }
+        assertEquals(listOf(line, "Reads dashboard picture \"~/sky.png\""), permissions(widget))
+        composeRule.setContent { AgentWidgetCard(widget, dashboardId = "dash") }
+        composeRule.onNodeWithText(line, substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Add to home screen").assertIsDisplayed()
+    }
+
+    @Test
     fun cardNamesPicturesBeforeReadingThem() {
         val spec = todayWidget.copy(pictures = mapOf("dim" to "~/art/dim.png"), picture = "dim")
         composeRule.setContent { AgentWidgetCard(spec, dashboardId = "dash") }
