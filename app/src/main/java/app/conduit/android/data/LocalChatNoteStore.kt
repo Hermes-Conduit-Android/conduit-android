@@ -30,7 +30,7 @@ class LocalChatNoteStore(
     private val maxBytes: Int = MAX_BYTES,
     private val files: SealedFiles = SealedFiles(),
 ) {
-    /** Changes to a file that couldn't be opened, made once it can be. */
+    /** Changes to a file that couldn't be opened or written, made once it can be. */
     private val waiting = mutableMapOf<File, MutableList<(MutableList<LocalChatNote>) -> List<LocalChatNote>>>()
 
     @Synchronized
@@ -93,6 +93,10 @@ class LocalChatNoteStore(
             ?.forEach(::deleteAndPrune)
     }
 
+    /** Runs [wipe] with no change half made, which would put the old notes back after it. */
+    @Synchronized
+    internal fun between(wipe: () -> Unit) = wipe()
+
     internal fun isNotes(file: File): Boolean = file.name == FILE_NAME
 
     /** Seals a notes file an older build left readable; under this store's lock, so no change made meanwhile is undone. */
@@ -119,7 +123,9 @@ class LocalChatNoteStore(
     private fun edit(dashboard: String, update: (MutableList<LocalChatNote>) -> List<LocalChatNote>) {
         val file = notesFile(dashboard) ?: return
         catchUp(file)
-        if (files.isLocked(file)) waiting.getOrPut(file) { mutableListOf() } += update else change(file, update)
+        // Behind those still waiting, so they are made in the order they came. One that couldn't be saved waits too.
+        val isMade = file !in waiting && !files.isLocked(file) && change(file, update)
+        if (!isMade && file.isFile) waiting.getOrPut(file) { mutableListOf() } += update
     }
 
     private fun catchUp(file: File) {

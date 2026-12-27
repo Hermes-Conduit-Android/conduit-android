@@ -112,10 +112,10 @@ class OfflineChatKeeper(
     }
 
     /** Another account signs in at the same address: what the last one chose isn't its choice. False when that couldn't be cleared. */
-    fun forget(address: String): Boolean {
+    suspend fun forget(address: String): Boolean = withContext(dispatcher) {
         // The copies are filed under the address as it was typed.
         val dashboard = dashboard()?.takeIf { ChatCache.normalizeDashboard(it) == ChatCache.normalizeDashboard(address) } ?: address
-        return cache.forgetOfflineChats(dashboard).also { if (it) onScheduleChanged() }
+        cache.forgetOfflineChats(dashboard).also { if (it) onScheduleChanged() }
     }
 
     /** Runs in the app's own scope; unless [now], not again soon after a run that finished. */

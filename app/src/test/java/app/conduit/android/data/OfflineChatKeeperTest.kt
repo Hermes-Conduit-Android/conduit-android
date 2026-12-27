@@ -97,6 +97,7 @@ class OfflineChatKeeperTest {
         cache.setOfflineChats(home, OfflineChats(wifiOnly, bots.toMap()))
 
     private fun run() = runBlocking { keeper().run() }
+    private fun forget() = runBlocking { keeper().forget(home) }
     private fun kept(profile: String = "default") = cache.savedChats(home, profile).map { it.sessionId }.toSet()
     private fun find(query: String, profile: String = "default") = SavedChatSearch.search(cache, listOf(ChatScope(home, profile)), query)!!.hits
 
@@ -323,7 +324,7 @@ class OfflineChatKeeperTest {
         chats["default"] = listOf(HostChat("a", 1.0, listOf("hi")))
         turnOn("default" to OfflineBot(30))
         run()
-        keeper().forget(home)
+        forget()
         assertEquals(OfflineChats(), cache.offlineChats(home))
         assertEquals(emptySet<String>(), kept())
     }
@@ -408,10 +409,10 @@ class OfflineChatKeeperTest {
         turnOn("default" to OfflineBot(30))
         run()
         key.available = false
-        assertFalse(keeper().forget(home))
+        assertFalse(forget())
         key.available = true
         assertEquals(setOf("a"), kept())
-        assertTrue(keeper().forget(home))
+        assertTrue(forget())
         assertEquals(OfflineChats(), cache.offlineChats(home))
         assertEquals(emptySet<String>(), kept())
     }
@@ -420,7 +421,7 @@ class OfflineChatKeeperTest {
     fun `without Offline chats another account never waits for the key`() {
         cache.saveTranscript(home, "default", "opened", listOf(ChatMessage("1", Role.User, "mine", timestamp = 1.0)))
         key.available = false
-        assertTrue(keeper().forget(home))
+        assertTrue(forget())
     }
 
     @Test
@@ -478,17 +479,17 @@ class OfflineChatKeeperTest {
         val folder = root.walkTopDown().single { it.isFile && it.name.startsWith("chat-") }.parentFile!!
         assertTrue(folder.setWritable(false))
         try {
-            assertFalse(keeper().forget(home))
+            assertFalse(forget())
             assertEquals(OfflineChats(), cache.offlineChats(home))
-            assertFalse(keeper().forget(home))
+            assertFalse(forget())
             // A folder that can't be listed isn't an empty one.
             assertTrue(folder.setWritable(true) && folder.setReadable(false))
-            assertFalse(keeper().forget(home))
+            assertFalse(forget())
         } finally {
             folder.setWritable(true)
             folder.setReadable(true)
         }
-        assertTrue(keeper().forget(home))
+        assertTrue(forget())
         assertEquals(emptySet<String>(), kept())
     }
 }

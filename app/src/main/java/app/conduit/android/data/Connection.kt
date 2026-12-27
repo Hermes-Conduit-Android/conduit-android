@@ -1254,7 +1254,7 @@ class Connection(
      * durable outbox revocation succeeded; returning false aborts the replacement sign-in.
      */
     @Volatile
-    var onDashboardCredentialsReplaced: ((String) -> Boolean)? = null
+    var onDashboardCredentialsReplaced: (suspend (String) -> Boolean)? = null
 
     private fun authIdentityChanged(previous: AuthMode?, next: AuthMode?): Boolean {
         if (previous == null && next == null) return false

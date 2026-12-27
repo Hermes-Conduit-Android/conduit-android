@@ -109,10 +109,17 @@ class ChatCache(
     val enabled: Boolean get() = effectiveRoot != null
 
     /** Device-local chat notes kept in the same dashboard scopes as this cache. */
-    val localNotes: LocalChatNoteStore by lazy { ensureMigrated(); LocalChatNoteStore(effectiveRoot, files = files) }
+    val localNotes: LocalChatNoteStore
+        @Synchronized get() = notesStore ?: run { ensureMigrated(); LocalChatNoteStore(effectiveRoot, files = files) }.also { notesStore = it }
+    private var notesStore: LocalChatNoteStore? = null
 
     /** The Passwords & logins lists kept in the same scopes, metadata only. */
-    val vaults: KeptVaults by lazy { ensureMigrated(); KeptVaults(effectiveRoot, files) }
+    val vaults: KeptVaults
+        @Synchronized get() = vaultsStore ?: run { ensureMigrated(); KeptVaults(effectiveRoot, files) }.also { vaultsStore = it }
+    private var vaultsStore: KeptVaults? = null
+
+    /** The two stores above write in these folders under locks of their own, always taken after this cache's. */
+    private fun betweenChanges(wipe: () -> Unit) = localNotes.between { vaults.between(wipe) }
 
     /**
      * Each saved transcript's newest shown message ([SessionSubtitle]),
@@ -366,10 +373,10 @@ class ChatCache(
      */
     fun savedChats(dashboard: String, profile: String): List<SavedChat> {
         ensureMigrated()
-        return savedChats(scopeDirectory(dashboard, profile) ?: return emptyList())
+        return savedChats(transcriptFiles(scopeDirectory(dashboard, profile) ?: return emptyList()))
     }
 
-    private fun savedChats(directory: File): List<SavedChat> = transcriptFiles(directory)
+    private fun savedChats(files: Array<File>): List<SavedChat> = files
         .sortedByDescending { it.lastModified() }
         .mapNotNull { file -> head(file)?.let { SavedChat(file, it) }?.takeIf { it.sessionId.isNotEmpty() } }
 
@@ -517,7 +524,7 @@ class ChatCache(
     private fun dropAllFetched(dashboard: String): Boolean {
         val folder = File(effectiveRoot ?: return true, scopeKey(dashboard)).takeIf { it.exists() } ?: return true
         val profiles = folder.listFiles { f -> f.isDirectory } ?: return false
-        return profiles.map { it.listFiles() != null && dropFetched(savedChats(it)) { false } }.all { it }
+        return profiles.map { profile -> profile.listFiles(::isTranscript)?.let { dropFetched(savedChats(it)) { false } } ?: false }.all { it }
     }
 
     private fun dropFetched(chats: List<SavedChat>, keep: (SavedChat) -> Boolean): Boolean {
@@ -603,11 +610,13 @@ class ChatCache(
     @Synchronized
     fun wipeAll() {
         ensureMigrated()
-        files.wipe {
-            effectiveRoot?.deleteRecursively()
-            // A migration that fell back (or a both-exist cleanup that could
-            // not finish) must not leave the old location behind a sign-out.
-            legacyRoot?.takeIf { it.absolutePath != effectiveRoot?.absolutePath }?.deleteRecursively()
+        betweenChanges {
+            files.wipe {
+                effectiveRoot?.deleteRecursively()
+                // A migration that fell back (or a both-exist cleanup that could
+                // not finish) must not leave the old location behind a sign-out.
+                legacyRoot?.takeIf { it.absolutePath != effectiveRoot?.absolutePath }?.deleteRecursively()
+            }
         }
         if (latestSnippets.isNotEmpty()) {
             latestSnippets.clear()
@@ -626,8 +635,10 @@ class ChatCache(
         var forgot = false
         for (key in setOf(scopeKey(dashboard), scopeKey(normalized))) {
             val dir = File(rootDir, key)
-            dir.deleteRecursively()
-            legacy?.let { File(it, key).deleteRecursively() }
+            betweenChanges {
+                dir.deleteRecursively()
+                legacy?.let { File(it, key).deleteRecursively() }
+            }
             val prefix = dir.absolutePath + File.separator
             if (latestSnippets.keys.removeAll { it.startsWith(prefix) }) forgot = true
         }
@@ -649,7 +660,9 @@ class ChatCache(
     private fun offlineFile(dashboard: String): File? = botsFile(dashboard)?.resolveSibling(OFFLINE_FILE)
 
     private fun transcriptFiles(directory: File): Array<File> =
-        directory.listFiles { f -> f.isFile && f.name.startsWith("chat-") && f.name.endsWith(".json") } ?: emptyArray()
+        directory.listFiles(::isTranscript) ?: emptyArray()
+
+    private fun isTranscript(file: File): Boolean = file.isFile && file.name.startsWith("chat-") && file.name.endsWith(".json")
 
     private fun transcriptFile(dashboard: String, profile: String, sessionId: String): File? =
         File(scopeDirectory(dashboard, profile) ?: return null, "chat-" + scopeKey(sessionId) + ".json")

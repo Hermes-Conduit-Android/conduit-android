@@ -6,7 +6,9 @@ import app.conduit.android.proto.SessionSummary
 import app.conduit.android.proto.ToolStep
 import java.io.File
 import java.security.SecureRandom
+import java.util.concurrent.CountDownLatch
 import javax.crypto.SecretKey
+import kotlin.concurrent.thread
 import javax.crypto.spec.SecretKeySpec
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -230,7 +232,26 @@ class ChatCacheSealingTest {
         val inTheWay = File(file.path + ".tmp").apply { mkdirs() }
         File(inTheWay, "x").writeText("x")
         assertEquals(listOf("first"), cache.localNotes.load(home).map { it.content })
+        // Made after the ones that wait: "n2" isn't in the file yet.
+        cache.localNotes.remove(home, "n2")
+        cache.localNotes.upsert(home, note.copy(id = "n3", content = "third"))
         inTheWay.deleteRecursively()
-        assertEquals(listOf("first", "second"), cache.localNotes.load(home).map { it.content })
+        assertEquals(listOf("first", "third"), cache.localNotes.load(home).map { it.content })
+    }
+
+    @Test
+    fun `a change under way when everything is wiped leaves nothing behind`() {
+        val cache = sealed()
+        val note = LocalChatNote("n1", "default", "s1", 1.0, "first")
+        repeat(40) { round ->
+            repeat(20) { cache.localNotes.upsert(home, note.copy(id = "old$it")) }
+            val start = CountDownLatch(1)
+            val change = thread { start.await(); cache.localNotes.remove(home, "old3") }
+            val wipe = thread { start.await(); cache.wipeAll() }
+            start.countDown()
+            change.join()
+            wipe.join()
+            assertEquals("round $round", emptyList<File>(), files())
+        }
     }
 }

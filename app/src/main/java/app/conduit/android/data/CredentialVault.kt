@@ -332,6 +332,10 @@ class KeptVaults(private val root: File?, private val files: SealedFiles = Seale
         if (files.isLocked(file)) file.delete() else load(dashboard, profile)?.let { write(file, edit(it)) }
     }
 
+    /** Runs [wipe] with no change half made, which would put the old list back after it. */
+    @Synchronized
+    internal fun between(wipe: () -> Unit) = wipe()
+
     /** Seals a list an older build left readable; under this store's lock, so no change made meanwhile is undone. */
     @Synchronized
     internal fun seal(file: File) {
