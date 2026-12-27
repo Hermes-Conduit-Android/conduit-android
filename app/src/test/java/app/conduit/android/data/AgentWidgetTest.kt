@@ -712,4 +712,29 @@ class AgentWidgetTest {
         assertEquals("No steps yet", (blocks().first() as AgentWidgetBlock.Text).value)
         assertEquals("340", (blocks()[1] as AgentWidgetBlock.Stat).value)
     }
+
+    @Test
+    fun widgetTapIsOptionalAndCannotGrantAnActionOrNameAnotherPage() {
+        fun parse(tap: String, extra: String = "") = AgentWidgetParse.parse(
+            """{"title":"Today","tap":$tap,$extra"blocks":[{"type":"text","value":"Ready"}]}""",
+        )
+        val page = """{"kind":"page","page":"today"}"""
+        for (target in listOf(page, """{"kind":"chat"}""", """{"kind":"open","url":"https://example.com/today"}""")) {
+            val spec = parse(target)!!
+            assertNotNull(spec.tap)
+            assertEquals(spec, AgentWidgetParse.fromJson(AgentWidgetParse.toJson(spec)))
+            assertNull(spec.binding)
+            assertTrue(spec.blocks.none { it is AgentWidgetBlock.Button })
+        }
+        assertNull(todayWidget.tap)
+        assertFalse("tap" in AgentWidgetParse.toJson(todayWidget))
+        assertEquals(AgentWidgetTap.Page("today"), parse(page, """"binding":$page,""")!!.tap)
+        assertNull(parse(page, """"binding":{"kind":"page","page":"other"},"""))
+        val buttons = AgentWidgetParse.toJson(todayWidget.copy(binding = null, tap = AgentWidgetTap.Page("other")))
+        assertNull(AgentWidgetParse.fromJson(buttons))
+        assertNull(parse("""{"kind":"page","page":"$.id"}"""))
+        assertNull(parse("""{"kind":"unknown"}"""))
+        assertNull(parse("""{"kind":"open","url":"file:///today"}"""))
+        assertNull(parse("""{"kind":"open","url":"https://example.com/${"a".repeat(500)}"}"""))
+    }
 }

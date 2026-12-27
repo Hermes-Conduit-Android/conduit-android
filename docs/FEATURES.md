@@ -501,6 +501,7 @@ saves a string under one key. Neither uses the daily call allowance.
 ```conduit-widget
 {
   "title": "Today",
+  "tap": {"kind": "page", "page": "today"},
   "chat": true,
   "pictures": {"dim": "~/art/dim.png", "bright": "~/art/bright.webp"},
   "picture": "$.scene",
@@ -540,6 +541,15 @@ saves a string under one key. Neither uses the daily call allowance.
   Pictures without custom colours use light text on a dark background.
   The card lists the files
   before you add the widget. Tap **Preview picture** to load one.
+- `tap` sets what opens when you tap the widget outside its controls.
+  Use `{"kind":"page","page":"today"}` to view a Live Page full screen,
+  `{"kind":"chat"}` for Bot Chat, or
+  `{"kind":"open","url":"https://example.com/today"}` for a web link.
+  Use a literal page ID matching any page binding and buttons. The viewer
+  is read-only. Only a separate page button can save. Web links follow
+  the same HTTP and HTTPS rules and 500-character limit as open buttons.
+  Leave out `tap` to open widget settings. The card shows the target
+  before you add or update the widget. The input block still opens settings.
 - `"chat": true` adds a button for Bot Chat on this widget’s dashboard and
   profile. While locked, a tap opens Conduit.
 - `health` lists today's Health Connect totals. For example, use
@@ -605,8 +615,8 @@ dark mode. A new widget is three cells tall. A short list widget may hide
 the title to fit its buttons. Blocks that do not fit are left out.
 Make the widget taller to see more items.
 
-Each widget has a page (tap the widget anywhere but on a control, or **Open** on the chat
-card) with a preview, **Tell the agent what to change** (the agent replies
+Tap **Open** on the chat card to edit a widget, even if its home-screen
+tap opens something else. Widget settings include a preview, **Tell the agent what to change** (the agent replies
 with an updated spec, keeping the widget's `id`; the page shows the proposed
 widget and what it would do, and nothing changes until you tap **Apply
 changes**), the permissions it uses, and Delete. Guardrails: at most 30 agent calls per widget per day

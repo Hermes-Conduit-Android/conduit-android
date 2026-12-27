@@ -23,6 +23,20 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.put
 
+sealed interface AgentWidgetTap {
+    data class Page(val page: String) : AgentWidgetTap
+    data object Chat : AgentWidgetTap
+    data class Open(val url: String) : AgentWidgetTap
+
+    val key: String get() = AgentWidgetLogic.fingerprint(toString())
+
+    val label: String get() = when (this) {
+        is Page -> trf("Tap opens Live Page \"%s\"", page)
+        Chat -> tr("Tap opens Bot Chat")
+        is Open -> trf("Tap opens %s", url)
+    }
+}
+
 /**
  * An agent-built home-screen widget (#365): the agent replies in chat with a
  * small declarative spec in a ```conduit-widget fence, Conduit draws it as a
@@ -47,6 +61,7 @@ data class AgentWidgetSpec(
     val pictures: Map<String, String> = emptyMap(),
     val picture: String? = null,
     val chat: Boolean = false,
+    val tap: AgentWidgetTap? = null,
     val maxAge: MaxAge? = null,
     val health: Set<WidgetTotal> = emptySet(),
     val visibility: Map<String, Visibility> = emptyMap(),
@@ -340,7 +355,14 @@ object AgentWidgetParse {
             page = id
             return true
         }
-        if (!allowed(root.obj("binding"))) return null
+        val target = root.obj("tap")
+        if (!allowed(root.obj("binding")) || !allowed(target)) return null
+        val tap = when (target?.string("kind")?.trim()?.lowercase(Locale.US)) {
+            "page" -> AgentWidgetTap.Page(page ?: return null)
+            "chat" -> AgentWidgetTap.Chat
+            "open" -> AgentWidgetTap.Open(target.webUrl("url") ?: return null)
+            else -> if ("tap" !in root) null else return null
+        }
         for (obj in rawBlocks.filterIsInstance<JsonObject>()) {
             if (!allowed(obj.obj("binding")) || !allowed(obj.obj("action"))) return null
             for (button in (obj["buttons"] as? JsonArray).orEmpty()) {
@@ -388,6 +410,7 @@ object AgentWidgetParse {
                 ) return@mapNotNull null
                 name to path
             }.toMap(),
+            tap = tap,
             chat = root["chat"] == JsonPrimitive(true),
             maxAge = root.obj("max_age")?.let {
                 AgentWidgetSpec.MaxAge(it.path("time") ?: return null, it.integer("minutes")?.takeIf { n -> n > 0 } ?: return null)
@@ -556,6 +579,15 @@ object AgentWidgetParse {
         if (spec.pictures.isNotEmpty()) put("pictures", buildJsonObject { spec.pictures.forEach { (k, v) -> put(k, v) } })
         if (spec.health.isNotEmpty()) put("health", JsonArray(spec.health.map { JsonPrimitive(it.key) }))
         if (spec.chat) put("chat", true)
+        spec.tap?.let { tap ->
+            put("tap", buildJsonObject {
+                when (tap) {
+                    is AgentWidgetTap.Page -> { put("kind", "page"); put("page", tap.page) }
+                    AgentWidgetTap.Chat -> put("kind", "chat")
+                    is AgentWidgetTap.Open -> { put("kind", "open"); put("url", tap.url) }
+                }
+            })
+        }
         if (!spec.showTitle) put("show_title", false)
         put("refresh_minutes", spec.refreshMinutes)
         spec.binding?.let { put("binding", bindingJson(it)) }
@@ -1013,7 +1045,7 @@ object AgentWidgetLogic {
         return fingerprint(text)
     }
 
-    private fun fingerprint(text: String): String {
+    internal fun fingerprint(text: String): String {
         val digest = java.security.MessageDigest.getInstance("SHA-256")
             .digest(text.toByteArray(Charsets.UTF_8))
         return digest.take(8).joinToString("") { "%02x".format(it) }
