@@ -105,7 +105,7 @@ class OfflineChatKeeperTest {
         chats["default"] = listOf(HostChat("a", 1.0, listOf("hi")))
         assertEquals(OfflineChatKeeper.Outcome.DONE, run())
         assertEquals(emptyList<String>(), asked)
-        assertFalse(keeper().isOn())
+        assertEquals(false, keeper().isOn())
     }
 
     @Test
@@ -338,7 +338,7 @@ class OfflineChatKeeperTest {
         runBlocking { keeper.run() }
         assertEquals(listOf(null, OfflineChatKeeper.Progress("default", 0, 2), OfflineChatKeeper.Progress("default", 1, 2)), seen)
         assertNull(keeper.progress.value)
-        assertTrue(keeper.isOn())
+        assertEquals(true, keeper.isOn())
     }
 
     @Test
@@ -393,16 +393,34 @@ class OfflineChatKeeperTest {
     }
 
     @Test
-    fun `another account at the address starts with every bot off, even while the key can't be had`() = runTest {
+    fun `another account at the address waits until what was fetched can be removed`() {
         chats["default"] = listOf(HostChat("a", 1.0, listOf("hi")))
         turnOn("default" to OfflineBot(30))
         run()
         key.available = false
-        assertTrue(keeper(this).forget(home))
+        assertFalse(keeper().forget(home))
         key.available = true
+        assertEquals(setOf("a"), kept())
+        assertTrue(keeper().forget(home))
         assertEquals(OfflineChats(), cache.offlineChats(home))
-        assertTrue(keeper(this).forget(home))
         assertEquals(emptySet<String>(), kept())
+    }
+
+    @Test
+    fun `without Offline chats another account never waits for the key`() {
+        cache.saveTranscript(home, "default", "opened", listOf(ChatMessage("1", Role.User, "mine", timestamp = 1.0)))
+        key.available = false
+        assertTrue(keeper().forget(home))
+    }
+
+    @Test
+    fun `whether a bot is on isn't known while the key can't be had`() {
+        turnOn("default" to OfflineBot(30))
+        assertEquals(true, keeper().isOn())
+        key.available = false
+        assertNull(keeper().isOn())
+        dashboard = null
+        assertEquals(false, keeper().isOn())
     }
 
     @Test

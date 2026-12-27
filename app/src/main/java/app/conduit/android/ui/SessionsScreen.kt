@@ -169,6 +169,7 @@ import app.conduit.android.data.CategorizedChats
 import app.conduit.android.data.ChatCategories
 import app.conduit.android.data.ChatScope
 import app.conduit.android.data.CombinedDashboard
+import app.conduit.android.data.SavedChatSearch
 import app.conduit.android.data.CombinedWait
 import app.conduit.android.data.DashboardMark
 import app.conduit.android.data.ChatListSections
@@ -1290,7 +1291,8 @@ fun SessionsScreen(
                                         }
                                     fun farMember(scope: ChatScope) = farMembers.firstOrNull { it.link.savedCredentials()?.baseUrl == scope.dashboard }
                                     val savedResults by savedMessages(appInstance?.chatCache, savedScopes, searchQuery)
-                                    val savedSearch = if (searchQuery.isBlank() || appInstance == null) null else {
+                                    val hasWords = remember(searchQuery) { SavedChatSearch.words(searchQuery).isNotEmpty() }
+                                    val savedSearch = if (!hasWords || appInstance == null) null else {
                                         SavedSearch(
                                             results = savedResults,
                                             botName = { scope ->

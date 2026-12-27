@@ -296,11 +296,11 @@ class ConduitApp : Application() {
     /** Keeps [OfflineChatsJobService] armed while a bot of the signed-in dashboard is on in Offline chats. */
     private fun syncOfflineChatsSchedule() {
         appScope.launch(Dispatchers.IO) {
-            when {
-                // Locked, the choice can't be told: what is scheduled stays, and does nothing until the unlock.
-                appLock.locked.value -> Unit
-                offlineChatKeeper.isOn() -> OfflineChatsJobService.schedule(this@ConduitApp, offlineChatKeeper.wifiOnly())
-                else -> OfflineChatsJobService.cancel(this@ConduitApp)
+            // While the choice can't be told, what is scheduled stays, and does nothing until it can.
+            when (if (appLock.locked.value) null else offlineChatKeeper.isOn()) {
+                null -> Unit
+                true -> OfflineChatsJobService.schedule(this@ConduitApp, offlineChatKeeper.wifiOnly())
+                false -> OfflineChatsJobService.cancel(this@ConduitApp)
             }
         }
     }

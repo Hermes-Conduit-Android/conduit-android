@@ -124,17 +124,20 @@ class LocalChatNoteStore(
 
     private fun catchUp(file: File) {
         if (files.isLocked(file)) return
-        val updates = waiting.remove(file) ?: return
-        // Gone since: wiped, and the changes with it.
-        if (file.isFile) change(file) { records -> updates.fold(records) { now, update -> update(now).toMutableList() } }
+        val updates = waiting[file] ?: return
+        // A file gone since was wiped, and the changes with it. One that can't be written now, on a full disk, is tried again.
+        val isDone = !file.isFile || change(file) { records -> updates.fold(records) { now, update -> update(now).toMutableList() } }
+        if (isDone) waiting.remove(file)
     }
 
-    private fun change(file: File, update: (MutableList<LocalChatNote>) -> List<LocalChatNote>) {
+    /** False when what changed couldn't be saved. */
+    private fun change(file: File, update: (MutableList<LocalChatNote>) -> List<LocalChatNote>): Boolean {
         val current = read(file)
         val next = update(current.toMutableList())
-        if (next != current) {
-            if (next.isEmpty()) deleteAndPrune(file) else files.write(file, json.encodeToString(next))
-        }
+        if (next == current) return true
+        if (next.isNotEmpty()) return files.write(file, json.encodeToString(next))
+        deleteAndPrune(file)
+        return !file.exists()
     }
 
     private fun notesFile(dashboard: String): File? =

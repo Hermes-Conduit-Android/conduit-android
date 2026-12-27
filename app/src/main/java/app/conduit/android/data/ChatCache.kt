@@ -449,13 +449,19 @@ class ChatCache(
         return files.write(offlineFile(dashboard) ?: return false, offlineJson.encodeToString(OfflineChats.serializer(), chats))
     }
 
-    /** Turns every bot of the dashboard off, which needs no key. False when the choice is still there. */
+    /**
+     * Turns every bot of the dashboard off and forgets what was fetched for them. False when that can't
+     * be done now: without the key, the chats fetched ahead can't be told from those the user opened.
+     */
     @Synchronized
-    fun clearOfflineChats(dashboard: String): Boolean {
+    fun forgetOfflineChats(dashboard: String): Boolean {
         ensureMigrated()
-        val file = offlineFile(dashboard) ?: return true
-        file.delete()
-        return !file.exists()
+        val file = offlineFile(dashboard)?.takeIf { it.isFile } ?: return true
+        if (files.isLocked(file)) return false
+        // First, so a chat still being fetched isn't saved after the others are gone.
+        if (!file.delete()) return false
+        dropAllFetched(dashboard)
+        return true
     }
 
     enum class Kept { SAVED, UNWANTED, FULL, FAILED }
@@ -508,7 +514,7 @@ class ChatCache(
     }
 
     /** As [dropFetched], for every bot of the dashboard. */
-    fun dropAllFetched(dashboard: String) {
+    private fun dropAllFetched(dashboard: String) {
         ensureMigrated()
         val profiles = File(effectiveRoot ?: return, scopeKey(dashboard)).listFiles { f -> f.isDirectory }.orEmpty()
         profiles.forEach { dropFetched(savedChats(it)) { false } }

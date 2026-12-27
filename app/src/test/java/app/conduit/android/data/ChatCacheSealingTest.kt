@@ -216,4 +216,21 @@ class ChatCacheSealingTest {
         key.available = true
         assertNull(cache.vaults.load(home, "default"))
     }
+
+    @Test
+    fun `note changes that waited for the key also wait for a disk that takes them`() {
+        val cache = sealed()
+        val note = LocalChatNote("n1", "default", "s1", 1.0, "first")
+        cache.localNotes.upsert(home, note)
+        key.available = false
+        cache.localNotes.upsert(home, note.copy(id = "n2", content = "second"))
+        key.available = true
+        // A folder where the new file is written first: no write gets through.
+        val file = files().single { it.name == "local-notes.json" }
+        val inTheWay = File(file.path + ".tmp").apply { mkdirs() }
+        File(inTheWay, "x").writeText("x")
+        assertEquals(listOf("first"), cache.localNotes.load(home).map { it.content })
+        inTheWay.deleteRecursively()
+        assertEquals(listOf("first", "second"), cache.localNotes.load(home).map { it.content })
+    }
 }

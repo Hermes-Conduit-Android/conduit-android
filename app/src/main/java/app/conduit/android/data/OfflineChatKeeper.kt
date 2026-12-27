@@ -86,8 +86,11 @@ class OfflineChatKeeper(
     /** The dashboard of the last run that finished, and when. */
     @Volatile private var lastDone: Pair<String, Long>? = null
 
-    /** Whether any bot of the signed-in dashboard is on. */
-    fun isOn(): Boolean = dashboard()?.let { cache.offlineChats(it).bots.isNotEmpty() } == true
+    /** Whether any bot of the signed-in dashboard is on; null while that can't be told. */
+    fun isOn(): Boolean? {
+        val chats = cache.offlineChatsOrNull(dashboard() ?: return false) ?: return null
+        return chats.bots.isNotEmpty()
+    }
 
     fun wifiOnly(): Boolean = dashboard()?.let { cache.offlineChats(it).wifiOnly } != false
 
@@ -112,10 +115,7 @@ class OfflineChatKeeper(
     fun forget(address: String): Boolean {
         // The copies are filed under the address as it was typed.
         val dashboard = dashboard()?.takeIf { ChatCache.normalizeDashboard(it) == ChatCache.normalizeDashboard(address) } ?: address
-        if (!cache.clearOfflineChats(dashboard)) return false
-        onScheduleChanged()
-        scope.launch(dispatcher) { cache.dropAllFetched(dashboard) }
-        return true
+        return cache.forgetOfflineChats(dashboard).also { if (it) onScheduleChanged() }
     }
 
     /** Runs in the app's own scope; unless [now], not again soon after a run that finished. */
