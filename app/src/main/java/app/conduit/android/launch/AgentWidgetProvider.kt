@@ -87,6 +87,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
             openWidgetPage(context, widgetId)
             return
         }
+        if ((tap == TAP_UNDO || tap == TAP_CHAT) && record.appWidgetId != appWidgetId) return
         // A tap from a placement that has since been given to another record is stale.
         if (appWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID &&
             AgentWidgetStore.recordForAppWidget(context, appWidgetId)?.id != widgetId
@@ -96,9 +97,16 @@ class AgentWidgetProvider : AppWidgetProvider() {
         }
         when (tap) {
             TAP_TITLE, TAP_INPUT -> openWidgetPage(context, widgetId)
+            TAP_CHAT -> {
+                if (!record.spec.chat || record.nonce != intent.getStringExtra(EXTRA_NONCE)) return
+                val link = ConduitBotLink.parse("conduit://bot/${Uri.encode(record.profile)}") ?: return
+                BotLinkBus.set(link.copy(dashboardId = record.dashboardId))
+                context.startActivity(Intent(context, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+            }
             TAP_UNDO -> {
                 val offer = record.state.undo ?: return
-                if (record.appWidgetId != appWidgetId || record.nonce != intent.getStringExtra(EXTRA_NONCE) ||
+                if (record.nonce != intent.getStringExtra(EXTRA_NONCE) ||
                     offer.started.toString() != blockId || offer.actionKey != intent.getStringExtra(AgentWidgetJobService.EXTRA_ACTION_KEY)
                 ) return
                 AgentWidgetJobService.undo(context, record, offer)
@@ -147,6 +155,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
         const val EXTRA_TAP = "app.conduit.android.extra.AGENT_WIDGET_TAP"
         const val EXTRA_NONCE = "app.conduit.android.extra.AGENT_WIDGET_NONCE"
         const val TAP_TITLE = "title"
+        private const val TAP_CHAT = "chat"
         private const val TAP_UNDO = "undo"
         const val TAP_REFRESH = "refresh"
         const val TAP_BUTTON = "button"
@@ -188,6 +197,11 @@ class AgentWidgetProvider : AppWidgetProvider() {
                     remaining -= if (stacked) 90 else 52
                 }
                 views.addView(R.id.widget_agent_blocks, blockView(context, appWidgetId, record, block, stacked))
+            }
+            views.setViewVisibility(R.id.widget_agent_chat, if (shown.chat) View.VISIBLE else View.GONE)
+            if (shown.chat) {
+                views.setContentDescription(R.id.widget_agent_chat, tr("Open Bot Chat"))
+                views.setOnClickPendingIntent(R.id.widget_agent_chat, tap(context, appWidgetId, record.id, "", TAP_CHAT, TAP_CHAT, record.nonce))
             }
             val updated = AgentWidgetLogic.updatedLabel(record.state.updatedAt)
             val undo = record.state.undo?.takeIf { it.available() }
@@ -320,6 +334,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
             RemoteViews(context.packageName, R.layout.widget_agent).apply {
                 val row = RemoteViews(context.packageName, R.layout.widget_agent_empty)
                 row.setTextViewText(R.id.agent_empty_text, text)
+                setViewVisibility(R.id.widget_agent_chat, View.GONE)
                 setViewVisibility(R.id.widget_agent_undo, View.GONE)
                 setViewVisibility(R.id.widget_agent_footer, View.VISIBLE)
                 val open = openApp(context, 9001)

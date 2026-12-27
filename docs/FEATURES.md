@@ -501,6 +501,7 @@ saves a string under one key. Neither uses the daily call allowance.
 ```conduit-widget
 {
   "title": "Today",
+  "chat": true,
   "max_age": {"time": "$.checked_at", "minutes": 120},
   "binding": {"kind": "page", "page": "today"},
   "data": {"items": [
@@ -521,6 +522,8 @@ saves a string under one key. Neither uses the daily call allowance.
 }
 ```
 
+- `"chat": true` adds a button for Bot Chat on this widget’s dashboard and
+  profile. While locked, a tap opens Conduit.
 - `max_age` gives the widget a time path and a positive number of minutes.
   The phone sets `$.stale` for conditions when that time expires, even
   offline. Use epoch seconds or ISO 8601 with an offset. Missing or

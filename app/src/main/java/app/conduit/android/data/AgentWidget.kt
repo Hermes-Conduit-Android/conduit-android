@@ -43,6 +43,7 @@ data class AgentWidgetSpec(
     /** The values for those paths until [binding] first answers. */
     val data: JsonObject? = null,
     val showTitle: Boolean = true,
+    val chat: Boolean = false,
     val maxAge: MaxAge? = null,
     val visibility: Map<String, Visibility> = emptyMap(),
 ) {
@@ -355,6 +356,7 @@ object AgentWidgetParse {
             refreshMinutes = refresh,
             blocks = blocks,
             visibility = visibility,
+            chat = root["chat"] == JsonPrimitive(true),
             maxAge = root.obj("max_age")?.let {
                 AgentWidgetSpec.MaxAge(it.path("time") ?: return null, it.integer("minutes")?.takeIf { n -> n > 0 } ?: return null)
             },
@@ -510,6 +512,7 @@ object AgentWidgetParse {
         spec.id?.let { put("id", it) }
         put("title", spec.title)
         spec.maxAge?.let { put("max_age", buildJsonObject { put("time", it.time); put("minutes", it.minutes) }) }
+        if (spec.chat) put("chat", true)
         if (!spec.showTitle) put("show_title", false)
         put("refresh_minutes", spec.refreshMinutes)
         spec.binding?.let { put("binding", bindingJson(it)) }

@@ -586,11 +586,15 @@ class AgentWidgetProviderTest {
         val locked = object : ContextWrapper(context) {
             override fun getApplicationContext(): Context = app
         }
-        val record = AgentWidgetStore.createOrUpdate(context, todayWidget, "dash", "default")
+        val record = AgentWidgetStore.createOrUpdate(context, todayWidget.copy(chat = true), "dash", "default")
         AgentWidgetStore.bind(context, appWidgetId, record.id)
         val first = tap(rows().getChildAt(0).findViewById(R.id.agent_repeat_first))
+        val chat = tap(inflate(appWidgetId).findViewById(R.id.widget_agent_chat))
         val provider = AgentWidgetProvider()
         app.appLock.lockIfNeeded(Credentials("", null, requireBiometric = true))
+        BotLinkBus.consume()
+        provider.onReceive(locked, chat)
+        assertNull(BotLinkBus.pending.value)
         provider.onReceive(locked, first)
         assertTrue(jobs().isEmpty())
         assertNull(AgentWidgetProvider.views(locked, appWidgetId).apply(context, FrameLayout(context)).findViewById<View>(R.id.agent_repeat_first))
@@ -805,5 +809,21 @@ class AgentWidgetProviderTest {
         assertTrue(job.isPersisted)
         assertNull(job.requiredNetwork)
         assertEquals(now / 1000 * 1000 + 7_200_000, job.extras.getLong("at"))
+    }
+
+    @Test
+    fun chatTapCarriesOnlyTheSavedDashboardAndProfile() {
+        val record = AgentWidgetStore.createOrUpdate(context, spec.copy(chat = true), "dash", "garden")
+        AgentWidgetStore.bind(context, appWidgetId, record.id)
+        val chat = inflate(appWidgetId).findViewById<View>(R.id.widget_agent_chat)
+        assertEquals("Open Bot Chat", chat.contentDescription)
+        val intent = tap(chat)
+        val provider = AgentWidgetProvider()
+        BotLinkBus.consume()
+        provider.onReceive(context, Intent(intent).putExtra(AgentWidgetProvider.EXTRA_NONCE, "old"))
+        assertNull(BotLinkBus.pending.value)
+        provider.onReceive(context, intent)
+        assertEquals(ConduitBotLink("garden", "dash"), BotLinkBus.pending.value)
+        BotLinkBus.consume()
     }
 }

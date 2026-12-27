@@ -220,6 +220,7 @@ internal fun refreshStatus(asked: Long, latest: AgentWidgetRecord?, owned: Boole
 
 /** What the widget may do, in the user's words: one line per binding and action. */
 internal fun permissions(spec: AgentWidgetSpec): List<String> = buildList {
+    if (spec.chat) add(tr("Opens Bot Chat"))
     spec.binding?.let { add(bindingLine(it)) }
     for (block in spec.blocks) {
         val binding = when (block) {

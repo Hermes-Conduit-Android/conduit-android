@@ -536,8 +536,17 @@ fun AppNav(
         val link = botLink ?: return@LaunchedEffect
         val route = currentRoute?.destination?.route
         if (route == null || route == ROUTE_SIGNIN) return@LaunchedEffect
+        val dashboard = link.dashboardId
+        if (dashboard != null && dashboard != app.dashboardRegistry.activeId()) {
+            val target = app.dashboardRegistry.entry(dashboard)?.takeIf { it.signedIn }?.credentials()
+            if (target == null || hasActiveCall() || app.appLock.lockIfNeeded(target)) {
+                BotLinkBus.consume()
+                return@LaunchedEffect
+            }
+            openSavedDashboard(dashboard, target)
+        }
         val resolved = resolveLinkedBotChat(connection, link.profile)
-        if (resolved != null) {
+        if (resolved != null && (dashboard == null || dashboard == app.dashboardRegistry.activeId())) {
             val (botChatId, resolvedProfile) = resolved
             val onScreen = currentRoute?.takeIf { route == ROUTE_CHAT_STORED }?.arguments?.getString(ARG_STORED)
             if (botChatId != onScreen) {
