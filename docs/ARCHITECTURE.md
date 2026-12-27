@@ -222,9 +222,9 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
   `AgentWidgetJobService` checks the action again and merges each result
   into the latest state. Failed saves release their keys. Successful ones
   expire after a day or when a refresh stops listing them.
-  `AgentWidgetRefresh` and the save jobs share the active dashboard,
-  profile and lock checks and use `PagesApi.data` and `PagesApi.save`
-  on the dashboard's existing connection. Undo keeps the resolved value
+  Page reads and writes require the owning dashboard and an unlocked
+  app. `PagesApi.data` names the saved profile even when another is in
+  use. `PagesApi.save` also requires that profile to be active. Undo keeps the resolved value
   for ten seconds. A lock orders writes to the same key. Undo retires a
   queued save or follows a write already in progress.
   A single persisted job redraws placements at the next age or Undo

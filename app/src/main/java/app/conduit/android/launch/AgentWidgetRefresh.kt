@@ -220,12 +220,12 @@ object AgentWidgetRefresh {
                 else record.appWidgetId != null && AgentWidgetLogic.isDue(record.spec, record.state, now)
             }
             for (record in records) {
-                if (!owned(app, record)) continue
+                if (!canRefresh(app, record)) continue
                 val result = resolve(context, app, record)
                 AgentWidgetPictures.fetch(context, app, record, result.data ?: record.state.data ?: record.spec.data)
                 // The dashboard may have switched, or the spec been edited, while
                 // we waited on the network: only commit to the record we resolved.
-                if (!owned(app, record)) continue
+                if (!canRefresh(app, record)) continue
                 AgentWidgetStore.update(context, record.id, record.nonce) { latest ->
                     if (latest.spec != record.spec || latest.dashboardId != record.dashboardId) return@update latest
                     latest.copy(
@@ -252,14 +252,17 @@ object AgentWidgetRefresh {
     internal fun owned(app: ConduitApp, record: AgentWidgetRecord): Boolean =
         AgentWidgetLogic.ownsDashboard(record.dashboardId, app.dashboardRegistry.activeId())
 
-    internal fun pages(app: ConduitApp, record: AgentWidgetRecord): PagesApi? =
-        dashboard(app, record)?.let { app.connection.pagesApi(record.profile, it) }
+    private fun canRefresh(app: ConduitApp, record: AgentWidgetRecord) =
+        owned(app, record) && (record.spec.binding !is AgentWidgetBinding.Page || !app.appLock.locked.value)
 
-    internal fun dashboard(app: ConduitApp, record: AgentWidgetRecord): String? {
+    internal fun pages(app: ConduitApp, record: AgentWidgetRecord, readOnly: Boolean = false): PagesApi? =
+        dashboard(app, record, readOnly)?.let { app.connection.pagesApi(record.profile, it) }
+
+    internal fun dashboard(app: ConduitApp, record: AgentWidgetRecord, readOnly: Boolean = false): String? {
         val active = app.dashboardRegistry.active() ?: return null
         if (app.appLock.locked.value || !active.signedIn || !AgentWidgetLogic.ownsDashboard(record.dashboardId, active.id) ||
-            active.profile.ifBlank { "default" } != record.profile ||
-            app.connection.savedCredentials()?.profile?.ifBlank { "default" } != record.profile
+            (!readOnly && active.profile.ifBlank { "default" } != record.profile) ||
+            app.connection.savedCredentials()?.profile?.ifBlank { "default" } != active.profile.ifBlank { "default" }
         ) return null
         return active.baseUrl
     }
@@ -314,7 +317,7 @@ object AgentWidgetRefresh {
                     ?.let { cronOutput(app.connection, it, binding.job, record.profile) }
             AgentWidgetBinding.Pulse -> pulseValue(app)
             is AgentWidgetBinding.Url -> urlBody(binding.url)
-            is AgentWidgetBinding.Page -> (pages(app, record) ?: throw IOException(tr("Switch to this widget's profile")))
+            is AgentWidgetBinding.Page -> (pages(app, record, readOnly = true) ?: throw IOException(tr("Switch to this widget's profile")))
                 .data(binding.page).toString()
             AgentWidgetBinding.Local -> null
         }

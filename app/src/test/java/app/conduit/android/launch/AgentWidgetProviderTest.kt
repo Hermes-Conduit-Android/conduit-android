@@ -925,4 +925,27 @@ class AgentWidgetProviderTest {
         assertTrue(plain.findViewById<View>(R.id.agent_repeat_text).right <= plain.findViewById<View>(R.id.agent_repeat_first).left)
         assertEquals(80, tall.getChildAt(6).findViewById<ProgressBar>(R.id.agent_progress_bar).progress)
     }
+
+    @Test
+    fun lockedPageRefreshLeavesStateUntouchedAndReadsUseTheSavedProfile() = runBlocking {
+        MockWebServer().use { server ->
+            val credentials = Credentials(server.url("/").toString(), AuthMode.Token("test"), profile = "other")
+            val registry = DashboardRegistry(InMemoryRegistryStorage()).apply { upsert(credentials) }
+            val app = ConduitApp()
+            val store = InMemoryCredentialStore().apply { save(credentials) }
+            ReflectionHelpers.setField(app, "dashboardRegistry", registry)
+            ReflectionHelpers.setField(app, "connection", Connection(store, OkHttpClient(), app.appScope))
+            val record = AgentWidgetStore.createOrUpdate(context, todayWidget, registry.activeId()!!, "garden")
+            app.appLock.lockIfNeeded(credentials.copy(requireBiometric = true))
+            AgentWidgetRefresh.refresh(context, app, record.id)
+            assertEquals(record.state, AgentWidgetStore.get(context, record.id)!!.state)
+            assertEquals(0, server.requestCount)
+            app.appLock.unlocked()
+            assertNull(AgentWidgetRefresh.pages(app, record))
+            server.enqueue(MockResponse().setBody("""{"data":{"items":[]}}"""))
+            AgentWidgetRefresh.refresh(context, app, record.id)
+            assertEquals("garden", server.takeRequest().requestUrl!!.queryParameter("profile"))
+            assertTrue(AgentWidgetStore.get(context, record.id)!!.shown.blocks.isEmpty())
+        }
+    }
 }
