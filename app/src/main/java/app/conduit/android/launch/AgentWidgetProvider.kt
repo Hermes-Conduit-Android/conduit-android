@@ -372,15 +372,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
                     setOnClickPendingIntent(R.id.agent_counter_minus, tap(context, appWidgetId, record.id, block.id, TAP_COUNTER_MINUS))
                     setOnClickPendingIntent(R.id.agent_counter_plus, tap(context, appWidgetId, record.id, block.id, TAP_COUNTER_PLUS))
                 }
-                is AgentWidgetBlock.Repeat -> {
-                    val title = listOfNotNull(block.text, block.caption).joinToString("\n")
-                    itemView(context, appWidgetId, record, block.buttons, title, stacked).apply {
-                        if (block.headline) {
-                            setTextOrHide(R.id.agent_headline, block.text)
-                            setTextOrHide(R.id.agent_repeat_heading, block.caption)
-                        }
-                    }
-                }
+                is AgentWidgetBlock.Repeat -> itemView(context, appWidgetId, record, block.buttons, block, stacked)
                 is AgentWidgetBlock.Button -> if (block.action is AgentWidgetAction.Page) {
                     itemView(context, appWidgetId, record, listOf(block), null, false)
                 } else RemoteViews(context.packageName, R.layout.widget_agent_button).apply {
@@ -395,14 +387,19 @@ class AgentWidgetProvider : AppWidgetProvider() {
             }
 
         private fun itemView(
-            context: Context, id: Int, record: AgentWidgetRecord, buttons: List<AgentWidgetBlock.Button>, title: String?, stacked: Boolean,
+            context: Context, id: Int, record: AgentWidgetRecord, buttons: List<AgentWidgetBlock.Button>,
+            item: AgentWidgetBlock.Repeat?, stacked: Boolean,
         ) = RemoteViews(context.packageName, R.layout.widget_agent_repeat).apply {
-            setTextOrHide(R.id.agent_repeat_heading, title.takeIf { stacked })
-            setTextOrHide(R.id.agent_repeat_text, title.takeUnless { stacked })
+            setTextOrHide(R.id.agent_headline, item?.text?.takeIf { item.headline })
+            setTextOrHide(R.id.agent_repeat_heading, item?.text?.takeIf { stacked && !item.headline })
+            setTextOrHide(R.id.agent_repeat_subtitle, item?.caption?.takeIf { stacked })
+            setViewVisibility(R.id.agent_repeat_copy, if (item == null || stacked) View.GONE else View.VISIBLE)
+            setTextOrHide(R.id.agent_repeat_text, item?.text)
+            setTextOrHide(R.id.agent_repeat_caption, item?.caption)
             listOf(R.id.agent_repeat_first, R.id.agent_repeat_second).forEachIndexed { index, view ->
                 val button = buttons.getOrNull(index)
                 if (button == null) setViewVisibility(if (index == 0) R.id.agent_repeat_first_box else R.id.agent_repeat_second_box, View.GONE)
-                else setButton(context, id, record, view, button, title?.substringBefore('\n'))
+                else setButton(context, id, record, view, button, item?.text)
             }
         }
 

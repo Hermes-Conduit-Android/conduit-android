@@ -31,6 +31,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.res.colorResource
+import androidx.compose.ui.res.painterResource
+import app.conduit.android.R
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -265,6 +271,14 @@ private fun PreviewBlocks(spec: AgentWidgetSpec, state: AgentWidgetState) {
                 )
             }
         }
+        if (spec.chat) {
+            val colors = LocalColors.current
+            val fill = colors?.let { Color(it.button) } ?: colorResource(R.color.widget_agent_fill)
+            val icon = colors?.let { Color(it.ink(it.button)) } ?: colorResource(R.color.widget_agent_text)
+            Image(painterResource(R.drawable.widget_agent_chat), tr("Open Bot Chat"),
+                Modifier.align(Alignment.End).size(48.dp).background(fill, CircleShape).padding(12.dp),
+                colorFilter = ColorFilter.tint(icon))
+        }
     }
 }
 
@@ -314,10 +328,10 @@ private fun PreviewStat(block: AgentWidgetBlock.Stat) {
             AgentWidgetLogic.delta(block)?.let { delta ->
                 Text(
                     text = delta.text,
-                    color = when (delta.good) {
-                        null -> noteText
-                        true -> ConduitColors.Success
-                        false -> ConduitColors.Destructive
+                    color = if (LocalColors.current != null) mainText else when (delta.good) {
+                        null -> mainText
+                        true -> colorResource(R.color.widget_agent_good)
+                        false -> colorResource(R.color.widget_agent_bad)
                     },
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Bold,
@@ -337,7 +351,7 @@ private fun PreviewProgress(block: AgentWidgetBlock.Progress) {
             Text(AgentWidgetLogic.percent(block), color = mainText, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         }
         val shape = RoundedCornerShape(4.dp)
-        Box(Modifier.fillMaxWidth().height(8.dp).clip(shape).background(ConduitColors.CardFill)) {
+        Box(Modifier.fillMaxWidth().height(8.dp).clip(shape).background(LocalColors.current?.let { Color(it.button) } ?: ConduitColors.CardFill)) {
             val filled = (AgentWidgetLogic.fraction(block) ?: 0.0).toFloat()
             Box(Modifier.fillMaxWidth(filled).fillMaxHeight().clip(shape).background(accent))
         }

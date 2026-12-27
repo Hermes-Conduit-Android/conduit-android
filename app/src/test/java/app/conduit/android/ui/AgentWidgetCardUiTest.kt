@@ -9,6 +9,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import app.conduit.android.data.AgentWidgetParse
 import app.conduit.android.data.AgentWidgetStore
@@ -133,5 +134,12 @@ class AgentWidgetCardUiTest {
         composeRule.setContent { AgentWidgetCard(spec, dashboardId = "dash") }
         composeRule.onNodeWithText("Reads dashboard picture \"~/art/dim.png\"", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("Preview picture").assertIsDisplayed()
+    }
+
+    @Test
+    fun previewShowsChatAndItemCaptions() {
+        composeRule.setContent { AgentWidgetCard(todayWidget.copy(chat = true), dashboardId = "dash") }
+        composeRule.onNodeWithText("Morning").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Open Bot Chat").assertIsDisplayed()
     }
 }
