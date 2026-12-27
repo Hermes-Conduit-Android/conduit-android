@@ -138,6 +138,7 @@ class AgentWidgetJobService : JobService() {
         const val JOB_ID_REFRESH_NOW = 42111
         internal const val JOB_REDRAW = 42112
         internal const val JOB_ONLINE = 42113
+        internal const val JOB_AFTER_SAVE = 42114
         private const val JOB_ID_ACTION_FIRST = 42200
         private const val JOB_ID_ACTION_SLOTS = 500
         const val EXTRA_ACTION_KEY = "app.conduit.android.extra.AGENT_WIDGET_ACTION_KEY"
@@ -212,14 +213,14 @@ class AgentWidgetJobService : JobService() {
         }
 
         /** Refreshes one widget (or all) as soon as possible; repeated taps coalesce. */
-        fun refreshNow(context: Context, widgetId: String?, manual: Boolean = false) {
+        fun refreshNow(context: Context, widgetId: String?, manual: Boolean = false, jobId: Int = JOB_ID_REFRESH_NOW) {
             val s = scheduler(context) ?: return
             val extras = PersistableBundle().apply {
                 widgetId?.let { putString(AgentWidgetProvider.EXTRA_WIDGET_ID, it) }
                 putBoolean("manual", manual)
             }
             val local = AgentWidgetStore.all(context).any { (widgetId == null || it.id == widgetId) && it.spec.health.isNotEmpty() }
-            val info = JobInfo.Builder(JOB_ID_REFRESH_NOW, ComponentName(context, AgentWidgetJobService::class.java))
+            val info = JobInfo.Builder(jobId, ComponentName(context, AgentWidgetJobService::class.java))
                 .setRequiredNetworkType(if (local) JobInfo.NETWORK_TYPE_NONE else JobInfo.NETWORK_TYPE_ANY)
                 .setExtras(extras)
                 .setOverrideDeadline(1_000L)
@@ -368,7 +369,7 @@ class AgentWidgetJobService : JobService() {
                 ))
             }
             AgentWidgetProvider.refreshRecord(context, record.id)
-            if (refresh) refreshNow(context, record.id)
+            if (refresh) refreshNow(context, record.id, jobId = JOB_AFTER_SAVE)
         }
 
         /** A fresh id from a ring of slots, skipping any still pending or running. */

@@ -52,6 +52,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
+import app.conduit.android.ui.refreshStatus
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -122,6 +123,21 @@ class AgentWidgetProviderTest {
         assertTrue(values.contains("Up"))
         assertTrue(values.contains("2 glasses"))
         assertTrue(values.contains("Restart"))
+    }
+
+    @Test
+    fun counterRefreshUpdatesFooterAndSettings() = runBlocking {
+        val app = signedInApp(Credentials("https://example.com", AuthMode.Token("test")))
+        val counter = spec.copy(blocks = spec.blocks.filterIsInstance<AgentWidgetBlock.Counter>())
+        val record = AgentWidgetStore.createOrUpdate(context, counter, app.dashboardRegistry.activeId()!!, "default")
+        AgentWidgetStore.bind(context, appWidgetId, record.id)
+        val asked = System.currentTimeMillis()
+        AgentWidgetRefresh.refresh(context, app, record.id, manual = true)
+        val latest = AgentWidgetStore.get(context, record.id)!!
+        assertTrue(latest.state.updatedAt >= asked)
+        assertEquals("Updated.", refreshStatus(asked, latest, true))
+        val footer = inflate(appWidgetId).findViewById<TextView>(R.id.widget_agent_footer)
+        assertTrue(footer.text.startsWith("Updated "))
     }
 
     @Test
@@ -685,11 +701,15 @@ class AgentWidgetProviderTest {
             assertTrue(jobs().all { it.isPersisted })
             val redraw = context.getSystemService(JobScheduler::class.java)!!.getPendingJob(AgentWidgetJobService.JOB_REDRAW)!!
             assertEquals(current().state.saving.values.min() + AgentWidgetLogic.ACTION_STALE_MS + 1, redraw.extras.getLong("at"))
+            AgentWidgetJobService.refreshNow(context, "other", manual = true)
             for (job in jobs().reversed()) {
                 server.enqueue(MockResponse().setBody("{}"))
                 AgentWidgetJobService.savePage(context, app, job.extras)
             }
-            assertNotNull(context.getSystemService(JobScheduler::class.java)!!.getPendingJob(AgentWidgetJobService.JOB_ID_REFRESH_NOW))
+            val scheduler = context.getSystemService(JobScheduler::class.java)!!
+            val manual = scheduler.getPendingJob(AgentWidgetJobService.JOB_ID_REFRESH_NOW)!!
+            assertEquals("other", manual.extras.getString(AgentWidgetProvider.EXTRA_WIDGET_ID))
+            assertNotNull(scheduler.getPendingJob(AgentWidgetJobService.JOB_AFTER_SAVE))
             val saved = List(2) { next() }
             assertEquals(setOf("tick.a", "tick.b"), saved.map { it.path!!.substringBefore('?').substringAfterLast('/') }.toSet())
             assertTrue(saved.all { it.method == "PUT" && it.body.readUtf8() == """{"value":"done"}""" })
@@ -859,8 +879,8 @@ class AgentWidgetProviderTest {
                 assertEquals("""{"value":"a"}""", next())
                 if (write == null) AgentWidgetJobService.savePage(context, app, save.extras)
                 val scheduler = context.getSystemService(JobScheduler::class.java)!!
-                assertEquals(order != "failed", scheduler.getPendingJob(AgentWidgetJobService.JOB_ID_REFRESH_NOW) != null)
-                scheduler.cancel(AgentWidgetJobService.JOB_ID_REFRESH_NOW)
+                assertEquals(order != "failed", scheduler.getPendingJob(AgentWidgetJobService.JOB_AFTER_SAVE) != null)
+                scheduler.cancel(AgentWidgetJobService.JOB_AFTER_SAVE)
                 assertEquals(if (order == "failed") 1 else 2, rows().childCount)
             }
             assertEquals("Couldn't undo", AgentWidgetStore.get(context, record.id)!!.state.error)
