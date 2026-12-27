@@ -355,4 +355,23 @@ class PagesUiTest {
         waitFor("Habit tracker")
         composeRule.onNodeWithText("Open").assertExists()
     }
+
+    @Test fun widgetViewerDismissesToTheScreenUnderneathAndHandlesMissingPages() {
+        answers["GET /today"] = MockResponse().setBody("""{"page":{"id":"today","title":"Today","current":2}}""")
+        answers["GET /today/html?v=2"] = MockResponse().setBody("<p>Today</p>")
+        val target = androidx.compose.runtime.mutableStateOf<String?>("today")
+        composeRule.setContent {
+            androidx.compose.material3.Text(if (target.value == null) "Home" else "Opening")
+            target.value?.let { WidgetPage(api, it) { target.value = null } }
+        }
+        waitFor("Version 2, read-only")
+        composeRule.onNodeWithText("Done").performClick()
+        composeRule.onNodeWithText("Home").assertIsDisplayed()
+        composeRule.runOnIdle { target.value = "missing" }
+        waitFor("Home")
+        assertEquals(null, target.value)
+        assertTrue("GET /missing" in requests)
+        assertEquals("Page no longer on the host", org.robolectric.shadows.ShadowToast.getTextOfLatestToast())
+        composeRule.onNodeWithText("Home").assertIsDisplayed()
+    }
 }

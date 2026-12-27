@@ -108,8 +108,9 @@ class PagesApi(
     /**
      * The page's newest version, or [version] read-only: it shows the page's data but can't change it, as on iOS.
      * With [editIfCurrent], a [version] that is still the newest can be changed too.
+     * [readOnly] pins even the newest version for a widget tap.
      */
-    suspend fun open(id: String, version: Int? = null, editIfCurrent: Boolean = false): OpenPage {
+    suspend fun open(id: String, version: Int? = null, editIfCurrent: Boolean = false, readOnly: Boolean = false): OpenPage {
         val meta = meta(id)
         val page = ConduitPage.parse(meta) ?: throw IOException(tr(ArtifactsApi.MALFORMED))
         val versions = versionsOf(meta)
@@ -123,7 +124,7 @@ class PagesApi(
         val html = withTimeoutOrNull(STORE_TIMEOUT_MS) {
             http.bytes("${path(id)}/html", query, HtmlPreviewDocument.maxDocumentBytes.toLong())
         } ?: throw IOException(tr("Live Pages couldn't load"))
-        val pinned = version.takeUnless { editIfCurrent && it == page.current }
+        val pinned = if (readOnly) number else version.takeUnless { editIfCurrent && it == page.current }
         return OpenPage(
             page.title, html.decodeToString(), PageStorage(this, id, readOnly = pinned != null), pinned, page.current, versions,
         )
