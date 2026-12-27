@@ -381,26 +381,58 @@ class HealthSyncTest {
         return HealthSyncState.fromJson(JsonObject(engine.state.toJson() - "olderHoursCursor"))
     }
 
+    private val monthAgo = HealthDays.startOfDay(noon, utc) - 30 * 24 * H
+
+    private fun FakeSource.olderHourReads() = bucketCalls.filter { it.second == "hour" && it.third.second <= monthAgo }.map { it.third }
+
     @Test fun `after an update the older hours go once, and take nothing from the host`() = runBlocking {
-        val host = HealthHost(metrics = listOf("steps", "heart_rate"))
+        val host = HealthHost(metrics = listOf("steps"))
         val keys = Keys()
-        val p = prefs(HealthCategory.ACTIVITY, HealthCategory.HEART).copy(history = HealthHistoryDepth.YEAR)
+        val p = prefs(HealthCategory.ACTIVITY).copy(history = HealthHistoryDepth.YEAR)
         val older = olderState(host, keys, p)
-        // The phone keeps 100 days, the host may have the whole year; heart rate isn't allowed any more.
+        // The phone keeps 100 days, the host may have the whole year.
         val since = HealthDays.startOfDay(noon, utc) - 100 * 24 * H
-        val source = FakeSource().apply { wornSinceMillis = since; deniedMetrics = setOf(HealthMetric.HEART_RATE) }
+        val source = FakeSource().apply { wornSinceMillis = since }
         val engine = HealthSyncEngine(keys, host.call, source, "Pixel", initial = older, now = { noon }, zone = { utc })
         engine.sync(p)
         val sent = host.batches.flatMap { it["windows"]!!.jsonArray }.map { it.jsonObject }
         val format = HealthDateFormat(utc)
-        assertEquals(70 * 24, sent.filter { it["to"]!!.jsonPrimitive.content <= format.string(noon - 29 * 24 * H) }.buckets())
+        assertEquals(70 * 24, sent.filter { it["to"]!!.jsonPrimitive.content <= format.string(monthAgo) }.buckets())
         assertEquals(format.string(since), sent.minOf { it["from"]!!.jsonPrimitive.content })
         assertTrue(sent.none { it["buckets"]!!.jsonArray.isEmpty() })
 
         source.bucketCalls.clear()
         engine.sync(p)
-        // Only the recent days.
-        assertTrue(source.bucketCalls.all { it.third.first > noon - 3 * 24 * H })
+        assertTrue(source.olderHourReads().isEmpty())
+    }
+
+    @Test fun `older hours that were denied go once they are allowed`() = runBlocking {
+        val host = HealthHost(metrics = listOf("steps"))
+        val keys = Keys()
+        val p = prefs(HealthCategory.ACTIVITY).copy(history = HealthHistoryDepth.YEAR)
+        val source = FakeSource().apply { denyBeforeMillis = monthAgo }
+        val engine = HealthSyncEngine(keys, host.call, source, "Pixel", initial = olderState(host, keys, p), now = { noon }, zone = { utc })
+        engine.sync(p)
+        assertEquals(monthAgo, engine.state.olderHoursCursorMillis)
+        source.denyBeforeMillis = null
+        engine.sync(p)
+        assertEquals(engine.state.historyStartMillis, source.olderHourReads().minOf { it.first })
+    }
+
+    @Test fun `older hours follow a history made longer again, each once`() = runBlocking {
+        fun depth(history: HealthHistoryDepth) = prefs(HealthCategory.ACTIVITY).copy(history = history)
+        // The old version went back 90 days or a year; this one sees 90 days first, then a year.
+        for (before in listOf(HealthHistoryDepth.DAYS_90, HealthHistoryDepth.YEAR)) {
+            val host = HealthHost(metrics = listOf("steps"))
+            val keys = Keys()
+            val source = FakeSource()
+            val engine = HealthSyncEngine(keys, host.call, source, "Pixel", initial = olderState(host, keys, depth(before)), now = { noon }, zone = { utc })
+            engine.sync(depth(HealthHistoryDepth.DAYS_90))
+            assertEquals(engine.state.historyStartMillis, source.olderHourReads().minOf { it.first })
+            repeat(2) { engine.sync(depth(HealthHistoryDepth.YEAR)) }
+            assertEquals(engine.state.historyStartMillis, source.olderHourReads().minOf { it.first })
+            assertEquals(335 * 24 * H, source.olderHourReads().sumOf { it.second - it.first })
+        }
     }
 
     @Test fun `older hours stopped by the read quota go on in the next pass`() = runBlocking {
@@ -425,10 +457,25 @@ class HealthSyncTest {
         val host = HealthHost(metrics = listOf("steps"))
         val engine = HealthSyncEngine(Keys(), host.call, source, "Pixel", now = { noon }, zone = { utc })
         engine.sync(prefs(HealthCategory.ACTIVITY).copy(history = HealthHistoryDepth.YEAR))
-        val daily = source.bucketCalls.count { it.second == "day" }
         assertEquals(3, source.bucketCalls.count { it.second == "hour" })
-        // The host still hears that those hours are empty.
-        assertEquals(daily, host.windows("hour").size)
+        // Nor told to the host as empty: it may have hours from before Health Connect deleted them.
+        assertEquals(3, host.windows("hour").size)
+        assertEquals(HealthDateFormat(utc).string(noon - 40 * 24 * H), host.windows("hour").minOf { it["from"]!!.jsonPrimitive.content })
+    }
+
+    @Test fun `recent days without a value are still told to the host as empty`() = runBlocking {
+        val host = HealthHost(metrics = listOf("steps"))
+        HealthSyncEngine(Keys(), host.call, FakeSource().apply { wornSinceMillis = Long.MAX_VALUE }, "Pixel", now = { noon }, zone = { utc })
+            .sync(prefs(HealthCategory.ACTIVITY))
+        assertTrue(host.windows("hour").single()["buckets"]!!.jsonArray.isEmpty())
+    }
+
+    @Test fun `an upload waiting for a busy host isn't sent once the choices behind it changed`() = runTest {
+        val host = HealthHost().apply { busyAnswers = 1 }
+        val engine = HealthSyncEngine(Keys(), host.call, FakeSource(), "Pixel", now = { noon }, zone = { utc })
+        assertEquals(HealthPassOutcome.Aborted, engine.sync(prefs(HealthCategory.ACTIVITY)) { host.offered.isEmpty() })
+        assertEquals(1, host.offered.size)
+        assertTrue(host.batches.isEmpty())
     }
 
     @Test fun `a used up read quota keeps the place and the next pass goes on from it`() {

@@ -76,7 +76,7 @@ data class HealthSyncState(
     val backfillCursorMillis: Long? = null,
     val historyStartMillis: Long? = null,
     val backfilledCategories: Set<HealthCategory>? = null,
-    /** How far back [HealthSyncEngine.sendOlderHours] has come; null before it starts, 0 when there is nothing for it to send. */
+    /** How far back hourly values went after an update ([HealthSyncEngine.sendOlderHours]); null before that, 0 when the backfill sent them all. */
     val olderHoursCursorMillis: Long? = null,
     /** Events (workouts, sleep stages) are sent up to here. */
     val eventsUpToMillis: Long? = null,
@@ -213,7 +213,6 @@ class HealthSyncEngine(
             val recentDenied = sendRecentDays(preferences)
             val eventsDenied = sendEvents(preferences)
             sendHistory(preferences)
-            sendOlderHours(preferences)
             if (recentDenied || eventsDenied) {
                 if (!boundCheck()) return HealthPassOutcome.Aborted
                 return failed(tr("Health Connect denied access to some selected health data."))
@@ -319,7 +318,17 @@ class HealthSyncEngine(
         }
     }
 
-    private suspend fun windows(preferences: HealthSyncPreferences, fromMillis: Long, toMillis: Long): Pair<List<HealthWindow>, Boolean> {
+    /**
+     * Hourly values of days long past, from the first to the last there is: a window replaces its whole range,
+     * and the host may still have hours that Health Connect has deleted.
+     */
+    private fun pastHours(metric: HealthMetric, hours: List<HealthBucket>): HealthWindow? = hours.firstOrNull()?.let {
+        HealthWindow(metric.wire, HealthGrain.HOUR, metric.unit, it.startMillis, hours.last().endMillis, hours)
+    }
+
+    private suspend fun windows(
+        preferences: HealthSyncPreferences, fromMillis: Long, toMillis: Long, past: Boolean = false,
+    ): Pair<List<HealthWindow>, Boolean> {
         val z = zone()
         val out = ArrayList<HealthWindow>()
         var denied = false
@@ -331,7 +340,8 @@ class HealthSyncEngine(
                     // Days without a value have no hours to ask for: Health Connect allows 2,000 reads in 15 minutes.
                     val hourly = if (daily.isEmpty()) daily
                     else readOrNull { source.buckets(metric, HealthGrain.HOUR, fromMillis, toMillis, z) } ?: run { denied = true; continue }
-                    out.add(HealthWindow(metric.wire, HealthGrain.HOUR, metric.unit, fromMillis, toMillis, hourly))
+                    if (past) pastHours(metric, hourly)?.let(out::add)
+                    else out.add(HealthWindow(metric.wire, HealthGrain.HOUR, metric.unit, fromMillis, toMillis, hourly))
                 }
             }
         }
@@ -408,40 +418,43 @@ class HealthSyncEngine(
             val from = HealthDays.addDays(today, -(HealthSyncLimits.RECOMPUTED_DAYS - 1).toLong(), z)
             update { it.copy(backfilledCategories = preferences.categories, backfillCursorMillis = from, olderHoursCursorMillis = 0) }
         }
+        sendOlderHours(preferences, target)
         var cursor = state.backfillCursorMillis ?: return
         if (cursor <= target) return
         // Unknown (null): walk to the start of the chosen history; Health Connect can't say where its data begins.
         val floor = maxOf(target, source.oldestReading(preferences.categories)?.let { HealthDays.startOfDay(it, z) } ?: target)
         while (cursor > floor) {
             val start = maxOf(floor, HealthDays.addDays(cursor, -HealthSyncLimits.BACKFILL_CHUNK_DAYS.toLong(), z))
-            val (wins, denied) = windows(preferences, start, cursor)
+            val (wins, denied) = windows(preferences, start, cursor, past = true)
             send(newBatch(preferences).copy(windows = wins))
             if (denied) break
+            // These windows had their hours, so the older hours are in as far back too.
+            val hours = state.olderHoursCursorMillis.let { if (it == cursor) start else it }
             cursor = start
-            update { it.copy(backfillCursorMillis = start) }
+            update { it.copy(backfillCursorMillis = start, olderHoursCursorMillis = hours) }
         }
     }
 
     /**
-     * Once, after an update: versions before this one sent hourly values for 30 days only. Sends no more than
-     * the hours the phone still has, because a window replaces what the host keeps for its range.
+     * After an update: versions before this one backfilled hourly values for 30 days only, so this sends the
+     * rest of what they went through. A denied read keeps the place for a later pass.
      */
-    private suspend fun sendOlderHours(preferences: HealthSyncPreferences) {
-        val target = state.historyStartMillis ?: return
+    private suspend fun sendOlderHours(preferences: HealthSyncPreferences, target: Long) {
         val z = zone()
-        var cursor = state.olderHoursCursorMillis ?: HealthDays.addDays(HealthDays.startOfDay(now(), z), -30, z)
+        val backfilled = state.backfillCursorMillis ?: return
+        var cursor = state.olderHoursCursorMillis ?: maxOf(backfilled, HealthDays.addDays(HealthDays.startOfDay(now(), z), -30, z))
+        if (state.olderHoursCursorMillis == null) update { it.copy(olderHoursCursorMillis = cursor) }
         val metrics = preferences.categories.flatMap(::metricsFor).filter { it.hasHourlyBuckets }
-        while (cursor > target) {
-            val start = maxOf(target, HealthDays.addDays(cursor, -HealthSyncLimits.BACKFILL_CHUNK_DAYS.toLong(), z))
+        val floor = maxOf(target, backfilled)
+        while (cursor > floor) {
+            val start = maxOf(floor, HealthDays.addDays(cursor, -HealthSyncLimits.BACKFILL_CHUNK_DAYS.toLong(), z))
             val windows = metrics.mapNotNull { metric ->
-                val hours = readOrNull { source.buckets(metric, HealthGrain.HOUR, start, cursor, z) }.orEmpty()
-                hours.firstOrNull()?.let { HealthWindow(metric.wire, HealthGrain.HOUR, metric.unit, it.startMillis, cursor, hours) }
+                pastHours(metric, readOrNull { source.buckets(metric, HealthGrain.HOUR, start, cursor, z) } ?: return)
             }
             send(newBatch(preferences).copy(windows = windows))
             cursor = start
             update { it.copy(olderHoursCursorMillis = start) }
         }
-        if (state.olderHoursCursorMillis != 0L) update { it.copy(olderHoursCursorMillis = 0) }
     }
 
     /** An upload with nothing in it, so the host knows this phone is still sharing and what it lets read. */
@@ -471,6 +484,7 @@ class HealthSyncEngine(
     private suspend fun post(batch: HealthBatch) {
         var wait = FIRST_BUSY_WAIT_MS
         while (true) {
+            if (!boundCheck()) throw BoundDestinationChangedException()
             try {
                 client.postSealed(state.deviceId, batch.batchId) { batch.plaintext() }
                 return
