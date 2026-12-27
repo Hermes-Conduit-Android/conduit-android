@@ -642,9 +642,9 @@ cuts off its calls, greys out its icon, and clears the page's
 origin. If the icon or storage step fails, the app stays on a cleanup list
 that's retried every time Conduit starts. A replaced page reloads.
 
-`hermes.ask(prompt, { images: [file] })` sends up to three photos with the
+`hermes.ask(prompt, { images: [file] })` sends up to five photos with the
 question (`File` or `Blob` objects), in Conduit's viewer and in an installed
-copy. `hermes.maxImages` is `3` where photos work and missing on older
+copy. `hermes.maxImages` is `5` where photos work and missing on older
 versions, so a page can hide its photo button:
 
 ```html
@@ -663,8 +663,9 @@ offers photos only, and only the app's own page can open it, not an iframe.
 Each photo is made smaller on the phone, to 2,048 pixels on its longest side,
 and written out again as a JPEG, so its location and other details aren't
 sent. The page itself gets the original file, including any location in it;
-Hermes gets the copy without it. One that is still over 4 MB, or that the phone can't read as a picture,
-is refused with an error before anything is sent or counted. A question with
+Hermes gets the copy without it. A photo that is still over 4 MB or that the
+phone can't read as a picture, or photos over 12 MB together, are refused with
+an error before anything is sent or counted. A question with
 photos counts as one of the 30. If a photo can't be uploaded the question
 isn't sent, though it has been counted: Conduit has Hermes drop the photos
 already uploaded (by detaching from the chat where Hermes can't remove a

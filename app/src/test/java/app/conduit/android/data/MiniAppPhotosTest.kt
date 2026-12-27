@@ -89,6 +89,9 @@ class MiniAppPhotosTest {
         assertEquals("That photo can't be read", error(""))
         assertEquals("That photo can't be read", error(base64(picture(10, 10, Bitmap.CompressFormat.PNG).copyOf(30))))
         assertEquals("That photo is too large", error(base64(ByteArray(MiniAppPhotos.MAX_PHOTO_BYTES + 3))))
-        assertEquals("A question can have up to 3 photos", error(good, good, good, good))
+        assertEquals("A question can have up to 5 photos", error(*Array(6) { good }))
+        assertEquals(5, MiniAppPhotos.prepare(List(5) { good }).size)
+        val largest = base64(ByteArray(MiniAppPhotos.MAX_PHOTO_BYTES))
+        assertEquals("Those photos are too large together", error(largest, largest, largest, good))
     }
 }

@@ -25,12 +25,15 @@ class MiniAppPhotoException(message: String) : Exception(message)
  * also leaves its location and other metadata behind.
  */
 object MiniAppPhotos {
-    const val MAX_PHOTOS = 3
+    const val MAX_PHOTOS = 5
     const val MAX_PHOTO_BYTES = 4 * 1024 * 1024
     private const val MAX_PHOTO_BASE64 = (MAX_PHOTO_BYTES + 2) / 3 * 4
 
-    /** The largest request with photos: [MAX_PHOTOS] in base64, and room for the text. */
-    const val MAX_REQUEST = MAX_PHOTOS * MAX_PHOTO_BASE64 + 256 * 1024
+    /** All of a question's photos together: they are held in memory at once. */
+    private const val MAX_TOTAL_BASE64 = 3 * MAX_PHOTO_BASE64
+
+    /** The largest request with photos: [MAX_TOTAL_BASE64], and room for the text. */
+    const val MAX_REQUEST = MAX_TOTAL_BASE64 + 256 * 1024
 
     /** More than any phone's camera; a crafted picture this large could use up the memory. */
     private const val MAX_PIXELS = 200_000_000L
@@ -54,13 +57,15 @@ object MiniAppPhotos {
         var r=new FileReader();r.onload=function(){res(r.result.split(',')[1]||'');};r.onerror=function(){rej(new Error('That photo can\'t be read'));};r.readAsDataURL(b);});});}
         function photos(o){var i=o&&o.images,l=i==null?[]:i.length>=0?Array.from(i):[i];
         if(l.length>$MAX_PHOTOS)return Promise.reject(new Error('A question can have up to $MAX_PHOTOS photos'));
-        return l.reduce(function(p,f){return p.then(function(a){return photo(f).then(function(d){a.push(d);return a;});});},Promise.resolve([]));}
+        var n=0;return l.reduce(function(p,f){return p.then(function(a){return photo(f).then(function(d){
+        if((n+=d.length)>$MAX_TOTAL_BASE64)throw new Error('Those photos are too large together');a.push(d);return a;});});},Promise.resolve([]));}
     """
 
     /** The JPEGs to send for a page's base64 [images], or [MiniAppPhotoException] if any of them can't go. */
     fun prepare(images: List<String>): List<ByteArray> {
         if (images.size > MAX_PHOTOS) throw MiniAppPhotoException(trf("A question can have up to %s photos", MAX_PHOTOS))
         if (images.any { it.length > MAX_PHOTO_BASE64 }) throw MiniAppPhotoException(tr("That photo is too large"))
+        if (images.sumOf { it.length } > MAX_TOTAL_BASE64) throw MiniAppPhotoException(tr("Those photos are too large together"))
         return images.map { jpeg(it) ?: throw MiniAppPhotoException(tr("That photo can't be read")) }
     }
 
