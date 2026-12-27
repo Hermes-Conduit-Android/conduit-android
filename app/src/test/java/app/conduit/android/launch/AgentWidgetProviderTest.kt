@@ -27,8 +27,8 @@ import app.conduit.android.data.AgentWidgetCodec
 import app.conduit.android.data.AgentWidgetHealth
 import app.conduit.android.data.AgentWidgetLogic
 import app.conduit.android.data.AgentWidgetParse
-import app.conduit.android.data.AgentWidgetSpec
 import app.conduit.android.data.AgentWidgetRecord
+import app.conduit.android.data.AgentWidgetSpec
 import app.conduit.android.data.AgentWidgetState
 import app.conduit.android.data.AgentWidgetStore
 import app.conduit.android.data.AgentWidgetTap
@@ -916,6 +916,17 @@ class AgentWidgetProviderTest {
             server.enqueue(MockResponse().setResponseCode(503))
             repeat(2) { AgentWidgetPictures.fetch(context, app, record) }
             assertEquals(2, server.requestCount)
+            val restarted = ConduitApp()
+            ReflectionHelpers.setField(restarted, "mBase", context)
+            val launcher = object : ContextWrapper(context) {
+                override fun getApplicationContext(): Context = restarted
+            }
+            // A cold cache must return immediately, then serve the decoded image.
+            assertNull(AgentWidgetPictures.cached(launcher, record))
+            kotlinx.coroutines.withTimeout(5000) {
+                restarted.appScope.coroutineContext[kotlinx.coroutines.Job]!!.children.toList().forEach { it.join() }
+            }
+            assertNotNull(AgentWidgetPictures.cached(launcher, record))
             assertNotNull(AgentWidgetPictures.cached(context, record))
             AgentWidgetStore.delete(context, record.id)
             assertNull(AgentWidgetPictures.cached(context, record))

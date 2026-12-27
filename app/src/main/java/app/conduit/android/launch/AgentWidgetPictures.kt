@@ -9,8 +9,8 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Shader
 import android.os.Build
-import android.util.SizeF
 import android.util.LruCache
+import android.util.SizeF
 import app.conduit.android.ConduitApp
 import app.conduit.android.data.AgentWidgetRecord
 import app.conduit.android.data.AgentWidgetStore
@@ -77,7 +77,7 @@ internal object AgentWidgetPictures {
         val app = context.applicationContext as? ConduitApp
         if (app == null || android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) return load()
         app.appScope.launch(Dispatchers.IO) {
-            if (load() != null) AgentWidgetProvider.refreshRecord(app, record.id)
+            if (load() != null) AgentWidgetProvider.refreshRecord(context, record.id)
         }
         return null
     }
