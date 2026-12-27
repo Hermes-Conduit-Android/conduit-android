@@ -7,6 +7,14 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+internal val todayWidget = AgentWidgetParse.parse(
+    """{"title":"Today","binding":{"kind":"page","page":"today"},
+       "data":{"items":[{"id":"a","title":"Book dentist","due":"Morning"},{"id":"b","title":"Water the plants","due":"Evening"}]},
+       "blocks":[{"type":"repeat","items":"$.items","text":"$.title","caption":"$.due","buttons":[
+         {"label":"Done","action":{"kind":"page","page":"today","key":"tick.$.id","value":"done"}},
+         {"label":"Later","action":{"kind":"page","page":"today","key":"tick.$.id","value":"later","confirm":"Sure?"}}]}]}""",
+)!!
+
 class AgentWidgetTest {
 
     private val specJson = """
@@ -429,5 +437,92 @@ class AgentWidgetTest {
         val deepest = (1..399).last { AgentWidgetParse.data(nested(it)) != null }
         val record = AgentWidgetRecord("weight", weight, "dash", "ada", state = AgentWidgetState(data = AgentWidgetParse.data(nested(deepest))))
         assertEquals(listOf(record), AgentWidgetCodec.decodeList(AgentWidgetCodec.encodeList(listOf(record))))
+    }
+
+    private val tasks = """
+        {"title":"Today","binding":{"kind":"page","page":"today"},"blocks":[
+          {"type":"repeat","items":"$.tasks","max":8,"text":"$.title","caption":"$.when[0]","show_if":"$.tasks",
+           "buttons":[{"label":"Done","action":{"kind":"page","page":"today","key":"tick.$.id","value":"Done $.title"}},
+                      {"label":"Later","action":{"kind":"page","page":"today","key":"tick.$.id","value":"later"}},
+                      {"label":"More","action":{"kind":"refresh"}}]},
+          {"type":"text","hide_if":"$.tasks","value":"All clear"}]}
+    """.trimIndent()
+
+    @Test
+    fun oneLiteralPageEvenForHiddenAndExcessButtons() {
+        assertNull(AgentWidgetParse.parse(tasks.replaceFirst("today", "other")))
+        assertNull(AgentWidgetParse.parse(tasks.replace("today", "$.page")))
+        assertNull(AgentWidgetParse.parse(tasks.replace("today", "../today")))
+        assertNull(AgentWidgetParse.parse(tasks.replace("\"kind\":\"refresh\"", "\"kind\":\"page\",\"page\":\"other\"")))
+        assertNull(AgentWidgetParse.parse(tasks.replace("\"$.tasks\",\"value\"", "\"$.tasks || true\",\"value\"")))
+    }
+
+    @Test
+    fun repeatScopesPathsAndLimitsRowsAndButtons() {
+        val spec = AgentWidgetParse.parse(tasks)!!
+        assertEquals(spec, AgentWidgetParse.fromJson(AgentWidgetParse.toJson(spec)))
+        val data = AgentWidgetParse.data("""{"title":"Today","tasks":[
+            {"id":0,"title":"Book dentist","when":["Tomorrow"]},{"id":1,"title":"Water the plants"},{},{}]}""")
+        val shown = AgentWidgetLogic.filled(spec, data)
+        assertEquals(3, shown.blocks.size)
+        val row = shown.blocks.first() as AgentWidgetBlock.Repeat
+        assertEquals("Book dentist", row.text)
+        assertEquals("Tomorrow", row.caption)
+        assertEquals(2, row.buttons.size)
+        assertEquals(AgentWidgetAction.Page("today", "tick.0", "Done Book dentist", null), row.buttons.first().action)
+        assertEquals("All clear", AgentWidgetLogic.filled(spec, null).block<AgentWidgetBlock.Text>().value)
+    }
+
+    @Test
+    fun pageKeysMustResolveCompletelyAndValuesAreBounded() {
+        val spec = AgentWidgetParse.parse(tasks)!!
+        for (id in listOf(null, "null", "\"\"", "\"a/b\"", "\"${"a".repeat(124)}\"")) {
+            val field = if (id == null) "" else "\"id\":$id,"
+            val data = AgentWidgetParse.data("""{"tasks":[{${field}"title":"Book dentist"}]}""")
+            assertTrue(AgentWidgetLogic.filled(spec, data).block<AgentWidgetBlock.Repeat>().buttons.isEmpty())
+        }
+        val button = AgentWidgetParse.parse("""{"title":"Today","blocks":[{"type":"button","label":"Done",
+            "action":{"kind":"page","page":"today","key":"$.key","value":"$.text"}}]}""")!!
+        assertTrue(AgentWidgetLogic.filled(button, AgentWidgetParse.data("""{"key":"..","text":"yes"}""")).blocks.isEmpty())
+        val data = AgentWidgetParse.data("""{"key":"ok","text":"${"a".repeat(600)}"}""")
+        val action = AgentWidgetLogic.filled(button, data).block<AgentWidgetBlock.Button>().action as AgentWidgetAction.Page
+        assertEquals(AgentWidgetParse.MAX_VALUE, action.value.length)
+    }
+
+    @Test
+    fun conditionsUsePresenceOnlyAndCanHideEveryBlock() {
+        val spec = AgentWidgetParse.parse("""{"title":"Today","blocks":[
+            {"type":"counter","show_if":"$.x"},{"type":"input","hide_if":"$.x"}]}""")!!
+        for (x in listOf("null", "false", "\"\"", "[]", "{}")) {
+            assertTrue(AgentWidgetLogic.filled(spec, AgentWidgetParse.data("""{"x":$x}""")).blocks.single() is AgentWidgetBlock.Input)
+        }
+        for (x in listOf("0", "true", "\"false\"", "[0]", """{"a":false}""")) {
+            assertTrue(AgentWidgetLogic.filled(spec, AgentWidgetParse.data("""{"x":$x}""")).blocks.single() is AgentWidgetBlock.Counter)
+        }
+        assertTrue(AgentWidgetLogic.filled(spec.copy(blocks = spec.blocks.take(1)), null).blocks.isEmpty())
+    }
+
+    @Test
+    fun emptyReplacesMissingAndNullButKeepsZeroAndEmptyStrings() {
+        val spec = AgentWidgetParse.parse("""{"title":"Today","data":{},"blocks":[
+            {"type":"stat","value":"$.x","unit":"kg","empty":"No entry"},
+            {"type":"progress","value":"$.x","empty":"No progress"}]}""")!!
+        for (data in listOf("{}", """{"x":null}""")) {
+            val blocks = AgentWidgetLogic.filled(spec, AgentWidgetParse.data(data)).blocks
+            assertEquals(listOf("No entry", "No progress"), blocks.map { (it as AgentWidgetBlock.Text).value })
+        }
+        for (x in listOf("0", "\"\"")) {
+            val shown = AgentWidgetLogic.filled(spec, AgentWidgetParse.data("""{"x":$x}"""))
+            assertEquals(x.trim('"'), shown.block<AgentWidgetBlock.Stat>().value)
+            assertEquals(x.trim('"'), shown.block<AgentWidgetBlock.Progress>().value)
+        }
+    }
+
+    @Test
+    fun duplicateKeysCannotTargetAnArbitraryItem() {
+        val data = AgentWidgetParse.data("""{"items":[{"id":"a","title":"Book dentist"},{"id":"a","title":"Water the plants"}]}""")
+        val rows = AgentWidgetLogic.filled(todayWidget, data).blocks
+        assertEquals(2, rows.size)
+        assertTrue(rows.all { (it as AgentWidgetBlock.Repeat).buttons.isEmpty() })
     }
 }

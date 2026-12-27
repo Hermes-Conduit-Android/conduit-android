@@ -21,6 +21,7 @@ import app.conduit.android.data.AgentWidgetParse
 import app.conduit.android.data.AgentWidgetSpec
 import app.conduit.android.data.AgentWidgetState
 import app.conduit.android.data.AgentWidgetStore
+import app.conduit.android.data.todayWidget
 import app.conduit.android.launch.AgentWidgetProvider
 import app.conduit.android.ui.theme.ConduitColors
 import java.io.File
@@ -152,6 +153,9 @@ class AgentWidgetScreenshotTest {
         view.draw(canvas)
         save(bitmap, name)
     }
+
+    @Test
+    fun pageItems() = captureWidget(todayWidget, AgentWidgetState(), 190, "page-items.png")
 
     @Test
     fun homeScreenWidget() = captureWidget(spec, state, 230, "home-screen-widget.png")

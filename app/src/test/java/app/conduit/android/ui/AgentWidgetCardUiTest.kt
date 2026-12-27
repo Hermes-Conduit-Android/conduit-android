@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import app.conduit.android.data.AgentWidgetParse
 import app.conduit.android.data.AgentWidgetStore
+import app.conduit.android.data.todayWidget
 import app.conduit.android.ui.cards.AgentWidgetCard
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -97,5 +98,22 @@ class AgentWidgetCardUiTest {
         composeRule.onAllNodesWithText("Add to home screen")[0].performClick()
         composeRule.waitForIdle()
         assertEquals(setOf("Water", "Steps"), AgentWidgetStore.all(context).map { it.spec.title }.toSet())
+    }
+
+    @Test
+    fun pagePermissionsAreVisibleEvenWithoutPreviewItems() {
+        composeRule.setContent { AgentWidgetCard(todayWidget.copy(data = null), dashboardId = "dash") }
+        composeRule.onNodeWithText("Reads Live Page “today”", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Button “Done” saves to Live Page “today”", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Add to home screen").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "w720dp-h1024dp")
+    fun widgetScreenNamesThePageAndPreviewsAnItem() {
+        val record = AgentWidgetStore.createOrUpdate(context, todayWidget, "dash", "default")
+        composeRule.setContent { AgentWidgetScreen(record.id) {} }
+        composeRule.onNodeWithText("Book dentist").assertIsDisplayed()
+        composeRule.onNodeWithText("Button “Done” saves to Live Page “today”", substring = true).assertIsDisplayed()
     }
 }

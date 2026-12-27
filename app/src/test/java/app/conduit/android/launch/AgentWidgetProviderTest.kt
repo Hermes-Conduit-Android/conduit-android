@@ -1,26 +1,43 @@
 package app.conduit.android.launch
 
 import android.app.Application
+import android.app.job.JobScheduler
 import android.appwidget.AppWidgetManager
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
 import android.graphics.drawable.BitmapDrawable
 import android.os.Bundle
 import android.view.View
+import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.ProgressBar
 import android.widget.TextView
+import app.conduit.android.ConduitApp
 import app.conduit.android.R
 import app.conduit.android.data.AgentWidgetAction
+import app.conduit.android.data.AgentWidgetBlock
+import app.conduit.android.data.AgentWidgetCodec
 import app.conduit.android.data.AgentWidgetLogic
 import app.conduit.android.data.AgentWidgetParse
 import app.conduit.android.data.AgentWidgetRecord
 import app.conduit.android.data.AgentWidgetState
 import app.conduit.android.data.AgentWidgetStore
+import app.conduit.android.data.Connection
+import app.conduit.android.data.Credentials
+import app.conduit.android.data.DashboardRegistry
+import app.conduit.android.data.InMemoryCredentialStore
+import app.conduit.android.data.InMemoryRegistryStorage
+import app.conduit.android.data.todayWidget
+import app.conduit.android.net.AuthMode
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
+import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -33,6 +50,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.util.ReflectionHelpers
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
@@ -445,5 +463,154 @@ class AgentWidgetProviderTest {
         val record = AgentWidgetStore.createOrUpdate(context, goalOnly, "dash", "ada")
         AgentWidgetStore.bind(context, appWidgetId, record.id)
         assertEquals("Chart, goal 72", inflate(appWidgetId).findViewById<ImageView>(R.id.agent_chart_image).contentDescription)
+    }
+
+    private fun rows() = inflate(appWidgetId).findViewById<ViewGroup>(R.id.widget_agent_blocks)
+
+    private fun tap(view: View): Intent {
+        assertTrue(view.performClick())
+        return org.robolectric.Shadows.shadowOf(RuntimeEnvironment.getApplication()).broadcastIntents.last()
+    }
+
+    private fun jobs() = context.getSystemService(JobScheduler::class.java)!!.allPendingJobs
+        .filter { it.extras.containsKey(AgentWidgetJobService.EXTRA_ACTION_KEY) }
+
+    @Test
+    @Config(sdk = [28, 35], qualifiers = "ldrtl")
+    fun buttonsNameTheirItemAndKeepSeparateConfirmationsAndIntents() {
+        val record = AgentWidgetStore.createOrUpdate(context, todayWidget, "dash", "default")
+        AgentWidgetStore.bind(context, appWidgetId, record.id)
+        for ((width, height) in listOf(180 to 110, 180 to 280, 540 to 280)) {
+            AppWidgetManager.getInstance(context).updateAppWidgetOptions(appWidgetId, Bundle().apply {
+                putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, width)
+                putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, height)
+            })
+            val list = rows()
+            assertEquals(if (height == 110) 1 else 2, list.childCount)
+            list.measure(View.MeasureSpec.makeMeasureSpec(width - 28, View.MeasureSpec.EXACTLY), 0)
+            val first = list.getChildAt(0)
+            val done = first.findViewById<TextView>(R.id.agent_repeat_first)
+            assertEquals("Done, Book dentist", done.contentDescription)
+            assertTrue(done.measuredHeight >= 48 && done.measuredWidth >= 48)
+        }
+        val list = rows()
+        val first = list.getChildAt(0)
+        val later = tap(first.findViewById(R.id.agent_repeat_second))
+        val done = tap(first.findViewById(R.id.agent_repeat_first))
+        val other = tap(list.getChildAt(1).findViewById(R.id.agent_repeat_second))
+        assertEquals(3, setOf(done.data, later.data, other.data).size)
+        val provider = AgentWidgetProvider()
+        provider.onReceive(context, Intent(done).putExtra(AgentWidgetProvider.EXTRA_NONCE, "old"))
+        provider.onReceive(context, later)
+        assertTrue(jobs().isEmpty())
+        assertEquals("Sure?", rows().getChildAt(0).findViewById<TextView>(R.id.agent_repeat_second).text)
+        assertEquals("Later", rows().getChildAt(1).findViewById<TextView>(R.id.agent_repeat_second).text)
+        provider.onReceive(context, later)
+        assertEquals(1, jobs().size)
+        assertEquals(1, rows().childCount)
+    }
+
+    @Test
+    fun appLockHidesPageButtonsAndStopsOldTaps() {
+        val app = ConduitApp()
+        ContextWrapper::class.java.getDeclaredMethod("attachBaseContext", Context::class.java)
+            .apply { isAccessible = true }.invoke(app, context)
+        val locked = object : ContextWrapper(context) {
+            override fun getApplicationContext(): Context = app
+        }
+        val record = AgentWidgetStore.createOrUpdate(context, todayWidget, "dash", "default")
+        AgentWidgetStore.bind(context, appWidgetId, record.id)
+        val first = tap(rows().getChildAt(0).findViewById(R.id.agent_repeat_first))
+        val provider = AgentWidgetProvider()
+        app.appLock.lockIfNeeded(Credentials("", null, requireBiometric = true))
+        provider.onReceive(locked, first)
+        assertTrue(jobs().isEmpty())
+        assertNull(AgentWidgetProvider.views(locked, appWidgetId).apply(context, FrameLayout(context)).findViewById<View>(R.id.agent_repeat_first))
+    }
+
+    @Test
+    fun savesSurviveReorderingAndFinishIndependently() = runBlocking {
+        val app = ConduitApp()
+        MockWebServer().use { server ->
+            val credentials = Credentials(server.url("/").toString(), AuthMode.Token("test"))
+            val registry = DashboardRegistry(InMemoryRegistryStorage())
+            registry.upsert(credentials)
+            val store = InMemoryCredentialStore().apply { save(credentials) }
+            ReflectionHelpers.setField(app, "dashboardRegistry", registry)
+            ReflectionHelpers.setField(app, "connection", Connection(store, OkHttpClient(), app.appScope))
+            val record = AgentWidgetStore.createOrUpdate(context, todayWidget, registry.activeId()!!, "default")
+            AgentWidgetStore.bind(context, appWidgetId, record.id)
+            fun next() = requireNotNull(server.takeRequest(3, java.util.concurrent.TimeUnit.SECONDS))
+            fun current() = AgentWidgetStore.get(context, record.id)!!
+            suspend fun refresh(items: String) {
+                server.enqueue(MockResponse().setBody("""{"data":{"items":$items}}"""))
+                AgentWidgetRefresh.refresh(context, app, record.id)
+                assertTrue(next().path!!.contains("/today/data?profile=default"))
+            }
+            val buttons = rows()
+            val first = tap(buttons.getChildAt(0).findViewById(R.id.agent_repeat_first))
+            val second = tap(buttons.getChildAt(1).findViewById(R.id.agent_repeat_first))
+            val provider = AgentWidgetProvider()
+            val reversed = """[{"id":"b","title":"Water the plants"},{"id":"a","title":"Book dentist"}]"""
+            refresh(reversed)
+            provider.onReceive(context, first)
+            assertEquals("Water the plants", (current().shown.blocks.single() as AgentWidgetBlock.Repeat).text)
+            provider.onReceive(context, first)
+            provider.onReceive(context, second)
+            assertTrue(current().shown.blocks.isEmpty())
+            assertEquals(2, jobs().size)
+            for (job in jobs().reversed()) {
+                server.enqueue(MockResponse().setBody("{}"))
+                AgentWidgetJobService.savePage(context, app, job.extras)
+            }
+            val saved = List(2) { next() }
+            assertEquals(setOf("tick.a", "tick.b"), saved.map { it.path!!.substringBefore('?').substringAfterLast('/') }.toSet())
+            assertTrue(saved.all { it.method == "PUT" && it.body.readUtf8() == """{"value":"done"}""" })
+            refresh(reversed)
+            val restored = AgentWidgetCodec.decodeList(AgentWidgetCodec.encodeList(listOf(current()))).single()
+            assertTrue(restored.shown.blocks.isEmpty())
+            assertFalse(restored.state.busy("tick.a", System.currentTimeMillis() + 86_401_000))
+            refresh("[]")
+            assertTrue(current().state.hidden.isEmpty())
+            refresh(reversed)
+            assertEquals(2, rows().childCount)
+            provider.onReceive(context, first)
+            server.enqueue(MockResponse().setResponseCode(500))
+            AgentWidgetJobService.savePage(context, app, jobs().last().extras)
+            assertEquals(2, rows().childCount)
+            assertEquals("The page didn't accept the save", current().state.error)
+            assertEquals(current().state.error, inflate(appWidgetId).findViewById<TextView>(R.id.widget_agent_footer).text)
+            provider.onReceive(context, second)
+            registry.upsert(credentials.copy(profile = "other"))
+            AgentWidgetJobService.savePage(context, app, jobs().last().extras)
+            AgentWidgetRefresh.refresh(context, app, record.id)
+            assertEquals(2, rows().childCount)
+            provider.onReceive(context, first)
+            ReflectionHelpers.setField(app, "dashboardRegistry", DashboardRegistry(InMemoryRegistryStorage()) { "other" }.apply {
+                upsert(credentials)
+            })
+            AgentWidgetJobService.savePage(context, app, jobs().last().extras)
+            assertEquals(2, rows().childCount)
+            assertEquals(0, current().state.callsToday)
+            assertEquals(7, server.requestCount)
+        }
+    }
+
+    @Test
+    fun standalonePageTapCannotSaveAChangedValueOrRunTwice() {
+        val spec = AgentWidgetParse.parse(
+            """{"title":"Today","data":{"value":"morning"},"blocks":[{"type":"button","label":"Save",
+              "action":{"kind":"page","page":"today","key":"time","value":"$.value"}}]}""",
+        )!!
+        val record = AgentWidgetStore.createOrUpdate(context, spec, "dash", "default")
+        AgentWidgetStore.bind(context, appWidgetId, record.id)
+        val before = tap(rows().findViewById(R.id.agent_repeat_first))
+        AgentWidgetStore.updateState(context, record.id) { it.copy(data = AgentWidgetParse.data("""{"value":"evening"}""")) }
+        val after = tap(rows().findViewById(R.id.agent_repeat_first))
+        val provider = AgentWidgetProvider()
+        provider.onReceive(context, before)
+        assertTrue(jobs().isEmpty())
+        repeat(2) { provider.onReceive(context, after) }
+        assertEquals(1, jobs().size)
     }
 }
