@@ -133,6 +133,57 @@ class ChatCacheTest {
     }
 
     @Test
+    fun `the list keeps pinned chats past its row count`() {
+        val cache = cache(maxSessions = 1)
+        cache.saveList("https://one.example", "default", listOf(row("a"), row("b"), row("c").copy(pinned = true)))
+
+        assertEquals(listOf("a", "c"), cache.loadList("https://one.example", "default")!!.sessions.map { it.id })
+    }
+
+    @Test
+    fun `by default a profile keeps 1,000 list rows and its 500 newest chats`() {
+        val cache = ChatCache(root)
+        cache.saveList("https://one.example", "default", List(1_001) { row("s$it") })
+        assertEquals(1_000, cache.loadList("https://one.example", "default")!!.sessions.size)
+
+        fun save(index: Int) = cache.saveTranscript("https://one.example", "default", "s$index", listOf(message("m", "hi $index")))
+        fun kept() = (0..500).filter { cache.loadTranscript("https://one.example", "default", "s$it") != null }
+        assertTrue(save(0))
+        root.walk().first { it.isFile && it.name.startsWith("chat-") }.setLastModified(1_000)
+        for (index in 1 until 500) assertTrue(save(index))
+        assertEquals((0 until 500).toList(), kept())
+        assertTrue(save(500))
+        assertEquals((1..500).toList(), kept())
+    }
+
+    @Test
+    fun `by default a profile's chats may take 64 MB`() {
+        val cache = ChatCache(root)
+        val text = "x".repeat(8 * 1024 * 1024)
+        fun kept() = root.walk().count { it.isFile && it.name.startsWith("chat-") }
+        for (index in 0..6) assertTrue(cache.saveTranscript("https://one.example", "default", "s$index", listOf(message("m", text))))
+        assertEquals(7, kept())
+        for (index in 7..8) assertTrue(cache.saveTranscript("https://one.example", "default", "s$index", listOf(message("m", text))))
+        assertEquals("eight and their ids are over 64 MB", 7, kept())
+    }
+
+    @Test
+    fun `a chat's snippet is read without its rows, and an older build's copy still has one`() {
+        val said = "He wrote \",\"messages\":[]\" and " + "\u0001\"".repeat(200)
+        cache().saveTranscript("https://one.example", "default", "s1", listOf(message("a1", said)))
+        val expected = SessionSubtitle.snippet(said)
+        val file = root.walk().first { it.isFile && it.name.startsWith("chat-") }
+        val saved = file.readText()
+
+        file.writeText(saved.dropLast(20))
+        assertEquals(expected, cache().latestSnippet("https://one.example", "default", "s1"))
+
+        file.writeText(kotlinx.serialization.json.JsonObject(Json.parseToJsonElement(saved).let { it as kotlinx.serialization.json.JsonObject } - "snippet").toString())
+        assertFalse(file.readText().contains("\"snippet\""))
+        assertEquals(expected, cache().latestSnippet("https://one.example", "default", "s1"))
+    }
+
+    @Test
     fun `sign out wipes every dashboard`() {
         val cache = cache()
         cache.saveList("https://one.example", "default", listOf(row("a")))

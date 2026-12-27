@@ -26,8 +26,10 @@ import app.conduit.android.proto.ChatMessage
 import app.conduit.android.proto.Parse
 import app.conduit.android.proto.Role
 import app.conduit.android.proto.SessionSummary
+import app.conduit.android.proto.StreamEvent
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -109,6 +111,40 @@ class SessionsViewModelTest {
         assertEquals(true, vm.state.value.sessions.single().unread)
     }
 
+
+    @Test
+    fun `a host that keeps changing doesn't stop a long list from landing`() = runTest {
+        val base = connection()
+        val conn = object : ConduitConnection by base {
+            override suspend fun sessions(): List<SessionSummary> {
+                delay(3_000) // many pages
+                return fixtureSessions()
+            }
+        }
+        val vm = SessionsViewModel(conn, store)
+        vm.reload()
+        repeat(5) {
+            advanceTimeBy(1_000)
+            base.tryEmitEvent(StreamEvent.SessionsChanged("s"))
+        }
+        assertTrue(vm.state.value.sessions.isNotEmpty())
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun `only pull to refresh asks for every page again`() = runTest {
+        var forgotten = 0
+        val conn = object : ConduitConnection by connection() {
+            override fun forgetWholeChatList() { forgotten++ }
+        }
+        val vm = SessionsViewModel(conn, store)
+        vm.reload()
+        advanceUntilIdle()
+        assertEquals(0, forgotten)
+        vm.refresh()
+        advanceUntilIdle()
+        assertEquals(1, forgotten)
+    }
 
     @Test
     fun `loads the recorded list with no pins and reads the done marks`() = runTest {

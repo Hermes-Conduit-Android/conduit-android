@@ -175,10 +175,12 @@ class ConnectionTest {
         delays: (Int) -> Long = { 10 },
         quietReturnWindowMs: Long = 10_000,
         installationId: String = "",
+        sessionListTimeoutMs: Long = 30_000,
     ): Connection =
         Connection(
             store, client, scope, delays,
             quietReturnWindowMs = quietReturnWindowMs,
+            sessionListTimeoutMs = sessionListTimeoutMs,
             installationId = installationId,
             deviceName = "Pixel 8",
             appVersion = "0.1.0",
@@ -625,6 +627,263 @@ class ConnectionTest {
         assertEquals("exclude", cron.queryParameter("archived"))
         assertEquals("recent", cron.queryParameter("order"))
         assertNull(cron.queryParameter("exclude_sources"))
+    }
+
+    /** Serves [chats] (newest first) as Hermes pages them: each page also carries the pinned ones past it. */
+    private inner class ChatHost(var chats: List<String>, var pinned: Set<String> = emptySet(), val saysTotal: Boolean = true) {
+        val offsets = CopyOnWriteArrayList<Int>()
+        /** Runs before a page is answered. */
+        var onPage: (Int) -> Unit = {}
+        var failsFrom = Int.MAX_VALUE
+        /** Hermes couldn't read the store: 200, with no chats and the reason. */
+        var unreadableFrom = Int.MAX_VALUE
+        /** An older host cuts the page first and then drops these rows from it. */
+        var dropped = emptySet<String>()
+        /** How long a page takes to answer. */
+        var delayFor: (Int) -> Long = { 0 }
+        /** Refuses a delete, as a host that lost the race would. */
+        var refuseDelete = false
+
+        init {
+            val listener = FakeServer(respond = autoRespond())
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    val url = request.requestUrl!!
+                    return when {
+                        url.encodedPath == "/api/ws" -> MockResponse().withWebSocketUpgrade(listener)
+                        url.encodedPath.startsWith("/api/sessions/") ->
+                            if (refuseDelete && request.method == "DELETE") MockResponse().setResponseCode(500)
+                            else MockResponse().setBody("{}")
+                        url.encodedPath != "/api/profiles/sessions" -> MockResponse().setResponseCode(404)
+                        url.queryParameter("source") == "cron" -> MockResponse().setBody("""{"sessions":[]}""")
+                        else -> page(url.queryParameter("offset")!!.toInt(), url.queryParameter("limit")!!.toInt())
+                    }
+                }
+            }
+        }
+
+        private fun page(offset: Int, limit: Int): MockResponse =
+            answer(offset, limit).setHeadersDelay(delayFor(offset), TimeUnit.MILLISECONDS)
+
+        private fun answer(offset: Int, limit: Int): MockResponse {
+            offsets += offset
+            onPage(offset)
+            if (offset >= failsFrom) return MockResponse().setResponseCode(500)
+            if (offset >= unreadableFrom) {
+                return MockResponse().setBody("""{"sessions":[],"total":0,"errors":[{"profile":"default","error":"Could not read the session store."}]}""")
+            }
+            val rows = (chats.drop(offset).take(limit) - dropped) + chats.drop(offset + limit).filter { it in pinned }
+            val total = if (saysTotal) ",\"total\":${chats.size}" else ""
+            return MockResponse().setBody(
+                rows.joinToString(",", "{\"sessions\":[", "]$total}") {
+                    """{"id":"$it","profile":"default","message_count":1,"last_active":5,"pinned":${it in pinned}}"""
+                },
+            )
+        }
+
+        /** The offsets one more read asks for. */
+        suspend fun read(conn: Connection): Pair<List<String>, List<Int>> {
+            offsets.clear()
+            return conn.sessions().map { it.id } to offsets.toList()
+        }
+    }
+
+    private fun chatIds(count: Int) = List(count) { "c$it" }
+
+    @Test
+    fun `every chat is listed, up to the short page that ends the list`() = runBlocking {
+        val host = ChatHost(chatIds(1_050), saysTotal = false)
+        val conn = connection()
+        conn.signIn(tokenCreds())
+        assertEquals(chatIds(1_050) to listOf(0, 200, 400, 600, 800, 1_000), host.read(conn))
+
+        host.chats = chatIds(150)
+        assertEquals(chatIds(150) to listOf(0), host.read(conn))
+    }
+
+    @Test
+    fun `a page short of rows the host dropped doesn't end the list while it counts more`() = runBlocking {
+        val host = ChatHost(chatIds(500)).apply { dropped = setOf("c7", "c450") }
+        val conn = connection()
+        conn.signIn(tokenCreds())
+        assertEquals((chatIds(500) - host.dropped) to listOf(0, 200, 400), host.read(conn))
+    }
+
+    @Test
+    fun `the walk of the chats gives up after 25 pages`() = runBlocking {
+        val host = ChatHost(chatIds(5_300))
+        val conn = connection()
+        conn.signIn(tokenCreds())
+        val (listed, offsets) = host.read(conn)
+        assertEquals(chatIds(5_000), listed)
+        assertEquals(25, offsets.size)
+
+        host.chats = listOf("new") + host.chats
+        assertEquals((listOf("new") + chatIds(4_999)) to listOf(0), host.read(conn))
+        conn.forgetWholeChatList()
+        host.failsFrom = 200
+        assertEquals((listOf("new") + chatIds(4_999)) to listOf(0, 200), host.read(conn))
+    }
+
+    @Test
+    fun `a list that shrinks below a page and grows again is read whole`() = runBlocking {
+        val host = ChatHost(chatIds(500))
+        val conn = connection()
+        conn.signIn(tokenCreds())
+        assertEquals(chatIds(500), host.read(conn).first)
+        // The list shrinks below one page.
+        host.chats = chatIds(100)
+        assertEquals(chatIds(100) to listOf(0), host.read(conn))
+        // Then grows past a page again, with new chats on the first page.
+        host.chats = (1..200).map { "n$it" } + chatIds(100) + (1..400).map { "m$it" }
+        assertEquals(host.chats to listOf(0, 200, 400, 600), host.read(conn))
+    }
+
+    @Test
+    fun `after a whole walk only the newest page is read, until a chat past it changes`() = runBlocking {
+        val everyPage = listOf(0, 200, 400)
+        val host = ChatHost(chatIds(500), pinned = setOf("c480"))
+        val conn = connection()
+        conn.signIn(tokenCreds())
+        assertEquals(everyPage, host.read(conn).second)
+
+        // A new chat, and an old one used again.
+        host.chats = listOf("new", "c450") + (chatIds(500) - "c450")
+        val (listed, offsets) = host.read(conn)
+        assertEquals(listOf(0), offsets)
+        assertEquals(host.chats.toSet(), listed.toSet())
+        assertEquals(501, listed.size)
+
+        // Deleted elsewhere, also when a new chat keeps the count the same.
+        host.chats = host.chats - "c400"
+        assertEquals(everyPage, host.read(conn).second)
+        host.chats = listOf("newer") + (host.chats - "c401")
+        assertEquals(host.chats.toSet() to everyPage, host.read(conn).let { it.first.toSet() to it.second })
+
+        // Unpinned elsewhere.
+        host.pinned = emptySet()
+        assertEquals(everyPage, host.read(conn).second)
+
+        // Changed here: one on the newest page comes with it, one past it doesn't.
+        conn.renameSession("c3", "Renamed")
+        assertEquals(listOf(0), host.read(conn).second)
+        conn.renameSession("c300", "Renamed")
+        assertEquals(everyPage, host.read(conn).second)
+        conn.setUnread("c301", unread = true, profile = "default")
+        assertEquals(everyPage, host.read(conn).second)
+        conn.setUnread("bot-chat", unread = false, profile = "research")
+        assertEquals(listOf(0), host.read(conn).second)
+
+        conn.forgetWholeChatList()
+        // Pull to refresh again while that walk is still going: it doesn't serve the refresh.
+        host.onPage = { if (it == 200) conn.forgetWholeChatList() }
+        assertEquals(everyPage, host.read(conn).second)
+        host.onPage = {}
+        assertEquals(everyPage, host.read(conn).second)
+        assertEquals(listOf(0), host.read(conn).second)
+    }
+
+    @Test
+    fun `a page that fails keeps the chats before it, and the next read walks again`() = runBlocking {
+        val host = ChatHost(chatIds(500)).apply { failsFrom = 400 }
+        val conn = connection()
+        conn.signIn(tokenCreds())
+        assertEquals(chatIds(400), host.read(conn).first)
+        host.failsFrom = Int.MAX_VALUE
+        host.unreadableFrom = 200
+        assertEquals(chatIds(200) to listOf(0, 200), host.read(conn))
+        host.unreadableFrom = 0
+        assertEquals("Could not read the session store.", runCatching { host.read(conn) }.exceptionOrNull()?.message)
+        host.unreadableFrom = Int.MAX_VALUE
+        assertEquals(chatIds(500) to listOf(0, 200, 400), host.read(conn))
+
+        // With a whole list known, a failed walk leaves none of it out, and isn't taken for a whole one.
+        conn.forgetWholeChatList()
+        host.failsFrom = 200
+        repeat(2) { assertEquals(chatIds(500) to listOf(0, 200), host.read(conn)) }
+        // One deleted here stays away, however often the walk fails.
+        conn.deleteSession("c450", "default")
+        host.chats = host.chats - "c450"
+        repeat(2) { assertEquals(host.chats to listOf(0, 200), host.read(conn)) }
+    }
+
+    @Test
+    fun `a chat archived here and restored elsewhere comes back on a whole walk`() = runBlocking {
+        val host = ChatHost(chatIds(500))
+        val conn = connection()
+        conn.signIn(tokenCreds())
+        assertEquals(chatIds(500), host.read(conn).first)
+        conn.setArchived("c450", archived = true, profile = "default")
+        host.chats = host.chats - "c450"
+        assertEquals(chatIds(500) - "c450", host.read(conn).first)
+        // Restored on another device.
+        host.chats = chatIds(500)
+        assertEquals(chatIds(500), host.read(conn).first)
+        // A walk that fails now keeps it.
+        conn.forgetWholeChatList()
+        host.failsFrom = 200
+        assertEquals(chatIds(500) to listOf(0, 200), host.read(conn))
+    }
+
+    @Test
+    fun `a chat deleted while a whole walk runs is left out of its result`() = runBlocking {
+        val host = ChatHost(chatIds(500))
+        val conn = connection()
+        conn.signIn(tokenCreds())
+        host.onPage = { if (it == 0) runBlocking { conn.deleteSession("c450", "default") } }
+        assertEquals(chatIds(500) - "c450", host.read(conn).first)
+    }
+
+    @Test
+    fun `a refused delete keeps the chat in the list when the walk fails`() = runBlocking {
+        val host = ChatHost(chatIds(500))
+        val conn = connection()
+        conn.signIn(tokenCreds())
+        assertEquals(chatIds(500), host.read(conn).first)
+        host.refuseDelete = true
+        assertTrue(runCatching { conn.deleteSession("c450", "default") }.isFailure)
+        host.failsFrom = 200
+        assertEquals(chatIds(500) to listOf(0, 200), host.read(conn))
+    }
+
+    @Test
+    fun `a chat deleted while the walk runs stays out of a failed walk's rows`() = runBlocking {
+        val host = ChatHost(chatIds(500))
+        val conn = connection()
+        conn.signIn(tokenCreds())
+        assertEquals(chatIds(500), host.read(conn).first)
+        host.failsFrom = 200
+        host.onPage = { if (it == 0) runBlocking { conn.deleteSession("c450", "default") } }
+        assertEquals((chatIds(500) - "c450") to listOf(0, 200), host.read(conn))
+    }
+
+    @Test
+    fun `a page that takes past its time is a failed page, not the end of the list`() = runBlocking {
+        val host = ChatHost(chatIds(500)).apply { delayFor = { offset -> if (offset == 200) 2_000 else 0 } }
+        val conn = connection(sessionListTimeoutMs = 500)
+        conn.signIn(tokenCreds())
+        // The second page takes too long: the chats before it stay, and the walk isn't taken for a whole one.
+        assertEquals(chatIds(200) to listOf(0, 200), host.read(conn))
+        // The first page takes too long: the read fails.
+        host.delayFor = { 2_000 }
+        assertTrue(runCatching { host.read(conn) }.isFailure)
+    }
+
+    @Test
+    fun `a bot's last reply is found behind hundreds of tool rows`() = runBlocking {
+        val rows = listOf("""{"id":1,"role":"assistant","content":"Starting now."}""") +
+            (2..900).map { """{"id":$it,"role":"tool","tool_call_id":"t$it","content":"ok"}""" }
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.path?.startsWith("/api/ws") == true) return MockResponse().withWebSocketUpgrade(FakeServer(respond = autoRespond()))
+                val offset = request.requestUrl!!.queryParameter("offset")!!.toInt()
+                val page = rows.dropLast(offset).takeLast(request.requestUrl!!.queryParameter("limit")!!.toInt())
+                return MockResponse().setBody("""{"messages":$page,"pagination":{"order":"latest"}}""")
+            }
+        }
+        val conn = connection()
+        conn.signIn(tokenCreds())
+        assertEquals("Starting now.", app.conduit.android.launch.ShortcutSendRuntime.lastReply(conn, "s1", "default")?.text)
     }
 
     @Test
