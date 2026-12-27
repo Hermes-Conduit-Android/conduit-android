@@ -510,7 +510,7 @@ saves a string under one key. Neither uses the daily call allowance.
     {"type": "repeat", "items": "$.items", "max": 3, "show_if": "$.items",
      "text": "$.title", "caption": "$.due",
      "buttons": [
-       {"label": "Done", "action": {"kind": "page", "page": "today", "key": "tick.$.id", "value": "done"}},
+       {"label": "Done", "action": {"kind": "page", "page": "today", "key": "tick.$.id", "value": "done", "undo": "false"}},
        {"label": "Later", "action": {"kind": "page", "page": "today", "key": "tick.$.id", "value": "later", "confirm": "Later?"}}
      ]},
     {"type": "text", "hide_if": "$.items", "value": "All clear"},
@@ -530,7 +530,9 @@ saves a string under one key. Neither uses the daily call allowance.
   button and leaves the item text in place. If a refresh changes the
   label or value, tapping the old choice redraws the widget without saving.
 - The page ID is literal and must match across all actions and the binding.
-  Within a page action, only `key` and `value` accept paths. The key must resolve
+  Optional `undo` gives the last tap ten seconds to save a different
+  string under the same key and bring the item back. It has the same
+  limits as `value`. Only `key`, `value` and `undo` accept paths in a page action. The key must resolve
   fully to 1–128 ASCII letters, digits, dots, underscores or hyphens and
   cannot be `.` or `..`. A missing field, invalid key or duplicate key
   for the same button hides that button. Values are strings limited to

@@ -96,6 +96,13 @@ class AgentWidgetProvider : AppWidgetProvider() {
         }
         when (tap) {
             TAP_TITLE, TAP_INPUT -> openWidgetPage(context, widgetId)
+            TAP_UNDO -> {
+                val offer = record.state.undo ?: return
+                if (record.appWidgetId != appWidgetId || record.nonce != intent.getStringExtra(EXTRA_NONCE) ||
+                    offer.started.toString() != blockId || offer.actionKey != intent.getStringExtra(AgentWidgetJobService.EXTRA_ACTION_KEY)
+                ) return
+                AgentWidgetJobService.undo(context, record, offer)
+            }
             TAP_REFRESH -> AgentWidgetJobService.refreshNow(context, widgetId)
             TAP_COUNTER_MINUS, TAP_COUNTER_PLUS -> {
                 val block = record.spec.blocks.firstOrNull { it.id == blockId } as? AgentWidgetBlock.Counter ?: return
@@ -140,6 +147,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
         const val EXTRA_TAP = "app.conduit.android.extra.AGENT_WIDGET_TAP"
         const val EXTRA_NONCE = "app.conduit.android.extra.AGENT_WIDGET_NONCE"
         const val TAP_TITLE = "title"
+        private const val TAP_UNDO = "undo"
         const val TAP_REFRESH = "refresh"
         const val TAP_BUTTON = "button"
         const val TAP_INPUT = "input"
@@ -182,13 +190,23 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 views.addView(R.id.widget_agent_blocks, blockView(context, appWidgetId, record, block, stacked))
             }
             val updated = AgentWidgetLogic.updatedLabel(record.state.updatedAt)
+            val undo = record.state.undo?.takeIf { it.available() }
             val footer = when {
+                undo != null -> trf("%s · Undo", undo.label)
                 record.state.error != null -> record.state.error
                 updated.isNotEmpty() -> tr("Updated") + " " + updated
                 else -> tr("Tap to refresh")
             }
-            views.setTextViewText(R.id.widget_agent_footer, footer)
-            views.setOnClickPendingIntent(R.id.widget_agent_footer, tap(context, appWidgetId, record.id, "", TAP_REFRESH))
+            views.setViewVisibility(R.id.widget_agent_footer, if (undo == null) View.VISIBLE else View.GONE)
+            views.setViewVisibility(R.id.widget_agent_undo, if (undo == null) View.GONE else View.VISIBLE)
+            if (undo == null) {
+                views.setTextViewText(R.id.widget_agent_footer, footer)
+                views.setOnClickPendingIntent(R.id.widget_agent_footer, tap(context, appWidgetId, record.id, "", TAP_REFRESH))
+            } else {
+                views.setTextViewText(R.id.widget_agent_undo, footer)
+                views.setOnClickPendingIntent(R.id.widget_agent_undo,
+                    tap(context, appWidgetId, record.id, undo.started.toString(), TAP_UNDO, undo.actionKey, record.nonce))
+            }
             return views
         }
 
@@ -302,6 +320,8 @@ class AgentWidgetProvider : AppWidgetProvider() {
             RemoteViews(context.packageName, R.layout.widget_agent).apply {
                 val row = RemoteViews(context.packageName, R.layout.widget_agent_empty)
                 row.setTextViewText(R.id.agent_empty_text, text)
+                setViewVisibility(R.id.widget_agent_undo, View.GONE)
+                setViewVisibility(R.id.widget_agent_footer, View.VISIBLE)
                 val open = openApp(context, 9001)
                 setViewVisibility(R.id.widget_agent_title, View.VISIBLE)
                 setTextViewText(R.id.widget_agent_title, tr("Conduit widget"))

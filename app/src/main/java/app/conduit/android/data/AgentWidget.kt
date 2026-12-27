@@ -167,7 +167,7 @@ sealed interface AgentWidgetBinding {
 sealed interface AgentWidgetAction {
     val confirm: String? get() = null
 
-    data class Page(val page: String, val key: String, val value: String, override val confirm: String?) : AgentWidgetAction
+    data class Page(val page: String, val key: String, val value: String, override val confirm: String?, val undo: String? = null) : AgentWidgetAction
 
     /** Sends [prompt] to the agent; [confirm] asks for a second tap first. */
     data class Prompt(val prompt: String, override val confirm: String? = null) : AgentWidgetAction
@@ -195,9 +195,18 @@ data class AgentWidgetState(
     /** Page keys awaiting a save, and the expiry of successful saves still listed in the answer. */
     val saving: Map<String, Long> = emptyMap(),
     val hidden: Map<String, Long> = emptyMap(),
+    val undo: Undo? = null,
+    val undoing: Map<String, Long> = emptyMap(),
 ) {
+    @kotlinx.serialization.Serializable
+    data class Undo(val started: Long, val label: String, val page: String, val key: String, val value: String, val actionKey: String) {
+        val expires get() = started + 10_000L
+        fun available(now: Long = System.currentTimeMillis()) = now in started until expires
+    }
+
     fun busy(key: String, now: Long = System.currentTimeMillis()): Boolean =
-        (hidden[key] ?: 0L) > now || saving[key]?.let { now - it in 0..AgentWidgetLogic.ACTION_STALE_MS } == true
+        (hidden[key] ?: 0L) > now ||
+            listOfNotNull(saving[key], undoing[key]).any { now - it in 0..AgentWidgetLogic.ACTION_STALE_MS }
 }
 
 /** One widget record: its spec, which dashboard/profile it belongs to, and its state. */
@@ -472,6 +481,7 @@ object AgentWidgetParse {
                 obj.string("key")?.takeIf { it.length in 1..MAX_VALUE } ?: return null,
                 obj.string("value")?.take(MAX_VALUE) ?: return null,
                 obj.text("confirm", MAX_CONFIRM),
+                obj.string("undo")?.take(MAX_VALUE),
             )
             "refresh" -> AgentWidgetAction.Refresh
             "open" -> obj.webUrl("url")?.let(AgentWidgetAction::Open)
@@ -589,6 +599,7 @@ object AgentWidgetParse {
                 put("page", action.page)
                 put("key", action.key)
                 put("value", action.value)
+                action.undo?.let { put("undo", it) }
             }
             AgentWidgetAction.Refresh -> put("kind", "refresh")
             is AgentWidgetAction.Open -> { put("kind", "open"); put("url", action.url) }
@@ -699,7 +710,8 @@ object AgentWidgetLogic {
         val action = button.action as? AgentWidgetAction.Page ?: return button
         val key = expand(action.key, data)?.takeIf(PagesApi.DATA_KEY::matches) ?: return null
         val value = expand(action.value, data)?.take(AgentWidgetParse.MAX_VALUE) ?: return null
-        return button.copy(action = action.copy(key = key, value = value))
+        val undo = action.undo?.let { expand(it, data)?.take(AgentWidgetParse.MAX_VALUE) ?: return null }
+        return button.copy(action = action.copy(key = key, value = value, undo = undo))
     }
 
     private fun AgentWidgetBlock.Repeat.rows(data: JsonObject?): List<AgentWidgetBlock.Repeat> {
@@ -880,6 +892,8 @@ object AgentWidgetLogic {
             counters = state.counters.filterKeys { it in same },
             running = state.running.filterKeys { it in same },
             saving = if (samePageSource) state.saving else emptyMap(),
+            undo = state.undo?.takeIf { samePageSource && it.available() },
+            undoing = if (samePageSource) state.undoing else emptyMap(),
             hidden = if (samePageSource) state.hidden else emptyMap(),
             error = null,
             data = state.data.takeIf { old.binding == new.binding && old.data == new.data },
@@ -976,6 +990,8 @@ object AgentWidgetCodec {
         fun times(entries: Map<String, Long>) = buildJsonObject { entries.forEach { (k, v) -> put(k, v) } }
         put("running", times(state.running))
         if (state.saving.isNotEmpty()) put("saving", times(state.saving))
+        state.undo?.let { put("undo", Json.encodeToJsonElement(AgentWidgetState.Undo.serializer(), it)) }
+        if (state.undoing.isNotEmpty()) put("undoing", times(state.undoing))
         if (state.hidden.isNotEmpty()) put("hidden", times(state.hidden))
     }
 
@@ -1002,6 +1018,8 @@ object AgentWidgetCodec {
             running = times("running"),
             saving = times("saving"),
             hidden = times("hidden"),
+            undo = obj["undo"]?.let { runCatching { Json.decodeFromJsonElement(AgentWidgetState.Undo.serializer(), it) }.getOrNull() },
+            undoing = times("undoing"),
             data = obj["data"] as? JsonObject,
         )
     }

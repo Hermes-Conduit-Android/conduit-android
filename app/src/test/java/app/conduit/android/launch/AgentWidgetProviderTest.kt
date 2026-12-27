@@ -35,6 +35,9 @@ import app.conduit.android.data.InMemoryRegistryStorage
 import app.conduit.android.data.choiceWidget
 import app.conduit.android.data.todayWidget
 import app.conduit.android.net.AuthMode
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
 import okhttp3.OkHttpClient
@@ -718,5 +721,74 @@ class AgentWidgetProviderTest {
         refresh("Saturday", "fri")
         AgentWidgetJobService.savePage(context, ConduitApp(), jobs().single().extras)
         assertEquals("Changed — tap again", AgentWidgetStore.get(context, record.id)!!.state.error)
+    }
+
+    private val reversible = AgentWidgetParse.parse(
+        """{"title":"Today","blocks":[{"type":"repeat","items":"$.items","text":"$.title","buttons":[
+           {"label":"Done","action":{"kind":"page","page":"today","key":"tick.$.id","value":"done","undo":"$.id"}}]}]}""",
+    )!!.copy(data = todayWidget.data)
+
+    @Test
+    fun undoOnlyAcceptsTheLatestTapOnThisPlacement() {
+        val record = AgentWidgetStore.createOrUpdate(context, reversible, "dash", "default")
+        AgentWidgetStore.bind(context, appWidgetId, record.id)
+        val provider = AgentWidgetProvider()
+        fun done(): Intent {
+            provider.onReceive(context, tap(rows().findViewById(R.id.agent_repeat_first)))
+            val undo = inflate(appWidgetId).findViewById<TextView>(R.id.widget_agent_undo)
+            assertEquals("Done · Undo", undo.text)
+            return tap(undo)
+        }
+        val first = done()
+        val last = done()
+        provider.onReceive(context, first)
+        provider.onReceive(context, Intent(last).putExtra(AgentWidgetProvider.EXTRA_NONCE, "old"))
+        provider.onReceive(context, Intent(last).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, -1))
+        assertEquals(2, jobs().size)
+        val offer = AgentWidgetStore.get(context, record.id)!!.state.undo!!
+        assertFalse(offer.available(offer.started + 10_000))
+        repeat(2) { provider.onReceive(context, last) }
+        assertEquals(3, jobs().size)
+        assertNull(AgentWidgetStore.get(context, record.id)!!.state.undo)
+    }
+
+    @Test
+    fun undoWinsBeforeOrDuringSaveAndReportsFailure() = runBlocking {
+        MockWebServer().use { server ->
+            val credentials = Credentials(server.url("/").toString(), AuthMode.Token("test"))
+            val registry = DashboardRegistry(InMemoryRegistryStorage()).apply { upsert(credentials) }
+            val app = ConduitApp()
+            ReflectionHelpers.setField(app, "dashboardRegistry", registry)
+            val store = InMemoryCredentialStore().apply { save(credentials) }
+            ReflectionHelpers.setField(app, "connection", Connection(store, OkHttpClient(), app.appScope))
+            val record = AgentWidgetStore.createOrUpdate(context, reversible, registry.activeId()!!, "default")
+            AgentWidgetStore.bind(context, appWidgetId, record.id)
+            val provider = AgentWidgetProvider()
+            fun next() = requireNotNull(server.takeRequest(3, java.util.concurrent.TimeUnit.SECONDS)).body.readUtf8()
+            for (order in listOf("queued", "running", "failed")) {
+                val old = jobs().map { it.id }
+                provider.onReceive(context, tap(rows().findViewById(R.id.agent_repeat_first)))
+                val save = jobs().single { it.id !in old }
+                val undo = tap(inflate(appWidgetId).findViewById(R.id.widget_agent_undo))
+                val write = if (order == "queued") null else launch(Dispatchers.IO) {
+                    AgentWidgetJobService.savePage(context, app, save.extras)
+                }
+                if (write != null) assertEquals("""{"value":"done"}""", next())
+                provider.onReceive(context, undo)
+                val reverse = jobs().single { it.id !in old && it.id != save.id }
+                val job = launch(start = CoroutineStart.UNDISPATCHED) {
+                    AgentWidgetJobService.savePage(context, app, reverse.extras)
+                }
+                if (write != null) server.enqueue(MockResponse().setBody("{}"))
+                server.enqueue(MockResponse().setResponseCode(if (order == "failed") 403 else 200).setBody("{}"))
+                write?.join()
+                job.join()
+                assertEquals("""{"value":"a"}""", next())
+                if (write == null) AgentWidgetJobService.savePage(context, app, save.extras)
+                assertEquals(if (order == "failed") 1 else 2, rows().childCount)
+            }
+            assertEquals("Couldn't undo", AgentWidgetStore.get(context, record.id)!!.state.error)
+            assertEquals(5, server.requestCount)
+        }
     }
 }

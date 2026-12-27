@@ -15,6 +15,9 @@ import app.conduit.android.data.AgentWidgetParse
 import app.conduit.android.data.AgentWidgetRecord
 import app.conduit.android.data.AgentWidgetSpec
 import app.conduit.android.data.AgentWidgetStore
+import app.conduit.android.data.AgentWidgetState
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import app.conduit.android.data.tr
 import app.conduit.android.net.DashboardHttpException
 import java.util.concurrent.ConcurrentHashMap
@@ -127,6 +130,9 @@ class AgentWidgetJobService : JobService() {
         const val EXTRA_ACTION_KEY = "app.conduit.android.extra.AGENT_WIDGET_ACTION_KEY"
         private const val HIDE_MS = 24 * 60 * 60_000L
         private const val PAGE_KEY = "page_key"
+        private const val UNDO = "undo"
+        // Keep a write and its Undo in order, without blocking unrelated keys on one slow request.
+        private val writes = Array(64) { Mutex() }
         private const val STARTED = "started"
         private const val PREFS = "conduit_agent_widget_jobs"
         private const val KEY_NEXT_ACTION = "next_action"
@@ -177,7 +183,8 @@ class AgentWidgetJobService : JobService() {
                 putString(AgentWidgetProvider.EXTRA_BLOCK_ID, block.id)
                 putString(EXTRA_ACTION_KEY, AgentWidgetLogic.actionKey(block.action))
             }
-            val key = (block.action as? AgentWidgetAction.Page)?.key
+            val action = block.action as? AgentWidgetAction.Page
+            val key = action?.key
             val started = System.currentTimeMillis()
             if (key != null) {
                 var accepted = false
@@ -185,12 +192,42 @@ class AgentWidgetJobService : JobService() {
                     if (latest.state.busy(key) || AgentWidgetLogic.button(latest, block.id) != block) return@update latest
                     accepted = true
                     val saving = latest.state.saving.filterValues { started - it in 0..AgentWidgetLogic.ACTION_STALE_MS }
-                    latest.copy(state = latest.state.copy(saving = saving + (key to started), error = null))
+                    val undo = action.undo?.let {
+                        AgentWidgetState.Undo(started, block.label, action.page, key, it, AgentWidgetLogic.actionKey(action))
+                    }
+                    latest.copy(state = latest.state.copy(saving = saving + (key to started), undo = undo, error = null))
                 }
                 if (!accepted) return
                 extras.putString(PAGE_KEY, key)
                 extras.putLong(STARTED, started)
+                if (action.undo != null) {
+                    android.os.Handler(context.mainLooper).postDelayed({ AgentWidgetProvider.refreshRecord(context, record.id) }, 10_000L)
+                }
             }
+            enqueue(context, record, extras)
+        }
+
+        fun undo(context: Context, record: AgentWidgetRecord, offer: AgentWidgetState.Undo) {
+            var accepted = false
+            AgentWidgetStore.updateState(context, record.id, record.nonce) {
+                if (it.undo != offer || !offer.available()) return@updateState it
+                accepted = true
+                it.copy(undo = null, undoing = it.undoing + (offer.key to offer.started))
+            }
+            if (!accepted) return
+            enqueue(context, record, PersistableBundle().apply {
+                putString(AgentWidgetProvider.EXTRA_WIDGET_ID, record.id)
+                putString(AgentWidgetProvider.EXTRA_NONCE, record.nonce)
+                putString(EXTRA_ACTION_KEY, offer.actionKey)
+                putString(PAGE_KEY, offer.key)
+                putLong(STARTED, offer.started)
+                putString(UNDO, offer.value)
+                putString("page", offer.page)
+            })
+        }
+
+        private fun enqueue(context: Context, record: AgentWidgetRecord, extras: PersistableBundle) {
+            val key = extras.getString(PAGE_KEY)
             val info = JobInfo.Builder(nextActionJobId(context), ComponentName(context, AgentWidgetJobService::class.java))
                 .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
                 .setExtras(extras)
@@ -198,21 +235,28 @@ class AgentWidgetJobService : JobService() {
                 .build()
             val scheduled = runCatching { scheduler(context)?.schedule(info) }.getOrNull()
             if (key != null && scheduled != JobScheduler.RESULT_SUCCESS) {
-                finishPage(context, record, key, started, tr("Couldn't start the save"))
+                finishPage(context, record, key, extras, tr("Couldn't start the save"))
             }
         }
 
         internal suspend fun savePage(context: Context, app: ConduitApp, extras: PersistableBundle) {
             val id = extras.getString(AgentWidgetProvider.EXTRA_WIDGET_ID) ?: return
             val key = extras.getString(PAGE_KEY) ?: return
-            val started = extras.getLong(STARTED)
+            writes[key.hashCode() and 63].withLock { writePage(context, app, extras, id, key) }
+        }
+
+        private suspend fun writePage(context: Context, app: ConduitApp, extras: PersistableBundle, id: String, key: String) {
+            val undo = extras.getString(UNDO)
             val record = AgentWidgetStore.get(context, id) ?: return
-            if (record.nonce != extras.getString(AgentWidgetProvider.EXTRA_NONCE) || record.state.saving[key] != started) return
+            val pending = if (undo == null) record.state.saving else record.state.undoing
+            if (record.nonce != extras.getString(AgentWidgetProvider.EXTRA_NONCE) || pending[key] != extras.getLong(STARTED)) return
             var error: String? = tr("Save interrupted")
             try {
                 val blockId = extras.getString(AgentWidgetProvider.EXTRA_BLOCK_ID).orEmpty()
-                val action = AgentWidgetLogic.button(record, blockId)?.action as? AgentWidgetAction.Page
-                if (action?.key != key || AgentWidgetLogic.actionKey(action) != extras.getString(EXTRA_ACTION_KEY)) {
+                val action = if (undo != null) {
+                    AgentWidgetAction.Page(extras.getString("page") ?: return, key, undo, null)
+                } else AgentWidgetLogic.button(record, blockId)?.action as? AgentWidgetAction.Page
+                if (action?.key != key || (undo == null && AgentWidgetLogic.actionKey(action) != extras.getString(EXTRA_ACTION_KEY))) {
                     error = tr("Changed — tap again")
                     return
                 }
@@ -232,13 +276,24 @@ class AgentWidgetJobService : JobService() {
                     else -> tr("The page didn't accept the save")
                 }
             } finally {
-                finishPage(context, record, key, started, error)
+                finishPage(context, record, key, extras, error)
             }
         }
 
-        private fun finishPage(context: Context, record: AgentWidgetRecord, key: String, started: Long, error: String?) {
+        private fun finishPage(context: Context, record: AgentWidgetRecord, key: String, extras: PersistableBundle, error: String?) {
+            val started = extras.getLong(STARTED)
             AgentWidgetStore.update(context, record.id, record.nonce) { latest ->
                 val state = latest.state
+                if (extras.containsKey(UNDO)) {
+                    if (state.undoing[key] != started) return@update latest
+                    // If Undo ran first, retire the queued save before releasing the lock.
+                    return@update latest.copy(state = state.copy(
+                        undoing = state.undoing - key,
+                        saving = if (error == null) state.saving - key else state.saving,
+                        hidden = if (error == null) state.hidden - key else state.hidden,
+                        error = if (error == null) null else tr("Couldn't undo"),
+                    ))
+                }
                 if (state.saving[key] != started) return@update latest
                 val now = System.currentTimeMillis()
                 val hidden = state.hidden.filterValues { it > now }.toMutableMap()
@@ -246,7 +301,10 @@ class AgentWidgetJobService : JobService() {
                     val listed = key in AgentWidgetLogic.listedKeys(latest.spec, state.data ?: latest.spec.data)
                     hidden[key] = now + if (listed) HIDE_MS else 1_000L
                 }
-                latest.copy(state = state.copy(saving = state.saving - key, hidden = hidden, error = error ?: state.error))
+                latest.copy(state = state.copy(
+                    saving = state.saving - key, hidden = hidden, error = error ?: state.error,
+                    undo = state.undo?.takeUnless { it.key == key && error != null },
+                ))
             }
             AgentWidgetProvider.refreshRecord(context, record.id)
         }
