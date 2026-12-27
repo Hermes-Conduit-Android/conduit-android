@@ -230,9 +230,9 @@ class AgentWidgetProvider : AppWidgetProvider() {
             }.toMap()
             val backgrounds = sources.filterKeys { it in names.values }
             val charts = shown.blocks.count { it is AgentWidgetBlock.Chart }
-            val bars = if (record.spec.usesLayout) shown.blocks.count { it is AgentWidgetBlock.Progress } else 0
-            val barWidth = minOf(300, budget / 4 / sizes.size / bars.coerceAtLeast(1) / 8).coerceAtLeast(1)
-            val available = budget - bars * sizes.size * barWidth * 8
+            val colors = AgentWidgetColors.palette(context, shown.colors, backgrounds.isNotEmpty())
+            val bars = if (colors == null) 0 else shown.blocks.count { it is AgentWidgetBlock.Progress }
+            val available = budget - bars * 300 * 8
             val icons = AgentWidgetPictures.icons(frames, sources, metrics.density, available / 4)
             val remaining = available - icons.values.distinct().sumOf { it.width * it.height }
             val chartPixels = remaining / (if (backgrounds.isEmpty()) 1 else 3) / sizes.size / charts.coerceAtLeast(1)
@@ -242,12 +242,11 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 AgentWidgetPictures.crops(source, placements, metrics.density, allowance / backgrounds.size).toList()
             }.toMap()
             pictures.entries.distinctBy { it.value }.forEach { (size, bitmap) ->
-                val colors = requireNotNull(AgentWidgetColors.palette(context, shown.colors, true))
                 val source = sources.getValue(requireNotNull(names[size]))
-                AgentWidgetPictures.shade(bitmap, size.width, colors, size.height * source.width > size.width * source.height)
+                AgentWidgetPictures.shade(bitmap, size.width, requireNotNull(colors), size.height * source.width > size.width * source.height)
             }
             fun draw(size: SizeF) = placement(context, appWidgetId, record, shown, size, pictures[size], chartPixels,
-                AgentWidgetColors.palette(context, shown.colors, size in pictures), icons, barWidth)
+                colors?.takeIf { shown.colors.isNotEmpty() || size in pictures }, icons)
             if (sizes.size == 1) return draw(sizes.first())
             return if (Build.VERSION.SDK_INT >= 31) RemoteViews(sizes.associateWith(::draw))
             else RemoteViews(draw(sizes.first()), draw(sizes.last()))
@@ -278,7 +277,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
 
         internal fun placement(
             context: Context, appWidgetId: Int, record: AgentWidgetRecord, shown: AgentWidgetSpec, size: SizeF,
-            picture: Bitmap?, chartPixels: Int, colors: AgentWidgetColors?, icons: Map<String, Bitmap> = emptyMap(), barWidth: Int = 300,
+            picture: Bitmap?, chartPixels: Int, colors: AgentWidgetColors?, icons: Map<String, Bitmap> = emptyMap(),
         ): RemoteViews {
             val width = size.width.roundToInt().coerceIn(100, 1200)
             val height = size.height.roundToInt()
@@ -345,7 +344,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 views.setOnClickPendingIntent(R.id.widget_agent_undo,
                     tap(context, appWidgetId, record.id, undo.started.toString(), TAP_UNDO, undo.actionKey, record.nonce))
             }
-            addBlocks(context, appWidgetId, record, shown, views, width, height, colors, chartPixels, icons, barWidth)
+            addBlocks(context, appWidgetId, record, shown, views, width, height, colors, chartPixels, icons)
             return views
         }
 
@@ -369,7 +368,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
         private fun addBlocks(
             context: Context, id: Int, record: AgentWidgetRecord, shown: AgentWidgetSpec,
             views: RemoteViews, placementWidth: Int, height: Int, colors: AgentWidgetColors?, chartPixels: Int,
-            icons: Map<String, Bitmap>, barWidth: Int,
+            icons: Map<String, Bitmap>,
         ) {
             val modern = record.spec.usesLayout
             val split = placementWidth >= WIDE && shown.layout.values.any { it.right }
@@ -407,7 +406,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 val stacked = block is AgentWidgetBlock.Repeat && stackButtons(context, space, block)
                 val row = blockView(context, id, record, block, stacked, space, chartPixels)
                 val icon = icons[block.id]
-                colors?.apply(row, block, if (icon == null) barWidth else 0)
+                colors?.apply(row, block, drawBar = icon == null)
                 if (icon != null) {
                     if (block is AgentWidgetBlock.Stat) {
                         row.setTextViewTextSize(R.id.agent_stat_value, android.util.TypedValue.COMPLEX_UNIT_SP, 16f)

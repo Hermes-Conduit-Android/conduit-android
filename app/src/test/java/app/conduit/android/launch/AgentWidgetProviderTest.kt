@@ -1628,6 +1628,12 @@ class AgentWidgetProviderTest {
         val metrics = context.resources.displayMetrics
         val budget = minOf(1_000_000, metrics.widthPixels * metrics.heightPixels / 2)
         assertTrue("$memory bytes for $budget pixels", memory in 1..budget * 4)
+        val bars = (1..12).joinToString { """{"type":"progress","value":${it / 12.0}}""" }
+        val full = AgentWidgetParse.parse("""{"title":"Day","colors":{"accent":"#FFFFFF"},"blocks":[$bars]}""")!!
+        AgentWidgetStore.updateSpec(context, saved.id, full)
+        val strips = AgentWidgetProvider.views(context, appWidgetId)
+        val bytes = ReflectionHelpers.callInstanceMethod<Number>(strips, "estimateMemoryUsage").toInt()
+        assertTrue("$bytes bytes for 12 bars", bytes in 1..12 * 300 * 8 * 4)
         val parcel = android.os.Parcel.obtain()
         try {
             views.writeToParcel(parcel, 0)

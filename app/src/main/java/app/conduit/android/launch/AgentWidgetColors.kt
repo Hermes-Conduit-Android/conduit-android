@@ -74,7 +74,10 @@ internal class AgentWidgetColors(context: Context, colors: Map<String, String>) 
         if (id == R.id.widget_agent_chat) setInt(id, "setColorFilter", ink(fill)) else setTextColor(id, ink(fill))
     }
 
-    fun apply(views: RemoteViews, block: AgentWidgetBlock, barWidth: Int = 300) = with(views) {
+    // All placements share the same strips for this redraw.
+    private val bars = mutableMapOf<Float, Bitmap>()
+
+    fun apply(views: RemoteViews, block: AgentWidgetBlock, drawBar: Boolean) = with(views) {
         fun main(vararg ids: Int) = ids.forEach { setTextColor(it, text) }
         fun note(vararg ids: Int) = ids.forEach { setTextColor(it, secondary) }
         fun action(id: Int, primary: Boolean = false) = action(views, id, primary)
@@ -106,16 +109,19 @@ internal class AgentWidgetColors(context: Context, colors: Map<String, String>) 
             is AgentWidgetBlock.Progress -> {
                 main(R.id.agent_progress_percent)
                 note(R.id.agent_progress_label, R.id.agent_progress_caption, R.id.agent_progress_start, R.id.agent_progress_end)
-                if (barWidth == 0) return@with
+                if (!drawBar) return@with
                 // ProgressBar tint is unavailable to older launchers.
-                val bar = Bitmap.createBitmap(barWidth, 8, Bitmap.Config.ARGB_8888)
-                val canvas = Canvas(bar).apply { scale(barWidth / 300f, 1f) }
-                val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-                paint.color = button
-                canvas.drawRoundRect(0f, 0f, 300f, 8f, 4f, 4f, paint)
-                paint.color = accent
                 val fraction = (AgentWidgetLogic.fraction(block) ?: 0.0).toFloat()
-                canvas.drawRoundRect(0f, 0f, 300f * fraction, 8f, 4f, 4f, paint)
+                val bar = bars.getOrPut(fraction) {
+                    val image = Bitmap.createBitmap(300, 8, Bitmap.Config.ARGB_8888)
+                    val canvas = Canvas(image)
+                    val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+                    paint.color = button
+                    canvas.drawRoundRect(0f, 0f, 300f, 8f, 4f, 4f, paint)
+                    paint.color = accent
+                    canvas.drawRoundRect(0f, 0f, 300f * fraction, 8f, 4f, 4f, paint)
+                    image
+                }
                 setViewVisibility(R.id.agent_progress_bar, View.GONE)
                 setViewVisibility(R.id.agent_progress_color, View.VISIBLE)
                 setImageViewBitmap(R.id.agent_progress_color, bar)
