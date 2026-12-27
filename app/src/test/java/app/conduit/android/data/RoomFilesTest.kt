@@ -91,6 +91,19 @@ class RoomFilesTest {
     }
 
     @Test
+    fun `nothing is sent when a file is over the limit the room has by now`() = runBlocking {
+        var posts = 0
+        val client = RoomFilesClient { _, _ -> posts++; json("""{"ok":true,"path":"/x"}""") }
+        val seventeen = temp.newFile("seventeen.bin").also { made -> RandomAccessFile(made, "rw").use { it.setLength(17L * 1024 * 1024) } }
+        val files = listOf(file("small.txt"), attachment(seventeen))
+        val refused = runCatching { client.messageText("look", files, RoomFiles.capMegabytes(hasPeerAgents = true)) }.exceptionOrNull()
+        assertEquals("seventeen.bin is larger than the 16 MB a room with other people's agents can share with them.", refused?.message)
+        assertEquals(0, posts)
+        client.messageText("look", files)
+        assertEquals(2, posts)
+    }
+
+    @Test
     fun `a proxy's limit is named, and another refusal stays as it is`() = runBlocking {
         suspend fun failure(status: Int): Throwable? = runCatching {
             RoomFilesClient { _, _ -> throw DashboardHttpException(status, "") }.upload(listOf(file("$status.zip")))

@@ -88,7 +88,9 @@ object RoomFiles {
 /** Why a room file didn't go (iOS `GroupRoomFilesClient.Failure`). */
 sealed class RoomFileFailure(message: String) : IOException(message) {
     class Unreadable(name: String) : RoomFileFailure(trf("Could not prepare %s for upload.", name))
-    /** The picker keeps to the plugin's own cap, so this is a proxy's. */
+    class TooLarge(message: String) : RoomFileFailure(message)
+
+    /** Nothing over the plugin's own cap is sent, so this is a proxy's. */
     class OverServerLimit(name: String) : RoomFileFailure(
         trf("%s is larger than your server takes in one upload. If Hermes is behind a proxy, raise the proxy's upload limit.", name),
     )
@@ -103,8 +105,17 @@ fun interface RoomFileRequest {
 
 /** Uploads a room message's staged files through the plugin (iOS `GroupRoomFilesClient.upload`). */
 class RoomFilesClient(private val request: RoomFileRequest) {
-    /** Each attachment in order; returns their `@file:` references. */
-    suspend fun upload(attachments: List<Attachment>): List<String> {
+    /**
+     * Each attachment in order; returns their `@file:` references. Sends none when one is over
+     * [capMegabytes], which drops when someone else's agent joins after the files were picked.
+     */
+    suspend fun upload(attachments: List<Attachment>, capMegabytes: Int = RoomFiles.MAXIMUM_MEGABYTES): List<String> {
+        val tooLarge = attachments.filter { file ->
+            !AttachmentSizeLimit.allows(AttachmentStaging.fileOf(file)?.length() ?: 0, capMegabytes)
+        }
+        if (tooLarge.isNotEmpty()) {
+            throw RoomFileFailure.TooLarge(RoomFiles.tooLargeMessage(tooLarge.map { it.name }, capMegabytes, capMegabytes))
+        }
         val references = ArrayList<String>()
         for (attachment in attachments) {
             val file = AttachmentStaging.fileOf(attachment)?.takeIf { it.length() > 0 }
@@ -121,8 +132,10 @@ class RoomFilesClient(private val request: RoomFileRequest) {
     }
 
     /** The text a room gets: references, a blank line, then what was typed. */
-    suspend fun messageText(text: String, attachments: List<Attachment>): String {
+    suspend fun messageText(
+        text: String, attachments: List<Attachment>, capMegabytes: Int = RoomFiles.MAXIMUM_MEGABYTES,
+    ): String {
         if (attachments.isEmpty()) return text
-        return RoomFiles.promptText(text.trim(), upload(attachments))
+        return RoomFiles.promptText(text.trim(), upload(attachments, capMegabytes))
     }
 }
