@@ -6,6 +6,7 @@ import app.conduit.android.net.AuthMode
 import app.conduit.android.net.CloudflareAccessCell
 import app.conduit.android.net.CloudflareAccessHolder
 import app.conduit.android.net.CloudflareAccessToken
+import app.conduit.android.net.originOf
 import app.conduit.android.net.DashboardAuth
 import app.conduit.android.net.DashboardSignInDecision
 import app.conduit.android.net.BoundDestinationChangedException
@@ -292,7 +293,7 @@ class Connection(
     @Volatile private var credentials: Credentials? = null
     @Volatile private var reconnectJob: Job? = null
     @Volatile private var pendingSignIn: Credentials? = null
-    @Volatile private var pendingSignInRotation: AuthMode.CookieSession? = null
+    @Volatile private var pendingSignInRotation: AuthMode? = null
 
     /** Cached password-mode provider and session cookies so reconnects mint ws-tickets in 1 RTT. */
     private class PasswordAuthCache(
@@ -459,8 +460,9 @@ class Connection(
         }
         _lastError.value = null
         // Before the probe, login and ticket of this very attempt: a dashboard
-        // behind Cloudflare Access refuses them otherwise.
-        applyCloudflareAccess(c)
+        // behind Cloudflare Access refuses them otherwise. Leave another origin's
+        // in-flight Access token intact until this sign-in commits.
+        applyCloudflareAccess(c, preserveOtherOrigin = true)
         var latest = c
         connectingInSignIn.set(true)
         pendingSignIn = c
@@ -469,14 +471,18 @@ class Connection(
         try {
             openedGen = connect(c)
             pendingSignInRotation?.let { rotated ->
-                if (c.mode is AuthMode.CookieSession) latest = c.copy(mode = rotated)
+                if ((c.mode is AuthMode.CookieSession && rotated is AuthMode.CookieSession) ||
+                    (c.mode is AuthMode.Bearer && rotated is AuthMode.Bearer)
+                ) {
+                    latest = c.copy(mode = rotated)
+                }
             }
         } catch (t: Throwable) {
             if (t is AuthError) {
                 log("signIn failed: ${t::class.simpleName}")
                 // The attempt failed: the saved dashboard's own token (if any) is
                 // the one the app was using before (iOS restores it on failure).
-                applyCloudflareAccess(store.load())
+                restoreCloudflareAccessAfterFailedSignIn(c)
                 _lastError.value = t
             }
             synchronized(lifecycleLock) {
@@ -555,6 +561,7 @@ class Connection(
             val prevProf = credentials?.profile
             val nextDash = nextDashScope
             credentials = latest
+            applyCloudflareAccess(latest)
             store.save(latest)
             _dashboardProfile.value = latest.profile
             openSocketOwner = if (socket.state.value == SocketState.Open && socket.generation == openedGen) {
@@ -928,12 +935,23 @@ class Connection(
      * and/or the interactive Access cookie (#124), only on requests to this
      * dashboard's own origin (iOS binds them to the gateway's origin).
      */
-    private fun applyCloudflareAccess(c: Credentials?) {
-        access.current = c?.let {
+    private fun applyCloudflareAccess(c: Credentials?, preserveOtherOrigin: Boolean = false) {
+        val next = c?.let {
             CloudflareAccessToken.ofAny(
                 it.baseUrl, it.cfClientId, it.cfClientSecret, it.cfCookieHeader,
             )
         }
+        if (preserveOtherOrigin && next == null && c != null) {
+            val current = access.current
+            if (current != null && current.origin != originOf(c.baseUrl)) return
+        }
+        access.current = next
+    }
+
+    private fun restoreCloudflareAccessAfterFailedSignIn(c: Credentials) {
+        val current = access.current
+        if (current != null && current.origin != originOf(c.baseUrl)) return
+        applyCloudflareAccess(store.load())
     }
 
     // ------------------------------------------------------------------
@@ -3694,19 +3712,28 @@ class Connection(
         var grant = c.mode
         auth.onTokensRotated = { rotated ->
             val from = grant.also { grant = rotated }
-            val late = synchronized(lifecycleLock) {
-                if (manualClose) return@synchronized true
-                val current = credentials
-                val base = current?.takeIf { it.baseUrl == c.baseUrl && it.mode is AuthMode.Bearer } ?: c
-                val updated = base.copy(mode = rotated)
-                credentials = updated
-                store.save(updated)
-                false
+            if (connectingInSignIn.get()) {
+                if (pendingSignIn?.baseUrl == c.baseUrl &&
+                    pendingSignIn?.profile == c.profile &&
+                    c.mode is AuthMode.Bearer
+                ) {
+                    pendingSignInRotation = rotated
+                }
+            } else {
+                val late = synchronized(lifecycleLock) {
+                    if (manualClose) return@synchronized true
+                    val current = credentials
+                    val base = current?.takeIf { it.baseUrl == c.baseUrl && it.mode is AuthMode.Bearer } ?: c
+                    val updated = base.copy(mode = rotated)
+                    credentials = updated
+                    store.save(updated)
+                    rest = null
+                    configApi = null
+                    false
+                }
+                if (late) store.saveLate(from, c.copy(mode = rotated))
             }
-            if (late) store.saveLate(from, c.copy(mode = rotated))
             onAttemptModeRotated?.invoke(rotated)
-            rest = null
-            configApi = null
         }
         auth.onCookiesRotated = { rotated ->
             onCookieSessionRotated(c, rotated, resetClient = true, onAttemptModeRotated = onAttemptModeRotated)
@@ -3813,7 +3840,7 @@ class Connection(
     ): Int {
         // Every connect (sign-in, resume, each reconnect) sends the token of
         // the credentials it actually uses.
-        applyCloudflareAccess(c)
+        applyCloudflareAccess(c, preserveOtherOrigin = connectingInSignIn.get())
         val auth = dashboardAuth(c, onAttemptModeRotated = onAttemptModeRotated)
         // Interactive Access cookie expired (#124): discovery is answered by
         // the edge again despite the stored cookie, so the cookie is stale.

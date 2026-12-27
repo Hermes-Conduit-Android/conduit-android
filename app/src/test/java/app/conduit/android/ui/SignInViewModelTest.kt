@@ -17,6 +17,7 @@ import app.conduit.android.net.SocketState
 import app.conduit.android.proto.Approval
 import app.conduit.android.proto.SessionSummary
 import app.conduit.android.proto.StreamEvent
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -1280,12 +1281,30 @@ class SignInViewModelTest {
         vm.applyConnectLink(ConnectLink("https://dash.example", "eric", "pw", null, "id.access", "shh"))
         vm.connectConfirmed(); advanceUntilIdle()
         assertEquals(1, conn.signInCalls)
+        vm.onTokenChange("tok")
 
         vm.abandon()
         gate.complete(Unit); advanceUntilIdle()
         assertFalse(vm.state.value.signedIn)
+        assertNull(vm.state.value.error)
         assertNull(conn.lastCredentials)
         assertNull(CloudflareAccessHolder.current)
+        assertEquals(listOf("", "", "", "", "", ""), with(vm.state.value) { listOf(url, username, password, token, cfClientId, cfClientSecret) })
+    }
+
+    @Test
+    fun `abandoning an in-flight browser sign-in clears error and browser url`() = runTest {
+        val vm = SignInViewModel(FakeConnection(), FakeAuthSource(authRequired = true, decision = DashboardSignInDecision.Browser("oidc")))
+        vm.onUrlChange("https://dash.example"); vm.checkUrl(); advanceUntilIdle()
+        vm.signInWithBrowser(); runCurrent()
+        assertTrue(vm.state.value.browserAuthorizeUrl != null)
+
+        vm.abandon(); advanceUntilIdle()
+
+        assertFalse(vm.state.value.busy)
+        assertNull(vm.state.value.browserAuthorizeUrl)
+        assertNull(vm.state.value.error)
+        assertEquals(SignInStep.Url, vm.state.value.step)
     }
 
     @Test
@@ -1578,6 +1597,174 @@ class SignInViewModelTest {
         )
     }
 
+    @Test
+    fun `scanning a bare host for another origin clears held cloudflare access credentials before probing`() = runTest {
+        val store = InMemoryCredentialStore().apply {
+            save(
+                Credentials(
+                    "https://dash.example",
+                    AuthMode.Password("owner", "pw"),
+                    cfClientId = "dash-id",
+                    cfClientSecret = "dash-secret",
+                    cfCookieHeader = "CF_Authorization=dash-jwt",
+                ),
+            )
+        }
+        val auth = FakeAuthSource(authRequired = true, password = true)
+        val vm = SignInViewModel(FakeConnection(), auth, store)
+
+        val scanned = ConnectLink.scan("evil.example") as ConnectLink.Scan.Address
+        vm.applyScannedAddress(scanned.address); advanceUntilIdle()
+
+        assertEquals(1, auth.statusCalls)
+        assertNull(auth.statusAccessToken)
+        assertNull(auth.discoveryAccessToken)
+        assertEquals("", vm.state.value.username)
+        assertEquals("", vm.state.value.password)
+        assertEquals("", vm.state.value.token)
+        assertEquals("", vm.state.value.cfClientId)
+        assertEquals("", vm.state.value.cfClientSecret)
+        assertEquals("", vm.state.value.cfCookieHeader)
+    }
+
+    @Test
+    fun `scanning a bare host after typing cloudflare credentials on an empty form withholds them from the probe`() = runTest {
+        val auth = FakeAuthSource(authRequired = true, password = true)
+        val vm = SignInViewModel(FakeConnection(), auth)
+        vm.onUsernameChange("owner"); vm.onPasswordChange("pw"); vm.onTokenChange("tok")
+        vm.onCfClientIdChange("typed-id"); vm.onCfClientSecretChange("typed-secret")
+
+        val scanned = ConnectLink.scan("evil.example") as ConnectLink.Scan.Address
+        vm.applyScannedAddress(scanned.address); advanceUntilIdle()
+
+        assertEquals(1, auth.statusCalls)
+        assertNull(auth.statusAccessToken)
+        assertEquals("", vm.state.value.username)
+        assertEquals("", vm.state.value.password)
+        assertEquals("", vm.state.value.token)
+        assertEquals("", vm.state.value.cfClientId)
+        assertEquals("", vm.state.value.cfClientSecret)
+    }
+
+    @Test
+    fun `scanning the same origin preserves held cloudflare access credentials for the probe`() = runTest {
+        val auth = FakeAuthSource(authRequired = true, password = true)
+        val vm = SignInViewModel(FakeConnection(), auth)
+        vm.onUrlChange("https://dash.example")
+        vm.onUsernameChange("owner"); vm.onPasswordChange("pw"); vm.onTokenChange("tok")
+        vm.onCfClientIdChange("cf-id"); vm.onCfClientSecretChange("cf-secret")
+
+        val scanned = ConnectLink.scan("dash.example") as ConnectLink.Scan.Address
+        vm.applyScannedAddress(scanned.address); advanceUntilIdle()
+
+        val expected = CloudflareAccessToken.of("https://dash.example", "cf-id", "cf-secret")
+        assertEquals(1, auth.statusCalls)
+        assertEquals(expected, auth.statusAccessToken)
+        assertEquals("owner", vm.state.value.username)
+        assertEquals("pw", vm.state.value.password)
+        assertEquals("tok", vm.state.value.token)
+        assertEquals("cf-id", vm.state.value.cfClientId)
+        assertEquals("cf-secret", vm.state.value.cfClientSecret)
+    }
+
+    @Test
+    fun `external cancellation of signIn clears busy without turning cancellation into an error`() = runTest {
+        val conn = FakeConnection(signInError = CancellationException("superseded"))
+        val vm = SignInViewModel(conn, FakeAuthSource(authRequired = true, decision = DashboardSignInDecision.Password))
+        vm.applyConnectLink(ConnectLink("https://dash.example", "eric", "pw", null))
+
+        vm.connectConfirmed(); advanceUntilIdle()
+
+        assertFalse(vm.state.value.busy)
+        assertFalse(vm.state.value.signedIn)
+        assertNull(vm.state.value.error)
+    }
+
+    @Test
+    fun `abandoning an idle overlay VM leaves another sign-in's CloudflareAccessHolder untouched`() {
+        val otherAccess = CloudflareAccessToken.of("https://manual.example", "manual-id", "manual-secret")
+        CloudflareAccessHolder.current = otherAccess
+        val idleVm = SignInViewModel(FakeConnection(), FakeAuthSource(), startEmptyForNewDashboard = true)
+        idleVm.applyConnectLink(ConnectLink("https://code.example", "eric", "pw", null))
+
+        idleVm.abandon()
+
+        assertEquals(otherAccess, CloudflareAccessHolder.current)
+        assertEquals("", idleVm.state.value.password)
+    }
+
+    @Test
+    fun `approving a direct code preserves another origin's in-flight CloudflareAccessHolder`() = runTest {
+        val otherAccess = CloudflareAccessToken.of("https://manual.example", "manual-id", "manual-secret")
+        CloudflareAccessHolder.current = otherAccess
+
+        // Code without Cloudflare Access does not wipe another origin's in-flight Access token.
+        val plainAuth = FakeAuthSource(authRequired = true, decision = DashboardSignInDecision.Password)
+        val plainVm = SignInViewModel(FakeConnection(), plainAuth, startEmptyForNewDashboard = true)
+        plainVm.applyConnectLink(ConnectLink("https://code.example", "eric", null, null))
+        plainVm.connectConfirmed(); advanceUntilIdle()
+        assertEquals(otherAccess, CloudflareAccessHolder.current)
+
+        // Code with its own Cloudflare Access restores the prior in-flight token on failure.
+        val cfAuth = FakeAuthSource(authRequired = true, decision = DashboardSignInDecision.Password)
+        val cfVm = SignInViewModel(FakeConnection(signInError = AuthError.BadCredentials), cfAuth, startEmptyForNewDashboard = true)
+        cfVm.applyConnectLink(ConnectLink("https://other.example", "eric", "wrong", null, "code-id", "code-secret"))
+        cfVm.connectConfirmed(); advanceUntilIdle()
+        assertEquals(CloudflareAccessToken.of("https://other.example", "code-id", "code-secret"), cfAuth.statusAccessToken)
+        assertEquals(otherAccess, CloudflareAccessHolder.current)
+    }
+
+    @Test
+    fun `changing the url to another origin clears bound cloudflare service token while keeping unbound manual entry`() = runTest {
+        val auth = FakeAuthSource(authRequired = true, password = true)
+        val vm = SignInViewModel(FakeConnection(), auth)
+        vm.onCfClientIdChange("typed-id"); vm.onCfClientSecretChange("typed-secret")
+        vm.onUrlChange("https://dash.example")
+        assertEquals("typed-id", vm.state.value.cfClientId)
+        assertEquals("typed-secret", vm.state.value.cfClientSecret)
+
+        // Probing binds the previously unbound token to dash.example's origin.
+        vm.checkUrl(); advanceUntilIdle()
+        assertEquals(
+            CloudflareAccessToken.of("https://dash.example", "typed-id", "typed-secret"),
+            auth.statusAccessToken,
+        )
+
+        // Same-origin edit keeps it; moving to another origin clears it before probing B.
+        vm.onUrlChange("https://dash.example/sub")
+        assertEquals("typed-id", vm.state.value.cfClientId)
+        assertEquals("typed-secret", vm.state.value.cfClientSecret)
+
+        vm.onUrlChange("https://other.example")
+        assertEquals("", vm.state.value.cfClientId)
+        assertEquals("", vm.state.value.cfClientSecret)
+        vm.checkUrl(); advanceUntilIdle()
+        assertNull(auth.statusAccessToken)
+
+        // Connection Setup handoff from an empty form with pre-typed CF creds also clears them.
+        val setupVm = SignInViewModel(FakeConnection(), auth)
+        setupVm.onCfClientIdChange("setup-id"); setupVm.onCfClientSecretChange("setup-secret")
+        setupVm.applySetupAddress("https://other.example")
+        assertEquals("", setupVm.state.value.cfClientId)
+        assertEquals("", setupVm.state.value.cfClientSecret)
+    }
+
+    @Test
+    fun `scanning a localhost address shows the localhost notice without probing`() = runTest {
+        val auth = FakeAuthSource(authRequired = true, password = true)
+        val vm = SignInViewModel(FakeConnection(), auth)
+        vm.onUrlChange("https://dash.example")
+        vm.onCfClientIdChange("cf-id"); vm.onCfClientSecretChange("cf-secret")
+
+        val scanned = ConnectLink.scan("127.0.0.1:9119") as ConnectLink.Scan.Address
+        vm.applyScannedAddress(scanned.address); advanceUntilIdle()
+
+        assertEquals(0, auth.statusCalls)
+        assertTrue(vm.state.value.error?.contains("computer running Hermes") == true)
+        assertEquals("", vm.state.value.cfClientId)
+        assertEquals("", vm.state.value.cfClientSecret)
+    }
+
     class FakeAuthSource(
         val authRequired: Boolean = false,
         val password: Boolean = false,
@@ -1588,6 +1775,7 @@ class SignInViewModelTest {
         val authProviders: List<String> = emptyList(),
     ) : DashboardAuthSource {
         var statusCalls = 0
+        var statusAccessToken: CloudflareAccessToken? = null
         var discoveryCalls = 0
         var discoveryAccessToken: CloudflareAccessToken? = null
         var needsPasswordCalls = 0
@@ -1600,6 +1788,7 @@ class SignInViewModelTest {
         val decisionQueue = mutableListOf<DashboardSignInDecision>()
         override suspend fun status(baseUrl: String): JsonObject {
             statusCalls++
+            statusAccessToken = CloudflareAccessHolder.current
             statusThrows?.let { throw it }
             return buildJsonObject {
                 put("auth_required", authRequired)
