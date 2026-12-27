@@ -39,6 +39,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
@@ -230,8 +231,8 @@ private fun PicturePreview(record: AgentWidgetRecord, width: Float, name: String
     val context = LocalContext.current
     var requested by remember(record, name) { mutableStateOf(false) }
     var failed by remember(record, name) { mutableStateOf(false) }
-    val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
-    val bitmap by produceState<android.graphics.Bitmap?>(null, record, name, requested, rtl, width) {
+    var height by remember(width) { mutableStateOf(0) }
+    val bitmap by produceState<android.graphics.Bitmap?>(null, record, name, requested, height, width) {
         value = if (name == null) null else withContext(Dispatchers.IO) {
             val source = if (requested) {
                 val app = context.applicationContext as? ConduitApp ?: return@withContext null
@@ -240,7 +241,8 @@ private fun PicturePreview(record: AgentWidgetRecord, width: Float, name: String
             if (source == null) return@withContext null
             val density = context.resources.displayMetrics.density
             AgentWidgetPictures.crops(source, listOf(SizeF(width, 0f)), density, 1_000_000).values.single().also {
-                AgentWidgetPictures.shade(it, width, requireNotNull(AgentWidgetColors.palette(context, spec.colors, true)), rtl)
+                val fade = height * source.width > width * density * source.height
+                AgentWidgetPictures.shade(it, width, requireNotNull(AgentWidgetColors.palette(context, spec.colors, true)), fade)
             }
         }
         if (requested && value == null) {
@@ -249,13 +251,14 @@ private fun PicturePreview(record: AgentWidgetRecord, width: Float, name: String
         }
     }
     val colors = AgentWidgetColors.palette(context, spec.colors, bitmap != null)
+    val frame = Modifier.fillMaxWidth().onSizeChanged { height = it.height }
     if (spec.usesLayout) {
-        AndroidView(factory = { android.widget.FrameLayout(it) }, modifier = Modifier.fillMaxWidth()) { host ->
+        AndroidView(factory = { android.widget.FrameLayout(it) }, modifier = frame) { host ->
             host.removeAllViews()
             val views = AgentWidgetProvider.preview(host.context, record, width, bitmap)
             host.addView(views.apply(host.context, host))
         }
-    } else Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
+    } else Box(frame.clip(RoundedCornerShape(22.dp))
         .background(colors?.let { Color(it.background) } ?: colorResource(R.color.widget_agent_surface))) {
         bitmap?.let {
             Image(it.asImageBitmap(), null, Modifier.matchParentSize(), alignment = Alignment.TopCenter, contentScale = ContentScale.FillWidth)

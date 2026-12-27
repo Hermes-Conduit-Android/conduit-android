@@ -233,10 +233,10 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 val placements = sizes.filter { names[it] == name }
                 AgentWidgetPictures.crops(source, placements, metrics.density, allowance / sources.size).toList()
             }.toMap()
-            val rtl = context.resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL
             pictures.entries.distinctBy { it.value }.forEach { (size, bitmap) ->
                 val colors = requireNotNull(AgentWidgetColors.palette(context, shown.colors, true))
-                AgentWidgetPictures.shade(bitmap, size.width, colors, rtl)
+                val source = sources.getValue(requireNotNull(names[size]))
+                AgentWidgetPictures.shade(bitmap, size.width, colors, size.height * source.width > size.width * source.height)
             }
             fun draw(size: SizeF) = placement(context, appWidgetId, record, shown, size, pictures[size], chartPixels,
                 AgentWidgetColors.palette(context, shown.colors, size in pictures))

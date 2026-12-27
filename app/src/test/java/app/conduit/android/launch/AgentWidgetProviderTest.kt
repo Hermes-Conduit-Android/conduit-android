@@ -1122,29 +1122,30 @@ class AgentWidgetProviderTest {
     @Test
     @Config(sdk = [28, 35])
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun pictureContrastHoldsAcrossTheGradientInBothDirections() {
+    fun pictureContrastFollowsThePictureAndFadesOnlyWhenShort() {
         val dark = AgentWidgetColors.palette(context, emptyMap(), picture = true)!!
         assertEquals(android.graphics.Color.WHITE, dark.text)
         val light = AgentWidgetColors(context, mapOf("background" to "#FFFFFF", "text" to "#000000"))
         for (colors in listOf(dark, light)) {
             val source = if (colors === dark) android.graphics.Color.WHITE else android.graphics.Color.BLACK
-            fun shaded(rtl: Boolean) = android.graphics.Bitmap.createBitmap(300, 200, android.graphics.Bitmap.Config.ARGB_8888).apply {
+            fun shaded(fade: Boolean) = android.graphics.Bitmap.createBitmap(300, 200, android.graphics.Bitmap.Config.ARGB_8888).apply {
                 eraseColor(source)
-                AgentWidgetPictures.shade(this, 300f, colors, rtl)
+                AgentWidgetPictures.shade(this, 300f, colors, fade)
             }
             val left = shaded(false)
             val right = shaded(true)
-            assertEquals(colors.background, left.getPixel(150, 199))
+            assertEquals(colors.background, right.getPixel(150, 199))
             if (android.os.Build.VERSION.SDK_INT < 31) assertEquals(0, left.getPixel(0, 0))
             for (bitmap in listOf(left, right)) {
                 for (x in listOf(24, 150, 275)) for (y in listOf(10, 100, 190)) {
                     for (ink in listOf(colors.text, colors.secondary)) {
-                        assertTrue(androidx.core.graphics.ColorUtils.calculateContrast(ink, bitmap.getPixel(x, y)) >= 4.5)
+                        assertTrue(androidx.core.graphics.ColorUtils.calculateContrast(ink, bitmap.getPixel(x, y)) >= 4.6)
                     }
                 }
             }
-            assertTrue(left.getPixel(24, 10) != right.getPixel(24, 10))
-            assertTrue(left.getPixel(275, 10) != left.getPixel(275, 190))
+            assertEquals(left.getPixel(24, 10), right.getPixel(275, 10))
+            assertEquals(left.getPixel(275, 10), left.getPixel(275, 190))
+            assertTrue(right.getPixel(275, 10) != right.getPixel(275, 190))
         }
     }
 
@@ -1494,6 +1495,24 @@ class AgentWidgetProviderTest {
                 assertEquals(path, server.takeRequest().requestUrl!!.queryParameter("path"))
             }
             assertEquals(2, server.requestCount)
+        }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun shadingPreservesDarkArtAndAveragesBusyCells() {
+        val colors = AgentWidgetColors.palette(context, emptyMap(), true)!!
+        val bitmap = android.graphics.Bitmap.createBitmap(320, 160, android.graphics.Bitmap.Config.ARGB_8888)
+        val dim = 0xff172838.toInt()
+        bitmap.eraseColor(dim)
+        for (x in 160 until 320) for (y in 0 until 160) {
+            bitmap.setPixel(x, y, if (x < 240 && (x + y) % 2 == 0) dim else android.graphics.Color.WHITE)
+        }
+        AgentWidgetPictures.shade(bitmap, 320f, colors, false)
+        assertEquals(dim, bitmap.getPixel(60, 80))
+        assertTrue(bitmap.getPixel(200, 80) != dim)
+        for (y in 0 until 160) for (x in 255 until 320) {
+            assertTrue(androidx.core.graphics.ColorUtils.calculateContrast(colors.secondary, bitmap.getPixel(x, y)) >= 4.6)
         }
     }
 }

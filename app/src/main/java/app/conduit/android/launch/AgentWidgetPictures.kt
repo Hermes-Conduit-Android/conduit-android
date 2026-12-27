@@ -116,18 +116,28 @@ internal object AgentWidgetPictures {
         return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
     }
 
-    fun shade(bitmap: Bitmap, widthDp: Float, colors: AgentWidgetColors, rtl: Boolean) {
+    fun shade(bitmap: Bitmap, widthDp: Float, colors: AgentWidgetColors, fade: Boolean) {
         val canvas = Canvas(bitmap)
         val width = bitmap.width.toFloat()
         val height = bitmap.height.toFloat()
-        val paint = Paint().apply {
-            shader = LinearGradient(if (rtl) 0f else width, 0f, if (rtl) width else 0f, height,
-                colors.overlay(), colors.background, Shader.TileMode.CLAMP)
+        val cols = minOf(16, bitmap.width)
+        val rows = (cols * height / width).roundToInt().coerceIn(1, 128)
+        // Halve in steps so the grid averages the crop instead of sampling single pixels.
+        var small = bitmap
+        while (small.width > cols || small.height > rows) {
+            small = Bitmap.createScaledBitmap(small, maxOf(cols, small.width / 2), maxOf(rows, small.height / 2), true)
         }
-        canvas.drawPaint(paint)
-        paint.shader = LinearGradient(0f, height * 0.7f, 0f, height - 0.5f,
-            colors.background and 0xffffff, colors.background, Shader.TileMode.CLAMP)
-        canvas.drawPaint(paint)
+        val mask = Bitmap.createBitmap(cols, rows, Bitmap.Config.ARGB_8888)
+        for (y in 0 until rows) for (x in 0 until cols) {
+            mask.setPixel(x, y, colors.overlay(small.getPixel(x, y)))
+        }
+        val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+        canvas.drawBitmap(mask, null, android.graphics.RectF(0f, 0f, width, height), paint)
+        if (fade) {
+            paint.shader = LinearGradient(0f, (height - 1) * 0.9f, 0f, height - 0.5f,
+                colors.background and 0xffffff, colors.background, Shader.TileMode.CLAMP)
+            canvas.drawPaint(paint)
+        }
         if (Build.VERSION.SDK_INT < 31) {
             val radius = 22f * width / widthDp
             canvas.clipOutPath(Path().apply { addRoundRect(0f, 0f, width, height, radius, radius, Path.Direction.CW) })
@@ -138,10 +148,13 @@ internal object AgentWidgetPictures {
     /** Equal crops share a bitmap. Split the pixel allowance across different aspect ratios. */
     fun crops(source: Bitmap, sizes: List<SizeF>, density: Float, pixels: Int): Map<SizeF, Bitmap> {
         val groups = sizes.groupBy {
-            if (it.height == 0f) source.height else (source.width * it.height / it.width).roundToInt().coerceIn(1, source.height)
+            val requested = source.width * it.height / it.width
+            val height = if (it.height == 0f) source.height else requested.roundToInt().coerceIn(1, source.height)
+            height to (requested > source.height)
         }
         return buildMap {
-            for ((height, placements) in groups) {
+            for ((crop, placements) in groups) {
+                val height = crop.first
                 val target = placements.maxOf { it.width } * density
                 val limit = sqrt(pixels.toFloat() / groups.size / source.width / height)
                 val scale = minOf(1f, target / source.width, limit)

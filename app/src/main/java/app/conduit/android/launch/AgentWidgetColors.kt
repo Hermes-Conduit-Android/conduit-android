@@ -33,16 +33,23 @@ internal class AgentWidgetColors(context: Context, colors: Map<String, String>) 
     val accent = colors["accent"]?.let(Color::parseColor) ?: context.getColor(R.color.widget_agent_accent)
     val button = colors["button"]?.let(Color::parseColor) ?: ColorUtils.blendARGB(background, text, 0.16f)
 
-    /** Even the lightest part of the overlay must work against either extreme. */
-    fun overlay(): Int {
-        for (alpha in 90..250 step 5) {
-            val layer = ColorUtils.setAlphaComponent(background, alpha)
-            if (listOf(Color.WHITE, Color.BLACK).all {
-                val behind = ColorUtils.compositeColors(layer, it)
-                ColorUtils.calculateContrast(text, behind) >= 4.6 && ColorUtils.calculateContrast(secondary, behind) >= 4.6
-            }) return layer
+    /** Minimum tint over this part of the picture for both sizes of text. */
+    fun overlay(sample: Int): Int {
+        val pixel = ColorUtils.compositeColors(sample, background)
+        fun readable(alpha: Int): Boolean {
+            val behind = ColorUtils.compositeColors(ColorUtils.setAlphaComponent(background, alpha), pixel)
+            return ColorUtils.calculateContrast(text, behind) >= 4.6 &&
+                ColorUtils.calculateContrast(secondary, behind) >= 4.6
         }
-        return background
+        if (readable(0)) return Color.TRANSPARENT
+        var low = 0
+        var high = 255
+        while (high - low > 1) {
+            val mid = (low + high) / 2
+            if (readable(mid)) high = mid else low = mid
+        }
+        // Leave a rounding step for the canvas's premultiplied colours.
+        return ColorUtils.setAlphaComponent(background, (high + 2).coerceAtMost(255))
     }
 
     fun action(views: RemoteViews, id: Int, primary: Boolean = false) = with(views) {
