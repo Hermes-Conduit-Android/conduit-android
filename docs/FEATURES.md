@@ -565,6 +565,8 @@ saves a string under one key. Neither uses the daily call allowance.
   Without custom colours, pictures use light text on a dark background.
   The card lists every file before you add the widget. Tap **Preview
   picture** to see the selected artwork.
+- A `progress` bar expects a fraction from 0 to 1. For a total such as
+  steps, use a fraction or an icon with `max`.
 - A `text`, `stat` or `progress` block can show a decorative `icon` at
   the start, up to 40 dp. Keep the meaning in the words. Its `picture`
   is a literal name in `pictures`. Its `value` is a number or a path.
