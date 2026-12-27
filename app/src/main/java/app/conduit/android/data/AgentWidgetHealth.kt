@@ -4,6 +4,8 @@ import app.conduit.android.health.HealthDataSource
 import app.conduit.android.health.HealthGrain
 import app.conduit.android.health.HealthMetric
 import java.time.Instant
+import kotlin.math.roundToLong
+import kotlinx.serialization.json.JsonNull
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
@@ -35,7 +37,13 @@ data class AgentWidgetHealth(
     val denied: Boolean,
 ) {
     @Serializable
-    data class Reading(val value: Double, val at: Long)
+    data class Reading(val value: Double?, val at: Long)
+
+    val lastRead get() = totals.values.maxOfOrNull { it.at } ?: 0L
+
+    fun due(minutes: Int, now: Long, local: ZoneId) =
+        !current(now, local) || lastRead == 0L || now < lastRead ||
+            now - lastRead >= minutes * 60_000L - AgentWidgetLogic.REFRESH_SLACK_MS
 
     fun current(now: Long, local: ZoneId) = zone == local.id && day == AgentWidgetLogic.today(now, local)
 
@@ -43,7 +51,11 @@ data class AgentWidgetHealth(
         if (!current(now, local)) return@buildJsonObject
         for ((name, reading) in totals) {
             val value = reading.value
-            if (value % 1 == 0.0) put(name, value.toLong()) else put(name, value)
+            when {
+                value == null -> put(name, JsonNull)
+                name in listOf("protein", "carbs", "fat") -> put(name, (value * 10).roundToLong() / 10.0)
+                else -> put(name, value.roundToLong())
+            }
         }
         totals.values.minOfOrNull { it.at }?.takeIf { it < attempted }?.let {
             put("as_of", Instant.ofEpochMilli(it).atZone(local).format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)))
@@ -63,7 +75,7 @@ data class AgentWidgetHealth(
             val old = previous?.takeIf { it.current(now, zone) }
             val totals = old?.totals.orEmpty().toMutableMap()
             val requested = record.spec.health
-            var denied = granted?.let { !it.containsAll(requested) } ?: (previous?.denied == true)
+            val denied = granted?.isEmpty() == true
             for (total in requested) {
                 val key = total.key
                 if (granted != null && total !in granted) {
@@ -73,12 +85,9 @@ data class AgentWidgetHealth(
                 if (source == null) continue
                 try {
                     val sum = source.buckets(total.metric, HealthGrain.DAY, start, end, zone).firstOrNull()?.sum
-                    if (sum != null && sum.isFinite()) totals[key] = Reading(sum, now) else totals.remove(key)
+                    totals[key] = Reading(sum?.takeIf(Double::isFinite), now)
                 } catch (e: CancellationException) {
                     throw e
-                } catch (_: SecurityException) {
-                    totals.remove(key)
-                    denied = true
                 } catch (_: Exception) {
                     // Keep today's last reading on failure. Never copy a provider error into widget state.
                 }

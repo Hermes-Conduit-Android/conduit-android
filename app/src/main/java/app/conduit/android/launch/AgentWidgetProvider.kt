@@ -286,7 +286,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 views.setTextViewText(R.id.widget_agent_health, tr("Allow health access"))
                 views.setOnClickPendingIntent(R.id.widget_agent_health, tap(context, appWidgetId, record.id, "", TAP_TITLE))
             }
-            val updated = AgentWidgetLogic.updatedLabel(record.state.updatedAt)
+            val updated = AgentWidgetLogic.updatedLabel(AgentWidgetLogic.footerTime(record))
             val undo = record.state.undo?.takeIf { it.available() }
             val footer = when {
                 undo != null -> trf("%s · Undo", undo.label)

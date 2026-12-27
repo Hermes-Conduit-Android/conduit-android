@@ -66,6 +66,15 @@ data class AgentWidgetSpec(
     val health: Set<WidgetTotal> = emptySet(),
     val visibility: Map<String, Visibility> = emptyMap(),
 ) {
+    val hasBinding: Boolean get() = binding != null || blocks.any {
+        val source = when (it) {
+            is AgentWidgetBlock.Text -> it.binding
+            is AgentWidgetBlock.ListBlock -> it.binding
+            else -> null
+        }
+        source != null && source != AgentWidgetBinding.Local
+    }
+
     fun pictureName(data: JsonObject?): String? {
         val pick = picture ?: return null
         val name = if (PATH.matches(pick)) (valueAt(pick, data) as? JsonPrimitive)?.takeIf { it.isString }?.content else pick
@@ -432,7 +441,7 @@ object AgentWidgetParse {
     }
 
     /** Reapply the parser's limits after filling ordinary display fields. */
-    internal fun draw(block: AgentWidgetBlock, data: JsonObject?, hasSource: Boolean): AgentWidgetBlock {
+    internal fun draw(block: AgentWidgetBlock, data: JsonObject?, hasSource: Boolean, localHealth: Boolean): AgentWidgetBlock {
         val raw = blockJson(block)
         if (!hasSource && "empty" !in raw) return block
         fun fill(element: JsonElement): JsonElement = when (element) {
@@ -445,7 +454,11 @@ object AgentWidgetParse {
         val drawn = fill(raw) as JsonObject
         raw.string("empty")?.let { empty ->
             val value = raw.string("value").orEmpty()
-            if (value.isEmpty() || PATH.matches(value) && (valueAt(value, data) ?: JsonNull) == JsonNull) {
+            val result = valueAt(value, data)
+            if (localHealth && AgentWidgetLogic.healthPath(value) && result == null) {
+                return AgentWidgetBlock.Text(block.id, drawn.text("label", MAX_LABEL), "…", null)
+            }
+            if (value.isEmpty() || PATH.matches(value) && (result ?: JsonNull) == JsonNull) {
                 return AgentWidgetBlock.Text(block.id, drawn.text("label", MAX_LABEL), empty, null)
             }
         }
@@ -904,7 +917,7 @@ object AgentWidgetLogic {
                 when (block) {
                     is AgentWidgetBlock.Repeat -> addAll(rows.getValue(block))
                     is AgentWidgetBlock.Button -> resolve(block, data)?.let { add(it) }
-                    else -> add(AgentWidgetParse.draw(block, display, hasSource))
+                    else -> add(AgentWidgetParse.draw(block, display, hasSource, spec.health.isNotEmpty()))
                 }
             }
         }
@@ -952,6 +965,15 @@ object AgentWidgetLogic {
             if (main.isEmpty()) null else trf("from %s to %s", main.first(), main.last()),
             block.goal?.let { trf("goal %s", it) },
         ).joinToString(", ")
+    }
+
+    fun footerTime(record: AgentWidgetRecord, now: Long = System.currentTimeMillis()): Long {
+        val state = record.state
+        if (record.spec.health.isEmpty()) return state.updatedAt
+        val health = state.health?.takeIf { it.current(now, ZoneId.systemDefault()) }
+        val oldest = health?.totals?.values?.minOfOrNull { it.at }
+        val binding = state.updatedAt.takeIf { record.spec.hasBinding && it > 0 }
+        return listOfNotNull(oldest, binding).minOrNull() ?: 0L
     }
 
     /** A short "Updated 14:05" line, or empty before the first refresh. */

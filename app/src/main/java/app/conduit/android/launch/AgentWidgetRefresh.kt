@@ -215,7 +215,7 @@ object AgentWidgetRefresh {
 
     internal suspend fun healthPermissions(context: Context): Set<String>? =
         if (HealthController.readAvailability(context) == HealthAvailability.AVAILABLE)
-            HealthController.readGrantedPermissions(context) else emptySet()
+            HealthController.readGrantedPermissions(context) else null
 
     internal suspend fun readHealth(
         context: Context, record: AgentWidgetRecord, foreground: Boolean, permissions: Set<String>?,
@@ -253,7 +253,7 @@ object AgentWidgetRefresh {
             for (record in records) {
                 if (record.spec.health.isEmpty() || app.appLock.locked.value) continue
                 val previous = record.state.health
-                if (!manual && previous != null && now - previous.attempted in 0 until record.spec.refreshMinutes * 60_000L) continue
+                if (!manual && previous?.due(record.spec.refreshMinutes, now, ZoneId.systemDefault()) == false) continue
                 val health = rpcOrNull { local(record) } ?: continue
                 if (app.appLock.locked.value) return
                 saveHealth(context, record, health)
@@ -278,7 +278,7 @@ object AgentWidgetRefresh {
                                 latest.state.hidden.filter { (key, until) -> key in listed && until > now }
                             },
                             error = result.error,
-                            updatedAt = System.currentTimeMillis(),
+                            updatedAt = if (record.spec.hasBinding) System.currentTimeMillis() else 0L,
                         ),
                     )
                 } ?: continue

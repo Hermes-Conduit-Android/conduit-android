@@ -692,7 +692,7 @@ class AgentWidgetTest {
             return health
         }
         fun blocks() = AgentWidgetLogic.filled(healthSpec, data, record.state, now).blocks
-        assertEquals("No steps yet", (blocks().first() as AgentWidgetBlock.Text).value)
+        assertEquals("…", (blocks().first() as AgentWidgetBlock.Text).value)
         read()
         assertEquals(listOf("0", "340"), blocks().map { (it as AgentWidgetBlock.Stat).value })
         assertEquals(record.state, AgentWidgetCodec.decodeState(AgentWidgetCodec.encodeState(record.state)))
@@ -710,7 +710,7 @@ class AgentWidgetTest {
         source.sum = 5.0
         read()
         assertTrue(read(emptySet()).denied)
-        assertEquals("No steps yet", (blocks().first() as AgentWidgetBlock.Text).value)
+        assertEquals("…", (blocks().first() as AgentWidgetBlock.Text).value)
         assertEquals("340", (blocks()[1] as AgentWidgetBlock.Stat).value)
     }
 
@@ -762,5 +762,41 @@ class AgentWidgetTest {
         assertEquals("All clear", text(159999))
         assertEquals("Old", text(160000))
         assertEquals("Old", AgentWidgetLogic.filled(timed, null).block<AgentWidgetBlock.Text>().value)
+    }
+
+    @Test
+    fun healthClockTracksRealReadsAndDisplayRoundsOnlyTheCopy() = runBlocking {
+        val zone = ZoneId.systemDefault()
+        val now = java.time.LocalDate.now().atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+        val spec = healthSpec.copy(health = WidgetTotal.entries.toSet())
+        val record = AgentWidgetRecord("today", spec, "", "")
+        val source = FakeSource().apply { sum = 12.67 }
+        val first = AgentWidgetHealth.read(record, spec.health, source, now, zone)
+        val display = first.display(now)
+        for (total in spec.health) {
+            val grams = total.key in listOf("fat", "carbs", "protein")
+            assertEquals(if (grams) "12.7" else "13", display[total.key].toString())
+            assertEquals(12.67, first.totals[total.key]?.value)
+        }
+        val saved = record.copy(state = AgentWidgetState(health = first, updatedAt = now - 500))
+        assertEquals(now - 500, AgentWidgetLogic.footerTime(saved, now))
+        assertEquals(now, AgentWidgetLogic.footerTime(saved.copy(spec = spec.copy(binding = null)), now))
+        val later = now + 13 * 60_000
+        val skipped = AgentWidgetHealth.read(saved, spec.health, null, later, zone)
+        assertEquals(now, skipped.lastRead)
+        assertFalse(skipped.due(15, later - 1, zone))
+        assertTrue(skipped.due(15, later, zone))
+        assertTrue(first.due(15, now, ZoneId.of("UTC").takeUnless { it == zone } ?: ZoneId.of("GMT")))
+        assertTrue(first.copy(day = "yesterday").due(15, now, zone))
+        val partial = AgentWidgetHealth.read(saved, setOf(WidgetTotal.STEPS), source, later, zone)
+        assertFalse(partial.denied)
+        assertEquals(setOf("steps"), partial.totals.keys)
+        source.onRead = { throw SecurityException() }
+        val failed = AgentWidgetHealth.read(saved, spec.health, source, later, zone)
+        assertFalse(failed.denied)
+        assertEquals(first.totals, failed.totals)
+        assertFalse(AgentWidgetHealth.read(record, null, null, now, zone).denied)
+        val mixed = first.copy(totals = first.totals + ("steps" to AgentWidgetHealth.Reading(2.0, now - 900)))
+        assertEquals(now - 900, AgentWidgetLogic.footerTime(saved.copy(state = saved.state.copy(health = mixed)), now))
     }
 }

@@ -560,12 +560,14 @@ saves a string under one key. Neither uses the daily call allowance.
   is required. The names are `steps`, `distance` (walking and running, m),
   `floors`, `calories_burned` (active only, kcal), `calories_eaten` (kcal),
   `water` (mL), `protein`, `carbs`, `fat` (g) and `caffeine` (mg).
-  Other names are ignored. With health enabled only the phone fills `$.health`. Page keys,
+  Other names are ignored. With health enabled, only the phone fills `$.health`. Page keys,
   values and Undo values cannot use these paths.
   Tap **Allow reading totals** when adding the widget or open **Widget
   health access** on its page. Background reading is a separate option.
   The widget reads the full local day, even offline, and skips reads while
-  locked. Zero is a reading. Missing totals use the block's `empty` text.
+  locked. A total shows … until read, then zero for a real zero or the
+  block's `empty` text for no records. The footer uses the oldest reading
+  or binding time. Grams show one decimal and other totals round to whole units.
   If a read fails or background access is off, the last available totals
   for today stay visible. Use `"show_if":"$.health.as_of"` with a text
   block whose `value` is `"$.health.as_of"` to show the oldest retained
