@@ -193,6 +193,9 @@ class AgentWidgetProviderTest {
         }
         collect(view)
         assertTrue(values.contains("Really?"))
+        // The button gets its own label back when the second tap is too late.
+        val redraw = context.getSystemService(JobScheduler::class.java)!!.getPendingJob(AgentWidgetJobService.JOB_REDRAW)!!
+        assertTrue(redraw.extras.getLong("at") - System.currentTimeMillis() in 1..AgentWidgetLogic.CONFIRM_WINDOW_MS + 1)
         // The second tap consumes the arm and schedules the prompt job instead of arming again.
         AgentWidgetProvider().onReceive(context, tap)
         assertFalse(AgentWidgetStore.isConfirmArmed(context, confirmKey(record)))
@@ -1220,6 +1223,13 @@ class AgentWidgetProviderTest {
                 override fun getApplicationContext(): Context = app
             }
             assertEquals(android.graphics.Color.RED, AgentWidgetPictures.cached(launcher, record)!!.getPixel(0, 0))
+            // An edit elsewhere keeps the picture for offline use. Another path or profile doesn't.
+            val renamed = AgentWidgetStore.updateSpec(context, record.id, record.spec.copy(title = "Evening"))!!
+            assertNotNull(AgentWidgetPictures.cached(context, renamed))
+            AgentWidgetStore.createOrUpdate(context, renamed.spec.copy(title = "Night"), record.dashboardId, "garden")
+            assertTrue(cached.exists())
+            AgentWidgetStore.updateSpec(context, record.id, picture.copy(pictures = mapOf("dim" to "~/art/new.png")))
+            assertFalse(cached.exists())
             AgentWidgetStore.delete(context, record.id)
             assertNull(AgentWidgetPictures.cached(context, record))
 
@@ -1434,7 +1444,9 @@ class AgentWidgetProviderTest {
         val dark = AgentWidgetColors.palette(context, emptyMap(), picture = true)!!
         assertEquals(android.graphics.Color.WHITE, dark.text)
         val light = AgentWidgetColors(context, mapOf("background" to "#FFFFFF", "text" to "#000000"))
-        for (colors in listOf(dark, light)) {
+        val quoted = AgentWidgetColors(context, mapOf("background" to "#FFFFFF", "text" to "#000000", "quote" to "#6B6B6B"))
+        assertEquals(android.graphics.Color.parseColor("#6B6B6B"), quoted.quote)
+        for (colors in listOf(dark, light, quoted)) {
             val source = if (colors === dark) android.graphics.Color.WHITE else android.graphics.Color.BLACK
             fun shaded(fade: Boolean) = android.graphics.Bitmap.createBitmap(300, 200, android.graphics.Bitmap.Config.ARGB_8888).apply {
                 eraseColor(source)
@@ -1446,7 +1458,7 @@ class AgentWidgetProviderTest {
             if (android.os.Build.VERSION.SDK_INT < 31) assertEquals(0, left.getPixel(0, 0))
             for (bitmap in listOf(left, right)) {
                 for (x in listOf(24, 150, 275)) for (y in listOf(10, 100, 190)) {
-                    for (ink in listOf(colors.text, colors.secondary)) {
+                    for (ink in listOf(colors.text, colors.secondary, colors.quote)) {
                         assertTrue(androidx.core.graphics.ColorUtils.calculateContrast(ink, bitmap.getPixel(x, y)) >= 4.6)
                     }
                 }

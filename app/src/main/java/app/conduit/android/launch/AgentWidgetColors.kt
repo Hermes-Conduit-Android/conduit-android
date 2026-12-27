@@ -32,7 +32,7 @@ internal class AgentWidgetColors(context: Context, colors: Map<String, String>) 
         .takeIf { ColorUtils.calculateContrast(it, background) >= 4.5 } ?: text
     val accent = colors["accent"]?.let(Color::parseColor) ?: context.getColor(R.color.widget_agent_accent)
     val quote = (colors["quote"]?.let(Color::parseColor) ?: text)
-        .takeIf { ColorUtils.calculateContrast(it, background) >= 4.5 } ?: text
+        .takeIf { ColorUtils.calculateContrast(it, background) >= 4.6 } ?: text
     val button = colors["button"]?.let(Color::parseColor) ?: ColorUtils.blendARGB(background, text, 0.16f)
 
     fun status(old: Boolean): Int {
@@ -54,7 +54,8 @@ internal class AgentWidgetColors(context: Context, colors: Map<String, String>) 
         fun readable(alpha: Int): Boolean {
             val behind = ColorUtils.compositeColors(ColorUtils.setAlphaComponent(background, alpha), pixel)
             return ColorUtils.calculateContrast(text, behind) >= 4.6 &&
-                ColorUtils.calculateContrast(secondary, behind) >= 4.6
+                ColorUtils.calculateContrast(secondary, behind) >= 4.6 &&
+                (quote == text || ColorUtils.calculateContrast(quote, behind) >= 4.6)
         }
         if (readable(0)) return Color.TRANSPARENT
         var low = 0

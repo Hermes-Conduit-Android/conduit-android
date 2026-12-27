@@ -210,7 +210,7 @@ class AgentWidgetJobService : JobService() {
                 val undo = it.state.offers.values.map { start -> start + AgentWidgetLogic.UNDO_MS }
                 (pending + undo + listOfNotNull(age, it.state.savedUntil, rollover))
                     .filter { time -> time > now }.minOrNull() ?: Long.MAX_VALUE
-            } ?: Long.MAX_VALUE
+            }.let { listOfNotNull(it, AgentWidgetStore.nextConfirmExpiry(context, now)).minOrNull() } ?: Long.MAX_VALUE
             if (next == Long.MAX_VALUE) return scheduler.cancel(JOB_REDRAW)
             if (scheduler.getPendingJob(JOB_REDRAW)?.extras?.getLong("at") == next) return
             scheduler.schedule(JobInfo.Builder(JOB_REDRAW, ComponentName(context, AgentWidgetJobService::class.java))

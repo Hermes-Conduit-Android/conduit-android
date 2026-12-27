@@ -75,6 +75,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private fun canPin(context: android.content.Context) = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+    AppWidgetManager.getInstance(context).isRequestPinAppWidgetSupported
+
 /**
  * The chat card for an agent-built widget (#365): a preview of the spec the
  * agent returned in a ```conduit-widget fence, with "Add to home screen"
@@ -119,8 +122,7 @@ fun AgentWidgetCard(spec: AgentWidgetSpec, cardKey: String? = null, dashboardId:
         }
         val manager = AppWidgetManager.getInstance(context)
         val provider = ComponentName(context, AgentWidgetProvider::class.java)
-        pinRequested = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-            manager.isRequestPinAppWidgetSupported &&
+        pinRequested = canPin(context) &&
             run {
                 if (!another) AgentWidgetStore.setPendingPin(context, saved.id)
                 manager.requestPinAppWidget(provider, null, AgentWidgetProvider.pinCallback(context, saved.id, saved.nonce))
@@ -188,7 +190,7 @@ fun AgentWidgetCard(spec: AgentWidgetSpec, cardKey: String? = null, dashboardId:
                     )
                 }
             }
-            if (record != null && record.placements.isNotEmpty()) {
+            if (record != null && record.placements.isNotEmpty() && canPin(context)) {
                 WidgetCardButton(tr("Add another"), primary = false, modifier = Modifier.fillMaxWidth()) {
                     place(record, another = true)
                 }

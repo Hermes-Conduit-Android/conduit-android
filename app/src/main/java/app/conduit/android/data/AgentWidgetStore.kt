@@ -80,7 +80,7 @@ object AgentWidgetStore {
         val records = all(context)
         val current = records.firstOrNull { it.id == id && (nonce == null || it.nonce == nonce) } ?: return null
         val next = change(current)
-        if (current.spec != next.spec && current.spec.pictures.isNotEmpty()) pictureDir(context, id).deleteRecursively()
+        dropOldPictures(context, current, next)
         write(context, records.map { if (it.id == id) next else it })
         return next
     }
@@ -113,7 +113,7 @@ object AgentWidgetStore {
                 // A refresh or a button prompt still running for another profile must not write into this one.
                 nonce = if (newProfile == existing.profile) existing.nonce else AgentWidgetLogic.newId(),
             )
-            if (existing.profile != newProfile || existing.spec != updatedSpec) pictureDir(context, existing.id).deleteRecursively()
+            dropOldPictures(context, existing, updated)
             write(context, records.map { if (it.id == existing.id) updated else it })
             return updated
         }
@@ -228,6 +228,11 @@ object AgentWidgetStore {
         return armedAt > 0L && now - armedAt in 0..AgentWidgetLogic.CONFIRM_WINDOW_MS
     }
 
+    /** When the next "Tap again" runs out, so its button can get its own label back. */
+    fun nextConfirmExpiry(context: Context, now: Long): Long? = prefs(context).all.entries
+        .mapNotNull { (key, at) -> (at as? Long)?.takeIf { key.startsWith(KEY_CONFIRM_PREFIX) } }
+        .map { it + AgentWidgetLogic.CONFIRM_WINDOW_MS + 1 }.filter { it > now }.minOrNull()
+
     /** True when the action was armed within the confirm window; clears the arm either way. */
     @Synchronized
     fun consumeConfirm(context: Context, key: String, now: Long = System.currentTimeMillis()): Boolean {
@@ -242,6 +247,11 @@ object AgentWidgetStore {
     private fun write(context: Context, records: List<AgentWidgetRecord>) {
         prefs(context).edit().putString(KEY_RECORDS, AgentWidgetCodec.encodeList(records)).apply()
         _revision.value++
+    }
+
+    /** Other edits keep the files, so the widget still has its pictures offline. */
+    private fun dropOldPictures(context: Context, old: AgentWidgetRecord, new: AgentWidgetRecord) {
+        if (old.profile != new.profile || old.spec.pictures != new.spec.pictures) pictureDir(context, old.id).deleteRecursively()
     }
 
     internal fun pictureDir(context: Context, id: String) = java.io.File(context.cacheDir, "widget-$id")

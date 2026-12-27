@@ -997,9 +997,10 @@ object AgentWidgetLogic {
             )
         }
         // A key shared by two items cannot identify either one safely.
-        val counts = rows.flatMap { it.buttons }.groupingBy { it.id }.eachCount()
+        fun key(button: AgentWidgetBlock.Button) = (button.action as? AgentWidgetAction.Page)?.key ?: button.id
+        val counts = rows.flatMap { row -> row.buttons.map(::key).distinct() }.groupingBy { it }.eachCount()
         if (counts.values.all { it == 1 }) return rows
-        return rows.map { row -> row.copy(buttons = row.buttons.filter { counts[it.id] == 1 }) }
+        return rows.map { row -> row.copy(buttons = row.buttons.filter { counts[key(it)] == 1 }) }
     }
 
     // Keep the tapped item at its old position through refreshes, including a page

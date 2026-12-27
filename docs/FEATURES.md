@@ -519,7 +519,7 @@ warns if extra blocks were dropped.
 A widget `binding` returns one JSON object of up to 16,384 characters.
 Use `data` for the preview until the first answer. Use paths of up to
 120 characters such as `$.days[0].high` in place of display values.
-The title can include a path within text. Bindings, prompts, links and
+The title can be one path on its own, such as `"$.title"`. Bindings, prompts, links and
 button labels outside `repeat` stay as written.
 
 - `{"kind":"cron","job":"ID"}` reads the latest finished script output
@@ -684,7 +684,8 @@ the title to fit buttons.
 - `pictures` names up to ten PNG, JPEG or WebP files on the widget's
   dashboard (2 MiB each, at most 8,192 pixels per side). Give an
   absolute path or one starting with `~/`, up to 512 characters.
-  Pictures are cached for a day. Without a cached copy a failed read
+  Pictures are cached for a day. Use a new file name to show a change
+  sooner. Without a cached copy a failed read
   can retry after an hour or on a manual refresh.
   At 560 dp and wider, `picture_wide` replaces `picture` if supplied.
   Both take a name or a path to a name. Unknown names leave the

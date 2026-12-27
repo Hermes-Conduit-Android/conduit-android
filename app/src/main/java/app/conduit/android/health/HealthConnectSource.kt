@@ -199,14 +199,14 @@ class HealthConnectSource(context: Context) : HealthDataSource {
     /**
      * Samsung Health keeps one record for the whole day and updates it in place. On some phones a
      * total by local dates misses that record and one by the hour splits it, so an app's own total
-     * is added up from its records, read over a wider span of instants.
+     * is added up from its records, read over a span wide enough for any time zone they began in.
      */
     override suspend fun appTotal(metric: HealthMetric, dayMillis: Long, zone: ZoneId, app: String): Double? {
         val day = Instant.ofEpochMilli(dayMillis).atZone(zone).toLocalDate()
         val records = readAll(
             recordTypes(metric).single(),
-            day.minusDays(1).atStartOfDay(zone).toInstant(),
-            day.plusDays(2).atStartOfDay(zone).toInstant(),
+            day.minusDays(2).atStartOfDay(zone).toInstant(),
+            day.plusDays(3).atStartOfDay(zone).toInstant(),
             setOf(DataOrigin(app)),
         )
         return HealthSpan.total(records.mapNotNull(::span), day, zone)

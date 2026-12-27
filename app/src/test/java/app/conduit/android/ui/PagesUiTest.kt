@@ -374,6 +374,12 @@ class PagesUiTest {
         composeRule.runOnIdle { route.value = "chat" }
         waitFor("Home")
         composeRule.onNodeWithText("Today").assertDoesNotExist()
+        // Leaving while the page is still loading closes it too.
+        answers["GET /slow"] = MockResponse().setHeadersDelay(1, java.util.concurrent.TimeUnit.SECONDS)
+            .setBody("""{"page":{"id":"slow","title":"Slow","current":2}}""")
+        composeRule.runOnIdle { target.value = "slow" }
+        composeRule.runOnIdle { route.value = "settings" }
+        composeRule.runOnIdle { assertEquals(null, target.value) }
         composeRule.runOnIdle { target.value = "missing" }
         waitFor("Home")
         assertEquals(null, target.value)

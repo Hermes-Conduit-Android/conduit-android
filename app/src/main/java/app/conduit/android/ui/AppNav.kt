@@ -536,7 +536,11 @@ fun AppNav(
         val error = widgetOpenError(target, hasActiveCall(), app.appLock)
         if (error != null) Toast.makeText(app, error, Toast.LENGTH_SHORT).show()
         if (error != null || app.appLock.locked.value) return false
-        if (id != app.dashboardRegistry.activeId()) openSavedDashboard(id, requireNotNull(target))
+        if (id != app.dashboardRegistry.activeId()) {
+            openSavedDashboard(id, requireNotNull(target))
+            // The screens underneath belong to the dashboard just left.
+            nav.navigate(ROUTE_SESSIONS) { popUpTo(0) }
+        }
         if (connection.state.value != SocketState.Open) app.connection.foregrounded()
         return true
     }

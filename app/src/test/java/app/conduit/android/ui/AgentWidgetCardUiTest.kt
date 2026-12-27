@@ -64,6 +64,17 @@ class AgentWidgetCardUiTest {
     @Before
     fun reset() {
         context.getSharedPreferences("conduit_agent_widgets", Context.MODE_PRIVATE).edit().clear().commit()
+        shadowOf(AppWidgetManager.getInstance(context)).setRequestPinAppWidgetSupported(true)
+    }
+
+    @Test
+    fun aLauncherThatCannotPinDoesNotOfferAnotherCopy() {
+        shadowOf(AppWidgetManager.getInstance(context)).setRequestPinAppWidgetSupported(false)
+        val saved = AgentWidgetStore.createOrUpdate(context, spec, "dash", "default")
+        AgentWidgetStore.bind(context, 42, saved.id)
+        composeRule.setContent { AgentWidgetCard(saved.spec, dashboardId = "dash") }
+        composeRule.onNodeWithText("Edit").assertExists()
+        composeRule.onNodeWithText("Add another").assertDoesNotExist()
     }
 
     @Test

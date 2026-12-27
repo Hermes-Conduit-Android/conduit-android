@@ -570,7 +570,9 @@ class AgentWidgetTest {
     fun duplicateKeysCannotTargetAnArbitraryItem() {
         val data = AgentWidgetParse.data("""{"items":[{"id":"a","title":"Book dentist"},{"id":"a","title":"Water the plants"}]}""")
         val choices = AgentWidgetParse.data("""{"items":[{"id":"a","yes":"Tuesday"},{"id":"a","yes":"Yes"}]}""")
-        for ((spec, answer) in listOf(todayWidget to data, choiceWidget to choices)) {
+        // Each row shows a different button, but both would save the same key.
+        val split = AgentWidgetParse.data("""{"items":[{"id":"a","yes":"Tuesday"},{"id":"a","no":"Friday","code":"fri"}]}""")
+        for ((spec, answer) in listOf(todayWidget to data, choiceWidget to choices, choiceWidget to split)) {
             val rows = AgentWidgetLogic.filled(spec, answer).blocks
             assertEquals(2, rows.size)
             assertTrue(rows.all { (it as AgentWidgetBlock.Repeat).buttons.isEmpty() })

@@ -81,7 +81,8 @@ internal object AgentWidgetPictures {
         val names = sizes.mapNotNullTo(mutableSetOf()) { record.background(it) }
         // Cache the fallback before expiry so the offline redraw can use it.
         sizes.mapNotNullTo(names) { record.spec.oldPicture(it.width >= AgentWidgetProvider.WIDE) }
-        frames(record, record.shown).values.mapTo(names) { it.name }
+        // Every icon, so the request never depends on a health total.
+        record.spec.layout.values.mapNotNullTo(names) { it.icon?.picture }
         var changed = false
         for (name in names) {
             if (fetchFile(context, app, record, name, retry)) changed = true
