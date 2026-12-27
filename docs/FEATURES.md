@@ -666,7 +666,10 @@ saves a string under one key. Neither uses the daily call allowance.
   and empty objects count as absent. Zero counts as present.
   A repeat list counts as absent while all its items are hidden.
 - On `stat` and `progress`, optional `empty` text replaces the number or
-  bar when the value is missing or null.
+  bar and its caption when the value is missing or null. Use words or
+  a path such as `$.food_none`. An icon still follows its own value.
+  A stat accepts a string value and a caption path. Health totals of
+  1,000 or more use the phone language’s thousands separator.
 
 Bindings, prompts, links and button labels outside `repeat` stay as written.
 When a source fails, the widget keeps its last values and the status line says why. Refresh

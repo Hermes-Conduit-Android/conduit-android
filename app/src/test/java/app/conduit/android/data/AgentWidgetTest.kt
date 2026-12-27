@@ -535,6 +535,34 @@ class AgentWidgetTest {
     }
 
     @Test
+    fun emptyPathsReplaceCaptionsAndLeaveTheIconIndependent() {
+        val spec = AgentWidgetParse.parse("""{"title":"Today","data":{},"pictures":{"lamp":"~/lamp.png"},"blocks":[
+            {"type":"stat","value":"$.food","caption":"$.of","empty":"$.none",
+             "icon":{"picture":"lamp","frames":11,"value":"$.lamp","max":10}},
+            {"type":"progress","value":"$.ratio","caption":"$.of","empty":"$.none"}]}""")!!
+        val data = AgentWidgetParse.data("""{"food":"1,265","of":"of 1,750 cal","none":"Couldn't check food","lamp":6}""")!!
+        val stat = AgentWidgetLogic.filled(spec, data).block<AgentWidgetBlock.Stat>()
+        assertEquals("1,265", stat.value)
+        assertEquals("of 1,750 cal", stat.caption)
+        val missing = kotlinx.serialization.json.JsonObject(data - "food")
+        val shown = AgentWidgetLogic.filled(spec, missing)
+        assertEquals(listOf("Couldn't check food", "Couldn't check food"), shown.blocks.map { (it as AgentWidgetBlock.Text).value })
+        assertEquals(6, shown.layout[stat.id]!!.icon!!.frame(missing))
+    }
+
+    @Test
+    fun onlyLocalHealthTotalsGetGrouping() {
+        val now = System.currentTimeMillis()
+        val reading = AgentWidgetHealth.Reading(1393.0, now)
+        val totals = AgentWidgetHealth(AgentWidgetLogic.today(), ZoneId.systemDefault().id, now, mapOf("steps" to reading), false)
+        val data = AgentWidgetParse.data("""{"kcal":2026}""")!!
+        val shown = AgentWidgetLogic.filled(healthSpec, data, AgentWidgetState(health = totals), now)
+        assertEquals(listOf(java.text.NumberFormat.getNumberInstance().format(1393), "2026"),
+            shown.blocks.map { (it as AgentWidgetBlock.Stat).value })
+        assertEquals("1393", totals.display(now)["steps"].toString())
+    }
+
+    @Test
     fun duplicateKeysCannotTargetAnArbitraryItem() {
         val data = AgentWidgetParse.data("""{"items":[{"id":"a","title":"Book dentist"},{"id":"a","title":"Water the plants"}]}""")
         val choices = AgentWidgetParse.data("""{"items":[{"id":"a","yes":"Tuesday"},{"id":"a","yes":"Yes"}]}""")

@@ -505,11 +505,15 @@ object AgentWidgetParse {
             is JsonArray -> JsonArray(element.map { fill(it) })
             is JsonObject -> JsonObject(element.mapValues { (key, value) -> if (key == "binding") value else fill(value) })
             is JsonPrimitive -> if (element.isString && PATH.matches(element.content)) {
-                valueAt(element.content, data) ?: JsonPrimitive("")
+                val result = valueAt(element.content, data) ?: JsonPrimitive("")
+                val total = (result as? JsonPrimitive)?.doubleOrNull
+                if (localHealth && total != null && total >= 1000 && AgentWidgetLogic.healthPath(element.content) &&
+                    block !is AgentWidgetBlock.Chart && !(block is AgentWidgetBlock.Progress && element == raw["value"])
+                ) JsonPrimitive(NumberFormat.getNumberInstance().format(total)) else result
             } else element
         }
         val drawn = fill(raw) as JsonObject
-        raw.string("empty")?.let { empty ->
+        drawn.text("empty", MAX_VALUE)?.let { empty ->
             val value = raw.string("value").orEmpty()
             val result = valueAt(value, data)
             if (localHealth && AgentWidgetLogic.healthPath(value) && result == null) {
