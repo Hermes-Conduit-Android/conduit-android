@@ -167,6 +167,7 @@ import app.conduit.android.data.BotWorkFeed
 import app.conduit.android.data.BotWorkStore
 import app.conduit.android.data.CategorizedChats
 import app.conduit.android.data.ChatCategories
+import app.conduit.android.data.ChatScope
 import app.conduit.android.data.CombinedDashboard
 import app.conduit.android.data.CombinedWait
 import app.conduit.android.data.DashboardMark
@@ -271,6 +272,7 @@ private val INFO_KEY_TO_DESTINATION: Map<String, SettingsDestination> = mapOf(
     "phone" to SettingsDestination.PHONE, "location" to SettingsDestination.LOCATION,
     "shortcuts" to SettingsDestination.SHORTCUT_INBOX, "screen-question" to SettingsDestination.SCREEN_QUESTION,
     "mini-apps" to SettingsDestination.MINI_APPS, "skills" to SettingsDestination.CAPABILITIES,
+    "offline-chats" to SettingsDestination.OFFLINE_CHATS,
     "vault" to SettingsDestination.CREDENTIAL_VAULT, "directory" to SettingsDestination.BOT_DIRECTORY,
     "appearance" to SettingsDestination.APPEARANCE, "updates" to SettingsDestination.UPDATES,
     "setup" to SettingsDestination.CONNECTION_SETUP, "dashboards" to SettingsDestination.SAVED_DASHBOARDS,
@@ -1028,6 +1030,17 @@ fun SessionsScreen(
                     BackHandler { openInfoPage = null }
                     ScreenQuestionSettingsScreen(onBack = { openInfoPage = null })
                 }
+                openInfoPage == "offline-chats" -> {
+                    val app = appInstance
+                    if (app == null) openInfoPage = null
+                    else OfflineChatsScreen(
+                        dashboard = dashboardUrl,
+                        bots = remember(stripProfiles, botsByName) { stripProfiles.map { it to profileDisplayName(it, botsByName) } },
+                        cache = app.chatCache,
+                        keeper = app.offlineChatKeeper,
+                        onBack = { openInfoPage = null },
+                    )
+                }
                 openInfoPage == "mini-apps" -> {
                     BackHandler { openInfoPage = null }
                     MiniAppsSettingsScreen(onBack = { openInfoPage = null })
@@ -1266,6 +1279,33 @@ fun SessionsScreen(
 
                                 V2Tab.CHATS -> {
                                     var offersDesktop by rememberDesktopOffer(connection, dashboardUrl, socketState == SocketState.Open)
+                                    // Every bot here, as who was told something is easily forgotten; in All, the group's too.
+                                    val farMembers = if (allChatsPicked) group.filter { it.kept != null } else emptyList()
+                                    fun farBots(member: CombinedDashboard) =
+                                        botsState.combined?.bots.orEmpty().filter { it.dashboardId == member.id }
+                                    val savedScopes = (stripProfiles + state.currentProfile).distinct().map { ChatScope(dashboardUrl, it) } +
+                                        farMembers.flatMap { member ->
+                                            val address = member.link.savedCredentials()?.baseUrl ?: return@flatMap emptyList()
+                                            farBots(member).map { ChatScope(address, it.name) }
+                                        }
+                                    fun farMember(scope: ChatScope) = farMembers.firstOrNull { it.link.savedCredentials()?.baseUrl == scope.dashboard }
+                                    val savedResults by savedMessages(appInstance?.chatCache, savedScopes, searchQuery)
+                                    val savedSearch = savedResults?.takeIf { searchQuery.isNotBlank() }?.let { results ->
+                                        SavedSearch(
+                                            results = results,
+                                            botName = { scope ->
+                                                val far = farMember(scope)
+                                                if (far == null) profileDisplayName(scope.profile, botsByName)
+                                                else farBots(far).firstOrNull { it.name == scope.profile }?.displayLabel.orEmpty() + " · " + far.mark.name
+                                            },
+                                            onOpen = { hit ->
+                                                ChatMessageHandoff.put(hit.sessionId, hit.messageId)
+                                                val far = farMember(hit.scope)
+                                                if (far == null) onOpenChat(hit.sessionId, hit.scope.profile)
+                                                else onOpenFarChat(far.id, hit.sessionId, hit.scope.profile)
+                                            },
+                                        )
+                                    }
                                     Box(modifier = Modifier.fillMaxSize()) {
                                         V2ChatsTab(
                                             state = state,
@@ -1374,6 +1414,7 @@ fun SessionsScreen(
                                             onRefresh = viewModel::refresh,
                                             onClearError = viewModel::clearError,
                                             offersDesktop = offersDesktop,
+                                            savedSearch = savedSearch,
                                             onRetireDesktopOffer = {
                                                 DesktopOffer(prefsContext).retire()
                                                 offersDesktop = false
@@ -1967,6 +2008,7 @@ private fun AllChatsContent(
     query: String,
     showPreview: Boolean,
     bottomPadding: Dp,
+    savedSearch: SavedSearch?,
 ) {
     val state by all.viewModel.state.collectAsStateWithLifecycle()
     var pickedId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -1990,6 +2032,7 @@ private fun AllChatsContent(
             state = state,
             bottomPadding = bottomPadding,
             onRefresh = all.viewModel::refresh,
+            savedSearch = savedSearch,
         ) { chat ->
             SessionRowWithMenu(
                 session = chat.session,
@@ -2087,6 +2130,8 @@ internal fun V2ChatsTab(
     onClearError: () -> Unit,
     offersDesktop: Boolean,
     onRetireDesktopOffer: () -> Unit,
+    /** What the search found in the messages saved on this phone; null while not searching. */
+    savedSearch: SavedSearch? = null,
 ) {
     val bottomChrome = LocalShellBottomChrome.current
     val bottomPadding = maxOf(bottomChrome + 16.dp, 96.dp)
@@ -2220,7 +2265,7 @@ internal fun V2ChatsTab(
 
         if (allChats != null) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                AllChatsContent(allChats, state, localFilter, searchQuery, showChatPreview, bottomPadding)
+                AllChatsContent(allChats, state, localFilter, searchQuery, showChatPreview, bottomPadding, savedSearch)
             }
             return@Column
         }
@@ -2349,7 +2394,8 @@ internal fun V2ChatsTab(
                 }
 
                 if (pinnedRows.isEmpty() && recentRows.isEmpty()) {
-                    item(key = "empty-chats") {
+                    // A search says below what it found in messages, or that it found nothing.
+                    if (savedSearch == null || (isFilterActive && savedSearch.results.hits.isEmpty())) item(key = "empty-chats") {
                         if (state.loading) {
                             Box(
                                 modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp),
@@ -2542,6 +2588,8 @@ internal fun V2ChatsTab(
                         days(lists.below)
                     }
                 }
+
+                savedSearch?.let { savedMessageItems(it) }
 
                 if (offersDesktop && !isFilterActive && searchQuery.isBlank()) {
                     item(key = "conduit-desktop") {

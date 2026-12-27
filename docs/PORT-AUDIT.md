@@ -9,6 +9,14 @@ Sections remains the iOS layout and the default. The folder icon uses the
 teal feed colour, or slate with a teal accent. The choice and open folders
 stay local. Both views share the same category order and filings.
 
+## Android-only: search and keep chats without a connection (#577)
+
+iOS' **In messages** results come from Hermes' own search, so they need a
+connection. Android fills the section from the chats saved on the phone
+(`data/SavedChatSearch.kt`), and **Settings > Offline chats** can keep a bot's
+recent chats that were never opened there (`data/OfflineChatKeeper.kt`). Not
+ported: Hermes' search of chats that aren't on the phone.
+
 ## Android-only: no cap on the files a share keeps (#552)
 
 A share into Conduit keeps every file it brings, and **Document or file**

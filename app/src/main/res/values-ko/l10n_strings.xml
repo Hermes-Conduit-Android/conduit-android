@@ -984,6 +984,7 @@
     <string name="l_569e7263a58a" formatted="false">"봇 샌드박스에 데스크톱 이미지가 필요함"</string>
     <string name="l_56a2285c5b11" formatted="false">"저장 중…"</string>
     <string name="l_56b71e89fb10" formatted="false">"동영상"</string>
+    <string name="l_56c6d2a91e9f" formatted="false">"메시지에서"</string>
     <string name="l_56d09ffccda0" formatted="false">"내 확인 필요 · %s"</string>
     <string name="l_56de5a7cb29e" formatted="false">"답변 확정 중…"</string>
     <string name="l_56e2f5d3634e" formatted="false">"나중에"</string>
@@ -2023,6 +2024,7 @@
     <string name="l_b568d47f2e24" formatted="false">"입력"</string>
     <string name="l_b57d40f347db" formatted="false">"뇌우"</string>
     <string name="l_b587990cb46b" formatted="false">"라이브 페이지를 불러올 수 없음"</string>
+    <string name="l_b593e52038a2" formatted="false">"%s 저장됨"</string>
     <string name="l_b59cf9ed55bb" formatted="false">"거절"</string>
     <string name="l_b5b1742452ec" formatted="false">"다른 것을 고르지 않으면 “%s”(으)로 진행합니다"</string>
     <string name="l_b5e77c5c02a9" formatted="false">"삭제됨"</string>
@@ -2781,6 +2783,7 @@
     <string name="l_fae60b308a6d" formatted="false">"Nous 구독"</string>
     <string name="l_fb06270f7c21" formatted="false">"페이지"</string>
     <string name="l_fb28ea16c3e3" formatted="false">"예약 작업 없음"</string>
+    <string name="l_fb660810dc2a" formatted="false">"최근 %s일"</string>
     <string name="l_fb710f5e7493" formatted="false">"이것에 대해 대화하기"</string>
     <string name="l_fb729055b3fe" formatted="false">"스킬 및 도구"</string>
     <string name="l_fb7442b30dcf" formatted="false">"서버 및 도움말"</string>

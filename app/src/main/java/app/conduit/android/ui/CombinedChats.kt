@@ -330,6 +330,7 @@ internal fun CombinedChatList(
     state: CombinedChatsState,
     bottomPadding: Dp,
     onRefresh: () -> Unit,
+    savedSearch: SavedSearch? = null,
     row: @Composable (CombinedChat) -> Unit,
 ) {
     PullToRefreshBox(isRefreshing = state.refreshing, onRefresh = onRefresh, modifier = Modifier.fillMaxSize()) {
@@ -337,7 +338,7 @@ internal fun CombinedChatList(
             modifier = Modifier.fillMaxSize().conduitSoftEdgeFade(top = 10.dp, bottom = 20.dp),
             contentPadding = PaddingValues(top = 4.dp, bottom = bottomPadding),
         ) {
-            if (chats.isEmpty()) {
+            if (chats.isEmpty() && savedSearch == null) {
                 item(key = "empty") {
                     ConduitEmptyState(
                         icon = Icons.Rounded.Forum,
@@ -356,6 +357,7 @@ internal fun CombinedChatList(
                     item(key = "day-$day") { ConduitSectionHeader(title = daySectionTitle(day), count = dayChats.size) }
                     items(dayChats, key = { it.key }) { row(it) }
                 }
+            savedSearch?.let { savedMessageItems(it) }
         }
     }
 }

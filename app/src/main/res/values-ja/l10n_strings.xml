@@ -984,6 +984,7 @@
     <string name="l_569e7263a58a" formatted="false">"ボットのサンドボックスにはデスクトップイメージが必要です"</string>
     <string name="l_56a2285c5b11" formatted="false">"保存中…"</string>
     <string name="l_56b71e89fb10" formatted="false">"動画"</string>
+    <string name="l_56c6d2a91e9f" formatted="false">"メッセージ内"</string>
     <string name="l_56d09ffccda0" formatted="false">"あなたの対応待ち · %s"</string>
     <string name="l_56de5a7cb29e" formatted="false">"回答を確定中…"</string>
     <string name="l_56e2f5d3634e" formatted="false">"あとで"</string>
@@ -2023,6 +2024,7 @@
     <string name="l_b568d47f2e24" formatted="false">"入力"</string>
     <string name="l_b57d40f347db" formatted="false">"雷雨"</string>
     <string name="l_b587990cb46b" formatted="false">"ライブページを読み込めませんでした"</string>
+    <string name="l_b593e52038a2" formatted="false">"%sに保存"</string>
     <string name="l_b59cf9ed55bb" formatted="false">"辞退"</string>
     <string name="l_b5b1742452ec" formatted="false">"別のものを選ばない限り「%s」で進めます"</string>
     <string name="l_b5e77c5c02a9" formatted="false">"削除"</string>
@@ -2781,6 +2783,7 @@
     <string name="l_fae60b308a6d" formatted="false">"Nousサブスクリプション"</string>
     <string name="l_fb06270f7c21" formatted="false">"ページ"</string>
     <string name="l_fb28ea16c3e3" formatted="false">"スケジュール済みジョブがありません"</string>
+    <string name="l_fb660810dc2a" formatted="false">"過去%s日"</string>
     <string name="l_fb710f5e7493" formatted="false">"これについて話す"</string>
     <string name="l_fb729055b3fe" formatted="false">"スキルとツール"</string>
     <string name="l_fb7442b30dcf" formatted="false">"サーバとヘルプ"</string>

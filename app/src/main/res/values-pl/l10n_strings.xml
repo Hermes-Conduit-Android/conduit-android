@@ -1035,6 +1035,7 @@
     <string name="l_569e7263a58a" formatted="false">"Piaskownica bota wymaga obrazu z pulpitem"</string>
     <string name="l_56a2285c5b11" formatted="false">"Zapisywanie…"</string>
     <string name="l_56b71e89fb10" formatted="false">"Wideo"</string>
+    <string name="l_56c6d2a91e9f" formatted="false">"W wiadomościach"</string>
     <string name="l_56d09ffccda0" formatted="false">"Czeka na ciebie · %s"</string>
     <string name="l_56de5a7cb29e" formatted="false">"Zapisywanie odpowiedzi…"</string>
     <string name="l_56e2f5d3634e" formatted="false">"Później"</string>
@@ -2122,6 +2123,7 @@
     <string name="l_b568d47f2e24" formatted="false">"Wejście"</string>
     <string name="l_b57d40f347db" formatted="false">"Burze"</string>
     <string name="l_b587990cb46b" formatted="false">"Nie udało się wczytać stron na żywo"</string>
+    <string name="l_b593e52038a2" formatted="false">"Zapisano %s"</string>
     <string name="l_b59cf9ed55bb" formatted="false">"Odmów"</string>
     <string name="l_b5b1742452ec" formatted="false">"Działa dalej z „%s”, chyba że wybierzesz coś innego"</string>
     <string name="l_b5e77c5c02a9" formatted="false">"Usunięty"</string>
@@ -2904,6 +2906,7 @@
     <string name="l_fae60b308a6d" formatted="false">"Subskrypcja Nous"</string>
     <string name="l_fb06270f7c21" formatted="false">"Strona"</string>
     <string name="l_fb28ea16c3e3" formatted="false">"Brak zaplanowanych zleceń"</string>
+    <string name="l_fb660810dc2a" formatted="false">"Ostatnie %s dni"</string>
     <string name="l_fb710f5e7493" formatted="false">"Porozmawiaj o tym"</string>
     <string name="l_fb729055b3fe" formatted="false">"Umiejętności i narzędzia"</string>
     <string name="l_fb7442b30dcf" formatted="false">"Serwer i pomoc"</string>

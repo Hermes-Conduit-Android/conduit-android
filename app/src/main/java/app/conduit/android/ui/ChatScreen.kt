@@ -220,6 +220,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 
 private const val LIVE_WORKING_TAIL_KEY = "__conduit_live_working_tail__"
+private const val FOUND_MARK_MS = 3_000L
 private val DefaultOpenWorkstreamSession: (String, String) -> Unit = { _, _ -> }
 private val DefaultOpenBotScreen: (String) -> Unit = {}
 
@@ -401,6 +402,8 @@ fun ChatScreen(
     connection: ConduitConnection,
     title: String = tr("Chat"),
     onBack: () -> Unit,
+    /** The message to open at instead of the newest, from a search ([ChatMessageHandoff]). */
+    openAtMessage: String? = null,
     /** Open another chat (a Branch): its STORED session id and the profile it lives in. */
     onOpenChat: (String, String?) -> Unit = { _, _ -> },
     answeredCall: AnsweredCall? = null,
@@ -981,7 +984,7 @@ fun ChatScreen(
             save = { listOf(it.followsNewest) },
             restore = { TranscriptFollow(followsNewest = it[0]) },
         ),
-    ) { mutableStateOf(TranscriptFollow()) }
+    ) { mutableStateOf(TranscriptFollow(followsNewest = openAtMessage == null)) }
     val dragged by listState.interactionSource.collectIsDraggedAsState()
 
     val isNearBottom by remember {
@@ -1058,6 +1061,22 @@ fun ChatScreen(
     LaunchedEffect(dragged) {
         follow = if (dragged) follow.dragBegan() else follow.dragEnded(nearEnd())
         if (follow.pinToNewest() && listState.canScrollForward) scrollToNewest()
+    }
+    // The message a search found: gone to once, as soon as its row is there, and marked for a moment.
+    var openAt by rememberSaveable { mutableStateOf(openAtMessage) }
+    var markedMessage by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(displayMessages, openAt) {
+        val row = openAt?.let { id -> displayMessages.indexOfFirst { it.id == id } } ?: return@LaunchedEffect
+        if (row < 0) return@LaunchedEffect
+        follow = TranscriptFollow(followsNewest = false)
+        listState.scrollToItem(row)
+        markedMessage = openAt
+        openAt = null
+    }
+    LaunchedEffect(markedMessage) {
+        if (markedMessage == null) return@LaunchedEffect
+        delay(FOUND_MARK_MS)
+        markedMessage = null
     }
     LaunchedEffect(listState) {
         var previous: Pair<Int, Int>? = null
@@ -1590,6 +1609,11 @@ fun ChatScreen(
                                     } else {
                                         ProvideCardActions(cardActions, pagesApi, pageStores) {
                                             MessageItem(
+                                                modifier = if (msg.id == markedMessage) {
+                                                    Modifier.background(ConduitColors.Accent.copy(alpha = 0.16f), RoundedCornerShape(12.dp))
+                                                } else {
+                                                    Modifier
+                                                },
                                                 message = msg,
                                                 canReact = ChatReducer.canReact(state, msg),
                                                 onQuote = viewModel::quote,

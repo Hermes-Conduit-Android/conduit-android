@@ -1430,6 +1430,55 @@ not by when it was last opened. 64 MB and 512 MB are where saving a transcript
 trims to, not hard caps, so the cache can sit above them until the next one is
 saved.
 
+The copies are encrypted with a key from the Android Keystore. After an update
+from a version that saved them readable, the next start encrypts them where they
+are, one by one, and none is lost.
+
+### Search in messages, also without a connection
+
+The search in **Chats** also looks through what you and your bots said in the
+chats saved on this phone, and lists the matches under **In messages**: the
+chat, the date, the matching lines, the bot and when that copy was saved. A tap
+opens the chat at that message and marks it for a moment. It searches every bot
+of the dashboard, and in **All** every combined dashboard's. It needs no
+connection and no AI model. (iOS lists the same section from Hermes' own search,
+so it needs a connection there.)
+
+- Every word has to be in the same message, in any order. Tool steps and
+  reasoning are not searched.
+- Upper and lower case, accents, and full-width and half-width letters count as
+  the same. Text without spaces, as in Japanese, Chinese or Thai, is found
+  inside a sentence. Kana keep their voicing marks (は, ば and ぱ differ).
+- Below the heading it says how many saved chats were searched and when the
+  newest was saved. Without a match it says **Nothing found on this phone**.
+- The newest three matches of a chat are listed, and 50 in all.
+
+### Keeping chats you haven't opened
+
+**Settings > Offline chats** keeps a bot's recent chats on this phone without
+opening them. Every bot is off until you turn it on.
+
+- Pick how far back for each bot: 7, 30, 90 or 365 days. The page shows how many
+  chats are saved for it, the space they take and when the last one was saved.
+- Chats other people or their bots are in (group chats, channels, threads and
+  chats from another person's bot) are left out unless you turn on **Include
+  group chats** for that bot.
+- Chats are fetched on Wi-Fi unless you turn **Only on Wi-Fi** off: when the app
+  connects (at most once an hour) and about every six hours in the background,
+  not while the battery is low. Only the dashboard you are signed in to is read.
+- Requests go one at a time, with a pause as long as Hermes took to answer. A run
+  that is cut off goes on where it stopped, and an unchanged chat isn't fetched
+  again. Pictures stay on Hermes, and a very long chat keeps its newest 4,000
+  rows.
+- They share the 500 chats and 64 MB above and never push out a chat you opened.
+  If the days you chose don't fit, the page says so.
+- A chat that is deleted or archived on Hermes, or grows older than the days, is
+  removed again. Turning a bot off removes what was fetched for it. Chats you
+  opened stay.
+- Sign Out, Remove Dashboard and **Delete Saved Chats** delete the copies and
+  turn the bots off again. With the app lock on, nothing is fetched until you
+  unlock.
+
 ### Chats before the connection is up
 
 A cold launch shows the profile's last saved chat list, with its Pinned

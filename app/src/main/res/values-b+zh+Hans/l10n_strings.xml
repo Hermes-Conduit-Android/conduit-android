@@ -1242,6 +1242,7 @@
     <string name="l_56a2285c5b11" formatted="false">"保存中…"</string>
     <string name="l_56a67618e15f" formatted="false">"已下载的 APK 为空"</string>
     <string name="l_56b71e89fb10" formatted="false">"视频"</string>
+    <string name="l_56c6d2a91e9f" formatted="false">"消息中"</string>
     <string name="l_56d09ffccda0" formatted="false">"需要你 · %s"</string>
     <string name="l_56de5a7cb29e" formatted="false">"正在锁定回答…"</string>
     <string name="l_56e2f5d3634e" formatted="false">"稍后"</string>
@@ -2558,6 +2559,7 @@
     <string name="l_b568d47f2e24" formatted="false">"输入"</string>
     <string name="l_b57d40f347db" formatted="false">"雷雨"</string>
     <string name="l_b587990cb46b" formatted="false">"无法加载实时页面"</string>
+    <string name="l_b593e52038a2" formatted="false">"保存于 %s"</string>
     <string name="l_b59cf9ed55bb" formatted="false">"拒绝"</string>
     <string name="l_b5b1742452ec" formatted="false">"除非你选别的，否则按“%s”继续"</string>
     <string name="l_b5e77c5c02a9" formatted="false">"已删除"</string>
@@ -3524,6 +3526,7 @@
     <string name="l_fb06270f7c21" formatted="false">"页面"</string>
     <string name="l_fb28d6b441d1" formatted="false">"无法读取屏幕。"</string>
     <string name="l_fb28ea16c3e3" formatted="false">"没有定时任务"</string>
+    <string name="l_fb660810dc2a" formatted="false">"最近 %s 天"</string>
     <string name="l_fb710f5e7493" formatted="false">"聊聊这个"</string>
     <string name="l_fb729055b3fe" formatted="false">"技能与工具"</string>
     <string name="l_fb7442b30dcf" formatted="false">"服务器与帮助"</string>

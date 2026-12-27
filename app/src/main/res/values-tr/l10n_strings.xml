@@ -1001,6 +1001,7 @@
     <string name="l_569e7263a58a" formatted="false">"Botun korumalı alanı masaüstü imajını gerektiriyor"</string>
     <string name="l_56a2285c5b11" formatted="false">"Kaydediliyor…"</string>
     <string name="l_56b71e89fb10" formatted="false">"Videolar"</string>
+    <string name="l_56c6d2a91e9f" formatted="false">"Mesajlarda"</string>
     <string name="l_56d09ffccda0" formatted="false">"Sana ihtiyacı var · %s"</string>
     <string name="l_56de5a7cb29e" formatted="false">"Yanıtınız kilitleniyor…"</string>
     <string name="l_56e2f5d3634e" formatted="false">"Daha sonra"</string>
@@ -2056,6 +2057,7 @@
     <string name="l_b568d47f2e24" formatted="false">"Girdi"</string>
     <string name="l_b57d40f347db" formatted="false">"Gök gürültülü fırtına"</string>
     <string name="l_b587990cb46b" formatted="false">"Canlı Sayfalar yüklenemedi"</string>
+    <string name="l_b593e52038a2" formatted="false">"Kaydedilme: %s"</string>
     <string name="l_b59cf9ed55bb" formatted="false">"Reddet"</string>
     <string name="l_b5b1742452ec" formatted="false">"Başka birini seçmezseniz “%s” ile devam ediyor"</string>
     <string name="l_b5e77c5c02a9" formatted="false">"Kaldırıldı"</string>
@@ -2822,6 +2824,7 @@
     <string name="l_fae60b308a6d" formatted="false">"Nous Aboneliği"</string>
     <string name="l_fb06270f7c21" formatted="false">"Sayfa"</string>
     <string name="l_fb28ea16c3e3" formatted="false">"Zamanlanmış İş Yok"</string>
+    <string name="l_fb660810dc2a" formatted="false">"Son %s gün"</string>
     <string name="l_fb710f5e7493" formatted="false">"Bunun hakkında konuş"</string>
     <string name="l_fb729055b3fe" formatted="false">"Beceriler ve araçlar"</string>
     <string name="l_fb7442b30dcf" formatted="false">"Sunucu ve yardım"</string>

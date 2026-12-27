@@ -1794,6 +1794,7 @@ private fun ChatRoute(
     val loading by viewModel.loading.collectAsStateWithLifecycle()
     val resolvedIds by viewModel.resolvedIds.collectAsStateWithLifecycle()
     val chatState by viewModel.state.collectAsStateWithLifecycle()
+    val openAtMessage = remember(viewModel) { ChatMessageHandoff.take(stored) }
     val botRoster by viewModel.botRoster.collectAsStateWithLifecycle()
     val workState by at.botWork.state.collectAsStateWithLifecycle()
     val visibleIds = remember(resolvedIds, stored, botRoster, viewModel.activeProfile) {
@@ -1919,6 +1920,7 @@ private fun ChatRoute(
                 viewModel = viewModel,
                 connection = at.link,
                 onBack = { nav.popBackStack() },
+                openAtMessage = openAtMessage,
                 onOpenChat = { targetStored, chatProfile ->
                     nav.navigate(at.route(ChatStoredRoute.build(targetStored, chatProfile)))
                 },

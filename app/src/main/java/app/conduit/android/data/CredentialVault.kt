@@ -302,7 +302,7 @@ class CredentialVaultException(message: String) : Exception(message)
  * The lists the page opened on last, one for each dashboard and profile, beside the offline chats
  * ([ChatCache]) and wiped with them.
  */
-class KeptVaults(private val root: File?) {
+class KeptVaults(private val root: File?, private val files: SealedFiles = SealedFiles()) {
     private val marks = AtomicInteger()
     private val newest = mutableMapOf<File, Int>()
 
@@ -312,7 +312,7 @@ class KeptVaults(private val root: File?) {
     @Synchronized
     fun load(dashboard: String, profile: String): VaultSnapshot? {
         val file = file(dashboard, profile)?.takeIf { it.isFile } ?: return null
-        return runCatching { json.decodeFromString<VaultSnapshot>(file.readText()) }.onFailure { file.delete() }.getOrNull()
+        return runCatching { files.read(file)?.let { json.decodeFromString<VaultSnapshot>(it.first()) } }.onFailure { file.delete() }.getOrNull()
     }
 
     @Synchronized
@@ -333,7 +333,7 @@ class KeptVaults(private val root: File?) {
 
     private fun write(file: File, snapshot: VaultSnapshot) {
         // No list is better than one from before.
-        if (!ChatCache.writeAtomically(file, json.encodeToString(VaultSnapshot.serializer(), snapshot))) file.delete()
+        if (!files.write(file, json.encodeToString(VaultSnapshot.serializer(), snapshot))) file.delete()
     }
 
     /** In the folder [ChatCache.wipeDashboard] clears, which ignores case; two dashboards whose paths differ only in case keep a file each. */

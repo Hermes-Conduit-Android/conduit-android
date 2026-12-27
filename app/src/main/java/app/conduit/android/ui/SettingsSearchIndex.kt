@@ -110,6 +110,10 @@ object SettingsSearchIndexRegistry {
                 tr("Notification types"), tr("End-to-end encryption"), tr("Paired gateways"), tr("Advanced · Push relay"), tr("Android Notification Channels"))
         }
         APP_LANGUAGE.card(tr("App Language"), tr("System Default"))
+        with(OFFLINE_CHATS) {
+            card(tr("Keep more chats"), tr("Include group chats"))
+            card(tr("Saving"), tr("Only on Wi-Fi"), tr("Space used"))
+        }
         with(UPDATES) {
             cards(tr("What's new"), tr("App version"), tr("Release channel"))
             card(tr("Automatic updates"), tr("Auto-update"), tr("Only update on Wi-Fi"))

@@ -28,11 +28,12 @@ class LocalChatNoteStore(
     private val root: File?,
     private val maxNotes: Int = MAX_NOTES,
     private val maxBytes: Int = MAX_BYTES,
+    private val files: SealedFiles = SealedFiles(),
 ) {
     @Synchronized
     fun load(dashboard: String): List<LocalChatNote> {
         val file = notesFile(dashboard)?.takeIf { it.isFile } ?: return emptyList()
-        return runCatching { json.decodeFromString<List<LocalChatNote>>(file.readText()) }
+        return runCatching { files.read(file)?.let { json.decodeFromString<List<LocalChatNote>>(it.first()) }.orEmpty() }
             .onFailure { file.delete() }
             .getOrDefault(emptyList())
     }
@@ -103,7 +104,7 @@ class LocalChatNoteStore(
         val current = load(dashboard)
         val next = update(current.toMutableList())
         if (next != current) {
-            if (next.isEmpty()) deleteAndPrune(file) else ChatCache.writeAtomically(file, json.encodeToString(next))
+            if (next.isEmpty()) deleteAndPrune(file) else files.write(file, json.encodeToString(next))
         }
     }
 

@@ -10,12 +10,19 @@ import app.conduit.android.proto.SessionSummary
 import app.conduit.android.proto.ToolStep
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReferenceArray
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.booleanOrNull
@@ -47,6 +54,10 @@ import okio.ByteString.Companion.encodeUtf8
  * [maxTotalBytes] across every scope, the least recently saved chats going
  * first. A
  * corrupt file is deleted and reads as missing.
+ *
+ * Every file is sealed with a key from the Android Keystore ([SealedFiles]);
+ * iOS leaves that to its file protection. A copy an older build wrote in
+ * plain text still reads, and [sealOldFiles] replaces it.
  */
 class ChatCache(
     private val root: File?,
@@ -57,7 +68,10 @@ class ChatCache(
     private val maxTotalBytes: Long = MAX_TOTAL_BYTES,
     /** Where an older build kept the copy (`cacheDir/chat-cache`); migrated once, on first use. */
     private val legacyRoot: File? = null,
+    /** Null leaves the files readable: for tests, never for the app. */
+    key: ChatKey? = null,
 ) {
+    private val files = SealedFiles(key)
 
     /** The root reads and writes go to; [legacyRoot] until (unless) the migration lands it. */
     private var effectiveRoot: File? = root
@@ -95,10 +109,10 @@ class ChatCache(
     val enabled: Boolean get() = effectiveRoot != null
 
     /** Device-local chat notes kept in the same dashboard scopes as this cache. */
-    val localNotes: LocalChatNoteStore by lazy { ensureMigrated(); LocalChatNoteStore(effectiveRoot) }
+    val localNotes: LocalChatNoteStore by lazy { ensureMigrated(); LocalChatNoteStore(effectiveRoot, files = files) }
 
     /** The Passwords & logins lists kept in the same scopes, metadata only. */
-    val vaults: KeptVaults by lazy { ensureMigrated(); KeptVaults(effectiveRoot) }
+    val vaults: KeptVaults by lazy { ensureMigrated(); KeptVaults(effectiveRoot, files) }
 
     /**
      * Each saved transcript's newest shown message ([SessionSubtitle]),
@@ -147,7 +161,7 @@ class ChatCache(
             put("saved_at", clock())
             put("sessions", JsonArray(kept.map(::encodeSession)))
         }
-        writeAtomically(file, json.toString())
+        files.write(file, json.toString())
     }
 
     // ------------------------------------------------------------------
@@ -167,7 +181,7 @@ class ChatCache(
     fun saveBots(dashboard: String, roster: BotRosterSnapshot) {
         ensureMigrated()
         val raw = roster.raw ?: return
-        writeAtomically(botsFile(dashboard) ?: return, raw.toString())
+        files.write(botsFile(dashboard) ?: return, raw.toString())
     }
 
     // ------------------------------------------------------------------
@@ -180,9 +194,8 @@ class ChatCache(
         ensureMigrated()
         if (sessionId.isBlank()) return null
         val file = transcriptFile(dashboard, profile, sessionId) ?: return null
-        val obj = readObject(file) ?: return null
+        val (obj, rows) = readTranscript(file) ?: return null
         if (obj.string("session_id") != sessionId) return null
-        val rows = (obj["messages"] as? JsonArray) ?: return null
         val messages = rows.mapNotNull { decodeMessage(it) }
         if (messages.isEmpty() && rows.isNotEmpty()) return null
         val transcript = SavedTranscript(sessionId, obj.long("saved_at") ?: 0L, messages)
@@ -219,6 +232,7 @@ class ChatCache(
      * ends the head can't be part of the snippet, where quotes are escaped.
      */
     private fun savedSnippet(file: File): String? = runCatching {
+        if (files.isSealed(file)) return head(file)?.string("snippet")
         val head = CharArray(SNIPPET_HEAD_CHARS).let { String(it, 0, file.reader().use { r -> r.read(it) }) }
         val end = head.indexOf(",\"messages\":")
         if (end < 0) null else (Json.parseToJsonElement(head.substring(0, end) + "}") as JsonObject).string("snippet")
@@ -240,27 +254,19 @@ class ChatCache(
     ): Boolean {
         ensureMigrated()
         if (sessionId.isBlank()) return false
-        val storable = messages.filter {
-            it.role != Role.Clarify && it.role != Role.InputPrompt && it.role != Role.Connection && !it.pending && it.sendFailedError == null
-        }
+        val storable = storable(messages)
         if (storable.isEmpty()) return false
         val file = transcriptFile(dashboard, profile, sessionId) ?: return false
         val existing = loadTranscript(dashboard, profile, sessionId)
+        val kept = if (existing == null) null else head(file)?.let { SavedChat(file, it) }
         if (existing != null) {
-            val onDisk = existing.messages.filterNot { it.id.startsWith("slash-") }.mapNotNull { it.timestamp }.maxOrNull()
-            val incoming = storable.filterNot { it.id.startsWith("slash-") }.mapNotNull { it.timestamp }.maxOrNull()
-            if (onDisk != null && incoming != null && onDisk > incoming + TIMESTAMP_SLACK) return false
-            if (existing.messages == storable && savedAt - existing.savedAt < UNCHANGED_REWRITE_MS) return true
+            if (isNewer(existing.messages, than = storable)) return false
+            // A chat fetched ahead is written again even so: opened, it is the user's to keep.
+            if (kept?.fetched != true && existing.messages == storable && savedAt - existing.savedAt < UNCHANGED_REWRITE_MS) return true
         }
         val snippet = SessionSubtitle.fromMessages(storable)
-        val json = buildJsonObject {
-            put("version", FORMAT_VERSION)
-            put("session_id", sessionId)
-            put("saved_at", savedAt)
-            put("snippet", snippet.orEmpty()) // before the rows: [savedSnippet]
-            put("messages", JsonArray(storable.map(::encodeMessage)))
-        }
-        if (!writeAtomically(file, json.toString())) {
+        val head = transcriptHead(sessionId, savedAt, snippet) { kept?.title?.let { put("title", it) } }
+        if (!writeTranscript(file, head, JsonArray(storable.map(::encodeMessage)), storable)) {
             if (!file.isFile && latestSnippets.remove(file.absolutePath) != null) {
                 _snippetRevision.value += 1
             }
@@ -285,6 +291,239 @@ class ChatCache(
         }
     }
 
+    private fun storable(messages: List<ChatMessage>) = messages.filter {
+        it.role != Role.Clarify && it.role != Role.InputPrompt && it.role != Role.Connection && !it.pending && it.sendFailedError == null
+    }
+
+    private fun isNewer(kept: List<ChatMessage>, than: List<ChatMessage>): Boolean {
+        fun newest(rows: List<ChatMessage>) = rows.filterNot { it.id.startsWith("slash-") }.mapNotNull { it.timestamp }.maxOrNull()
+        return (newest(kept) ?: return false) > (newest(than) ?: return false) + TIMESTAMP_SLACK
+    }
+
+    private fun transcriptHead(
+        sessionId: String,
+        savedAt: Long,
+        snippet: String?,
+        more: JsonObjectBuilder.() -> Unit = {},
+    ): JsonObject = buildJsonObject {
+        put("version", FORMAT_VERSION)
+        put("session_id", sessionId)
+        put("saved_at", savedAt)
+        more()
+        put("snippet", snippet.orEmpty()) // before the rows: [savedSnippet]
+    }
+
+    /**
+     * Sealed, a transcript is three sections: the head the Chats list reads, the words a search
+     * reads ([lookThrough]), and the rows. A chat's rows are mostly tool steps and reasoning.
+     */
+    private fun writeTranscript(file: File, head: JsonObject, rows: JsonArray, messages: List<ChatMessage>): Boolean =
+        if (files.seals) files.write(file, head.toString(), encodeWords(messages), rows.toString())
+        else files.write(file, JsonObject(head + ("messages" to rows)).toString())
+
+    /** A transcript's head and rows. */
+    private fun readTranscript(file: File): Pair<JsonObject, JsonArray>? {
+        val sections = readSections(file) ?: return null
+        val head = parsed(file, sections.first()) as? JsonObject ?: return null
+        val rows = if (sections.size > ROWS_SECTION) parsed(file, sections[ROWS_SECTION]) else head["messages"]
+        return head to (rows as? JsonArray ?: return null)
+    }
+
+    private fun head(file: File): JsonObject? = runCatching {
+        files.read(file, count = 1)?.let { Json.parseToJsonElement(it.first()) as? JsonObject }
+    }.getOrNull()
+
+    // ------------------------------------------------------------------
+    // Search and offline chats
+    // ------------------------------------------------------------------
+
+    /** One saved chat, as its file's head tells it. */
+    class SavedChat internal constructor(internal val file: File, head: JsonObject) {
+        val sessionId: String = (head["session_id"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+        val savedAt: Long = (head["saved_at"] as? JsonPrimitive)?.longOrNull ?: 0L
+        val title: String? = (head["title"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+        /** Fetched ahead by [OfflineChatKeeper] and never opened here. */
+        val fetched: Boolean = (head["fetched"] as? JsonPrimitive)?.booleanOrNull == true
+        /** Fetched from a chat other people are in. */
+        val shared: Boolean = (head["shared"] as? JsonPrimitive)?.booleanOrNull == true
+        val bytes: Long = file.length()
+        /** For a [fetched] chat, whose file is as old as its last message. */
+        val lastMessageAt: Long = file.lastModified()
+    }
+
+    /** What was said in one message of a saved chat. */
+    data class SavedWords(val messageId: String, val role: Role, val timestamp: Double?, val text: String)
+
+    /**
+     * The scope's saved chats, the newest copy first. Files are read without holding the lock, here
+     * and in [lookThrough]: a search reads hundreds, and a file is only ever replaced whole.
+     */
+    fun savedChats(dashboard: String, profile: String): List<SavedChat> {
+        ensureMigrated()
+        return transcriptFiles(scopeDirectory(dashboard, profile) ?: return emptyList())
+            .sortedByDescending { it.lastModified() }
+            .mapNotNull { file -> head(file)?.let { SavedChat(file, it) }?.takeIf { it.sessionId.isNotEmpty() } }
+    }
+
+    /**
+     * What [look] makes of each saved chat and of what the user and the bot said in it (tool steps,
+     * reasoning and notices are left out), the newest copy first. A chat that can't be read is skipped.
+     *
+     * [mayHold] sees a chat's words as one text first, with a scratch pad of its own, and where it says
+     * no [look] gets no messages: taking hundreds of chats apart takes longer than looking at them.
+     */
+    fun <T : Any> lookThrough(
+        dashboard: String,
+        profile: String,
+        mayHold: (words: CharSequence, scratch: StringBuilder) -> Boolean = { _, _ -> true },
+        look: (SavedChat, List<SavedWords>) -> T,
+    ): List<T> {
+        ensureMigrated()
+        val chats = transcriptFiles(scopeDirectory(dashboard, profile) ?: return emptyList()).sortedByDescending { it.lastModified() }
+        if (chats.isEmpty()) return emptyList()
+        val found = AtomicReferenceArray<T?>(chats.size)
+        val next = AtomicInteger()
+        val threads = minOf(Runtime.getRuntime().availableProcessors(), MAX_READERS, chats.size)
+        val pool = Executors.newFixedThreadPool(threads)
+        try {
+            val readers = List(threads) {
+                pool.submit {
+                    val buffers = SealedFiles.Buffers()
+                    val scratch = StringBuilder()
+                    while (true) {
+                        val at = next.getAndIncrement()
+                        if (at >= chats.size) break
+                        found.set(at, chatAndWords(chats[at], buffers) { mayHold(it, scratch) }?.let { (chat, words) -> look(chat, words) })
+                    }
+                }
+            }
+            readers.forEach { it.get() }
+        } catch (e: ExecutionException) {
+            throw e.cause ?: e
+        } finally {
+            pool.shutdownNow()
+        }
+        return (0 until chats.size).mapNotNull { found.get(it) }
+    }
+
+    private fun chatAndWords(file: File, buffers: SealedFiles.Buffers, mayHold: (CharSequence) -> Boolean): Pair<SavedChat, List<SavedWords>>? {
+        var head: JsonObject? = null
+        var words: List<SavedWords>? = null
+        val isRead = runCatching {
+            files.read(file, WORDS_SECTION + 1, buffers) { index, size ->
+                val text = buffers.text(size)
+                if (index == WORDS_SECTION) words = if (mayHold(text)) decodeWords(text.toString()) else emptyList()
+                else head = Json.parseToJsonElement(text.toString()) as? JsonObject
+            }
+        }.onFailure { if (it is CancellationException) throw it }.getOrDefault(false)
+        val chat = SavedChat(file, head?.takeIf { isRead } ?: return null).takeIf { it.sessionId.isNotEmpty() } ?: return null
+        // A file an older build wrote is one piece.
+        return chat to (words ?: said((head?.get("messages") as? JsonArray).orEmpty().mapNotNull(::decodeMessage)))
+    }
+
+    /** The bots whose chats this dashboard keeps here ahead of time; none until the user turns one on. */
+    @Synchronized
+    fun offlineChats(dashboard: String): OfflineChats {
+        ensureMigrated()
+        val obj = readObject(offlineFile(dashboard) ?: return OfflineChats()) ?: return OfflineChats()
+        return runCatching { offlineJson.decodeFromJsonElement(OfflineChats.serializer(), obj) }.getOrDefault(OfflineChats())
+    }
+
+    /** Kept among the chats, so whatever wipes them turns this off too. */
+    @Synchronized
+    fun setOfflineChats(dashboard: String, chats: OfflineChats): Boolean {
+        ensureMigrated()
+        return files.write(offlineFile(dashboard) ?: return false, offlineJson.encodeToString(OfflineChats.serializer(), chats))
+    }
+
+    enum class Kept { SAVED, UNWANTED, FULL, FAILED }
+
+    /**
+     * Saves a chat fetched ahead, unless its bot was turned off (or wiped) meanwhile. It never pushes
+     * another chat out, and its file is as old as its last message, so it is among the first to go
+     * when the chats the user opens need the room.
+     */
+    @Synchronized
+    fun saveFetched(dashboard: String, profile: String, chat: SessionSummary, shared: Boolean, messages: List<ChatMessage>): Kept {
+        val bot = offlineChats(dashboard).bots[profile] ?: return Kept.UNWANTED
+        if (shared && !bot.groupChats) return Kept.UNWANTED
+        val storable = storable(messages)
+        val file = transcriptFile(dashboard, profile, chat.id)
+        if (storable.isEmpty() || file == null) return Kept.UNWANTED
+        val existing = readTranscript(file)
+        if (existing == null && !hasRoom(file)) return Kept.FULL
+        val opened = existing != null && !SavedChat(file, existing.first).fetched
+        if (existing != null) {
+            if (isNewer(existing.second.mapNotNull(::decodeMessage), than = storable)) return Kept.UNWANTED
+            // The host may send only part of a long chat: what was read here in full stays.
+            if (opened && existing.second.size > storable.size) return Kept.UNWANTED
+        }
+        val now = clock()
+        val modified = if (opened) file.lastModified() else minOf(now, epochMs(chat.updatedAt) ?: now)
+        val snippet = SessionSubtitle.fromMessages(storable)
+        val head = transcriptHead(chat.id, now, snippet) {
+            put("title", chat.title)
+            if (!opened) put("fetched", true)
+            if (shared) put("shared", true)
+        }
+        if (!writeTranscript(file, head, JsonArray(storable.map(::encodeMessage)), storable)) return Kept.FAILED
+        file.setLastModified(modified)
+        latestSnippets[file.absolutePath] = snippet
+        _snippetRevision.value += 1
+        return Kept.SAVED
+    }
+
+    /** Forgets the chats fetched ahead that [keep] turns down; one the user opened stays. */
+    fun dropFetched(dashboard: String, profile: String, keep: (SavedChat) -> Boolean = { false }) {
+        for (chat in savedChats(dashboard, profile)) {
+            if (!chat.fetched || keep(chat)) continue
+            synchronized(this) {
+                // Looked at again under the lock: the user can have opened it meanwhile.
+                val isStillFetched = head(chat.file)?.let { SavedChat(chat.file, it).fetched } == true
+                if (isStillFetched) removeTranscript(dashboard, profile, chat.sessionId)
+            }
+        }
+    }
+
+    private fun hasRoom(file: File): Boolean {
+        val scope = transcriptFiles(file.parentFile ?: return false)
+        if (scope.size >= maxTranscripts || scope.sumOf { it.length() } >= maxScopeBytes) return false
+        val total = effectiveRoot?.walkTopDown()?.filter { it.isFile }?.sumOf { it.length() } ?: 0L
+        return maxTotalBytes <= 0L || total < maxTotalBytes
+    }
+
+    // ------------------------------------------------------------------
+    // Sealing what an older build saved
+    // ------------------------------------------------------------------
+
+    /**
+     * Seals every file an older build left in plain text, one at a time so nothing waits long for the
+     * lock. A file is replaced only once its sealed copy is on disk; one that couldn't be is still
+     * readable, and is tried again at the next start.
+     */
+    fun sealOldFiles() {
+        if (!files.seals) return
+        ensureMigrated()
+        for (file in effectiveRoot?.walkTopDown()?.filter { it.isFile }?.toList().orEmpty()) {
+            synchronized(this) {
+                files.dropLeftover(file)
+                when {
+                    !file.isFile || files.isSealed(file) -> Unit
+                    file.name.startsWith("chat-") -> sealTranscript(file)
+                    else -> files.sealInPlace(file)
+                }
+            }
+        }
+    }
+
+    private fun sealTranscript(file: File) {
+        val modified = file.lastModified()
+        val (obj, rows) = readTranscript(file) ?: return
+        val messages = rows.mapNotNull(::decodeMessage)
+        val head = transcriptHead(obj.string("session_id") ?: return, obj.long("saved_at") ?: 0L, SessionSubtitle.fromMessages(messages))
+        if (writeTranscript(file, head, rows, messages)) file.setLastModified(modified)
+    }
+
     // ------------------------------------------------------------------
     // Wipes
     // ------------------------------------------------------------------
@@ -293,10 +532,12 @@ class ChatCache(
     @Synchronized
     fun wipeAll() {
         ensureMigrated()
-        effectiveRoot?.deleteRecursively()
-        // A migration that fell back (or a both-exist cleanup that could
-        // not finish) must not leave the old location behind a sign-out.
-        legacyRoot?.takeIf { it.absolutePath != effectiveRoot?.absolutePath }?.deleteRecursively()
+        files.wipe {
+            effectiveRoot?.deleteRecursively()
+            // A migration that fell back (or a both-exist cleanup that could
+            // not finish) must not leave the old location behind a sign-out.
+            legacyRoot?.takeIf { it.absolutePath != effectiveRoot?.absolutePath }?.deleteRecursively()
+        }
         if (latestSnippets.isNotEmpty()) {
             latestSnippets.clear()
             _snippetRevision.value += 1
@@ -334,6 +575,11 @@ class ChatCache(
         return File(File(effectiveRoot ?: return null, scopeKey(key)), BOTS_FILE)
     }
 
+    private fun offlineFile(dashboard: String): File? = botsFile(dashboard)?.resolveSibling(OFFLINE_FILE)
+
+    private fun transcriptFiles(directory: File): Array<File> =
+        directory.listFiles { f -> f.isFile && f.name.startsWith("chat-") && f.name.endsWith(".json") } ?: emptyArray()
+
     private fun transcriptFile(dashboard: String, profile: String, sessionId: String): File? =
         File(scopeDirectory(dashboard, profile) ?: return null, "chat-" + scopeKey(sessionId) + ".json")
 
@@ -342,16 +588,23 @@ class ChatCache(
         return File(File(base, scopeKey(dashboard)), scopeKey(profile))
     }
 
-    private fun readObject(file: File): JsonObject? {
-        if (!file.isFile) return null
-        return try {
-            Json.parseToJsonElement(file.readText()) as? JsonObject
-        } catch (t: Throwable) {
-            // A half-written or corrupt copy is no copy; the next live answer
-            // writes a good one.
-            file.delete()
-            null
-        }
+    private fun readObject(file: File): JsonObject? =
+        readSections(file)?.let { parsed(file, it.first()) as? JsonObject }
+
+    // A half-written or corrupt copy is no copy; the next live answer
+    // writes a good one.
+    private fun readSections(file: File): List<String>? = try {
+        files.read(file)
+    } catch (e: SealedFiles.Unreadable) {
+        file.delete()
+        null
+    }
+
+    private fun parsed(file: File, text: String): JsonElement? = try {
+        Json.parseToJsonElement(text)
+    } catch (t: Throwable) {
+        file.delete()
+        null
     }
 
     /** Keeps the scope under its chat and byte budget, oldest file first. */
@@ -420,7 +673,7 @@ class ChatCache(
         if (s.lineageIds.isNotEmpty()) put("lineage_ids", JsonArray(s.lineageIds.map(::JsonPrimitive)))
     }
 
-    private fun decodeSession(element: kotlinx.serialization.json.JsonElement): SessionSummary? {
+    private fun decodeSession(element: JsonElement): SessionSummary? {
         val obj = element as? JsonObject ?: return null
         val id = obj.string("id")?.takeIf { it.isNotBlank() } ?: return null
         return SessionSummary(
@@ -494,7 +747,7 @@ class ChatCache(
         }
     }
 
-    private fun decodeMessage(element: kotlinx.serialization.json.JsonElement): ChatMessage? {
+    private fun decodeMessage(element: JsonElement): ChatMessage? {
         val obj = element as? JsonObject ?: return null
         val id = obj.string("id") ?: return null
         val role = when (obj.string("role")) {
@@ -566,6 +819,39 @@ class ChatCache(
         )
     }
 
+    private fun said(messages: List<ChatMessage>): List<SavedWords> = messages
+        .filter { (it.role == Role.User || it.role == Role.Assistant) && it.text.isNotBlank() }
+        .map { SavedWords(it.id, it.role, it.timestamp, it.text) }
+
+    /** Not JSON: a search reads megabytes of this, and parsing them took most of its time. */
+    private fun encodeWords(messages: List<ChatMessage>): String = buildString {
+        for (words in said(messages)) {
+            append(words.messageId.replace(FIELD_END, ' ').replace(ROW_END, ' ')).append(FIELD_END)
+            append(if (words.role == Role.User) USER else "").append(FIELD_END)
+            append(words.timestamp ?: "").append(FIELD_END)
+            append(words.text.replace(ROW_END, ' ')).append(ROW_END)
+        }
+    }
+
+    private fun decodeWords(text: String): List<SavedWords> = buildList {
+        var at = 0
+        while (at < text.length) {
+            val end = text.indexOf(ROW_END, at)
+            val role = text.indexOf(FIELD_END, at) + 1
+            val time = text.indexOf(FIELD_END, role) + 1
+            val said = text.indexOf(FIELD_END, time) + 1
+            add(
+                SavedWords(
+                    messageId = text.substring(at, role - 1),
+                    role = if (text.startsWith(USER, role)) Role.User else Role.Assistant,
+                    timestamp = text.substring(time, said - 1).toDoubleOrNull(),
+                    text = text.substring(said, end),
+                ),
+            )
+            at = end + 1
+        }
+    }
+
     private fun JsonObject.string(key: String): String? =
         (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
 
@@ -598,6 +884,19 @@ class ChatCache(
 
         private const val LIST_FILE = "list.json"
         private const val BOTS_FILE = "bots.json"
+        private const val OFFLINE_FILE = "offline.json"
+        /** More threads than this only wait for each other's memory. */
+        private const val MAX_READERS = 4
+        private const val WORDS_SECTION = 1
+        private const val ROWS_SECTION = 2
+        private const val FIELD_END = '\u001F'
+        private const val ROW_END = '\u001E'
+        private const val USER = "user"
+        private val offlineJson = Json { ignoreUnknownKeys = true }
+
+        /** Hermes' times are in seconds, but an old row can be in milliseconds. */
+        internal fun epochMs(time: Double?): Long? =
+            time?.takeIf { it > 0 }?.let { if (it > 1e12) it.toLong() else (it * 1000).toLong() }
 
         internal fun normalizeDashboard(dashboard: String): String =
             dashboard.trim().trimEnd('/').lowercase()

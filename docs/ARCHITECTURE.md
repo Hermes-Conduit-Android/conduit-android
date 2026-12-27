@@ -649,6 +649,28 @@ plus the translucent `AssistantActivity` (`ACTION_ASSIST`/`ACTION_VOICE_COMMAND`
   (`GeofenceSpotMonitor`, `LocationSpots`, `PulseSpotWatcher`); health adds Health Connect category groups
   (`HealthConnectSource`, `HealthSampleBuckets`); `phone/` adds Calendar (`CalendarContract`), local encrypted Reminders, confirmation
   cards, and Pulse Add/Undo receipts. Nothing sealed is sent anywhere but the bound host.
+- **Saved chats, offline search and Offline chats**: every file under `filesDir/chat-cache` is sealed by `data/SealedFiles.kt`
+  (AES-256-GCM, each section bound to its file name and place). `data/ChatKey.kt` keeps the random key in `noBackupFilesDir`, wrapped
+  by a Keystore key of its own; with no key nothing is saved, rather than saved readable. `ChatCache.sealOldFiles` seals what an older
+  build left as plain JSON, one file at a time, at start; until then those files still read. A transcript is three sections: the head
+  the list reads, the words a search reads, and the rows. `data/SavedChatSearch.kt` scans the words of every saved chat
+  (`ChatCache.lookThrough`), and `ui/SavedMessages.kt` lists the matches and hands the message to open at to `ChatScreen`
+  (`ChatMessageHandoff`). `data/OfflineChatKeeper.kt` fetches the recent chats of the bots chosen in `ui/OfflineChatsScreen.kt`, one
+  request at a time, when the app connects and from `push/OfflineChatsJobService.kt` (`JobScheduler` job `42120`, every six hours). The
+  choice is `offline.json` among the chats, so every wipe of them turns it off. Message text never goes to a log.
+
+  There is no search index. Measured on 493 made-up chats of 60 messages (13.3 million characters, 14.6 MB sealed, every fifth chat in
+  Japanese letters), medians of five on GitHub's 4-core emulators, not on a phone:
+
+  | | Android 15 | Android 9 |
+  |---|---|---|
+  | Scan of every chat | 0.9 s | 1.9 s |
+  | Index of letter pairs: open it for a search | 2.3 s | 1.0 s |
+  | The same index: seal it again after a reply | 1.7 s | 2.2 s |
+  | The same index: extra space | 3.9 MB | 3.9 MB |
+
+  The index was a plain prototype, and it only names the chats to look in. Most of the first scan's time (3 s and 9 s) went into new
+  arrays for each chat, so `SealedFiles.Buffers` opens one after another in the same memory.
 - **Log to Hermes sealed inbox (`launch/ShortcutInbox.kt`)**: `ShortcutInboxCrypto` agrees its own X25519 key per dashboard
   and profile with the plugin (`POST /api/plugins/conduit_push/inbox/key`), derives separate ingest and answer keys with
   HKDF-SHA256 under `conduit-inbox-v1` labels, and seals batches and list replies with ChaCha20-Poly1305. Associated data

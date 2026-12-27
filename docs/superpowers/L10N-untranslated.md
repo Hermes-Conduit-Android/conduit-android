@@ -55,6 +55,13 @@ Shown in English in every language until iOS has a translation to copy (port, do
 ### `data/HermesVoiceApi.kt`
 - Speech destination changed.
 
+### `data/OfflineChatKeeper.kt`
+- the dashboard is closed
+- not on an allowed network
+- the copy couldn't be saved
+- the host couldn't list chats
+- the host sent no messages
+
 ### `data/Pages.kt`
 - Unknown storage call
 
@@ -63,6 +70,10 @@ Shown in English in every language until iOS has a translation to copy (port, do
 
 ### `data/Pulse.kt`
 - EEE MMM d
+
+### `data/SealedFiles.kt`
+- bad section size
+- the section ends too soon
 
 ### `data/ServerCertificate.kt`
 - CustomX509TrustManager

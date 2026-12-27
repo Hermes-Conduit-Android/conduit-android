@@ -4419,7 +4419,7 @@ class Connection(
          * (`SessionSource.chatListExcludedSources`, Models.swift:213) along
          * with Hermes' non-conversation sources.
          */
-        private val SESSION_LIST_CHAT_QUERY = listOf(
+        internal val SESSION_LIST_CHAT_QUERY = listOf(
             "min_messages" to "1",
             "archived" to "exclude",
             "order" to "recent",

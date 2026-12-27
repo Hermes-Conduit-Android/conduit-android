@@ -55,6 +55,15 @@ The category display choice and the names used to remember open folders
 and folded sections stay on this phone across dashboards and never sync.
 So does the order you give the sections in **Places**.
 
+**Saved chats** are encrypted with a key from the Android Keystore, which Sign
+Out and Delete Saved Chats delete with them. With **Settings > Offline chats**,
+off until you turn it on for a bot, the app also fetches that bot's recent chats
+that you haven't opened, from your Hermes server only and for as many days back
+as you choose. Chats other people are in are left out unless you turn that on
+too. Searching saved chats happens on the phone, and what you search for in them
+is sent nowhere. Signing out or removing the dashboard deletes the copies and
+turns Offline chats off.
+
 ## Notifications
 
 If you turn on notifications, you pick how they reach the phone in **Settings > Notifications**. There are three ways, and the developer operates none of them and receives nothing from any of them:

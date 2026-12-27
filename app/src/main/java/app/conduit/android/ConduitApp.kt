@@ -42,7 +42,10 @@ import app.conduit.android.data.KeptDashboard
 import app.conduit.android.data.ModelPickerPrefs
 import app.conduit.android.data.NeedsYouStore
 import app.conduit.android.data.NotifierPluginCapabilities
+import app.conduit.android.data.KeystoreChatKey
+import app.conduit.android.data.OfflineChatKeeper
 import app.conduit.android.data.OutboxDrainController
+import app.conduit.android.push.OfflineChatsJobService
 import app.conduit.android.data.RegistryCredentialStore
 import app.conduit.android.data.InstallationId
 import app.conduit.android.data.PinnedChatOrders
@@ -225,6 +228,10 @@ class ConduitApp : Application() {
     lateinit var chatCache: ChatCache
         private set
 
+    /** Keeps the chats of the bots chosen in Settings > Offline chats on this phone. */
+    lateinit var offlineChatKeeper: OfflineChatKeeper
+        private set
+
     /** Serialized background drainer for persisted encrypted outbox sends. */
     lateinit var outboxDrainController: OutboxDrainController
         private set
@@ -282,6 +289,18 @@ class ConduitApp : Application() {
             app.conduit.android.health.HealthSyncJobService.ScheduleAction.SCHEDULE -> app.conduit.android.health.HealthSyncJobService.schedule(this)
             app.conduit.android.health.HealthSyncJobService.ScheduleAction.KEEP_EXISTING -> Unit
             app.conduit.android.health.HealthSyncJobService.ScheduleAction.CANCEL -> app.conduit.android.health.HealthSyncJobService.cancel(this)
+        }
+    }
+
+    /** Keeps [OfflineChatsJobService] armed while a bot of the signed-in dashboard is on in Offline chats. */
+    private fun syncOfflineChatsSchedule() {
+        appScope.launch(Dispatchers.IO) {
+            when {
+                // Locked, the choice can't be told: what is scheduled stays, and does nothing until the unlock.
+                appLock.locked.value -> Unit
+                offlineChatKeeper.isOn() -> OfflineChatsJobService.schedule(this@ConduitApp, offlineChatKeeper.wifiOnly())
+                else -> OfflineChatsJobService.cancel(this@ConduitApp)
+            }
         }
     }
 
@@ -755,6 +774,21 @@ class ConduitApp : Application() {
         chatCache = ChatCache(
             root = File(filesDir, "chat-cache"),
             legacyRoot = File(cacheDir, "chat-cache"),
+            key = KeystoreChatKey(File(noBackupFilesDir, KeystoreChatKey.FILE_NAME)),
+        )
+        appScope.launch(Dispatchers.IO) { chatCache.sealOldFiles() }
+        offlineChatKeeper = OfflineChatKeeper(
+            cache = chatCache,
+            scope = appScope,
+            dashboard = {
+                if (appLock.locked.value) null else (connection.savedCredentials() ?: credentialStore.load())?.baseUrl
+            },
+            requests = { connection.pinnedPluginClient(it, null, OFFLINE_CHATS_REQUEST_TIMEOUT_MS) },
+            isOnline = { wifiOnly ->
+                val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                manager?.activeNetwork != null && !(wifiOnly && manager.isActiveNetworkMetered)
+            },
+            onScheduleChanged = ::syncOfflineChatsSchedule,
         )
         HeldSends.useStorage(
             to = AndroidOutboxStorage(this),
@@ -1144,17 +1178,20 @@ class ConduitApp : Application() {
             healthController.onDestinationChanged()
             syncOutboxSchedule()
             syncHealthSchedule()
+            syncOfflineChatsSchedule()
             syncDirectNotificationRuntime()
         }
         connection.onDashboardCredentialsReplaced = { dashboardUrl ->
             val cleared = HeldSends.clearDashboard(dashboardUrl)
             pushNotifier.clearOutboxFailures()
             syncOutboxSchedule()
+            offlineChatKeeper.forget(dashboardUrl)
             cleared
         }
         connection.onSignedIn = {
             syncOutboxSchedule()
             syncHealthSchedule()
+            syncOfflineChatsSchedule()
             syncDirectNotificationRuntime()
             primeBotRosterIfNeeded(currentDashboardScope)
             chatCategories.onDashboardChanged()
@@ -1163,6 +1200,7 @@ class ConduitApp : Application() {
             if (connection.state.value == SocketState.Open) {
                 outboxDrainController.drainNow()
                 chatCategories.refresh()
+                offlineChatKeeper.start()
             }
         }
         connection.onDashboardChanged = {
@@ -1191,6 +1229,7 @@ class ConduitApp : Application() {
             phoneSyncController.onDashboardChanged()
             healthController.onDestinationChanged()
             syncHealthSchedule()
+            syncOfflineChatsSchedule()
             appScope.launch { shortcutInbox.drainShortcutInbox() }
             phoneSyncController.onDashboardChanged()
         }
@@ -1247,8 +1286,10 @@ class ConduitApp : Application() {
         app.conduit.android.launch.AgentWidgetJobService.schedulePeriodic(this)
         syncOutboxSchedule()
         syncHealthSchedule()
+        syncOfflineChatsSchedule()
         appScope.launch { HeldSends.revision.drop(1).collect { syncOutboxSchedule() } }
         appScope.launch { connection.lastError.drop(1).collect { syncOutboxSchedule() } }
+        appScope.launch { appLock.locked.drop(1).collect { syncOfflineChatsSchedule() } }
         appScope.launch {
             appLock.locked.drop(1).collect { locked ->
                 if (locked) endReplies()
@@ -1319,6 +1360,7 @@ class ConduitApp : Application() {
                 shortcutInbox.drainShortcutInbox()
                 phoneSyncController.onConnected()
                 chatCategories.refresh()
+                offlineChatKeeper.start()
                 liveTurnController.recheckActiveProfiles()
                 primeBotRosterIfNeeded(currentDashboardScope)
             }
@@ -1597,6 +1639,7 @@ class ConduitApp : Application() {
         const val SHORTCUT_INBOX_REQUEST_TIMEOUT_MS = 20_000L
         const val FEEDS_REQUEST_TIMEOUT_MS = 20_000L
         const val CHAT_CATEGORIES_REQUEST_TIMEOUT_MS = 20_000L
+        const val OFFLINE_CHATS_REQUEST_TIMEOUT_MS = 60_000L
         const val AGENT_SETTINGS_REQUEST_TIMEOUT_MS = 20_000L
     }
 }

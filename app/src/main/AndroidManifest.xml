@@ -420,6 +420,12 @@
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
 
+        <!-- Keeps the chosen bots' chats on this phone (JobScheduler, API 26+). -->
+        <service
+            android:name=".push.OfflineChatsJobService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
         <!-- Health Connect periodic background sync (JobScheduler, API 26+). -->
         <service
             android:name=".health.HealthSyncJobService"

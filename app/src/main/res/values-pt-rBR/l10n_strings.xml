@@ -1018,6 +1018,7 @@
     <string name="l_569e7263a58a" formatted="false">"O sandbox do bot precisa da imagem de desktop"</string>
     <string name="l_56a2285c5b11" formatted="false">"Salvando…"</string>
     <string name="l_56b71e89fb10" formatted="false">"Vídeos"</string>
+    <string name="l_56c6d2a91e9f" formatted="false">"Nas mensagens"</string>
     <string name="l_56d09ffccda0" formatted="false">"Precisa de você · %s"</string>
     <string name="l_56de5a7cb29e" formatted="false">"Registrando sua resposta…"</string>
     <string name="l_56e2f5d3634e" formatted="false">"Mais tarde"</string>
@@ -2089,6 +2090,7 @@
     <string name="l_b568d47f2e24" formatted="false">"Entrada"</string>
     <string name="l_b57d40f347db" formatted="false">"Tempestades"</string>
     <string name="l_b587990cb46b" formatted="false">"Não foi possível carregar as páginas vivas"</string>
+    <string name="l_b593e52038a2" formatted="false">"Salva %s"</string>
     <string name="l_b59cf9ed55bb" formatted="false">"Recusar"</string>
     <string name="l_b5b1742452ec" formatted="false">"Seguindo com “%s”, a menos que você escolha outra"</string>
     <string name="l_b5e77c5c02a9" formatted="false">"Removida"</string>
@@ -2863,6 +2865,7 @@
     <string name="l_fae60b308a6d" formatted="false">"Assinatura Nous"</string>
     <string name="l_fb06270f7c21" formatted="false">"Página"</string>
     <string name="l_fb28ea16c3e3" formatted="false">"Nenhum Trabalho Agendado"</string>
+    <string name="l_fb660810dc2a" formatted="false">"Últimos %s dias"</string>
     <string name="l_fb710f5e7493" formatted="false">"Conversar sobre isso"</string>
     <string name="l_fb729055b3fe" formatted="false">"Habilidades e ferramentas"</string>
     <string name="l_fb7442b30dcf" formatted="false">"Servidor e ajuda"</string>

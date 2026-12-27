@@ -1001,6 +1001,7 @@
     <string name="l_569e7263a58a" formatted="false">"Die Sandbox des Bots braucht das Desktop-Image"</string>
     <string name="l_56a2285c5b11" formatted="false">"Wird gespeichert …"</string>
     <string name="l_56b71e89fb10" formatted="false">"Videos"</string>
+    <string name="l_56c6d2a91e9f" formatted="false">"In Nachrichten"</string>
     <string name="l_56d09ffccda0" formatted="false">"Braucht dich · %s"</string>
     <string name="l_56de5a7cb29e" formatted="false">"Deine Antwort wird festgeschrieben …"</string>
     <string name="l_56e2f5d3634e" formatted="false">"Später"</string>
@@ -2056,6 +2057,7 @@
     <string name="l_b568d47f2e24" formatted="false">"Eingabe"</string>
     <string name="l_b57d40f347db" formatted="false">"Gewitter"</string>
     <string name="l_b587990cb46b" formatted="false">"Live-Seiten konnten nicht geladen werden"</string>
+    <string name="l_b593e52038a2" formatted="false">"Gespeichert: %s"</string>
     <string name="l_b59cf9ed55bb" formatted="false">"Ablehnen"</string>
     <string name="l_b5b1742452ec" formatted="false">"Macht mit „%s“ weiter, außer du wählst etwas anderes"</string>
     <string name="l_b5e77c5c02a9" formatted="false">"Entfernt"</string>
@@ -2822,6 +2824,7 @@
     <string name="l_fae60b308a6d" formatted="false">"Nous-Abonnement"</string>
     <string name="l_fb06270f7c21" formatted="false">"Seite"</string>
     <string name="l_fb28ea16c3e3" formatted="false">"Keine geplanten Jobs"</string>
+    <string name="l_fb660810dc2a" formatted="false">"Letzte %s Tage"</string>
     <string name="l_fb710f5e7493" formatted="false">"Darüber chatten"</string>
     <string name="l_fb729055b3fe" formatted="false">"Skills &amp; Tools"</string>
     <string name="l_fb7442b30dcf" formatted="false">"Server &amp; Hilfe"</string>
