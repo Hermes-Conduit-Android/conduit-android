@@ -2,11 +2,11 @@ package app.conduit.android.launch
 
 import android.content.Context
 import android.content.res.ColorStateList
-import android.os.Build
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.os.Build
 import android.view.View
 import android.widget.RemoteViews
 import androidx.core.graphics.ColorUtils
@@ -74,7 +74,7 @@ internal class AgentWidgetColors(context: Context, colors: Map<String, String>) 
         if (id == R.id.widget_agent_chat) setInt(id, "setColorFilter", ink(fill)) else setTextColor(id, ink(fill))
     }
 
-    fun apply(views: RemoteViews, block: AgentWidgetBlock) = with(views) {
+    fun apply(views: RemoteViews, block: AgentWidgetBlock, barWidth: Int = 300) = with(views) {
         fun main(vararg ids: Int) = ids.forEach { setTextColor(it, text) }
         fun note(vararg ids: Int) = ids.forEach { setTextColor(it, secondary) }
         fun action(id: Int, primary: Boolean = false) = action(views, id, primary)
@@ -106,9 +106,10 @@ internal class AgentWidgetColors(context: Context, colors: Map<String, String>) 
             is AgentWidgetBlock.Progress -> {
                 main(R.id.agent_progress_percent)
                 note(R.id.agent_progress_label, R.id.agent_progress_caption, R.id.agent_progress_start, R.id.agent_progress_end)
+                if (barWidth == 0) return@with
                 // ProgressBar tint is unavailable to older launchers.
-                val bar = Bitmap.createBitmap(300, 8, Bitmap.Config.ARGB_8888)
-                val canvas = Canvas(bar)
+                val bar = Bitmap.createBitmap(barWidth, 8, Bitmap.Config.ARGB_8888)
+                val canvas = Canvas(bar).apply { scale(barWidth / 300f, 1f) }
                 val paint = Paint(Paint.ANTI_ALIAS_FLAG)
                 paint.color = button
                 canvas.drawRoundRect(0f, 0f, 300f, 8f, 4f, 4f, paint)

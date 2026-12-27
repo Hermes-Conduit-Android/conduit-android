@@ -7,6 +7,8 @@ import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
+import android.content.res.Configuration.UI_MODE_NIGHT_NO
+import android.content.res.Configuration.UI_MODE_NIGHT_YES
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
 import android.graphics.drawable.BitmapDrawable
@@ -14,11 +16,11 @@ import android.os.Bundle
 import android.util.SizeF
 import android.view.View
 import android.view.ViewGroup
-import androidx.core.view.descendants
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.ProgressBar
 import android.widget.TextView
+import androidx.core.view.descendants
 import app.conduit.android.ConduitApp
 import app.conduit.android.R
 import app.conduit.android.data.AgentWidgetAction
@@ -1378,6 +1380,7 @@ class AgentWidgetProviderTest {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(sdk = [28, 35])
     fun besideStacksWhenTheTextWouldBeCut() {
         val spec = AgentWidgetParse.parse("""{"title":"Day","blocks":[
             {"type":"button","label":"Wednesday","action":{"kind":"refresh"}},
@@ -1405,12 +1408,14 @@ class AgentWidgetProviderTest {
         for (rtl in listOf(false, true)) for (dark in listOf(false, true)) for (scale in listOf(1f, 1.5f, 2f)) {
             val config = android.content.res.Configuration(context.resources.configuration).apply {
                 fontScale = scale
-                uiMode = if (dark) 0x20 else 0x10
+                uiMode = if (dark) UI_MODE_NIGHT_YES else UI_MODE_NIGHT_NO
                 setLayoutDirection(if (rtl) java.util.Locale.forLanguageTag("ar") else java.util.Locale.US)
             }
             val ctx = context.createConfigurationContext(config)
             // RemoteViews run in a launcher which supports mirrored layouts.
             ctx.applicationInfo.flags = ctx.applicationInfo.flags or android.content.pm.ApplicationInfo.FLAG_SUPPORTS_RTL
+            assertEquals(scale, ctx.resources.configuration.fontScale)
+            assertEquals(dark, ctx.resources.configuration.uiMode and 0x30 == UI_MODE_NIGHT_YES)
             for ((width, height) in sizes) {
                 val now = System.currentTimeMillis()
                 val state = AgentWidgetState(
@@ -1514,5 +1519,106 @@ class AgentWidgetProviderTest {
         for (y in 0 until 160) for (x in 255 until 320) {
             assertTrue(androidx.core.graphics.ColorUtils.calculateContrast(colors.secondary, bitmap.getPixel(x, y)) >= 4.6)
         }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun iconsUseLocalTotalsAndFallBackToTheOrdinaryBar() {
+        val spec = AgentWidgetParse.parse("""{"title":"Day","health":["steps"],"pictures":{"track":"~/track.png"},
+            "data":{"health":{"steps":9000}},"blocks":[
+            {"type":"progress","value":"0.4","icon":{"picture":"track","value":"$.health.steps","frames":11,"max":10000}},
+            {"type":"stat","beside":true,"value":"8","icon":{"picture":"track","value":2,"frames":11}},
+            {"type":"text","beside":true,"value":"Walk","icon":{"picture":"track","value":3,"frames":11}}]}""")!!
+        val record = AgentWidgetRecord("day", spec, "dash", "default")
+        assertFalse("$.health" in AgentWidgetLogic.dataPrompt(spec, "Day"))
+        assertNull(AgentWidgetPictures.frames(record, record.shown)["b0"])
+        val now = System.currentTimeMillis()
+        val health = AgentWidgetHealth(AgentWidgetLogic.today(now), java.time.ZoneId.systemDefault().id, now,
+            mapOf("steps" to AgentWidgetHealth.Reading(3999.9, now)), false)
+        val updated = record.copy(state = AgentWidgetState(health = health))
+        val frames = AgentWidgetPictures.frames(updated, updated.shown)
+        assertEquals(4, frames.getValue("b0").index)
+        val strip = android.graphics.Bitmap.createBitmap(220, 10, android.graphics.Bitmap.Config.ARGB_8888)
+        strip.eraseColor(android.graphics.Color.RED)
+        val icons = AgentWidgetPictures.icons(frames, mapOf("track" to strip), 2f, 10000)
+        assertEquals(3, icons.size)
+        assertTrue(icons.values.all { it.width == 20 && it.height == 10 })
+        fun draw(images: Map<String, android.graphics.Bitmap>) = AgentWidgetProvider.placement(context,
+            appWidgetId, updated, updated.shown, SizeF(378f, 300f), null, 0, null, images)
+            .apply(context, FrameLayout(context)) as ViewGroup
+        val root = draw(icons)
+        assertEquals(3, root.descendants.count { it.id == R.id.agent_icon })
+        assertEquals(View.GONE, root.findViewById<View>(R.id.agent_progress_bar).visibility)
+        assertEquals(View.VISIBLE, draw(emptyMap()).findViewById<View>(R.id.agent_progress_bar).visibility)
+        assertNotNull(root.findViewById<View>(R.id.agent_cell_2))
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun twelveBlocksAcrossFourPlacementsStayInsideTheBitmapBudget() {
+        val blocks = (1..12).joinToString { n ->
+            when (n % 3) {
+                0 -> """{"type":"chart","series":[{"points":[1,2,3]}]}"""
+                1 -> """{"type":"progress","value":"0.5"}"""
+                else -> """{"type":"stat","value":"3","icon":{"picture":"meter","frames":2,"value":1}}"""
+            }
+        }
+        val spec = AgentWidgetParse.parse("""{"title":"Day","picture":"sky","picture_wide":"lake",
+            "pictures":{"sky":"~/sky.png","lake":"~/lake.png","meter":"~/meter.png"},"blocks":[$blocks]}""")!!
+        val saved = AgentWidgetStore.createOrUpdate(context, spec, "dash", "default")
+        AgentWidgetStore.bind(context, appWidgetId, saved.id)
+        val dir = AgentWidgetStore.pictureDir(context, saved.id).apply { mkdirs() }
+        val image = android.graphics.Bitmap.createBitmap(1200, 1500, android.graphics.Bitmap.Config.ARGB_8888)
+        for (name in spec.pictures.keys) java.io.File(dir, name).outputStream().use {
+            image.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+        }
+        AppWidgetManager.getInstance(context).updateAppWidgetOptions(appWidgetId, Bundle().apply {
+            putParcelableArrayList(AppWidgetManager.OPTION_APPWIDGET_SIZES,
+                arrayListOf(SizeF(347f, 950f), SizeF(378f, 900f), SizeF(721f, 900f), SizeF(800f, 950f)))
+        })
+        val views = AgentWidgetProvider.views(context, appWidgetId)
+        val memory = ReflectionHelpers.callInstanceMethod<Number>(views, "estimateMemoryUsage").toInt()
+        val metrics = context.resources.displayMetrics
+        val budget = minOf(1_000_000, metrics.widthPixels * metrics.heightPixels / 2)
+        assertTrue("$memory bytes for $budget pixels", memory in 1..budget * 4)
+        val parcel = android.os.Parcel.obtain()
+        try {
+            views.writeToParcel(parcel, 0)
+            assertTrue("Parcel size ${parcel.dataSize()}", parcel.dataSize() < 1_000_000)
+        } finally {
+            parcel.recycle()
+        }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun repeatKeepsItsHalfAndFirstActionBeatsBottomContent() {
+        val tasks = todayWidget.copy(layout = mapOf(todayWidget.blocks.first().id to AgentWidgetSpec.Layout(right = true)))
+        assertNull(layout(tasks, 559, 300).findViewById<View>(R.id.agent_half_1))
+        val wide = layout(tasks, 560, 300)
+        assertEquals(0, wide.findViewById<ViewGroup>(R.id.agent_half_0).childCount)
+        val end = wide.findViewById<ViewGroup>(R.id.agent_half_1)
+        assertEquals(2, end.childCount)
+        assertEquals(R.id.agent_half_0, end.accessibilityTraversalAfter)
+        val spec = AgentWidgetParse.parse("""{"title":"Day","data":{"items":[{"id":"a"}]},"blocks":[
+            {"type":"text","value":"Extra","style":"headline"},
+            {"type":"repeat","items":"$.items","text":"Water","buttons":[
+                {"label":"Done","action":{"kind":"page","page":"day","key":"task.$.id","value":"yes"}}]},
+            {"type":"button","place":"bottom","label":"More","action":{"kind":"refresh"}}]}""")!!
+        val short = layout(spec, 180, 110)
+        assertEquals("Done", short.findViewById<TextView>(R.id.agent_repeat_first).text)
+        assertNull(short.findViewById<View>(R.id.agent_button_label))
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun atMostFourNeighboursFitOnALine() {
+        val blocks = (1..5).joinToString { """{"type":"text","value":"$it","beside":true}""" }
+        val spec = AgentWidgetParse.parse("""{"title":"Day","blocks":[$blocks]}""")!!
+        val lines = layout(spec, 378, 300).findViewById<ViewGroup>(R.id.widget_agent_blocks)
+        assertEquals(2, lines.childCount)
+        val last = lines.getChildAt(0).findViewById<ViewGroup>(R.id.agent_cell_3)
+        assertEquals("4", last.findViewById<TextView>(R.id.agent_text_value).text)
+        assertEquals("5", lines.getChildAt(1).findViewById<TextView>(R.id.agent_text_value).text)
     }
 }

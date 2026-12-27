@@ -6,7 +6,10 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.Bundle
 import android.view.View
+import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.TextView
+import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,7 +18,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
-import androidx.activity.ComponentActivity
+import androidx.core.view.descendants
 import app.conduit.android.R
 import app.conduit.android.data.AgentWidgetParse
 import app.conduit.android.data.AgentWidgetSpec
@@ -26,6 +29,8 @@ import app.conduit.android.launch.AgentWidgetProvider
 import app.conduit.android.ui.theme.ConduitColors
 import java.io.File
 import java.io.FileOutputStream
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -147,6 +152,10 @@ class AgentWidgetScreenshotTest {
             View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY),
         )
         view.layout(0, 0, width, height)
+        drawWidget(view, width, height, name)
+    }
+
+    private fun drawWidget(view: View, width: Int, height: Int, name: String) {
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         canvas.drawColor(0xFF3A4055.toInt())
@@ -212,5 +221,91 @@ class AgentWidgetScreenshotTest {
             }
         }
         captureWindow("widget-page.png")
+    }
+
+    @Test
+    fun foldedAndWideDays() {
+        val day = AgentWidgetParse.parse("""{"title":"Garden","binding":{"kind":"page","page":"garden"},"show_title":false,"chat":true,
+            "picture":"sky","picture_wide":"hills",
+            "pictures":{"sky":"~/sky.png","hills":"~/hills.png","path":"~/path.png","rain":"~/rain.png","sun":"~/sun.png"},
+            "blocks":[
+              {"type":"repeat","items":"$.choices","style":"headline","width":80,"text":"$.question","caption":"$.note",
+               "buttons":[{"label":"$.first","primary":true,"action":{"kind":"page","page":"garden","key":"day","value":"$.first"}},
+                          {"label":"$.second","action":{"kind":"page","page":"garden","key":"day","value":"$.second"}}]},
+              {"type":"text","style":"headline","width":80,"value":"$.message","hide_if":"$.choices"},
+              {"type":"text","width":70,"value":"$.detail","hide_if":"$.choices"},
+              {"type":"text","place":"bottom","value":"Pick mint"},
+              {"type":"text","place":"bottom","value":"Mist seedlings"},
+              {"type":"text","place":"bottom","side":"right","value":"Clear","icon":{"picture":"sun","frames":22,"max":21,"value":6}},
+              {"type":"stat","place":"bottom","side":"right","value":"4600","caption":"steps","beside":true,
+               "icon":{"picture":"path","frames":11,"max":10000,"value":4600}},
+              {"type":"stat","place":"bottom","side":"right","value":"4","caption":"cups","beside":true,
+               "icon":{"picture":"rain","frames":11,"max":10,"value":4}}]}""")!!
+        val record = AgentWidgetStore.createOrUpdate(context, day, "dash", "default")
+        val dir = AgentWidgetStore.pictureDir(context, record.id).apply { mkdirs() }
+        for ((key, count) in mapOf("sky" to 1, "hills" to 1, "path" to 11, "rain" to 11, "sun" to 22)) {
+            val h = if (count == 1) 600 else 120
+            val w = if (count == 1) (if (key == "sky") 756 else 1442) else h * count
+            val image = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(image)
+            val paint = android.graphics.Paint().apply { color = 0xffe9bc74.toInt() }
+            if (count == 1) {
+                canvas.drawColor(0xff142847.toInt())
+                canvas.drawCircle(w * 0.90f, 90f, 42f, paint)
+                paint.color = 0xff0c1b32.toInt()
+                canvas.drawRect(0f, 330f, w.toFloat(), h.toFloat(), paint)
+            } else for (i in 0 until count) canvas.drawCircle(h * i + 60f, 60f, 25f + i, paint)
+            File(dir, key).outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+        val manager = AppWidgetManager.getInstance(context)
+        val id = shadowOf(manager).createWidget(AgentWidgetProvider::class.java, R.layout.widget_agent)
+        AgentWidgetStore.bind(context, id, record.id)
+        val cases = mapOf(
+            "When should we sow?" to """{"choices":[{"question":"When should we sow?","note":"Cooler later this week","first":"Tuesday","second":"Friday"}]}""",
+            "Water the plants" to """{"choices":[{"question":"Water the plants","note":"Before noon","first":"Done","second":"Later"}]}""",
+            "Garden ready" to """{"message":"Garden ready","detail":"No jobs left for today"}""",
+            "Check unavailable" to """{"message":"Check unavailable","detail":"The forecast has not arrived"}""",
+        )
+        for ((index, entry) in cases.entries.withIndex()) for (dp in listOf(378, 721)) {
+            AgentWidgetStore.updateState(context, record.id) { it.copy(data = AgentWidgetParse.data(entry.value)) }
+            manager.updateAppWidgetOptions(id, Bundle().apply {
+                putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, dp)
+                putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 300)
+            })
+            val view = AgentWidgetProvider.views(context, id).apply(context, FrameLayout(context)) as ViewGroup
+            fun exact(n: Int) = View.MeasureSpec.makeMeasureSpec(n * 3, View.MeasureSpec.EXACTLY)
+            view.measure(exact(dp), exact(300))
+            view.layout(0, 0, dp * 3, 900)
+            val words = view.descendants.filterIsInstance<TextView>().map { it.text.toString() }.toList()
+            assertTrue("$dp $words", entry.key in words && "Mist seedlings" in words)
+            assertEquals(3, view.descendants.count { it.id == R.id.agent_icon })
+            drawWidget(view, dp * 3, 900, "garden-$dp-$index.png")
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w800dp-h900dp-mdpi")
+    fun cardAndSettingsUseTheAvailableWidthForTheSamePreview() {
+        val spec = AgentWidgetParse.parse("""{"title":"Day","blocks":[
+            {"type":"text","value":"First"},
+            {"type":"text","value":"Last","side":"right","place":"bottom"}]}""")!!
+        val saved = AgentWidgetStore.createOrUpdate(context, spec, "dash", "default")
+        val settings = androidx.compose.runtime.mutableStateOf(false)
+        composeRule.setContent {
+            MaterialTheme(typography = ConduitTypography) {
+                if (settings.value) AgentWidgetScreen(saved.id) {}
+                else app.conduit.android.ui.cards.AgentWidgetCard(spec, dashboardId = "dash")
+            }
+        }
+        repeat(2) {
+            composeRule.waitForIdle()
+            val decor = composeRule.activity.window.decorView
+            val start = decor.findViewById<ViewGroup>(R.id.agent_half_0)
+            val end = decor.findViewById<ViewGroup>(R.id.agent_half_1)
+            assertTrue(start.width > 0 && end.height > 0)
+            assertEquals("First", start.findViewById<TextView>(R.id.agent_text_value).text)
+            assertEquals("Last", end.findViewById<TextView>(R.id.agent_text_value).text)
+            composeRule.runOnUiThread { settings.value = true }
+        }
     }
 }

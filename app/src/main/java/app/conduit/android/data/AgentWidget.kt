@@ -103,7 +103,17 @@ data class AgentWidgetSpec(
         val right: Boolean = false,
         val bottom: Boolean = false,
         val width: Int = 100,
+        val icon: Icon? = null,
     )
+
+    data class Icon(val picture: String, val frames: Int, val value: JsonPrimitive, val max: Double?) {
+        fun frame(data: JsonObject?): Int? {
+            val raw = if (value.isString) valueAt(value.content, data) as? JsonPrimitive else value
+            val number = raw?.doubleOrNull?.takeIf(Double::isFinite) ?: return null
+            val index = if (max == null) number else number * (frames - 1) / max
+            return index.toInt().coerceIn(0, frames - 1)
+        }
+    }
 
     data class Visibility(val showIf: String?, val hideIf: String?)
 
@@ -393,12 +403,28 @@ object AgentWidgetParse {
         val health = (root["health"] as? JsonArray).orEmpty().mapNotNull { name ->
             WidgetTotal.entries.find { name == JsonPrimitive(it.key) }
         }.toSet()
+        val pictures = root.obj("pictures")?.entries.orEmpty().take(10).mapNotNull { (name, value) ->
+            val path = (value as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return@mapNotNull null
+            if (!isSafeId(name) || !WorkspacePaths.isExact(path) || !WorkspacePaths.isAbsolute(path) ||
+                (path.startsWith("~") && !path.startsWith("~/")) || path.length > 512 ||
+                '$' in path || path.any { it.isISOControl() } || path.startsWith("//") ||
+                ".." in path.split('/', '\\') ||
+                path.substringAfterLast('.').lowercase() !in setOf("png", "jpg", "jpeg", "webp")
+            ) return@mapNotNull null
+            name to path
+        }.toMap()
         val layout = mutableMapOf<String, AgentWidgetSpec.Layout>()
         val visibility = mutableMapOf<String, AgentWidgetSpec.Visibility>()
         val blocks = rawBlocks.take(MAX_BLOCKS).mapIndexedNotNull { index, element ->
             val obj = element as? JsonObject ?: return@mapIndexedNotNull null
             val block = block(obj, index, health.isNotEmpty()) ?: return@mapIndexedNotNull null
+            val icon = when (block) {
+                is AgentWidgetBlock.Text, is AgentWidgetBlock.Stat, is AgentWidgetBlock.Progress ->
+                    obj.obj("icon")?.let { icon(it, pictures) }
+                else -> null
+            }
             val position = AgentWidgetSpec.Layout(
+                icon = icon,
                 beside = block !is AgentWidgetBlock.Repeat && obj["beside"] == JsonPrimitive(true),
                 right = obj.string("side") == "right",
                 bottom = obj.string("place") == "bottom",
@@ -433,16 +459,7 @@ object AgentWidgetParse {
             }.toMap(),
             picture = root.string("picture")?.takeIf { it.length <= MAX_PATH },
             pictureWide = root.string("picture_wide")?.takeIf { it.length <= MAX_PATH },
-            pictures = root.obj("pictures")?.entries.orEmpty().take(10).mapNotNull { (name, value) ->
-                val path = (value as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return@mapNotNull null
-                if (!isSafeId(name) || !WorkspacePaths.isExact(path) || !WorkspacePaths.isAbsolute(path) ||
-                    (path.startsWith("~") && !path.startsWith("~/")) || path.length > 512 ||
-                    '$' in path || path.any { it.isISOControl() } || path.startsWith("//") ||
-                    ".." in path.split('/', '\\') ||
-                    path.substringAfterLast('.').lowercase() !in setOf("png", "jpg", "jpeg", "webp")
-                ) return@mapNotNull null
-                name to path
-            }.toMap(),
+            pictures = pictures,
             tap = tap,
             chat = root["chat"] == JsonPrimitive(true),
             maxAge = root.obj("max_age")?.let {
@@ -486,6 +503,17 @@ object AgentWidgetParse {
             }
         }
         return block(drawn, 0) ?: block
+    }
+
+    private fun icon(obj: JsonObject, pictures: Map<String, String>): AgentWidgetSpec.Icon? {
+        val picture = obj.string("picture")?.takeIf { it in pictures } ?: return null
+        val frames = if ("frames" in obj) obj.integer("frames")?.takeIf { it in 1..24 } ?: return null else 1
+        val value = obj["value"] as? JsonPrimitive ?: return null
+        if (value.isString && obj.path("value") == null) return null
+        if (!value.isString && value.doubleOrNull?.isFinite() != true) return null
+        val max = (obj["max"] as? JsonPrimitive)?.takeIf { !it.isString }?.doubleOrNull
+        if ("max" in obj && (max == null || !max.isFinite() || max <= 0)) return null
+        return AgentWidgetSpec.Icon(picture, frames, value, max)
     }
 
     private fun block(obj: JsonObject, index: Int, localHealth: Boolean = false): AgentWidgetBlock? {
@@ -638,6 +666,14 @@ object AgentWidgetParse {
     internal fun blockJson(
         block: AgentWidgetBlock, visibility: AgentWidgetSpec.Visibility? = null, layout: AgentWidgetSpec.Layout? = null,
     ): JsonObject = buildJsonObject {
+        layout?.icon?.let { icon ->
+            put("icon", buildJsonObject {
+                put("picture", icon.picture)
+                put("frames", icon.frames)
+                put("value", icon.value)
+                icon.max?.let { put("max", it) }
+            })
+        }
         if (layout?.beside == true) put("beside", true)
         if (layout?.right == true) put("side", "right")
         if (layout?.bottom == true) put("place", "bottom")
@@ -913,6 +949,10 @@ object AgentWidgetLogic {
         }
     }
 
+    internal fun displayData(spec: AgentWidgetSpec, data: JsonObject?, state: AgentWidgetState, now: Long) =
+        if (spec.health.isEmpty()) data else
+            JsonObject(data.orEmpty() + ("health" to (state.health?.display(now) ?: JsonNull)))
+
     /** Both previews and the launcher use the same visibility, limits and item scope. */
     fun filled(
         spec: AgentWidgetSpec, data: JsonObject?, state: AgentWidgetState = AgentWidgetState(),
@@ -922,8 +962,7 @@ object AgentWidgetLogic {
         val bindingData = if (spec.health.isNotEmpty() && data?.containsKey("health") == true) {
             JsonObject(data - "health")
         } else data
-        val display = if (spec.health.isEmpty()) bindingData else
-            JsonObject(data.orEmpty() + ("health" to (state.health?.display(now) ?: JsonNull)))
+        val display = displayData(spec, bindingData, state, now)
         val rows = spec.blocks.filterIsInstance<AgentWidgetBlock.Repeat>().associateWith { repeat ->
             repeat.labeledRows(bindingData, state).take(repeat.max)
         }
@@ -973,6 +1012,7 @@ object AgentWidgetLogic {
         collect(spec.maxAge?.time)
         for (block in spec.blocks) {
             val rule = spec.visibility[block.id]
+            collect(spec.layout[block.id]?.icon?.value?.content)
             collect(rule?.showIf)
             collect(rule?.hideIf)
             val fields = AgentWidgetParse.blockJson(block)

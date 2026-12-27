@@ -13,7 +13,9 @@ import android.os.Build
 import android.util.LruCache
 import android.util.SizeF
 import app.conduit.android.ConduitApp
+import app.conduit.android.data.AgentWidgetLogic
 import app.conduit.android.data.AgentWidgetRecord
+import app.conduit.android.data.AgentWidgetSpec
 import app.conduit.android.data.AgentWidgetStore
 import java.io.File
 import kotlin.math.roundToInt
@@ -34,11 +36,48 @@ internal object AgentWidgetPictures {
         override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
     }
 
+    data class Frame(val name: String, val count: Int, val index: Int)
+
+    fun frames(record: AgentWidgetRecord, shown: AgentWidgetSpec): Map<String, Frame> = buildMap {
+        if (shown.layout.values.none { it.icon != null }) return@buildMap
+        val data = AgentWidgetLogic.displayData(shown, record.state.data ?: shown.data, record.state, System.currentTimeMillis())
+        for (block in shown.blocks) {
+            val icon = shown.layout[block.id]?.icon ?: continue
+            val index = icon.frame(data) ?: continue
+            put(block.id, Frame(icon.picture, icon.frames, index))
+        }
+    }
+
+    fun icons(frames: Map<String, Frame>, sources: Map<String, Bitmap>, density: Float, budget: Int): Map<String, Bitmap> {
+        if (frames.isEmpty()) return emptyMap()
+        val side = minOf(40 * density, sqrt(budget.toFloat() / frames.size))
+        val drawn = mutableMapOf<Frame, Bitmap>()
+        return buildMap {
+            for ((id, frame) in frames) {
+                val strip = sources[frame.name] ?: continue
+                if (strip.width < frame.count) continue
+                put(id, drawn.getOrPut(frame) {
+                    val width = strip.width.toFloat() / frame.count
+                    val scale = minOf(1f, side / width, side / strip.height)
+                    val src = android.graphics.Rect((frame.index * width).roundToInt(), 0,
+                        ((frame.index + 1) * width).roundToInt(), strip.height)
+                    val w = (width * scale).toInt().coerceAtLeast(1)
+                    val h = (strip.height * scale).toInt().coerceAtLeast(1)
+                    Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply {
+                        this.density = Bitmap.DENSITY_NONE
+                        Canvas(this).drawBitmap(strip, src, android.graphics.Rect(0, 0, w, h), Paint(Paint.FILTER_BITMAP_FLAG))
+                    }
+                })
+            }
+        }
+    }
+
     /** True only if the cache changed and the launcher needs another redraw. */
     suspend fun fetch(context: Context, app: ConduitApp, record: AgentWidgetRecord, retry: Boolean = false): Boolean {
         val options = record.appWidgetId?.let { AppWidgetManager.getInstance(context).getAppWidgetOptions(it) }
         val sizes = AgentWidgetProvider.placementSizes(options ?: android.os.Bundle())
         val names = sizes.mapNotNullTo(mutableSetOf()) { record.background(it) }
+        frames(record, record.shown).values.mapTo(names) { it.name }
         var changed = false
         for (name in names) {
             if (fetchFile(context, app, record, name, retry)) changed = true
@@ -53,7 +92,7 @@ internal object AgentWidgetPictures {
         if (System.currentTimeMillis() - file.lastModified() in 0 until DAY && (!retry || file.length() > 0)) return false
         if (AgentWidgetRefresh.dashboard(app, record, readOnly = true) == null) return false
         val bytes = read(app, record, name)
-        val source = withContext(Dispatchers.IO) { bytes?.let(::decode) }
+        val source = withContext(Dispatchers.IO) { bytes?.let { decode(it, record) } }
         return synchronized(AgentWidgetStore) {
             val latest = AgentWidgetStore.get(context, record.id)
             if (latest?.nonce != record.nonce || latest.spec != record.spec) return false
@@ -92,7 +131,7 @@ internal object AgentWidgetPictures {
         if (file.length() !in 1..MAX_BYTES.toLong()) return null
         val key = cacheKey(record, file)
         decoded.get(key)?.let { return it }
-        fun load() = runCatching { decode(file.readBytes()) }.getOrNull()?.also { decoded.put(key, it) }
+        fun load() = runCatching { decode(file.readBytes(), record) }.getOrNull()?.also { decoded.put(key, it) }
         val app = context.applicationContext as? ConduitApp
         if (app == null || android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) return load()
         app.appScope.launch(Dispatchers.IO) {
@@ -101,7 +140,7 @@ internal object AgentWidgetPictures {
         return null
     }
 
-    fun decode(bytes: ByteArray): Bitmap? {
+    fun decode(bytes: ByteArray, record: AgentWidgetRecord? = null): Bitmap? {
         if (bytes.size > MAX_BYTES) return null
         val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
@@ -110,7 +149,9 @@ internal object AgentWidgetPictures {
         ) return null
         options.inJustDecodeBounds = false
         options.inSampleSize = 1
-        while (options.outWidth * options.outHeight / options.inSampleSize / options.inSampleSize > 4_000_000) {
+        // Keep every selected file together in the decoded cache, even on a cold redraw.
+        val limit = 4_000_000 / (record?.spec?.pictures?.size ?: 1).coerceAtLeast(1)
+        while (options.outWidth * options.outHeight / options.inSampleSize / options.inSampleSize > limit) {
             options.inSampleSize *= 2
         }
         return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
@@ -159,7 +200,8 @@ internal object AgentWidgetPictures {
                 val limit = sqrt(pixels.toFloat() / groups.size / source.width / height)
                 val scale = minOf(1f, target / source.width, limit)
                 val width = (source.width * scale).roundToInt().coerceAtLeast(1)
-                val bitmap = Bitmap.createBitmap(width, (height * scale).roundToInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+                val rows = minOf((height * scale).roundToInt(), pixels / groups.size / width).coerceAtLeast(1)
+                val bitmap = Bitmap.createBitmap(width, rows, Bitmap.Config.ARGB_8888)
                 Canvas(bitmap).apply {
                     scale(scale, scale)
                     drawBitmap(source, 0f, 0f, Paint(Paint.FILTER_BITMAP_FLAG))

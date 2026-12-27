@@ -3,6 +3,7 @@ package app.conduit.android.ui.cards
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
+import android.graphics.Bitmap
 import android.os.Build
 import android.util.SizeF
 import android.widget.Toast
@@ -13,7 +14,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -39,7 +39,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
@@ -47,6 +46,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
@@ -58,6 +58,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import app.conduit.android.ConduitApp
 import app.conduit.android.R
 import app.conduit.android.data.AgentWidgetAction
@@ -220,8 +221,9 @@ internal fun AgentWidgetBlocks(record: AgentWidgetRecord) {
         val width = maxWidth.value
         val spec = record.spec
         val name = spec.pictureName(record.state.data ?: spec.data, width >= AgentWidgetProvider.WIDE)
-        if (spec.usesLayout || name != null || spec.colors.isNotEmpty()) PicturePreview(record, width, name)
-        else PreviewBlocks(spec, record.state)
+        if (spec.usesLayout || name != null || spec.colors.isNotEmpty()) {
+            androidx.compose.runtime.key(record, name) { PicturePreview(record, width, name) }
+        } else PreviewBlocks(spec, record.state)
     }
 }
 
@@ -229,25 +231,33 @@ internal fun AgentWidgetBlocks(record: AgentWidgetRecord) {
 private fun PicturePreview(record: AgentWidgetRecord, width: Float, name: String?) {
     val spec = record.spec
     val context = LocalContext.current
-    var requested by remember(record, name) { mutableStateOf(false) }
-    var failed by remember(record, name) { mutableStateOf(false) }
+    val frames = remember(record) { AgentWidgetPictures.frames(record, record.shown) }
+    val names = frames.values.mapTo(mutableSetOf()) { it.name } + listOfNotNull(name)
+    var attempt by remember(record, names) { mutableStateOf(0) }
     var height by remember(width) { mutableStateOf(0) }
-    val bitmap by produceState<android.graphics.Bitmap?>(null, record, name, requested, height, width) {
-        value = if (name == null) null else withContext(Dispatchers.IO) {
-            val source = if (requested) {
-                val app = context.applicationContext as? ConduitApp ?: return@withContext null
-                AgentWidgetPictures.read(app, record, name)?.let(AgentWidgetPictures::decode)
-            } else if (record.id.isNotEmpty()) AgentWidgetPictures.cached(context, record, name) else null
-            if (source == null) return@withContext null
-            val density = context.resources.displayMetrics.density
-            AgentWidgetPictures.crops(source, listOf(SizeF(width, 0f)), density, 1_000_000).values.single().also {
-                val fade = height * source.width > width * density * source.height
+    val sources by produceState<Map<String, Bitmap>?>(null, record, names, attempt) {
+        value = withContext(Dispatchers.IO) {
+            val app = context.applicationContext as? ConduitApp
+            names.mapNotNull { key ->
+                val saved = if (record.id.isEmpty()) null else AgentWidgetPictures.cached(context, record, key)
+                val image = saved ?: if (attempt > 0 && app != null) {
+                    AgentWidgetPictures.read(app, record, key)?.let { AgentWidgetPictures.decode(it, record) }
+                } else null
+                image?.let { key to it }
+            }.toMap()
+        }
+    }
+    val density = context.resources.displayMetrics.density
+    val icons = remember(sources, frames, density) {
+        AgentWidgetPictures.icons(frames, sources.orEmpty(), density, 250_000)
+    }
+    val source = sources?.get(name)
+    val fade = source != null && height * source.width > width * density * source.height
+    val bitmap by produceState<Bitmap?>(null, source, width, fade, spec.colors) {
+        value = if (source == null) null else withContext(Dispatchers.IO) {
+            AgentWidgetPictures.crops(source, listOf(SizeF(width, 0f)), density, 750_000).values.single().also {
                 AgentWidgetPictures.shade(it, width, requireNotNull(AgentWidgetColors.palette(context, spec.colors, true)), fade)
             }
-        }
-        if (requested && value == null) {
-            failed = true
-            requested = false
         }
     }
     val colors = AgentWidgetColors.palette(context, spec.colors, bitmap != null)
@@ -255,7 +265,7 @@ private fun PicturePreview(record: AgentWidgetRecord, width: Float, name: String
     if (spec.usesLayout) {
         AndroidView(factory = { android.widget.FrameLayout(it) }, modifier = frame) { host ->
             host.removeAllViews()
-            val views = AgentWidgetProvider.preview(host.context, record, width, bitmap)
+            val views = AgentWidgetProvider.preview(host.context, record, width, bitmap, icons)
             host.addView(views.apply(host.context, host))
         }
     } else Box(frame.clip(RoundedCornerShape(22.dp))
@@ -267,9 +277,10 @@ private fun PicturePreview(record: AgentWidgetRecord, width: Float, name: String
             Box(Modifier.padding(14.dp)) { PreviewBlocks(spec, record.state) }
         }
     }
-    if (name != null && bitmap == null && !requested) {
+    if (names.isNotEmpty() && sources != null && sources!!.size < names.size) {
+        val failed = attempt > 0
         if (failed) Text(tr("Couldn't load picture"))
-        androidx.compose.material3.TextButton(onClick = { requested = true }) {
+        androidx.compose.material3.TextButton(onClick = { attempt++ }) {
             Text(if (failed) tr("Try again") else tr("Preview picture"))
         }
     }

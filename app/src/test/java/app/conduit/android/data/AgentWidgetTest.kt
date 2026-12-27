@@ -836,4 +836,26 @@ class AgentWidgetTest {
         assertEquals(spec, AgentWidgetParse.fromJson(AgentWidgetParse.toJson(spec)))
         assertEquals(data, AgentWidgetLogic.pageData(spec, data!!))
     }
+
+    @Test
+    fun iconFramesUseExactThresholdsAndGiveBackMissingSpace() {
+        fun icon(fields: String) = AgentWidgetParse.parse("""{"title":"Steps","pictures":{"steps":"~/steps.png"},
+            "blocks":[{"type":"stat","value":"$.count","icon":{"picture":"steps","value":"$.count"$fields}}]}""")!!
+        for ((count, max) in listOf(11 to 10000, 11 to 10, 22 to 21)) {
+            val spec = icon(""","frames":$count,"max":$max""")
+            assertEquals(spec, AgentWidgetParse.fromJson(AgentWidgetParse.toJson(spec)))
+            val strip = spec.layout.getValue("b0").icon!!
+            fun frame(n: String) = strip.frame(AgentWidgetParse.data("""{"count":$n}"""))
+            for (i in 0 until count) assertEquals(i, frame((i * max / (count - 1)).toString()))
+            assertEquals(0, frame("-1"))
+            assertEquals(count - 1, frame("99999"))
+            assertEquals(0, frame((max.toDouble() / (count - 1) - 0.01).toString()))
+            assertNull(strip.frame(null))
+            assertNull(frame("null"))
+            assertNull(frame("\"unknown\""))
+        }
+        assertEquals(5, icon(""","frames":7""").layout.getValue("b0").icon!!.frame(AgentWidgetParse.data("""{"count":5.9}""")))
+        assertEquals(1, icon("").layout.getValue("b0").icon!!.frames)
+        for (n in listOf(0, -1, 25)) assertTrue(icon(""","frames":$n""").layout.isEmpty())
+    }
 }
