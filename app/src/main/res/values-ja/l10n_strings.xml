@@ -2179,6 +2179,7 @@
     <string name="l_c551e6cf17a5" formatted="false">"1回だけ許可"</string>
     <string name="l_c570dadef53d" formatted="false">"Hermesに接続情報を聞く"</string>
     <string name="l_c5847eed288a" formatted="false">"ボードのスラッグが無効です。小文字の英字、数字、ハイフン、アンダースコアを使って1〜64文字で入力してください。"</string>
+    <string name="l_c59a938fcc74" formatted="false">"%s · %s"</string>
     <string name="l_c5a6e005088e" formatted="false">"これらのボットのうち2つが同じ@ハンドルになります。いずれかのボットのタイトルを変更してから、もう一度お試しください。"</string>
     <string name="l_c5aa340f7ece" formatted="false">"丸ゴシック"</string>
     <string name="l_c5f6ecb89af0" formatted="false">"%sに送信しました"</string>

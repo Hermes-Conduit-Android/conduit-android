@@ -2179,6 +2179,7 @@
     <string name="l_c551e6cf17a5" formatted="false">"한 번 허용"</string>
     <string name="l_c570dadef53d" formatted="false">"Hermes에게 연결 정보 묻기"</string>
     <string name="l_c5847eed288a" formatted="false">"잘못된 보드 슬러그 — 소문자, 숫자, 하이픈/밑줄로 1~64자를 사용하세요."</string>
+    <string name="l_c59a938fcc74" formatted="false">"%s · %s"</string>
     <string name="l_c5a6e005088e" formatted="false">"이 봇 중 두 개가 같은 @핸들을 사용하게 돼요. 봇 하나의 제목을 바꾼 다음 다시 시도하세요."</string>
     <string name="l_c5aa340f7ece" formatted="false">"둥근"</string>
     <string name="l_c5f6ecb89af0" formatted="false">"%s에 보냄"</string>

@@ -2284,6 +2284,7 @@
     <string name="l_c551e6cf17a5" formatted="false">"Zezwól raz"</string>
     <string name="l_c570dadef53d" formatted="false">"Zapytaj Hermesa o dane połączenia"</string>
     <string name="l_c5847eed288a" formatted="false">"Nieprawidłowy identyfikator tablicy — użyj od 1 do 64 małych liter lub cyfr z łącznikami/podkreśleniami."</string>
+    <string name="l_c59a938fcc74" formatted="false">"%s · %s"</string>
     <string name="l_c5a6e005088e" formatted="false">"Dwa z tych botów miałyby ten sam @identyfikator. Zmień nazwę jednego z botów i spróbuj ponownie."</string>
     <string name="l_c5aa340f7ece" formatted="false">"Zaokrąglony"</string>
     <string name="l_c5f6ecb89af0" formatted="false">"Wysłano do %s"</string>
