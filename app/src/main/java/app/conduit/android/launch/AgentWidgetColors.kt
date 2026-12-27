@@ -1,6 +1,8 @@
 package app.conduit.android.launch
 
 import android.content.Context
+import android.content.res.ColorStateList
+import android.os.Build
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -23,14 +25,32 @@ internal class AgentWidgetColors(context: Context, colors: Map<String, String>) 
     val accent = colors["accent"]?.let(Color::parseColor) ?: context.getColor(R.color.widget_agent_accent)
     val button = colors["button"]?.let(Color::parseColor) ?: ColorUtils.blendARGB(background, text, 0.16f)
 
+    fun action(views: RemoteViews, id: Int, primary: Boolean = false) = with(views) {
+        val fill = if (primary) accent else button
+        if (Build.VERSION.SDK_INT >= 31) {
+            setColorStateList(id, "setBackgroundTintList", ColorStateList.valueOf(fill))
+        } else {
+            val image = when (id) {
+                R.id.agent_repeat_first -> R.id.agent_repeat_first_fill
+                R.id.agent_repeat_second -> R.id.agent_repeat_second_fill
+                R.id.agent_button_label -> R.id.agent_button_label_fill
+                R.id.agent_counter_minus -> R.id.agent_counter_minus_fill
+                R.id.agent_counter_plus -> R.id.agent_counter_plus_fill
+                R.id.agent_input_hint -> R.id.agent_input_hint_fill
+                R.id.widget_agent_chat -> R.id.widget_agent_chat_fill
+                else -> R.id.widget_agent_undo_fill
+            }
+            setInt(id, "setBackgroundResource", 0)
+            setViewVisibility(image, View.VISIBLE)
+            setInt(image, "setColorFilter", fill)
+        }
+        if (id == R.id.widget_agent_chat) setInt(id, "setColorFilter", ink(fill)) else setTextColor(id, ink(fill))
+    }
+
     fun apply(views: RemoteViews, block: AgentWidgetBlock) = with(views) {
         fun main(vararg ids: Int) = ids.forEach { setTextColor(it, text) }
         fun note(vararg ids: Int) = ids.forEach { setTextColor(it, secondary) }
-        fun action(id: Int, primary: Boolean = false) {
-            val fill = if (primary) accent else button
-            setInt(id, "setBackgroundColor", fill)
-            setTextColor(id, ink(fill))
-        }
+        fun action(id: Int, primary: Boolean = false) = action(views, id, primary)
         when (block) {
             is AgentWidgetBlock.Text -> {
                 main(R.id.agent_text_value, R.id.agent_headline)

@@ -222,11 +222,22 @@ class AgentWidgetProvider : AppWidgetProvider() {
             val views = RemoteViews(context.packageName, R.layout.widget_agent)
             views.removeAllViews(R.id.widget_agent_blocks)
             val colors = shown.colors.takeIf { it.isNotEmpty() }?.let { AgentWidgetColors(context, it) }
-            views.setInt(R.id.widget_agent_fill, "setBackgroundColor", colors?.background ?: 0)
+            views.setViewVisibility(R.id.widget_agent_fill, if (colors == null) View.GONE else View.VISIBLE)
             if (colors != null) {
+                views.setInt(R.id.widget_agent_fill, "setColorFilter", colors.background)
+                colors.action(views, R.id.widget_agent_chat)
+                colors.action(views, R.id.widget_agent_undo)
                 views.setTextColor(R.id.widget_agent_title, colors.text)
                 views.setTextColor(R.id.widget_agent_footer, colors.secondary)
             } else {
+                for (id in listOf(R.id.widget_agent_chat, R.id.widget_agent_undo)) {
+                    if (Build.VERSION.SDK_INT >= 31) views.setColorStateList(id, "setBackgroundTintList", null as android.content.res.ColorStateList?)
+                    else views.setInt(id, "setBackgroundResource", if (id == R.id.widget_agent_chat) R.drawable.widget_agent_chat_circle else R.drawable.widget_agent_button_background)
+                }
+                views.setViewVisibility(R.id.widget_agent_chat_fill, View.GONE)
+                views.setViewVisibility(R.id.widget_agent_undo_fill, View.GONE)
+                views.setColorRes(context, R.id.widget_agent_chat, "setColorFilter", R.color.widget_agent_text)
+                views.setColorRes(context, R.id.widget_agent_undo, "setTextColor", R.color.widget_agent_text)
                 views.setColorRes(context, R.id.widget_agent_title, "setTextColor", R.color.widget_agent_text)
                 views.setColorRes(context, R.id.widget_agent_footer, "setTextColor", R.color.widget_agent_text_secondary)
             }
@@ -234,7 +245,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
             views.setImageViewBitmap(R.id.widget_agent_picture, picture)
             views.setTextViewText(R.id.widget_agent_title, shown.title)
             views.setOnClickPendingIntent(R.id.widget_agent_root, tap(context, appWidgetId, record.id, "", TAP_TITLE))
-            views.setViewVisibility(R.id.widget_agent_chat, if (shown.chat) View.VISIBLE else View.GONE)
+            views.setViewVisibility(R.id.widget_agent_chat_box, if (shown.chat) View.VISIBLE else View.GONE)
             if (shown.chat) {
                 views.setContentDescription(R.id.widget_agent_chat, tr("Open Bot Chat"))
                 views.setOnClickPendingIntent(R.id.widget_agent_chat, tap(context, appWidgetId, record.id, "", TAP_CHAT, TAP_CHAT, record.nonce))
@@ -249,7 +260,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 else -> tr("Tap to refresh")
             }
             views.setViewVisibility(R.id.widget_agent_footer, if (undo == null) View.VISIBLE else View.GONE)
-            views.setViewVisibility(R.id.widget_agent_undo, if (undo == null) View.GONE else View.VISIBLE)
+            views.setViewVisibility(R.id.widget_agent_undo_box, if (undo == null) View.GONE else View.VISIBLE)
             if (undo == null) {
                 views.setTextViewText(R.id.widget_agent_footer, footer)
                 views.setOnClickPendingIntent(R.id.widget_agent_footer, tap(context, appWidgetId, record.id, "", TAP_REFRESH))
@@ -386,7 +397,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
             setTextOrHide(R.id.agent_repeat_text, title.takeUnless { stacked })
             listOf(R.id.agent_repeat_first, R.id.agent_repeat_second).forEachIndexed { index, view ->
                 val button = buttons.getOrNull(index)
-                if (button == null) setViewVisibility(view, View.GONE)
+                if (button == null) setViewVisibility(if (index == 0) R.id.agent_repeat_first_box else R.id.agent_repeat_second_box, View.GONE)
                 else setButton(context, id, record, view, button, title?.substringBefore('\n'))
             }
         }
@@ -395,9 +406,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
             context: Context, id: Int, record: AgentWidgetRecord, view: Int, button: AgentWidgetBlock.Button, item: String?,
         ) {
             if (button.primary && record.spec.colors.isEmpty()) {
-                val colors = AgentWidgetColors(context, emptyMap())
-                setInt(view, "setBackgroundColor", colors.accent)
-                setTextColor(view, colors.ink(colors.accent))
+                AgentWidgetColors(context, emptyMap()).action(this, view, primary = true)
             }
             val action = button.action
             val label = action.confirm?.takeIf {
@@ -425,12 +434,12 @@ class AgentWidgetProvider : AppWidgetProvider() {
             RemoteViews(context.packageName, R.layout.widget_agent).apply {
                 val row = RemoteViews(context.packageName, R.layout.widget_agent_empty)
                 row.setTextViewText(R.id.agent_empty_text, text)
-                setInt(R.id.widget_agent_fill, "setBackgroundColor", 0)
+                setViewVisibility(R.id.widget_agent_fill, View.GONE)
                 setColorRes(context, R.id.widget_agent_title, "setTextColor", R.color.widget_agent_text)
                 setViewVisibility(R.id.widget_agent_picture, View.GONE)
                 setImageViewBitmap(R.id.widget_agent_picture, null)
-                setViewVisibility(R.id.widget_agent_chat, View.GONE)
-                setViewVisibility(R.id.widget_agent_undo, View.GONE)
+                setViewVisibility(R.id.widget_agent_chat_box, View.GONE)
+                setViewVisibility(R.id.widget_agent_undo_box, View.GONE)
                 setViewVisibility(R.id.widget_agent_footer, View.VISIBLE)
                 val open = openApp(context, 9001)
                 setViewVisibility(R.id.widget_agent_title, View.VISIBLE)

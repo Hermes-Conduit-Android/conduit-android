@@ -897,7 +897,15 @@ class AgentWidgetProviderTest {
         assertEquals(android.graphics.Color.WHITE, root.findViewById<TextView>(R.id.widget_agent_title).currentTextColor)
         val button = root.findViewById<TextView>(R.id.agent_button_label)
         assertEquals(android.graphics.Color.BLACK, button.currentTextColor)
-        assertEquals(0xfff8ca80.toInt(), (button.background as android.graphics.drawable.ColorDrawable).color)
+        val accent = 0xfff8ca80.toInt()
+        if (android.os.Build.VERSION.SDK_INT >= 31) {
+            assertEquals(accent, button.backgroundTintList!!.defaultColor)
+            assertTrue(button.background is android.graphics.drawable.GradientDrawable)
+        } else {
+            val fill = root.findViewById<ImageView>(R.id.agent_button_label_fill)
+            assertEquals(PorterDuffColorFilter(accent, PorterDuff.Mode.SRC_ATOP), fill.colorFilter)
+            assertTrue(fill.drawable is android.graphics.drawable.GradientDrawable)
+        }
         assertEquals(View.VISIBLE, root.findViewById<ImageView>(R.id.agent_progress_color).visibility)
         val footer = root.findViewById<TextView>(R.id.widget_agent_footer)
         assertTrue(androidx.core.graphics.ColorUtils.calculateContrast(footer.currentTextColor, 0xff101010.toInt()) >= 4.5)
@@ -942,7 +950,11 @@ class AgentWidgetProviderTest {
         assertTrue(cover.childCount < 8)
         val tall = fit(450)
         val plain = tall.getChildAt(3)
-        assertTrue(plain.findViewById<View>(R.id.agent_repeat_text).right <= plain.findViewById<View>(R.id.agent_repeat_first).left)
+        val bounds = android.graphics.Rect()
+        val button = plain.findViewById<View>(R.id.agent_repeat_first)
+        button.getDrawingRect(bounds)
+        (plain as ViewGroup).offsetDescendantRectToMyCoords(button, bounds)
+        assertTrue(plain.findViewById<View>(R.id.agent_repeat_text).right <= bounds.left)
         assertEquals(80, tall.getChildAt(6).findViewById<ProgressBar>(R.id.agent_progress_bar).progress)
     }
 
@@ -1001,5 +1013,20 @@ class AgentWidgetProviderTest {
         val single = AgentWidgetPictures.crops(image, sizes.take(1), 3f, 1_000_000).values.single()
         assertEquals(990, single.width)
         assertEquals(780, single.height)
+    }
+
+    @Test
+    @Config(sdk = [28, 35])
+    fun lightButtonsKeepUndoAndChatDark() {
+        val light = reversible.copy(chat = true, colors = mapOf("button" to "#FFFFFF", "background" to "#FFFFFF"))
+        val record = AgentWidgetStore.createOrUpdate(context, light, "dash", "default")
+        AgentWidgetStore.bind(context, appWidgetId, record.id)
+        AgentWidgetProvider().onReceive(context, tap(rows().findViewById(R.id.agent_repeat_first)))
+        val root = inflate(appWidgetId)
+        val undo = root.findViewById<TextView>(R.id.widget_agent_undo)
+        assertEquals(android.graphics.Color.BLACK, undo.currentTextColor)
+        val chat = root.findViewById<ImageView>(R.id.widget_agent_chat)
+        assertEquals(PorterDuffColorFilter(android.graphics.Color.BLACK, PorterDuff.Mode.SRC_ATOP), chat.colorFilter)
+        assertTrue(root.findViewById<ImageView>(R.id.widget_agent_fill).drawable is android.graphics.drawable.GradientDrawable)
     }
 }

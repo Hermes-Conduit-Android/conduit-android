@@ -32,12 +32,22 @@
             android:textColor="@color/widget_agent_text"
             android:textSize="14sp" />
 
-        <TextView
-            android:id="@+id/agent_repeat_first"
-            style="@style/AgentWidgetAction" />
+        <FrameLayout
+            android:id="@+id/agent_repeat_first_box"
+            style="@style/AgentWidgetSlot">
+            <ImageView android:id="@+id/agent_repeat_first_fill" style="@style/AgentWidgetFill" />
+            <TextView
+                android:id="@+id/agent_repeat_first"
+                style="@style/AgentWidgetAction" />
+        </FrameLayout>
 
-        <TextView
-            android:id="@+id/agent_repeat_second"
-            style="@style/AgentWidgetAction" />
+        <FrameLayout
+            android:id="@+id/agent_repeat_second_box"
+            style="@style/AgentWidgetSlot">
+            <ImageView android:id="@+id/agent_repeat_second_fill" style="@style/AgentWidgetFill" />
+            <TextView
+                android:id="@+id/agent_repeat_second"
+                style="@style/AgentWidgetAction" />
+        </FrameLayout>
     </LinearLayout>
 </LinearLayout>
