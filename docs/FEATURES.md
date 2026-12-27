@@ -445,7 +445,7 @@ minutes (JobScheduler), and runs its buttons without opening the app.
 ```
 
 Blocks: `text`, `list` (`"bullets": false` for plain lines), `stat`,
-`progress`, `chart`, `counter`, `button`, `input` (opens the widget's page to
+`progress`, `chart`, `repeat`, `counter`, `button`, `input` (opens the widget's page to
 type to the agent). Bindings: `prompt` (one-shot session to the agent),
 `cron` (what the job's latest run said: a script's output, or the agent's
 final reply; runs that said nothing are skipped; a script's output can't be
@@ -454,15 +454,14 @@ read from a profile whose workspace is on another machine over SSH), `pulse`
 `url` (an http/https URL listed on the card before you add it; fetched
 without dashboard credentials or redirects, first 16 KB only), `local`.
 Actions: `prompt` (with optional `confirm` for a second tap), `refresh`,
-`open`.
+`open`, `page`.
 
 One answer can fill the whole widget. Give the widget itself a `prompt`,
-`cron` or `url` binding that answers with a JSON object, and write `$.path`
+`cron`, `page` or `url` binding that answers with a JSON object, and write `$.path`
 wherever a text or number belongs: the title, a text, list, stat, progress or
 chart block, or an item of an array. Paths can go deeper: `$.days[0].steps`. A cron
-job that only runs a script is the cheapest source, because no refresh calls
-the agent. `data` holds the values to show until the first refresh, so the
-chat card is a true preview.
+job that only runs a script also refreshes without a call. `data` holds the
+values to show until the first refresh, so the chat card is a true preview.
 
 ```conduit-widget
 {
@@ -494,19 +493,65 @@ chat card is a true preview.
   with an optional `label`, `goal` line and `caption`. `null` is a day without
   a number. Series that differ in length end at the same, latest point.
 
-An answer only ever fills in values: a `$.path` in a button or a binding is
-not replaced. When a source fails, the widget keeps its last values and its
-footer says why. Refresh prompts run in hidden chats, so they don't fill the
-chat list. On Android 12 and later the widget takes its colours from the
-wallpaper and follows dark mode. A new widget is three cells tall; if its last
-blocks are cut off, make it taller.
+A widget can read and write one Live Page. The card and the widget's
+permissions name the page before you add or update it. The widget-level
+`page` binding reads the saved data as a JSON object. A `page` button
+saves a string under one key. Neither uses the daily call allowance.
+
+```conduit-widget
+{
+  "title": "Today",
+  "binding": {"kind": "page", "page": "today"},
+  "data": {"items": [
+    {"id": "dentist", "title": "Book dentist", "due": "Morning"},
+    {"id": "plants", "title": "Water the plants", "due": "Evening"}
+  ]},
+  "blocks": [
+    {"type": "repeat", "items": "$.items", "max": 3, "show_if": "$.items",
+     "text": "$.title", "caption": "$.due",
+     "buttons": [
+       {"label": "Done", "action": {"kind": "page", "page": "today", "key": "tick.$.id", "value": "done"}},
+       {"label": "Later", "action": {"kind": "page", "page": "today", "key": "tick.$.id", "value": "later", "confirm": "Later?"}}
+     ]},
+    {"type": "text", "hide_if": "$.items", "value": "All clear"},
+    {"type": "progress", "value": "$.progress", "empty": "No progress recorded"}
+  ]
+}
+```
+
+- `repeat` reads an array at `items` and shows up to `max` entries
+  (default and limit 3), each with `text`, optional `caption` and up to
+  two buttons. Inside each item, paths start at that item. Use a stable,
+  unique key per item. **Done** on **Book dentist** saves `"done"` under
+  `tick.dentist`. The page can read that key and update its list.
+- The page ID is literal and must match across all actions and the binding.
+  Only a page action's `key` and `value` accept paths. The key must resolve
+  fully to 1–128 ASCII letters, digits, dots, underscores or hyphens and
+  cannot be `.` or `..`. A missing field, invalid key or duplicate key
+  for the same button hides that button. Values are strings limited to
+  500 characters.
+- The item disappears on tap. A failed save brings it back with a reason.
+  A successful save hides it until a refresh drops it from the list or
+  24 hours pass, whichever comes first.
+- Any block can have `show_if` or `hide_if` with a single path into the
+  widget data. Missing fields, null, false, empty strings, empty arrays
+  and empty objects count as absent. Zero counts as present.
+- On `stat` and `progress`, optional `empty` text replaces the number or
+  bar when the value is missing or null.
+
+Bindings, button labels, prompts and links stay as written. When a source
+fails, the widget keeps its last values and its footer says why. Refresh
+prompts run in hidden chats, so they don't fill the chat list. On Android
+12 and later the widget takes its colours from the wallpaper and follows
+dark mode. A new widget is three cells tall. A short list widget may hide
+the title to fit its buttons. Make it taller to see more items.
 
 Each widget has a page (tap the widget anywhere but on a control, or **Open** on the chat
 card) with a preview, **Tell the agent what to change** (the agent replies
 with an updated spec, keeping the widget's `id`; the page shows the proposed
 widget and what it would do, and nothing changes until you tap **Apply
 changes**), the permissions it uses, and Delete. Guardrails: at most 30 agent calls per widget per day
-(refreshes, button prompts and edits all count, and each is counted before
+(prompt refreshes, button prompts and edits all count, and each is counted before
 it is sent); a button with a `confirm` field needs a second tap within 15 s,
 and editing its prompt resets that; a widget only talks to the dashboard it
 was saved on (after a switch it waits, and its page says so); App Lock hides

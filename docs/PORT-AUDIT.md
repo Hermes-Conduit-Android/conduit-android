@@ -2,6 +2,12 @@
 
 This revision updates the 2026-12-09 audit (master `466893f`); it does not supersede it in full. Each verified gap below was checked against shipped code at v0.2.10 by grep and read on 2026-12-13, and items listed under "Corrected" were removed because the code now builds them. An item from the 2026-12-09 audit with no entry here and no "Corrected" entry was **not** re-checked on 2026-12-13: it is listed in the appendix ("Unverified since 2026-12-09") and its absence here must not be read as built. The 2026-12-09 text remains in git history (`git show 024dcb49d099065e47f542d25ac494c1433a08ac:docs/PORT-AUDIT.md`, the commit before this rewrite).
 
+## Android-only widget actions (#565)
+
+Home-screen widgets can read and save data on one named Live Page,
+repeat items with buttons, show or hide blocks by field presence and
+show text for missing stats or progress. iOS has no matching widget.
+
 ## Android-only chat folders (#545)
 
 Android offers Folders in the Chats filter menu and Manage Categories.

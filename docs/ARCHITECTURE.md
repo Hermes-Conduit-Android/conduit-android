@@ -211,6 +211,18 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
   downloads (`UpdateCache`, `UpdateNotifier`), Data Saver/Wi-Fi-only constraints; `GitHubReleaseClient` fetches over an HTTPS-only
   host allowlist, honors ETags, and verifies SHA-256 before `ApkInstaller` runs. `ConduitApp` only triggers `onAppOpened()` and allows
   automatic install prompts (`canPromptForUpdates()`) while `MainActivity` is open and unlocked without `AssistantActivity` overlaid.
+- **Home-screen widget page actions.** `AgentWidgetParse` checks that every
+  page reference names the same literal ID. `AgentWidgetLogic` resolves
+  conditions, missing values and item paths for both previews and launcher
+  views. Each page button's immutable intent identifies the placement,
+  record nonce, button and resolved action, including the item's key.
+  `AgentWidgetStore` records pending keys before scheduling separate jobs.
+  `AgentWidgetJobService` checks the action again and merges each result
+  into the latest state. Failed saves release their keys. Successful ones
+  expire after a day or when a refresh stops listing them.
+  `AgentWidgetRefresh` and the save jobs share the active dashboard,
+  profile and lock checks and use `PagesApi.data` and `PagesApi.save`
+  on the dashboard's existing connection.
 - **`ui/`**. Compose UI: `AppNav` (navigation host, routes above; calls `resolveWidgetLaunch` in `ui/WidgetLaunchRouting.kt` to
   switch a widget/shortcut link's saved dashboard and profile, including profile-scoped Talk links that match iOS's profile
   parameter on the voice intent, respecting saved credentials and the biometric lock), screens
