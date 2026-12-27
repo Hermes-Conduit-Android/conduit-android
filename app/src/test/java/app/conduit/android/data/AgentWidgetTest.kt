@@ -1,5 +1,11 @@
 package app.conduit.android.data
 
+import app.conduit.android.health.FakeSource
+import app.conduit.android.health.HealthAggregation
+import app.conduit.android.health.HealthMetric
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -629,5 +635,81 @@ class AgentWidgetTest {
               {"label":"Update","action":{"kind":"refresh"}}]}]}""",
         )!!
         assertEquals("Update", spec.block<AgentWidgetBlock.Repeat>().buttons.single().label)
+    }
+
+    private val healthSpec = AgentWidgetParse.parse(
+        """{"title":"Today","health":["steps","heart_rate","sleep","body_mass","unknown"],
+           "binding":{"kind":"page","page":"today"},"blocks":[
+             {"type":"stat","value":"$.health.steps","empty":"No steps yet"},
+             {"type":"stat","value":"$.kcal"},
+             {"type":"text","show_if":"$.health.as_of","value":"$.health.as_of"}]}""",
+    )!!
+
+    @Test
+    fun healthIsLocalAndOnlyTotalsAreAllowed() {
+        assertEquals(setOf(WidgetTotal.STEPS), healthSpec.health)
+        assertEquals(HealthMetric.entries.filter { it.aggregation == HealthAggregation.SUM }.toSet(), WidgetTotal.entries.map { it.metric }.toSet())
+        val prompt = AgentWidgetLogic.dataPrompt(healthSpec, "Today")
+        assertTrue("$.kcal" in prompt)
+        assertFalse("$.health" in prompt)
+        for (field in listOf("key", "value", "undo")) {
+            val fields = listOf("key", "value", "undo").joinToString { key ->
+                """"$key":"${if (key == field) "item.$.health.steps" else "done"}""""
+            }
+            val button = """{"type":"button","label":"Done","action":{"kind":"page","page":"today",$fields}}"""
+            val spec = AgentWidgetParse.parse("""{"title":"Today","blocks":[$button,
+                {"type":"repeat","items":"$.items","text":"$.name","buttons":[$button]}]}""")!!
+            assertTrue((spec.blocks.single() as AgentWidgetBlock.Repeat).buttons.isEmpty())
+        }
+    }
+
+    @Test
+    fun afternoonReadUsesWholeLocalDayAndExpiresAtMidnightOrZoneChange() = runBlocking {
+        val zone = ZoneId.of("Europe/Paris")
+        val now = ZonedDateTime.of(2026, 3, 29, 15, 0, 0, 0, zone).toInstant().toEpochMilli()
+        fun midnight(day: Int) = ZonedDateTime.of(2026, 3, day, 0, 0, 0, 0, zone).toInstant().toEpochMilli()
+        val source = FakeSource().apply { sum = 5312.0 }
+        val spec = healthSpec.copy(binding = null)
+        assertEquals(spec, AgentWidgetParse.fromJson(AgentWidgetParse.toJson(spec)))
+        val record = AgentWidgetRecord("today", spec, "", "")
+        val first = AgentWidgetHealth.read(record, spec.health, source, now, zone)
+        assertEquals(Triple("steps", "day", midnight(29) to midnight(30)), source.bucketCalls.single())
+        assertEquals(5312.0, first.totals["steps"]?.value)
+        assertTrue(first.display(midnight(30), zone).isEmpty())
+        assertTrue(first.display(now, ZoneId.of("UTC")).isEmpty())
+    }
+
+    @Test
+    fun zeroMissingDeniedAndFailedStayDistinctBesidePageData() = runBlocking {
+        val now = System.currentTimeMillis()
+        val source = FakeSource().apply { sum = 0.0 }
+        val data = AgentWidgetParse.data("""{"health":{"steps":987},"kcal":340}""")!!
+        var record = AgentWidgetRecord("today", healthSpec, "", "", state = AgentWidgetState(data = data))
+        suspend fun read(granted: Set<WidgetTotal> = healthSpec.health, at: Long = now): AgentWidgetHealth {
+            val health = AgentWidgetHealth.read(record, granted, source, at, ZoneId.systemDefault())
+            record = record.copy(state = record.state.copy(health = health))
+            return health
+        }
+        fun blocks() = AgentWidgetLogic.filled(healthSpec, data, record.state, now).blocks
+        assertEquals("No steps yet", (blocks().first() as AgentWidgetBlock.Text).value)
+        read()
+        assertEquals(listOf("0", "340"), blocks().map { (it as AgentWidgetBlock.Stat).value })
+        assertEquals(record.state, AgentWidgetCodec.decodeState(AgentWidgetCodec.encodeState(record.state)))
+        val skipped = AgentWidgetHealth.read(record, healthSpec.health, null, now + 1, ZoneId.systemDefault())
+        assertTrue("as_of" in skipped.display(now))
+        assertEquals(record.state.health!!.totals, skipped.totals)
+        source.onRead = { error("Unavailable") }
+        read(at = now + 1)
+        assertEquals("0", (blocks().first() as AgentWidgetBlock.Stat).value)
+        assertTrue((blocks()[2] as AgentWidgetBlock.Text).value.isNotBlank())
+        source.onRead = null
+        source.sum = null
+        assertFalse(read().denied)
+        assertEquals("No steps yet", (blocks().first() as AgentWidgetBlock.Text).value)
+        source.sum = 5.0
+        read()
+        assertTrue(read(emptySet()).denied)
+        assertEquals("No steps yet", (blocks().first() as AgentWidgetBlock.Text).value)
+        assertEquals("340", (blocks()[1] as AgentWidgetBlock.Stat).value)
     }
 }

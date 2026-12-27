@@ -542,6 +542,25 @@ saves a string under one key. Neither uses the daily call allowance.
   before you add the widget. Tap **Preview picture** to load one.
 - `"chat": true` adds a button for Bot Chat on this widget’s dashboard and
   profile. While locked, a tap opens Conduit.
+- `health` lists today's Health Connect totals. For example, use
+  `"health": ["steps", "water"]`
+  beside `"binding": {"kind":"page","page":"today"}`. A stat can read
+  `$.health.steps` while another reads `$.kcal` from that page. No binding
+  is required. The names are `steps`, `distance` (walking and running, m),
+  `floors`, `calories_burned` (active only, kcal), `calories_eaten` (kcal),
+  `water` (mL), `protein`, `carbs`, `fat` (g) and `caffeine` (mg).
+  Other names are ignored. Only the phone fills `$.health`. Page keys,
+  values and Undo values cannot use these paths.
+  Tap **Allow reading totals** when adding the widget or open **Widget
+  health access** on its page. Background reading is a separate option.
+  The widget reads the full local day, even offline, and skips reads while
+  locked. Zero is a reading. Missing totals use the block's `empty` text.
+  If a read fails or background access is off, the last available totals
+  for today stay visible. Use `"show_if":"$.health.as_of"` with a text
+  block whose `value` is `"$.health.as_of"` to show the oldest retained
+  reading's local time. Midnight or a time zone change clears the display
+  until the next read. Widget access never turns on health sharing.
+  If a total looks too high because two apps record the same thing, set the order in Health Connect under **Data sources and priority**.
 - `max_age` gives the widget a time path and a positive number of minutes.
   The phone sets `$.stale` for conditions when that time expires, even
   offline. Use epoch seconds or ISO 8601 with an offset. Missing or
@@ -2290,7 +2309,7 @@ shop's circle when its watch starts does not count as walking past it.
 
 ### Health Connect (**Settings > Health**)
 
-Health data is read-only from Health Connect, per category group, only
+Sharing reads Health Connect data by category group, only
 after you turn sharing on and allow each group in Health Connect. Groups:
 Activity, Heart, Sleep, Workouts, Body, Vitals, Fitness, Mobility, Cycle,
 Symptoms, Hearing, Nutrition, and Other. Android supplies what Health

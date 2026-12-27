@@ -77,6 +77,7 @@ internal class Keys : SealedKeyStore {
 }
 
 internal class FakeSource : HealthDataSource {
+    var sum: Double? = 10.0
     var oldest: Long? = null
     val bucketCalls = ArrayList<Triple<String, String, Pair<Long, Long>>>()
     var segments = emptyList<HealthSleepSegment>()
@@ -89,7 +90,8 @@ internal class FakeSource : HealthDataSource {
         onRead?.invoke()
         if (metric in deniedMetrics || (denyBeforeMillis != null && fromMillis < denyBeforeMillis!!)) throw SecurityException("denied")
         bucketCalls.add(Triple(metric.wire, grain.wire, fromMillis to toMillis))
-        return listOf(HealthBucket(fromMillis, fromMillis + H, sum = if (metric.aggregation == HealthAggregation.SUM) 10.0 else null, avg = if (metric.aggregation == HealthAggregation.STATS) 60.0 else null))
+        if (sum == null && metric.aggregation == HealthAggregation.SUM) return emptyList()
+        return listOf(HealthBucket(fromMillis, fromMillis + H, sum = if (metric.aggregation == HealthAggregation.SUM) sum else null, avg = if (metric.aggregation == HealthAggregation.STATS) 60.0 else null))
     }
     override suspend fun sleepSegments(fromMillis: Long, toMillis: Long): List<HealthSleepSegment> { onRead?.invoke(); return segments }
     override suspend fun workouts(fromMillis: Long, toMillis: Long): List<HealthEvent> {

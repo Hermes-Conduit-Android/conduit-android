@@ -48,6 +48,7 @@ data class AgentWidgetSpec(
     val picture: String? = null,
     val chat: Boolean = false,
     val maxAge: MaxAge? = null,
+    val health: Set<WidgetTotal> = emptySet(),
     val visibility: Map<String, Visibility> = emptyMap(),
 ) {
     fun pictureName(data: JsonObject?): String? {
@@ -223,6 +224,7 @@ data class AgentWidgetState(
     val hidden: Map<String, Long> = emptyMap(),
     val savedUntil: Long = 0,
     val undo: Undo? = null,
+    val health: AgentWidgetHealth? = null,
     val undoing: Map<String, Long> = emptyMap(),
 ) {
     @kotlinx.serialization.Serializable
@@ -369,6 +371,9 @@ object AgentWidgetParse {
             refreshMinutes = refresh,
             blocks = blocks,
             visibility = visibility,
+            health = (root["health"] as? JsonArray).orEmpty().mapNotNull { name ->
+                WidgetTotal.entries.find { name == JsonPrimitive(it.key) }
+            }.toSet(),
             colors = listOf("background", "text", "button", "accent").mapNotNull { key ->
                 root.obj("colors")?.string(key)?.takeIf { it.matches(Regex("#[0-9A-Fa-f]{6}")) }?.let { key to it }
             }.toMap(),
@@ -530,7 +535,11 @@ object AgentWidgetParse {
                 obj.string("value")?.take(MAX_VALUE) ?: return null,
                 obj.text("confirm", MAX_CONFIRM),
                 obj.string("undo")?.take(MAX_VALUE),
-            )
+            ).takeUnless { page ->
+                listOfNotNull(page.key, page.value, page.undo).any { text ->
+                    PATH.findAll(text).any { AgentWidgetLogic.healthPath(it.value) }
+                }
+            }
             "refresh" -> AgentWidgetAction.Refresh
             "open" -> obj.webUrl("url")?.let(AgentWidgetAction::Open)
             else -> null
@@ -545,6 +554,7 @@ object AgentWidgetParse {
         if (spec.colors.isNotEmpty()) put("colors", buildJsonObject { spec.colors.forEach { (k, v) -> put(k, v) } })
         spec.picture?.let { put("picture", it) }
         if (spec.pictures.isNotEmpty()) put("pictures", buildJsonObject { spec.pictures.forEach { (k, v) -> put(k, v) } })
+        if (spec.health.isNotEmpty()) put("health", JsonArray(spec.health.map { JsonPrimitive(it.key) }))
         if (spec.chat) put("chat", true)
         if (!spec.showTitle) put("show_title", false)
         put("refresh_minutes", spec.refreshMinutes)
@@ -740,6 +750,8 @@ object AgentWidgetLogic {
     internal val PATH = Regex("""\$(?:\.[\w-]+|\[\d+])+""")
     private val STEP = Regex("""[\w-]+""")
 
+    internal fun healthPath(path: String) = STEP.find(path)?.value == "health"
+
     internal fun valueAt(path: String, data: JsonElement?): JsonElement? =
         STEP.findAll(path).fold(data) { node, step ->
             when (node) {
@@ -827,13 +839,16 @@ object AgentWidgetLogic {
         spec: AgentWidgetSpec, data: JsonObject?, state: AgentWidgetState = AgentWidgetState(),
         now: Long = System.currentTimeMillis(),
     ): AgentWidgetSpec {
-        val hasSource = spec.binding != null || spec.data != null
+        val hasSource = spec.binding != null || spec.data != null || spec.health.isNotEmpty()
+        val bindingData = if (data?.containsKey("health") == true) JsonObject(data - "health") else data
+        val display = if (spec.health.isEmpty()) bindingData else
+            JsonObject(data.orEmpty() + ("health" to (state.health?.display(now) ?: JsonNull)))
         val rows = spec.blocks.filterIsInstance<AgentWidgetBlock.Repeat>().associateWith { repeat ->
-            repeat.labeledRows(data, state).take(repeat.max)
+            repeat.labeledRows(bindingData, state).take(repeat.max)
         }
         fun presentAt(path: String): Boolean {
-            if (path == "$.stale") return spec.maxAge?.let { now >= it.expires(data, now) } == true
-            return when (val value = valueAt(path, data)) {
+            if (path == "$.stale") return spec.maxAge?.let { now >= it.expires(bindingData, now) } == true
+            return when (val value = valueAt(path, display)) {
                 null, JsonNull -> false
                 is JsonArray -> {
                     val lists = rows.filterKeys { it.items == path }
@@ -850,19 +865,20 @@ object AgentWidgetLogic {
                 when (block) {
                     is AgentWidgetBlock.Repeat -> addAll(rows.getValue(block))
                     is AgentWidgetBlock.Button -> resolve(block, data)?.let { add(it) }
-                    else -> add(AgentWidgetParse.draw(block, data, hasSource))
+                    else -> add(AgentWidgetParse.draw(block, display, hasSource))
                 }
             }
         }
         val title = if (hasSource && PATH.matches(spec.title)) {
-            expand(spec.title, data).orEmpty().trim().take(AgentWidgetParse.MAX_TITLE).ifEmpty { "…" }
+            expand(spec.title, bindingData).orEmpty().trim().take(AgentWidgetParse.MAX_TITLE).ifEmpty { "…" }
         } else spec.title
         return spec.copy(title = title, blocks = blocks)
     }
 
     /** The prompt of a widget-wide binding, with the fields the blocks read, so the answer can fill them. */
     fun dataPrompt(spec: AgentWidgetSpec, prompt: String): String {
-        val paths = PATH.findAll(AgentWidgetParse.toJson(spec.copy(binding = null, data = null)).toString()).map { it.value }.distinct()
+        val fields = AgentWidgetParse.toJson(spec.copy(binding = null, data = null))
+        val paths = PATH.findAll(fields.toString()).map { it.value }.filterNot(::healthPath).distinct()
         return "$prompt\n\nReply with one JSON object and nothing else. The widget reads these paths from it: ${(paths - "$.stale").joinToString()}"
     }
 
@@ -949,6 +965,7 @@ object AgentWidgetLogic {
         val before = old.blocks.associateBy { it.id }
         val same = new.blocks.filter { block -> before[block.id]?.let(::source) == source(block) }.map { it.id }.toSet()
         return state.copy(
+            health = state.health.takeIf { old.health == new.health },
             values = state.values.filterKeys { it in same },
             items = state.items.filterKeys { it in same },
             counters = state.counters.filterKeys { it in same },
@@ -1054,6 +1071,7 @@ object AgentWidgetCodec {
         put("running", times(state.running))
         if (state.saving.isNotEmpty()) put("saving", times(state.saving))
         if (state.savedUntil > 0) put("savedUntil", state.savedUntil)
+        state.health?.let { put("health", Json.encodeToJsonElement(AgentWidgetHealth.serializer(), it)) }
         state.undo?.let { put("undo", Json.encodeToJsonElement(AgentWidgetState.Undo.serializer(), it)) }
         if (state.undoing.isNotEmpty()) put("undoing", times(state.undoing))
         if (state.hidden.isNotEmpty()) put("hidden", times(state.hidden))
@@ -1083,6 +1101,7 @@ object AgentWidgetCodec {
             saving = times("saving"),
             hidden = times("hidden"),
             savedUntil = (obj["savedUntil"] as? JsonPrimitive)?.contentOrNull?.toLongOrNull() ?: 0,
+            health = obj["health"]?.let { runCatching { Json.decodeFromJsonElement(AgentWidgetHealth.serializer(), it) }.getOrNull() },
             undo = obj["undo"]?.let { runCatching { Json.decodeFromJsonElement(AgentWidgetState.Undo.serializer(), it) }.getOrNull() },
             undoing = times("undoing"),
             data = obj["data"] as? JsonObject,
