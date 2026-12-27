@@ -180,8 +180,7 @@ internal object AgentWidgetPictures {
             mask.setPixel(x, y, strongest)
         }
         val paint = Paint(Paint.FILTER_BITMAP_FLAG)
-        val smooth = Bitmap.createScaledBitmap(mask, maxOf(1, cols / 2), maxOf(1, rows / 2), true)
-        canvas.drawBitmap(smooth, null, android.graphics.RectF(0f, 0f, width, height), paint)
+        canvas.drawBitmap(mask, null, android.graphics.RectF(0f, 0f, width, height), paint)
         if (fade) {
             paint.shader = LinearGradient(0f, (height - 1) * 0.9f, 0f, height - 0.5f,
                 colors.background and 0xffffff, colors.background, Shader.TileMode.CLAMP)
