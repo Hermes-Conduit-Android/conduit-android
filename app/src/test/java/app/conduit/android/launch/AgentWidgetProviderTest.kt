@@ -2159,6 +2159,31 @@ class AgentWidgetProviderTest {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Config(sdk = [26, 35])
+    fun aTallerWideWidgetNeverShowsLess() {
+        val spec = AgentWidgetParse.parse("""{"title":"Day","show_title":false,"chat":true,
+            "data":{"main":[{}],"dates":[{"title":"Books"},{"title":"Permit"}]},"blocks":[
+            {"type":"repeat","style":"headline","width":70,"items":"$.main","text":"Ring the dentist back","caption":"By 5 pm today",
+             "buttons":[{"label":"Done","action":{"kind":"refresh"}}]},
+            {"type":"repeat","place":"bottom","items":"$.dates","text":"$.title","caption":"Friday",
+             "buttons":[{"label":"Done","action":{"kind":"refresh"}}]},
+            {"type":"stat","side":"right","place":"bottom","value":"19 / 12","caption":"Today"},
+            {"type":"stat","side":"auto","place":"bottom","value":"6,240","caption":"steps"}]}""")!!
+        val record = AgentWidgetRecord("day", spec, "dash", "default")
+        var shown = 0
+        for (height in 180..340 step 5) {
+            val root = drawPlacement(context, record, 600, height)
+            val words = root.descendants.filterIsInstance<TextView>().map { it.text.toString() }.toSet()
+            val now = listOf("Ring the dentist back", "Books", "Permit", "19 / 12", "6,240").count { it in words }
+            assertTrue("$height shows $now after $shown", now >= shown)
+            assertTrue(root.findViewById<View>(R.id.widget_agent_chat).width >= 48)
+            shown = now
+        }
+        assertEquals(5, shown)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(sdk = [26, 35])
     fun narrowWeatherBorrowsSpaceOnlyAtTheFoot() {
         val spec = AgentWidgetParse.parse("""{"title":"Day","chat":true,"blocks":[
             {"type":"text","value":"Tasks"},{"type":"text","side":"right","value":"Forecast"},

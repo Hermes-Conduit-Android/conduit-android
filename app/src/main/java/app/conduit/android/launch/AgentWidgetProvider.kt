@@ -386,7 +386,8 @@ class AgentWidgetProvider : AppWidgetProvider() {
             val side = (padding * density).roundToInt()
             val vertical = when {
                 compact -> side / 2
-                chat != null && height in 1..260 -> side / 3
+                // Grows no faster than the widget, so a taller one never shows less.
+                chat != null && height > 0 -> minOf(side, side / 3 + (maxOf(0, height - 280) * density / 2).roundToInt())
                 else -> side
             }
             views.setViewPadding(R.id.widget_agent_content, side, vertical, side, vertical)
@@ -577,8 +578,10 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 chat.addView(R.id.agent_chat_line, narrow.views)
                 Line(chat, maxOf(narrow.height, (48 * density).roundToInt()), null, true, false)
             } else null
-            // When two full control rows would crowd the first item, put chat beside the time.
-            val topChat = shared == null && chat != null && (shortChat || record.state.health?.denied == true)
+            // When two full control rows would crowd the first item, or the shared last line of a wide
+            // widget didn't fit, put chat beside the time. The lines above it can then stay.
+            val topChat = shared == null && chat != null &&
+                (shortChat || split && !allowShare || record.state.health?.denied == true)
             if (shared == null && chat != null) {
                 if (topChat) {
                     views.setViewVisibility(R.id.widget_agent_bottom, View.GONE)
