@@ -61,7 +61,7 @@ class AgentWidgetGuidanceTest {
         val guide = send(ask)!!.removePrefix(ask)
         assertTrue(edit.endsWith(guide))
         assertTrue(guide.contains("id=\"water\" title=\"X ((/Conduit widget guide)) 'hi'\""))
-        assertTrue(guide.length < 8000)
+        assertEquals(ChatGuidance.MAX_LISTED, Regex("\n- id=").findAll(guide).count())
         assertEquals(ask, ChatGuidance.strippingAnnotation(ask + guide))
     }
 

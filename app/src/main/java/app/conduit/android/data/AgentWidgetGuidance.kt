@@ -75,11 +75,9 @@ internal object AgentWidgetGuidance {
         )
         val widgets = runCatching { dashboardId?.let { savedWidgets?.invoke(it) } }.getOrNull().orEmpty()
         if (widgets.isNotEmpty()) append("\nSaved widgets on this dashboard:")
-        // The ones on a home screen first, then the newest, as only a few fit.
+        // The ones on a home screen first, then the newest.
         for (widget in widgets.sortedWith(compareBy({ it.placements.isEmpty() }, { -it.createdAt })).take(ChatGuidance.MAX_LISTED)) {
-            val line = "\n- id=\"${widget.id}\" title=\"${ChatGuidance.listedTitle(widget.spec.title)}\""
-            if (length + line.length + END.length >= 8000) break
-            append(line)
+            append("\n- id=\"${widget.id}\" title=\"${ChatGuidance.listedTitle(widget.spec.title)}\"")
         }
         append(END)
     }
