@@ -422,85 +422,56 @@ list; there are no Bots, Pulse, Usage, or Conduit-chan widgets.
 
 ### Agent-built widgets
 
-Ask your agent in chat for a home-screen widget and it replies with a small
-declarative spec in a ```conduit-widget fence. Conduit draws the spec as a
-card with **Add to home screen** (Android's pin-widget flow); the pinned
-widget stays connected to the agent, refreshes its bindings every 15–60
-minutes (JobScheduler), and runs its buttons without opening the app.
+A widget puts a small part of your day on the Android home screen. You
+can check a number, tick off a task or answer a question without opening
+a chat. Ask your agent in your own words. For example:
+
+- “Build a widget with my steps and today's weather in York.”
+- “Make a widget for my garden tasks with a Done button for each plant.”
+- “Change my garden widget so a tap opens the full checklist.”
+
+When you ask for a widget, Conduit sends the agent a hidden guide to the
+format, just as it does for mini apps.
+
+**Add it.** Check the preview and **What this widget does** on the reply
+card. It lists what the widget reads, where buttons can save, any prompts,
+the pictures and web addresses it uses and what a custom tap opens.
+Tap **Add to home screen** and finish placing it in the launcher. Make it
+taller to see more items. A foldable has separate folded and unfolded home
+screens. Use **Add another** on the same card to place it on the other
+screen. Both copies share data, taps, edits and refreshes.
+
+**Change or remove it.** Tap **Edit** on the card, tell the agent what
+to change and review the result before tapping **Apply changes**. In chat,
+approve a replacement with **Update widget**. Removing one copy in the
+launcher leaves the others working. **Delete widget** in settings clears
+all copies. The generic **Agent widget** in the launcher picker uses the
+newest saved widget that has no placement.
+
+**Data and calls.** A widget can show today's Health Connect totals
+alongside a scheduled job's result, a Live Page or a web response.
+Health totals stay on the phone. Buttons can save to one Live Page.
+Refreshes and taps call the agent only when they run a prompt. Prompts
+and edits share a limit of 30 calls per widget per day across all copies.
+
+Only placed widgets refresh in the background. If a source fails, the
+widget keeps the last answer and says why. Switch back to the widget's
+dashboard to refresh its data. App Lock hides even the title.
+
+#### Widget format
+
+Send a whole JSON object in a `conduit-widget` fence. Give a `title`
+(up to 60 characters) and a flat list of 1 to 12 `blocks`. Keep the
+same case-sensitive `id` to update the widget on this dashboard.
+Omit it to let Conduit assign one. Widget and block IDs use up to 64 letters, digits,
+underscores or hyphens. Block IDs must be unique and default to `b0`,
+`b1` and so on. Use `"show_title": false` to hide the title.
+`refresh_minutes` ranges from 15 to 60 and defaults to 30. The card
+warns if extra blocks were dropped.
 
 ```conduit-widget
 {
-  "title": "Server status",
-  "refresh_minutes": 30,
-  "blocks": [
-    {"type": "text", "id": "status", "label": "Status", "value": "Checking…",
-     "binding": {"kind": "prompt", "prompt": "Is the web app up? Reply with one line."}},
-    {"type": "list", "id": "digest", "label": "Overnight",
-     "binding": {"kind": "cron", "job": "Morning digest"}},
-    {"type": "counter", "id": "water", "label": "Water", "unit": "glasses", "step": 1, "value": 0},
-    {"type": "button", "id": "restart", "label": "Restart web app",
-     "action": {"kind": "prompt", "prompt": "Restart the web app", "confirm": "Restart the web app?"}}
-  ]
-}
-```
-
-Blocks: `text`, `list` (`"bullets": false` for plain lines), `stat`,
-`progress`, `chart`, `repeat`, `counter`, `button`, `input` (opens the widget's page to
-type to the agent). Bindings: `prompt` (one-shot session to the agent),
-`cron` (what the job's latest run said: a script's output, or the agent's
-final reply; runs that said nothing are skipped; a script's output can't be
-read from a profile whose workspace is on another machine over SSH), `pulse`
-(top Pulse card),
-`url` (an http/https URL listed on the card before you add it; fetched
-without dashboard credentials or redirects, first 16 KB only), `local`.
-Actions: `prompt` (with optional `confirm` for a second tap), `refresh`,
-`open`, `page`.
-
-One answer can fill the whole widget. Give the widget itself a `prompt`,
-`cron`, `page` or `url` binding that answers with a JSON object, and write `$.path`
-wherever a text or number belongs: the title, a text, list, stat, progress or
-chart block, or an item of an array. Paths can go deeper: `$.days[0].steps`. A cron
-job that only runs a script also refreshes without a call. `data` holds the
-values to show until the first refresh, so the chat card is a true preview.
-
-```conduit-widget
-{
-  "title": "Weight",
-  "show_title": false,
-  "refresh_minutes": 60,
-  "binding": {"kind": "cron", "job": "weight-widget"},
-  "data": {"trend": 73.2, "change": -0.8, "progress": 0.6, "to_go": "3.2 kg to go",
-           "scale": [75.1, 74.2, null, 73.3], "smooth": [74.8, 74.4, 73.9, 73.2],
-           "workout": ["Run 6 x 3 min", "Stretch"]},
-  "blocks": [
-    {"type": "stat", "label": "Trend", "value": "$.trend", "unit": "kg",
-     "delta": "$.change", "delta_good": "down", "caption": "since 1 Dec"},
-    {"type": "progress", "value": "$.progress", "start_label": "78",
-     "end_label": "70 kg", "caption": "$.to_go"},
-    {"type": "chart", "goal": 72,
-     "series": [{"points": "$.scale", "style": "dots"}, {"points": "$.smooth", "style": "line"}]},
-    {"type": "list", "label": "Today", "bullets": false, "items": "$.workout"}
-  ]
-}
-```
-
-- `stat`: `value`, and optionally `label`, `unit`, `caption`, and `delta`, a
-  change such as `-0.8` or `▼ 0.8`, drawn as ▼ 0.8. `delta_good` (`up` or `down`)
-  says which direction is green; without it the change has no colour.
-- `progress`: `value` from 0 to 1, and optionally `label`, `start_label`,
-  `end_label` and `caption`.
-- `chart`: up to 3 `series` of up to 120 `points`, each a `line` or `dots`,
-  with an optional `label`, `goal` line and `caption`. `null` is a day without
-  a number. Series that differ in length end at the same, latest point.
-
-A widget can read and write one Live Page. The card and the widget's
-permissions name the page before you add or update it. The widget-level
-`page` binding reads the saved data as a JSON object. A `page` button
-saves a string under one key. Neither uses the daily call allowance.
-
-```conduit-widget
-{
-  "title": "Today",
+  "id": "today", "title": "Today",
   "tap": {"kind": "page", "page": "daily"},
   "chat": true,
   "health": ["steps"],
@@ -508,124 +479,105 @@ saves a string under one key. Neither uses the daily call allowance.
   "picture": "$.scene",
   "picture_wide": "wide",
   "colors": {"background": "#0B1526", "text": "#FFFFFF", "button": "#36497A", "accent": "#F8CA80"},
-  "max_age": {"time": "$.checked_at", "minutes": 120, "headline": "Check for updates", "picture": "dim"},
+  "max_age": {"time": "$.checked_at", "minutes": 120, "headline": "Check for updates", "picture": "dim", "picture_wide": "wide"},
   "binding": {"kind": "page", "page": "today"},
-  "data": {"scene": "dim", "checked_at": "2026-12-27T08:00:00+11:00", "items": [
+  "data": {"scene": "dim", "progress": 0.5, "nothing": "No progress recorded", "checked_at": "2026-12-27T08:00:00+11:00", "items": [
     {"id": "dentist", "title": "Book dentist", "due": "Morning"},
     {"id": "plants", "title": "Water the plants", "due": "Evening"}
   ]},
   "blocks": [
     {"type": "text", "style": "headline", "width": 75, "show_if": "$.fresh", "hide_if": "$.items", "value": "All clear"},
-    {"type": "repeat", "items": "$.items", "max": 3, "show_if": "$.items",
+    {"type": "repeat", "items": "$.items", "max": 3, "place": "bottom", "show_if": "$.items",
      "text": "$.title", "caption": "$.due",
      "buttons": [
        {"label": "Done", "primary": true, "action": {"kind": "page", "page": "today", "key": "tick.$.id", "value": "done", "undo": "false"}},
        {"label": "Later", "action": {"kind": "page", "page": "today", "key": "tick.$.id", "value": "later", "confirm": "Later?"}}
      ]},
-    {"type": "stat", "side": "right", "place": "bottom", "value": "$.health.steps", "caption": "steps",
+    {"type": "stat", "side": "auto", "place": "bottom", "value": "$.health.steps", "caption": "steps",
      "icon": {"picture": "walk", "frames": 11, "value": "$.health.steps", "max": 10000}},
-    {"type": "progress", "side": "right", "place": "bottom", "beside": true,
-     "value": "$.progress", "empty": "No progress recorded"}
+    {"type": "progress", "side": "auto", "place": "bottom", "beside": true,
+     "value": "$.progress", "empty": "$.nothing"}
   ]
 }
 ```
 
-- Keep `blocks` in one list. The card warns if there are more than 12.
-  Only the first 12 are used.
-- `"beside": true` puts a block next to the preceding one, up to four
-  blocks per line. Neighbouring lines share columns within each half
-  and position. The last block takes spare columns and leaves room for
-  chat. If that would cut anything off, the line tries equal spaces,
-  then stacks. Hidden blocks give their space back. A `repeat` has its own lines.
-- At 560 dp and wider, `"side": "right"` puts a block in the second half.
-  The two halves leave a 24 dp gap, even if one is empty. The order
-  mirrors in right-to-left languages. Narrower widgets use list order.
-  The two feet start level and can trade width to fit chat. At the foot,
-  `"side": "auto"` uses the second half unless the first foot is empty,
-  then moves to the first half with its neighbours.
-- `"place": "bottom"` anchors blocks at the foot of their half. Use the
-  same `side` and `place` for neighbours. The first visible repeat gets
-  room first, then a headline above the foot, then bottom blocks, then
-  other blocks in list order.
-  If a headline item is too tall, it uses one line without its
-  caption. If it still cannot fit, later repeats and bottom blocks wait
-  until the widget is taller.
-  Each half drops whole lines independently.
-- `width` is an integer from 40 to 100 percent of the available space,
-  measured from the start. The default is 100. Stacked neighbours and
-  buttons that need more room for a 48 dp target use the full width.
-- `"style": "headline"` on `text` or `repeat` gives the main text up to
-  two lines in a larger serif face. Headline buttons sit together below
-  the text. Other repeat buttons sit at the end of the line when they
-  fit. The rounded buttons fit their labels and keep a 48 dp tap area.
-- `colors` accepts optional `background`, `text`, `button` and `accent`
-  in `#RRGGBB`. Progress bars and buttons with `"primary": true` use the
-  accent. The phone chooses black or white for buttons and substitutes
-  it for text below 4.5:1 contrast against the background.
-- `pictures` names up to ten PNG, JPEG or WebP files on the widget's
-  dashboard (2 MiB each). Give an absolute path or one starting with
-  `~/`. Relative paths are ignored. `picture` is a name or a path to a name.
-  Pictures are cached for a day. If there is no saved picture, a failed
-  read can retry after an hour or on a manual refresh. Unknown names leave the background plain.
-  At 560 dp and wider, `picture_wide` replaces `picture` if supplied.
-  Both take a name or a path to a name. The phone selects files for
-  the current sizes and shades the areas that need more text contrast.
-  Choose a picture that is calm where the words go, because small
-  bright details are not shaded.
-  A short picture fades into the background over its last tenth.
-  Without custom colours, pictures use light text on a dark background.
-  The card lists every file by folder before you add the widget.
-  Tap **Preview picture** to see the selected artwork.
-- A `progress` bar expects a fraction from 0 to 1. For a total such as
-  steps, use a fraction or an icon with `max`.
-- A `text`, `stat` or `progress` block can show a decorative `icon` at
-  the start, up to 40 dp. Keep the meaning in the words. Its `picture`
-  is a literal name in `pictures`. Its `value` is a number or a path.
-  Omit `frames` for one picture or use 1–24 equal frames side by side.
-  The number selects a frame starting at zero. With a positive `max`,
-  use `floor(value * (frames - 1) / max)`. Values outside the range
-  select the nearest end. A missing, null or nonnumeric value or an
-  unavailable file leaves no icon or gap. An icon replaces the progress
-  bar and makes a stat's number smaller. Health values stay on the phone.
-- `tap` sets what opens when you tap the widget outside its controls.
-  Use `{"kind":"page","page":"today"}` to view a Live Page full screen,
-  `{"kind":"chat"}` for Bot Chat, or
-  `{"kind":"open","url":"https://example.com/today"}` for a web link.
-  The literal page ID can differ from the widget's data page. The page
-  can save its own changes just as it does in Live Pages. Opening it
-  gives the widget no access to its data. Web links follow
-  the same HTTP and HTTPS rules and 500-character limit as open buttons.
-  Leave out `tap` to open widget settings. The card shows the target
-  before you add or update the widget. The input block still opens settings.
-- `"chat": true` adds a button for Bot Chat on this widget’s dashboard and
-  profile. When the last bottom line has room beside text, stats or
-  progress, the button shares that line. The status stays at the top at
-  every size. Tap it to refresh. While locked, a tap opens Conduit.
-- `health` lists today's Health Connect totals. For example, use
-  `"health": ["steps", "water"]`
-  beside `"binding": {"kind":"page","page":"today"}`. A stat can read
-  `$.health.steps` while another reads `$.kcal` from that page. No binding
-  is required. The names are `steps`, `distance` (walking and running, m),
-  `floors`, `calories_burned` (active only, kcal), `calories_eaten` (kcal),
-  `water` (mL), `protein`, `carbs`, `fat` (g) and `caffeine` (mg).
-  Other names are ignored. With health enabled, only the phone fills `$.health`. Page keys,
-  values and Undo values cannot use these paths.
-  Tap **Allow reading totals** when adding the widget or open **Widget
-  health access** on its page. After a refusal, **Open Health Connect**
-  lets you change permissions. The launcher shows **Allow health access**
-  only if no totals are allowed. Background reading is optional and
-  also applies to health sharing if you have turned sharing on.
-  The widget reads the full local day, even offline, and skips reads while
-  locked. A total shows … until read, then zero for a real zero or the
-  block's `empty` text for no records. Without `max_age`, the update time
-  uses the oldest reading or binding time. Grams show one decimal and
-  other totals round to whole units.
-  If a read fails or background access is off, the last available totals
-  for today stay visible. Use `"show_if":"$.health.as_of"` with a text
-  block whose `value` is `"$.health.as_of"` to show the oldest retained
-  reading's local time. Midnight or a time zone change clears the display
-  until the next read. Widget access never turns on health sharing.
-  If a total looks too high because two apps record the same thing, set the order in Health Connect under **Data sources and priority**.
+#### Sources and blocks
+
+A widget `binding` returns one JSON object of up to 16,384 characters.
+Use `data` for the preview until the first answer. Use paths of up to
+120 characters such as `$.days[0].high` in place of display values.
+The title can include a path within text. Bindings, prompts, links and
+button labels outside `repeat` stay as written.
+
+- `{"kind":"cron","job":"ID"}` reads the latest finished script output
+  or final reply. Prefer the job ID. A name also works. Empty runs are
+  skipped. Script output is unavailable from a remote SSH workspace.
+- `{"kind":"page","page":"today"}` reads a Live Page's saved data.
+- `{"kind":"url","url":"https://example.com/today"}` reads the first
+  16 KiB without credentials or redirects.
+- `{"kind":"prompt","prompt":"..."}` asks the agent on each refresh in
+  a hidden chat. Prompts can contain up to 2,000 characters.
+
+Each block has a `type`. Labels take 40 characters, captions 80 and units 16.
+
+- `text` shows `value` (up to 500 characters). `list` shows up to six
+  `items` of 120 characters each. Use `"bullets": false` for plain lines.
+  Either can take a separate plain text binding of kind `cron`, `url`,
+  `prompt`, `pulse` (top Pulse card) or `local` (on the phone).
+- `stat` shows a number or string `value`, optional `unit`, `caption`
+  and `delta`. Set `delta_good` to `up` or `down` for the direction
+  shown in green. A caption can be a path.
+- `progress` takes a fraction from 0 to 1, optional `start_label`,
+  `end_label` and `caption`. For a total, use an icon with `max`.
+  On both `stat` and `progress`, `empty` can be words or a path like
+  `$.food_none`. It replaces a missing or null value and its caption.
+  The icon still follows its own value.
+- `chart` takes up to three `series` with up to 120 `points` each and
+  a `style` of `line` or `dots`. Use `null` for a gap. Series align at
+  the latest point. Optional `goal` draws a line. A `caption` can go below.
+- `counter` keeps its `value` on the phone. Set `step` from 1 to 100
+  and optionally give a `unit`. `input` opens widget settings to type
+  to the agent and takes a `placeholder`.
+- `button` needs a `label` and an `action`. Use `kind` of `refresh`,
+  `open` with a `url`, `prompt` with a `prompt` or `page` as below.
+  On prompts and page saves, `confirm` (up to 80 characters) asks for
+  a second tap within 15 seconds. Changing the action resets confirmation.
+
+#### Items and saves
+
+- `repeat` reads an array at `items` and shows up to `max` entries
+  (default and limit 3), each with `text`, optional `caption` and up to
+  two buttons. Repeated buttons can save a page value, refresh or open
+  a link. A prompt needs a standalone button to show its reply.
+  Inside each item, paths start at that item. Use a stable,
+  unique key per item. **Done** on **Book dentist** saves `"done"` under
+  `tick.dentist`. The page can read that key and update its list.
+  A button's `label` can include an item path such as `$.yes`, so one
+  item can offer **Tuesday** and another **Yes**. Labels are limited to
+  40 characters after filling. A missing, null or blank label hides the
+  button and leaves the item text in place. If a refresh changes the
+  label or value, tapping the old choice redraws the widget without saving.
+- The page ID is literal and must match across all actions and the binding.
+  Optional `undo` replaces the buttons on each tapped item with **Undo**
+  for ten seconds on every placement. Undo restores the buttons at once
+  and saves a different string under the same key. It has the same
+  limits as `value`. Only `key`, `value` and `undo` accept paths in a page
+  action. The key must resolve fully to 1–128 ASCII letters, digits,
+  dots, underscores or hyphens and cannot be `.` or `..`. An invalid
+  key, a missing field or a duplicate key for the same button hides
+  that button. Values are strings limited to 500 characters.
+- A standalone page button briefly shows **Saved** on success. Without
+  Undo a repeated item disappears on tap. A failed save brings it back
+  with a reason. After a save the item stays hidden until it leaves
+  the list or 24 hours pass. Use a different key each day for recurring
+  items. Saves require the widget's dashboard and profile to be active.
+
+#### Visibility and old data
+
+- Any block can have `show_if` or `hide_if` with a single path into the
+  widget data. Missing fields, null, false, empty strings, empty arrays
+  and empty objects count as absent. Zero counts as present.
+  A repeat list counts as absent while all its items are hidden.
 - **Updated** shows when the phone fetched the data, or when it was
   checked if `max_age.time` points to epoch seconds or ISO 8601 with an
   offset. On widgets with a binding the time turns amber after three
@@ -640,68 +592,108 @@ saves a string under one key. Neither uses the daily call allowance.
   Use `"show_if":"$.fresh","hide_if":"$.items"` for **All clear**.
   Only an unexpired answer with `max_age` is fresh. Before the first
   answer, `hide_if` on binding data hides the block too.
-- `repeat` reads an array at `items` and shows up to `max` entries
-  (default and limit 3), each with `text`, optional `caption` and up to
-  two buttons. Repeated buttons can save a page value, refresh or open
-  a link. A prompt needs a standalone button to show its reply.
-  Inside each item, paths start at that item. Use a stable,
-  unique key per item. **Done** on **Book dentist** saves `"done"` under
-  `tick.dentist`. The page can read that key and update its list.
-  A button's entire `label` can be an item path such as `$.yes`, so one
-  item can offer **Tuesday** and another **Yes**. Labels are limited to
-  40 characters after filling. A missing, null or blank label hides the
-  button and leaves the item text in place. If a refresh changes the
-  label or value, tapping the old choice redraws the widget without saving.
-- The page ID is literal and must match across all actions and the binding.
-  Optional `undo` replaces the buttons on each tapped item with **Undo**
-  for ten seconds on every placement. Undo restores the buttons at once
-  and saves a different string under the same key. It has the same
-  limits as `value`. Only `key`, `value` and `undo` accept paths in a page
-  action. The key must resolve
-  fully to 1–128 ASCII letters, digits, dots, underscores or hyphens and
-  cannot be `.` or `..`. A missing field, invalid key or duplicate key
-  for the same button hides that button. Values are strings limited to
-  500 characters.
-- A standalone page button without Undo briefly shows **Saved** on success.
-  Without Undo a repeated item disappears on tap. A failed save brings it back with a reason.
-  A successful save hides it until a refresh drops it from the list or
-  24 hours pass, whichever comes first. For recurring items, change the
-  key each day. Page buttons save only while the widget's dashboard and
-  profile are active.
-- Any block can have `show_if` or `hide_if` with a single path into the
-  widget data. Missing fields, null, false, empty strings, empty arrays
-  and empty objects count as absent. Zero counts as present.
-  A repeat list counts as absent while all its items are hidden.
-- On `stat` and `progress`, optional `empty` text replaces the number or
-  bar and its caption when the value is missing or null. Use words or
-  a path such as `$.food_none`. An icon still follows its own value.
-  A stat accepts a string value and a caption path. Health totals of
-  1,000 or more use the phone language’s thousands separator.
 
-Bindings, prompts, links and button labels outside `repeat` stay as written.
-When a source fails, the widget keeps its last values and the status line says why. Refresh
-prompts run in hidden chats, so they don't fill the chat list. By default on Android
-12 and later the widget takes its colours from the wallpaper and follows
-dark mode. A new widget is three cells tall. A short list widget may hide
-the title to fit its buttons. Blocks that do not fit are left out.
-Make the widget taller to see more items.
+#### Health Connect
 
-**Add another** places the same widget on another home screen. Both
-placements share answers, edits, refreshes and the daily call limit.
+List today's Health Connect totals in `health`. You can use them with
+or without a binding. Only the phone fills `$.health` when enabled.
+Page keys, values and Undo values cannot use those paths.
 
-Tap **Edit** on the chat card to change a widget, even if its home-screen
-tap opens something else. Widget settings include a preview, **Tell the agent what to change** (the agent replies
-with an updated spec, keeping the widget's `id`; the page shows the proposed
-widget and what it would do, and nothing changes until you tap **Apply
-changes**), the permissions it uses, and Delete. Guardrails: at most 30 agent calls per widget per day
-(prompt refreshes, button prompts and edits all count, and each is counted before
-it is sent); a button with a `confirm` field needs a second tap within 15 s,
-and editing its prompt resets that; a widget only talks to the dashboard it
-was saved on (after a switch it waits, and its page says so); App Lock hides
-everything the agent wrote, title included, until unlocked; counters and
-lists stay on the phone. Only widgets on the home screen refresh in the
-background, each on its own `refresh_minutes`. The generic **Agent widget**
-entry in the launcher's widget picker binds to the newest unplaced widget.
+- Use `steps`, `distance` (walking and running, m), `floors`,
+  `calories_burned` (active only, kcal), `calories_eaten` (kcal),
+  `water` (mL), `protein`, `carbs`, `fat` (g) or `caffeine` (mg).
+  Other names are ignored.
+- Tap **Allow reading totals** when adding the widget or open **Widget
+  health access** on its page. After a refusal, **Open Health Connect**
+  lets you change permissions. The launcher shows **Allow health access**
+  only if no totals are allowed. Background reading is optional and
+  also applies to health sharing if you have turned sharing on.
+- The widget reads the full local day, even offline, and skips reads while
+  locked. A total shows … until read, then zero for a real zero or the
+  block's `empty` text for no records. Without `max_age`, the update time
+  uses the oldest reading or binding time. Grams show one decimal and
+  other totals round to whole units. Health totals of 1,000 or more
+  use the phone language’s thousands separator.
+- If a read fails or background access is off, the last available totals
+  for today stay visible. Use `"show_if":"$.health.as_of"` with a text
+  block whose `value` is `"$.health.as_of"` to show the oldest retained
+  reading's local time. Midnight or a time zone change clears the display
+  until the next read. Widget access never turns on health sharing.
+- If a total looks too high because two apps record the same thing, set
+  the order in Health Connect under **Data sources and priority**.
+
+#### Layout, pictures and taps
+
+On Android 12 and later the default colours follow the wallpaper and
+dark mode. A new widget is three cells tall. A short list may hide
+the title to fit buttons.
+
+- `"beside": true` puts a block next to the preceding one, up to four
+  blocks per line. Neighbouring lines share columns within each half
+  and position. The last block takes spare columns and leaves room for
+  chat. If that would cut anything off, the line tries equal spaces,
+  then stacks. Hidden blocks give their space back. A `repeat` has its own lines.
+- At 560 dp and wider, `"side": "right"` puts a block in the second half.
+  The two halves leave a 24 dp gap, even if one is empty. The order
+  mirrors in right-to-left languages. Narrower widgets use list order.
+- `"place": "bottom"` anchors blocks at the foot of their half. The two
+  sides start level and can trade width to fit chat. At the bottom,
+  `"side": "auto"` uses the second half unless the first has no bottom
+  blocks, then moves to the first. Give neighbours the same `side` and
+  `place` so they move together.
+- Each half fits whole lines. The first visible repeat gets room first,
+  then a headline, bottom blocks and the rest in list order. A tall
+  headline item can shrink to one line without its caption. If it still
+  cannot fit, later repeats and bottom blocks wait for more room.
+- `width` is an integer from 40 to 100 percent of the available space,
+  measured from the start. The default is 100. Stacked neighbours and
+  buttons that need more room for a 48 dp target use the full width.
+- `"style": "headline"` on `text` or `repeat` gives the main text up to
+  two lines in a larger serif face. Headline buttons sit together below
+  the text. Other repeat buttons sit at the end of the line when they
+  fit. The rounded buttons fit their labels and keep a 48 dp tap area.
+- `colors` accepts optional `background`, `text`, `button` and `accent`
+  in `#RRGGBB`. Progress bars and buttons with `"primary": true` use the
+  accent. The phone chooses black or white for buttons and substitutes
+  it for text below 4.5:1 contrast against the background.
+- `pictures` names up to ten PNG, JPEG or WebP files on the widget's
+  dashboard (2 MiB each, at most 8,192 pixels per side). Give an
+  absolute path or one starting with `~/`, up to 512 characters.
+  Pictures are cached for a day. Without a cached copy a failed read
+  can retry after an hour or on a manual refresh.
+  At 560 dp and wider, `picture_wide` replaces `picture` if supplied.
+  Both take a name or a path to a name. Unknown names leave the
+  background plain. The phone selects files for
+  the current sizes and shades the areas that need more text contrast.
+  Choose a picture that is calm where the words go, because small
+  bright details are not shaded.
+  Short pictures fade at the bottom.
+  Without custom colours, pictures use light text on a dark background.
+  Tap **Preview picture** to see the selected artwork.
+- A `text`, `stat` or `progress` block can show a decorative `icon` at
+  the start, up to 40 dp. Keep the meaning in the words. Its `picture`
+  is a literal name in `pictures`. Its `value` is a number or a path.
+  Omit `frames` for one picture or use 1–24 equal frames side by side.
+  The number selects a frame starting at zero. With a positive `max`,
+  use `floor(value * (frames - 1) / max)`. Values outside the range
+  select the nearest end. A missing, null or nonnumeric value or an
+  unavailable file leaves no icon or gap. An icon replaces the progress
+  bar and makes a stat's number smaller.
+- `tap` sets what opens when you tap the widget outside its controls.
+  Use `{"kind":"page","page":"today"}` to view a Live Page full screen,
+  `{"kind":"chat"}` for Bot Chat, or
+  `{"kind":"open","url":"https://example.com/today"}` for a web link.
+  The literal page ID can differ from the widget's data page. The page
+  can save its own changes just as it does in Live Pages. Opening it
+  gives the widget no access to its data. Web links follow
+  the same HTTP and HTTPS rules and 500-character limit as open buttons.
+  Leave out `tap` to open widget settings. The input block still opens settings.
+- `"chat": true` adds a button for Bot Chat on this widget’s dashboard and
+  profile. When the last bottom line has room beside text, stats or
+  progress, the button shares that line. The status stays at the top at
+  every size. Tap it to refresh. While locked, a tap opens Conduit.
+
+### Android automations
 
 Log to Hermes is available to Android automations through the sealed inbox
 broadcast below.
@@ -760,7 +752,9 @@ the Hermes side: when a message asks for an app (an app word such as
 tweaks one in a chat that already has an app, Conduit appends a short guide
 to the format to that turn, listing the dashboard's saved apps so an edit
 reuses the right id. The guide stays in the transcript but is hidden from
-the user's bubble, and from copy, quote and edit. Conduit shows
+the user's bubble, and from copy, quote and edit. Only one guide is sent.
+A widget request takes priority. For a change that names neither format,
+Conduit follows the most recent app or widget reply. Conduit shows
 it as a card with the app's icon, what it may do, **Install app** (through
 Chrome, below) and **Open** (Conduit's own viewer); **Add a shortcut
 instead** pins a launcher shortcut to the viewer, and is the main button,

@@ -211,6 +211,11 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
   downloads (`UpdateCache`, `UpdateNotifier`), Data Saver/Wi-Fi-only constraints; `GitHubReleaseClient` fetches over an HTTPS-only
   host allowlist, honors ETags, and verifies SHA-256 before `ApkInstaller` runs. `ConduitApp` only triggers `onAppOpened()` and allows
   automatic install prompts (`canPromptForUpdates()`) while `MainActivity` is open and unlocked without `AssistantActivity` overlaid.
+- **Chat format guides.** `ChatGuidance` chooses the widget or mini app
+  guide from the user's own words and the latest matching assistant reply.
+  `ChatViewModel` sends and stores the annotated turn. `MessageItem` strips
+  the guide for display, copy, quote and edit. The widget settings page
+  sends its spec and the same widget guide directly with a change request.
 - **Local widget totals.** The widget sweep runs offline when a placement
   uses Health Connect. It checks each widget's interval separately from
   its dashboard refresh. An offline sweep queues one catch-up when a
