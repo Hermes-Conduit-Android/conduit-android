@@ -30,6 +30,7 @@ import app.conduit.android.data.AgentWidgetTap
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
 import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
 /**
  * The agent-built widget provider (#365). Each placement shows one
@@ -48,9 +49,14 @@ class AgentWidgetProvider : AppWidgetProvider() {
         AgentWidgetJobService.schedulePeriodic(context)
     }
 
-    /** A resized placement: charts are drawn to its width. */
+    /** A resize can select a different file without changing the answer. */
     override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, appWidgetId: Int, newOptions: Bundle) {
         manager.updateAppWidget(appWidgetId, views(context, appWidgetId))
+        val app = context.applicationContext as? ConduitApp ?: return
+        val record = AgentWidgetStore.recordForAppWidget(context, appWidgetId) ?: return
+        if (record.spec.pictureWide != null) app.appScope.launch {
+            if (AgentWidgetPictures.fetch(context, app, record)) refreshRecord(context, record.id)
+        }
     }
 
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {
@@ -202,6 +208,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
         private const val CHART_HEIGHT_DP = 72
         private const val PADDING_DP = 14
         private const val DEFAULT_WIDTH_DP = 250
+        internal const val WIDE = 560
 
         /** The RemoteViews for one placement: placeholder when unbound, locked when App Lock is on. */
         fun views(context: Context, appWidgetId: Int): RemoteViews {
@@ -215,18 +222,24 @@ class AgentWidgetProvider : AppWidgetProvider() {
             val metrics = context.resources.displayMetrics
             // Leave room for the launcher and for the small progress strips.
             val budget = minOf(1_000_000, metrics.widthPixels * metrics.heightPixels / 2)
-            val source = AgentWidgetPictures.cached(context, record)
-            val colors = AgentWidgetColors.palette(context, shown.colors, source != null)
+            val names = sizes.associateWith { record.background(it) }
+            val sources = names.values.filterNotNull().distinct().mapNotNull { name ->
+                AgentWidgetPictures.cached(context, record, name)?.let { name to it }
+            }.toMap()
             val charts = shown.blocks.count { it is AgentWidgetBlock.Chart }
-            val chartPixels = budget / (if (source == null) 1 else 3) / sizes.size / charts.coerceAtLeast(1)
-            val pictures = source?.let {
-                AgentWidgetPictures.crops(it, sizes, metrics.density, budget - chartPixels * sizes.size * charts)
-            }
+            val chartPixels = budget / (if (sources.isEmpty()) 1 else 3) / sizes.size / charts.coerceAtLeast(1)
+            val allowance = budget - chartPixels * sizes.size * charts
+            val pictures = sources.flatMap { (name, source) ->
+                val placements = sizes.filter { names[it] == name }
+                AgentWidgetPictures.crops(source, placements, metrics.density, allowance / sources.size).toList()
+            }.toMap()
             val rtl = context.resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL
-            pictures?.entries?.distinctBy { it.value }?.forEach { (size, bitmap) ->
-                AgentWidgetPictures.shade(bitmap, size.width, requireNotNull(colors), rtl)
+            pictures.entries.distinctBy { it.value }.forEach { (size, bitmap) ->
+                val colors = requireNotNull(AgentWidgetColors.palette(context, shown.colors, true))
+                AgentWidgetPictures.shade(bitmap, size.width, colors, rtl)
             }
-            fun draw(size: SizeF) = placement(context, appWidgetId, record, shown, size, pictures?.get(size), chartPixels, colors)
+            fun draw(size: SizeF) = placement(context, appWidgetId, record, shown, size, pictures[size], chartPixels,
+                AgentWidgetColors.palette(context, shown.colors, size in pictures))
             if (sizes.size == 1) return draw(sizes.first())
             return if (Build.VERSION.SDK_INT >= 31) RemoteViews(sizes.associateWith(::draw))
             else RemoteViews(draw(sizes.first()), draw(sizes.last()))
@@ -347,8 +360,8 @@ class AgentWidgetProvider : AppWidgetProvider() {
             context: Context, id: Int, record: AgentWidgetRecord, shown: AgentWidgetSpec,
             views: RemoteViews, placementWidth: Int, height: Int, colors: AgentWidgetColors?, chartPixels: Int,
         ) {
-            val modern = record.spec.layout.isNotEmpty() || record.spec.blocks.size > 8
-            val split = placementWidth >= 560 && shown.layout.values.any { it.right }
+            val modern = record.spec.usesLayout
+            val split = placementWidth >= WIDE && shown.layout.values.any { it.right }
             val repeats = record.spec.blocks.any { it is AgentWidgetBlock.Repeat }
             val compact = (repeats || modern) && height in 1..130
             val title = shown.showTitle && !compact && id != -1

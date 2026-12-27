@@ -215,38 +215,32 @@ private val accent @Composable get() = LocalColors.current?.let { Color(it.accen
 
 @Composable
 internal fun AgentWidgetBlocks(record: AgentWidgetRecord) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val width = maxWidth.value
+        val spec = record.spec
+        val name = spec.pictureName(record.state.data ?: spec.data, width >= AgentWidgetProvider.WIDE)
+        if (spec.usesLayout || name != null || spec.colors.isNotEmpty()) PicturePreview(record, width, name)
+        else PreviewBlocks(spec, record.state)
+    }
+}
+
+@Composable
+private fun PicturePreview(record: AgentWidgetRecord, width: Float, name: String?) {
     val spec = record.spec
-    val state = record.state
-    if (spec.layout.isNotEmpty() || spec.blocks.size > 8) {
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val width = maxWidth.value
-            AndroidView(factory = { android.widget.FrameLayout(it) }, modifier = Modifier.fillMaxWidth()) { host ->
-                host.removeAllViews()
-                val views = AgentWidgetProvider.preview(host.context, record, width, null)
-                host.addView(views.apply(host.context, host))
-            }
-        }
-        return
-    }
-    val name = spec.pictureName(state.data ?: spec.data)
     val context = LocalContext.current
-    if (name == null && spec.colors.isEmpty()) {
-        PreviewBlocks(spec, state)
-        return
-    }
     var requested by remember(record, name) { mutableStateOf(false) }
     var failed by remember(record, name) { mutableStateOf(false) }
     val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
-    val bitmap by produceState<android.graphics.Bitmap?>(null, record, name, requested, rtl) {
+    val bitmap by produceState<android.graphics.Bitmap?>(null, record, name, requested, rtl, width) {
         value = if (name == null) null else withContext(Dispatchers.IO) {
             val source = if (requested) {
                 val app = context.applicationContext as? ConduitApp ?: return@withContext null
                 AgentWidgetPictures.read(app, record, name)?.let(AgentWidgetPictures::decode)
-            } else if (record.id.isNotEmpty()) AgentWidgetPictures.cached(context, record) else null
+            } else if (record.id.isNotEmpty()) AgentWidgetPictures.cached(context, record, name) else null
             if (source == null) return@withContext null
             val density = context.resources.displayMetrics.density
-            AgentWidgetPictures.crops(source, listOf(SizeF(330f, 0f)), density, 1_000_000).values.single().also {
-                AgentWidgetPictures.shade(it, 330f, requireNotNull(AgentWidgetColors.palette(context, spec.colors, true)), rtl)
+            AgentWidgetPictures.crops(source, listOf(SizeF(width, 0f)), density, 1_000_000).values.single().also {
+                AgentWidgetPictures.shade(it, width, requireNotNull(AgentWidgetColors.palette(context, spec.colors, true)), rtl)
             }
         }
         if (requested && value == null) {
@@ -255,13 +249,19 @@ internal fun AgentWidgetBlocks(record: AgentWidgetRecord) {
         }
     }
     val colors = AgentWidgetColors.palette(context, spec.colors, bitmap != null)
-    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
+    if (spec.usesLayout) {
+        AndroidView(factory = { android.widget.FrameLayout(it) }, modifier = Modifier.fillMaxWidth()) { host ->
+            host.removeAllViews()
+            val views = AgentWidgetProvider.preview(host.context, record, width, bitmap)
+            host.addView(views.apply(host.context, host))
+        }
+    } else Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
         .background(colors?.let { Color(it.background) } ?: colorResource(R.color.widget_agent_surface))) {
         bitmap?.let {
             Image(it.asImageBitmap(), null, Modifier.matchParentSize(), alignment = Alignment.TopCenter, contentScale = ContentScale.FillWidth)
         }
         CompositionLocalProvider(LocalColors provides colors) {
-            Box(Modifier.padding(14.dp)) { PreviewBlocks(spec, state) }
+            Box(Modifier.padding(14.dp)) { PreviewBlocks(spec, record.state) }
         }
     }
     if (name != null && bitmap == null && !requested) {

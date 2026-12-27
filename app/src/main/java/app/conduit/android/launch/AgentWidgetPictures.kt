@@ -1,5 +1,6 @@
 package app.conduit.android.launch
 
+import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -22,6 +23,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+internal fun AgentWidgetRecord.background(size: SizeF) =
+    spec.pictureName(state.data ?: spec.data, size.width >= AgentWidgetProvider.WIDE)
+
 internal object AgentWidgetPictures {
     private const val MAX_BYTES = 2 * 1024 * 1024
     private const val DAY = 86_400_000L
@@ -32,7 +36,19 @@ internal object AgentWidgetPictures {
 
     /** True only if the cache changed and the launcher needs another redraw. */
     suspend fun fetch(context: Context, app: ConduitApp, record: AgentWidgetRecord, retry: Boolean = false): Boolean {
-        val name = record.spec.pictureName(record.state.data ?: record.spec.data) ?: return false
+        val options = record.appWidgetId?.let { AppWidgetManager.getInstance(context).getAppWidgetOptions(it) }
+        val sizes = AgentWidgetProvider.placementSizes(options ?: android.os.Bundle())
+        val names = sizes.mapNotNullTo(mutableSetOf()) { record.background(it) }
+        var changed = false
+        for (name in names) {
+            if (fetchFile(context, app, record, name, retry)) changed = true
+        }
+        return changed
+    }
+
+    private suspend fun fetchFile(
+        context: Context, app: ConduitApp, record: AgentWidgetRecord, name: String, retry: Boolean,
+    ): Boolean {
         val file = File(AgentWidgetStore.pictureDir(context, record.id), name)
         if (System.currentTimeMillis() - file.lastModified() in 0 until DAY && (!retry || file.length() > 0)) return false
         if (AgentWidgetRefresh.dashboard(app, record, readOnly = true) == null) return false
@@ -67,8 +83,11 @@ internal object AgentWidgetPictures {
 
     private fun cacheKey(record: AgentWidgetRecord, file: File) = "${record.nonce}:${file.name}:${file.lastModified()}"
 
-    fun cached(context: Context, record: AgentWidgetRecord): Bitmap? {
-        val name = record.spec.pictureName(record.state.data ?: record.spec.data) ?: return null
+    fun cached(
+        context: Context, record: AgentWidgetRecord,
+        name: String? = record.spec.pictureName(record.state.data ?: record.spec.data),
+    ): Bitmap? {
+        if (name == null) return null
         val file = File(AgentWidgetStore.pictureDir(context, record.id), name)
         if (file.length() !in 1..MAX_BYTES.toLong()) return null
         val key = cacheKey(record, file)

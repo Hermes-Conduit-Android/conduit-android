@@ -153,7 +153,7 @@ class AgentWidgetJobService : JobService() {
         internal fun catchUpWhenOnline(context: Context) {
             val jobs = scheduler(context) ?: return
             if (jobs.getPendingJob(JOB_ONLINE) != null) return
-            if (AgentWidgetStore.all(context).none { it.appWidgetId != null && (it.spec.hasBinding || it.spec.picture != null) }) return
+            if (AgentWidgetStore.all(context).none { it.appWidgetId != null && (it.spec.hasBinding || it.spec.pictures.isNotEmpty()) }) return
             jobs.schedule(JobInfo.Builder(JOB_ONLINE, ComponentName(context, AgentWidgetJobService::class.java))
                 .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPersisted(true).build())
         }

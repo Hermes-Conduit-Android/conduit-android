@@ -1476,4 +1476,24 @@ class AgentWidgetProviderTest {
             {"type":"button","label":"Sunday","beside":true,"action":{"kind":"refresh"}}]}""")!!
         assertEquals(152, layout(pair, 180, 250).findViewById<View>(R.id.agent_button_label).width)
     }
+
+    @Test
+    fun resizeFetchesOnlyThePictureForThePlacement() = runBlocking {
+        MockWebServer().use { server ->
+            val app = signedInApp(Credentials(server.url("/").toString(), AuthMode.Token("test")))
+            val art = spec.copy(picture = "day", pictureWide = "wide",
+                pictures = mapOf("day" to "~/day.png", "wide" to "~/wide.png", "unused" to "~/other.png"))
+            val saved = AgentWidgetStore.createOrUpdate(context, art, app.dashboardRegistry.activeId()!!, "default")
+            AgentWidgetStore.bind(context, appWidgetId, saved.id)
+            for ((width, path) in listOf(721 to "~/wide.png", 378 to "~/day.png")) {
+                AppWidgetManager.getInstance(context).updateAppWidgetOptions(appWidgetId, Bundle().apply {
+                    putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, width)
+                })
+                server.enqueue(MockResponse().setResponseCode(404))
+                AgentWidgetPictures.fetch(context, app, AgentWidgetStore.get(context, saved.id)!!)
+                assertEquals(path, server.takeRequest().requestUrl!!.queryParameter("path"))
+            }
+            assertEquals(2, server.requestCount)
+        }
+    }
 }

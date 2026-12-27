@@ -616,7 +616,7 @@ class AgentWidgetTest {
     fun onlyDeclaredPictureNamesCanSelectFiles() {
         val spec = AgentWidgetParse.parse(
             """{"title":"Today","picture":"$.scene","pictures":{"dim":"~/art/dim.png","web":"https://example.invalid/a.png",
-              "path":"$.file.png","up":"../a.jpg","extra":"/art/extra.webp"},"blocks":[{"type":"text","value":"Today"}]}""",
+              "path":"$.file.png","up":"../a.jpg","a":"","b":"","c":"","d":"","e":"","f":"","extra":"/art/extra.webp"},"blocks":[{"type":"text","value":"Today"}]}""",
         )!!
         assertEquals(mapOf("dim" to "~/art/dim.png"), spec.pictures)
         assertEquals("dim", spec.pictureName(AgentWidgetParse.data("""{"scene":"dim"}""")))
@@ -820,5 +820,20 @@ class AgentWidgetTest {
             {"type":"repeat","items":"$.list","text":"$.name","beside":true}]}""")!!
         assertEquals(mapOf("b1" to AgentWidgetSpec.Layout(beside = true, right = true)), spec.layout)
         assertEquals(spec, AgentWidgetParse.fromJson(AgentWidgetParse.toJson(spec)))
+    }
+
+    @Test
+    fun widePictureUsesItsOwnSelectorAndOnlyTenFiles() {
+        val files = (1..11).joinToString { """"p$it":"~/art/p$it.png"""" }
+        val spec = AgentWidgetParse.parse("""{"title":"Day","picture":"p1","picture_wide":"$.wide",
+            "pictures":{$files},"blocks":[{"type":"text","value":"Ready"}]}""")!!
+        assertEquals(10, spec.pictures.size)
+        val data = AgentWidgetParse.data("""{"wide":"p10"}""")
+        assertEquals("p1", spec.pictureName(data))
+        assertEquals("p10", spec.pictureName(data, true))
+        assertNull(spec.pictureName(null, true))
+        assertEquals("p1", spec.copy(pictureWide = null).pictureName(data, true))
+        assertEquals(spec, AgentWidgetParse.fromJson(AgentWidgetParse.toJson(spec)))
+        assertEquals(data, AgentWidgetLogic.pageData(spec, data!!))
     }
 }

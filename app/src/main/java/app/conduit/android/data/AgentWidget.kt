@@ -60,6 +60,7 @@ data class AgentWidgetSpec(
     val colors: Map<String, String> = emptyMap(),
     val pictures: Map<String, String> = emptyMap(),
     val picture: String? = null,
+    val pictureWide: String? = null,
     val chat: Boolean = false,
     val tap: AgentWidgetTap? = null,
     val maxAge: MaxAge? = null,
@@ -68,6 +69,8 @@ data class AgentWidgetSpec(
     val layout: Map<String, Layout> = emptyMap(),
     val truncated: Boolean = false,
 ) {
+    val usesLayout get() = layout.isNotEmpty() || pictureWide != null || blocks.size > 8
+
     val hasBinding: Boolean get() = binding != null || blocks.any {
         val source = when (it) {
             is AgentWidgetBlock.Text -> it.binding
@@ -77,8 +80,8 @@ data class AgentWidgetSpec(
         source != null && source != AgentWidgetBinding.Local
     }
 
-    fun pictureName(data: JsonObject?): String? {
-        val pick = picture ?: return null
+    fun pictureName(data: JsonObject?, wide: Boolean = false): String? {
+        val pick = (if (wide) pictureWide ?: picture else picture) ?: return null
         val name = if (PATH.matches(pick)) (valueAt(pick, data) as? JsonPrimitive)?.takeIf { it.isString }?.content else pick
         return name?.takeIf { it in pictures }
     }
@@ -429,7 +432,8 @@ object AgentWidgetParse {
                 root.obj("colors")?.string(key)?.takeIf { it.matches(Regex("#[0-9A-Fa-f]{6}")) }?.let { key to it }
             }.toMap(),
             picture = root.string("picture")?.takeIf { it.length <= MAX_PATH },
-            pictures = root.obj("pictures")?.entries.orEmpty().take(4).mapNotNull { (name, value) ->
+            pictureWide = root.string("picture_wide")?.takeIf { it.length <= MAX_PATH },
+            pictures = root.obj("pictures")?.entries.orEmpty().take(10).mapNotNull { (name, value) ->
                 val path = (value as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return@mapNotNull null
                 if (!isSafeId(name) || !WorkspacePaths.isExact(path) || !WorkspacePaths.isAbsolute(path) ||
                     (path.startsWith("~") && !path.startsWith("~/")) || path.length > 512 ||
@@ -609,6 +613,7 @@ object AgentWidgetParse {
         spec.maxAge?.let { put("max_age", buildJsonObject { put("time", it.time); put("minutes", it.minutes) }) }
         if (spec.colors.isNotEmpty()) put("colors", buildJsonObject { spec.colors.forEach { (k, v) -> put(k, v) } })
         spec.picture?.let { put("picture", it) }
+        spec.pictureWide?.let { put("picture_wide", it) }
         if (spec.pictures.isNotEmpty()) put("pictures", buildJsonObject { spec.pictures.forEach { (k, v) -> put(k, v) } })
         if (spec.health.isNotEmpty()) put("health", JsonArray(spec.health.map { JsonPrimitive(it.key) }))
         if (spec.chat) put("chat", true)
@@ -964,6 +969,7 @@ object AgentWidgetLogic {
         }
         collect(spec.title)
         collect(spec.picture)
+        collect(spec.pictureWide)
         collect(spec.maxAge?.time)
         for (block in spec.blocks) {
             val rule = spec.visibility[block.id]
