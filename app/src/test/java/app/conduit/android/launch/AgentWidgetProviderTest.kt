@@ -108,6 +108,17 @@ class AgentWidgetProviderTest {
     }
 
     @Test
+    fun startupRedrawPublishesFromTheWorker() = runBlocking {
+        val spec = AgentWidgetParse.parse("""{"title":"Walk","colors":{"text":"#FFFFFF"},
+            "blocks":[{"type":"progress","value":0.5}]}""")!!
+        val record = AgentWidgetStore.createOrUpdate(context, spec, "dash", "default")
+        AgentWidgetStore.bind(context, appWidgetId, record.id)
+        kotlinx.coroutines.withContext(Dispatchers.IO) { AgentWidgetProvider.refreshAll(context) }
+        val view = org.robolectric.Shadows.shadowOf(AppWidgetManager.getInstance(context)).getViewFor(appWidgetId)
+        assertEquals("Walk", view.findViewById<TextView>(R.id.widget_agent_title).text)
+    }
+
+    @Test
     fun boundWidgetShowsItsBlocks() {
         val record = AgentWidgetStore.createOrUpdate(context, spec, "dash", "ada")
         AgentWidgetStore.bind(context, appWidgetId, record.id)

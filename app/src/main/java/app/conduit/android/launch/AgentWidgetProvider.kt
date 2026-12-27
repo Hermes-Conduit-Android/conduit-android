@@ -798,16 +798,13 @@ class AgentWidgetProvider : AppWidgetProvider() {
             refreshAll(context, widgetId)
         }
 
-        /** Measure and redraw on the main thread, including when a job finishes in the background. */
         fun refreshAll(context: Context, widgetId: String? = null) {
-            if (android.os.Looper.myLooper() != context.mainLooper) {
-                android.os.Handler(context.mainLooper).post { refreshAll(context, widgetId) }
-                return
-            }
             val manager = AppWidgetManager.getInstance(context)
             for (id in manager.getAppWidgetIds(ComponentName(context, AgentWidgetProvider::class.java))) {
                 if (widgetId != null && AgentWidgetStore.recordForAppWidget(context, id)?.id != widgetId) continue
-                manager.updateAppWidget(id, views(context, id))
+                val drawn = views(context, id)
+                if (isLocked(context)) manager.updateAppWidget(id, notice(context, tr("Locked — tap to open Conduit")))
+                else manager.updateAppWidget(id, drawn)
             }
         }
 
