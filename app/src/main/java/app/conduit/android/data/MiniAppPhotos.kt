@@ -1,0 +1,92 @@
+package app.conduit.android.data
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Rect
+import androidx.core.graphics.createBitmap
+import java.io.ByteArrayOutputStream
+import java.util.Base64
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+/** Why a question's photos can't be sent; [message] is shown to the user. */
+class MiniAppPhotoException(message: String) : Exception(message)
+
+/**
+ * The photos of a `hermes.ask(prompt, { images: [file] })`. [SCRIPT] makes them
+ * smaller in the page, so little has to cross to Conduit. [prepare] then trusts
+ * nothing about them: each is decoded here and written out as a new JPEG, which
+ * also leaves its location and other metadata behind.
+ */
+object MiniAppPhotos {
+    const val MAX_PHOTOS = 3
+    const val MAX_PHOTO_BYTES = 4 * 1024 * 1024
+    private const val MAX_PHOTO_BASE64 = (MAX_PHOTO_BYTES + 2) / 3 * 4
+
+    /** The largest request with photos: [MAX_PHOTOS] in base64, and room for the text. */
+    const val MAX_REQUEST = MAX_PHOTOS * MAX_PHOTO_BASE64 + 256 * 1024
+
+    private const val PIXEL_SIZE = PictureUpload.UNTOUCHED_PIXEL_SIZE
+
+    /**
+     * `photos(options)` for both `hermes` shims: a promise of `options.images`
+     * as base64, made smaller one at a time to spare memory. A format the page
+     * can't draw (HEIC) goes as it is, for [prepare] to try.
+     */
+    const val SCRIPT = """
+        function small(f){return createImageBitmap(f).then(function(b){
+        var s=Math.min(1,$PIXEL_SIZE/Math.max(b.width,b.height)),c=document.createElement('canvas'),x=c.getContext('2d');
+        c.width=Math.max(1,Math.round(b.width*s));c.height=Math.max(1,Math.round(b.height*s));
+        x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(b,0,0,c.width,c.height);b.close();
+        return new Promise(function(done){c.toBlob(done,'image/jpeg',0.85);});}).catch(function(){}).then(function(b){return b||f;});}
+        function photo(f){if(!(f instanceof Blob))return Promise.reject(new TypeError('Each image must be a File or a Blob'));
+        return small(f).then(function(b){return new Promise(function(res,rej){
+        if(b.size>$MAX_PHOTO_BYTES){rej(new Error('That photo is too large'));return;}
+        var r=new FileReader();r.onload=function(){res(r.result.split(',')[1]||'');};r.onerror=function(){rej(new Error('That photo can\'t be read'));};r.readAsDataURL(b);});});}
+        function photos(o){var i=o&&o.images,l=i==null?[]:i.length>=0?Array.from(i):[i];
+        if(l.length>$MAX_PHOTOS)return Promise.reject(new Error('A question can have up to $MAX_PHOTOS photos'));
+        return l.reduce(function(p,f){return p.then(function(a){return photo(f).then(function(d){a.push(d);return a;});});},Promise.resolve([]));}
+    """
+
+    /** The JPEGs to send for a page's base64 [images], or [MiniAppPhotoException] if any of them can't go. */
+    fun prepare(images: List<String>): List<ByteArray> {
+        if (images.size > MAX_PHOTOS) throw MiniAppPhotoException(trf("A question can have up to %s photos", MAX_PHOTOS))
+        if (images.any { it.length > MAX_PHOTO_BASE64 }) throw MiniAppPhotoException(tr("That photo is too large"))
+        return images.map { jpeg(it) ?: throw MiniAppPhotoException(tr("That photo can't be read")) }
+    }
+
+    private fun jpeg(base64: String): ByteArray? = try {
+        val bytes = Base64.getDecoder().decode(base64)
+        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+        if (options.outWidth <= 0 || options.outHeight <= 0) {
+            null
+        } else {
+            options.inJustDecodeBounds = false
+            options.inSampleSize = PictureUpload.sampleSize(options.outWidth, options.outHeight, PIXEL_SIZE)
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)?.let(::encode)
+        }
+    } catch (_: IllegalArgumentException) {
+        null
+    } catch (_: OutOfMemoryError) {
+        null
+    }
+
+    private fun encode(photo: Bitmap): ByteArray {
+        val scale = minOf(1f, PIXEL_SIZE.toFloat() / max(photo.width, photo.height))
+        val out = createBitmap(max(1, (photo.width * scale).roundToInt()), max(1, (photo.height * scale).roundToInt()))
+        Canvas(out).apply {
+            drawColor(Color.WHITE) // JPEG has no see-through pixels.
+            drawBitmap(photo, null, Rect(0, 0, out.width, out.height), Paint(Paint.FILTER_BITMAP_FLAG))
+        }
+        photo.recycle()
+        return ByteArrayOutputStream().use {
+            out.compress(Bitmap.CompressFormat.JPEG, PictureUpload.JPEG_QUALITY, it)
+            out.recycle()
+            it.toByteArray()
+        }
+    }
+}

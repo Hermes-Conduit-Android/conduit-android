@@ -1862,9 +1862,19 @@ class Connection(
         id: String,
         text: String,
         profile: String? = null,
+        images: List<String> = emptyList(),
+        submissionId: String? = null,
         expectedGeneration: Int? = null,
     ): JsonObject? =
-        promptSubmit(id, text, queued = false, profile = profile, expectedGeneration = expectedGeneration) as? JsonObject
+        promptSubmit(
+            id,
+            text,
+            queued = false,
+            profile = profile,
+            images = images,
+            submissionId = submissionId,
+            expectedGeneration = expectedGeneration,
+        ) as? JsonObject
 
     /**
      * `prompt.submit {session_id, text, queued: true}` (Queue, #842): Hermes
@@ -3055,29 +3065,40 @@ class Connection(
      * `attachImage` (`HermesClient.swift:5519-5534`).
      *
      * The upload budget scales with the payload, two minutes at the least
-     * (`uploadTimeout`, HermesClient.swift:1478-1482).
+     * (`uploadTimeout`, HermesClient.swift:1478-1482). [profile] and
+     * [expectedGeneration] pin it as they do a prompt.
      */
-    suspend fun attachImage(id: String, base64: String, filename: String): String? {
+    suspend fun attachImage(
+        id: String,
+        base64: String,
+        filename: String,
+        profile: String? = null,
+        expectedGeneration: Int? = null,
+    ): String? {
         val result = socket.call(
             METHOD_IMAGE_ATTACH_BYTES,
             buildJsonObject {
                 put("session_id", liveIdFor(id))
                 put("content_base64", base64)
                 put("filename", filename)
+                if (!profile.isNullOrBlank()) put("profile", profile)
             },
             timeoutMs = PictureUpload.uploadTimeoutMs(base64.length),
+            expectedGeneration = expectedGeneration,
         )
         return stringOf((result as? JsonObject)?.get("path"))
     }
 
     /** `image.detach {session_id, path}`: takes back a staged picture. */
-    suspend fun detachImage(id: String, path: String) {
+    suspend fun detachImage(id: String, path: String, profile: String? = null, expectedGeneration: Int? = null) {
         socket.call(
             METHOD_IMAGE_DETACH,
             buildJsonObject {
                 put("session_id", liveIdFor(id))
                 put("path", path)
+                if (!profile.isNullOrBlank()) put("profile", profile)
             },
+            expectedGeneration = expectedGeneration,
         )
     }
 

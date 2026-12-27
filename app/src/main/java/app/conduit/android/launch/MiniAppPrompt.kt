@@ -3,13 +3,21 @@ package app.conduit.android.launch
 import app.conduit.android.ConduitApp
 import app.conduit.android.data.Connection
 import app.conduit.android.data.MiniAppLogic
+import app.conduit.android.data.MiniAppPhotoException
 import app.conduit.android.data.MiniAppRecord
+import app.conduit.android.data.MiniAppStore
+import app.conduit.android.data.tr
 import app.conduit.android.net.SocketState
 import app.conduit.android.proto.ChatMessage
 import app.conduit.android.proto.Parse
 import app.conduit.android.proto.Role
+import java.util.Base64
+import java.util.UUID
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -34,16 +42,44 @@ data class MiniAppReply(val text: String, val sessionId: String, val reused: Boo
  * before a chat is continued; if it can't be, the call starts a new chat.
  * Every session call names the app's saved profile explicitly, so switching
  * profiles mid-call can't move it to another bot.
+ *
+ * Photos are staged in the chat first, as an ordinary message's are, and the
+ * question only goes with all of them. Hermes rewrites the text of a message
+ * with photos, so its row is found by [PhotoTurn] instead.
  */
 object MiniAppPrompt {
     private const val CONNECT_TIMEOUT_MS = 15_000L
     private const val REPLY_TIMEOUT_MS = 90_000L
+    /** Hermes may describe each photo in words before the model starts. */
+    private const val PHOTOS_REPLY_TIMEOUT_MS = 180_000L
+    private const val UPLOAD_TIMEOUT_MS = 60_000L
+    private const val DETACH_TIMEOUT_MS = 5_000L
     private const val POLL_MS = 1_500L
 
     /** The ids of the chat's messages before the call; anything else is new. */
     internal data class Baseline(val ids: Set<String>)
 
-    suspend fun ask(app: ConduitApp, record: MiniAppRecord, prompt: String, stillOwned: () -> Boolean): MiniAppReply? =
+    /**
+     * What names a question with photos in the chat: the id it was submitted
+     * with, which Hermes keeps with the message, or, for one that doesn't, the
+     * [paths] Hermes gave its photos, which its text or pictures name.
+     */
+    internal data class PhotoTurn(val submissionId: String, val paths: List<String>) {
+        fun owns(msg: ChatMessage): Boolean =
+            if (msg.submissionId != null) {
+                msg.submissionId == submissionId
+            } else {
+                paths.isNotEmpty() && paths.all { path -> path in msg.text || msg.attachments.any { it.uri == path } }
+            }
+    }
+
+    suspend fun ask(
+        app: ConduitApp,
+        record: MiniAppRecord,
+        prompt: String,
+        photos: List<ByteArray>,
+        stillOwned: () -> Boolean,
+    ): MiniAppReply? =
         run(
             connection = app.connection,
             baseUrl = app.dashboardRegistry.entry(record.dashboardId)?.baseUrl,
@@ -51,6 +87,8 @@ object MiniAppPrompt {
             profile = record.profile,
             title = record.spec.title,
             reuseSessionId = MiniAppLogic.reusableSession(record),
+            photos = photos,
+            leaveSession = { MiniAppStore.leaveSession(app, record.id, record.instance) },
             stillOwned = stillOwned,
         )
 
@@ -61,7 +99,9 @@ object MiniAppPrompt {
         profile: String,
         title: String,
         reuseSessionId: String?,
-        timeoutMs: Long = REPLY_TIMEOUT_MS,
+        photos: List<ByteArray> = emptyList(),
+        leaveSession: () -> Unit = {},
+        timeoutMs: Long = if (photos.isEmpty()) REPLY_TIMEOUT_MS else PHOTOS_REPLY_TIMEOUT_MS,
         stillOwned: () -> Boolean,
     ): MiniAppReply? {
         if (baseUrl == null) return null
@@ -101,17 +141,66 @@ object MiniAppPrompt {
             rpcOrNull { connection.renameSession(live, title.take(60), scope, expectedGeneration = gen) }
         }
         if (!bound()) return null
-        if (rpcOrNull { connection.sendPromptResult(live, prompt, scope, expectedGeneration = gen); Unit } == null) return null
+        val turn = if (photos.isEmpty()) {
+            if (rpcOrNull { connection.sendPromptResult(live, prompt, scope, expectedGeneration = gen); Unit } == null) return null
+            null
+        } else {
+            sendWithPhotos(connection, live, prompt, scope, gen, photos, ::bound, leaveSession) ?: return null
+        }
         val sessionId = stored ?: live
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
             delay(POLL_MS)
             if (!bound()) return null
-            val messages = transcript(connection, sessionId, scope, baseUrl, prompt, baseline) ?: continue
+            val messages = transcript(connection, sessionId, scope, baseUrl, prompt, baseline, turn) ?: continue
             if (!bound()) return null
-            replyTo(messages, prompt, baseline)?.let { return MiniAppReply(it, sessionId, reused = baseline != null) }
+            replyTo(messages, prompt, baseline, turn)?.let { return MiniAppReply(it, sessionId, reused = baseline != null) }
         }
         return null
+    }
+
+    /**
+     * Stages [photos] in the chat and submits [prompt] with them; null when the
+     * submit failed or the app lost its access. Hermes sends whatever is still
+     * staged with the chat's next message, so if this one doesn't go the photos
+     * are taken back, and the app leaves the chat in case that fails too.
+     */
+    private suspend fun sendWithPhotos(
+        connection: Connection,
+        live: String,
+        prompt: String,
+        profile: String,
+        gen: Int,
+        photos: List<ByteArray>,
+        bound: () -> Boolean,
+        leaveSession: () -> Unit,
+    ): PhotoTurn? {
+        val paths = mutableListOf<String>()
+        var sent = false
+        try {
+            withTimeoutOrNull(UPLOAD_TIMEOUT_MS) {
+                photos.forEachIndexed { index, jpeg ->
+                    if (!bound()) return@withTimeoutOrNull
+                    val base64 = Base64.getEncoder().encodeToString(jpeg)
+                    val path = rpcOrNull { connection.attachImage(live, base64, "photo-${index + 1}.jpg", profile, gen) }
+                    paths += path?.takeIf { it.isNotBlank() } ?: return@withTimeoutOrNull
+                }
+            }
+            if (!bound()) return null
+            if (paths.size < photos.size) throw MiniAppPhotoException(tr("The photo couldn't be sent, so the question wasn't either. Try again."))
+            val turn = PhotoTurn(UUID.randomUUID().toString(), paths)
+            sent = rpcOrNull { connection.sendPromptResult(live, prompt, profile, paths, turn.submissionId, gen); Unit } != null
+            return turn.takeIf { sent }
+        } finally {
+            if (!sent) {
+                withContext(NonCancellable) {
+                    withContext(Dispatchers.IO) { leaveSession() }
+                    withTimeoutOrNull(DETACH_TIMEOUT_MS) {
+                        paths.forEach { rpcOrNull { connection.detachImage(live, it, profile, gen) } }
+                    }
+                }
+            }
+        }
     }
 
     /**
@@ -123,8 +212,8 @@ object MiniAppPrompt {
      * no answer. Without an identifiable message of its own, there is no
      * answer: a timeout is better than someone else's reply.
      */
-    internal fun replyTo(messages: List<ChatMessage>, prompt: String, baseline: Baseline?): String? {
-        val matches = ownMatches(messages, prompt, baseline)
+    internal fun replyTo(messages: List<ChatMessage>, prompt: String, baseline: Baseline?, turn: PhotoTurn? = null): String? {
+        val matches = ownMatches(messages, prompt, baseline, turn)
         if (matches.size != 1) return null
         val mine = matches.single()
         return messages.drop(mine + 1)
@@ -133,11 +222,11 @@ object MiniAppPrompt {
             ?.text?.trim()
     }
 
-    /** Indexes of this call's own user rows: new rows with the prompt's exact text. */
-    private fun ownMatches(messages: List<ChatMessage>, prompt: String, baseline: Baseline?): List<Int> {
+    /** Indexes of this call's own user rows: new rows with the prompt's exact text, or with its photos ([turn]). */
+    private fun ownMatches(messages: List<ChatMessage>, prompt: String, baseline: Baseline?, turn: PhotoTurn?): List<Int> {
         val asked = prompt.trim()
         return messages.withIndex().filter { (_, msg) ->
-            msg.role == Role.User && msg.text.trim() == asked && (baseline == null || msg.id !in baseline.ids)
+            msg.role == Role.User && (turn?.owns(msg) ?: (msg.text.trim() == asked)) && (baseline == null || msg.id !in baseline.ids)
         }.map { it.index }
     }
 
@@ -174,6 +263,7 @@ object MiniAppPrompt {
         dashboardScope: String,
         prompt: String,
         baseline: Baseline?,
+        turn: PhotoTurn? = null,
     ): List<ChatMessage>? {
         var read = emptyList<JsonElement>()
         var offset = 0
@@ -196,7 +286,7 @@ object MiniAppPrompt {
             if (rows == null) return if (page == 0) null else Parse.transcript(JsonArray(read))
             val combined = mergeRows(rows.toList(), read)
             val messages = Parse.transcript(JsonArray(combined))
-            if (ownMatches(messages, prompt, baseline).isNotEmpty() || rows.isEmpty() || combined.size == read.size) return messages
+            if (ownMatches(messages, prompt, baseline, turn).isNotEmpty() || rows.isEmpty() || combined.size == read.size) return messages
             read = combined
             offset += rows.size
         }
