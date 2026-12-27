@@ -621,6 +621,8 @@ class AgentWidgetTest {
         assertEquals(mapOf("dim" to "~/art/dim.png"), spec.pictures)
         assertEquals("dim", spec.pictureName(AgentWidgetParse.data("""{"scene":"dim"}""")))
         assertNull(spec.pictureName(AgentWidgetParse.data("""{"scene":"~/art/dim.png"}""")))
+        val long = AgentWidgetParse.toJson(spec).toString().replace("$.scene", "$." + "a".repeat(120))
+        assertNull(AgentWidgetParse.parse(long)!!.picture)
         val relative = AgentWidgetParse.parse(AgentWidgetParse.toJson(spec).toString().replace("~/art", "art"))!!
         assertTrue(relative.pictures.isEmpty())
         assertEquals(1, relative.blocks.size)

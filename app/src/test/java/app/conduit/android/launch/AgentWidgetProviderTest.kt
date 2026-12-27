@@ -868,13 +868,13 @@ class AgentWidgetProviderTest {
         assertNull(AgentWidgetPictures.decode(ByteArray(3_000_000)))
         assertNull(AgentWidgetPictures.decode(byteArrayOf(1)))
         MockWebServer().use { server ->
-            val credentials = Credentials(server.url("/").toString(), AuthMode.Token("test"), profile = "garden")
+            val credentials = Credentials(server.url("/").toString(), AuthMode.Token("test"), profile = "other")
             val app = signedInApp(credentials)
             val registry = app.dashboardRegistry
             val picture = spec.copy(pictures = mapOf("dim" to "~/art/dim.png"), picture = "dim")
             val record = AgentWidgetStore.createOrUpdate(context, picture, registry.activeId()!!, "garden")
             server.enqueue(MockResponse().setBody("""{"dataUrl":"data:image/png;base64,${java.util.Base64.getEncoder().encodeToString(bytes)}"}"""))
-            AgentWidgetPictures.fetch(context, app, record.copy(profile = "other"))
+            AgentWidgetPictures.fetch(context, app, record.copy(dashboardId = "other"))
             assertEquals(0, server.requestCount)
             repeat(2) { AgentWidgetPictures.fetch(context, app, record) }
             assertEquals(1, server.requestCount)
@@ -886,15 +886,21 @@ class AgentWidgetProviderTest {
             val bitmap = AgentWidgetPictures.crops(loaded, listOf(size), 1f, 1_000_000).getValue(size)
             assertEquals(120, bitmap.height)
             assertEquals(android.graphics.Color.RED, bitmap.getPixel(100, 119))
+            val cached = java.io.File(AgentWidgetStore.pictureDir(context, record.id), "dim")
+            cached.setLastModified(1)
+            server.enqueue(MockResponse().setResponseCode(503))
+            repeat(2) { AgentWidgetPictures.fetch(context, app, record) }
+            assertEquals(2, server.requestCount)
+            assertNotNull(AgentWidgetPictures.cached(context, record))
             AgentWidgetStore.delete(context, record.id)
             assertNull(AgentWidgetPictures.cached(context, record))
 
             val next = AgentWidgetStore.createOrUpdate(context, picture, registry.activeId()!!, "garden")
             repeat(2) { server.enqueue(MockResponse().setResponseCode(404)) }
             repeat(2) { AgentWidgetPictures.fetch(context, app, next) }
-            assertEquals(2, server.requestCount)
-            AgentWidgetPictures.fetch(context, app, next, retry = true)
             assertEquals(3, server.requestCount)
+            AgentWidgetPictures.fetch(context, app, next, retry = true)
+            assertEquals(4, server.requestCount)
         }
     }
 
@@ -1062,6 +1068,7 @@ class AgentWidgetProviderTest {
             }
             val left = shaded(false)
             val right = shaded(true)
+            assertEquals(colors.background, left.getPixel(150, 199))
             if (android.os.Build.VERSION.SDK_INT < 31) assertEquals(0, left.getPixel(0, 0))
             for (bitmap in listOf(left, right)) {
                 for (x in listOf(24, 150, 275)) for (y in listOf(10, 100, 190)) {

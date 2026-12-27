@@ -409,7 +409,7 @@ object AgentWidgetParse {
             colors = listOf("background", "text", "button", "accent").mapNotNull { key ->
                 root.obj("colors")?.string(key)?.takeIf { it.matches(Regex("#[0-9A-Fa-f]{6}")) }?.let { key to it }
             }.toMap(),
-            picture = root.string("picture"),
+            picture = root.string("picture")?.takeIf { it.length <= MAX_PATH },
             pictures = root.obj("pictures")?.entries.orEmpty().take(4).mapNotNull { (name, value) ->
                 val path = (value as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return@mapNotNull null
                 if (!isSafeId(name) || !WorkspacePaths.isExact(path) || !WorkspacePaths.isAbsolute(path) ||

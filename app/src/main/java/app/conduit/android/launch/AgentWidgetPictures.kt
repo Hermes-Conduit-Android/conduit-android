@@ -18,6 +18,9 @@ import java.io.File
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 internal object AgentWidgetPictures {
     private const val MAX_BYTES = 2 * 1024 * 1024
@@ -32,17 +35,19 @@ internal object AgentWidgetPictures {
         val name = record.spec.pictureName(record.state.data ?: record.spec.data) ?: return false
         val file = File(AgentWidgetStore.pictureDir(context, record.id), name)
         if (System.currentTimeMillis() - file.lastModified() in 0 until DAY && (!retry || file.length() > 0)) return false
-        if (AgentWidgetRefresh.dashboard(app, record) == null) return false
+        if (AgentWidgetRefresh.dashboard(app, record, readOnly = true) == null) return false
         val bytes = read(app, record, name)
-        val source = bytes?.let(::decode)
+        val source = withContext(Dispatchers.IO) { bytes?.let(::decode) }
         return synchronized(AgentWidgetStore) {
             val latest = AgentWidgetStore.get(context, record.id)
             if (latest?.nonce != record.nonce || latest.spec != record.spec) return false
             runCatching {
                 file.parentFile?.mkdirs()
                 // An empty file records a failed read until the next day or a manual refresh.
-                if (source == null) file.writeBytes(byteArrayOf()) else {
-                    file.writeBytes(bytes)
+                if (source == null) {
+                    if (!file.createNewFile()) file.setLastModified(System.currentTimeMillis())
+                } else {
+                    file.writeBytes(requireNotNull(bytes))
                     decoded.put(cacheKey(record, file), source)
                 }
             }.isSuccess
@@ -51,7 +56,7 @@ internal object AgentWidgetPictures {
 
     suspend fun read(app: ConduitApp, record: AgentWidgetRecord, name: String): ByteArray? = try {
         val path = record.spec.pictures.getValue(name)
-        val scope = AgentWidgetRefresh.dashboard(app, record)
+        val scope = AgentWidgetRefresh.dashboard(app, record, readOnly = true)
         scope?.let { app.connection.workspaceApi(it) }?.fileBytes(path, record.profile, 3 * 1024 * 1024)
             ?.takeIf { it.size in 1..MAX_BYTES }
     } catch (e: CancellationException) {
@@ -67,7 +72,14 @@ internal object AgentWidgetPictures {
         val file = File(AgentWidgetStore.pictureDir(context, record.id), name)
         if (file.length() !in 1..MAX_BYTES.toLong()) return null
         val key = cacheKey(record, file)
-        return decoded.get(key) ?: runCatching { decode(file.readBytes()) }.getOrNull()?.also { decoded.put(key, it) }
+        decoded.get(key)?.let { return it }
+        fun load() = runCatching { decode(file.readBytes()) }.getOrNull()?.also { decoded.put(key, it) }
+        val app = context.applicationContext as? ConduitApp
+        if (app == null || android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) return load()
+        app.appScope.launch(Dispatchers.IO) {
+            if (load() != null) AgentWidgetProvider.refreshRecord(app, record.id)
+        }
+        return null
     }
 
     fun decode(bytes: ByteArray): Bitmap? {
@@ -93,6 +105,9 @@ internal object AgentWidgetPictures {
             shader = LinearGradient(if (rtl) 0f else width, 0f, if (rtl) width else 0f, height,
                 colors.overlay(), colors.background, Shader.TileMode.CLAMP)
         }
+        canvas.drawPaint(paint)
+        paint.shader = LinearGradient(0f, height * 0.7f, 0f, height - 0.5f,
+            colors.background and 0xffffff, colors.background, Shader.TileMode.CLAMP)
         canvas.drawPaint(paint)
         if (Build.VERSION.SDK_INT < 31) {
             val radius = 22f * width / widthDp
