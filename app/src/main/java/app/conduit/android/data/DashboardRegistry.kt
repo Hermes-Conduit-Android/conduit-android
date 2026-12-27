@@ -123,6 +123,13 @@ class DashboardRegistry(
     @Volatile var onRenewedLate: ((id: String, from: AuthMode?, renewed: Credentials) -> Unit)? = null
 
     @Volatile private var state: SavedDashboardRegistryState = load()
+    private val _dashboards = MutableStateFlow(state.dashboards)
+    val dashboardsFlow: StateFlow<List<SavedDashboardEntry>> = _dashboards.asStateFlow()
+    private var creationSeq = 0L
+    private val createdAtSeq = mutableMapOf<String, Long>()
+
+    /** Monotonic counter incremented each time [upsert] creates a new dashboard entry. */
+    @Synchronized fun creationSequence(): Long = creationSeq
 
     private val _revision = MutableStateFlow(0)
 
@@ -140,6 +147,7 @@ class DashboardRegistry(
 
     private fun commit(next: SavedDashboardRegistryState) {
         state = next
+        _dashboards.value = next.dashboards
         storage.write(json.encodeToString(SavedDashboardRegistryState.serializer(), next))
         _revision.value += 1
     }
@@ -165,6 +173,7 @@ class DashboardRegistry(
     @Synchronized fun upsert(c: Credentials) {
         val existing = find(c.baseUrl)
         val entry = entryFor(c, existing)
+        if (existing == null) createdAtSeq[entry.id] = ++creationSeq
         commit(
             SavedDashboardRegistryState(
                 activeId = entry.id,
@@ -256,6 +265,7 @@ class DashboardRegistry(
 
     @Synchronized fun remove(id: String) {
         val removed = entry(id)
+        createdAtSeq.remove(id)
         val left = state.dashboards.filterNot { it.id == id }
         // A group of two falls to none: the one left would otherwise join whatever is combined next (iOS #4709).
         val groupEnds = removed?.combined == true && left.count { it.combined } == 1
@@ -273,6 +283,23 @@ class DashboardRegistry(
         commit(state.copy(dashboards = state.dashboards.map { if (it.id == id) it.copy(name = name.trim()) else it }))
     }
 
+    /**
+     * Names the dashboard at [baseUrl] when unnamed and no other saved dashboard shares [name]
+     * (case/diacritic-insensitively). When [createdAfter] is provided, only names an entry
+     * created strictly after that [creationSequence] checkpoint so a code cannot label a
+     * dashboard that existed before the attempt (while surviving extra saves of the same
+     * newly created entry, such as token or cookie rotation).
+     */
+    @Synchronized fun renameIfUnique(baseUrl: String, name: String, createdAfter: Long? = null) {
+        val clean = name.trim().ifEmpty { return }
+        val target = find(baseUrl) ?: return
+        if (createdAfter != null && (createdAtSeq[target.id] ?: 0L) <= createdAfter) return
+        if (target.name.isNotBlank()) return
+        val folded = foldLabel(clean)
+        if (state.dashboards.any { it.id != target.id && foldLabel(it.displayName) == folded }) return
+        rename(target.id, clean)
+    }
+
     /** Settings > Saved Dashboards > Combine Dashboards: switches [id] in or out of the group. */
     @Synchronized fun setCombined(id: String, on: Boolean) {
         if (entry(id)?.combined == on) return
@@ -286,6 +313,19 @@ class DashboardRegistry(
     fun takeSignIn(id: String): Credentials? {
         onSignInTaken?.invoke(id)
         return entry(id)?.credentials()
+    }
+
+    companion object {
+        internal fun key(baseUrl: String): String = try {
+            DashboardUrl.normalize(baseUrl.trim()).trimEnd('/').lowercase()
+        } catch (_: IllegalArgumentException) {
+            baseUrl.trim().trimEnd('/').lowercase()
+        }
+
+        internal fun foldLabel(text: String): String =
+            java.text.Normalizer.normalize(text.trim(), java.text.Normalizer.Form.NFD)
+                .filter { Character.getType(it) != Character.NON_SPACING_MARK.toInt() }
+                .lowercase(java.util.Locale.ROOT)
     }
 
     /** Chooses the active dashboard (a switch, set at intent as iOS does). */
@@ -316,12 +356,6 @@ class DashboardRegistry(
 
     /** Whether biometric unlock guards any saved sign-in. */
     @Synchronized fun anyRequiresBiometric(): Boolean = state.dashboards.any { it.signedIn && it.requireBiometric }
-
-    private fun key(baseUrl: String): String = try {
-        DashboardUrl.normalize(baseUrl.trim()).trimEnd('/').lowercase()
-    } catch (e: IllegalArgumentException) {
-        baseUrl.trim().trimEnd('/').lowercase()
-    }
 }
 
 /**
