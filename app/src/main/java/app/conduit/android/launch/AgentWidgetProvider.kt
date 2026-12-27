@@ -9,6 +9,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.util.SizeF
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.RemoteViews
@@ -176,9 +177,39 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 ?: return notice(context, tr("Ask your agent in chat to make a widget, then pin it."))
             // Nothing the agent wrote, not even the title, while App Lock is up.
             if (isLocked(context)) return notice(context, tr("Locked — tap to open Conduit"))
+            val options = AppWidgetManager.getInstance(context).getAppWidgetOptions(appWidgetId)
+            val sizes = placementSizes(options)
+            val shown = record.shown
+            fun draw(size: SizeF) = placement(context, appWidgetId, record, shown, size)
+            if (sizes.size == 1) return draw(sizes.first())
+            return if (Build.VERSION.SDK_INT >= 31) RemoteViews(sizes.associateWith(::draw))
+            else RemoteViews(draw(sizes.first()), draw(sizes.last()))
+        }
+
+        @Suppress("DEPRECATION")
+        internal fun placementSizes(options: Bundle): List<SizeF> {
+            if (Build.VERSION.SDK_INT >= 31) {
+                val sizes = options.getParcelableArrayList<SizeF>(AppWidgetManager.OPTION_APPWIDGET_SIZES)
+                    .orEmpty().filter { it.width > 0 && it.height > 0 }.distinct().take(4)
+                if (sizes.isNotEmpty()) return sizes
+            }
+            fun dim(key: String) = options.getInt(key).takeIf { it > 0 }?.toFloat()
+            val w = dim(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH)
+            val h = dim(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT)
+            val wide = dim(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH)
+            val tall = dim(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT)
+            val portrait = SizeF(w ?: wide ?: DEFAULT_WIDTH_DP.toFloat(), tall ?: h ?: 0f)
+            if (Build.VERSION.SDK_INT >= 31 && h == null && tall == null) return listOf(portrait)
+            return listOf(SizeF(wide ?: portrait.width, h ?: portrait.height), portrait).distinct()
+        }
+
+        private fun placement(
+            context: Context, appWidgetId: Int, record: AgentWidgetRecord, shown: AgentWidgetSpec, size: SizeF,
+        ): RemoteViews {
+            val width = size.width.roundToInt().coerceIn(100, 1200)
+            val height = size.height.roundToInt()
             val views = RemoteViews(context.packageName, R.layout.widget_agent)
             views.removeAllViews(R.id.widget_agent_blocks)
-            val shown = record.shown
             val colors = shown.colors.takeIf { it.isNotEmpty() }?.let { AgentWidgetColors(context, it) }
             views.setInt(R.id.widget_agent_fill, "setBackgroundColor", colors?.background ?: 0)
             if (colors != null) {
@@ -188,9 +219,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 views.setColorRes(context, R.id.widget_agent_title, "setTextColor", R.color.widget_agent_text)
                 views.setColorRes(context, R.id.widget_agent_footer, "setTextColor", R.color.widget_agent_text_secondary)
             }
-            val height = AppWidgetManager.getInstance(context).getAppWidgetOptions(appWidgetId)
-                .getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT)
-            val picture = AgentWidgetPictures.cached(context, record, contentWidthDp(context, appWidgetId) + 2 * PADDING_DP, height)
+            val picture = AgentWidgetPictures.cached(context, record, width, height)
             views.setViewVisibility(R.id.widget_agent_picture, if (picture == null) View.GONE else View.VISIBLE)
             views.setImageViewBitmap(R.id.widget_agent_picture, picture)
             views.setTextViewText(R.id.widget_agent_title, shown.title)
@@ -219,15 +248,14 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 views.setOnClickPendingIntent(R.id.widget_agent_undo,
                     tap(context, appWidgetId, record.id, undo.started.toString(), TAP_UNDO, undo.actionKey, record.nonce))
             }
-            addBlocks(context, appWidgetId, record, shown, views, height, colors)
+            addBlocks(context, appWidgetId, record, shown, views, width - 2 * PADDING_DP, height, colors)
             return views
         }
 
         private fun addBlocks(
             context: Context, id: Int, record: AgentWidgetRecord, shown: AgentWidgetSpec,
-            views: RemoteViews, height: Int, colors: AgentWidgetColors?,
+            views: RemoteViews, width: Int, height: Int, colors: AgentWidgetColors?,
         ) {
-            val width = contentWidthDp(context, id)
             val repeats = shown.blocks.any { it is AgentWidgetBlock.Repeat }
             val compact = repeats && height in 1 until 130
             val title = shown.showTitle && !compact
@@ -249,7 +277,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 // Keep 48dp for the text and a 48dp target plus 4dp gap for each button.
                 val stacked = block is AgentWidgetBlock.Repeat &&
                     (block.headline || width < 48 + 52 * block.buttons.size)
-                val row = blockView(context, id, record, block, stacked)
+                val row = blockView(context, id, record, block, stacked, width)
                 colors?.apply(row, block)
                 val child = parent?.let { row.apply(context, it) }
                 child?.measure(exact(width), 0)
@@ -272,7 +300,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
             }
         }
 
-        private fun blockView(context: Context, appWidgetId: Int, record: AgentWidgetRecord, block: AgentWidgetBlock, stacked: Boolean): RemoteViews =
+        private fun blockView(context: Context, appWidgetId: Int, record: AgentWidgetRecord, block: AgentWidgetBlock, stacked: Boolean, width: Int): RemoteViews =
             when (block) {
                 is AgentWidgetBlock.Text -> RemoteViews(context.packageName, R.layout.widget_agent_text).apply {
                     setTextOrHide(R.id.agent_text_label, block.label)
@@ -307,7 +335,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 is AgentWidgetBlock.Chart -> RemoteViews(context.packageName, R.layout.widget_agent_chart).apply {
                     setTextOrHide(R.id.agent_chart_label, block.label)
                     val density = context.resources.displayMetrics.density
-                    setImageViewBitmap(R.id.agent_chart_image, AgentWidgetChart.bitmap(block, contentWidthDp(context, appWidgetId), CHART_HEIGHT_DP, density))
+                    setImageViewBitmap(R.id.agent_chart_image, AgentWidgetChart.bitmap(block, width, CHART_HEIGHT_DP, density))
                     setColorRes(context, R.id.agent_chart_image, "setColorFilter", R.color.widget_agent_accent)
                     setContentDescription(R.id.agent_chart_image, AgentWidgetLogic.chartDescription(block))
                     setTextOrHide(R.id.agent_chart_caption, block.caption)
@@ -380,13 +408,6 @@ class AgentWidgetProvider : AppWidgetProvider() {
         private fun RemoteViews.setColorRes(context: Context, id: Int, method: String, color: Int) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) setColor(id, method, color)
             else setInt(id, method, context.getColor(color))
-        }
-
-        /** How wide a block is in this placement; a launcher that hasn't said yet gets the default size. */
-        private fun contentWidthDp(context: Context, appWidgetId: Int): Int {
-            val width = AppWidgetManager.getInstance(context).getAppWidgetOptions(appWidgetId)
-                .getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH)
-            return (if (width > 0) width else DEFAULT_WIDTH_DP).coerceIn(100, 600) - 2 * PADDING_DP
         }
 
         /** A widget with nothing of the agent's: just [text], and a tap anywhere opens Conduit. */

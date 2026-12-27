@@ -11,6 +11,7 @@ import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
 import android.graphics.drawable.BitmapDrawable
 import android.os.Bundle
+import android.util.SizeF
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -957,5 +958,26 @@ class AgentWidgetProviderTest {
             assertEquals("garden", server.takeRequest().requestUrl!!.queryParameter("profile"))
             assertTrue(AgentWidgetStore.get(context, record.id)!!.shown.blocks.isEmpty())
         }
+    }
+
+    @Test
+    @Config(sdk = [28, 35])
+    fun placementsPairPortraitWidthWithTallHeightAndPreferReportedSizes() {
+        val options = Bundle().apply {
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 330)
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, 500)
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 130)
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 450)
+        }
+        assertEquals(listOf(SizeF(500f, 130f), SizeF(330f, 450f)), AgentWidgetProvider.placementSizes(options))
+        if (android.os.Build.VERSION.SDK_INT >= 31) {
+            val sizes = ArrayList((1..6).map { SizeF(330f, 200f + it * 10) })
+            options.putParcelableArrayList(AppWidgetManager.OPTION_APPWIDGET_SIZES, sizes)
+            assertEquals(sizes.take(4), AgentWidgetProvider.placementSizes(options))
+        }
+        val record = AgentWidgetStore.createOrUpdate(context, todayWidget, "dash", "default")
+        AgentWidgetStore.bind(context, appWidgetId, record.id)
+        AppWidgetManager.getInstance(context).updateAppWidgetOptions(appWidgetId, options)
+        assertTrue(rows().childCount > 0)
     }
 }
