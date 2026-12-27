@@ -1093,6 +1093,24 @@ class ChatViewModelTest {
     }
 
     @Test
+    fun `an inline approval replaced by another command ends and leaves the new one's notification`() = runTest {
+        val conn = FakeConnection()
+        conn.resumeErrorsById["hook-1"] = notFound()
+        conn.waitingApprovalOutcome = ApprovalAnswerOutcome.Changed
+        WaitingApprovalHandoff.put("hook-1", WaitingChatOpen(approval = waitingApproval(), approvalTap = true))
+        val events = mutableListOf<ChatNotificationEvent>()
+        val vm = ChatViewModel.forStored(conn, "hook-1", onNotificationEvent = { events += it })
+        advanceUntilIdle()
+
+        vm.answerApproval("once")
+        advanceUntilIdle()
+
+        assertEquals(ApprovalStatus.Expired, vm.state.value.approval?.status)
+        assertEquals("Hermes is waiting on another command now. Tap to review it.", vm.state.value.error)
+        assertTrue(settledRequests(events).isEmpty())
+    }
+
+    @Test
     fun `an inline approval that could not be sent stays answerable`() = runTest {
         val conn = FakeConnection()
         conn.resumeErrorsById["hook-1"] = notFound()

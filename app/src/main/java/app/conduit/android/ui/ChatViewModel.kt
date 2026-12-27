@@ -2701,6 +2701,9 @@ class ChatViewModel(
                     } else if (outcome == ApprovalAnswerOutcome.NotWaiting) {
                         // Its answer would be refused every time: the card says so and takes no more.
                         ChatReducer.expireApproval(s, approval, waitingAnswerError)
+                    } else if (outcome == ApprovalAnswerOutcome.Changed) {
+                        // The chat waits on another command: this card ended too, and the banner says why.
+                        ChatReducer.expireApproval(s, approval).copy(error = failure)
                     } else {
                         s.copy(approval = shown.copy(status = ApprovalStatus.Pending), error = failure)
                     }
