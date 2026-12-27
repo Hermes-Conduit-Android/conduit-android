@@ -68,7 +68,7 @@ class AgentWidgetJobService : JobService() {
                     savePage(this@AgentWidgetJobService, app, extras)
                 } else if (actionKey != null && widgetId != null && blockId != null && nonce != null) {
                     runPromptAction(app, widgetId, nonce, blockId, actionKey, extras)
-                } else {
+                } else if (nonce == null || AgentWidgetStore.get(this@AgentWidgetJobService, widgetId.orEmpty())?.nonce == nonce) {
                     val online = getSystemService(ConnectivityManager::class.java)?.activeNetwork != null
                     if (!online && jobId == JOB_ID_REFRESH) catchUpWhenOnline(this@AgentWidgetJobService)
                     AgentWidgetRefresh.refresh(this@AgentWidgetJobService, app, widgetId, extras.getBoolean("manual"), online)
@@ -141,7 +141,6 @@ class AgentWidgetJobService : JobService() {
         const val JOB_ID_REFRESH_NOW = 42111
         internal const val JOB_REDRAW = 42112
         internal const val JOB_ONLINE = 42113
-        internal const val JOB_AFTER_SAVE = 42114
         private const val JOB_ID_ACTION_FIRST = 42200
         private const val JOB_ID_ACTION_SLOTS = 500
         private const val REFRESHING_MIN_MS = 800L
@@ -247,11 +246,26 @@ class AgentWidgetJobService : JobService() {
             }, delay.coerceAtLeast(0))
         }
 
-        fun refreshNow(context: Context, widgetId: String?, manual: Boolean = false, jobId: Int = JOB_ID_REFRESH_NOW) {
+        fun refreshNow(context: Context, widgetId: String?, manual: Boolean = false) =
+            scheduleRefresh(context, widgetId, manual)
+
+        /** After a page save or Undo: one job per widget record, so saves on two widgets each refresh their own. */
+        private fun refreshAfterSave(context: Context, record: AgentWidgetRecord) {
+            val pending = scheduler(context)?.allPendingJobs.orEmpty().firstOrNull {
+                it.extras.getString(AgentWidgetProvider.EXTRA_NONCE) == record.nonce && !it.extras.containsKey(EXTRA_ACTION_KEY)
+            }
+            scheduleRefresh(context, record.id, jobId = pending?.id ?: nextActionJobId(context), nonce = record.nonce)
+        }
+
+        private fun scheduleRefresh(
+            context: Context, widgetId: String?, manual: Boolean = false,
+            jobId: Int = JOB_ID_REFRESH_NOW, nonce: String? = null,
+        ) {
             val s = scheduler(context) ?: return
             if (manual && widgetId != null) showRefreshing(context.applicationContext, widgetId)
             val extras = PersistableBundle().apply {
                 widgetId?.let { putString(AgentWidgetProvider.EXTRA_WIDGET_ID, it) }
+                nonce?.let { putString(AgentWidgetProvider.EXTRA_NONCE, it) }
                 putBoolean("manual", manual)
             }
             val local = AgentWidgetStore.all(context).any { (widgetId == null || it.id == widgetId) && it.spec.health.isNotEmpty() }
@@ -389,10 +403,10 @@ class AgentWidgetJobService : JobService() {
                 if (extras.containsKey(UNDO)) {
                     if (state.undoing[key] != started) return@update latest
                     refresh = error == null && latest.spec.binding is AgentWidgetBinding.Page
-                    // If Undo ran first, retire the queued save before releasing the lock.
+                    // If Undo ran first, retire its own queued save before releasing the lock, not a later tap's.
                     return@update latest.copy(state = state.copy(
                         undoing = state.undoing - key,
-                        saving = if (error == null) state.saving - key else state.saving,
+                        saving = if (error == null && state.saving[key] == started) state.saving - key else state.saving,
                         hidden = if (error == null) state.hidden - key else state.hidden,
                         error = if (error == null) null else trf("Couldn't undo. %s", error),
                     ))
@@ -414,7 +428,7 @@ class AgentWidgetJobService : JobService() {
                 ))
             }
             AgentWidgetProvider.refreshRecord(context, record.id)
-            if (refresh) refreshNow(context, record.id, jobId = JOB_AFTER_SAVE)
+            if (refresh) refreshAfterSave(context, record)
         }
 
         /** A fresh id from a ring of slots, skipping any still pending or running. */

@@ -3652,7 +3652,8 @@ class Connection(
     private fun restClientFor(dashboardScope: String): DashboardHttp? {
         val current = credentials ?: store.load() ?: return null
         if (normalizeDashboardScope(current.baseUrl) != normalizeDashboardScope(dashboardScope)) return null
-        return restClient()
+        // The sign-in can change between the check and the client: go by the client's own address.
+        return restClient().takeIf { it.base == DashboardUrl.normalize(current.baseUrl) }
     }
 
     /**

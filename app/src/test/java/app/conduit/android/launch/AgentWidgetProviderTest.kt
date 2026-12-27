@@ -664,6 +664,10 @@ class AgentWidgetProviderTest {
     private fun jobs() = context.getSystemService(JobScheduler::class.java)!!.allPendingJobs
         .filter { it.extras.containsKey(AgentWidgetJobService.EXTRA_ACTION_KEY) }
 
+    private fun afterSave(record: AgentWidgetRecord) = context.getSystemService(JobScheduler::class.java)!!.allPendingJobs.filter {
+        it.extras.getString(AgentWidgetProvider.EXTRA_NONCE) == record.nonce && !it.extras.containsKey(AgentWidgetJobService.EXTRA_ACTION_KEY)
+    }
+
     @Test
     fun oldSavedWidgetDrawsItsOriginalBlocks() {
         val saved = """[{"id":"water","dashboardId":"dash","profile":"default","appWidgetId":$appWidgetId,
@@ -836,7 +840,7 @@ class AgentWidgetProviderTest {
             val scheduler = context.getSystemService(JobScheduler::class.java)!!
             val manual = scheduler.getPendingJob(AgentWidgetJobService.JOB_ID_REFRESH_NOW)!!
             assertEquals("other", manual.extras.getString(AgentWidgetProvider.EXTRA_WIDGET_ID))
-            assertNotNull(scheduler.getPendingJob(AgentWidgetJobService.JOB_AFTER_SAVE))
+            assertEquals(1, afterSave(record).size)
             val saved = List(2) { next() }
             assertEquals(setOf("tick.a", "tick.b"), saved.map { it.path!!.substringBefore('?').substringAfterLast('/') }.toSet())
             assertTrue(saved.all { it.method == "PUT" && it.body.readUtf8() == """{"value":"done"}""" })
@@ -1040,12 +1044,57 @@ class AgentWidgetProviderTest {
                 assertEquals("""{"value":"a"}""", next())
                 if (write == null) AgentWidgetJobService.savePage(context, app, save.extras)
                 val scheduler = context.getSystemService(JobScheduler::class.java)!!
-                assertEquals(order != "failed", scheduler.getPendingJob(AgentWidgetJobService.JOB_AFTER_SAVE) != null)
-                scheduler.cancel(AgentWidgetJobService.JOB_AFTER_SAVE)
+                assertEquals(if (order == "failed") 0 else 1, afterSave(record).size)
+                afterSave(record).forEach { scheduler.cancel(it.id) }
                 assertEquals(if (order == "failed") 1 else 2, rows().childCount)
             }
             assertEquals("Couldn't undo. No permission to save", AgentWidgetStore.get(context, record.id)!!.state.error)
             assertEquals(7, server.requestCount)
+        }
+    }
+
+    @Test
+    fun savesOnTwoWidgetsEachRefreshTheirOwn() = runBlocking {
+        MockWebServer().use { server ->
+            val app = signedInApp(Credentials(server.url("/").toString(), AuthMode.Token("test")))
+            val records = List(2) {
+                AgentWidgetStore.createOrUpdate(
+                    context, reversible.copy(title = "Day $it", binding = todayWidget.binding), app.dashboardRegistry.activeId()!!, "default",
+                ).also { record -> AgentWidgetStore.bind(context, appWidgetId + it, record.id) }
+            }
+            val provider = AgentWidgetProvider()
+            for (i in 0..1) {
+                nextTap()
+                val old = jobs().map { it.id }
+                provider.onReceive(context, tap(inflate(appWidgetId + i).findViewById(R.id.agent_repeat_first)))
+                server.enqueue(MockResponse().setBody("{}"))
+                AgentWidgetJobService.savePage(context, app, jobs().single { it.id !in old }.extras)
+            }
+            assertEquals(records.map { it.id }, records.map { afterSave(it).single().extras.getString(AgentWidgetProvider.EXTRA_WIDGET_ID) })
+        }
+    }
+
+    @Test
+    fun anOldUndoLeavesALaterTapsSave() = runBlocking {
+        MockWebServer().use { server ->
+            val app = signedInApp(Credentials(server.url("/").toString(), AuthMode.Token("test")))
+            val record = AgentWidgetStore.createOrUpdate(context, reversible, app.dashboardRegistry.activeId()!!, "default")
+            AgentWidgetStore.bind(context, appWidgetId, record.id)
+            val provider = AgentWidgetProvider()
+            nextTap()
+            provider.onReceive(context, tap(rows().findViewById(R.id.agent_repeat_first)))
+            nextTap()
+            provider.onReceive(context, tap(inflate(appWidgetId).findViewById(R.id.agent_repeat_first)))
+            val undo = jobs().single { it.extras.containsKey("undo") }
+            val key = undo.extras.getString("page_key")!!
+            val later = undo.extras.getLong("started") + 1
+            // Both jobs waited so long that the button could be tapped again.
+            AgentWidgetStore.updateState(context, record.id) { it.copy(saving = mapOf(key to later)) }
+            server.enqueue(MockResponse().setBody("{}"))
+            AgentWidgetJobService.savePage(context, app, undo.extras)
+            val state = AgentWidgetStore.get(context, record.id)!!.state
+            assertEquals(mapOf(key to later), state.saving)
+            assertTrue(state.undoing.isEmpty())
         }
     }
 
