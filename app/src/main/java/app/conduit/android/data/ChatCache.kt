@@ -476,13 +476,14 @@ class ChatCache(
         if (shared && !bot.groupChats) return Kept.UNWANTED
         val now = clock()
         val saidAt = epochMs(chat.updatedAt)
-        if ((saidAt ?: 0L) < bot.cutoff(now)) return Kept.UNWANTED
         val storable = storable(messages)
         val file = transcriptFile(dashboard, profile, chat.id)
         if (storable.isEmpty() || file == null) return Kept.UNWANTED
         if (files.isLocked(file)) return Kept.FAILED
         val existing = readTranscript(file)
         val opened = existing != null && !SavedChat(file, existing.first).fetched
+        // The days chosen are for the chats fetched ahead; one the user opened is kept whatever its age.
+        if (!opened && (saidAt ?: 0L) < bot.cutoff(now)) return Kept.UNWANTED
         if (existing != null) {
             if (isNewer(existing.second.mapNotNull(::decodeMessage), than = storable)) return Kept.UNWANTED
             // The host may send only part of a long chat: what was read here in full stays.
@@ -512,10 +513,11 @@ class ChatCache(
         dropFetched(savedChats(dashboard, profile), keep)
     }
 
-    /** As [dropFetched], for every bot of the dashboard. False when one is still there. */
+    /** As [dropFetched], for every bot of the dashboard. False when one is still there, or can be: a folder that can't be listed. */
     private fun dropAllFetched(dashboard: String): Boolean {
-        val profiles = File(effectiveRoot ?: return true, scopeKey(dashboard)).listFiles { f -> f.isDirectory }.orEmpty()
-        return profiles.map { dropFetched(savedChats(it)) { false } }.all { it }
+        val folder = File(effectiveRoot ?: return true, scopeKey(dashboard)).takeIf { it.exists() } ?: return true
+        val profiles = folder.listFiles { f -> f.isDirectory } ?: return false
+        return profiles.map { it.listFiles() != null && dropFetched(savedChats(it)) { false } }.all { it }
     }
 
     private fun dropFetched(chats: List<SavedChat>, keep: (SavedChat) -> Boolean): Boolean {

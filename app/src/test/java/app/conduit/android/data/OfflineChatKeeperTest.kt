@@ -385,6 +385,16 @@ class OfflineChatKeeperTest {
     }
 
     @Test
+    fun `a chat opened here is brought up to date whatever days are chosen meanwhile`() {
+        cache.saveTranscript(home, "default", "a", listOf(ChatMessage("1", Role.User, "mine", timestamp = 1.0)), savedAt = now - 25 * day)
+        chats["default"] = listOf(HostChat("a", 20.0, listOf("mine", "and more")))
+        turnOn("default" to OfflineBot(30))
+        before = { if (it.endsWith("/messages")) turnOn("default" to OfflineBot(7)) }
+        run()
+        assertEquals("a", find("more").single().sessionId)
+    }
+
+    @Test
     fun `the rest between requests also holds from one bot to the next`() {
         turnOn("default" to OfflineBot(30), "atlas" to OfflineBot(30))
         run()
@@ -471,8 +481,12 @@ class OfflineChatKeeperTest {
             assertFalse(keeper().forget(home))
             assertEquals(OfflineChats(), cache.offlineChats(home))
             assertFalse(keeper().forget(home))
+            // A folder that can't be listed isn't an empty one.
+            assertTrue(folder.setWritable(true) && folder.setReadable(false))
+            assertFalse(keeper().forget(home))
         } finally {
             folder.setWritable(true)
+            folder.setReadable(true)
         }
         assertTrue(keeper().forget(home))
         assertEquals(emptySet<String>(), kept())
