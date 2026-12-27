@@ -501,6 +501,7 @@ saves a string under one key. Neither uses the daily call allowance.
 ```conduit-widget
 {
   "title": "Today",
+  "max_age": {"time": "$.checked_at", "minutes": 120},
   "binding": {"kind": "page", "page": "today"},
   "data": {"items": [
     {"id": "dentist", "title": "Book dentist", "due": "Morning"},
@@ -513,12 +514,17 @@ saves a string under one key. Neither uses the daily call allowance.
        {"label": "Done", "action": {"kind": "page", "page": "today", "key": "tick.$.id", "value": "done", "undo": "false"}},
        {"label": "Later", "action": {"kind": "page", "page": "today", "key": "tick.$.id", "value": "later", "confirm": "Later?"}}
      ]},
+    {"type": "text", "show_if": "$.stale", "value": "Check for updates"},
     {"type": "text", "hide_if": "$.items", "value": "All clear"},
     {"type": "progress", "value": "$.progress", "empty": "No progress recorded"}
   ]
 }
 ```
 
+- `max_age` gives the widget a time path and a positive number of minutes.
+  The phone sets `$.stale` for conditions when that time expires, even
+  offline. Use epoch seconds or ISO 8601 with an offset. Missing or
+  unreadable times and times over five minutes ahead count as stale.
 - `repeat` reads an array at `items` and shows up to `max` entries
   (default and limit 3), each with `text`, optional `caption` and up to
   two buttons. Inside each item, paths start at that item. Use a stable,

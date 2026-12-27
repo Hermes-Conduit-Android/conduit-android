@@ -398,6 +398,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
 
         /** Redraws every placement of one widget record. */
         fun refreshRecord(context: Context, widgetId: String) {
+            AgentWidgetJobService.scheduleRedraw(context)
             val manager = AppWidgetManager.getInstance(context)
             val ids = manager.getAppWidgetIds(ComponentName(context, AgentWidgetProvider::class.java))
             for (id in ids) {

@@ -581,4 +581,27 @@ class AgentWidgetTest {
         assertEquals(2, rows.size)
         assertTrue(rows.all { (it as AgentWidgetBlock.Repeat).buttons.isEmpty() })
     }
+
+    @Test
+    fun onlyThePhoneDecidesWhenDataGoesStale() {
+        val spec = AgentWidgetParse.parse(
+            """{"title":"Today","max_age":{"time":"$.checked_at","minutes":120},"blocks":[
+              {"type":"text","value":"Old","show_if":"$.stale"},
+              {"type":"text","value":"Current","hide_if":"$.stale"}]}""",
+        )!!
+        assertEquals(spec, AgentWidgetParse.fromJson(AgentWidgetParse.toJson(spec)))
+        fun shown(time: String, now: Long = 8_000_000L): String {
+            val data = AgentWidgetParse.data("""{"checked_at":$time,"stale":true}""")
+            return AgentWidgetLogic.filled(spec, data, now = now).block<AgentWidgetBlock.Text>().value
+        }
+        assertEquals("Current", shown("800", 7_999_999))
+        assertEquals("Old", shown("800"))
+        assertEquals("Current", shown("800.5"))
+        assertEquals("Current", shown("\"1970-01-01T01:14+01:00\""))
+        assertEquals("Current", shown("\"1970-01-01T01:13:21+01:00\""))
+        assertEquals("Old", shown("8301"))
+        assertEquals("Old", shown("null"))
+        assertEquals("Old", shown("\"bad\""))
+        assertEquals("Old", AgentWidgetLogic.filled(spec, null).block<AgentWidgetBlock.Text>().value)
+    }
 }

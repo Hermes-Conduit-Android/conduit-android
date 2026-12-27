@@ -43,8 +43,21 @@ data class AgentWidgetSpec(
     /** The values for those paths until [binding] first answers. */
     val data: JsonObject? = null,
     val showTitle: Boolean = true,
+    val maxAge: MaxAge? = null,
     val visibility: Map<String, Visibility> = emptyMap(),
 ) {
+    data class MaxAge(val time: String, val minutes: Int) {
+        fun expires(data: JsonObject?, now: Long): Long {
+            val raw = (valueAt(time, data) as? JsonPrimitive)?.contentOrNull ?: return 0
+            val stamp = runCatching {
+                raw.toDoubleOrNull()?.takeIf { it.isFinite() }?.let { (it * 1000).toLong() }
+                    ?: java.time.OffsetDateTime.parse(raw).toInstant().toEpochMilli()
+            }.getOrNull() ?: return 0
+            if (stamp > now + 5 * 60_000L) return 0
+            return stamp + minutes * 60_000L
+        }
+    }
+
     data class Visibility(val showIf: String?, val hideIf: String?)
 
     companion object {
@@ -342,6 +355,9 @@ object AgentWidgetParse {
             refreshMinutes = refresh,
             blocks = blocks,
             visibility = visibility,
+            maxAge = root.obj("max_age")?.let {
+                AgentWidgetSpec.MaxAge(it.path("time") ?: return null, it.integer("minutes")?.takeIf { n -> n > 0 } ?: return null)
+            },
             binding = binding(root.obj("binding"), widget = true)
                 ?.takeUnless { it == AgentWidgetBinding.Pulse || it == AgentWidgetBinding.Local },
             data = root.obj("data")?.takeIf { it.toString().length <= MAX_DATA },
@@ -493,6 +509,7 @@ object AgentWidgetParse {
     fun toJson(spec: AgentWidgetSpec): JsonObject = buildJsonObject {
         spec.id?.let { put("id", it) }
         put("title", spec.title)
+        spec.maxAge?.let { put("max_age", buildJsonObject { put("time", it.time); put("minutes", it.minutes) }) }
         if (!spec.showTitle) put("show_title", false)
         put("refresh_minutes", spec.refreshMinutes)
         spec.binding?.let { put("binding", bindingJson(it)) }
@@ -767,19 +784,25 @@ object AgentWidgetLogic {
     }
 
     /** Both previews and the launcher use the same visibility, limits and item scope. */
-    fun filled(spec: AgentWidgetSpec, data: JsonObject?, state: AgentWidgetState = AgentWidgetState()): AgentWidgetSpec {
+    fun filled(
+        spec: AgentWidgetSpec, data: JsonObject?, state: AgentWidgetState = AgentWidgetState(),
+        now: Long = System.currentTimeMillis(),
+    ): AgentWidgetSpec {
         val hasSource = spec.binding != null || spec.data != null
         val rows = spec.blocks.filterIsInstance<AgentWidgetBlock.Repeat>().associateWith { repeat ->
             repeat.labeledRows(data, state).take(repeat.max)
         }
-        fun presentAt(path: String): Boolean = when (val value = valueAt(path, data)) {
-            null, JsonNull -> false
-            is JsonArray -> {
-                val lists = rows.filterKeys { it.items == path }
-                if (lists.isEmpty()) value.isNotEmpty() else lists.values.any { it.isNotEmpty() }
+        fun presentAt(path: String): Boolean {
+            if (path == "$.stale") return spec.maxAge?.let { now >= it.expires(data, now) } == true
+            return when (val value = valueAt(path, data)) {
+                null, JsonNull -> false
+                is JsonArray -> {
+                    val lists = rows.filterKeys { it.items == path }
+                    if (lists.isEmpty()) value.isNotEmpty() else lists.values.any { it.isNotEmpty() }
+                }
+                is JsonObject -> value.isNotEmpty()
+                is JsonPrimitive -> value.content.isNotEmpty() && (value.isString || value.booleanOrNull != false)
             }
-            is JsonObject -> value.isNotEmpty()
-            is JsonPrimitive -> value.content.isNotEmpty() && (value.isString || value.booleanOrNull != false)
         }
         val blocks = buildList {
             for (block in spec.blocks) {
@@ -801,7 +824,7 @@ object AgentWidgetLogic {
     /** The prompt of a widget-wide binding, with the fields the blocks read, so the answer can fill them. */
     fun dataPrompt(spec: AgentWidgetSpec, prompt: String): String {
         val paths = PATH.findAll(AgentWidgetParse.toJson(spec.copy(binding = null, data = null)).toString()).map { it.value }.distinct()
-        return "$prompt\n\nReply with one JSON object and nothing else. The widget reads these paths from it: ${paths.joinToString()}"
+        return "$prompt\n\nReply with one JSON object and nothing else. The widget reads these paths from it: ${(paths - "$.stale").joinToString()}"
     }
 
     /** A progress block's fill, 0 to 1, or null while it has no number. */

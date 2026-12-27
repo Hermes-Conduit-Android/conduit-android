@@ -42,6 +42,11 @@ class AgentWidgetJobService : JobService() {
     private val running = ConcurrentHashMap<Int, Job>()
 
     override fun onStartJob(params: JobParameters): Boolean {
+        if (params.jobId == JOB_REDRAW) {
+            AgentWidgetProvider.refreshAll(this)
+            android.os.Handler(mainLooper).post { scheduleRedraw(this) }
+            return false
+        }
         val app = application as? ConduitApp ?: return false
         val extras = params.extras
         val widgetId = extras.getString(AgentWidgetProvider.EXTRA_WIDGET_ID)
@@ -125,6 +130,7 @@ class AgentWidgetJobService : JobService() {
     companion object {
         const val JOB_ID_REFRESH = 42110
         const val JOB_ID_REFRESH_NOW = 42111
+        internal const val JOB_REDRAW = 42112
         private const val JOB_ID_ACTION_FIRST = 42200
         private const val JOB_ID_ACTION_SLOTS = 500
         const val EXTRA_ACTION_KEY = "app.conduit.android.extra.AGENT_WIDGET_ACTION_KEY"
@@ -145,6 +151,7 @@ class AgentWidgetJobService : JobService() {
          * widget asked for, or cancels it when nothing is placed.
          */
         fun schedulePeriodic(context: Context) {
+            scheduleRedraw(context)
             val s = scheduler(context) ?: return
             val placed = AgentWidgetStore.all(context).filter { it.appWidgetId != null }
             if (placed.isEmpty()) {
@@ -159,6 +166,25 @@ class AgentWidgetJobService : JobService() {
                 .setPeriodic(minutes * 60_000L)
                 .build()
             s.schedule(info)
+        }
+
+        /** One offline wake-up for the next display change across all placements. */
+        @Synchronized
+        fun scheduleRedraw(context: Context) {
+            val scheduler = scheduler(context) ?: return
+            val now = System.currentTimeMillis()
+            val next = AgentWidgetStore.all(context).filter { it.appWidgetId != null }.minOfOrNull {
+                val age = it.spec.maxAge?.expires(it.state.data ?: it.spec.data, now)
+                listOfNotNull(age, it.state.undo?.expires).filter { time -> time > now }.minOrNull() ?: Long.MAX_VALUE
+            } ?: Long.MAX_VALUE
+            if (next == Long.MAX_VALUE) return scheduler.cancel(JOB_REDRAW)
+            if (scheduler.getPendingJob(JOB_REDRAW)?.extras?.getLong("at") == next) return
+            scheduler.schedule(JobInfo.Builder(JOB_REDRAW, ComponentName(context, AgentWidgetJobService::class.java))
+                .setExtras(PersistableBundle().apply { putLong("at", next) })
+                .setMinimumLatency(next - now)
+                .setOverrideDeadline(next - now + 1_000)
+                .setPersisted(true)
+                .build())
         }
 
         /** Refreshes one widget (or all) as soon as the network allows; repeated taps coalesce. */
@@ -201,6 +227,7 @@ class AgentWidgetJobService : JobService() {
                 extras.putString(PAGE_KEY, key)
                 extras.putLong(STARTED, started)
                 if (action.undo != null) {
+                    scheduleRedraw(context)
                     android.os.Handler(context.mainLooper).postDelayed({ AgentWidgetProvider.refreshRecord(context, record.id) }, 10_000L)
                 }
             }

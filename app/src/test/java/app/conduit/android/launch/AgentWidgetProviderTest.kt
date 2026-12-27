@@ -24,6 +24,7 @@ import app.conduit.android.data.AgentWidgetBlock
 import app.conduit.android.data.AgentWidgetCodec
 import app.conduit.android.data.AgentWidgetLogic
 import app.conduit.android.data.AgentWidgetParse
+import app.conduit.android.data.AgentWidgetSpec
 import app.conduit.android.data.AgentWidgetRecord
 import app.conduit.android.data.AgentWidgetState
 import app.conduit.android.data.AgentWidgetStore
@@ -790,5 +791,19 @@ class AgentWidgetProviderTest {
             assertEquals("Couldn't undo", AgentWidgetStore.get(context, record.id)!!.state.error)
             assertEquals(5, server.requestCount)
         }
+    }
+
+    @Test
+    fun ageRedrawSurvivesRebootWithoutANetworkConstraint() {
+        val now = System.currentTimeMillis()
+        val aged = spec.copy(maxAge = AgentWidgetSpec.MaxAge("$.checked_at", 120),
+            data = AgentWidgetParse.data("""{"checked_at":${now / 1000}}"""))
+        val record = AgentWidgetStore.createOrUpdate(context, aged, "dash", "default")
+        AgentWidgetStore.bind(context, appWidgetId, record.id)
+        AgentWidgetJobService.schedulePeriodic(context)
+        val job = context.getSystemService(JobScheduler::class.java)!!.getPendingJob(AgentWidgetJobService.JOB_REDRAW)!!
+        assertTrue(job.isPersisted)
+        assertNull(job.requiredNetwork)
+        assertEquals(now / 1000 * 1000 + 7_200_000, job.extras.getLong("at"))
     }
 }
