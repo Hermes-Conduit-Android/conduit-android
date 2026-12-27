@@ -322,6 +322,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 else DateFormat.getDateFormat(context).format(date) + " " + time
             }
             val footer = when {
+                AgentWidgetJobService.isRefreshing(record.id) -> tr("Updating…")
                 record.state.error != null -> record.state.error
                 shown.blocks.filterIsInstance<AgentWidgetBlock.Button>().any {
                     (it.action as? AgentWidgetAction.Page)?.key in record.state.saving

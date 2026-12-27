@@ -24,7 +24,7 @@ internal object AgentWidgetGuidance {
             refresh_minutes ${AgentWidgetSpec.MIN_REFRESH_MINUTES} to ${AgentWidgetSpec.MAX_REFRESH_MINUTES}, default ${AgentWidgetSpec.DEFAULT_REFRESH_MINUTES}. Optional binding returns one JSON object (up to ${Limits.MAX_DATA} chars). Put realistic preview values in data with the same keys as the output. Use paths like $.days[0].high (up to ${Limits.MAX_PATH} chars) as whole display values. Title can embed paths.
 
             Prefer these sources in order:
-            1. health is an array of today's Health Connect totals: ${WidgetTotal.entries.joinToString { it.key }}. Use $.health.steps etc. (m, active/eaten kcal, mL, grams, caffeine mg). If a total is too high because apps overlap, count one app: {"total":"steps","app":"com.sec.android.app.shealth"}. Totals stay on the phone. Never supply them in data or use them in scripts or page actions. $.health.as_of gives the time of retained readings after failure.
+            1. health is an array of today's Health Connect totals: ${WidgetTotal.entries.joinToString { it.key }}. Use $.health.steps etc. (m, active/eaten kcal, mL, grams, caffeine mg). If steps, distance, floors or calories_burned are too high because apps overlap, count one app by package name: {"total":"steps","app":"com.sec.android.app.shealth"}. Totals stay on the phone. Never supply them in data or use them in scripts or page actions. $.health.as_of gives the time of retained readings after failure.
             2. {"kind":"cron","job":"ID"} reads the latest finished output. Put a script inside this profile's HERMES_HOME/scripts/ and pass its relative name. Use no_agent=True and deliver="local" as below. Verify one finished run printed a single JSON object before sending the card. Runs can be asynchronous. Use job_id or job name for job, up to ${Limits.MAX_ID} chars. Reuse existing jobs on edits.
             3. {"kind":"page","page":"today"} reads a Live Page's saved data. If needed publish HTML with conduit_page_publish using window.hermes.storage. Use the returned page id (${PagesApi.PAGE_ID.pattern}).
             4. {"kind":"url","url":"https://..."} reads public JSON without credentials or redirects (first ${Limits.MAX_DATA} bytes). All urls must be literal HTTP(S), up to ${Limits.MAX_URL} chars.
@@ -75,7 +75,8 @@ internal object AgentWidgetGuidance {
         )
         val widgets = runCatching { dashboardId?.let { savedWidgets?.invoke(it) } }.getOrNull().orEmpty()
         if (widgets.isNotEmpty()) append("\nSaved widgets on this dashboard:")
-        for (widget in widgets.take(ChatGuidance.MAX_LISTED)) {
+        // The ones on a home screen first, then the newest, as only a few fit.
+        for (widget in widgets.sortedWith(compareBy({ it.placements.isEmpty() }, { -it.createdAt })).take(ChatGuidance.MAX_LISTED)) {
             val line = "\n- id=\"${widget.id}\" title=\"${ChatGuidance.listedTitle(widget.spec.title)}\""
             if (length + line.length + END.length >= 8000) break
             append(line)

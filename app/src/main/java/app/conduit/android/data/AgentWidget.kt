@@ -454,7 +454,8 @@ object AgentWidgetParse {
             val name = named?.get("total") ?: entry
             val total = WidgetTotal.entries.find { name == JsonPrimitive(it.key) } ?: return@mapNotNull null
             if (named != null && "app" in named) {
-                // A mistyped app must not quietly fall back to the merged total.
+                // A mistyped app or a total it cannot count must not quietly fall back to the merged total.
+                if (!total.byApp) return null
                 healthApps[total] = named.string("app")?.takeIf { it.length <= MAX_APP && APP_NAME.matches(it) } ?: return null
             }
             total

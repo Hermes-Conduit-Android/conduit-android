@@ -749,10 +749,12 @@ class AgentWidgetTest {
         assertEquals(mapOf(WidgetTotal.STEPS to "com.sec.android.app.shealth"), spec.healthApps)
         assertEquals(spec, AgentWidgetParse.fromJson(AgentWidgetParse.toJson(spec)))
         for (bad in listOf("\"\"", "\"steps\"", "\"com.x;y\"", "7", "null")) assertNull(parse("""[{"total":"steps","app":$bad}]"""))
+        assertNull(parse("""[{"total":"water","app":"com.x.y"}]"""))
         val source = FakeSource()
         val now = System.currentTimeMillis()
         val health = AgentWidgetHealth.read(AgentWidgetRecord("t", spec, "", ""), spec.health, source, now, ZoneId.systemDefault())
-        assertEquals(listOf("com.sec.android.app.shealth", null), source.apps)
+        assertEquals(listOf("com.sec.android.app.shealth"), source.apps)
+        assertEquals(1, source.bucketCalls.size)
         // Switching between one app and the merged total never shows the other one's number.
         val state = AgentWidgetState(health = health)
         assertEquals(health, AgentWidgetLogic.carryState(spec, spec, state).health)

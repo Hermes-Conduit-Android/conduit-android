@@ -144,6 +144,8 @@ class AgentWidgetJobService : JobService() {
         internal const val JOB_AFTER_SAVE = 42114
         private const val JOB_ID_ACTION_FIRST = 42200
         private const val JOB_ID_ACTION_SLOTS = 500
+        private const val REFRESHING_MIN_MS = 800L
+        private const val REFRESHING_MAX_MS = 30_000L
         const val EXTRA_ACTION_KEY = "app.conduit.android.extra.AGENT_WIDGET_ACTION_KEY"
         private const val PLACEMENT = "placement"
         private fun AgentWidgetRecord.owns(extras: PersistableBundle) =
@@ -220,8 +222,34 @@ class AgentWidgetJobService : JobService() {
         }
 
         /** Refreshes one widget (or all) as soon as possible; repeated taps coalesce. */
+        /** When a person asked each widget to refresh. In memory only: a new process draws the saved time again. */
+        private val refreshing = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+        internal fun isRefreshing(widgetId: String) = refreshing.containsKey(widgetId)
+
+        /** Say so at once, as the time shown may not move: it can be when the data was last checked. */
+        private fun showRefreshing(context: Context, widgetId: String) {
+            val asked = android.os.SystemClock.elapsedRealtime()
+            refreshing[widgetId] = asked
+            AgentWidgetProvider.refreshAll(context, widgetId)
+            endRefreshing(context, widgetId, asked, REFRESHING_MAX_MS)
+        }
+
+        internal fun refreshed(context: Context, widgetId: String) {
+            val asked = refreshing[widgetId] ?: return
+            val shown = android.os.SystemClock.elapsedRealtime() - asked
+            endRefreshing(context, widgetId, asked, REFRESHING_MIN_MS - shown)
+        }
+
+        private fun endRefreshing(context: Context, widgetId: String, asked: Long, delay: Long) {
+            android.os.Handler(context.mainLooper).postDelayed({
+                if (refreshing.remove(widgetId, asked)) AgentWidgetProvider.refreshAll(context, widgetId)
+            }, delay.coerceAtLeast(0))
+        }
+
         fun refreshNow(context: Context, widgetId: String?, manual: Boolean = false, jobId: Int = JOB_ID_REFRESH_NOW) {
             val s = scheduler(context) ?: return
+            if (manual && widgetId != null) showRefreshing(context.applicationContext, widgetId)
             val extras = PersistableBundle().apply {
                 widgetId?.let { putString(AgentWidgetProvider.EXTRA_WIDGET_ID, it) }
                 putBoolean("manual", manual)

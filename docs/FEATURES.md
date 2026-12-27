@@ -454,6 +454,10 @@ Health totals stay on the phone. Buttons can save to one Live Page.
 Refreshes and taps call the agent only when they run a prompt. Prompts
 and edits share a limit of 30 calls per widget per day across all copies.
 
+**Refresh it.** Tap **Updated** to refresh. It says **Updating…** for a
+moment. The time can be when the data was last checked, not when you
+tapped, so it may stay the same.
+
 Only placed widgets refresh in the background. If a source fails, the
 widget keeps the last answer and says why. Switch back to the widget's
 dashboard to refresh its data. App Lock hides even the title.
@@ -624,9 +628,10 @@ Page keys, values and Undo values cannot use those paths.
   than one app shows. Set the order in Health Connect under **Data
   sources and priority**. To count one app only, give its package name:
   `"health": [{"total": "steps", "app": "com.sec.android.app.shealth"}]`
-  reads what Samsung Health recorded. The card names the app before you
-  add the widget. If that app has no records today, the block shows its
-  `empty` text.
+  adds up the records Samsung Health wrote today. This works for `steps`,
+  `distance`, `floors` and `calories_burned`. A record belongs to the day
+  it began. The card names the app before you add the widget. If that app
+  has no records today, the block shows its `empty` text.
 
 #### Layout, pictures and taps
 
@@ -701,7 +706,7 @@ the title to fit buttons.
 - `"chat": true` adds a button for Bot Chat on this widget’s dashboard and
   profile. When the last bottom line has room beside text, stats or
   progress, the button shares that line. The status stays at the top at
-  every size. Tap it to refresh. While locked, a tap opens Conduit.
+  every size. While locked, a tap opens Conduit.
 
 ### Android automations
 

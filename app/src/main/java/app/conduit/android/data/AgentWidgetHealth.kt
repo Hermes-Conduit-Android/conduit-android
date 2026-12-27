@@ -25,6 +25,10 @@ enum class WidgetTotal(val key: String, val metric: HealthMetric, val label: () 
     CARBS("carbs", HealthMetric.DIETARY_CARBOHYDRATES, { tr("Carbohydrates") }),
     FAT("fat", HealthMetric.DIETARY_FAT, { tr("Fat") }),
     CAFFEINE("caffeine", HealthMetric.DIETARY_CAFFEINE, { tr("Caffeine") }),
+    ;
+
+    /** Phones and watches record activity twice. Food and drink come from one app at a time. */
+    val byApp get() = this in listOf(STEPS, DISTANCE, ENERGY, FLOORS)
 }
 
 /** Local display state only. The binding and actions never see this object. */
@@ -85,7 +89,9 @@ data class AgentWidgetHealth(
                 }
                 if (source == null) continue
                 try {
-                    val sum = source.buckets(total.metric, HealthGrain.DAY, start, end, zone, record.spec.healthApps[total]).firstOrNull()?.sum
+                    val app = record.spec.healthApps[total]
+                    val sum = if (app != null) source.appTotal(total.metric, now, zone, app)
+                        else source.buckets(total.metric, HealthGrain.DAY, start, end, zone).firstOrNull()?.sum
                     totals[key] = Reading(sum?.takeIf(Double::isFinite), now)
                 } catch (e: CancellationException) {
                     throw e

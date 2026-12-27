@@ -86,12 +86,15 @@ internal class FakeSource : HealthDataSource {
     var denyWorkouts = false
     var denyBeforeMillis: Long? = null
     var onRead: (() -> Unit)? = null
-    val apps = ArrayList<String?>()
-    override suspend fun buckets(
-        metric: HealthMetric, grain: HealthGrain, fromMillis: Long, toMillis: Long, zone: ZoneId, app: String?,
-    ): List<HealthBucket> {
+    val apps = ArrayList<String>()
+    override suspend fun appTotal(metric: HealthMetric, dayMillis: Long, zone: ZoneId, app: String): Double? {
         onRead?.invoke()
         apps.add(app)
+        if (metric in deniedMetrics) throw SecurityException("denied")
+        return sum
+    }
+    override suspend fun buckets(metric: HealthMetric, grain: HealthGrain, fromMillis: Long, toMillis: Long, zone: ZoneId): List<HealthBucket> {
+        onRead?.invoke()
         if (metric in deniedMetrics || (denyBeforeMillis != null && fromMillis < denyBeforeMillis!!)) throw SecurityException("denied")
         bucketCalls.add(Triple(metric.wire, grain.wire, fromMillis to toMillis))
         if (sum == null && metric.aggregation == HealthAggregation.SUM) return emptyList()
@@ -107,6 +110,24 @@ internal class FakeSource : HealthDataSource {
 }
 
 class HealthSyncTest {
+    @Test fun `one app's total is its records of that day, by their own clock`() {
+        val zone = ZoneId.of("Australia/Melbourne")
+        val day = java.time.LocalDate.of(2026, 3, 9)
+        fun at(date: java.time.LocalDate, minutes: Long) = date.atStartOfDay(zone).toInstant().plusSeconds(minutes * 60)
+        fun span(from: Long, to: Long, value: Double, date: java.time.LocalDate = day, offset: java.time.ZoneOffset? = null) =
+            HealthSpan(at(date, from), offset, at(date, to), value)
+        fun total(vararg spans: HealthSpan) = HealthSpan.total(spans.toList(), day, zone)
+        // One record for the whole day, still running, beside yesterday's and tomorrow's.
+        assertEquals(3651.0, total(span(0, 1440, 3651.0), span(0, 1440, 9000.0, day.minusDays(1)), span(0, 1440, 7.0, day.plusDays(1)))!!, 0.0)
+        // Short records add up, also when one runs past midnight.
+        assertEquals(60.0, total(span(600, 610, 10.0), span(610, 620, 20.0), span(1435, 1450, 30.0), span(-5, 5, 99.0))!!, 0.0)
+        // A walk inside a longer record, and a record written twice, count once.
+        assertEquals(500.0, total(span(600, 610, 40.0), span(0, 1440, 500.0), span(0, 1440, 500.0))!!, 0.0)
+        // The record's own offset decides its day after a trip.
+        assertEquals(5.0, total(span(-120, -60, 5.0, offset = java.time.ZoneOffset.ofHours(14)))!!, 0.0)
+        assertEquals(null, total(span(0, 1440, 9000.0, day.minusDays(1))))
+    }
+
     private val utc = ZoneId.of("UTC")
     private val noon = ZonedDateTime.of(2026, 12, 9, 12, 0, 0, 0, utc).toInstant().toEpochMilli()
     private val dest = LocationBinding("d1", "default", "hermes.local")

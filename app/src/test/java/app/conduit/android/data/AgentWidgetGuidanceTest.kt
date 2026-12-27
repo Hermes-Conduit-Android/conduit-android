@@ -65,6 +65,16 @@ class AgentWidgetGuidanceTest {
         assertEquals(ask, ChatGuidance.strippingAnnotation(ask + guide))
     }
 
+    @Test fun savedWidgetsOnAHomeScreenAreListedFirst() {
+        val spec = AgentWidgetParse.parse("""{"title":"Water","blocks":[{"type":"counter"}]}""")!!
+        AgentWidgetGuidance.savedWidgets = {
+            List(20) { AgentWidgetRecord("old$it", spec, "dash", "default", createdAt = it + 10L) } +
+                AgentWidgetRecord("placed", spec, "dash", "default", placements = setOf(4), createdAt = 1)
+        }
+        val listed = Regex("- id=\"(\\w+)\"").findAll(AgentWidgetGuidance.guide("dash")).map { it.groupValues[1] }.toList()
+        assertEquals(listOf("placed", "old19"), listed.take(2))
+    }
+
     @Test fun exampleReadsOnlyItsSampleOutputAndPhoneTotals() {
         val guide = AgentWidgetGuidance.guide(null)
         assertTrue(guide.length < 8000)

@@ -293,7 +293,10 @@ object AgentWidgetRefresh {
                 }
             }
         } finally {
-            if (widgetId != null) AgentWidgetStore.noteRefreshFinished(widgetId)
+            if (widgetId != null) {
+                AgentWidgetStore.noteRefreshFinished(widgetId)
+                AgentWidgetJobService.refreshed(context.applicationContext, widgetId)
+            }
         }
     }
 

@@ -64,7 +64,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.LooperMode
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.util.ReflectionHelpers
 
@@ -467,6 +469,32 @@ class AgentWidgetProviderTest {
         val day = 1_700_000_000_000L
         assertTrue(AgentWidgetStore.reserveCall(context, record.id, now = day))
         assertEquals(AgentWidgetLogic.today(day), AgentWidgetStore.get(context, record.id)!!.state.callsDate)
+    }
+
+    @Test
+    @LooperMode(LooperMode.Mode.PAUSED)
+    fun aTapOnTheTimeSaysUpdatingUntilTheRefreshEnds() {
+        val record = AgentWidgetStore.createOrUpdate(context, spec, "dash", "default")
+        AgentWidgetStore.updateState(context, record.id) { it.copy(updatedAt = System.currentTimeMillis()) }
+        val id = Shadows.shadowOf(AppWidgetManager.getInstance(context)).createWidget(AgentWidgetProvider::class.java, R.layout.widget_agent)
+        AgentWidgetStore.bind(context, id, record.id)
+        fun footer() = Shadows.shadowOf(AppWidgetManager.getInstance(context)).getViewFor(id)
+            .findViewById<TextView>(R.id.widget_agent_footer).text.toString()
+        AgentWidgetProvider.refreshRecord(context, record.id)
+        assertTrue(footer().startsWith("Updated"))
+        AgentWidgetJobService.refreshNow(context, record.id, manual = true)
+        assertEquals("Updating…", footer())
+        // It ends with the refresh, but stays long enough to read.
+        AgentWidgetJobService.refreshed(context, record.id)
+        assertEquals("Updating…", footer())
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(1))
+        assertTrue(footer().startsWith("Updated"))
+        // A refresh that never reports back does not leave it there.
+        AgentWidgetJobService.refreshNow(context, record.id, manual = true)
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(31))
+        assertTrue(footer().startsWith("Updated"))
+        AgentWidgetJobService.refreshNow(context, record.id)
+        assertTrue(footer().startsWith("Updated"))
     }
 
     @Test

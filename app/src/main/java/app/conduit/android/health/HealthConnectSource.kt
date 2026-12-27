@@ -36,10 +36,29 @@ import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.time.TimeRangeFilter
 import java.time.Duration
 import java.time.Instant
+import java.time.LocalDate
 import java.time.Period
 import java.time.ZoneId
+import java.time.ZoneOffset
 import kotlin.math.roundToLong
 import kotlin.reflect.KClass
+
+/** One record of an activity total. */
+internal data class HealthSpan(val start: Instant, val offset: ZoneOffset?, val end: Instant, val value: Double) {
+    companion object {
+        /** Adds up the records that began on [day] by their own clock. One inside another counts once. */
+        fun total(spans: List<HealthSpan>, day: LocalDate, zone: ZoneId): Double? {
+            val own = spans.filter { it.start.atZone(it.offset ?: zone).toLocalDate() == day }
+                .sortedWith(compareBy<HealthSpan> { it.start }.thenByDescending { it.end }.thenByDescending { it.value })
+            var last: Instant? = null
+            return own.filter { span ->
+                val inside = last?.let { span.end <= it } == true
+                if (!inside) last = span.end
+                !inside
+            }.takeIf { it.isNotEmpty() }?.sumOf { it.value }
+        }
+    }
+}
 
 /**
  * Reads Health Connect where iOS reads HealthKit (`Conduit/Health/HealthKitSource.swift`).
@@ -119,12 +138,10 @@ class HealthConnectSource(context: Context) : HealthDataSource {
 
     private fun origin(record: Record): String = record.metadata.dataOrigin.packageName
 
-    override suspend fun buckets(
-        metric: HealthMetric, grain: HealthGrain, fromMillis: Long, toMillis: Long, zone: ZoneId, app: String?,
-    ): List<HealthBucket> {
+    override suspend fun buckets(metric: HealthMetric, grain: HealthGrain, fromMillis: Long, toMillis: Long, zone: ZoneId): List<HealthBucket> {
         if (toMillis <= fromMillis) return emptyList()
         return when (val spec = spec(metric)) {
-            is Spec.Sum -> aggregate(setOf(spec.metric), grain, fromMillis, toMillis, zone, app) { r ->
+            is Spec.Sum -> aggregate(setOf(spec.metric), grain, fromMillis, toMillis, zone) { r ->
                 spec.value(r)?.let { HealthBucket(0, 0, sum = it) }
             }
             is Spec.Stats -> aggregate(spec.metrics, grain, fromMillis, toMillis, zone) { r ->
@@ -145,11 +162,9 @@ class HealthConnectSource(context: Context) : HealthDataSource {
         fromMillis: Long,
         toMillis: Long,
         zone: ZoneId,
-        app: String? = null,
         bucket: (AggregationResult) -> HealthBucket?,
     ): List<HealthBucket> {
         val out = ArrayList<HealthBucket>()
-        val origins = app?.let { setOf(DataOrigin(it)) }.orEmpty()
         if (grain == HealthGrain.HOUR) {
             val start = HealthSampleBuckets.start(fromMillis, HealthGrain.HOUR, zone)
             val rows = client.aggregateGroupByDuration(
@@ -157,7 +172,6 @@ class HealthConnectSource(context: Context) : HealthDataSource {
                     metrics = metrics,
                     timeRangeFilter = TimeRangeFilter.between(Instant.ofEpochMilli(start), Instant.ofEpochMilli(toMillis)),
                     timeRangeSlicer = Duration.ofHours(1),
-                    dataOriginFilter = origins,
                 ),
             )
             for (row in rows) {
@@ -171,7 +185,6 @@ class HealthConnectSource(context: Context) : HealthDataSource {
                     metrics = metrics,
                     timeRangeFilter = TimeRangeFilter.between(from, to),
                     timeRangeSlicer = Period.ofDays(1),
-                    dataOriginFilter = origins,
                 ),
             )
             for (row in rows) {
@@ -183,12 +196,39 @@ class HealthConnectSource(context: Context) : HealthDataSource {
         return out
     }
 
-    private suspend fun <T : Record> readAll(type: KClass<T>, from: Instant, to: Instant): List<T> {
+    /**
+     * Samsung Health keeps one record for the whole day and updates it in place. On some phones a
+     * total by local dates misses that record and one by the hour splits it, so an app's own total
+     * is added up from its records, read over a wider span of instants.
+     */
+    override suspend fun appTotal(metric: HealthMetric, dayMillis: Long, zone: ZoneId, app: String): Double? {
+        val day = Instant.ofEpochMilli(dayMillis).atZone(zone).toLocalDate()
+        val records = readAll(
+            recordTypes(metric).single(),
+            day.minusDays(1).atStartOfDay(zone).toInstant(),
+            day.plusDays(2).atStartOfDay(zone).toInstant(),
+            setOf(DataOrigin(app)),
+        )
+        return HealthSpan.total(records.mapNotNull(::span), day, zone)
+    }
+
+    private fun span(record: Record): HealthSpan? = when (record) {
+        is StepsRecord -> HealthSpan(record.startTime, record.startZoneOffset, record.endTime, record.count.toDouble())
+        is DistanceRecord -> HealthSpan(record.startTime, record.startZoneOffset, record.endTime, record.distance.inMeters)
+        is FloorsClimbedRecord -> HealthSpan(record.startTime, record.startZoneOffset, record.endTime, record.floors)
+        is ActiveCaloriesBurnedRecord -> HealthSpan(record.startTime, record.startZoneOffset, record.endTime, record.energy.inKilocalories)
+        else -> null
+    }
+
+    private suspend fun <T : Record> readAll(type: KClass<T>, from: Instant, to: Instant, origins: Set<DataOrigin> = emptySet()): List<T> {
         val out = ArrayList<T>()
         var token: String? = null
         do {
             val response = client.readRecords(
-                ReadRecordsRequest(recordType = type, timeRangeFilter = TimeRangeFilter.between(from, to), pageSize = 5000, pageToken = token),
+                ReadRecordsRequest(
+                    recordType = type, timeRangeFilter = TimeRangeFilter.between(from, to),
+                    dataOriginFilter = origins, pageSize = 5000, pageToken = token,
+                ),
             )
             out.addAll(response.records)
             token = response.pageToken
