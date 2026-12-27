@@ -49,6 +49,40 @@ class UpdateModelsTest {
     }
 
     @Test
+    fun prereleaseTagsWithoutADotCompareByTheirNumber() {
+        fun v(tag: String) = SemanticVersion.parse(tag)!!
+        assertTrue(v("v0.3.1-rc9") < v("v0.3.1-rc10"))
+        assertTrue(v("v0.3.1-rc2") < v("v0.3.1-rc10"))
+        assertTrue(v("v0.3.1-rc10") < v("v0.3.1"))
+        assertTrue(v("v0.3.1-rc.9") < v("v0.3.1-rc.10"))
+        assertTrue(v("v0.3.1-rc10") > v("v0.3.1-rc9"))
+        // Different words, a word with no number, leading zeros and very long numbers.
+        assertTrue(v("v0.3.1-beta2") < v("v0.3.1-rc1"))
+        assertTrue(v("v0.3.1-rc") < v("v0.3.1-rc1"))
+        assertTrue(v("v0.3.1-rc02") < v("v0.3.1-rc10"))
+        assertTrue(v("v0.3.1-rc99999999999999999999") < v("v0.3.1-rc100000000000000000000"))
+        // A mixed form: rc.3 is two identifiers (rc, 3), and a word sorts before the same word
+        // with a number, so rc2 is newer than rc.3, as text comparison has it too.
+        assertTrue(v("v0.3.1-rc2") > v("v0.3.1-rc.3"))
+    }
+
+    @Test
+    fun prereleaseComparisonIsATotalOrder() {
+        val versions = listOf(
+            "0.3.1-1", "0.3.1-2", "0.3.1-10", "0.3.1-alpha", "0.3.1-beta2", "0.3.1-beta10",
+            "0.3.1-rc", "0.3.1-rc1", "0.3.1-rc2", "0.3.1-rc02", "0.3.1-rc9", "0.3.1-rc10",
+            "0.3.1-rc.3", "0.3.1-rc.9", "0.3.1-rc.10", "0.3.1-rc10a",
+            "0.3.1-rc99999999999999999999", "0.3.1-rc100000000000000000000", "0.3.1",
+        ).map { SemanticVersion.parse(it)!! }
+        for (a in versions) for (b in versions) {
+            assertEquals("antisymmetric: $a and $b", Integer.signum(a.compareTo(b)), -Integer.signum(b.compareTo(a)))
+            for (c in versions) {
+                if (a <= b && b <= c) assertTrue("transitive: $a, $b, $c", a <= c)
+            }
+        }
+    }
+
+    @Test
     fun autoUpdateDefaultsOnUnlessDataSaverIsEnabled() {
         val defaults = UpdateSettingsValues()
         assertTrue(defaults.effectiveAutoUpdate(dataSaverEnabled = false))

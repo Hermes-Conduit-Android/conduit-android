@@ -62,7 +62,9 @@ sealed interface AutoDownloadDecision {
  *
  * Accepts optional leading `v`/`V`, two- or three-part numeric cores (`0.1.1`, `1.2`),
  * optional dot-separated pre-release identifiers (`0.2.0-rc.1`), and optional build metadata
- * (`+...`, ignored in precedence comparisons per SemVer 2.0).
+ * (`+...`, ignored in precedence comparisons per SemVer 2.0). A pre-release identifier that ends
+ * a word with a number and no dot (`0.3.1-rc2`) compares by that number, as the project's tags
+ * are written; see [comparePreReleaseWords].
  */
 data class SemanticVersion(
     val major: Int,
@@ -96,7 +98,7 @@ data class SemanticVersion(
                 aNum != null && bNum != null -> aNum.compareTo(bNum)
                 aNum != null -> -1 // Numeric identifiers always have lower precedence than non-numeric.
                 bNum != null -> 1
-                else -> a.compareTo(b)
+                else -> comparePreReleaseWords(a, b)
             }
         }
         return selfPre.size.compareTo(otherPre.size)
@@ -111,6 +113,48 @@ data class SemanticVersion(
     }
 
     companion object {
+        /**
+         * Compares two non-numeric pre-release identifiers.
+         *
+         * SemVer 2.0 compares them as text, which sorts `rc10` before `rc9`. This project's tags
+         * end a word with a number and no dot (`v0.3.1-rc2`, not `rc.2`), so two identifiers that
+         * are the same word followed by digits compare by that number instead. That departs from
+         * strict SemVer on purpose.
+         *
+         * The order stays total: identifiers are compared by their word, then by whether they
+         * carry a number at the end, then by that number (as digit strings, so a long one can't
+         * overflow), then as text.
+         */
+        private fun comparePreReleaseWords(a: String, b: String): Int {
+            val (aWord, aDigits) = splitWordAndNumber(a)
+            val (bWord, bDigits) = splitWordAndNumber(b)
+            val byWord = aWord.compareTo(bWord)
+            if (byWord != 0) return byWord
+            if (aDigits != null && bDigits != null) {
+                val byNumber = compareDigits(aDigits, bDigits)
+                if (byNumber != 0) return byNumber
+            } else if (aDigits != null || bDigits != null) {
+                // A word on its own sorts before the same word with a number, as text does.
+                return if (aDigits == null) -1 else 1
+            }
+            return a.compareTo(b)
+        }
+
+        /** The word before the trailing digits of [s], and those digits (leading zeros kept), or null. */
+        private fun splitWordAndNumber(s: String): Pair<String, String?> {
+            var end = s.length
+            while (end > 0 && s[end - 1] in '0'..'9') end--
+            return if (end == s.length) s to null else s.substring(0, end) to s.substring(end)
+        }
+
+        /** Compares two digit strings as numbers, by length and then as text, without parsing them. */
+        private fun compareDigits(a: String, b: String): Int {
+            val an = a.trimStart('0')
+            val bn = b.trimStart('0')
+            if (an.length != bn.length) return an.length.compareTo(bn.length)
+            return an.compareTo(bn)
+        }
+
         private val SEMVER_REGEX = Regex(
             """^[vV]?(\d+)\.(\d+)(?:\.(\d+))?(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$""",
         )
