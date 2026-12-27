@@ -212,7 +212,7 @@ object AgentWidgetRefresh {
      * placed widget whose own interval has passed. Widgets saved on another
      * dashboard are left alone.
      */
-    suspend fun refresh(context: Context, app: ConduitApp, widgetId: String? = null) {
+    suspend fun refresh(context: Context, app: ConduitApp, widgetId: String? = null, retryPicture: Boolean = false) {
         try {
             val now = System.currentTimeMillis()
             val records = AgentWidgetStore.all(context).filter { record ->
@@ -222,11 +222,10 @@ object AgentWidgetRefresh {
             for (record in records) {
                 if (!canRefresh(app, record)) continue
                 val result = resolve(context, app, record)
-                AgentWidgetPictures.fetch(context, app, record, result.data ?: record.state.data ?: record.spec.data)
                 // The dashboard may have switched, or the spec been edited, while
                 // we waited on the network: only commit to the record we resolved.
                 if (!canRefresh(app, record)) continue
-                AgentWidgetStore.update(context, record.id, record.nonce) { latest ->
+                val saved = AgentWidgetStore.update(context, record.id, record.nonce) { latest ->
                     if (latest.spec != record.spec || latest.dashboardId != record.dashboardId) return@update latest
                     latest.copy(
                         state = latest.state.copy(
@@ -241,8 +240,13 @@ object AgentWidgetRefresh {
                             updatedAt = System.currentTimeMillis(),
                         ),
                     )
-                }
+                } ?: continue
+                if (saved.spec != record.spec) continue
                 AgentWidgetProvider.refreshRecord(context, record.id)
+                if (saved.spec.pictures.isNotEmpty()) {
+                    AgentWidgetPictures.fetch(context, app, saved, saved.state.data ?: saved.spec.data, retryPicture)
+                    AgentWidgetProvider.refreshRecord(context, saved.id)
+                }
             }
         } finally {
             if (widgetId != null) AgentWidgetStore.noteRefreshFinished(widgetId)

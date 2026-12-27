@@ -869,6 +869,13 @@ class AgentWidgetProviderTest {
             assertEquals(android.graphics.Color.RED, bitmap.getPixel(100, 119))
             AgentWidgetStore.delete(context, record.id)
             assertNull(AgentWidgetPictures.cached(context, record, 330, 120))
+
+            val next = AgentWidgetStore.createOrUpdate(context, picture, registry.activeId()!!, "garden")
+            repeat(2) { server.enqueue(MockResponse().setResponseCode(404)) }
+            repeat(2) { AgentWidgetPictures.fetch(context, app, next, null) }
+            assertEquals(2, server.requestCount)
+            AgentWidgetPictures.fetch(context, app, next, null, retry = true)
+            assertEquals(3, server.requestCount)
         }
     }
 

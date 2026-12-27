@@ -193,7 +193,7 @@ fun AgentWidgetScreen(widgetId: String, onBack: () -> Unit) {
                     } else {
                         refreshSeqAtAsk = AgentWidgetStore.refreshFinished.value[widgetId]
                         refreshAsked = System.currentTimeMillis()
-                        AgentWidgetJobService.refreshNow(context, current.id)
+                        AgentWidgetJobService.refreshNow(context, current.id, retryPicture = true)
                         status = tr("Refreshing…")
                     }
                 },

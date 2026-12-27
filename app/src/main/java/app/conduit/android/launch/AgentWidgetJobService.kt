@@ -65,7 +65,7 @@ class AgentWidgetJobService : JobService() {
                 } else if (actionKey != null && widgetId != null && blockId != null && nonce != null) {
                     runPromptAction(app, widgetId, nonce, blockId, actionKey)
                 } else {
-                    AgentWidgetRefresh.refresh(this@AgentWidgetJobService, app, widgetId)
+                    AgentWidgetRefresh.refresh(this@AgentWidgetJobService, app, widgetId, extras.getBoolean("retry_picture"))
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -191,10 +191,11 @@ class AgentWidgetJobService : JobService() {
         }
 
         /** Refreshes one widget (or all) as soon as the network allows; repeated taps coalesce. */
-        fun refreshNow(context: Context, widgetId: String?) {
+        fun refreshNow(context: Context, widgetId: String?, retryPicture: Boolean = false) {
             val s = scheduler(context) ?: return
             val extras = PersistableBundle().apply {
                 widgetId?.let { putString(AgentWidgetProvider.EXTRA_WIDGET_ID, it) }
+                putBoolean("retry_picture", retryPicture)
             }
             val info = JobInfo.Builder(JOB_ID_REFRESH_NOW, ComponentName(context, AgentWidgetJobService::class.java))
                 .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)

@@ -535,7 +535,8 @@ saves a string under one key. Neither uses the daily call allowance.
 - `pictures` names up to four PNG, JPEG or WebP files on the widget's
   dashboard (2 MiB each). Give an absolute path or one starting with
   `~/`. Relative paths are ignored. `picture` is a name or a path to a name.
-  Unknown names leave the background plain. The card lists the files
+  Pictures and failed reads are cached for a day. Refresh by hand to
+  retry a failed read. Unknown names leave the background plain. The card lists the files
   before you add the widget. Tap **Preview picture** to load one.
 - `"chat": true` adds a button for Bot Chat on this widget’s dashboard and
   profile. While locked, a tap opens Conduit.
