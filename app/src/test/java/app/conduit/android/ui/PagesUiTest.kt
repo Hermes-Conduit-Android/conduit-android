@@ -364,7 +364,8 @@ class PagesUiTest {
             androidx.compose.material3.Text(if (target.value == null) "Home" else "Opening")
             target.value?.let { WidgetPage(api, it) { target.value = null } }
         }
-        waitFor("Version 2, read-only")
+        waitFor("Today")
+        composeRule.onNodeWithText("Version 2, read-only").assertDoesNotExist()
         composeRule.onNodeWithText("Done").performClick()
         composeRule.onNodeWithText("Home").assertIsDisplayed()
         composeRule.runOnIdle { target.value = "missing" }

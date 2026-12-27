@@ -1133,7 +1133,9 @@ class AgentWidgetProviderTest {
         val health = AgentWidgetHealth.read(record, emptySet(), null, System.currentTimeMillis(), java.time.ZoneId.systemDefault())
         AgentWidgetRefresh.saveHealth(context, record, health)
         val root = inflate(appWidgetId).findViewById<View>(R.id.widget_agent_root)
-        assertEquals(AgentWidgetProvider.TAP_TITLE, tap(root).getStringExtra(AgentWidgetProvider.EXTRA_TAP))
+        AgentWidgetProvider().onReceive(context, tap(root))
+        assertEquals(ConduitBotLink("default", "dash"), BotLinkBus.pending.value)
+        BotLinkBus.consume()
         val line = inflate(appWidgetId).findViewById<TextView>(R.id.widget_agent_health)
         assertEquals(View.VISIBLE, line.visibility)
         assertEquals("Allow health access", line.text.toString())
@@ -1149,7 +1151,8 @@ class AgentWidgetProviderTest {
         fun draw(target: AgentWidgetTap?, label: String): Intent {
             AgentWidgetStore.updateSpec(context, record.id, spec.copy(tap = target))
             val root = inflate(appWidgetId).findViewById<View>(R.id.widget_agent_root)
-            assertEquals(label, root.contentDescription)
+            assertNull(root.contentDescription)
+            if (target != null) assertEquals(label, target.label)
             return tap(root)
         }
         val settings = draw(null, "Open widget settings")
@@ -1184,13 +1187,6 @@ class AgentWidgetProviderTest {
         val link = draw(AgentWidgetTap.Open(url), "Tap opens $url")
         provider.onReceive(context, link)
         assertEquals(url, app.nextStartedActivity.dataString)
-        AgentWidgetOpenBus.reviewing = record.id
-        try {
-            provider.onReceive(context, link)
-            assertEquals("conduit://widget-agent/${record.id}", app.nextStartedActivity.dataString)
-        } finally {
-            AgentWidgetOpenBus.reviewing = null
-        }
         AgentWidgetStore.delete(context, record.id)
         provider.onReceive(context, link)
         assertEquals("conduit://widget-agent/${record.id}", app.nextStartedActivity.dataString)
@@ -1215,10 +1211,12 @@ class AgentWidgetProviderTest {
             server.enqueue(MockResponse().setBody("""{"page":{"id":"today","title":"Today","current":1}}"""))
             server.enqueue(MockResponse().setBody("<p>Today</p>"))
             val api = AgentWidgetRefresh.pages(app, saved, readOnly = true)!!
-            api.open("today", readOnly = true)
-            repeat(2) {
+            server.enqueue(MockResponse().setBody("""{"data":{}}"""))
+            server.enqueue(MockResponse().setBody("{}"))
+            api.open("today").storage.call("set", "done", "true")
+            for (method in listOf("GET", "GET", "GET", "PUT")) {
                 val request = server.takeRequest()
-                assertEquals("GET", request.method)
+                assertEquals(method, request.method)
                 assertEquals("garden", request.requestUrl!!.queryParameter("profile"))
             }
         }

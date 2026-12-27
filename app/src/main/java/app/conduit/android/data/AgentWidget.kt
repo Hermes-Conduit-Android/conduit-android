@@ -356,9 +356,9 @@ object AgentWidgetParse {
             return true
         }
         val target = root.obj("tap")
-        if (!allowed(root.obj("binding")) || !allowed(target)) return null
+        if (!allowed(root.obj("binding"))) return null
         val tap = when (target?.string("kind")?.trim()?.lowercase(Locale.US)) {
-            "page" -> AgentWidgetTap.Page(page ?: return null)
+            "page" -> AgentWidgetTap.Page(target.string("page")?.takeIf(PagesApi::isPageId) ?: return null)
             "chat" -> AgentWidgetTap.Chat
             "open" -> AgentWidgetTap.Open(target.webUrl("url") ?: return null)
             else -> if ("tap" !in root) null else return null

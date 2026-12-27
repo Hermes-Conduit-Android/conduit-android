@@ -167,6 +167,9 @@ class AgentWidgetCardUiTest {
         composeRule.onNodeWithText("On your home screen. Tap Open here to edit it.").assertIsDisplayed()
         composeRule.onNodeWithText("Open").assertIsDisplayed()
         assertEquals(AgentWidgetTap.Chat, AgentWidgetStore.get(context, saved.id)!!.spec.tap)
+        val lines = permissions(todayWidget.copy(tap = AgentWidgetTap.Page("daily")))
+        assertEquals("Tap opens Live Page \"daily\"", lines.first())
+        assertEquals("Reads Live Page \"today\"", lines[1])
         assertEquals(listOf("Tap opens Bot Chat"), permissions(saved.spec))
         assertEquals(listOf("Tap opens widget settings"), permissions(spec, saved.spec))
         val link = "https://events.example.com/today"

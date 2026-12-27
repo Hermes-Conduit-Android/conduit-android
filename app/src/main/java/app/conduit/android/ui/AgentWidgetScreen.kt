@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -26,7 +25,6 @@ import app.conduit.android.data.AgentWidgetStore
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
 import app.conduit.android.launch.AgentWidgetJobService
-import app.conduit.android.launch.AgentWidgetOpenBus
 import app.conduit.android.launch.AgentWidgetPrompt
 import app.conduit.android.launch.AgentWidgetProvider
 import app.conduit.android.ui.cards.AgentWidgetBlocks
@@ -154,14 +152,6 @@ fun AgentWidgetScreen(widgetId: String, onBack: () -> Unit) {
             status?.let { Footnote(it) }
         }
         proposed?.let { next ->
-            if (current.spec.tap != null) DisposableEffect(widgetId) {
-                AgentWidgetOpenBus.reviewing = widgetId
-                AgentWidgetProvider.refreshRecord(context, widgetId)
-                onDispose {
-                    AgentWidgetOpenBus.reviewing = null
-                    AgentWidgetProvider.refreshRecord(context, widgetId)
-                }
-            }
             // Nothing the agent proposed runs until the user applies it: new
             // prompts and URLs are listed here first, like on the chat card.
             InfoSection(tr("Proposed change")) {

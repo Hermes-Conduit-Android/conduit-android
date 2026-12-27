@@ -185,17 +185,4 @@ class PagesApiTest {
         }
         assertEquals(0, server.requestCount)
     }
-
-    @Test fun widgetPageCannotWriteEvenWhenPickingTheLatestVersion() = runBlocking {
-        for (version in listOf(null, 2)) {
-            answer("""{"page":{"id":"today","title":"Today","current":2}}""")
-            answer("<p>Today</p>")
-            val page = api.open("today", version, editIfCurrent = version != null, readOnly = true)
-            for (op in listOf("set", "remove")) {
-                val error = runCatching { page.storage.call(op, "task", "true") }.exceptionOrNull()
-                assertEquals("read_only", error?.message)
-            }
-        }
-        assertEquals(4, server.requestCount)
-    }
 }

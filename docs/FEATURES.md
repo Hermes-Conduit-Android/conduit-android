@@ -501,7 +501,7 @@ saves a string under one key. Neither uses the daily call allowance.
 ```conduit-widget
 {
   "title": "Today",
-  "tap": {"kind": "page", "page": "today"},
+  "tap": {"kind": "page", "page": "daily"},
   "chat": true,
   "pictures": {"dim": "~/art/dim.png", "bright": "~/art/bright.webp"},
   "picture": "$.scene",
@@ -545,8 +545,9 @@ saves a string under one key. Neither uses the daily call allowance.
   Use `{"kind":"page","page":"today"}` to view a Live Page full screen,
   `{"kind":"chat"}` for Bot Chat, or
   `{"kind":"open","url":"https://example.com/today"}` for a web link.
-  Use a literal page ID matching any page binding and buttons. The viewer
-  is read-only. Only a separate page button can save. Web links follow
+  The literal page ID can differ from the widget's data page. The page
+  can save its own changes just as it does in Live Pages. Opening it
+  gives the widget no access to its data. Web links follow
   the same HTTP and HTTPS rules and 500-character limit as open buttons.
   Leave out `tap` to open widget settings. The card shows the target
   before you add or update the widget. The input block still opens settings.

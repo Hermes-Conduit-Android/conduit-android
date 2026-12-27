@@ -188,21 +188,21 @@ internal fun ConduitPageBlock(id: String, version: Int?, modifier: Modifier = Mo
     }
 }
 
-/** The normal screen stays underneath while a widget opens a single read-only page. */
+/** The normal screen stays underneath while a widget opens a page. */
 @Composable
 internal fun WidgetPage(api: PagesApi, id: String, onClose: () -> Unit) {
     val context = LocalContext.current
     var page by remember(api, id) { mutableStateOf<OpenPage?>(null) }
     LaunchedEffect(api, id) {
         try {
-            page = api.open(id, readOnly = true)
+            page = api.open(id)
         } catch (error: Exception) {
             currentCoroutineContext().ensureActive()
             android.widget.Toast.makeText(context, pageFailure(error), android.widget.Toast.LENGTH_LONG).show()
             onClose()
         }
     }
-    page?.let { PageViewer(api, id, it, onPage = { page = it }, onClose = onClose, readOnly = true) }
+    page?.let { PageViewer(api, id, it, onPage = { page = it }, onClose = onClose) }
 }
 
 /** What a viewer reads next: [version], or null for the newest. A [picked] version can be changed while it is the newest. */
@@ -222,7 +222,6 @@ internal fun PageViewer(
     onClose: () -> Unit,
     /** [page] was read a while ago, so it is read again behind it. */
     stale: Boolean = false,
-    readOnly: Boolean = false,
     stores: (suspend () -> List<PageStore>)? = null,
 ) {
     val context = LocalContext.current
@@ -236,7 +235,7 @@ internal fun PageViewer(
         failure = null
         shareFailed = false
         try {
-            val answer = api.open(id, wanted.version, editIfCurrent = wanted.picked, readOnly = readOnly)
+            val answer = api.open(id, wanted.version, editIfCurrent = wanted.picked)
             // A tap since then asked for something else, and this read is only cancelled with the next frame.
             if (read !== wanted) return@LaunchedEffect
             onPage(answer)

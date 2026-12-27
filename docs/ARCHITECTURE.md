@@ -217,7 +217,7 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
   midnight. Daily totals stay in widget state. Only display fields and
   conditions see the totals. Sharing still requires its own settings.
 - **Home-screen widget page actions.** `AgentWidgetParse` checks that every
-  page reference names the same literal ID. `AgentWidgetLogic` resolves
+  binding and save name the same literal page ID. `AgentWidgetLogic` resolves
   conditions, missing values and item paths for both previews and launcher
   views. Each page button's immutable intent identifies the placement,
   record nonce, button and resolved action, including the item's key.
@@ -235,7 +235,7 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
   A custom body tap checks the placement, record nonce and target.
   A page tap stays in memory in `AgentWidgetOpenBus` until sign-in and
   unlock. `AppNav` switches to the saved dashboard, waits for its socket
-  and opens the saved profile's page in one read-only `PageViewer` over
+  and opens the saved profile's page in the normal `PageViewer` over
   the current screen. There is no public Live Page link.
   A single persisted job redraws placements at the next age or Undo
   deadline or pending save expiry without a network constraint. Page

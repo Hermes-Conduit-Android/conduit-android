@@ -714,7 +714,7 @@ class AgentWidgetTest {
     }
 
     @Test
-    fun widgetTapIsOptionalAndCannotGrantAnActionOrNameAnotherPage() {
+    fun widgetTapIsOptionalAndIndependentOfBindingAndActions() {
         fun parse(tap: String, extra: String = "") = AgentWidgetParse.parse(
             """{"title":"Today","tap":$tap,$extra"blocks":[{"type":"text","value":"Ready"}]}""",
         )
@@ -729,9 +729,13 @@ class AgentWidgetTest {
         assertNull(todayWidget.tap)
         assertFalse("tap" in AgentWidgetParse.toJson(todayWidget))
         assertEquals(AgentWidgetTap.Page("today"), parse(page, """"binding":$page,""")!!.tap)
-        assertNull(parse(page, """"binding":{"kind":"page","page":"other"},"""))
-        val buttons = AgentWidgetParse.toJson(todayWidget.copy(binding = null, tap = AgentWidgetTap.Page("other")))
-        assertNull(AgentWidgetParse.fromJson(buttons))
+        val separate = todayWidget.copy(tap = AgentWidgetTap.Page("daily"))
+        val parsed = AgentWidgetParse.fromJson(AgentWidgetParse.toJson(separate))!!
+        assertEquals(separate, parsed)
+        assertEquals(AgentWidgetBinding.Page("today"), parsed.binding)
+        val row = parsed.blocks.single() as AgentWidgetBlock.Repeat
+        assertTrue(row.buttons.all { (it.action as AgentWidgetAction.Page).page == "today" })
+        assertNull(AgentWidgetParse.fromJson(AgentWidgetParse.toJson(separate.copy(binding = AgentWidgetBinding.Page("daily")))))
         assertNull(parse("""{"kind":"page","page":"$.id"}"""))
         assertNull(parse("""{"kind":"unknown"}"""))
         assertNull(parse("""{"kind":"open","url":"file:///today"}"""))

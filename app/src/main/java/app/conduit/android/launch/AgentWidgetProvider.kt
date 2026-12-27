@@ -112,7 +112,6 @@ class AgentWidgetProvider : AppWidgetProvider() {
                     if (!record.spec.chat) return
                     AgentWidgetTap.Chat
                 } else {
-                    if (record.needsSettings()) return openWidgetPage(context, widgetId)
                     record.spec.tap?.takeIf { it.key == intent.getStringExtra(AgentWidgetJobService.EXTRA_ACTION_KEY) }
                         ?: return refreshRecord(context, widgetId)
                 }
@@ -272,8 +271,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
             views.setViewVisibility(R.id.widget_agent_picture, if (picture == null) View.GONE else View.VISIBLE)
             views.setImageViewBitmap(R.id.widget_agent_picture, picture)
             views.setTextViewText(R.id.widget_agent_title, shown.title)
-            val target = shown.tap?.takeUnless { record.needsSettings() }
-            views.setContentDescription(R.id.widget_agent_root, target?.label ?: tr("Open widget settings"))
+            val target = shown.tap
             val body = if (target == null) tap(context, appWidgetId, record.id, "", TAP_TITLE)
             else tap(context, appWidgetId, record.id, "", TAP_TARGET, target.key, record.nonce)
             views.setOnClickPendingIntent(R.id.widget_agent_root, body)
@@ -483,7 +481,6 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 removeAllViews(R.id.widget_agent_blocks)
                 addView(R.id.widget_agent_blocks, row)
                 setTextViewText(R.id.widget_agent_footer, "")
-                setContentDescription(R.id.widget_agent_root, tr("Open Conduit"))
                 setOnClickPendingIntent(R.id.widget_agent_root, open)
                 setOnClickPendingIntent(R.id.widget_agent_footer, open)
             }
@@ -598,20 +595,16 @@ class AgentWidgetProvider : AppWidgetProvider() {
     }
 }
 
-private fun AgentWidgetRecord.needsSettings() =
-    (spec.health.isNotEmpty() && state.health?.denied != false) || AgentWidgetOpenBus.reviewing == id
-
 /** Only the widget receiver submits these requests. No public page URI. */
 internal data class WidgetPageRequest(val id: String, val placement: Int, val nonce: String, val page: String) {
     fun record(context: Context) = AgentWidgetStore.get(context, id)?.takeIf {
-        it.appWidgetId == placement && it.nonce == nonce && it.spec.tap == AgentWidgetTap.Page(page) && !it.needsSettings()
+        it.appWidgetId == placement && it.nonce == nonce && it.spec.tap == AgentWidgetTap.Page(page)
     }
 }
 
 /** Holds a widget request until the nav host is ready. */
 object AgentWidgetOpenBus {
     internal val page = kotlinx.coroutines.flow.MutableStateFlow<WidgetPageRequest?>(null)
-    internal var reviewing: String? = null
     private val _pending = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
     val pending: kotlinx.coroutines.flow.StateFlow<String?> = _pending
 
