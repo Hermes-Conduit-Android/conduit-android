@@ -1600,7 +1600,7 @@ class AgentWidgetProviderTest {
             assertTrue(note.paddingTop + note.layout.height <= root.bounds(R.id.widget_agent_title).top)
             assertEquals("refresh", tap(root.findViewById(R.id.widget_agent_status)).getStringExtra(AgentWidgetProvider.EXTRA_TAP))
             assertEquals("chat", tap(root.findViewById(R.id.widget_agent_chat)).getStringExtra(AgentWidgetProvider.EXTRA_TAP))
-            if (width == 721) assertEquals(chat.bottom, root.bounds(R.id.agent_half_0).bottom)
+            if (width == 721) assertEquals(chat.bottom, root.bounds(R.id.agent_foot_1).bottom)
 
             val undo = mapOf(doneToken to System.currentTimeMillis())
             val saving = draw(AgentWidgetState(offers = undo))
@@ -2035,6 +2035,75 @@ class AgentWidgetProviderTest {
             assertEquals(start("Choose a day"), start("Tuesday"))
             assertEquals(start("Choose a day"), start("Water the plants"))
         }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun feetStayLevelAndMoveOnlyAfterTheLastOfferExpires() {
+        val spec = AgentWidgetParse.parse("""{"title":"Day","chat":true,"blocks":[
+            {"type":"repeat","items":"$.items","text":"$.title","place":"bottom","buttons":[
+              {"label":"Done","action":{"kind":"page","page":"day","key":"tick.$.id","value":"1","undo":"0"}}]},
+            {"type":"text","side":"right","place":"bottom","value":"Sun"},
+            {"type":"text","side":"right","place":"bottom","beside":true,"value":"Mon"},
+            {"type":"text","side":"right","place":"bottom","beside":true,"value":"Tue"},
+            {"type":"text","side":"auto","place":"bottom","value":"Walk"},
+            {"type":"text","side":"auto","place":"bottom","beside":true,"value":"Eat"}]}""")!!
+        assertEquals(spec, AgentWidgetParse.fromJson(AgentWidgetParse.toJson(spec)))
+        for (rtl in listOf(false, true)) for (scale in listOf(1f, 1.5f)) for (width in listOf(378, 600, 721)) {
+            val ctx = context.createConfigurationContext(android.content.res.Configuration(context.resources.configuration).apply {
+                fontScale = scale
+                setLayoutDirection(if (rtl) java.util.Locale.forLanguageTag("ar") else java.util.Locale.US)
+            })
+            ctx.applicationInfo.flags = ctx.applicationInfo.flags or android.content.pm.ApplicationInfo.FLAG_SUPPORTS_RTL
+            val now = System.currentTimeMillis()
+            val offer = AgentWidgetLogic.actionKey(AgentWidgetAction.Page("day", "tick.a", "1", null, "0"))
+            for (age in listOf(-1, 100, 10_000)) {
+                val state = AgentWidgetState(data = todayWidget.data,
+                    offers = if (age < 0) emptyMap() else mapOf(offer to now - age),
+                    hidden = if (age < 0) emptyMap() else mapOf("tick.a" to now + 60_000, "tick.b" to now + 60_000))
+                val root = drawPlacement(ctx, AgentWidgetRecord("day", spec, "dash", "default", state = state), width, 300)
+                val words = root.descendants.filterIsInstance<TextView>().map { it.text.toString() }.toList()
+                assertEquals(if (age < 0) 2 else 0, words.count { it == "Done" })
+                assertEquals(age == 100, "Undo" in words)
+                assertTrue(root.findViewById<View>(R.id.agent_chat_line).width > 0)
+                if (width < 560) {
+                    assertTrue(words.indexOf("Sun") < words.indexOf("Walk"))
+                } else {
+                    val start = root.findViewById<ViewGroup>(R.id.agent_foot_0)
+                    val end = root.findViewById<ViewGroup>(R.id.agent_foot_1)
+                    assertEquals(start.top, end.top)
+                    assertEquals(rtl, start.paddingLeft > end.paddingLeft)
+                    val totals = if (age == 10_000) start else end
+                    val text = totals.descendants.filterIsInstance<TextView>().map { it.text.toString() }.toList()
+                    assertTrue(text.containsAll(listOf("Walk", "Eat")))
+                    assertEquals(if (age == 10_000) 1 else 2, end.childCount)
+                }
+            }
+        }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(sdk = [26, 35])
+    fun narrowWeatherBorrowsSpaceOnlyAtTheFoot() {
+        val spec = AgentWidgetParse.parse("""{"title":"Day","chat":true,"blocks":[
+            {"type":"text","value":"Tasks"},{"type":"text","side":"right","value":"Forecast"},
+            {"type":"text","side":"right","place":"bottom","value":"31 / 17, rain 70%"},
+            {"type":"text","side":"right","place":"bottom","beside":true,"value":"30 / 16, rain 70%"},
+            {"type":"text","side":"right","place":"bottom","beside":true,"value":"29 / 15, rain 70%"},
+            {"type":"stat","side":"auto","place":"bottom","value":"6,240","caption":"steps"},
+            {"type":"stat","side":"auto","place":"bottom","beside":true,"value":"1,265","caption":"of 1,750 cal"}]}""")!!
+        val tile = android.graphics.Bitmap.createBitmap(40, 40, android.graphics.Bitmap.Config.ARGB_8888)
+        val icons = spec.blocks.drop(2).associate { it.id to tile }
+        val record = AgentWidgetRecord("day", spec, "dash", "default")
+        val root = drawPlacement(context, record, 600, 300, icons)
+        assertEquals(root.findViewById<View>(R.id.agent_half_0).width, root.findViewById<View>(R.id.agent_half_1).width)
+        val end = root.findViewById<View>(R.id.agent_foot_1)
+        assertTrue(end.width - end.paddingLeft > root.findViewById<View>(R.id.agent_half_1).width)
+        val weather = root.findViewById<ViewGroup>(R.id.agent_chat_line).descendants.filterIsInstance<TextView>()
+            .filter { "rain" in it.text }.toList()
+        assertEquals(3, weather.size)
+        assertTrue(weather.all { it.lineCount == 2 })
     }
 
     @Test

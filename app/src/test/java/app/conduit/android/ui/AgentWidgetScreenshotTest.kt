@@ -304,7 +304,9 @@ class AgentWidgetScreenshotTest {
             val end = decor.findViewById<ViewGroup>(R.id.agent_half_1)
             assertTrue(start.width > 0 && end.height > 0)
             assertEquals("First", start.findViewById<TextView>(R.id.agent_text_value).text)
-            assertEquals("Last", end.findViewById<TextView>(R.id.agent_text_value).text)
+            val foot = decor.findViewById<ViewGroup>(R.id.agent_foot_1)
+            assertTrue(foot.height > 0 && foot.paddingLeft >= start.width)
+            assertEquals("Last", foot.findViewById<TextView>(R.id.agent_text_value).text)
             composeRule.runOnUiThread { settings.value = true }
         }
     }

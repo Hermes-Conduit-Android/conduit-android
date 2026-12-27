@@ -541,6 +541,9 @@ saves a string under one key. Neither uses the daily call allowance.
 - At 560 dp and wider, `"side": "right"` puts a block in the second half.
   The two halves leave a 24 dp gap, even if one is empty. The order
   mirrors in right-to-left languages. Narrower widgets use list order.
+  The two feet start level and can trade width to fit chat. At the foot,
+  `"side": "auto"` uses the second half unless the first foot is empty,
+  then moves to the first half with its neighbours.
 - `"place": "bottom"` anchors blocks at the foot of their half. Use the
   same `side` and `place` for neighbours. The first visible repeat gets
   room first, then a headline above the foot, then bottom blocks, then

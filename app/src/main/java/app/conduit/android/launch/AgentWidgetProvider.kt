@@ -374,7 +374,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
             icons: Map<String, Bitmap>, chat: RemoteViews?, allowShare: Boolean, status: String,
         ): Boolean {
             val modern = record.spec.usesLayout
-            val split = placementWidth >= WIDE && shown.layout.values.any { it.right }
+            val split = placementWidth >= WIDE && shown.layout.values.any { it.right || it.auto }
             val repeats = record.spec.blocks.any { it is AgentWidgetBlock.Repeat }
             val compact = (repeats || modern) && height in 1..130
             val title = shown.showTitle && !compact && id != -1
@@ -412,6 +412,10 @@ class AgentWidgetProvider : AppWidgetProvider() {
                     if (block is AgentWidgetBlock.Progress) row.setViewVisibility(R.id.agent_progress_bar, View.GONE)
                     return RemoteViews(context.packageName, R.layout.widget_agent_icon).apply {
                         setImageViewBitmap(R.id.agent_icon, icon)
+                        // Keep room for two lines of words next to each icon in narrow thirds.
+                        if (split && columnWidth < 312 && shown.layout[block.id]?.bottom == true) {
+                            setInt(R.id.agent_icon, "setMaxWidth", (26 * density).roundToInt())
+                        }
                         addView(R.id.agent_icon_copy, row)
                     }
                 }
@@ -436,11 +440,19 @@ class AgentWidgetProvider : AppWidgetProvider() {
             }
 
             val groups = groups(record.spec, shown)
+            val startOccupied = groups.any {
+                val pos = shown.layout[it.first().id]
+                pos?.bottom == true && !pos.right && !pos.auto
+            }
+            fun atEnd(blocks: List<AgentWidgetBlock>): Boolean {
+                val pos = shown.layout[blocks.first().id] ?: return false
+                return split && (pos.right || pos.auto && (!pos.bottom || startOccupied))
+            }
             // Only adjacent multi-block lines in the same part of a column share a grid.
             val grids = mutableMapOf<String, Int>()
             for (part in groups.groupBy {
                 val pos = shown.layout[it.first().id]
-                (split && pos?.right == true) to (pos?.bottom == true)
+                atEnd(it) to (pos?.bottom == true)
             }.values) {
                 var start = 0
                 while (start < part.size) {
@@ -455,16 +467,19 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 }
             }
 
+            var shift = 0
             fun line(
                 blocks: List<AgentWidgetBlock>, stacked: Boolean = false, short: Boolean = false,
-                sharing: Boolean = false, grid: Int? = grids[blocks.first().id],
+                sharing: Boolean = false, checkFit: Boolean = false, grid: Int? = grids[blocks.first().id],
             ): List<Line> {
-                val width = if (sharing) columnWidth - 56 else columnWidth
+                val half = if (shown.layout[blocks.first().id]?.bottom != true) columnWidth
+                    else if (atEnd(blocks)) columnWidth + shift else columnWidth - shift
+                val width = if (sharing) half - 56 else half
                 // Padding fixes each start edge even on launchers that cannot set layout widths.
-                val step = if (grid == null) width.toFloat() / blocks.size else columnWidth.toFloat() / grid
+                val step = if (grid == null) width.toFloat() / blocks.size else half.toFloat() / grid
                 fun fallback(): List<Line> = when {
-                    grid != null -> line(blocks, sharing = sharing, grid = null)
-                    sharing -> emptyList()
+                    grid != null -> line(blocks, sharing = sharing, checkFit = checkFit, grid = null)
+                    sharing || checkFit -> emptyList()
                     else -> blocks.flatMap { line(listOf(it), stacked = true) }
                 }
                 fun requested(block: AgentWidgetBlock, space: Int): Int {
@@ -505,7 +520,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 }
                 var child = measure(row, width)
                 val text = (child as? ViewGroup)?.descendants?.filterIsInstance<TextView>().orEmpty()
-                if ((sharing || blocks.size > 1) && text.any { it.cut() }) return fallback()
+                if ((sharing || checkFit || blocks.size > 1) && text.any { it.cut() }) return fallback()
                 if (modern && blocks.size == 1) {
                     val buttons = text.filter { it.id in labels && it.cut() }
                     for (button in buttons) {
@@ -534,12 +549,23 @@ class AgentWidgetProvider : AppWidgetProvider() {
 
             val foot = groups.lastOrNull {
                 val pos = shown.layout[it.first().id]
-                pos?.bottom == true && (!split || pos.right)
+                pos?.bottom == true && (!split || atEnd(it))
             }
             // Try the last bottom group with 48dp for chat and an 8dp gap. Never stack it to make room.
-            val narrow = if (allowShare && chat != null && columnWidth > 56 && foot != null && foot.all {
+            var narrow: Line? = null
+            if (allowShare && chat != null && columnWidth > 56 && foot != null && foot.all {
                 it is AgentWidgetBlock.Text || it is AgentWidgetBlock.Stat || it is AgentWidgetBlock.Progress
-            }) line(foot, sharing = true).singleOrNull() else null
+            }) {
+                val start = groups.filter { !atEnd(it) && shown.layout[it.first().id]?.bottom == true }
+                // Only the feet trade width. Stop before the start has to stack or lose text.
+                for (extra in 0..(if (split) columnWidth - 48 else 0) step 8) {
+                    shift = extra
+                    if (extra > 0 && start.any { line(it, checkFit = true).isEmpty() }) break
+                    narrow = line(foot, sharing = true).singleOrNull()
+                    if (narrow != null) break
+                }
+                if (narrow == null) shift = 0
+            }
             val shared = if (chat != null && narrow != null) {
                 views.setViewVisibility(R.id.widget_agent_bottom, View.GONE)
                 chat.setViewVisibility(R.id.agent_chat_line, View.VISIBLE)
@@ -568,31 +594,50 @@ class AgentWidgetProvider : AppWidgetProvider() {
             }
             if (height > 0) shell?.measure(exact(placementWidth), exact(height))
             val columns = List(if (split) 2 else 1) { i ->
-                groups.filter { !split || (shown.layout[it.first().id]?.right == true) == (i == 1) }
+                groups.filter { atEnd(it) == (i == 1) }
                     .flatMapTo(mutableListOf()) { if (it === foot && shared != null) listOf(shared) else line(it) }
             }
-            if (shell != null && columns.any { col -> col.sumOf { it.height } > room() }) {
+            fun depth(bottom: Boolean) = columns.maxOf { col -> col.filter { it.bottom == bottom }.sumOf { it.height } }
+            if (shell != null && depth(true) + depth(false) > room()) {
                 views.setViewVisibility(R.id.widget_agent_title, View.GONE)
                 shell.findViewById<View>(R.id.widget_agent_title).visibility = View.GONE
                 shell.measure(exact(placementWidth), exact(height))
             }
             // The footer can grow when rows are dropped. Only remeasure a headline
             // that needs to give up its caption and use the full width.
-            fun fit() = columns.map { column ->
-                val index = column.indexOfFirst { it.item != null }
-                val first = column.getOrNull(index)
-                val item = first?.item
-                if (item?.headline == true && first.height > room()) {
-                    val small = item.copy(headline = false, caption = null)
-                    column[index] = line(listOf(small), short = true).single()
-                    if (shell != null && column[index].height > room()) {
-                        val top = if (narrow == null) 0 else topPadding
-                        views.setViewPadding(R.id.widget_agent_content, side, top, side, 0)
-                        shell.findViewById<View>(R.id.widget_agent_content).setPadding(side, top, side, 0)
-                        shell.measure(exact(placementWidth), exact(height))
+            fun fit(): List<List<Line>> {
+                for (column in columns) {
+                    val index = column.indexOfFirst { it.item != null }
+                    val first = column.getOrNull(index)
+                    val item = first?.item
+                    if (item?.headline == true && first.height > room()) {
+                        val small = item.copy(headline = false, caption = null)
+                        column[index] = line(listOf(small), short = true).single()
+                        if (shell != null && column[index].height > room()) {
+                            val top = if (narrow == null) 0 else topPadding
+                            views.setViewPadding(R.id.widget_agent_content, side, top, side, 0)
+                            shell.findViewById<View>(R.id.widget_agent_content).setPadding(side, top, side, 0)
+                            shell.measure(exact(placementWidth), exact(height))
+                        }
                     }
                 }
-                fitLines(column, room(), modern)
+                // Reserve the same depth on both sides, after the first item and headline.
+                val priority = columns.maxOf { col ->
+                    val first = col.firstOrNull { it.item != null }
+                    val reserved = first?.height ?: 0
+                    val headline = col.firstOrNull { it.headline && it.height <= room() - reserved }
+                    (if (first?.bottom == false) reserved else 0) + (headline?.height ?: 0)
+                }
+                val fitted = columns.map { fitLines(it, room(), modern, if (split) room() - priority else room()) }
+                if (!split) return fitted
+                val depth = fitted.maxOf { col -> col.filter { it.bottom }.sumOf { it.height } }
+                return fitted.map { col ->
+                    var left = room() - depth
+                    col.filter { line ->
+                        if (!line.bottom) left -= line.height
+                        line.bottom || left >= 0
+                    }
+                }
             }
             var fitted = fit()
             val dropped = columns.indices.any { i -> columns[i].any { it.item != null && it !in fitted[i] } }
@@ -608,14 +653,23 @@ class AgentWidgetProvider : AppWidgetProvider() {
             }
             if (shared != null && shared !in fitted.last()) return false
             val target = if (split) RemoteViews(context.packageName, R.layout.widget_agent_split) else views
+            val feet = if (split) RemoteViews(context.packageName, R.layout.widget_agent_feet) else views
             columns.forEachIndexed { i, column ->
                 val container = if (!split) R.id.widget_agent_blocks else if (i == 0) R.id.agent_half_0 else R.id.agent_half_1
                 val (bottom, top) = column.filter { it in fitted[i] }.partition { it.bottom }
                 top.forEach { target.addView(container, it.views) }
-                if (bottom.isNotEmpty()) target.addView(container, RemoteViews(context.packageName, R.layout.widget_agent_space))
-                bottom.forEach { target.addView(container, it.views) }
+                val base = if (!split) container else if (i == 0) R.id.agent_foot_0 else R.id.agent_foot_1
+                if (split) {
+                    val gap = ((inner - columnWidth + if (i == 0) shift else -shift) * density).roundToInt()
+                    val left = (i == 1) != (context.resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL)
+                    feet.setViewPadding(base, if (left) gap else 0, 0, if (left) 0 else gap, 0)
+                } else if (bottom.isNotEmpty()) views.addView(container, RemoteViews(context.packageName, R.layout.widget_agent_space))
+                bottom.forEach { feet.addView(base, it.views) }
             }
-            if (split) views.addView(R.id.widget_agent_blocks, target)
+            if (split) {
+                views.addView(R.id.widget_agent_blocks, target)
+                views.addView(R.id.widget_agent_blocks, feet)
+            }
             return true
         }
 
@@ -624,7 +678,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
         private class Line(val views: RemoteViews, val height: Int, val item: AgentWidgetBlock.Repeat?, val bottom: Boolean,
             val headline: Boolean)
 
-        private fun fitLines(lines: List<Line>, room: Int, modern: Boolean): List<Line> {
+        private fun fitLines(lines: List<Line>, room: Int, modern: Boolean, footRoom: Int): List<Line> {
             val first = lines.firstOrNull { it.item != null }
             val keep = mutableListOf<Line>()
             var left = room
@@ -640,9 +694,11 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 left -= it.height
             }
             val (bottom, top) = candidates.partition { it.bottom }
+            var foot = footRoom - if (first?.bottom == true) first.height else 0
             for (part in listOf(bottom, top)) for (line in part) {
                 if (line === first || line === headline) continue
-                if (line.height <= left) {
+                if (line.height <= left && (!line.bottom || line.height <= foot)) {
+                    if (line.bottom) foot -= line.height
                     keep.add(line)
                     left -= line.height
                 } else if (modern || line.item != null) break
@@ -657,7 +713,8 @@ class AgentWidgetProvider : AppWidgetProvider() {
             val lines = layout ?: return false
             return (0 until lines.lineCount).any { i ->
                 val end = lines.getLineEnd(i)
-                lines.getEllipsisCount(i) > 0 || (id in labels && end in 1 until text.length &&
+                val broken = '\u00a0' in text && end in 1 until text.length && text[end - 1] != ' ' && text[end] != ' '
+                broken || lines.getEllipsisCount(i) > 0 || (id in labels && end in 1 until text.length &&
                     !text[end - 1].isWhitespace() && !text[end].isWhitespace())
             }
         }
@@ -670,6 +727,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 val pos = spec.layout[block.id]
                 if (pos?.beside == true && previous != null && previous.size < 4 &&
                     previous.first() !is AgentWidgetBlock.Repeat && (spec.layout[previous.first().id]?.right == true) == pos.right &&
+                    (spec.layout[previous.first().id]?.auto == true) == pos.auto &&
                     (spec.layout[previous.first().id]?.bottom == true) == pos.bottom
                 ) previous.add(block) else lines.add(mutableListOf(block))
             }
