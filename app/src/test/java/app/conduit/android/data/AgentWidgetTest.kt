@@ -537,9 +537,12 @@ class AgentWidgetTest {
     @Test
     fun duplicateKeysCannotTargetAnArbitraryItem() {
         val data = AgentWidgetParse.data("""{"items":[{"id":"a","title":"Book dentist"},{"id":"a","title":"Water the plants"}]}""")
-        val rows = AgentWidgetLogic.filled(todayWidget, data).blocks
-        assertEquals(2, rows.size)
-        assertTrue(rows.all { (it as AgentWidgetBlock.Repeat).buttons.isEmpty() })
+        val choices = AgentWidgetParse.data("""{"items":[{"id":"a","yes":"Tuesday"},{"id":"a","yes":"Yes"}]}""")
+        for ((spec, answer) in listOf(todayWidget to data, choiceWidget to choices)) {
+            val rows = AgentWidgetLogic.filled(spec, answer).blocks
+            assertEquals(2, rows.size)
+            assertTrue(rows.all { (it as AgentWidgetBlock.Repeat).buttons.isEmpty() })
+        }
     }
 
     @Test
@@ -579,14 +582,6 @@ class AgentWidgetTest {
         val state = AgentWidgetState(hidden = mapOf("answer.a" to Long.MAX_VALUE))
         assertEquals(setOf("answer.a"), AgentWidgetLogic.listedKeys(choiceWidget, data))
         assertTrue(AgentWidgetLogic.filled(choiceWidget, data, state).blocks.isEmpty())
-    }
-
-    @Test
-    fun differentLabelsDoNotMakeDuplicateKeysSafe() {
-        val data = AgentWidgetParse.data("""{"items":[{"id":"a","yes":"Tuesday"},{"id":"a","yes":"Yes"}]}""")
-        val rows = AgentWidgetLogic.filled(choiceWidget, data).blocks
-        assertEquals(2, rows.size)
-        assertTrue(rows.all { (it as AgentWidgetBlock.Repeat).buttons.isEmpty() })
     }
 
     @Test
