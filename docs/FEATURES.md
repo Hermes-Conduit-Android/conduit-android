@@ -534,8 +534,10 @@ saves a string under one key. Neither uses the daily call allowance.
 - Keep `blocks` in one list. The card warns if there are more than 12.
   Only the first 12 are used.
 - `"beside": true` puts a block next to the preceding one, up to four
-  equal spaces per line. Hidden blocks give their space back. If text
-  or buttons would not fit, the line stacks. A `repeat` has its own lines.
+  blocks per line. Neighbouring lines share columns within each half
+  and position. The last block takes spare columns and leaves room for
+  chat. If that would cut anything off, the line tries equal spaces,
+  then stacks. Hidden blocks give their space back. A `repeat` has its own lines.
 - At 560 dp and wider, `"side": "right"` puts a block in the second half.
   The two halves leave a 24 dp gap, even if one is empty. The order
   mirrors in right-to-left languages. Narrower widgets use list order.

@@ -1505,7 +1505,8 @@ class AgentWidgetProviderTest {
         assertTrue(b.left - a.right >= 24)
         assertEquals(0, b.childCount)
         assertEquals(1, a.childCount)
-        assertTrue(kotlin.math.abs(a.width / 2 - 4 - a.findViewById<View>(R.id.agent_cell_0).width) <= 1)
+        val first = a.findViewById<ViewGroup>(R.id.agent_cell_0).getChildAt(0)
+        assertTrue(kotlin.math.abs(a.width / 2 - 4 - first.width) <= 1)
         val narrow = layout(spec.copy(data = AgentWidgetParse.data("""{"on":true}""")), 378, 300)
         assertNull(narrow.findViewById<View>(R.id.agent_half_1))
         assertEquals(2, narrow.findViewById<ViewGroup>(R.id.widget_agent_blocks).childCount)
@@ -1615,9 +1616,12 @@ class AgentWidgetProviderTest {
         }
     }
 
-    private fun drawPlacement(ctx: Context, record: AgentWidgetRecord, width: Int, height: Int): ViewGroup {
+    private fun drawPlacement(
+        ctx: Context, record: AgentWidgetRecord, width: Int, height: Int,
+        icons: Map<String, android.graphics.Bitmap> = emptyMap(),
+    ): ViewGroup {
         val size = SizeF(width.toFloat(), height.toFloat())
-        val views = AgentWidgetProvider.placement(ctx, appWidgetId, record, record.shown, size, null, 0, null)
+        val views = AgentWidgetProvider.placement(ctx, appWidgetId, record, record.shown, size, null, 0, null, icons)
         val root = views.apply(ctx, FrameLayout(ctx)) as ViewGroup
         root.layoutDirection = ctx.resources.configuration.layoutDirection
         fun exact(n: Int) = View.MeasureSpec.makeMeasureSpec(n, View.MeasureSpec.EXACTLY)
@@ -1981,6 +1985,49 @@ class AgentWidgetProviderTest {
             assertEquals(start("Choose a day"), start("Tuesday"))
             assertEquals(start("Choose a day"), start("Water the plants"))
         }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun neighbouringLinesKeepTheirColumnsBesideChat() {
+        val spec = AgentWidgetParse.parse("""{"title":"Day","chat":true,"blocks":[
+            {"type":"text","side":"right","place":"bottom","value":"Today"},
+            {"type":"text","side":"right","place":"bottom","beside":true,"value":"Mon"},
+            {"type":"text","side":"right","place":"bottom","beside":true,"value":"Tue"},
+            {"type":"stat","side":"right","place":"bottom","value":"6240","caption":"steps"},
+            {"type":"text","side":"right","place":"bottom","beside":true,"value":"1,240 of 1,750 kcal"}]}""")!!
+        val record = AgentWidgetRecord("day", spec, "dash", "default")
+        val tile = android.graphics.Bitmap.createBitmap(40, 40, android.graphics.Bitmap.Config.ARGB_8888)
+        val icons = spec.blocks.associate { it.id to tile }
+        for (rtl in listOf(false, true)) for (width in listOf(378, 600, 721)) {
+            val config = android.content.res.Configuration(context.resources.configuration).apply {
+                setLayoutDirection(if (rtl) java.util.Locale.forLanguageTag("ar") else java.util.Locale.US)
+            }
+            val ctx = context.createConfigurationContext(config)
+            ctx.applicationInfo.flags = ctx.applicationInfo.flags or android.content.pm.ApplicationInfo.FLAG_SUPPORTS_RTL
+            val root = drawPlacement(ctx, record, width, 300, icons)
+            fun start(word: String): Int {
+                val view = root.descendants.filterIsInstance<TextView>().single { it.text == word }
+                val rect = android.graphics.Rect()
+                view.getDrawingRect(rect)
+                root.offsetDescendantRectToMyCoords(view, rect)
+                for (i in 0 until view.lineCount) assertEquals(word, 0, view.layout.getEllipsisCount(i))
+                return if (rtl) width - rect.right else rect.left
+            }
+            val case = "$width rtl=$rtl"
+            assertEquals(case, start("Today"), start("6240"))
+            assertEquals(case, start("Mon"), start("1,240 of 1,750 kcal"))
+            assertTrue(case, start("Tue") > start("Mon"))
+            assertTrue(case, root.findViewById<View>(R.id.agent_chat_line).width > 0)
+        }
+        // With no icon, a five-digit stat needs half of the space left by chat.
+        val number = spec.blocks[3] as AgentWidgetBlock.Stat
+        val larger = spec.copy(blocks = spec.blocks.map { if (it == number) number.copy(value = "12345") else it })
+        val root = drawPlacement(context, record.copy(spec = larger), 600, 300)
+        val line = root.findViewById<ViewGroup>(R.id.agent_chat_line)
+        val first = line.findViewById<ViewGroup>(R.id.agent_cell_0).getChildAt(0)
+        assertEquals(line.width / 2 - 4, first.width)
+        assertEquals(0, first.findViewById<TextView>(R.id.agent_stat_value).layout.getEllipsisCount(0))
     }
 
     @Test

@@ -454,12 +454,39 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 row.apply(context, it).apply { measure(exact(space), 0) }
             }
 
+            val groups = groups(record.spec, shown)
+            // Only adjacent multi-block lines in the same part of a column share a grid.
+            val grids = mutableMapOf<String, Int>()
+            for (part in groups.groupBy {
+                val pos = shown.layout[it.first().id]
+                (split && pos?.right == true) to (pos?.bottom == true)
+            }.values) {
+                var start = 0
+                while (start < part.size) {
+                    var end = start
+                    while (end < part.size && part[end].size > 1) end++
+                    if (end > start + 1) {
+                        val run = part.subList(start, end)
+                        val count = run.maxOf { it.size }
+                        for (row in run) grids[row.first().id] = count
+                    }
+                    start = end + 1
+                }
+            }
+
             fun line(
-                blocks: List<AgentWidgetBlock>, stacked: Boolean = false, short: Boolean = false, sharing: Boolean = false,
+                blocks: List<AgentWidgetBlock>, stacked: Boolean = false, short: Boolean = false,
+                sharing: Boolean = false, grid: Int? = grids[blocks.first().id],
             ): List<Line> {
                 val width = if (sharing) columnWidth - 56 else columnWidth
-                val space = if (blocks.size == 1) width else width / blocks.size - 4
-                fun requested(block: AgentWidgetBlock): Int {
+                // Padding fixes each start edge even on launchers that cannot set layout widths.
+                val step = if (grid == null) width.toFloat() / blocks.size else columnWidth.toFloat() / grid
+                fun fallback(): List<Line> = when {
+                    grid != null -> line(blocks, sharing = sharing, grid = null)
+                    sharing -> emptyList()
+                    else -> blocks.flatMap { line(listOf(it), stacked = true) }
+                }
+                fun requested(block: AgentWidgetBlock, space: Int): Int {
                     val percent = shown.layout[block.id]?.width ?: 100
                     val wanted = space * percent / 100
                     val min = when (block) {
@@ -470,20 +497,23 @@ class AgentWidgetProvider : AppWidgetProvider() {
                     }
                     return if (short || stacked || wanted < min + 4) space else wanted
                 }
-                if (blocks.size > 1 && blocks.any { it is AgentWidgetBlock.Counter && space < 128 }) {
-                    return blocks.flatMap { line(listOf(it), stacked = true) }
-                }
-                val row = if (blocks.size == 1 && requested(blocks.first()) == width) cell(blocks.first(), space) else {
+                val row = if (blocks.size == 1 && requested(blocks.first(), width) == width) cell(blocks.first(), width) else {
                     val cells = RemoteViews(context.packageName, R.layout.widget_agent_line)
+                    val rtl = context.resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL
                     for ((i, slot) in slots.withIndex()) {
                         if (i >= blocks.size) {
                             cells.setViewVisibility(slot, View.GONE)
                             continue
                         }
-                        val size = requested(blocks[i])
-                        val pad = ((space - size) * density).roundToInt()
-                        val rtl = context.resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL
-                        cells.setViewPadding(slot, if (rtl) pad else 0, 0, if (rtl) 0 else pad, 0)
+                        val start = (i * step * density).roundToInt()
+                        val end = if (i == blocks.lastIndex) width.toFloat() else (i + 1) * step
+                        val space = (end - i * step).toInt() - if (blocks.size == 1) 0 else 4
+                        if (space <= 0 || (blocks.size > 1 && blocks[i] is AgentWidgetBlock.Counter && space < 128)) {
+                            return fallback()
+                        }
+                        val size = requested(blocks[i], space)
+                        val pad = ((width - end + space - size) * density).roundToInt()
+                        cells.setViewPadding(slot, if (rtl) pad else start, 0, if (rtl) start else pad, 0)
                         cells.addView(slot, cell(blocks[i], if (blocks.size == 1) size - 4 else size))
                     }
                     cells
@@ -494,10 +524,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 }
                 var child = measure(row, width)
                 val text = (child as? ViewGroup)?.descendants?.filterIsInstance<TextView>().orEmpty()
-                if ((sharing || blocks.size > 1) && text.any { it.cut() }) {
-                    if (sharing) return emptyList()
-                    return blocks.flatMap { line(listOf(it), stacked = true) }
-                }
+                if ((sharing || blocks.size > 1) && text.any { it.cut() }) return fallback()
                 if (modern && blocks.size == 1) {
                     val buttons = text.filter { it.id in labels && it.cut() }
                     for (button in buttons) {
@@ -512,7 +539,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
                     }
                 }
                 val item = blocks.singleOrNull() as? AgentWidgetBlock.Repeat
-                if (compact && item?.caption != null && !stackButtons(context, requested(item), item) &&
+                if (compact && item?.caption != null && !stackButtons(context, requested(item, width), item) &&
                     (child?.measuredHeight ?: 0) > room()) {
                     row.setTextViewText(R.id.agent_repeat_text, trf("%s · %s", item.text, item.caption))
                     row.setViewVisibility(R.id.agent_repeat_caption, View.GONE)
@@ -524,7 +551,6 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 return listOf(Line(row, size, item, bottom, !bottom && (blocks.first() as? AgentWidgetBlock.Text)?.headline == true))
             }
 
-            val groups = groups(record.spec, shown)
             val foot = groups.lastOrNull {
                 val pos = shown.layout[it.first().id]
                 pos?.bottom == true && (!split || pos.right)
