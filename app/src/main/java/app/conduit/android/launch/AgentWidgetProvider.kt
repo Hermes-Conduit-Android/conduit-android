@@ -410,19 +410,36 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 row.apply(context, it).apply { measure(exact(space), 0) }
             }
 
-            fun line(blocks: List<AgentWidgetBlock>): List<Line> {
+            fun line(blocks: List<AgentWidgetBlock>, stacked: Boolean = false): List<Line> {
                 val space = if (blocks.size == 1) width else width / blocks.size - 4
-                val row = if (blocks.size == 1) cell(blocks.first(), space) else {
+                fun requested(block: AgentWidgetBlock): Int {
+                    val percent = shown.layout[block.id]?.width ?: 100
+                    val wanted = space * percent / 100
+                    val min = when (block) {
+                        is AgentWidgetBlock.Counter -> 112
+                        is AgentWidgetBlock.Repeat -> block.buttons.size * 52
+                        else -> 52
+                    }
+                    return if (stacked || wanted < min + 4) space else wanted
+                }
+                val row = if (blocks.size == 1 && requested(blocks.first()) == width) cell(blocks.first(), space) else {
                     val cells = RemoteViews(context.packageName, R.layout.widget_agent_line)
                     for ((i, slot) in slots.withIndex()) {
-                        if (i >= blocks.size) cells.setViewVisibility(slot, View.GONE)
-                        else cells.addView(slot, cell(blocks[i], space))
+                        if (i >= blocks.size) {
+                            cells.setViewVisibility(slot, View.GONE)
+                            continue
+                        }
+                        val size = requested(blocks[i])
+                        val pad = ((space - size) * density).roundToInt()
+                        val rtl = context.resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL
+                        cells.setViewPadding(slot, if (rtl) pad else 0, 0, if (rtl) 0 else pad, 0)
+                        cells.addView(slot, cell(blocks[i], size))
                     }
                     cells
                 }
                 var child = measure(row, width)
                 if (blocks.size > 1 && (space < 48 || (child as ViewGroup).descendants.filterIsInstance<TextView>().any { it.cut() })) {
-                    return blocks.flatMap { line(listOf(it)) }
+                    return blocks.flatMap { line(listOf(it), stacked = true) }
                 }
                 if (modern && blocks.size == 1) {
                     val buttons = (child as ViewGroup).descendants.filterIsInstance<TextView>().filter { it.id in labels && it.cut() }
@@ -444,7 +461,8 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 }
                 val margins = child?.layoutParams as? ViewGroup.MarginLayoutParams
                 val size = (child?.measuredHeight ?: 0) + (margins?.topMargin ?: 0) + (margins?.bottomMargin ?: 0)
-                return listOf(Line(row, size, item != null))
+                val bottom = shown.layout[blocks.first().id]?.bottom == true
+                return listOf(Line(row, size, item, bottom))
             }
 
             val columns = groups(record.spec, shown, split).map { it.flatMap(::line) }
@@ -453,41 +471,50 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 shell.findViewById<View>(R.id.widget_agent_title).visibility = View.GONE
                 shell.measure(exact(placementWidth), exact(height))
             }
+            var fitted = columns.map { fitLines(it, room(), modern) }
             if (shell != null && record.state.error == null && record.state.undo?.available() != true &&
-                columns.any { it.dropsItems(room()) }) {
+                fitted.zip(columns).any { (kept, all) -> all.any { it.item != null && it !in kept } }) {
                 val hint = if (width < 220) tr("Make taller for more") else tr("Make the widget taller to see more")
                 views.setTextViewText(R.id.widget_agent_footer, hint)
                 shell.findViewById<TextView>(R.id.widget_agent_footer).text = hint
                 shell.measure(exact(placementWidth), exact(height))
+                fitted = columns.map { fitLines(it, room(), modern) }
             }
             val target = if (split) RemoteViews(context.packageName, R.layout.widget_agent_split) else views
-            columns.forEachIndexed { i, column ->
+            fitted.forEachIndexed { i, column ->
                 val container = if (!split) R.id.widget_agent_blocks else if (i == 0) R.id.agent_half_0 else R.id.agent_half_1
-                var left = room()
-                for (line in column) {
-                    if (line.height > left) {
-                        if (line.item || modern) break
-                        continue
-                    }
-                    target.addView(container, line.views)
-                    left -= line.height
-                }
+                val (bottom, top) = column.partition { it.bottom }
+                top.forEach { target.addView(container, it.views) }
+                if (bottom.isNotEmpty()) target.addView(container, RemoteViews(context.packageName, R.layout.widget_agent_space))
+                bottom.forEach { target.addView(container, it.views) }
             }
             if (split) views.addView(R.id.widget_agent_blocks, target)
         }
 
         private val slots = listOf(R.id.agent_cell_0, R.id.agent_cell_1, R.id.agent_cell_2, R.id.agent_cell_3)
-        private data class Line(val views: RemoteViews, val height: Int, val item: Boolean)
+        private val labels = setOf(R.id.agent_repeat_first, R.id.agent_repeat_second, R.id.agent_button_label)
+        private class Line(val views: RemoteViews, val height: Int, val item: AgentWidgetBlock.Repeat?, val bottom: Boolean)
 
-        private fun List<Line>.dropsItems(room: Int): Boolean {
+        private fun fitLines(lines: List<Line>, room: Int, modern: Boolean): List<Line> {
+            val first = if (modern) lines.firstOrNull { !it.item?.buttons.isNullOrEmpty() } else null
             var left = room
-            for (row in this) {
-                if (row.height <= left) left -= row.height else if (row.item) return true
+            val keep = mutableSetOf<Line>()
+            if (first != null && first.height <= left) {
+                keep.add(first)
+                left -= first.height
             }
-            return false
+            for (bottom in listOf(true, false)) {
+                for (line in lines) {
+                    if (line.bottom != bottom || line in keep) continue
+                    if (line.height <= left) {
+                        keep.add(line)
+                        left -= line.height
+                    } else if (modern || line.item != null) break
+                }
+            }
+            return lines.filter { it in keep }
         }
 
-        private val labels = setOf(R.id.agent_repeat_first, R.id.agent_repeat_second, R.id.agent_button_label)
         private fun TextView.cut(): Boolean {
             val lines = layout ?: return false
             return (0 until lines.lineCount).any { i ->
@@ -504,7 +531,8 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 val previous = lines.lastOrNull()
                 val pos = spec.layout[block.id]
                 if (pos?.beside == true && previous != null && previous.size < 4 &&
-                    previous.first() !is AgentWidgetBlock.Repeat && (spec.layout[previous.first().id]?.right == true) == pos.right
+                    previous.first() !is AgentWidgetBlock.Repeat && (spec.layout[previous.first().id]?.right == true) == pos.right &&
+                    (spec.layout[previous.first().id]?.bottom == true) == pos.bottom
                 ) previous.add(block) else lines.add(mutableListOf(block))
             }
             val visible = shown.blocks.groupBy { it.id }

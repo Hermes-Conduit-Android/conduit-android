@@ -95,7 +95,12 @@ data class AgentWidgetSpec(
         }
     }
 
-    data class Layout(val beside: Boolean = false, val right: Boolean = false)
+    data class Layout(
+        val beside: Boolean = false,
+        val right: Boolean = false,
+        val bottom: Boolean = false,
+        val width: Int = 100,
+    )
 
     data class Visibility(val showIf: String?, val hideIf: String?)
 
@@ -393,6 +398,8 @@ object AgentWidgetParse {
             val position = AgentWidgetSpec.Layout(
                 beside = block !is AgentWidgetBlock.Repeat && obj["beside"] == JsonPrimitive(true),
                 right = obj.string("side") == "right",
+                bottom = obj.string("place") == "bottom",
+                width = obj.integer("width")?.takeIf { it in 40..100 } ?: 100,
             )
             if (position != AgentWidgetSpec.Layout()) layout[block.id] = position
             if ("show_if" in obj || "hide_if" in obj) {
@@ -628,6 +635,8 @@ object AgentWidgetParse {
     ): JsonObject = buildJsonObject {
         if (layout?.beside == true) put("beside", true)
         if (layout?.right == true) put("side", "right")
+        if (layout?.bottom == true) put("place", "bottom")
+        if (layout != null && layout.width != 100) put("width", layout.width)
         visibility?.showIf?.let { put("show_if", it) }
         visibility?.hideIf?.let { put("hide_if", it) }
         put("id", block.id)

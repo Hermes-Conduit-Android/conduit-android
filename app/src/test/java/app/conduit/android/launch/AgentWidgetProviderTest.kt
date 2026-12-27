@@ -1452,4 +1452,28 @@ class AgentWidgetProviderTest {
             }
         }
     }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun bottomReservesRoomAfterFirstActionAndWidthsReturnWhenStacked() {
+        val spec = AgentWidgetParse.parse("""{"title":"Day","data":{"items":[{"title":"Choose"}]},"blocks":[
+            {"type":"repeat","items":"$.items","text":"$.title","width":40,"buttons":[
+                {"label":"Yes","action":{"kind":"refresh"}},{"label":"No","action":{"kind":"refresh"}}]},
+            {"type":"text","value":"Extra","style":"headline"},
+            {"type":"text","value":"Last","place":"bottom","width":60}]}""")!!
+        assertEquals(spec, AgentWidgetParse.fromJson(AgentWidgetParse.toJson(spec)))
+        val tall = layout(spec, 378, 300).findViewById<ViewGroup>(R.id.widget_agent_blocks)
+        val bottom = tall.getChildAt(tall.childCount - 1)
+        assertEquals(tall.height, bottom.bottom)
+        assertEquals("Last", bottom.findViewById<TextView>(R.id.agent_text_value).text)
+        assertTrue(bottom.findViewById<View>(R.id.agent_text_value).width in 204..210)
+        val short = layout(spec, 180, 110)
+        assertTrue(short.findViewById<View>(R.id.agent_repeat_first).width >= 48)
+        assertEquals("Last", short.findViewById<TextView>(R.id.agent_text_value).text)
+        assertNull(short.findViewById<View>(R.id.agent_headline)?.takeIf { it.visibility == View.VISIBLE })
+        val pair = AgentWidgetParse.parse("""{"title":"Day","blocks":[
+            {"type":"button","label":"Wednesday","width":40,"action":{"kind":"refresh"}},
+            {"type":"button","label":"Sunday","beside":true,"action":{"kind":"refresh"}}]}""")!!
+        assertEquals(152, layout(pair, 180, 250).findViewById<View>(R.id.agent_button_label).width)
+    }
 }
