@@ -250,19 +250,21 @@ private fun PicturePreview(record: AgentWidgetRecord, width: Float, name: String
             }
         }
     }
-    AndroidView(
-        factory = { android.widget.FrameLayout(it) },
-        modifier = Modifier.fillMaxWidth().onSizeChanged { height = it.height },
-    ) { host ->
-        host.removeAllViews()
-        val views = AgentWidgetProvider.preview(host.context, record, width, bitmap, icons)
-        host.addView(views.apply(host.context, host))
-    }
-    if (names.isNotEmpty() && sources != null && sources!!.size < names.size) {
-        val failed = attempt > 0
-        if (failed) Text(tr("Couldn't load picture"))
-        androidx.compose.material3.TextButton(onClick = { attempt++ }) {
-            Text(if (failed) tr("Try again") else tr("Preview picture"))
+    Column {
+        AndroidView(
+            factory = { android.widget.FrameLayout(it) },
+            modifier = Modifier.fillMaxWidth().onSizeChanged { height = it.height },
+        ) { host ->
+            host.removeAllViews()
+            val views = AgentWidgetProvider.preview(host.context, record, width, bitmap, icons)
+            host.addView(views.apply(host.context, host))
+        }
+        if (names.isNotEmpty() && sources != null && sources!!.size < names.size) {
+            val failed = attempt > 0
+            if (failed) Text(tr("Couldn't load picture"))
+            androidx.compose.material3.TextButton(onClick = { attempt++ }) {
+                Text(if (failed) tr("Try again") else tr("Preview picture"))
+            }
         }
     }
 }
