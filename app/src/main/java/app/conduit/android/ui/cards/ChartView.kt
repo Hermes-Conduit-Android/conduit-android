@@ -1,9 +1,11 @@
 package app.conduit.android.ui.cards
 
+import android.icu.text.CompactDecimalFormat
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -31,6 +33,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -39,12 +42,15 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
 import app.conduit.android.proto.CardChart
 import app.conduit.android.proto.CardChartKind
 import app.conduit.android.ui.theme.ConduitColors
 import java.math.BigDecimal
 import java.math.MathContext
+import java.text.DecimalFormat
+import java.text.DecimalFormatSymbols
 import java.text.NumberFormat
 import java.util.Locale
 import kotlin.math.abs
@@ -137,9 +143,9 @@ private fun DrawScope.drawPlot(chart: CardChart, measurer: TextMeasurer) {
     val values = reach(chart)
     val low = values.min()
     val high = values.max().let { if (it == low) low + 1 else it }
-    val lowText = measurer.measure(AnnotatedString(formatNumber(low)), axisStyle)
-    val highText = measurer.measure(AnnotatedString(formatNumber(high)), axisStyle)
-    val left = max(34.dp.toPx(), max(highText.size.width, if (low == 0.0) 0 else lowText.size.width) + 6.dp.toPx())
+    val lowText = axisNumber(low, measurer)
+    val highText = axisNumber(high, measurer)
+    val left = axisWidth(highText.size.width, if (low == 0.0) 0 else lowText.size.width)
     val top = 8.dp.toPx()
     val bottom = 16.dp.toPx()
     val plotHeight = size.height - top - bottom
@@ -214,6 +220,25 @@ private fun DrawScope.drawPlot(chart: CardChart, measurer: TextMeasurer) {
     }
 }
 
+/** The most of a plot's width its axis numbers take. */
+private const val AxisShare = 0.4f
+
+/** A number beside or under a plot: made short ("1.2M"), then small, where the whole of it leaves the plot too little room. Never cut. */
+private fun DrawScope.axisNumber(value: Double, measurer: TextMeasurer): TextLayoutResult {
+    val room = size.width * AxisShare - 6.dp.toPx()
+    fun text(words: String, style: TextStyle = axisStyle) = measurer.measure(AnnotatedString(words), style, softWrap = false)
+    val whole = text(formatNumber(value))
+    if (whole.size.width <= room) return whole
+    val words = shortNumber(value)
+    val short = text(words)
+    if (short.size.width <= room) return short
+    return text(words, axisStyle.copy(fontSize = axisStyle.fontSize * (room / short.size.width).coerceAtLeast(0.5f)))
+}
+
+/** Where a plot starts, right of its axis numbers. */
+private fun DrawScope.axisWidth(vararg numbers: Int): Float =
+    max(numbers.max() + 6.dp.toPx(), min(34.dp.toPx(), size.width * AxisShare))
+
 /** The labels under a plot: every one, or as many as there's room for. */
 private fun DrawScope.drawLabels(chart: CardChart, measurer: TextMeasurer, left: Float, band: Float, y: Float) {
     val step = max(1, (chart.labels.size + 7) / 8)
@@ -275,17 +300,16 @@ private fun ScatterChart(chart: CardChart) {
         ) {
             val across = Ends(chart.series[0].values)
             val up = Ends(chart.series.drop(1).flatMap { it.values })
-            fun text(value: Double) = measurer.measure(AnnotatedString(formatNumber(value)), axisStyle)
-            val (lowText, highText) = text(up.low) to text(up.high)
+            val (lowText, highText) = axisNumber(up.low, measurer) to axisNumber(up.high, measurer)
             val inset = 8.dp.toPx()
-            val left = max(34.dp.toPx(), max(lowText.size.width, highText.size.width) + 6.dp.toPx())
+            val left = axisWidth(lowText.size.width, highText.size.width)
             val floor = size.height - 16.dp.toPx()
             val line = ConduitColors.TextSecondary.copy(alpha = 0.25f)
             drawLine(line, Offset(left, floor), Offset(size.width, floor), strokeWidth = 1f)
             drawLine(line, Offset(left, 0f), Offset(left, floor), strokeWidth = 1f)
             drawText(highText, topLeft = Offset(0f, inset - highText.size.height / 2f))
             drawText(lowText, topLeft = Offset(0f, floor - inset - lowText.size.height / 2f))
-            val (startText, endText) = text(across.low) to text(across.high)
+            val (startText, endText) = axisNumber(across.low, measurer) to axisNumber(across.high, measurer)
             drawText(startText, topLeft = Offset(left, floor + 2.dp.toPx()))
             drawText(endText, topLeft = Offset(size.width - endText.size.width, floor + 2.dp.toPx()))
             chart.series.drop(1).forEachIndexed { index, series ->
@@ -364,64 +388,83 @@ private fun Heatmap(chart: CardChart) {
 
 // MARK: - Pie and donut
 
+/** Narrower than this, as in a grid's cell, a pie's names go under it. */
+private val PieRowWidth = 260.dp
+
 @Composable
 private fun PieChart(chart: CardChart) {
-    val values = chart.series.first().values
-    val total = values.sum()
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .spoken(chart),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        Canvas(Modifier.size(150.dp)) {
-            val ring = size.minDimension * 0.21f
-            val isDonut = chart.kind == CardChartKind.Donut
-            // One slice that is everything has no neighbour to stand apart from.
-            val gap = if (values.any { it == total }) 0f else 1.5f
-            var start = -90f
-            values.forEachIndexed { index, value ->
-                val sweep = (value / total * 360).toFloat()
-                if (value > 0) {
-                    val inset = if (isDonut) ring / 2 else 0f
-                    drawArc(
-                        color = paletteColor(index),
-                        startAngle = start + gap / 2,
-                        sweepAngle = max(sweep - gap, 0.5f),
-                        useCenter = !isDonut,
-                        topLeft = Offset(inset, inset),
-                        size = Size(size.width - inset * 2, size.height - inset * 2),
-                        style = if (isDonut) Stroke(width = ring) else Fill,
-                    )
-                }
-                start += sweep
+    BoxWithConstraints(Modifier.fillMaxWidth().spoken(chart)) {
+        val size = min(150.dp, maxWidth)
+        if (maxWidth < PieRowWidth) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Slices(chart, Modifier.size(size).align(Alignment.CenterHorizontally))
+                SliceNames(chart, Modifier.fillMaxWidth())
+            }
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Slices(chart, Modifier.size(size))
+                SliceNames(chart, Modifier.weight(1f))
             }
         }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            chart.labels.zip(values).forEachIndexed { index, (label, value) ->
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Box(
-                        Modifier
-                            .size(8.dp)
-                            .clip(CircleShape)
-                            .background(paletteColor(index)),
-                    )
-                    Text(
-                        text = label,
-                        color = ConduitColors.TextPrimary,
-                        fontSize = 12.sp,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                    Text(
-                        text = percentOf(value, total),
-                        color = ConduitColors.TextPrimary,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
+    }
+}
+
+@Composable
+private fun Slices(chart: CardChart, modifier: Modifier) {
+    val values = chart.series.first().values
+    val total = values.sum()
+    Canvas(modifier) {
+        val ring = size.minDimension * 0.21f
+        val isDonut = chart.kind == CardChartKind.Donut
+        // One slice that is everything has no neighbour to stand apart from.
+        val gap = if (values.any { it == total }) 0f else 1.5f
+        var start = -90f
+        values.forEachIndexed { index, value ->
+            val sweep = (value / total * 360).toFloat()
+            if (value > 0) {
+                val inset = if (isDonut) ring / 2 else 0f
+                drawArc(
+                    color = paletteColor(index),
+                    startAngle = start + gap / 2,
+                    sweepAngle = max(sweep - gap, 0.5f),
+                    useCenter = !isDonut,
+                    topLeft = Offset(inset, inset),
+                    size = Size(size.width - inset * 2, size.height - inset * 2),
+                    style = if (isDonut) Stroke(width = ring) else Fill,
+                )
+            }
+            start += sweep
+        }
+    }
+}
+
+@Composable
+private fun SliceNames(chart: CardChart, modifier: Modifier) {
+    val values = chart.series.first().values
+    val total = values.sum()
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        chart.labels.zip(values).forEachIndexed { index, (label, value) ->
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box(
+                    Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(paletteColor(index)),
+                )
+                Text(
+                    text = label,
+                    color = ConduitColors.TextPrimary,
+                    fontSize = 12.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                Text(
+                    text = percentOf(value, total),
+                    color = ConduitColors.TextPrimary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
             }
         }
     }
@@ -438,13 +481,22 @@ private fun spokenSummary(chart: CardChart): String =
 
 private fun written(value: Double, chart: CardChart): String = formatNumber(value) + chart.unit?.let { " $it" }.orEmpty()
 
-/** Four decimals at most, or three digits where they'd all be zeros. */
+/** Four decimals at most, or three digits where they'd all be zeros, as a power of ten ("1.5E-20") past what fifteen decimals hold. */
 private fun formatNumber(value: Double): String {
+    if (value != 0.0 && abs(value) < 1e-12) return DecimalFormat("0.##E0", DecimalFormatSymbols.getInstance(Locale.getDefault())).format(value)
     val format = NumberFormat.getNumberInstance(Locale.getDefault())
     val isTiny = value != 0.0 && abs(value) < 0.0001
     format.maximumFractionDigits = if (isTiny) 15 else 4
     return format.format(if (isTiny) BigDecimal(value).round(MathContext(3)) else value)
 }
+
+/** Two or three digits: "1.2M", or a power of ten where it's tiny. */
+private fun shortNumber(value: Double): String =
+    if (abs(value) < 0.0001) {
+        DecimalFormat("0.#E0", DecimalFormatSymbols.getInstance(Locale.getDefault())).format(value)
+    } else {
+        CompactDecimalFormat.getInstance(Locale.getDefault(), CompactDecimalFormat.CompactStyle.SHORT).format(value)
+    }
 
 private fun percentOf(value: Double, total: Double): String =
     String.format(Locale.getDefault(), "%.0f%%", value / total * 100)

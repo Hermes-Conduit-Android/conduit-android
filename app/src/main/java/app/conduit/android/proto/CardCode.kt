@@ -44,7 +44,7 @@ object CardCode {
         val out = original.toMutableMap()
         for (key in bound) {
             if (key == "labels" || key == "values") {
-                original.obj("chart")?.let { out["chart"] = chart(it, drawn.obj("chart")) }
+                original.obj("chart")?.let { out["chart"] = chart(it, drawn.obj("chart"), bound) }
             } else if (key == "rows") {
                 original.obj("table")?.let { out["table"] = table(it, drawn.obj("table")) }
             } else if (key == "progress") {
@@ -64,11 +64,15 @@ object CardCode {
         return JsonObject(out)
     }
 
-    /** A bound chart's labels and values as the runtime worked them out: one value for each label, or the chart as it came. */
-    private fun chart(original: JsonObject, drawn: JsonObject?): JsonObject {
-        val labels = (drawn?.get("labels") as? JsonArray)?.takeIf { it.size in 1..CardCharts.MaxPoints }
+    /**
+     * A chart's labels and values as the runtime worked them out, each only
+     * where it's [bound]: one value for each label, or the chart as it came.
+     */
+    private fun chart(original: JsonObject, drawn: JsonObject?, bound: Set<String>): JsonObject {
+        val labels = ((if ("labels" in bound) drawn else original)?.get("labels") as? JsonArray)
+            ?.takeIf { it.size in 1..CardCharts.MaxPoints }
             ?.map { words(it, CardCharts.MaxLabel) ?: return original } ?: return original
-        val lines = drawn["series"] as? JsonArray ?: return original
+        val lines = (if ("values" in bound) drawn else original)?.get("series") as? JsonArray ?: return original
         val series = original["series"] as? JsonArray ?: return original
         if (lines.size != series.size) return original
         val redrawn = series.mapIndexed { place, line ->

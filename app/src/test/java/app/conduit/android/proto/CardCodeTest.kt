@@ -103,6 +103,20 @@ class CardCodeTest {
     }
 
     @Test
+    fun `a chart takes only what it binds`() {
+        fun drawn(bound: String): CardChart {
+            val card = composed(
+                """{"type":"composed","code":"function derive() { return {}; }","sections":[{"items":[{"kind":"chart",
+                  "chart":{"kind":"bar","labels":["a","b"],"series":[{"values":[1,2]}]},"bind":[{"to":"$bound","expr":"x"}]}]}]}""",
+            )
+            val answer = json("""{"sections":[{"items":[{"chart":{"labels":["c","d"],"series":[{"values":[3,4]}]}}]}]}""").jsonObject
+            return card.redrawn(CardCode.checked(card.json, answer)).sections.single().elements.single().chart!!
+        }
+        assertEquals(listOf("a", "b") to listOf(3.0, 4.0), drawn("values").let { it.labels to it.series.single().values })
+        assertEquals(listOf("c", "d") to listOf(1.0, 2.0), drawn("labels").let { it.labels to it.series.single().values })
+    }
+
+    @Test
     fun `a chart and a table stay as they came when the values don't fit`() {
         val many = List(61) { "1" }.joinToString(",")
         for (chart in listOf(

@@ -1,8 +1,17 @@
 package app.conduit.android.ui.cards
 
 import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.view.View
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -14,7 +23,9 @@ import app.conduit.android.proto.CardChartSeries
 import app.conduit.android.proto.CardTable
 import app.conduit.android.proto.Cards
 import app.conduit.android.proto.ComposedCard
+import app.conduit.android.ui.theme.ConduitColors
 import kotlinx.serialization.json.Json
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -63,6 +74,41 @@ class CardChartsUiTest {
             }
             composeRule.waitForIdle()
         }
+    }
+
+    @Test fun `a narrow pie has its names under it`() {
+        val shown = mutableStateOf(160.dp)
+        val pie = CardChart(CardChartKind.Pie, listOf("Rent", "Food"), listOf(CardChartSeries(null, listOf(3.0, 1.0))), null)
+        composeRule.setContent { Box(Modifier.width(shown.value)) { ChartView(pie) } }
+        composeRule.onNodeWithContentDescription("Rent 3, Food 1").assertHeightIsAtLeast(180.dp)
+        composeRule.runOnIdle { shown.value = 320.dp }
+        composeRule.onNodeWithContentDescription("Rent 3, Food 1").assertHeightIsEqualTo(150.dp)
+    }
+
+    @Test fun `a chart keeps room for its bars and lines in a narrow cell`() {
+        val shown = mutableStateOf(CardChartKind.Bar)
+        val series = listOf(CardChartSeries(null, listOf(987654321012.0, 987654321012.0)))
+        lateinit var view: View
+        composeRule.setContent {
+            view = LocalView.current
+            Box(Modifier.width(75.dp)) { ChartView(CardChart(shown.value, listOf("a", "b"), series, null)) }
+        }
+        for (kind in listOf(CardChartKind.Bar, CardChartKind.Line)) {
+            composeRule.runOnIdle { shown.value = kind }
+            val across = composeRule.runOnIdle {
+                val picture = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888).also { view.draw(Canvas(it)) }
+                (0 until picture.width).filter { x -> (0 until picture.height).any { y -> picture.getPixel(x, y) == ConduitColors.Accent.toArgb() } }
+            }
+            // Right of the axis numbers, and wide enough to read.
+            assertTrue("$kind", across.first() >= 20 && across.last() - across.first() >= 20)
+        }
+    }
+
+    @Test fun `a tiny value is never read out as nothing`() {
+        composeRule.setContent {
+            ChartView(CardChart(CardChartKind.Bar, listOf("a", "b"), listOf(CardChartSeries(null, listOf(1e-20, 0.00001))), null))
+        }
+        composeRule.onNodeWithContentDescription("a 1E-20, b 0.00001").assertExists()
     }
 
     @Test fun `a table left with no rows keeps its columns`() {
