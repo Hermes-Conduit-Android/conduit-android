@@ -27,7 +27,9 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
@@ -35,6 +37,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.TestCoroutineScheduler
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
@@ -1048,6 +1052,36 @@ class ConnectionTest {
         // The dashboard's own profile sends none, as before.
         assertNull(params["profile"]?.jsonPrimitive?.contentOrNull)
     }
+
+    /** Runs [call] twice on a host that holds [method]: answered just before [limitMs], and never. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun assertWaits(method: String, limitMs: Long, call: suspend Connection.() -> Unit) = runBlocking {
+        val held = Channel<JsonObject>(Channel.UNLIMITED)
+        val listener = FakeServer { frame ->
+            if (frame["method"]?.jsonPrimitive?.contentOrNull == method) null.also { held.trySend(frame) } else autoRespond()(frame)
+        }
+        enqueueWs(listener)
+        val clock = TestCoroutineScheduler()
+        val conn = Connection(store, client, scope, rpcTimeoutClock = UnconfinedTestDispatcher(clock)).also { connections += it }
+        conn.signIn(tokenCreds())
+        suspend fun failureAfter(waitMs: Long): Throwable? = withTimeout(5_000) {
+            val result = scope.async { runCatching { conn.call() } }
+            val frame = held.receive()
+            delay(100) // The limit starts just after the frame is sent.
+            clock.advanceTimeBy(waitMs)
+            listener.awaitSocket().send("""{"jsonrpc":"2.0","id":${frame["id"]},"result":{}}""")
+            result.await().exceptionOrNull()
+        }
+
+        assertNull(failureAfter(limitMs - 1_000))
+        assertTrue(failureAfter(limitMs + 1_000) is TimeoutCancellationException)
+    }
+
+    @Test
+    fun `a send waits three minutes for a busy host`() = assertWaits("prompt.submit", 180_000) { send("live", "hello") }
+
+    @Test
+    fun `a resume waits a minute for a long transcript`() = assertWaits("session.resume", 60_000) { resume("stored") }
 
     @Test
     fun `resume sends the chat's own profile when it is not the dashboard's`() = runBlocking {

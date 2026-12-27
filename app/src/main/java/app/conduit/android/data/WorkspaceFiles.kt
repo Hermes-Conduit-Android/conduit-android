@@ -77,7 +77,7 @@ class WorkspaceApi(private val http: DashboardHttp) {
     suspend fun fileBytes(path: String, profile: String): ByteArray {
         val answer = http.json(
             "GET", FS_READ_DATA_URL_PATH, listOf("path" to path) + profileQuery(profile),
-            callTimeoutMs = CALL_TIMEOUT_MS,
+            readTimeoutMs = CALL_TIMEOUT_MS, // Between two pieces: a large file on a slow link may take longer in all.
         )
         val dataUrl = (answer["dataUrl"] as? JsonPrimitive)?.contentOrNull.orEmpty()
         // The shared decoder answers null for no bytes, which here is a valid file.

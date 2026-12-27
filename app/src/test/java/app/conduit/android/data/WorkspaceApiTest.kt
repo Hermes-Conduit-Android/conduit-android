@@ -289,6 +289,20 @@ class WorkspaceApiTest {
     }
 
     @Test
+    fun `a file may take any time to arrive as long as it moves`() = runBlocking {
+        val limits = mutableListOf<Long>()
+        val watched = OkHttpClient.Builder().addInterceptor { chain ->
+            limits += listOf(chain.readTimeoutMillis().toLong(), chain.call().timeout().timeoutNanos())
+            chain.proceed(chain.request())
+        }.build()
+        server.enqueue(MockResponse().setBody("""{"dataUrl":"data:text/plain;base64,AAEC"}"""))
+        val http = DashboardHttp(server.url("/").toString().trimEnd('/'), AuthMode.Token("tok"), watched)
+
+        assertArrayEquals(byteArrayOf(0, 1, 2), WorkspaceApi(http).fileBytes("/w/large", "default"))
+        assertEquals(listOf(WorkspaceApi.CALL_TIMEOUT_MS, 0L), limits)
+    }
+
+    @Test
     fun `an empty file reads as no bytes and a missing one fails`() = runBlocking {
         server.enqueue(MockResponse().setBody("""{"dataUrl":"data:text/plain;base64,"}"""))
         assertEquals(0, api().fileBytes("/w/empty", "default").size)

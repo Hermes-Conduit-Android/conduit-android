@@ -231,6 +231,16 @@ class AssistantSpeechWiringTest {
         pass(11 * 60_000L); assertEquals(ReplyState.None, now.state)
     }
 
+    @Test fun `an answer is waited for while Hermes keeps working on it, however long that takes`() = whileSpeaking { controller, _ ->
+        rule.onNode(hasSetTextAction()).performTextInput("What about shoes?"); settle(); tap("Send"); pass(300)
+        leave(controller)
+        repeat(3) { step ->
+            pass(9 * 60_000L); connection.events.tryEmit(StreamEvent.ToolStart("live-7", "terminal", null, "step-$step")); pass(300)
+            assertEquals(ReplyState.Thinking, now.state)
+        }
+        pass(11 * 60_000L); assertEquals(ReplyState.None, now.state)
+    }
+
     @Test fun `signing out, switching or a call ends a reply out of sight`() = whileSpeaking { controller, speech ->
         VoiceLaunch.active = true; VoiceLaunch.active = false; assertTrue(speech.isHeld) // On screen, it sees to itself.
         leave(controller); VoiceLaunch.active = true; VoiceLaunch.active = false

@@ -56,6 +56,7 @@ import app.conduit.android.proto.SlashExecResult
 import app.conduit.android.proto.StreamEvent
 import app.conduit.android.proto.WorkspaceFolders
 import app.conduit.android.ui.certainlyNotSent
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -197,9 +198,11 @@ class Connection(
     private val access: CloudflareAccessCell = CloudflareAccessHolder,
     /** Whether Read replies aloud will read the replies of the chat with this id ([TurnSurface]). */
     private val readsReplyAloud: (id: String) -> Boolean = { false },
+    /** [RpcSocket]'s clock for its calls' timeouts. */
+    rpcTimeoutClock: CoroutineDispatcher = Dispatchers.Default,
 ) {
 
-    private val socket = RpcSocket(http, scope, log = log)
+    private val socket = RpcSocket(http, scope, log = log, timeoutClock = rpcTimeoutClock)
 
     /** Connection lifecycle. */
     val state: StateFlow<SocketState> get() = socket.state
@@ -1756,7 +1759,9 @@ class Connection(
             put("source", "desktop")
             if (!profile.isNullOrBlank()) put("profile", profile)
         }
-        val result = socket.call(METHOD_SESSION_RESUME, params, expectedGeneration = expectedGeneration)
+        val result = socket.call(
+            METHOD_SESSION_RESUME, params, timeoutMs = SESSION_RESUME_TIMEOUT_MS, expectedGeneration = expectedGeneration,
+        )
         val obj = result as? JsonObject ?: JsonObject(emptyMap())
         val live = stringOf(obj["session_id"])
         val storedId = stringOf(obj["resumed"]) ?: stored
@@ -1943,7 +1948,7 @@ class Connection(
             }
         }
         try {
-            val result = socket.call(METHOD_PROMPT_SUBMIT, params, expectedGeneration = expectedGeneration)
+            val result = submitOnce(params, expectedGeneration)
             sessionGenerations.noteFromResult(result, live, id)
             return result
         } catch (error: RpcError) {
@@ -1953,7 +1958,7 @@ class Connection(
                 // on) goes once more after the generation fence refreshes;
                 // a second failure propagates unchanged (#136).
                 refreshGeneration(id, error, expectedGeneration = expectedGeneration, profile = profile) ?: throw error
-                val result = socket.call(METHOD_PROMPT_SUBMIT, params, expectedGeneration = expectedGeneration)
+                val result = submitOnce(params, expectedGeneration)
                 sessionGenerations.noteFromResult(result, live, id)
                 return result
             }
@@ -1972,7 +1977,7 @@ class Connection(
                         "profile" to JsonPrimitive(effectiveProfile),
                     ),
                 )
-                val result = socket.call(METHOD_PROMPT_SUBMIT, retryParams, expectedGeneration = resumeGen)
+                val result = submitOnce(retryParams, resumeGen)
                 sessionGenerations.noteFromResult(result, retryLive, id)
                 return result
             }
@@ -1987,11 +1992,15 @@ class Connection(
             val legacy = JsonObject(
                 params.filterKeys { it != SUBMISSION_ID && it != ATTACHMENTS && it != VOICE_TURN },
             )
-            val result = socket.call(METHOD_PROMPT_SUBMIT, legacy, expectedGeneration = expectedGeneration)
+            val result = submitOnce(legacy, expectedGeneration)
             sessionGenerations.noteFromResult(result, live, id)
             return result
         }
     }
+
+    private suspend fun submitOnce(params: JsonObject, expectedGeneration: Int?): JsonElement = socket.call(
+        METHOD_PROMPT_SUBMIT, params, timeoutMs = PROMPT_SUBMIT_TIMEOUT_MS, expectedGeneration = expectedGeneration,
+    )
 
     /**
      * `session.redirect {session_id, text[, execution_generation]}` (Steer):
@@ -4355,6 +4364,15 @@ class Connection(
 
         /** The LLM-scale budget a manual compression gets (iOS `sessionCompressTimeout`, HermesClient.swift:1520). */
         private const val SESSION_COMPRESS_TIMEOUT_MS = 660_000L
+
+        /**
+         * A send given up on goes back to the composer, and sent again it runs twice, so a busy host gets time
+         * (iOS `promptSubmitTimeout`). A dead connection ends it sooner, through the socket's pings.
+         */
+        private const val PROMPT_SUBMIT_TIMEOUT_MS = 180_000L
+
+        /** A resume brings the whole transcript along (iOS `legacyResumeTimeout`). */
+        private const val SESSION_RESUME_TIMEOUT_MS = 60_000L
 
         private const val REVISION_CONFLICT = "revision_conflict"
 

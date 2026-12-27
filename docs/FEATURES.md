@@ -1941,8 +1941,9 @@ releases that hold.
   lock screen, have **Pause** and **Stop** and show only the bot's name. Tap
   them to go back to the chat; without the bubble, the assistant button starts a
   conversation as usual. If Hermes needs
-  an approval or an answer first, its usual notification asks you, and an answer
-  that takes longer than ten minutes arrives as a notification only. A chat
+  an approval or an answer first, its usual notification asks you. An answer is
+  waited for as long as Hermes keeps working on it; after ten minutes without
+  a new word or step it arrives as a notification only. A chat
   opened on the lock screen still ends when the screen goes off.
 - **Floating bubble.** Off by default, under **Digital assistant** settings.
   With it on and Android's **Display over other apps** allowed, leaving a chat
