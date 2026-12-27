@@ -159,19 +159,29 @@ internal object AgentWidgetPictures {
         val canvas = Canvas(bitmap)
         val width = bitmap.width.toFloat()
         val height = bitmap.height.toFloat()
-        val cols = minOf(16, bitmap.width)
+        val cols = minOf(64, bitmap.width)
         val rows = (cols * height / width).roundToInt().coerceIn(1, 128)
         // Halve in steps so the grid averages the crop instead of sampling single pixels.
         var small = bitmap
         while (small.width > cols || small.height > rows) {
             small = Bitmap.createScaledBitmap(small, maxOf(cols, small.width / 2), maxOf(rows, small.height / 2), true)
         }
+        // Extend each tint two cells so smoothing cannot wash out a bright edge.
+        val tint = IntArray(cols * rows) { colors.overlay(small.getPixel(it % cols, it / cols)) }
         val mask = Bitmap.createBitmap(cols, rows, Bitmap.Config.ARGB_8888)
         for (y in 0 until rows) for (x in 0 until cols) {
-            mask.setPixel(x, y, colors.overlay(small.getPixel(x, y)))
+            var strongest = 0
+            for (j in maxOf(0, y - 2)..minOf(rows - 1, y + 2)) {
+                for (i in maxOf(0, x - 2)..minOf(cols - 1, x + 2)) {
+                    val sample = tint[j * cols + i]
+                    if ((sample ushr 24) > (strongest ushr 24)) strongest = sample
+                }
+            }
+            mask.setPixel(x, y, strongest)
         }
         val paint = Paint(Paint.FILTER_BITMAP_FLAG)
-        canvas.drawBitmap(mask, null, android.graphics.RectF(0f, 0f, width, height), paint)
+        val smooth = Bitmap.createScaledBitmap(mask, maxOf(1, cols / 2), maxOf(1, rows / 2), true)
+        canvas.drawBitmap(smooth, null, android.graphics.RectF(0f, 0f, width, height), paint)
         if (fade) {
             paint.shader = LinearGradient(0f, (height - 1) * 0.9f, 0f, height - 0.5f,
                 colors.background and 0xffffff, colors.background, Shader.TileMode.CLAMP)

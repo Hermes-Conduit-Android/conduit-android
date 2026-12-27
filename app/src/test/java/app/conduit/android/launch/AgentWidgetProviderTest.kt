@@ -1522,18 +1522,24 @@ class AgentWidgetProviderTest {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun shadingPreservesDarkArtAndAveragesBusyCells() {
+    fun shadingPreservesDarkArtAndProtectsBrightDetailsAndEdges() {
         val colors = AgentWidgetColors.palette(context, emptyMap(), true)!!
         val bitmap = android.graphics.Bitmap.createBitmap(320, 160, android.graphics.Bitmap.Config.ARGB_8888)
         val dim = 0xff172838.toInt()
         bitmap.eraseColor(dim)
         for (x in 160 until 320) for (y in 0 until 160) {
-            bitmap.setPixel(x, y, if (x < 240 && (x + y) % 2 == 0) dim else android.graphics.Color.WHITE)
+            bitmap.setPixel(x, y, if (y < 120 && x < 240 && (x + y) % 2 == 0) dim else android.graphics.Color.WHITE)
         }
+        for (x in 80..91) for (y in 72..85) bitmap.setPixel(x, y, android.graphics.Color.WHITE)
         AgentWidgetPictures.shade(bitmap, 320f, colors, false)
         assertEquals(dim, bitmap.getPixel(60, 80))
         assertTrue(bitmap.getPixel(200, 80) != dim)
-        for (y in 0 until 160) for (x in 255 until 320) {
+        assertTrue(androidx.core.graphics.ColorUtils.calculateContrast(colors.secondary, bitmap.getPixel(160, 140)) >= 4.6)
+
+        for (x in 80..91) for (y in 72..85) {
+            assertTrue(androidx.core.graphics.ColorUtils.calculateContrast(colors.secondary, bitmap.getPixel(x, y)) >= 4.6)
+        }
+        for (y in 0 until 160) for (x in 240 until 320) {
             assertTrue(androidx.core.graphics.ColorUtils.calculateContrast(colors.secondary, bitmap.getPixel(x, y)) >= 4.6)
         }
     }

@@ -89,8 +89,8 @@ relative to `app/src/main/java/app/conduit/android/`.
   exception sits outside the app: agent-built home-screen widgets on
   Android 12+ (`values-v31/widget_agent_colors.xml`). A widget may set
   its own background, text, button and accent colors. Keep text at
-  4.5:1 contrast, including over pictures. Shade pictures toward the
-  start edge and bottom. With a picture and no custom colors, use
+  4.5:1 contrast, including over pictures. Shade each area according to
+  the contrast needed there and in nearby areas. With a picture and no custom colors, use
   light text on a dark surface in both modes.
 
 ### Accent
