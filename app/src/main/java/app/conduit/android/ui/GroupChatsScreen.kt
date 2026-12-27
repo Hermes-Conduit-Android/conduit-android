@@ -102,7 +102,6 @@ import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.conduit.android.ConduitApp
 import app.conduit.android.data.Attachment
-import app.conduit.android.data.AttachmentStaging
 import app.conduit.android.data.GroupMemberStatus
 import app.conduit.android.data.GroupMentions
 import app.conduit.android.data.GroupPause
@@ -711,14 +710,7 @@ private fun GroupRoomScreen(
         onStaged = { file -> staged = staged + file },
         onProblem = { fileProblem = it },
     )
-    val filesClient = remember(pluginRequest) {
-        pluginRequest?.let { request ->
-            RoomFilesClient(
-                request = { path, body, _ -> request.call("POST", path, body) },
-                readBytes = { AttachmentStaging.readBytes(it, RoomFiles.MAXIMUM_MEGABYTES) },
-            )
-        }
-    }
+    val filesClient = remember(connection) { connection.roomFileRequest()?.let(::RoomFilesClient) }
 
     LaunchedEffect(connection) {
         roster = try {

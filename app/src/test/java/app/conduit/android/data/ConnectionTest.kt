@@ -3677,6 +3677,26 @@ class ConnectionTest {
         assertEquals(SocketState.Open, conn.state.value)
     }
 
+    @Test
+    fun `a room file goes to the signed-in dashboard's plugin`() = runBlocking {
+        val sent = CopyOnWriteArrayList<String>()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.path.orEmpty().startsWith("/api/ws")) return MockResponse().withWebSocketUpgrade(FakeServer(respond = autoRespond("{}")))
+                if (!request.path.orEmpty().startsWith(RoomFiles.PATH)) return MockResponse().setBody("{}")
+                sent += "${request.method} ${request.path} ${request.body.readUtf8()}"
+                return MockResponse().setBody("""{"ok":true,"ref_text":"@file:/h/a.txt"}""")
+            }
+        }
+        val conn = connection()
+        conn.signIn(tokenCreds())
+        val file = java.io.File.createTempFile("room", ".txt").apply { writeText("hello"); deleteOnExit() }
+        val attachment = Attachment("1", "a.txt", file.toURI().toString(), "text/plain", AttachmentKind.Document)
+
+        assertEquals("@file:/h/a.txt\n\nlook", RoomFilesClient(conn.roomFileRequest()).messageText("look", listOf(attachment)))
+        assertEquals(listOf("POST ${RoomFiles.PATH} {\"name\":\"a.txt\",\"data_base64\":\"aGVsbG8=\"}"), sent)
+    }
+
     /** A signed-in host with the file routes: [attached] answers `file.attach`, [calls] keeps what the file routes hear. */
     private inner class UploadHost(
         attached: String,

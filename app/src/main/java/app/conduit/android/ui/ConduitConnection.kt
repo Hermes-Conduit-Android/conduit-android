@@ -455,8 +455,11 @@ interface ConduitConnection {
     /** Waiting-list client (`GET /api/plugins/conduit_push/waiting`); null when there is no dashboard. */
     fun needsYouApi(): NeedsYouApi? = null
 
-    /** The notifier plugin's profile-less room routes (files, invites); null when there is no dashboard. */
+    /** The notifier plugin's profile-less room routes (invites); null when there is no dashboard. */
     fun roomPluginRequest(): app.conduit.android.data.RoomPluginRequest? = null
+
+    /** Uploads a room's files to the notifier plugin; null when there is no dashboard. */
+    fun roomFileRequest(): app.conduit.android.data.RoomFileRequest? = null
 
     /** Bot management (create, edit, pictures, order); null when there is no connection. */
     fun botManager(): app.conduit.android.data.BotManager? = null
@@ -782,6 +785,8 @@ class ConnectionAdapter(val inner: Connection) : ConduitConnection {
         app.conduit.android.data.RoomPluginRequest { method, path, body ->
             inner.dashboardPluginRequest(method, path, "default", emptyList(), body)
         }
+
+    override fun roomFileRequest(): app.conduit.android.data.RoomFileRequest = inner.roomFileRequest()
 
     override fun botManager(): app.conduit.android.data.BotManager? =
         try { inner.botManager() } catch (e: IllegalStateException) { null }

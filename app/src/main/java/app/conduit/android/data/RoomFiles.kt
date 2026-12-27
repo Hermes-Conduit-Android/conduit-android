@@ -1,12 +1,13 @@
 package app.conduit.android.data
 
+import app.conduit.android.net.DashboardHttpException
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import okhttp3.RequestBody
 import java.io.IOException
-import java.util.Base64
 
 /**
  * Files sent into a group chat room (iOS `GroupRoomFilesClient`,
@@ -23,16 +24,10 @@ object RoomFiles {
     const val PATH = "/api/plugins/conduit_push/room-files"
     const val READ_PATH = "/api/plugins/conduit_push/room-files/data-url"
 
-    /** Base64 of a file near the host's cap takes a while to send. */
-    const val MINIMUM_TIMEOUT_MS = 180_000
-
-    /** The largest file the host's plugin takes. */
+    /** The largest file the host's plugin takes (its `ROOM_FILE_MAX_BYTES`). */
     const val MAXIMUM_MEGABYTES = 50
 
-    /** The largest file the picker stages: its upload is one JSON body, held in memory several times over. */
-    const val STAGING_MEGABYTES = 16
-
-    /** The largest file Linked Rooms carry to other people's hosts. */
+    /** The largest file Linked Rooms carry to other people's hosts (the plugin's `room_files_link.MAX_FILE_BYTES`). */
     const val LINKED_MAXIMUM_MEGABYTES = 16
 
     /** The room composer's staging limit: the user's attachment limit, never more than the room takes. */
@@ -65,9 +60,6 @@ object RoomFiles {
         }
     }
 
-    /** At least the minimum, plus about 1 s per 64 KB of body, so a slow link can finish. */
-    fun timeoutMillis(bodyBytes: Int): Int = maxOf(MINIMUM_TIMEOUT_MS, bodyBytes / 64)
-
     /** A file the plugin stored: `<hermes home>/conduit/room-files/<upload>/<name>`; only these are read back. */
     fun isStoredFile(path: String): Boolean {
         if (!path.startsWith("/")) return false
@@ -91,38 +83,38 @@ object RoomFiles {
         if ((response["ok"] as? JsonPrimitive)?.booleanOrNull != true) throw RoomFileFailure.Malformed()
         return app.conduit.android.proto.Parse.fileAttachmentReference(response) ?: throw RoomFileFailure.Malformed()
     }
-
-    /** The JSON body of one upload. */
-    fun uploadBody(name: String, bytes: ByteArray): JsonObject = buildJsonObject {
-        put("name", name)
-        put("data_base64", Base64.getEncoder().encodeToString(bytes))
-    }
 }
 
 /** Why a room file didn't go (iOS `GroupRoomFilesClient.Failure`). */
 sealed class RoomFileFailure(message: String) : IOException(message) {
     class Unreadable(name: String) : RoomFileFailure(trf("Could not prepare %s for upload.", name))
+    /** The picker keeps to the plugin's own cap, so this is a proxy's. */
+    class OverServerLimit(name: String) : RoomFileFailure(
+        trf("%s is larger than your server takes in one upload. If Hermes is behind a proxy, raise the proxy's upload limit.", name),
+    )
     class Malformed : RoomFileFailure(tr("The host's answer couldn't be read. Update the Conduit plugin and try again."))
     class NotConnected : RoomFileFailure(tr("Connect to Hermes to send files to this room."))
 }
 
-/** Sends one upload's JSON body and returns the host's answer. */
+/** Sends one upload's body and returns the host's answer. */
 fun interface RoomFileRequest {
-    suspend fun post(path: String, body: JsonObject, timeoutMillis: Int): JsonObject
+    suspend fun post(path: String, body: RequestBody): JsonObject
 }
 
 /** Uploads a room message's staged files through the plugin (iOS `GroupRoomFilesClient.upload`). */
-class RoomFilesClient(
-    private val request: RoomFileRequest,
-    private val readBytes: (Attachment) -> ByteArray?,
-) {
+class RoomFilesClient(private val request: RoomFileRequest) {
     /** Each attachment in order; returns their `@file:` references. */
     suspend fun upload(attachments: List<Attachment>): List<String> {
         val references = ArrayList<String>()
         for (attachment in attachments) {
-            val bytes = readBytes(attachment)?.takeIf { it.isNotEmpty() } ?: throw RoomFileFailure.Unreadable(attachment.name)
-            val body = RoomFiles.uploadBody(attachment.name, bytes)
-            val answer = request.post(RoomFiles.PATH, body, RoomFiles.timeoutMillis(body.toString().length))
+            val file = AttachmentStaging.fileOf(attachment)?.takeIf { it.length() > 0 }
+                ?: throw RoomFileFailure.Unreadable(attachment.name)
+            val body = Base64FileBody(buildJsonObject { put("name", attachment.name) }, "data_base64", file)
+            val answer = try {
+                request.post(RoomFiles.PATH, body)
+            } catch (e: DashboardHttpException) {
+                throw if (e.status == 413) RoomFileFailure.OverServerLimit(attachment.name) else e
+            }
             references += RoomFiles.reference(answer)
         }
         return references
