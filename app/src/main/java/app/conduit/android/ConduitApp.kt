@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
+import android.net.NetworkCapabilities
 import android.os.PowerManager
 import android.os.SystemClock
 import java.util.concurrent.atomic.AtomicBoolean
@@ -786,7 +787,11 @@ class ConduitApp : Application() {
             requests = { connection.pinnedPluginClient(it, null, OFFLINE_CHATS_REQUEST_TIMEOUT_MS) },
             isOnline = { wifiOnly ->
                 val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-                manager?.activeNetwork != null && !(wifiOnly && manager.isActiveNetworkMetered)
+                val network = manager?.activeNetwork?.let(manager::getNetworkCapabilities)
+                // Some mobile plans count as unmetered, and a phone's hotspot is Wi-Fi that isn't.
+                val isWifi = network != null && !manager.isActiveNetworkMetered &&
+                    (network.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || network.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))
+                if (wifiOnly) isWifi else network != null
             },
             onScheduleChanged = ::syncOfflineChatsSchedule,
         )
@@ -1185,8 +1190,7 @@ class ConduitApp : Application() {
             val cleared = HeldSends.clearDashboard(dashboardUrl)
             pushNotifier.clearOutboxFailures()
             syncOutboxSchedule()
-            offlineChatKeeper.forget(dashboardUrl)
-            cleared
+            offlineChatKeeper.forget(dashboardUrl) && cleared
         }
         connection.onSignedIn = {
             syncOutboxSchedule()

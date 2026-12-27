@@ -11,6 +11,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -39,6 +40,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private const val AMOUNTS_EVERY_MS = 5_000L
+private const val LOCKED_RETRY_MS = 1_000L
 
 /** What one bot has on this phone. */
 private data class SavedAmount(val chats: Int, val bytes: Long, val newest: Long?)
@@ -60,10 +62,14 @@ internal fun OfflineChatsScreen(
     var chosen by remember(dashboard) { mutableStateOf<OfflineChats?>(null) }
     var amounts by remember(dashboard) { mutableStateOf(emptyMap<String, SavedAmount>()) }
     var failed by remember { mutableStateOf(false) }
+    var latest by remember { mutableIntStateOf(0) }
     val isSaving = progress != null
     LaunchedEffect(dashboard, bots, isSaving, chosen) {
         withContext(Dispatchers.IO) {
-            if (chosen == null) chosen = cache.offlineChats(dashboard)
+            while (chosen == null) {
+                chosen = cache.offlineChatsOrNull(dashboard)
+                if (chosen == null) delay(LOCKED_RETRY_MS)
+            }
             // While chats come in, only now and then: this opens every saved chat.
             do {
                 amounts = bots.associate { (profile, _) ->
@@ -75,11 +81,15 @@ internal fun OfflineChatsScreen(
         }
     }
     fun choose(next: OfflineChats) {
-        val before = chosen
         chosen = next
+        latest += 1
+        val mine = latest
         scope.launch {
-            failed = !keeper.choose(dashboard, next)
-            if (failed) chosen = before
+            val isSaved = keeper.choose(dashboard, next)
+            // An older choice says nothing about the one made after it.
+            if (mine != latest) return@launch
+            failed = !isSaved
+            if (failed) chosen = withContext(Dispatchers.IO) { cache.offlineChatsOrNull(dashboard) }
         }
     }
 

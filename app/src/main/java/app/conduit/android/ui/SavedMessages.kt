@@ -13,8 +13,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -47,21 +49,21 @@ private const val SEARCH_DELAY_MS = 200L
 
 /** What the Chats search finds in the messages saved on this phone; null with nothing to search for, and until the first answer. */
 @Composable
-internal fun savedMessages(cache: ChatCache?, scopes: List<ChatScope>, query: String): State<SavedChatResults?> =
-    produceState<SavedChatResults?>(null, cache, scopes, query) {
-        if (cache == null || query.isBlank()) {
-            value = null
-            return@produceState
-        }
-        // "Nothing found" was about the words before these.
-        if (value?.hits?.isEmpty() == true) value = null
+internal fun savedMessages(cache: ChatCache?, scopes: List<ChatScope>, query: String): State<SavedChatResults?> {
+    // One for each search, so what was found for other words never shows under these.
+    val found = remember(cache, scopes, query) { mutableStateOf<SavedChatResults?>(null) }
+    LaunchedEffect(found) {
+        if (cache == null || query.isBlank()) return@LaunchedEffect
         delay(SEARCH_DELAY_MS)
-        value = withContext(Dispatchers.IO) { SavedChatSearch.search(cache, scopes, query) { ensureActive() } }
+        found.value = withContext(Dispatchers.IO) { SavedChatSearch.search(cache, scopes, query) { ensureActive() } }
     }
+    return found
+}
 
 /** What the Chats search finds in saved messages, and how one opens. */
 internal class SavedSearch(
-    val results: SavedChatResults,
+    /** Null until the search is done. */
+    val results: SavedChatResults?,
     /** The bot a hit is from. */
     val botName: (ChatScope) -> String?,
     val onOpen: (SavedChatHit) -> Unit,
@@ -71,7 +73,18 @@ internal class SavedSearch(
 internal fun LazyListScope.savedMessageItems(search: SavedSearch) {
     val results = search.results
     item(key = "saved-header") {
-        ConduitSectionHeader(title = tr("In messages"), count = results.hits.size.takeIf { it > 0 })
+        ConduitSectionHeader(title = tr("In messages"), count = results?.hits?.size?.takeIf { it > 0 })
+    }
+    if (results == null) {
+        item(key = "saved-note") {
+            Text(
+                tr("Searching saved chats…"),
+                style = MaterialTheme.typography.bodySmall,
+                color = ConduitColors.TextSecondary,
+                modifier = Modifier.padding(horizontal = ConduitSpacing.ScreenHorizontal, vertical = ConduitSpacing.XS),
+            )
+        }
+        return
     }
     item(key = "saved-note") {
         Column(Modifier.padding(horizontal = ConduitSpacing.ScreenHorizontal, vertical = ConduitSpacing.XS)) {

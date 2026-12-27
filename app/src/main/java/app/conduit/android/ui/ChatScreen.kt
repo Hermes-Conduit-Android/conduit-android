@@ -487,8 +487,8 @@ fun ChatScreen(
     // reports here is display only and toggling back shows them again.
     // Filtering the list itself, not the row renderer, leaves no empty
     // LazyColumn slot (and its spacedBy gap) behind a hidden report.
-    val displayMessages = remember(state.messages, deviceSettings.cronReports) {
-        ChatCronReports.visibleMessages(state.messages, deviceSettings.cronReports)
+    val displayMessages = remember(state.messages, deviceSettings.cronReports, openAtMessage) {
+        ChatCronReports.visibleMessages(state.messages, deviceSettings.cronReports, found = openAtMessage)
     }
 
     val listState = rememberLazyListState()

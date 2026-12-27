@@ -257,6 +257,7 @@ class ChatCache(
         val storable = storable(messages)
         if (storable.isEmpty()) return false
         val file = transcriptFile(dashboard, profile, sessionId) ?: return false
+        if (files.isLocked(file)) return false
         val existing = loadTranscript(dashboard, profile, sessionId)
         val kept = if (existing == null) null else head(file)?.let { SavedChat(file, it) }
         if (existing != null) {
@@ -283,7 +284,10 @@ class ChatCache(
     @Synchronized
     fun removeTranscript(dashboard: String, profile: String, sessionId: String) {
         ensureMigrated()
-        val file = transcriptFile(dashboard, profile, sessionId) ?: return
+        forget(transcriptFile(dashboard, profile, sessionId) ?: return)
+    }
+
+    private fun forget(file: File) {
         file.delete()
         if (latestSnippets.containsKey(file.absolutePath)) {
             latestSnippets.remove(file.absolutePath)
@@ -346,6 +350,8 @@ class ChatCache(
         val fetched: Boolean = (head["fetched"] as? JsonPrimitive)?.booleanOrNull == true
         /** Fetched from a chat other people are in. */
         val shared: Boolean = (head["shared"] as? JsonPrimitive)?.booleanOrNull == true
+        /** Hermes' time of the last message it had when this was fetched; what the phone's clock said for any other copy. */
+        val upTo: Long = (head["host_at"] as? JsonPrimitive)?.longOrNull ?: savedAt
         val bytes: Long = file.length()
         /** For a [fetched] chat, whose file is as old as its last message. */
         val lastMessageAt: Long = file.lastModified()
@@ -360,10 +366,12 @@ class ChatCache(
      */
     fun savedChats(dashboard: String, profile: String): List<SavedChat> {
         ensureMigrated()
-        return transcriptFiles(scopeDirectory(dashboard, profile) ?: return emptyList())
-            .sortedByDescending { it.lastModified() }
-            .mapNotNull { file -> head(file)?.let { SavedChat(file, it) }?.takeIf { it.sessionId.isNotEmpty() } }
+        return savedChats(scopeDirectory(dashboard, profile) ?: return emptyList())
     }
+
+    private fun savedChats(directory: File): List<SavedChat> = transcriptFiles(directory)
+        .sortedByDescending { it.lastModified() }
+        .mapNotNull { file -> head(file)?.let { SavedChat(file, it) }?.takeIf { it.sessionId.isNotEmpty() } }
 
     /**
      * What [look] makes of each saved chat and of what the user and the bot said in it (tool steps,
@@ -422,10 +430,15 @@ class ChatCache(
     }
 
     /** The bots whose chats this dashboard keeps here ahead of time; none until the user turns one on. */
+    fun offlineChats(dashboard: String): OfflineChats = offlineChatsOrNull(dashboard) ?: OfflineChats()
+
+    /** As [offlineChats], but null while there is a choice that can't be opened. */
     @Synchronized
-    fun offlineChats(dashboard: String): OfflineChats {
+    fun offlineChatsOrNull(dashboard: String): OfflineChats? {
         ensureMigrated()
-        val obj = readObject(offlineFile(dashboard) ?: return OfflineChats()) ?: return OfflineChats()
+        val file = offlineFile(dashboard) ?: return OfflineChats()
+        if (files.isLocked(file)) return null
+        val obj = readObject(file) ?: return OfflineChats()
         return runCatching { offlineJson.decodeFromJsonElement(OfflineChats.serializer(), obj) }.getOrDefault(OfflineChats())
     }
 
@@ -436,38 +449,54 @@ class ChatCache(
         return files.write(offlineFile(dashboard) ?: return false, offlineJson.encodeToString(OfflineChats.serializer(), chats))
     }
 
+    /** Turns every bot of the dashboard off, which needs no key. False when the choice is still there. */
+    @Synchronized
+    fun clearOfflineChats(dashboard: String): Boolean {
+        ensureMigrated()
+        val file = offlineFile(dashboard) ?: return true
+        file.delete()
+        return !file.exists()
+    }
+
     enum class Kept { SAVED, UNWANTED, FULL, FAILED }
 
     /**
-     * Saves a chat fetched ahead, unless its bot was turned off (or wiped) meanwhile. It never pushes
-     * another chat out, and its file is as old as its last message, so it is among the first to go
-     * when the chats the user opens need the room.
+     * Saves a chat fetched ahead, unless what the user chose no longer covers it. It pushes out only
+     * older chats fetched ahead, never one the user opened, and its file is as old as its last message,
+     * so it is among the first to go when the chats the user opens need the room.
      */
     @Synchronized
     fun saveFetched(dashboard: String, profile: String, chat: SessionSummary, shared: Boolean, messages: List<ChatMessage>): Kept {
         val bot = offlineChats(dashboard).bots[profile] ?: return Kept.UNWANTED
         if (shared && !bot.groupChats) return Kept.UNWANTED
+        val now = clock()
+        val saidAt = epochMs(chat.updatedAt)
+        if ((saidAt ?: 0L) < bot.cutoff(now)) return Kept.UNWANTED
         val storable = storable(messages)
         val file = transcriptFile(dashboard, profile, chat.id)
         if (storable.isEmpty() || file == null) return Kept.UNWANTED
+        if (files.isLocked(file)) return Kept.FAILED
         val existing = readTranscript(file)
-        if (existing == null && !hasRoom(file)) return Kept.FULL
         val opened = existing != null && !SavedChat(file, existing.first).fetched
         if (existing != null) {
             if (isNewer(existing.second.mapNotNull(::decodeMessage), than = storable)) return Kept.UNWANTED
             // The host may send only part of a long chat: what was read here in full stays.
             if (opened && existing.second.size > storable.size) return Kept.UNWANTED
         }
-        val now = clock()
-        val modified = if (opened) file.lastModified() else minOf(now, epochMs(chat.updatedAt) ?: now)
+        val modified = if (opened) file.lastModified() else minOf(now, saidAt ?: now)
         val snippet = SessionSubtitle.fromMessages(storable)
         val head = transcriptHead(chat.id, now, snippet) {
             put("title", chat.title)
             if (!opened) put("fetched", true)
             if (shared) put("shared", true)
+            saidAt?.let { put("host_at", it) }
         }
         if (!writeTranscript(file, head, JsonArray(storable.map(::encodeMessage)), storable)) return Kept.FAILED
         file.setLastModified(modified)
+        if (!opened && !makeRoom(file)) {
+            forget(file)
+            return Kept.FULL
+        }
         latestSnippets[file.absolutePath] = snippet
         _snippetRevision.value += 1
         return Kept.SAVED
@@ -475,21 +504,46 @@ class ChatCache(
 
     /** Forgets the chats fetched ahead that [keep] turns down; one the user opened stays. */
     fun dropFetched(dashboard: String, profile: String, keep: (SavedChat) -> Boolean = { false }) {
-        for (chat in savedChats(dashboard, profile)) {
+        dropFetched(savedChats(dashboard, profile), keep)
+    }
+
+    /** As [dropFetched], for every bot of the dashboard. */
+    fun dropAllFetched(dashboard: String) {
+        ensureMigrated()
+        val profiles = File(effectiveRoot ?: return, scopeKey(dashboard)).listFiles { f -> f.isDirectory }.orEmpty()
+        profiles.forEach { dropFetched(savedChats(it)) { false } }
+    }
+
+    private fun dropFetched(chats: List<SavedChat>, keep: (SavedChat) -> Boolean) {
+        for (chat in chats) {
             if (!chat.fetched || keep(chat)) continue
-            synchronized(this) {
-                // Looked at again under the lock: the user can have opened it meanwhile.
-                val isStillFetched = head(chat.file)?.let { SavedChat(chat.file, it).fetched } == true
-                if (isStillFetched) removeTranscript(dashboard, profile, chat.sessionId)
-            }
+            // Looked at again under the lock: the user can have opened it meanwhile.
+            synchronized(this) { if (isFetched(chat.file)) forget(chat.file) }
         }
     }
 
-    private fun hasRoom(file: File): Boolean {
+    private fun isFetched(file: File): Boolean = head(file)?.let { SavedChat(file, it).fetched } == true
+
+    /** Whether [file] fits in the limits, once older chats fetched ahead are gone if that takes it. When it doesn't, none goes. */
+    private fun makeRoom(file: File): Boolean {
         val scope = transcriptFiles(file.parentFile ?: return false)
-        if (scope.size >= maxTranscripts || scope.sumOf { it.length() } >= maxScopeBytes) return false
-        val total = effectiveRoot?.walkTopDown()?.filter { it.isFile }?.sumOf { it.length() } ?: 0L
-        return maxTotalBytes <= 0L || total < maxTotalBytes
+        var over = scope.size - maxTranscripts
+        var bytes = scope.sumOf { it.length() } - maxScopeBytes
+        if (maxTotalBytes > 0L) {
+            val total = effectiveRoot?.walkTopDown()?.filter { it.isFile }?.sumOf { it.length() } ?: 0L
+            bytes = maxOf(bytes, total - maxTotalBytes)
+        }
+        val going = mutableListOf<File>()
+        for (older in scope.filter { it.lastModified() < file.lastModified() }.sortedBy { it.lastModified() }) {
+            if (over <= 0 && bytes <= 0) break
+            if (!isFetched(older)) continue
+            going += older
+            over -= 1
+            bytes -= older.length()
+        }
+        if (over > 0 || bytes > 0) return false
+        going.forEach(::forget)
+        return true
     }
 
     // ------------------------------------------------------------------
@@ -504,12 +558,16 @@ class ChatCache(
     fun sealOldFiles() {
         if (!files.seals) return
         ensureMigrated()
+        val notes = localNotes
+        val lists = vaults
         for (file in effectiveRoot?.walkTopDown()?.filter { it.isFile }?.toList().orEmpty()) {
             synchronized(this) {
                 files.dropLeftover(file)
                 when {
                     !file.isFile || files.isSealed(file) -> Unit
                     file.name.startsWith("chat-") -> sealTranscript(file)
+                    notes.isNotes(file) -> notes.seal(file)
+                    file.name.startsWith(KeptVaults.FILE_PREFIX) -> lists.seal(file)
                     else -> files.sealInPlace(file)
                 }
             }

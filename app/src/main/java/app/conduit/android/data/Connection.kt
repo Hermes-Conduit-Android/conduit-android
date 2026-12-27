@@ -531,7 +531,7 @@ class Connection(
                 synchronized(lifecycleLock) {
                     if (lifecycleGen == attemptGen) applyCloudflareAccess(store.load())
                 }
-                throw IOException("Couldn't clear previous account's queued messages before switching accounts.")
+                throw IOException("Couldn't clear what the previous account left on this phone before switching accounts.")
             }
         }
         val (previousDashboard, previousProfile, nextDashboard) = synchronized(lifecycleLock) {

@@ -65,6 +65,7 @@ object SavedChatSearch {
                 return words.all { folded.indexOf(it) >= 0 }
             }
             val looked = cache.lookThrough(scope.dashboard, scope.profile, ::mayHold) { chat, said ->
+                checkWanted() // an older build's file never gets to mayHold
                 chat to said.filter { matches(it.text, words) }
             }
             chats += looked.size
@@ -189,7 +190,8 @@ object SavedChatSearch {
     private fun foldLetter(letter: String): String {
         if (letter == "’" || letter == "‘") return "'"
         val bare = Normalizer.normalize(letter.lowercase(Locale.ROOT), Normalizer.Form.NFKD).filterNot { it in ACCENTS }
-        return Normalizer.normalize(bare, Normalizer.Form.NFC).lowercase(Locale.ROOT)
+        // Greek writes a sigma that ends a word its own way.
+        return Normalizer.normalize(bare, Normalizer.Form.NFC).lowercase(Locale.ROOT).replace('ς', 'σ')
     }
 
     /** ASCII, kana, kanji and Hangul, which need no lookup: a search folds megabytes of them. */

@@ -1290,19 +1290,19 @@ fun SessionsScreen(
                                         }
                                     fun farMember(scope: ChatScope) = farMembers.firstOrNull { it.link.savedCredentials()?.baseUrl == scope.dashboard }
                                     val savedResults by savedMessages(appInstance?.chatCache, savedScopes, searchQuery)
-                                    val savedSearch = savedResults?.takeIf { searchQuery.isNotBlank() }?.let { results ->
+                                    val savedSearch = if (searchQuery.isBlank() || appInstance == null) null else {
                                         SavedSearch(
-                                            results = results,
+                                            results = savedResults,
                                             botName = { scope ->
                                                 val far = farMember(scope)
                                                 if (far == null) profileDisplayName(scope.profile, botsByName)
                                                 else farBots(far).firstOrNull { it.name == scope.profile }?.displayLabel.orEmpty() + " · " + far.mark.name
                                             },
                                             onOpen = { hit ->
-                                                ChatMessageHandoff.put(hit.sessionId, hit.messageId)
                                                 val far = farMember(hit.scope)
-                                                if (far == null) onOpenChat(hit.sessionId, hit.scope.profile)
-                                                else onOpenFarChat(far.id, hit.sessionId, hit.scope.profile)
+                                                if (far != null || hit.scope.dashboard == dashboardUrl) ChatMessageHandoff.put(hit.sessionId, hit.messageId)
+                                                if (far != null) onOpenFarChat(far.id, hit.sessionId, hit.scope.profile)
+                                                else if (hit.scope.dashboard == dashboardUrl) onOpenChat(hit.sessionId, hit.scope.profile)
                                             },
                                         )
                                     }
@@ -2395,7 +2395,7 @@ internal fun V2ChatsTab(
 
                 if (pinnedRows.isEmpty() && recentRows.isEmpty()) {
                     // A search says below what it found in messages, or that it found nothing.
-                    if (savedSearch == null || (isFilterActive && savedSearch.results.hits.isEmpty())) item(key = "empty-chats") {
+                    if (savedSearch == null || (isFilterActive && savedSearch.results?.hits?.isEmpty() == true)) item(key = "empty-chats") {
                         if (state.loading) {
                             Box(
                                 modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp),

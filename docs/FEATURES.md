@@ -1463,21 +1463,23 @@ opening them. Every bot is off until you turn it on.
 - Chats other people or their bots are in (group chats, channels, threads and
   chats from another person's bot) are left out unless you turn on **Include
   group chats** for that bot.
-- Chats are fetched on Wi-Fi unless you turn **Only on Wi-Fi** off: when the app
+- Chats are fetched on Wi-Fi (or a cable) that isn't metered, so not over a
+  phone's hotspot, unless you turn **Only on Wi-Fi** off: when the app
   connects (at most once an hour) and about every six hours in the background,
   not while the battery is low. Only the dashboard you are signed in to is read.
 - Requests go one at a time, with a pause as long as Hermes took to answer. A run
   that is cut off goes on where it stopped, and an unchanged chat isn't fetched
   again. Pictures stay on Hermes, and a very long chat keeps its newest 4,000
   rows.
-- They share the 500 chats and 64 MB above and never push out a chat you opened.
-  If the days you chose don't fit, the page says so.
+- They share the 500 chats and 64 MB above. A newer chat takes the place of the
+  oldest fetched one, never of a chat you opened. If the days you chose don't
+  fit, the page says so.
 - A chat that is deleted or archived on Hermes, or grows older than the days, is
   removed again. Turning a bot off removes what was fetched for it. Chats you
   opened stay.
 - Sign Out, Remove Dashboard and **Delete Saved Chats** delete the copies and
-  turn the bots off again. With the app lock on, nothing is fetched until you
-  unlock.
+  turn the bots off again. So does signing in as someone else at the same
+  address. With the app lock on, nothing is fetched until you unlock.
 
 ### Chats before the connection is up
 

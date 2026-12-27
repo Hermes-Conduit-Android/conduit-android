@@ -328,7 +328,14 @@ class KeptVaults(private val root: File?, private val files: SealedFiles = Seale
     fun change(dashboard: String, profile: String, edit: (VaultSnapshot) -> VaultSnapshot) {
         val file = file(dashboard, profile) ?: return
         newest[file] = mark()
-        load(dashboard, profile)?.let { write(file, edit(it)) }
+        // As in [write]: a list that can't be opened to be changed is one from before.
+        if (files.isLocked(file)) file.delete() else load(dashboard, profile)?.let { write(file, edit(it)) }
+    }
+
+    /** Seals a list an older build left readable; under this store's lock, so no change made meanwhile is undone. */
+    @Synchronized
+    internal fun seal(file: File) {
+        files.sealInPlace(file)
     }
 
     private fun write(file: File, snapshot: VaultSnapshot) {
@@ -340,11 +347,12 @@ class KeptVaults(private val root: File?, private val files: SealedFiles = Seale
     private fun file(dashboard: String, profile: String): File? {
         val folder = ChatCache.normalizeDashboard(dashboard).ifEmpty { return null }
         val address = runCatching { DashboardUrl.normalize(dashboard) }.getOrDefault(folder)
-        return File(File(File(root ?: return null, ChatCache.scopeKey(folder)), ChatCache.scopeKey(profile)), "vault-${ChatCache.scopeKey(address)}.json")
+        return File(File(File(root ?: return null, ChatCache.scopeKey(folder)), ChatCache.scopeKey(profile)), "$FILE_PREFIX${ChatCache.scopeKey(address)}.json")
     }
 
-    private companion object {
-        val json = Json { ignoreUnknownKeys = true }
+    internal companion object {
+        const val FILE_PREFIX = "vault-"
+        private val json = Json { ignoreUnknownKeys = true }
     }
 }
 

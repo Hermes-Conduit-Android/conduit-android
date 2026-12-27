@@ -11,6 +11,7 @@ import javax.crypto.spec.SecretKeySpec
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -37,7 +38,8 @@ class ChatCacheSealingTest {
         id = id, role = Role.Assistant, text = text, timestamp = at, reasoning = "Thinking of $text",
         tools = listOf(ToolStep("t", "terminal", "ls", "file", true)),
     )
-    private fun row(id: String) = SessionSummary(id, "Title $id", "preview", 100.0, "default", false)
+    private val lately = System.currentTimeMillis() / 1000.0 - 60
+    private fun row(id: String) = SessionSummary(id, "Title $id", "preview", lately, "default", false)
     private fun files() = root.walkTopDown().filter { it.isFile }.toList()
     private fun onDisk() = files().joinToString("\n") { it.readText(Charsets.ISO_8859_1) }
 
@@ -167,5 +169,51 @@ class ChatCacheSealingTest {
         assertEquals(OfflineChats(), cache.offlineChats(home))
         assertEquals(on, cache.offlineChats("https://two.example"))
         assertEquals(emptyList<Any>(), cache.savedChats(home, "default"))
+    }
+
+    @Test
+    fun `while the key can't be had nothing is replaced, and note changes are made later`() {
+        val cache = sealed()
+        val note = LocalChatNote("n1", "default", "s1", 1.0, "first")
+        cache.localNotes.upsert(home, note)
+        cache.localNotes.upsert(home, note.copy(id = "n2", content = "second"))
+        cache.saveTranscript(home, "default", "s1", listOf(message("a1", "newer").copy(timestamp = 9_000.0)))
+        cache.setOfflineChats(home, OfflineChats(bots = mapOf("default" to OfflineBot(30))))
+
+        key.available = false
+        cache.localNotes.upsert(home, note.copy(id = "n3", content = "third"))
+        cache.localNotes.remove(home, "n1")
+        assertFalse(cache.saveTranscript(home, "default", "s1", listOf(message("a1", "older").copy(timestamp = 1_000.0))))
+        assertNull(cache.offlineChatsOrNull(home))
+
+        key.available = true
+        assertEquals(listOf("second", "third"), cache.localNotes.load(home).map { it.content })
+        assertEquals(listOf("newer"), cache.loadTranscript(home, "default", "s1")!!.messages.map { it.text })
+        assertEquals(setOf("default"), cache.offlineChatsOrNull(home)!!.bots.keys)
+    }
+
+    @Test
+    fun `note changes that waited for the key don't come back after a wipe`() {
+        val cache = sealed()
+        val note = LocalChatNote("n1", "default", "s1", 1.0, "first")
+        cache.localNotes.upsert(home, note)
+        key.available = false
+        cache.localNotes.upsert(home, note.copy(id = "n2", content = "second"))
+        cache.wipeAll()
+        key.available = true
+        assertEquals(emptyList<LocalChatNote>(), cache.localNotes.load(home))
+        cache.localNotes.upsert(home, note.copy(id = "n3", content = "new"))
+        assertEquals(listOf("new"), cache.localNotes.load(home).map { it.content })
+    }
+
+    @Test
+    fun `a kept logins list that can't be changed is dropped, not left as it was`() {
+        val cache = sealed()
+        cache.vaults.save(home, "default", VaultSnapshot(emptyList(), emptyList()), cache.vaults.mark())
+        assertNotNull(cache.vaults.load(home, "default"))
+        key.available = false
+        cache.vaults.change(home, "default") { it }
+        key.available = true
+        assertNull(cache.vaults.load(home, "default"))
     }
 }

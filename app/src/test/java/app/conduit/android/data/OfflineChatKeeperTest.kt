@@ -340,4 +340,105 @@ class OfflineChatKeeperTest {
         assertNull(keeper.progress.value)
         assertTrue(keeper.isOn())
     }
+
+    @Test
+    fun `a newer chat takes the place of the oldest fetched one, and saved ones stay up to date when full`() {
+        maxChats = 3
+        cache.saveTranscript(home, "default", "opened", listOf(ChatMessage("1", Role.User, "mine", timestamp = 1.0)))
+        chats["default"] = listOf(HostChat("b", 2.0, listOf("hi")), HostChat("c", 3.0, listOf("hi")))
+        turnOn("default" to OfflineBot(30))
+        run()
+        assertEquals(setOf("opened", "b", "c"), kept())
+
+        // "new" pushes out "c"; "older" fits no more and is asked for once; "opened" is still brought up to date.
+        now += day
+        chats["default"] = listOf(
+            HostChat("new", 0.1, listOf("hi")), HostChat("b", 3.0, listOf("hi")), HostChat("c", 4.0, listOf("hi")),
+            HostChat("older", 5.0, listOf("hi")), HostChat("oldest", 6.0, listOf("hi")), HostChat("opened", 0.2, listOf("mine", "and more")),
+        )
+        asked.clear()
+        run()
+        assertEquals(setOf("opened", "new", "b"), kept())
+        assertEquals("opened", find("more").single().sessionId)
+        assertFalse("chat oldest" in asked)
+    }
+
+    @Test
+    fun `a message Hermes got while the chat was fetched is fetched the next time`() {
+        chats["default"] = listOf(HostChat("a", 1.0, listOf("first")))
+        turnOn("default" to OfflineBot(30))
+        // One more arrives after the answer was put together, but before the phone saves it.
+        now += day
+        run()
+        chats["default"] = listOf(HostChat("a", 0.5, listOf("first", "second")))
+        run()
+        assertEquals("a", find("second").single().sessionId)
+    }
+
+    @Test
+    fun `a chat older than the days chosen meanwhile is not saved`() {
+        chats["default"] = listOf(HostChat("a", 20.0, listOf("hi")))
+        turnOn("default" to OfflineBot(30))
+        before = { if (it.endsWith("/messages")) turnOn("default" to OfflineBot(7)) }
+        run()
+        assertEquals(emptySet<String>(), kept())
+    }
+
+    @Test
+    fun `the rest between requests also holds from one bot to the next`() {
+        turnOn("default" to OfflineBot(30), "atlas" to OfflineBot(30))
+        run()
+        assertEquals(listOf("list default 0", "list atlas 0"), asked)
+        assertEquals(1, pauses.size)
+    }
+
+    @Test
+    fun `another account at the address starts with every bot off, even while the key can't be had`() = runTest {
+        chats["default"] = listOf(HostChat("a", 1.0, listOf("hi")))
+        turnOn("default" to OfflineBot(30))
+        run()
+        key.available = false
+        assertTrue(keeper(this).forget(home))
+        key.available = true
+        assertEquals(OfflineChats(), cache.offlineChats(home))
+        assertTrue(keeper(this).forget(home))
+        assertEquals(emptySet<String>(), kept())
+    }
+
+    @Test
+    fun `of two quick choices the last one stays`() = runTest {
+        val keeper = keeper(this)
+        val on = async { keeper.choose(home, OfflineChats(bots = mapOf("default" to OfflineBot(30)))) }
+        val off = async { keeper.choose(home, OfflineChats()) }
+        assertTrue(on.await() && off.await())
+        assertEquals(OfflineChats(), cache.offlineChats(home))
+    }
+
+    @Test
+    fun `a chat opened long ago is not pushed out by newer fetched ones`() {
+        maxChats = 2
+        cache.saveTranscript(home, "default", "opened", listOf(ChatMessage("1", Role.User, "mine", timestamp = 1.0)))
+        root.walkTopDown().single { it.name.startsWith("chat-") && it.isFile }.setLastModified(now - 300 * day)
+        chats["default"] = listOf(HostChat("a", 1.0, listOf("hi")), HostChat("b", 2.0, listOf("hi")))
+        turnOn("default" to OfflineBot(30))
+        run()
+        assertEquals(setOf("opened", "a"), kept())
+
+        now += day
+        chats["default"] = listOf(HostChat("new", 0.1, listOf("hi"))) + chats["default"]!!
+        run()
+        assertEquals(setOf("opened", "new"), kept())
+    }
+
+    @Test
+    fun `a saved chat is brought up to date after a newer one found no room`() {
+        maxChats = 1
+        cache.saveTranscript(home, "default", "opened", listOf(ChatMessage("1", Role.User, "mine", timestamp = 1.0)))
+        now += day
+        chats["default"] = listOf(HostChat("new", 0.1, listOf("hi")), HostChat("opened", 0.2, listOf("mine", "and more")))
+        turnOn("default" to OfflineBot(30))
+        run()
+        assertEquals(setOf("opened"), kept())
+        assertEquals("opened", find("more").single().sessionId)
+    }
 }

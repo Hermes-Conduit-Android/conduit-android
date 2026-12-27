@@ -4,6 +4,8 @@ import android.app.Application
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -114,5 +116,24 @@ class SavedMessagesUiTest {
         compose.waitUntil(5_000) { cache.offlineChats(home).bots.isNotEmpty() }
         assertEquals(OfflineChats(wifiOnly = true, bots = mapOf("atlas" to OfflineBot(30, groupChats = false))), cache.offlineChats(home))
         compose.onNodeWithContentDescription("Toggle Include group chats").assertIsOff()
+    }
+
+    @Test
+    fun `what was found for other words never shows under new ones`() {
+        save(listOf(ChatMessage("7", Role.User, "The door code is 4812", timestamp = 1.0)))
+        var query by mutableStateOf("door")
+        val drawn = mutableListOf<Pair<String, Int?>>()
+        compose.setContent {
+            ConduitTheme {
+                val results by savedMessages(cache, listOf(ChatScope(home, "default")), query)
+                drawn += query to results?.hits?.size
+                LazyColumn(contentPadding = PaddingValues()) { savedMessageItems(SavedSearch(results, { "Hermes" }, {})) }
+            }
+        }
+        compose.waitUntil(5_000) { shows("The door code is 4812") }
+        compose.runOnUiThread { query = "garage" }
+        compose.waitUntil(5_000) { shows("Nothing found on this phone") }
+        assertEquals(listOf("door" to null, "door" to 1, "garage" to null, "garage" to 0), drawn.distinct())
+        assertEquals(false, shows("The door code is 4812"))
     }
 }

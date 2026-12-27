@@ -209,4 +209,18 @@ class SavedChatSearchTest {
         assertEquals(listOf(1_700_000_000.5, null, null), read.second.map { it.timestamp })
         assertEquals(listOf("first line\nsecond\tline", "\u001Fodd  marks 🗝️ 暗証番号", "last"), read.second.map { it.text })
     }
+
+    @Test
+    fun `a search nobody waits for also stops among an older build's files`() {
+        val plain = ChatCache(File(folder.root, "plain"))
+        plain.saveTranscript(home, "default", "s", listOf(ChatMessage("1", Role.User, "code", timestamp = 1.0)))
+        assertThrows(CancellationException::class.java) {
+            SavedChatSearch.search(plain, listOf(ChatScope(home, "default")), "code") { throw CancellationException() }
+        }
+    }
+
+    @Test
+    fun `a Greek word is found in capitals`() {
+        assertTrue(SavedChatSearch.matches("ο κωδικός είναι 4812", SavedChatSearch.words("ΚΩΔΙΚΟΣ")))
+    }
 }

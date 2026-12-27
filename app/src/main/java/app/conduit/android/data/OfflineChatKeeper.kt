@@ -43,7 +43,10 @@ data class OfflineBot(
     val days: Int,
     /** Also chats other people or their bots are in. */
     val groupChats: Boolean = false,
-)
+) {
+    /** Chats with no message since are too old at [now]. */
+    fun cutoff(now: Long): Long = now - days * 24 * 60 * 60 * 1000L
+}
 
 /**
  * Keeps the chats of the bots the user chose on this phone, those never opened too, so
@@ -78,6 +81,7 @@ class OfflineChatKeeper(
     val full: StateFlow<Set<String>> = _full.asStateFlow()
 
     private val running = Mutex()
+    private val choosing = Mutex()
     private var job: Job? = null
     /** The dashboard of the last run that finished, and when. */
     @Volatile private var lastDone: Pair<String, Long>? = null
@@ -88,26 +92,30 @@ class OfflineChatKeeper(
     fun wifiOnly(): Boolean = dashboard()?.let { cache.offlineChats(it).wifiOnly } != false
 
     /** Saves a choice from the settings screen, forgets what it no longer covers and fetches what it adds. False when it couldn't be saved. */
-    suspend fun choose(dashboard: String, chats: OfflineChats): Boolean = withContext(NonCancellable + dispatcher) {
-        val before = cache.offlineChats(dashboard).bots.keys
-        val saved = cache.setOfflineChats(dashboard, chats)
-        if (saved) {
-            (before + chats.bots.keys).forEach { profile -> dropUncovered(dashboard, profile, chats.bots[profile]) }
-            onScheduleChanged()
-            start(now = true)
+    suspend fun choose(dashboard: String, chats: OfflineChats): Boolean = withContext(NonCancellable) {
+        // In the order they were made, or the first of two quick choices could be the one that stays.
+        choosing.withLock {
+            withContext(dispatcher) {
+                val before = cache.offlineChats(dashboard).bots.keys
+                val saved = cache.setOfflineChats(dashboard, chats)
+                if (saved) {
+                    (before + chats.bots.keys).forEach { profile -> dropUncovered(dashboard, profile, chats.bots[profile]) }
+                    onScheduleChanged()
+                    start(now = true)
+                }
+                saved
+            }
         }
-        saved
     }
 
-    /** Another account signed in at the same address: what the last one chose isn't its choice. */
-    fun forget(address: String) {
+    /** Another account signs in at the same address: what the last one chose isn't its choice. False when that couldn't be cleared. */
+    fun forget(address: String): Boolean {
         // The copies are filed under the address as it was typed.
         val dashboard = dashboard()?.takeIf { ChatCache.normalizeDashboard(it) == ChatCache.normalizeDashboard(address) } ?: address
-        val chats = cache.offlineChats(dashboard)
-        if (chats.bots.isEmpty()) return
-        cache.setOfflineChats(dashboard, OfflineChats())
+        if (!cache.clearOfflineChats(dashboard)) return false
         onScheduleChanged()
-        scope.launch(dispatcher) { chats.bots.keys.forEach { cache.dropFetched(dashboard, it) } }
+        scope.launch(dispatcher) { cache.dropAllFetched(dashboard) }
+        return true
     }
 
     /** Runs in the app's own scope; unless [now], not again soon after a run that finished. */
@@ -127,11 +135,12 @@ class OfflineChatKeeper(
             val dashboard = dashboard() ?: return@withContext Outcome.DONE
             val last = lastDone
             if (skipRecent && last?.first == dashboard && clock() - last.second in 0 until MIN_GAP_MS) return@withContext Outcome.DONE
-            val chats = cache.offlineChats(dashboard)
+            val chats = cache.offlineChatsOrNull(dashboard) ?: return@withContext Outcome.TRY_LATER
             if (chats.bots.isEmpty()) return@withContext Outcome.DONE
             val request = requests(dashboard) ?: return@withContext Outcome.TRY_LATER
             try {
-                chats.bots.forEach { (profile, bot) -> fetch(Host(dashboard, request), profile, bot) }
+                val host = Host(dashboard, request)
+                chats.bots.forEach { (profile, bot) -> fetch(host, profile, bot) }
                 lastDone = dashboard to clock()
                 Outcome.DONE
             } catch (e: CancellationException) {
@@ -161,21 +170,26 @@ class OfflineChatKeeper(
         }
     }
 
-    private class Listed(val chat: SessionSummary, val shared: Boolean)
+    private class Listed(val chat: SessionSummary, val shared: Boolean) {
+        val saidAt: Long = ChatCache.epochMs(chat.updatedAt) ?: 0L
+    }
 
     private suspend fun fetch(host: Host, profile: String, bot: OfflineBot) {
-        val (listed, complete) = list(host, profile, cutoff(bot.days))
+        val (listed, complete) = list(host, profile, bot.cutoff(clock()))
         val wanted = listed.filter { bot.groupChats || !it.shared }
         val ids = wanted.mapTo(HashSet()) { it.chat.id }
         dropUncovered(host.dashboard, profile, bot)
         // Deleted, archived or compacted into another chat on the host, so not kept here either.
         if (complete) cache.dropFetched(host.dashboard, profile) { it.sessionId in ids }
 
-        val copies = cache.savedChats(host.dashboard, profile).associate { it.sessionId to it.savedAt }
-        val missing = wanted.filter { (copies[it.chat.id] ?: -1L) < (ChatCache.epochMs(it.chat.updatedAt) ?: 0L) }
+        val copies = cache.savedChats(host.dashboard, profile).associate { it.sessionId to it.upTo }
+        val missing = wanted.filter { (copies[it.chat.id] ?: -1L) < it.saidAt }.sortedByDescending { it.saidAt }
         _full.value -= profile
         var refused = 0
+        var isFull = false
         missing.forEachIndexed { index, next ->
+            // The ones after it are older still, so they don't fit either; a copy that is here is still brought up to date.
+            if (isFull && next.chat.id !in copies) return@forEachIndexed
             _progress.value = Progress(profile, index, missing.size)
             val messages = try {
                 // A message sent while the pages were read moves them, so one row can come twice.
@@ -190,7 +204,7 @@ class OfflineChatKeeper(
                 ChatCache.Kept.SAVED, ChatCache.Kept.UNWANTED -> Unit
                 ChatCache.Kept.FULL -> {
                     _full.value += profile
-                    return
+                    isFull = true
                 }
                 ChatCache.Kept.FAILED -> throw IOException("the copy couldn't be saved")
             }
@@ -251,20 +265,17 @@ class OfflineChatKeeper(
     }
 
     private fun dropUncovered(dashboard: String, profile: String, bot: OfflineBot?) {
-        val cutoff = bot?.let { cutoff(it.days) }
+        val cutoff = bot?.cutoff(clock())
         cache.dropFetched(dashboard, profile) { chat ->
             // A fetched chat's file is as old as its last message.
             cutoff != null && chat.lastMessageAt >= cutoff && (bot.groupChats || !chat.shared)
         }
     }
 
-    private fun cutoff(days: Int): Long = clock() - days * DAY_MS
-
     companion object {
         /** The choices Settings offers. */
         val DAYS = listOf(7, 30, 90, 365)
 
-        private const val DAY_MS = 24 * 60 * 60 * 1000L
         private const val SESSIONS_PATH = "/api/profiles/sessions"
         private const val LIST_PAGE = 100
         /** 2,000 chats, more than there is room for. */

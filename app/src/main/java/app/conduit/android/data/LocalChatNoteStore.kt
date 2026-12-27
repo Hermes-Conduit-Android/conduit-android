@@ -30,9 +30,18 @@ class LocalChatNoteStore(
     private val maxBytes: Int = MAX_BYTES,
     private val files: SealedFiles = SealedFiles(),
 ) {
+    /** Changes to a file that couldn't be opened, made once it can be. */
+    private val waiting = mutableMapOf<File, MutableList<(MutableList<LocalChatNote>) -> List<LocalChatNote>>>()
+
     @Synchronized
     fun load(dashboard: String): List<LocalChatNote> {
-        val file = notesFile(dashboard)?.takeIf { it.isFile } ?: return emptyList()
+        val file = notesFile(dashboard) ?: return emptyList()
+        catchUp(file)
+        return read(file)
+    }
+
+    private fun read(file: File): List<LocalChatNote> {
+        if (!file.isFile) return emptyList()
         return runCatching { files.read(file)?.let { json.decodeFromString<List<LocalChatNote>>(it.first()) }.orEmpty() }
             .onFailure { file.delete() }
             .getOrDefault(emptyList())
@@ -84,6 +93,14 @@ class LocalChatNoteStore(
             ?.forEach(::deleteAndPrune)
     }
 
+    internal fun isNotes(file: File): Boolean = file.name == FILE_NAME
+
+    /** Seals a notes file an older build left readable; under this store's lock, so no change made meanwhile is undone. */
+    @Synchronized
+    internal fun seal(file: File) {
+        files.sealInPlace(file)
+    }
+
     private fun trim(records: List<LocalChatNote>): List<LocalChatNote> {
         val capped = records.takeLast(maxNotes.coerceAtLeast(1))
         val byteLimit = maxBytes.coerceAtLeast(1)
@@ -101,7 +118,19 @@ class LocalChatNoteStore(
 
     private fun edit(dashboard: String, update: (MutableList<LocalChatNote>) -> List<LocalChatNote>) {
         val file = notesFile(dashboard) ?: return
-        val current = load(dashboard)
+        catchUp(file)
+        if (files.isLocked(file)) waiting.getOrPut(file) { mutableListOf() } += update else change(file, update)
+    }
+
+    private fun catchUp(file: File) {
+        if (files.isLocked(file)) return
+        val updates = waiting.remove(file) ?: return
+        // Gone since: wiped, and the changes with it.
+        if (file.isFile) change(file) { records -> updates.fold(records) { now, update -> update(now).toMutableList() } }
+    }
+
+    private fun change(file: File, update: (MutableList<LocalChatNote>) -> List<LocalChatNote>) {
+        val current = read(file)
         val next = update(current.toMutableList())
         if (next != current) {
             if (next.isEmpty()) deleteAndPrune(file) else files.write(file, json.encodeToString(next))

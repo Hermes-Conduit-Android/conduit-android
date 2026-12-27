@@ -115,6 +115,9 @@ class SealedFiles(private val key: ChatKey? = null) {
         }
     }
 
+    /** The file is there but can't be opened or replaced now: what is in it isn't known, so nothing may take its place. */
+    fun isLocked(file: File): Boolean = key != null && file.isFile && key.get() == null
+
     /** Replaces the file in one step; on any failure what was there stays. */
     @Synchronized
     fun write(file: File, vararg sections: String): Boolean {

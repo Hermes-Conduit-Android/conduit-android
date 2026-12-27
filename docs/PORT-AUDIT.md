@@ -2,14 +2,6 @@
 
 This revision updates the 2026-12-09 audit (master `466893f`); it does not supersede it in full. Each verified gap below was checked against shipped code at v0.2.10 by grep and read on 2026-12-13, and items listed under "Corrected" were removed because the code now builds them. An item from the 2026-12-09 audit with no entry here and no "Corrected" entry was **not** re-checked on 2026-12-13: it is listed in the appendix ("Unverified since 2026-12-09") and its absence here must not be read as built. The 2026-12-09 text remains in git history (`git show 024dcb49d099065e47f542d25ac494c1433a08ac:docs/PORT-AUDIT.md`, the commit before this rewrite).
 
-## Android-only: search and keep chats without a connection (#577)
-
-iOS' **In messages** results come from Hermes' own search, so they need a
-connection. Android fills the section from the chats saved on the phone
-(`data/SavedChatSearch.kt`), and **Settings > Offline chats** can keep a bot's
-recent chats that were never opened there (`data/OfflineChatKeeper.kt`). Not
-ported: Hermes' search of chats that aren't on the phone.
-
 ## Android-only chat folders (#545)
 
 Android offers Folders in the Chats filter menu and Manage Categories.
@@ -71,6 +63,14 @@ limit on a message's attachments still applies when the draft is sent.
 | Chats filter: Sources and Show in Chats | iOS's source filter and hidden sources, with the same source names, handoff rule and synced key (`app.hidden_chat_sources`), so iOS devices and Android share the choice. Two differences: chats Conduit itself starts (`gui`) are Chat here, not Other; and a change here keeps a hidden source this version doesn't know. Not ported: the Voice and Voice Jobs sources, as a chat's row on Android doesn't say that it came from a call; Filter > Projects; and iOS's empty-list wording for a profile of another combined dashboard. | `data/SessionSource.kt`; `data/HiddenChatSources.kt`; `data/SessionManagement.kt` (`filter`, `withoutSources`); `ui/ChatSourceFilter.kt`; `ui/SessionsViewModel.kt` (`setSources`, `setHiddenSources`) |
 | Passwords & logins | iOS's and Desktop's page over `vault.list`, `add`, `update`, `remove`, `sources`, `source.set`, `unlock` and `lock`, for the profile in use. Password managers and item sources are drawn from what Hermes returns. Android adaptations: the add, edit and unlock sheets' windows are secure (`FLAG_SECURE`), typed values are never in saved state, so recreating the activity drops an open form, and only the login form's name and password take autofill. Android's autofill takes any masked field for a password, so the others carry its not-applicable hint. The page doesn't say a manager locks after 30 idle minutes, as Hermes 1.1.0 has no idle lock. | `data/CredentialVault.kt`; `ui/CredentialVaultScreen.kt`; `data/Connection.kt` (`credentialVault`); `CredentialVaultTest.kt`; `CredentialVaultScreenUiTest.kt` |
 | Settings home IA and indexed Settings search | Adopted iOS's six-group Settings home layout (`Talk to Hermes`, `How Hermes works`, `What Hermes can see & do`, `People`, `This app`, `Server & help`) with renamed rows (`Skills & tools`, `Help & privacy`, `Models & providers`, `Memory & delegation`, `Bot directory`, `Edit profile`), pinned `Search settings` field with case-/diacritic-/width-insensitive multi-word matching, 4-tier ranking, deduplication, dynamic `ProfileConfigSchema` field indexing, breadcrumb results, and jump-to-section highlight + TalkBack focus (including off-screen `LazyColumn` scroll-to-index and async 1 s settle / 4 s give-up fallback). Android adaptations: Apple-only `CarPlay & Watch` is omitted; Android-specific `App Language`, `Biometric Lock`, `Updates`, `Diagnostics`, `Mini apps`, and quick-access rows (`Scheduled Jobs`, `Projects`, `Workspace`, `Artifacts`) stay reachable; `ui/SettingsSearchIndex.kt` is a strongly typed Kotlin registry checked by unit tests instead of a Python-generated Swift AST file. | `data/SettingsSearch.kt`; `ui/SettingsLanding.kt`; `ui/SettingsSearchIndex.kt`; `ui/SettingsHome.kt`; `ui/theme/ConduitChrome.kt`; `ui/SessionsScreen.kt`; `ui/AppNav.kt`; `SettingsSearchTest.kt`; `SettingsHomeUiTest.kt` |
+
+## Android-only: search and keep chats without a connection (#577)
+
+iOS' **In messages** results come from Hermes' own search, so they need a
+connection. Android fills the section from the chats saved on the phone
+(`data/SavedChatSearch.kt`), and **Settings > Offline chats** can keep a bot's
+recent chats that were never opened there (`data/OfflineChatKeeper.kt`). Not
+ported: Hermes' search of chats that aren't on the phone.
 
 ## Still missing at v0.2.10 (verified in code)
 
