@@ -10,7 +10,9 @@ show text for missing stats or progress. They also offer Undo, offline
 age checks, a shortcut to Bot Chat, named workspace pictures, colours
 and serif headlines. Widgets can show local Health Connect totals
 alongside a page or another binding. A tap can open a different Live
-Page, Bot Chat or a web link. iOS has no matching widget.
+Page, Bot Chat or a web link. Blocks can share lines, sit at the bottom
+or split across a fold, with wide backgrounds and small picture strips.
+iOS has no matching widget.
 
 ## Android-only chat folders (#545)
 

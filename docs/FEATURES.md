@@ -503,8 +503,10 @@ saves a string under one key. Neither uses the daily call allowance.
   "title": "Today",
   "tap": {"kind": "page", "page": "daily"},
   "chat": true,
-  "pictures": {"dim": "~/art/dim.png", "bright": "~/art/bright.webp"},
+  "health": ["steps"],
+  "pictures": {"dim": "~/art/dim.png", "wide": "~/art/wide.png", "walk": "~/art/walk.png"},
   "picture": "$.scene",
+  "picture_wide": "wide",
   "colors": {"background": "#0B1526", "text": "#FFFFFF", "button": "#36497A", "accent": "#F8CA80"},
   "max_age": {"time": "$.checked_at", "minutes": 120},
   "binding": {"kind": "page", "page": "today"},
@@ -513,7 +515,7 @@ saves a string under one key. Neither uses the daily call allowance.
     {"id": "plants", "title": "Water the plants", "due": "Evening"}
   ]},
   "blocks": [
-    {"type": "text", "style": "headline", "show_if": "$.stale", "value": "Check for updates"},
+    {"type": "text", "style": "headline", "width": 75, "show_if": "$.stale", "value": "Check for updates"},
     {"type": "repeat", "items": "$.items", "max": 3, "show_if": "$.items",
      "text": "$.title", "caption": "$.due",
      "buttons": [
@@ -521,11 +523,29 @@ saves a string under one key. Neither uses the daily call allowance.
        {"label": "Later", "action": {"kind": "page", "page": "today", "key": "tick.$.id", "value": "later", "confirm": "Later?"}}
      ]},
     {"type": "text", "show_if": "$.fresh", "hide_if": "$.items", "value": "All clear"},
-    {"type": "progress", "value": "$.progress", "empty": "No progress recorded"}
+    {"type": "stat", "side": "right", "place": "bottom", "value": "$.health.steps", "caption": "steps",
+     "icon": {"picture": "walk", "frames": 11, "value": "$.health.steps", "max": 10000}},
+    {"type": "progress", "side": "right", "place": "bottom", "beside": true,
+     "value": "$.progress", "empty": "No progress recorded"}
   ]
 }
 ```
 
+- Keep `blocks` in one list. The card warns if there are more than 12.
+  Only the first 12 are used.
+- `"beside": true` puts a block next to the preceding one, up to four
+  equal spaces per line. Hidden blocks give their space back. If text
+  or buttons would not fit, the line stacks. A `repeat` has its own lines.
+- At 560 dp and wider, `"side": "right"` puts a block in the second half.
+  The two halves leave a 24 dp gap, even if one is empty. The order
+  mirrors in right-to-left languages. Narrower widgets use list order.
+- `"place": "bottom"` anchors blocks at the foot of their half. Use the
+  same `side` and `place` for neighbours. The first repeat with buttons
+  gets room first, then bottom blocks, then other blocks in list order.
+  Each half drops whole lines independently.
+- `width` is an integer from 40 to 100 percent of the available space,
+  measured from the start. The default is 100. Stacked neighbours and
+  buttons that need more room for a 48 dp target use the full width.
 - `"style": "headline"` on `text` or `repeat` gives the main text up to
   two lines in a larger serif face. Headline buttons share the width
   below it. Other repeat buttons sit beside the text when they fit.
@@ -533,14 +553,27 @@ saves a string under one key. Neither uses the daily call allowance.
   in `#RRGGBB`. Progress bars and buttons with `"primary": true` use the
   accent. The phone chooses black or white for buttons and substitutes
   it for text below 4.5:1 contrast against the background.
-- `pictures` names up to four PNG, JPEG or WebP files on the widget's
+- `pictures` names up to ten PNG, JPEG or WebP files on the widget's
   dashboard (2 MiB each). Give an absolute path or one starting with
   `~/`. Relative paths are ignored. `picture` is a name or a path to a name.
   Pictures and failed reads are cached for a day. Refresh by hand to
   retry a failed read. Unknown names leave the background plain.
-  Pictures without custom colours use light text on a dark background.
-  The card lists the files
-  before you add the widget. Tap **Preview picture** to load one.
+  At 560 dp and wider, `picture_wide` replaces `picture` if supplied.
+  Both take a name or a path to a name. The phone selects files for
+  the current sizes and shades the areas that need more text contrast.
+  A short picture fades into the background over its last tenth.
+  Without custom colours, pictures use light text on a dark background.
+  The card lists every file before you add the widget. Tap **Preview
+  picture** to see the selected artwork.
+- A `text`, `stat` or `progress` block can show a decorative `icon` at
+  the start, up to 40 dp. Keep the meaning in the words. Its `picture`
+  is a literal name in `pictures`. Its `value` is a number or a path.
+  Omit `frames` for one picture or use 1–24 equal frames side by side.
+  The number selects a frame starting at zero. With a positive `max`,
+  use `floor(value * (frames - 1) / max)`. Values outside the range
+  select the nearest end. A missing, null or nonnumeric value or an
+  unavailable file leaves no icon or gap. An icon replaces the progress
+  bar and makes a stat's number smaller. Health values stay on the phone.
 - `tap` sets what opens when you tap the widget outside its controls.
   Use `{"kind":"page","page":"today"}` to view a Live Page full screen,
   `{"kind":"chat"}` for Bot Chat, or

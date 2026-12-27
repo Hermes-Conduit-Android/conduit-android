@@ -241,13 +241,15 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
   the current screen. There is no public Live Page link.
   A single persisted job redraws placements at the next age or Undo
   deadline or pending save expiry without a network constraint. Page
-  saves survive reboot. Undo rereads a bound page after a successful write. The chat button passes the
+  saves survive reboot. Saves and Undo reread a bound page on success. The chat button passes the
   saved dashboard and profile to the existing Bot Chat link handler.
-  `AgentWidgetPictures` uses `WorkspaceApi.fileBytes` for the selected
-  file after committing the new data. A failed read also waits a day
-  unless the user retries. The provider measures each launcher size
-  and shares a pixel budget across charts and top-aligned picture crops.
-  Previews and placements use the same shading and contrast checks.
+  `AgentWidgetPictures` reads selected files with `WorkspaceApi.fileBytes`
+  after the data is saved. Cached pictures survive a failed reread.
+  The provider measures visible lines per launcher size, reserving room
+  for the footer and bottom blocks in each half. Block IDs stay flat.
+  Cards and settings reuse the launcher layout without live actions.
+  Charts, background crops and selected icon frames share a pixel budget
+  across sizes. A small contrast mask shades each background crop.
 - **`ui/`**. Compose UI: `AppNav` (navigation host, routes above; calls `resolveWidgetLaunch` in `ui/WidgetLaunchRouting.kt` to
   switch a widget/shortcut link's saved dashboard and profile, including profile-scoped Talk links that match iOS's profile
   parameter on the voice intent, respecting saved credentials and the biometric lock), screens
