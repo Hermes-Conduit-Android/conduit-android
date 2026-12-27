@@ -52,7 +52,6 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
-import app.conduit.android.ui.refreshStatus
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -127,15 +126,15 @@ class AgentWidgetProviderTest {
 
     @Test
     fun counterRefreshUpdatesFooterAndSettings() = runBlocking {
-        val app = signedInApp(Credentials("https://example.com", AuthMode.Token("test")))
+        val signedIn = signedInApp(Credentials("https://example.com", AuthMode.Token("test")))
         val counter = spec.copy(blocks = spec.blocks.filterIsInstance<AgentWidgetBlock.Counter>())
-        val record = AgentWidgetStore.createOrUpdate(context, counter, app.dashboardRegistry.activeId()!!, "default")
+        val record = AgentWidgetStore.createOrUpdate(context, counter, signedIn.dashboardRegistry.activeId()!!, "default")
         AgentWidgetStore.bind(context, appWidgetId, record.id)
         val asked = System.currentTimeMillis()
-        AgentWidgetRefresh.refresh(context, app, record.id, manual = true)
+        AgentWidgetRefresh.refresh(context, signedIn, record.id, manual = true)
         val latest = AgentWidgetStore.get(context, record.id)!!
         assertTrue(latest.state.updatedAt >= asked)
-        assertEquals("Updated.", refreshStatus(asked, latest, true))
+        assertEquals("Updated.", app.conduit.android.ui.refreshStatus(asked, latest, true))
         val footer = inflate(appWidgetId).findViewById<TextView>(R.id.widget_agent_footer)
         assertTrue(footer.text.startsWith("Updated "))
     }
