@@ -32,6 +32,7 @@ import app.conduit.android.data.Credentials
 import app.conduit.android.data.DashboardRegistry
 import app.conduit.android.data.InMemoryCredentialStore
 import app.conduit.android.data.InMemoryRegistryStorage
+import app.conduit.android.data.choiceWidget
 import app.conduit.android.data.todayWidget
 import app.conduit.android.net.AuthMode
 import kotlinx.coroutines.runBlocking
@@ -675,5 +676,47 @@ class AgentWidgetProviderTest {
         assertTrue(jobs().isEmpty())
         repeat(2) { provider.onReceive(context, after) }
         assertEquals(1, jobs().size)
+    }
+
+    @Test
+    fun repeatedButtonsSpeakTheirChoicesAndRedrawAfterStaleTaps() = runBlocking {
+        val record = AgentWidgetStore.createOrUpdate(context, choiceWidget, "dash", "default")
+        AgentWidgetStore.bind(context, appWidgetId, record.id)
+        val manager = AppWidgetManager.getInstance(context)
+        manager.updateAppWidget(appWidgetId, AgentWidgetProvider.views(context, appWidgetId))
+        fun button(row: Int, id: Int): TextView = org.robolectric.Shadows.shadowOf(manager).getViewFor(appWidgetId)
+            .findViewById<ViewGroup>(R.id.widget_agent_blocks).getChildAt(row).findViewById(id)
+        val first = R.id.agent_repeat_first
+        val second = R.id.agent_repeat_second
+        assertEquals("Tuesday", button(0, first).text)
+        assertEquals("Thursday, Book dentist", button(0, second).contentDescription)
+        assertEquals("Yes, Water the plants", button(1, first).contentDescription)
+        assertEquals("No", button(1, second).text)
+
+        val provider = AgentWidgetProvider()
+        var shown = tap(button(0, second))
+        fun refresh(label: String, code: String) {
+            val data = AgentWidgetParse.data(
+                """{"items":[{"id":"a","title":"Book dentist","yes":"Tuesday","no":"$label","code":"$code"}]}""",
+            )
+            AgentWidgetStore.updateState(context, record.id) { it.copy(data = data) }
+        }
+        fun changeAndTap(label: String, code: String) {
+            refresh(label, code)
+            provider.onReceive(context, shown)
+            assertTrue(jobs().isEmpty())
+            assertEquals(label, button(0, second).text)
+            val redrawn = tap(button(0, second))
+            assertTrue(shown.data != redrawn.data)
+            shown = redrawn
+        }
+        changeAndTap("Friday", "thu") // Only the wording changed.
+        changeAndTap("Friday", "fri") // Only the value changed.
+        provider.onReceive(context, shown)
+        assertEquals(1, jobs().size)
+
+        refresh("Saturday", "fri")
+        AgentWidgetJobService.savePage(context, ConduitApp(), jobs().single().extras)
+        assertEquals("Changed — tap again", AgentWidgetStore.get(context, record.id)!!.state.error)
     }
 }

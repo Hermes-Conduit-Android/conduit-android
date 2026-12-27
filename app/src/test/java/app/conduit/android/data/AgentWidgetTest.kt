@@ -15,6 +15,15 @@ internal val todayWidget = AgentWidgetParse.parse(
          {"label":"Later","action":{"kind":"page","page":"today","key":"tick.$.id","value":"later","confirm":"Sure?"}}]}]}""",
 )!!
 
+internal val choiceWidget = AgentWidgetParse.parse(
+    """{"title":"Choices","data":{"items":[
+         {"id":"a","title":"Book dentist","yes":"Tuesday","no":"Thursday","code":"thu"},
+         {"id":"b","title":"Water the plants","yes":"Yes","no":"No","code":"no"}]},
+       "blocks":[{"type":"repeat","items":"$.items","text":"$.title","buttons":[
+         {"label":"$.yes","action":{"kind":"page","page":"today","key":"answer.$.id","value":"$.yes"}},
+         {"label":"$.no","action":{"kind":"page","page":"today","key":"answer.$.id","value":"$.code"}}]}]}""",
+)!!
+
 class AgentWidgetTest {
 
     private val specJson = """
@@ -522,6 +531,53 @@ class AgentWidgetTest {
     fun duplicateKeysCannotTargetAnArbitraryItem() {
         val data = AgentWidgetParse.data("""{"items":[{"id":"a","title":"Book dentist"},{"id":"a","title":"Water the plants"}]}""")
         val rows = AgentWidgetLogic.filled(todayWidget, data).blocks
+        assertEquals(2, rows.size)
+        assertTrue(rows.all { (it as AgentWidgetBlock.Repeat).buttons.isEmpty() })
+    }
+
+    @Test
+    fun onlyWholePathsOnRepeatedButtonsFillFromTheItem() {
+        val key = "option".repeat(8)
+        val spec = AgentWidgetParse.parse(
+            """{"title":"Choices","data":{"yes":"Yes","items":[{"$key":"${"a".repeat(60)}"}]},"blocks":[
+               {"type":"button","label":"$.yes","action":{"kind":"refresh"}},
+               {"type":"repeat","items":"$.items","text":"Book dentist","buttons":[
+                 {"label":"$.$key","action":{"kind":"refresh"}},
+                 {"label":"Keep $.yes","action":{"kind":"refresh"}}]}]}""",
+        )!!
+        val shown = AgentWidgetLogic.filled(spec, spec.data)
+        assertEquals("$.yes", shown.block<AgentWidgetBlock.Button>().label)
+        assertEquals(listOf("a".repeat(40), "Keep $.yes"), shown.block<AgentWidgetBlock.Repeat>().buttons.map { it.label })
+    }
+
+    @Test
+    fun missingNullAndBlankLabelsHideOnlyTheirButtons() {
+        val data = AgentWidgetParse.data(
+            """{"items":[{"id":"a","title":"Book dentist","code":"thu"},
+               {"id":"b","title":"Water the plants","code":"no","no":null},
+               {"id":"c","title":"Choose a day","code":"fri","no":"   ","yes":"Tuesday"}]}""",
+        )
+        val rows = AgentWidgetLogic.filled(choiceWidget, data).blocks.filterIsInstance<AgentWidgetBlock.Repeat>()
+        assertEquals(listOf("Book dentist", "Water the plants", "Choose a day"), rows.map { it.text })
+        assertTrue(rows[0].buttons.isEmpty())
+        assertTrue(rows[1].buttons.isEmpty())
+        val button = rows[2].buttons.single()
+        assertEquals("Tuesday", button.label)
+        assertEquals(AgentWidgetAction.Page("today", "answer.c", "Tuesday", null), button.action)
+    }
+
+    @Test
+    fun aMissingLabelCannotUndoASavedChoice() {
+        val data = AgentWidgetParse.data("""{"items":[{"id":"a","title":"Book dentist","code":"thu"}]}""")
+        val state = AgentWidgetState(hidden = mapOf("answer.a" to Long.MAX_VALUE))
+        assertEquals(setOf("answer.a"), AgentWidgetLogic.listedKeys(choiceWidget, data))
+        assertTrue(AgentWidgetLogic.filled(choiceWidget, data, state).blocks.isEmpty())
+    }
+
+    @Test
+    fun differentLabelsDoNotMakeDuplicateKeysSafe() {
+        val data = AgentWidgetParse.data("""{"items":[{"id":"a","yes":"Tuesday"},{"id":"a","yes":"Yes"}]}""")
+        val rows = AgentWidgetLogic.filled(choiceWidget, data).blocks
         assertEquals(2, rows.size)
         assertTrue(rows.all { (it as AgentWidgetBlock.Repeat).buttons.isEmpty() })
     }

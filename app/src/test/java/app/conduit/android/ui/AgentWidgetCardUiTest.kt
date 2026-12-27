@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import app.conduit.android.data.AgentWidgetParse
 import app.conduit.android.data.AgentWidgetStore
+import app.conduit.android.data.choiceWidget
 import app.conduit.android.data.todayWidget
 import app.conduit.android.ui.cards.AgentWidgetCard
 import org.junit.Assert.assertEquals
@@ -115,5 +116,14 @@ class AgentWidgetCardUiTest {
         composeRule.setContent { AgentWidgetScreen(record.id) {} }
         composeRule.onNodeWithText("Book dentist").assertIsDisplayed()
         composeRule.onNodeWithText("Button \"Done\" saves to Live Page \"today\"", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun itemChoicesPreviewTheirWordingAndDiscloseThePage() {
+        composeRule.setContent { AgentWidgetCard(choiceWidget, dashboardId = "dash") }
+        for (label in listOf("Tuesday", "Thursday", "Yes", "No")) composeRule.onNodeWithText(label).assertIsDisplayed()
+        composeRule.onNodeWithText("$.yes", substring = true).assertDoesNotExist()
+        composeRule.onNodeWithText("Item buttons can save to Live Page \"today\"", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Add to home screen").assertIsDisplayed()
     }
 }
