@@ -3103,6 +3103,24 @@ class Connection(
     }
 
     /**
+     * `session.detach {session_id, subscription_id}`: this socket leaves the
+     * chat, and Hermes forgets every picture staged there, one still
+     * uploading included. The next submit subscribes again.
+     */
+    suspend fun detachSession(id: String, profile: String, expectedGeneration: Int) {
+        val chat = resume(id, profile, expectedGeneration = expectedGeneration)
+        socket.call(
+            METHOD_SESSION_DETACH,
+            buildJsonObject {
+                put("session_id", chat.ids.live ?: return)
+                put("subscription_id", chat.subscriptionId ?: return)
+                put("profile", profile)
+            },
+            expectedGeneration = expectedGeneration,
+        )
+    }
+
+    /**
      * `file.attach {session_id, data_url, name}`: stages any non-image file
      * and returns the `@file:` reference the prompt must carry. iOS
      * `attachFile` (`HermesClient.swift:5568-5576`).
@@ -4362,6 +4380,7 @@ class Connection(
         private const val METHOD_PROFILES_LIST = "profiles.list"
         private const val METHOD_SESSION_CREATE = "session.create"
         private const val METHOD_SESSION_RESUME = "session.resume"
+        private const val METHOD_SESSION_DETACH = "session.detach"
         private const val METHOD_PROMPT_SUBMIT = "prompt.submit"
         private const val METHOD_SESSION_INTERRUPT = "session.interrupt"
         private const val METHOD_SESSION_UNDO = "session.undo"

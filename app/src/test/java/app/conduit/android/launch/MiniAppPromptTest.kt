@@ -6,7 +6,6 @@ import app.conduit.android.data.InMemoryCredentialStore
 import app.conduit.android.data.MiniAppPhotoException
 import app.conduit.android.net.AuthMode
 import app.conduit.android.proto.ChatMessage
-import app.conduit.android.proto.Parse
 import app.conduit.android.proto.Role
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
@@ -91,7 +90,7 @@ class MiniAppPromptTest {
 
     /** The reply to "What's this?" sent as [turn], in a chat as Hermes returns it. */
     private fun photoReply(vararg rows: String) = MiniAppPrompt.replyTo(
-        Parse.transcript(Json.parseToJsonElement(rows.joinToString(",", "[", "]"))), "What's this?", baseline = null, turn,
+        MiniAppPrompt.parse(rows.map(Json::parseToJsonElement)), "What's this?", baseline = null, turn,
     )
 
     private fun userRow(id: Int, content: String, submission: String? = null) =
@@ -127,6 +126,22 @@ class MiniAppPromptTest {
     }
 
     @Test
+    fun aHermesThatCopiesThePhotosElsewhereIsMatchedByTheirNames() {
+        val copied = paths.joinToString("\n") { "@image:`/home/me/.hermes/cache/images/${it.substringAfterLast('/')}`" }
+        assertEquals("A cat", photoReply(userRow(1, "What's this?\n$copied\n[image]\n[image]"), botRow(2, "A cat")))
+    }
+
+    @Test
+    fun whatTheAgentSaysBeforeAToolCallIsNotItsAnswer() {
+        val mine = userRow(1, "What's this?", "sub-1")
+        val looking = """{"id":2,"role":"assistant","content":"Let me look.","tool_calls":[{"id":"t","function":{"name":"vision_analyze","arguments":"{}"}}]}"""
+        val looked = """{"id":3,"role":"tool","tool_call_id":"t","content":"a cat"}"""
+        assertNull(photoReply(mine, looking))
+        assertNull(photoReply(mine, looking, looked))
+        assertEquals("A cat", photoReply(mine, looking, looked, """{"id":4,"role":"assistant","content":"A cat","tool_calls":[]}"""))
+    }
+
+    @Test
     fun theSameWordsWithoutThesePhotosAreAnotherTurn() {
         assertNull(photoReply(userRow(1, "What's this?"), botRow(2, "Not yours")))
         assertNull(photoReply(userRow(1, "What's this?\n@image:/home/me/.hermes/images/other.jpg\n[image]"), botRow(2, "Not yours")))
@@ -136,8 +151,11 @@ class MiniAppPromptTest {
         assertEquals("A cat", photoReply(userRow(1, "What's this?"), botRow(2, "Not yours"), mine, botRow(4, "A cat")))
     }
 
-    /** Runs a question with two photos against a stand-in Hermes; [attached] is each upload's stored path, null for a refusal. */
-    private fun sendPhotos(attached: List<String?>, submitWorks: Boolean = true, check: (MiniAppReply?, Throwable?, List<JsonObject>, Boolean) -> Unit) {
+    /**
+     * Runs a question with two photos against a stand-in Hermes; [attached] is each upload's stored path, null for a refusal.
+     * Like Hermes 1.1 it has no `image.detach`, unless [detachesImages].
+     */
+    private fun sendPhotos(attached: List<String?>, submitWorks: Boolean = true, detachesImages: Boolean = false, check: (MiniAppReply?, Throwable?, List<JsonObject>, Boolean) -> Unit) {
         val calls = CopyOnWriteArrayList<JsonObject>()
         val uploads = AtomicInteger()
         val server = MockWebServer()
@@ -149,9 +167,12 @@ class MiniAppPromptTest {
                     "session.create" -> """{"session_id":"live","stored_session_id":"stored"}"""
                     "image.attach_bytes" -> attached[uploads.getAndIncrement()]?.let { """{"attached":true,"path":"$it"}""" }
                     "prompt.submit" -> "{}".takeIf { submitWorks }
+                    "session.resume" -> """{"session_id":"live","resumed":"stored","subscription_id":"view-1","messages":[]}"""
+                    "image.detach" -> "{}".takeIf { detachesImages }
                     else -> "{}"
                 }
-                val answer = if (result != null) "\"result\":$result" else """"error":{"code":5027,"message":"write failed"}"""
+                val code = if (call["method"]!!.jsonPrimitive.content == "image.detach") -32601 else 5027
+                val answer = if (result != null) "\"result\":$result" else """"error":{"code":$code,"message":"refused"}"""
                 webSocket.send("""{"jsonrpc":"2.0","id":${call["id"]},$answer}""")
             }
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { webSocket.close(1000, null) }
@@ -199,6 +220,7 @@ class MiniAppPromptTest {
         val submit = calls.named("prompt.submit").single()
         assertEquals(paths, submit["attachments"]!!.jsonArray.map { it.jsonObject["path"]!!.jsonPrimitive.content })
         assertTrue(calls.named("image.detach").isEmpty())
+        assertTrue(calls.named("session.detach").isEmpty())
         assertFalse(left)
     }
 
@@ -206,15 +228,33 @@ class MiniAppPromptTest {
     fun aQuestionIsNeverSentWithoutOneOfItsPhotos() = sendPhotos(listOf(paths[0], null)) { _, error, calls, left ->
         assertTrue(error is MiniAppPhotoException)
         assertTrue(calls.named("prompt.submit").isEmpty())
-        assertEquals(listOf(paths[0]), calls.named("image.detach").map { it["path"]!!.jsonPrimitive.content })
+        assertLeftTheChat(calls)
         assertTrue("the chat may still hold the photo", left)
     }
 
     @Test
     fun photosAreTakenBackWhenTheQuestionIsRefused() = sendPhotos(paths, submitWorks = false) { reply, _, calls, left ->
         assertNull(reply)
-        assertEquals(paths, calls.named("image.detach").map { it["path"]!!.jsonPrimitive.content })
+        assertLeftTheChat(calls)
         assertTrue(left)
+    }
+
+    @Test
+    fun anUploadWithoutAnAnswerIsDroppedEvenWhereSinglePhotosCanBeTakenBack() =
+        sendPhotos(listOf(paths[0], null), detachesImages = true) { _, _, calls, _ -> assertLeftTheChat(calls) }
+
+    @Test
+    fun aHermesThatTakesPhotosBackKeepsTheChatOpen() = sendPhotos(paths, submitWorks = false, detachesImages = true) { _, _, calls, _ ->
+        assertEquals(paths, calls.named("image.detach").map { it["path"]!!.jsonPrimitive.content })
+        assertTrue(calls.named("session.detach").isEmpty())
+    }
+
+    /** Detaching from the chat is what makes Hermes 1.1 drop its staged photos. */
+    private fun assertLeftTheChat(calls: List<JsonObject>) {
+        val detach = calls.named("session.detach").single()
+        assertEquals("live", detach["session_id"]!!.jsonPrimitive.content)
+        assertEquals("view-1", detach["subscription_id"]!!.jsonPrimitive.content)
+        assertEquals("ada", detach["profile"]!!.jsonPrimitive.content)
     }
 
     @Test

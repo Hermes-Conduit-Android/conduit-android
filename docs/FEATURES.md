@@ -662,13 +662,15 @@ app when it has `capture` (Conduit asks for camera access the first time). It
 offers photos only, and only the app's own page can open it, not an iframe.
 Each photo is made smaller on the phone, to 2,048 pixels on its longest side,
 and written out again as a JPEG, so its location and other details aren't
-sent. One that is still over 4 MB, or that the phone can't read as a picture,
+sent. The page itself gets the original file, including any location in it;
+Hermes gets the copy without it. One that is still over 4 MB, or that the phone can't read as a picture,
 is refused with an error before anything is sent or counted. A question with
 photos counts as one of the 30. If a photo can't be uploaded the question
-isn't sent, though it has been counted: Conduit takes back the photos already
-uploaded, and the app's next question starts a new chat. The reply to a
+isn't sent, though it has been counted: Conduit has Hermes drop the photos
+already uploaded (by detaching from the chat where Hermes can't remove a
+single photo), and the app's next question starts a new chat. The reply to a
 question with photos may take up to three minutes, and is matched by the id
-Conduit sent the question with, or by its photos' names on a Hermes that
+Conduit sent the question with, or by its photos' file names on a Hermes that
 doesn't keep that id.
 
 **Install app** makes the mini app a real Android app through Chrome.

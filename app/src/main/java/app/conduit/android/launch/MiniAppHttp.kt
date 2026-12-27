@@ -184,6 +184,8 @@ class MiniAppHttp(
                 return
             } catch (_: RuntimeException) {
                 Response.text(500, "Error")
+            } catch (_: OutOfMemoryError) {
+                Response.text(503, "Busy")
             } finally {
                 if (photos) photoRequests.release()
             }

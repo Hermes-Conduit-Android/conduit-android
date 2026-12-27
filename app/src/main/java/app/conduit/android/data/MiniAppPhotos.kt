@@ -4,9 +4,12 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Rect
+import android.media.ExifInterface
 import androidx.core.graphics.createBitmap
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.util.Base64
 import kotlin.math.max
@@ -28,6 +31,9 @@ object MiniAppPhotos {
 
     /** The largest request with photos: [MAX_PHOTOS] in base64, and room for the text. */
     const val MAX_REQUEST = MAX_PHOTOS * MAX_PHOTO_BASE64 + 256 * 1024
+
+    /** More than any phone's camera; a crafted picture this large could use up the memory. */
+    private const val MAX_PIXELS = 200_000_000L
 
     private const val PIXEL_SIZE = PictureUpload.UNTOUCHED_PIXEL_SIZE
 
@@ -64,10 +70,12 @@ object MiniAppPhotos {
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
         if (options.outWidth <= 0 || options.outHeight <= 0) {
             null
+        } else if (options.outWidth.toLong() * options.outHeight > MAX_PIXELS) {
+            throw MiniAppPhotoException(tr("That photo is too large"))
         } else {
             options.inJustDecodeBounds = false
             options.inSampleSize = PictureUpload.sampleSize(options.outWidth, options.outHeight, PIXEL_SIZE)
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)?.let(::encode)
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)?.let { encode(it, upright(bytes)) }
         }
     } catch (_: IllegalArgumentException) {
         null
@@ -75,7 +83,22 @@ object MiniAppPhotos {
         null
     }
 
-    private fun encode(photo: Bitmap): ByteArray {
+    /** The turn that puts the photo upright: a camera notes it in the file, and decoding leaves it out. */
+    private fun upright(bytes: ByteArray): Matrix {
+        val orientation = runCatching {
+            ExifInterface(ByteArrayInputStream(bytes)).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+        }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
+        return Matrix().apply {
+            when (orientation) {
+                3, 4 -> setRotate(180f)
+                5, 6 -> setRotate(90f)
+                7, 8 -> setRotate(270f)
+            }
+            if (orientation in listOf(2, 4, 5, 7)) postScale(-1f, 1f)
+        }
+    }
+
+    private fun encode(photo: Bitmap, upright: Matrix): ByteArray {
         val scale = minOf(1f, PIXEL_SIZE.toFloat() / max(photo.width, photo.height))
         val out = createBitmap(max(1, (photo.width * scale).roundToInt()), max(1, (photo.height * scale).roundToInt()))
         Canvas(out).apply {
@@ -83,8 +106,10 @@ object MiniAppPhotos {
             drawBitmap(photo, null, Rect(0, 0, out.width, out.height), Paint(Paint.FILTER_BITMAP_FLAG))
         }
         photo.recycle()
+        val turned = Bitmap.createBitmap(out, 0, 0, out.width, out.height, upright, true)
         return ByteArrayOutputStream().use {
-            out.compress(Bitmap.CompressFormat.JPEG, PictureUpload.JPEG_QUALITY, it)
+            turned.compress(Bitmap.CompressFormat.JPEG, PictureUpload.JPEG_QUALITY, it)
+            turned.recycle()
             out.recycle()
             it.toByteArray()
         }

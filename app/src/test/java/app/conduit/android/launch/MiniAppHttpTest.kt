@@ -147,6 +147,14 @@ class MiniAppHttpTest {
     }
 
     @Test
+    fun runningOutOfMemoryIsAnsweredAsBusy() {
+        whileAsking = { throw OutOfMemoryError() }
+        assertEquals(503, ask("", path = "/api/ask-photos", body = """{"prompt":"look","images":["AA=="]}""").status)
+        whileAsking = {}
+        assertEquals(200, ask("still here").status)
+    }
+
+    @Test
     fun aQuestionWithPhotosHasItsOwnSizeLimit() {
         val photo = "A".repeat(1_000_000)
         val body = """{"prompt":"look","images":["$photo","$photo"]}"""

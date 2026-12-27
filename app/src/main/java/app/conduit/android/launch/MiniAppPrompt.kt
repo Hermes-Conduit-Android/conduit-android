@@ -53,7 +53,7 @@ object MiniAppPrompt {
     /** Hermes may describe each photo in words before the model starts. */
     private const val PHOTOS_REPLY_TIMEOUT_MS = 180_000L
     private const val UPLOAD_TIMEOUT_MS = 60_000L
-    private const val DETACH_TIMEOUT_MS = 5_000L
+    private const val DETACH_TIMEOUT_MS = 10_000L
     private const val POLL_MS = 1_500L
 
     /** The ids of the chat's messages before the call; anything else is new. */
@@ -62,14 +62,17 @@ object MiniAppPrompt {
     /**
      * What names a question with photos in the chat: the id it was submitted
      * with, which Hermes keeps with the message, or, for one that doesn't, the
-     * [paths] Hermes gave its photos, which its text or pictures name.
+     * file names Hermes gave its photos, which its text or pictures name (some
+     * versions copy them to another folder).
      */
     internal data class PhotoTurn(val submissionId: String, val paths: List<String>) {
+        private val names = paths.map { it.substringAfterLast('/') }
+
         fun owns(msg: ChatMessage): Boolean =
             if (msg.submissionId != null) {
                 msg.submissionId == submissionId
             } else {
-                paths.isNotEmpty() && paths.all { path -> path in msg.text || msg.attachments.any { it.uri == path } }
+                names.isNotEmpty() && names.all { name -> name in msg.text || msg.attachments.any { it.uri.substringAfterLast('/') == name } }
             }
     }
 
@@ -163,7 +166,10 @@ object MiniAppPrompt {
      * Stages [photos] in the chat and submits [prompt] with them; null when the
      * submit failed or the app lost its access. Hermes sends whatever is still
      * staged with the chat's next message, so if this one doesn't go the photos
-     * are taken back, and the app leaves the chat in case that fails too.
+     * are taken back. Hermes 1.1 can't take back a single photo, and an upload
+     * that failed here may still arrive there, so then Conduit detaches from
+     * the chat, which drops them all. The app leaves the chat in case that
+     * fails too.
      */
     private suspend fun sendWithPhotos(
         connection: Connection,
@@ -196,7 +202,8 @@ object MiniAppPrompt {
                 withContext(NonCancellable) {
                     withContext(Dispatchers.IO) { leaveSession() }
                     withTimeoutOrNull(DETACH_TIMEOUT_MS) {
-                        paths.forEach { rpcOrNull { connection.detachImage(live, it, profile, gen) } }
+                        val takenBack = paths.count { rpcOrNull { connection.detachImage(live, it, profile, gen) } != null }
+                        if (takenBack < photos.size) rpcOrNull { connection.detachSession(live, profile, gen) }
                     }
                 }
             }
@@ -283,15 +290,19 @@ object MiniAppPrompt {
                 )
             }
             val rows = response?.let { (it["messages"] ?: it["data"] ?: it["_array"]) as? JsonArray }
-            if (rows == null) return if (page == 0) null else Parse.transcript(JsonArray(read))
+            if (rows == null) return if (page == 0) null else parse(read)
             val combined = mergeRows(rows.toList(), read)
-            val messages = Parse.transcript(JsonArray(combined))
+            val messages = parse(combined)
             if (ownMatches(messages, prompt, baseline, turn).isNotEmpty() || rows.isEmpty() || combined.size == read.size) return messages
             read = combined
             offset += rows.size
         }
-        return Parse.transcript(JsonArray(read))
+        return parse(read)
     }
+
+    /** The messages of raw [rows], without what the agent says before a tool call: that isn't its answer. */
+    internal fun parse(rows: List<JsonElement>): List<ChatMessage> =
+        Parse.transcript(JsonArray(rows.filterNot { ((it as? JsonObject)?.get("tool_calls") as? JsonArray).orEmpty().isNotEmpty() }))
 
     private const val PAGE_SIZE = 120
     private const val MAX_PAGES = 4
