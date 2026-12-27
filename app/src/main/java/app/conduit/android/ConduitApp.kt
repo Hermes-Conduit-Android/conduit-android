@@ -607,6 +607,14 @@ class ConduitApp : Application() {
         }
     }
 
+    private fun refreshLocalWidgets(unlock: Boolean = false) {
+        appScope.launch {
+            app.conduit.android.launch.AgentWidgetRefresh.refresh(
+                this@ConduitApp, this@ConduitApp, online = unlock, unlock = unlock,
+            )
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
         DiagLog.installCrashHandler(this)
@@ -1255,7 +1263,10 @@ class ConduitApp : Application() {
                 app.conduit.android.launch.AgentWidgetProvider.refreshAll(this@ConduitApp)
                 syncOutboxSchedule()
                 syncHealthSchedule()
-                if (!locked) outboxDrainController.drainNow()
+                if (!locked) {
+                    outboxDrainController.drainNow()
+                    refreshLocalWidgets(unlock = true)
+                }
                 liveTurnController.onForegroundChanged(isMainAppInForeground())
             }
         }
@@ -1363,6 +1374,7 @@ class ConduitApp : Application() {
                     val wasRotating = mainActivityRotating
                     mainActivityRotating = false
                     if (++startedMainActivities == 1 && !wasRotating && !appLock.locked.value) {
+                        refreshLocalWidgets()
                         liveTurnController.onForegroundChanged(true)
                         if (resumedAssistantActivities == 0) appUpdater.onAppOpened()
                     }

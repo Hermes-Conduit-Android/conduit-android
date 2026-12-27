@@ -21,6 +21,7 @@ import android.widget.TextView
 import app.conduit.android.ConduitApp
 import app.conduit.android.R
 import app.conduit.android.data.AgentWidgetAction
+import app.conduit.android.data.AgentWidgetBinding
 import app.conduit.android.data.AgentWidgetBlock
 import app.conduit.android.data.AgentWidgetCodec
 import app.conduit.android.data.AgentWidgetHealth
@@ -835,6 +836,8 @@ class AgentWidgetProviderTest {
         AgentWidgetJobService.schedulePeriodic(context)
         val job = context.getSystemService(JobScheduler::class.java)!!.getPendingJob(AgentWidgetJobService.JOB_REDRAW)!!
         assertTrue(job.isPersisted)
+        AgentWidgetProvider().onReceive(context, Intent(Intent.ACTION_TIME_CHANGED))
+        assertTrue(job !== jobs().single { it.id == job.id })
         assertNull(job.requiredNetwork)
         assertEquals(now / 1000 * 1000 + 7_200_000, job.extras.getLong("at"))
     }
@@ -983,10 +986,13 @@ class AgentWidgetProviderTest {
             AgentWidgetRefresh.refresh(context, app, record.id)
             assertEquals(record.state, AgentWidgetStore.get(context, record.id)!!.state)
             assertEquals(0, server.requestCount)
+            val legacy = AgentWidgetStore.createOrUpdate(context, spec.copy(binding = AgentWidgetBinding.Pulse), registry.activeId()!!, "other")
+            AgentWidgetRefresh.refresh(context, app, legacy.id)
+            assertTrue(AgentWidgetStore.get(context, legacy.id)!!.state.updatedAt > 0)
             app.appLock.unlocked()
             assertNull(AgentWidgetRefresh.pages(app, record))
             server.enqueue(MockResponse().setBody("""{"data":{"items":[]}}"""))
-            AgentWidgetRefresh.refresh(context, app, record.id)
+            AgentWidgetRefresh.refresh(context, app, record.id, unlock = true)
             assertEquals("garden", server.takeRequest().requestUrl!!.queryParameter("profile"))
             assertTrue(AgentWidgetStore.get(context, record.id)!!.shown.blocks.isEmpty())
         }
@@ -1081,6 +1087,8 @@ class AgentWidgetProviderTest {
         for (id in listOf(AgentWidgetJobService.JOB_ID_REFRESH, AgentWidgetJobService.JOB_ID_REFRESH_NOW)) {
             assertNull(scheduler.getPendingJob(id)!!.requiredNetwork)
         }
+        AgentWidgetJobService.catchUpWhenOnline(context)
+        assertNotNull(scheduler.getPendingJob(AgentWidgetJobService.JOB_ONLINE)!!.requiredNetwork)
         val midnight = java.time.LocalDate.now().plusDays(1).atStartOfDay(java.time.ZoneId.systemDefault())
         assertEquals(midnight.toInstant().toEpochMilli(), scheduler.getPendingJob(AgentWidgetJobService.JOB_REDRAW)!!.extras.getLong("at"))
         val source = FakeSource().apply { sum = 321.0 }

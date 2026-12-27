@@ -60,7 +60,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
         when (intent.action) {
             Intent.ACTION_TIMEZONE_CHANGED, Intent.ACTION_TIME_CHANGED -> {
                 refreshAll(context)
-                AgentWidgetJobService.scheduleRedraw(context)
+                AgentWidgetJobService.scheduleRedraw(context, reset = true)
             }
             ACTION_TAP -> handleTap(context, intent)
             ACTION_PINNED -> handlePinned(context, intent)

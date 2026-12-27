@@ -238,7 +238,7 @@ object AgentWidgetRefresh {
 
     suspend fun refresh(
         context: Context, app: ConduitApp, widgetId: String? = null, manual: Boolean = false,
-        online: Boolean = true,
+        online: Boolean = true, unlock: Boolean = false,
         local: suspend (AgentWidgetRecord) -> AgentWidgetHealth = {
             readHealth(context, it, app.isMainAppInForeground(), healthPermissions(context))
         },
@@ -260,6 +260,7 @@ object AgentWidgetRefresh {
             }
             if (!online) return
             for (record in records) {
+                if (unlock && record.spec.binding !is AgentWidgetBinding.Page) continue
                 if (widgetId == null && !AgentWidgetLogic.isDue(record.spec, record.state, now)) continue
                 if (!canRefresh(app, record)) continue
                 val result = resolve(context, app, record)
@@ -297,7 +298,7 @@ object AgentWidgetRefresh {
         AgentWidgetLogic.ownsDashboard(record.dashboardId, app.dashboardRegistry.activeId())
 
     private fun canRefresh(app: ConduitApp, record: AgentWidgetRecord) =
-        !app.appLock.locked.value && owned(app, record)
+        owned(app, record) && (record.spec.binding !is AgentWidgetBinding.Page || !app.appLock.locked.value)
 
     internal fun pages(app: ConduitApp, record: AgentWidgetRecord, readOnly: Boolean = false): PagesApi? =
         dashboard(app, record, readOnly)?.let { app.connection.pagesApi(record.profile, it) }

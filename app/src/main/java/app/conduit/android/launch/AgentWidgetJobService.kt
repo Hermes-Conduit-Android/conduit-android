@@ -69,6 +69,7 @@ class AgentWidgetJobService : JobService() {
                     runPromptAction(app, widgetId, nonce, blockId, actionKey)
                 } else {
                     val online = getSystemService(ConnectivityManager::class.java)?.activeNetwork != null
+                    if (!online && jobId == JOB_ID_REFRESH) catchUpWhenOnline(this@AgentWidgetJobService)
                     AgentWidgetRefresh.refresh(this@AgentWidgetJobService, app, widgetId, extras.getBoolean("manual"), online)
                 }
             } catch (e: CancellationException) {
@@ -136,6 +137,7 @@ class AgentWidgetJobService : JobService() {
         const val JOB_ID_REFRESH = 42110
         const val JOB_ID_REFRESH_NOW = 42111
         internal const val JOB_REDRAW = 42112
+        internal const val JOB_ONLINE = 42113
         private const val JOB_ID_ACTION_FIRST = 42200
         private const val JOB_ID_ACTION_SLOTS = 500
         const val EXTRA_ACTION_KEY = "app.conduit.android.extra.AGENT_WIDGET_ACTION_KEY"
@@ -147,6 +149,14 @@ class AgentWidgetJobService : JobService() {
         private const val STARTED = "started"
         private const val PREFS = "conduit_agent_widget_jobs"
         private const val KEY_NEXT_ACTION = "next_action"
+
+        internal fun catchUpWhenOnline(context: Context) {
+            val jobs = scheduler(context) ?: return
+            if (jobs.getPendingJob(JOB_ONLINE) != null) return
+            if (AgentWidgetStore.all(context).none { it.appWidgetId != null && (it.spec.hasBinding || it.spec.picture != null) }) return
+            jobs.schedule(JobInfo.Builder(JOB_ONLINE, ComponentName(context, AgentWidgetJobService::class.java))
+                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPersisted(true).build())
+        }
 
         private fun scheduler(context: Context): JobScheduler? =
             context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as? JobScheduler
@@ -160,6 +170,7 @@ class AgentWidgetJobService : JobService() {
             val s = scheduler(context) ?: return
             val placed = AgentWidgetStore.all(context).filter { it.appWidgetId != null }
             if (placed.isEmpty()) {
+                s.cancel(JOB_ONLINE)
                 s.cancel(JOB_ID_REFRESH)
                 return
             }
@@ -175,8 +186,9 @@ class AgentWidgetJobService : JobService() {
 
         /** One offline wake-up for the next display change across all placements. */
         @Synchronized
-        fun scheduleRedraw(context: Context) {
+        fun scheduleRedraw(context: Context, reset: Boolean = false) {
             val scheduler = scheduler(context) ?: return
+            if (reset) scheduler.cancel(JOB_REDRAW)
             val now = System.currentTimeMillis()
             val zone = ZoneId.systemDefault()
             val midnight = LocalDate.now(zone).plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
