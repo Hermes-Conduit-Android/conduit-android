@@ -10,5 +10,6 @@
     <color name="widget_agent_accent">#FFE0AA47</color>
     <color name="widget_agent_fill">#33FFFFFF</color>
     <color name="widget_agent_good">#FF61CD80</color>
+    <color name="widget_agent_warn">@color/widget_agent_old</color>
     <color name="widget_agent_bad">#FFFF453A</color>
 </resources>

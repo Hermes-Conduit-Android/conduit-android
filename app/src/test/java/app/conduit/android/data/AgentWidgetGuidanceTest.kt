@@ -107,7 +107,7 @@ class AgentWidgetGuidanceTest {
             type show_if hide_if beside place bottom side right auto width icon frames value max style label
             text list items bullets stat unit delta delta_good up down caption progress start_label end_label empty
             chart series points dots line goal repeat buttons counter step input placeholder primary action confirm
-            refresh open key undo total app quote
+            refresh open key undo total app quote badge tone good warn bad countdown date
         """.trim().split(Regex("\\s+"))
         for (field in fields) assertTrue(field, Regex("\\b$field\\b").containsMatchIn(guide))
     }

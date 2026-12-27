@@ -991,4 +991,66 @@ class AgentWidgetTest {
         assertEquals(1, icon("").layout.getValue("b0").icon!!.frames)
         for (n in listOf(0, -1, 25)) assertTrue(icon(""","frames":$n""").layout.isEmpty())
     }
+
+    @Test
+    fun badgeAndCountdownRoundTripWithPathsAndLayout() {
+        val spec = AgentWidgetParse.parse("""{"title":"Shop","data":{"state":"Open","tone":"good","day":"soon"},"blocks":[
+            {"type":"badge","text":"$.state","tone":"$.tone","width":50,"show_if":"$.state"},
+            {"type":"badge","text":"$.missing","tone":"odd","beside":true,"hide_if":"$.missing"},
+            {"type":"countdown","label":"Holiday","date":"$.day","style":"headline","side":"right","place":"bottom"}]}""")!!
+        assertEquals(spec, AgentWidgetParse.fromJson(AgentWidgetParse.toJson(spec)))
+        assertEquals(
+            listOf(
+                AgentWidgetBlock.Badge("b0", "Open", "good"), AgentWidgetBlock.Badge("b1", "", "odd"),
+                AgentWidgetBlock.Text("b2", "Holiday", "…", null, headline = true),
+            ),
+            AgentWidgetLogic.filled(spec, spec.data).blocks,
+        )
+        assertTrue(spec.usesLauncherPreview)
+        val noSource = AgentWidgetParse.parse("""{"title":"T","blocks":[{"type":"countdown","date":"$.day"}]}""")!!
+        assertEquals(listOf(AgentWidgetBlock.Text("b0", null, "…", null)), AgentWidgetLogic.filled(noSource, null).blocks)
+    }
+
+    @Test
+    fun oldDataReplacesALargeCountdownWithTheStaleHeadline() {
+        val spec = AgentWidgetParse.parse("""{"title":"Trip","max_age":{"time":"$.at","headline":"Check needed"},"blocks":[
+            {"type":"countdown","label":"Leaving","date":"$.day","style":"headline"},
+            {"type":"text","value":"Other","style":"headline"},{"type":"countdown","date":"$.day"}]}""")!!
+        val data = AgentWidgetParse.data("""{"at":1000,"day":"1970-01-01"}""")!!
+        fun drawn(now: Long) = AgentWidgetLogic.filled(spec, data, now = now).blocks.map { (it as AgentWidgetBlock.Text).label to it.headline }
+        assertEquals(listOf("Leaving" to true, null to true, null to false), drawn(1_000_000))
+        val old = AgentWidgetLogic.filled(spec, data, now = 1_000_000L + 24 * 3_600_000).blocks
+        assertEquals(AgentWidgetBlock.Text("b0", null, "Check needed", null, headline = true), old.first())
+        assertEquals(2, old.size)
+    }
+
+    @Test
+    fun savedWidgetsWithoutTheNewBlocksReadAndDrawTheSame() {
+        val saved = """[{"id":"old","dashboardId":"dash","profile":"default","spec":{"title":"Old","blocks":[
+            {"type":"text","value":"Up"},{"type":"stat","value":"4"}]}}]"""
+        val spec = AgentWidgetCodec.decodeList(saved).single().spec
+        assertEquals(listOf("Up", "4"), listOf((spec.blocks[0] as AgentWidgetBlock.Text).value, (spec.blocks[1] as AgentWidgetBlock.Stat).value))
+        assertEquals(spec.blocks, AgentWidgetLogic.filled(spec, null).blocks)
+        assertFalse(spec.usesLauncherPreview)
+    }
+
+    @Test
+    fun countdownCountsCalendarDaysInThePhonesZone() {
+        val madrid = ZoneId.of("Europe/Madrid")
+        val newYork = ZoneId.of("America/New_York")
+        val now = ZonedDateTime.of(2027, 3, 13, 23, 30, 0, 0, madrid).toInstant().toEpochMilli()
+        fun days(date: String, zone: ZoneId = madrid) = AgentWidgetLogic.daysUntil(date, now, zone)
+        assertEquals(listOf(-3L, -1L, 0L, 1L, 12L),
+            listOf("2027-03-10", "2027-03-12", "2027-03-13", "2027-03-14", "2027-03-25").map { days(it) })
+        // Clocks change on 28 March in Madrid.
+        assertEquals(16L, days("2027-03-29"))
+        assertEquals(1L, days("2027-03-14", newYork))
+        // The same moment is the 15th in Madrid and still the 14th in New York.
+        assertEquals(2L, days("2027-03-14T23:30:00-04:00"))
+        assertEquals(1L, days("2027-03-14T23:30:00-04:00", newYork))
+        for (bad in listOf("", "soon", "2027-02-30", "2027-3-1", "14/03/2027", "2027-03-14T10:00", "+999999999-12-31T23:59:00-18:00")) {
+            assertNull(bad, days(bad))
+        }
+        assertEquals(365_241_759_581L, days("+999999999-12-31"))
+    }
 }

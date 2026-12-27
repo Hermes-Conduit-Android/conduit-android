@@ -1,12 +1,22 @@
 package app.conduit.android.data
 
+import android.icu.text.DisplayContext
+import android.icu.text.RelativeDateTimeFormatter
+import android.icu.text.RelativeDateTimeFormatter.AbsoluteUnit
+import android.icu.text.RelativeDateTimeFormatter.Direction
+import android.icu.text.RelativeDateTimeFormatter.RelativeUnit
+import android.icu.util.ULocale
 import app.conduit.android.data.AgentWidgetLogic.PATH
 import app.conduit.android.data.AgentWidgetLogic.valueAt
 import java.text.NumberFormat
 import java.time.Instant
+import java.time.LocalDate
+import java.time.OffsetDateTime
 import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 import java.util.Locale
 import java.util.UUID
+import kotlin.math.abs
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -80,6 +90,7 @@ data class AgentWidgetSpec(
                 is AgentWidgetBlock.Button -> it.primary || it.action is AgentWidgetAction.Page
                 is AgentWidgetBlock.Stat -> it.empty != null
                 is AgentWidgetBlock.Progress -> it.empty != null
+                is AgentWidgetBlock.Badge, is AgentWidgetBlock.Countdown -> true
                 else -> false
             }
         }
@@ -197,6 +208,14 @@ sealed interface AgentWidgetBlock {
         val endLabel: String?,
         val caption: String?,
         val empty: String? = null,
+    ) : AgentWidgetBlock
+
+    /** A short status in a pill. [tone] is as written: "good", "warn", "bad" or a `$.path`; anything else is neutral. */
+    data class Badge(override val id: String, val text: String, val tone: String?) : AgentWidgetBlock
+
+    /** The days to or since [date]. Drawn as a [Text] block. */
+    data class Countdown(
+        override val id: String, val label: String?, val date: String, val headline: Boolean = false,
     ) : AgentWidgetBlock
 
     /** Series of numbers over the same days (or any steps), with an optional goal line. */
@@ -628,6 +647,11 @@ object AgentWidgetParse {
                 caption = obj.text("caption", MAX_CAPTION),
                 empty = obj.text("empty", MAX_VALUE),
             )
+            "badge" -> AgentWidgetBlock.Badge(id, obj.text("text", MAX_LABEL).orEmpty(), obj.text("tone", MAX_LABEL))
+            "countdown" -> AgentWidgetBlock.Countdown(
+                id, obj.text("label", MAX_LABEL), obj.text("date", MAX_LABEL).orEmpty(),
+                headline = obj.string("style") == "headline",
+            )
             "chart" -> AgentWidgetBlock.Chart(
                 id = id,
                 label = obj.text("label", MAX_LABEL),
@@ -801,6 +825,17 @@ object AgentWidgetParse {
                 block.endLabel?.let { put("end_label", it) }
                 block.caption?.let { put("caption", it) }
                 block.empty?.let { put("empty", it) }
+            }
+            is AgentWidgetBlock.Badge -> {
+                put("type", "badge")
+                put("text", block.text)
+                block.tone?.let { put("tone", it) }
+            }
+            is AgentWidgetBlock.Countdown -> {
+                put("type", "countdown")
+                if (block.headline) put("style", "headline")
+                block.label?.let { put("label", it) }
+                put("date", block.date)
             }
             is AgentWidgetBlock.Chart -> {
                 put("type", "chart")
@@ -1127,8 +1162,9 @@ object AgentWidgetLogic {
         var hasHeadline = headline != null && rows.any { (block, items) -> block.headline && items.isNotEmpty() && visible(block) }
         val blocks = buildList {
             for (block in spec.blocks) {
-                if (headline != null && block is AgentWidgetBlock.Text && block.headline) {
-                    if (!hasHeadline) add(block.copy(label = null, value = headline, binding = null))
+                val large = (block as? AgentWidgetBlock.Text)?.headline ?: (block as? AgentWidgetBlock.Countdown)?.headline
+                if (headline != null && large == true) {
+                    if (!hasHeadline) add(AgentWidgetBlock.Text(block.id, null, headline, null, headline = true))
                     hasHeadline = true
                     continue
                 }
@@ -1136,7 +1172,10 @@ object AgentWidgetLogic {
                 when (block) {
                     is AgentWidgetBlock.Repeat -> addAll(rows.getValue(block))
                     is AgentWidgetBlock.Button -> resolve(block, data)?.let { add(it) }
-                    else -> add(AgentWidgetParse.draw(block, display, hasSource, spec.health.isNotEmpty()))
+                    else -> {
+                        val drawn = AgentWidgetParse.draw(block, display, hasSource, spec.health.isNotEmpty())
+                        add(if (drawn is AgentWidgetBlock.Countdown) countdownText(drawn, now) else drawn)
+                    }
                 }
             }
         }
@@ -1144,6 +1183,26 @@ object AgentWidgetLogic {
             expand(spec.title, bindingData).orEmpty().trim().take(AgentWidgetParse.MAX_TITLE).ifEmpty { "…" }
         } else spec.title
         return spec.copy(title = title, blocks = blocks)
+    }
+
+    /** Whole calendar days from today to [date], in [zone]; null when it isn't a real date. */
+    fun daysUntil(date: String, now: Long, zone: ZoneId = ZoneId.systemDefault()): Long? = runCatching {
+        val day = if ('T' in date) OffsetDateTime.parse(date).atZoneSameInstant(zone).toLocalDate() else LocalDate.parse(date)
+        ChronoUnit.DAYS.between(Instant.ofEpochMilli(now).atZone(zone).toLocalDate(), day)
+    }.getOrNull()
+
+    private fun countdownText(block: AgentWidgetBlock.Countdown, now: Long): AgentWidgetBlock.Text {
+        val words = daysUntil(block.date, now)?.let { days ->
+            val format = RelativeDateTimeFormatter.getInstance(ULocale.forLocale(formattingLocale()), null,
+                RelativeDateTimeFormatter.Style.LONG, DisplayContext.CAPITALIZATION_FOR_BEGINNING_OF_SENTENCE)
+            when (days) {
+                0L -> format.format(Direction.THIS, AbsoluteUnit.DAY)
+                1L -> format.format(Direction.NEXT, AbsoluteUnit.DAY)
+                -1L -> format.format(Direction.LAST, AbsoluteUnit.DAY)
+                else -> format.format(abs(days).toDouble(), if (days > 0) Direction.NEXT else Direction.LAST, RelativeUnit.DAYS)
+            }
+        }
+        return AgentWidgetBlock.Text(block.id, block.label, words ?: "…", null, headline = block.headline)
     }
 
     private fun paths(spec: AgentWidgetSpec) = buildSet {
@@ -1302,7 +1361,8 @@ object AgentWidgetLogic {
         is AgentWidgetBlock.Repeat -> block
         is AgentWidgetBlock.Counter -> "counter"
         is AgentWidgetBlock.Input -> "input"
-        is AgentWidgetBlock.Stat, is AgentWidgetBlock.Progress, is AgentWidgetBlock.Chart -> "data"
+        is AgentWidgetBlock.Stat, is AgentWidgetBlock.Progress, is AgentWidgetBlock.Chart,
+        is AgentWidgetBlock.Badge, is AgentWidgetBlock.Countdown -> "data"
     }
 
     /** Identifies one exact action, so a confirmation can't carry over to an edited one. */

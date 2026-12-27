@@ -3287,4 +3287,88 @@ class AgentWidgetProviderTest {
         assertEquals("4", last.findViewById<TextView>(R.id.agent_text_value).text)
         assertEquals("5", lines.getChildAt(1).findViewById<TextView>(R.id.agent_text_value).text)
     }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(sdk = [26, 35])
+    fun badgeIsAsWideAsItsWordsAndReadableInEveryTone() {
+        val spec = AgentWidgetParse.parse("""{"title":"Shop","blocks":[
+            {"type":"badge","text":"Open","tone":"good"},{"type":"badge","text":"Busy","tone":"warn"},
+            {"type":"badge","text":"Down","tone":"bad"},{"type":"badge","text":"Unknown","tone":"purple"},
+            {"type":"badge","text":"","tone":"bad"},{"type":"badge","text":"Closed for the whole of the long weekend"}]}""")!!
+        val record = AgentWidgetRecord("shop", spec, "dash", "default")
+        fun badges(root: View) = (root as ViewGroup).descendants.filter { it.id == R.id.agent_badge }.map { it as TextView }.toList()
+        fun fill(badge: TextView) = (badge.background as android.graphics.drawable.GradientDrawable).color!!.defaultColor
+        fun check(drawn: List<TextView>) {
+            assertEquals(listOf("Open", "Busy", "Down", "Unknown", "…"), drawn.take(5).map { it.text.toString() })
+            assertEquals(4, drawn.map(::fill).toSet().size)
+            assertEquals(1, drawn.drop(3).map(::fill).toSet().size)
+            for (badge in drawn) {
+                assertTrue(androidx.core.graphics.ColorUtils.calculateContrast(badge.currentTextColor, fill(badge)) >= 4.5)
+                assertFalse(badge.isClickable)
+            }
+        }
+        for (night in listOf(UI_MODE_NIGHT_NO, UI_MODE_NIGHT_YES)) {
+            val ctx = context.createConfigurationContext(
+                android.content.res.Configuration(context.resources.configuration).apply { uiMode = night })
+            val drawn = badges(drawPlacement(ctx, record, 150, 600))
+            check(drawn)
+            val open = drawn.first()
+            assertEquals(open.paint.measureText("Open") + 20, open.width.toFloat(), 2f)
+            val long = drawn.last()
+            assertEquals(1, long.lineCount)
+            assertTrue(long.layout.getEllipsisCount(0) > 0)
+            assertTrue(long.right <= (long.parent as View).width)
+        }
+        check(badges(layout(spec.copy(colors = mapOf("background" to "#858585", "text" to "#FFFFFF")), 300, 600)))
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun badgeAndCountdownShareALine() {
+        val today = java.time.LocalDate.now()
+        val spec = AgentWidgetParse.parse("""{"title":"Shop","blocks":[{"type":"badge","text":"Open"},
+            {"type":"countdown","date":"$today","beside":true}]}""")!!
+        val lines = layout(spec, 300, 300).findViewById<ViewGroup>(R.id.widget_agent_blocks)
+        assertEquals(1, lines.childCount)
+        assertEquals("Open", lines.findViewById<ViewGroup>(R.id.agent_cell_0).findViewById<TextView>(R.id.agent_badge).text)
+        assertEquals("Today", lines.findViewById<ViewGroup>(R.id.agent_cell_1).findViewById<TextView>(R.id.agent_text_value).text)
+    }
+
+    @Test
+    @Config(sdk = [26, 35])
+    fun countdownWordsComeFromAndroidInTheAppsLanguage() {
+        val zone = java.time.ZoneId.systemDefault()
+        val now = java.time.LocalDate.of(2027, 3, 14).atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+        fun words(vararg dates: String) = dates.map { date ->
+            val spec = AgentWidgetParse.parse("""{"title":"T","blocks":[{"type":"countdown","date":"$date","style":"headline"}]}""")!!
+            (AgentWidgetLogic.filled(spec, null, now = now).blocks.single() as AgentWidgetBlock.Text).also { assertTrue(it.headline) }.value
+        }
+        val dates = arrayOf("2027-03-14", "2027-03-15", "2027-03-13", "2027-03-26", "2027-03-11")
+        assertEquals(listOf("Today", "Tomorrow", "Yesterday", "In 12 days", "3 days ago"), words(*dates))
+        assertTrue(words("+999999999-12-31").single().matches(Regex("In [0-9,]+ days")))
+        val before = java.util.Locale.getDefault()
+        try {
+            java.util.Locale.setDefault(java.util.Locale.forLanguageTag("es-ES"))
+            assertEquals(listOf("Hoy", "Mañana", "Ayer", "Dentro de 12 días", "Hace 3 días"), words(*dates))
+        } finally {
+            java.util.Locale.setDefault(before)
+        }
+    }
+
+    @Test
+    fun onlyACountdownAddsAMidnightRedraw() {
+        val scheduler = context.getSystemService(JobScheduler::class.java)!!
+        fun place(block: String) {
+            val spec = AgentWidgetParse.parse("""{"id":"day","title":"Day","blocks":[$block]}""")!!
+            val saved = AgentWidgetStore.createOrUpdate(context, spec, "dash", "default")
+            AgentWidgetStore.bind(context, appWidgetId, saved.id)
+            AgentWidgetJobService.scheduleRedraw(context)
+        }
+        place("""{"type":"text","value":"Hi"}""")
+        assertNull(scheduler.getPendingJob(AgentWidgetJobService.JOB_REDRAW))
+        place("""{"type":"countdown","date":"2027-03-14"}""")
+        val midnight = java.time.LocalDate.now().plusDays(1).atStartOfDay(java.time.ZoneId.systemDefault())
+        assertEquals(midnight.toInstant().toEpochMilli(), scheduler.getPendingJob(AgentWidgetJobService.JOB_REDRAW)!!.extras.getLong("at"))
+    }
 }

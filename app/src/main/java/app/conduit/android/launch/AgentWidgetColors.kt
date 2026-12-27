@@ -152,6 +152,8 @@ internal class AgentWidgetColors(context: Context, colors: Map<String, String>) 
                 action(R.id.agent_counter_plus)
             }
             is AgentWidgetBlock.Input -> action(R.id.agent_input_hint)
+            // A badge's own fill keeps its text readable on any background. A countdown is drawn as text.
+            is AgentWidgetBlock.Badge, is AgentWidgetBlock.Countdown -> Unit
         }
     }
 }

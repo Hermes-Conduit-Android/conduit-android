@@ -550,6 +550,16 @@ Each block has a `type`. Labels take 40 characters, captions 80 and units 16.
   On both `stat` and `progress`, `empty` can be words or a path like
   `$.food_none`. It replaces a missing or null value and its caption.
   The icon still follows its own value.
+- `badge` shows `text` (up to 40 characters) in a pill. Set `tone` to
+  `good`, `warn` or `bad` for green, amber or red. Anything else is
+  neutral. Name the state in `text`, as color alone can be missed. Both
+  fields can be paths. Custom `colors` leave the pill as it is.
+- `countdown` shows the days to a `date`, such as "In 12 days",
+  "Tomorrow", "Today" or "3 days ago", in the app's language. Use
+  `YYYY-MM-DD` for the same calendar day everywhere, or an ISO time with
+  an offset for its day on this phone. It can be a path. `label` is
+  optional and `"style": "headline"` makes it large. It changes at local
+  midnight without a refresh. A missing or impossible date shows "…".
 - `chart` takes up to six `series` with up to 366 `points` each and
   a `style` of `line` or `dots`. Use `null` for a gap. Series align at
   the latest point. Optional `goal` draws a line. A `caption` can go below.
@@ -607,8 +617,8 @@ Each block has a `type`. Labels take 40 characters, captions 80 and units 16.
   unreadable time or one over five minutes ahead shows the fetch time in
   amber.
 - With `max_age`, the phone sets `$.stale` when the data is old. Optional
-  `headline` replaces the first headline text regardless of conditions
-  and hides other headline texts. A waiting headline item takes priority.
+  `headline` replaces the first headline text or countdown regardless of
+  conditions and hides the others. A waiting headline item takes priority.
   Optional `picture` and `picture_wide` name pictures to use while old.
   The phone caches these for offline use.
   Use `"show_if":"$.fresh","hide_if":"$.items"` for **All clear**.

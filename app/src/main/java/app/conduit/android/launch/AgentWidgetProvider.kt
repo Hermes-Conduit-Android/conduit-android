@@ -934,6 +934,16 @@ class AgentWidgetProvider : AppWidgetProvider() {
                     setTextViewText(R.id.agent_progress_caption, block.caption.orEmpty())
                     setTextViewText(R.id.agent_progress_end, block.endLabel.orEmpty())
                 }
+                is AgentWidgetBlock.Badge -> RemoteViews(context.packageName, R.layout.widget_agent_badge).apply {
+                    setTextViewText(R.id.agent_badge, block.text.ifEmpty { "…" })
+                    setInt(R.id.agent_badge, "setBackgroundResource", when (block.tone.takeIf { block.text.isNotEmpty() }) {
+                        "good" -> R.drawable.widget_agent_badge_good
+                        "warn" -> R.drawable.widget_agent_badge_warn
+                        "bad" -> R.drawable.widget_agent_badge_bad
+                        else -> R.drawable.widget_agent_badge
+                    })
+                }
+                is AgentWidgetBlock.Countdown -> error("Filled in as text")
                 is AgentWidgetBlock.Chart -> RemoteViews(context.packageName, R.layout.widget_agent_chart).apply {
                     setTextOrHide(R.id.agent_chart_label, block.label)
                     val density = minOf(context.resources.displayMetrics.density, kotlin.math.sqrt(chartPixels.toFloat() / width / CHART_HEIGHT_DP))

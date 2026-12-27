@@ -220,7 +220,8 @@ class AgentWidgetJobService : JobService() {
                 val pending = (it.state.saving.values + it.state.undoing.values).map { start ->
                     start + AgentWidgetLogic.ACTION_STALE_MS + 1
                 }
-                val rollover = if (it.spec.health.isNotEmpty()) midnight else null
+                val daily = it.spec.health.isNotEmpty() || it.spec.blocks.any { block -> block is AgentWidgetBlock.Countdown }
+                val rollover = if (daily) midnight else null
                 val undo = it.state.offers.values.map { start -> start + AgentWidgetLogic.UNDO_MS }
                 (pending + undo + it.state.hidden.values + listOfNotNull(age, it.state.savedUntil, rollover))
                     .filter { time -> time > now }.minOrNull() ?: Long.MAX_VALUE

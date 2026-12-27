@@ -221,8 +221,9 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
   its dashboard refresh. An offline sweep queues one catch-up when a
   network returns. Foreground and unlock check due totals again, and
   unlock also checks due pages. The existing redraw job covers local
-  midnight. Daily totals stay in widget state. Only display fields and
-  conditions see the totals. Sharing still requires its own settings.
+  midnight, also for widgets with a `countdown`. Daily totals stay in
+  widget state. Only display fields and conditions see the totals.
+  Sharing still requires its own settings.
 - **Home-screen widget page actions.** `AgentWidgetParse` checks that every
   binding and save name the same literal page ID. `AgentWidgetLogic` resolves
   conditions, missing values and item paths for both previews and launcher

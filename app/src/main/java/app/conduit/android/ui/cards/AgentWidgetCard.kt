@@ -277,7 +277,7 @@ private fun PreviewBlocks(spec: AgentWidgetSpec, state: AgentWidgetState) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         for (block in AgentWidgetLogic.filled(spec, state.data ?: spec.data).blocks) {
             when (block) {
-                is AgentWidgetBlock.Repeat -> continue
+                is AgentWidgetBlock.Repeat, is AgentWidgetBlock.Badge, is AgentWidgetBlock.Countdown -> continue
                 is AgentWidgetBlock.Text -> PreviewText(block.label, AgentWidgetLogic.textValue(block, state).ifBlank { "…" })
                 is AgentWidgetBlock.ListBlock -> PreviewText(block.label, AgentWidgetLogic.listText(block, state).ifBlank { "…" })
                 is AgentWidgetBlock.Stat -> PreviewStat(block)
