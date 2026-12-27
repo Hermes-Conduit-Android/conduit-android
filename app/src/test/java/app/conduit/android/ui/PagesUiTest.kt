@@ -360,14 +360,20 @@ class PagesUiTest {
         answers["GET /today"] = MockResponse().setBody("""{"page":{"id":"today","title":"Today","current":2}}""")
         answers["GET /today/html?v=2"] = MockResponse().setBody("<p>Today</p>")
         val target = androidx.compose.runtime.mutableStateOf<String?>("today")
+        val route = androidx.compose.runtime.mutableStateOf("home")
         composeRule.setContent {
             androidx.compose.material3.Text(if (target.value == null) "Home" else "Opening")
-            target.value?.let { WidgetPage(api, it) { target.value = null } }
+            target.value?.let { WidgetPage(api, it, route.value) { target.value = null } }
         }
         waitFor("Today")
         composeRule.onNodeWithText("Version 2, read-only").assertDoesNotExist()
         composeRule.onNodeWithText("Done").performClick()
         composeRule.onNodeWithText("Home").assertIsDisplayed()
+        composeRule.runOnIdle { target.value = "today" }
+        waitFor("Today")
+        composeRule.runOnIdle { route.value = "chat" }
+        waitFor("Home")
+        composeRule.onNodeWithText("Today").assertDoesNotExist()
         composeRule.runOnIdle { target.value = "missing" }
         waitFor("Home")
         assertEquals(null, target.value)

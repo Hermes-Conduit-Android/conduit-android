@@ -581,7 +581,7 @@ fun AppNav(
                 val record = request.record(app)
                 if (record == null || record.dashboardId != app.dashboardRegistry.activeId()) close()
             }
-            WidgetPage(pages, request.page, ::close)
+            WidgetPage(pages, request.page, currentRoute?.id, ::close)
         }
     }
 

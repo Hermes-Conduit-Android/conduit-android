@@ -190,7 +190,7 @@ internal fun ConduitPageBlock(id: String, version: Int?, modifier: Modifier = Mo
 
 /** The normal screen stays underneath while a widget opens a page. */
 @Composable
-internal fun WidgetPage(api: PagesApi, id: String, onClose: () -> Unit) {
+internal fun WidgetPage(api: PagesApi, id: String, routeId: String?, onClose: () -> Unit) {
     val context = LocalContext.current
     var page by remember(api, id) { mutableStateOf<OpenPage?>(null) }
     LaunchedEffect(api, id) {
@@ -202,7 +202,11 @@ internal fun WidgetPage(api: PagesApi, id: String, onClose: () -> Unit) {
             onClose()
         }
     }
-    page?.let { PageViewer(api, id, it, onPage = { page = it }, onClose = onClose) }
+    page?.let {
+        val openedOn = remember(api, id) { routeId }
+        LaunchedEffect(routeId) { if (routeId != openedOn) onClose() }
+        PageViewer(api, id, it, onPage = { page = it }, onClose = onClose)
+    }
 }
 
 /** What a viewer reads next: [version], or null for the newest. A [picked] version can be changed while it is the newest. */
