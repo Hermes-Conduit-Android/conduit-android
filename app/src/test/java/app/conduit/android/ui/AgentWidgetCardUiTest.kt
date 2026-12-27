@@ -21,6 +21,9 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.text.TextLayoutResult
 import app.conduit.android.data.AgentWidgetParse
 import app.conduit.android.data.AgentWidgetStore
 import app.conduit.android.data.AgentWidgetTap
@@ -196,8 +199,8 @@ class AgentWidgetCardUiTest {
     fun refusedPermissionOffersSettingsAndDismisses() {
         val owner = object : ActivityResultRegistryOwner {
             override val activityResultRegistry = object : ActivityResultRegistry() {
-                override fun <I, O> onLaunch(code: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?) {
-                    dispatchResult(code, emptySet<String>())
+                override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?) {
+                    dispatchResult(requestCode, emptySet<String>())
                 }
             }
         }
@@ -226,5 +229,26 @@ class AgentWidgetCardUiTest {
         composeRule.setContent { AgentWidgetCard(spec, dashboardId = "dash") }
         fun left(text: String) = composeRule.onNodeWithText(text).fetchSemanticsNode().boundsInRoot.left
         assertEquals(left("What this widget does:"), left("Up"))
+        val status = composeRule.onNodeWithText("Status").fetchSemanticsNode().boundsInRoot
+        val value = composeRule.onNodeWithText("Up").fetchSemanticsNode().boundsInRoot
+        val permissions = composeRule.onNodeWithText("What this widget does:").fetchSemanticsNode().boundsInRoot
+        assertEquals(2f * context.resources.displayMetrics.density, value.top - status.bottom, 1f)
+        assertEquals(8f * context.resources.displayMetrics.density, permissions.top - value.bottom, 1f)
+    }
+
+    @Test
+    fun previewUsesButtonInkForInputsAndLimitsItemText() {
+        val preview = AgentWidgetParse.parse("""{"title":"Today","colors":{"button":"#FFFFFF"},
+            "data":{"items":[{"title":"Book dentist"}]},"blocks":[
+            {"type":"repeat","items":"$.items","text":"$.title"},
+            {"type":"input","placeholder":"Ask here"}]}""")!!
+        composeRule.setContent { AgentWidgetCard(preview, dashboardId = "dash") }
+        fun layout(text: String): TextLayoutResult {
+            val results = mutableListOf<TextLayoutResult>()
+            composeRule.onNodeWithText(text).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
+            return results.single()
+        }
+        assertEquals(2, layout("Book dentist").layoutInput.maxLines)
+        assertEquals(androidx.compose.ui.graphics.Color.Black, layout("Ask here").layoutInput.style.color)
     }
 }
