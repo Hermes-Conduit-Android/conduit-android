@@ -224,7 +224,16 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
   expire after a day or when a refresh stops listing them.
   `AgentWidgetRefresh` and the save jobs share the active dashboard,
   profile and lock checks and use `PagesApi.data` and `PagesApi.save`
-  on the dashboard's existing connection.
+  on the dashboard's existing connection. Undo keeps the resolved value
+  for ten seconds. A lock orders writes to the same key. Undo retires a
+  queued save or follows a write already in progress.
+  A single persisted job redraws placements at the next age or Undo
+  deadline without a network constraint. The chat button passes the
+  saved dashboard and profile to the existing Bot Chat link handler.
+  `AgentWidgetPictures` uses `WorkspaceApi.fileBytes` for the selected
+  file and caches it for a day. Only a sampled, top-aligned bitmap goes
+  to the launcher. Previews and placements share the colour checks.
+  The provider measures blocks at the placement width before adding them.
 - **`ui/`**. Compose UI: `AppNav` (navigation host, routes above; calls `resolveWidgetLaunch` in `ui/WidgetLaunchRouting.kt` to
   switch a widget/shortcut link's saved dashboard and profile, including profile-scoped Talk links that match iOS's profile
   parameter on the voice intent, respecting saved credentials and the biometric lock), screens

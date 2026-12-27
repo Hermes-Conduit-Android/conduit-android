@@ -6,7 +6,9 @@ This revision updates the 2026-12-09 audit (master `466893f`); it does not super
 
 Home-screen widgets can read and save data on one named Live Page,
 repeat items with buttons, show or hide blocks by field presence and
-show text for missing stats or progress. iOS has no matching widget.
+show text for missing stats or progress. They also offer Undo, offline
+age checks, a shortcut to Bot Chat, named workspace pictures, colours
+and serif headlines. iOS has no matching widget.
 
 ## Android-only chat folders (#545)
 

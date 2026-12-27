@@ -33,11 +33,11 @@ internal class AgentWidgetColors(context: Context, colors: Map<String, String>) 
         }
         when (block) {
             is AgentWidgetBlock.Text -> {
-                main(R.id.agent_text_value)
+                main(R.id.agent_text_value, R.id.agent_headline)
                 note(R.id.agent_text_label)
             }
             is AgentWidgetBlock.Repeat -> {
-                main(R.id.agent_repeat_text, R.id.agent_repeat_heading)
+                main(R.id.agent_repeat_text, R.id.agent_repeat_heading, R.id.agent_headline)
                 block.buttons.forEachIndexed { i, b -> action(if (i == 0) R.id.agent_repeat_first else R.id.agent_repeat_second, b.primary) }
             }
             is AgentWidgetBlock.Button -> {

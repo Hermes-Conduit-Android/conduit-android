@@ -882,4 +882,47 @@ class AgentWidgetProviderTest {
         val footer = root.findViewById<TextView>(R.id.widget_agent_footer)
         assertTrue(androidx.core.graphics.ColorUtils.calculateContrast(footer.currentTextColor, 0xff101010.toInt()) >= 4.5)
     }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun coverAndTallPlacementsFitCompleteBlocks() {
+        val layout = AgentWidgetParse.parse(
+            """{"title":"Today","chat":true,"data":{"first":[{"title":"Book dentist"}],"items":[{"id":"a"},{"id":"b"}]},
+              "blocks":[{"type":"repeat","style":"headline","items":"$.first","text":"$.title","buttons":[
+                {"label":"Tuesday","action":{"kind":"refresh"}},{"label":"Thursday","action":{"kind":"refresh"}}]},
+              {"type":"text","value":"Morning"},{"type":"text","value":"Evening"},
+              {"type":"repeat","items":"$.items","text":"Water the plants","buttons":[
+                {"label":"Done","action":{"kind":"page","page":"today","key":"tick.$.id","value":"done"}}]},
+              {"type":"progress","value":"0.4"},{"type":"progress","value":"0.8"},
+              {"type":"text","style":"headline","value":"Tomorrow"}]}""",
+        )!!
+        assertEquals(layout, AgentWidgetParse.fromJson(AgentWidgetParse.toJson(layout)))
+        val record = AgentWidgetStore.createOrUpdate(context, layout, "dash", "default")
+        AgentWidgetStore.bind(context, appWidgetId, record.id)
+        fun fit(height: Int): ViewGroup {
+            AppWidgetManager.getInstance(context).updateAppWidgetOptions(appWidgetId, Bundle().apply {
+                putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 330)
+                putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, height)
+            })
+            val root = inflate(appWidgetId)
+            fun exact(dp: Int) = View.MeasureSpec.makeMeasureSpec(dp, View.MeasureSpec.EXACTLY)
+            root.measure(exact(330), exact(height))
+            root.layout(0, 0, 330, height)
+            val blocks = root.findViewById<ViewGroup>(R.id.widget_agent_blocks)
+            assertTrue(blocks.getChildAt(blocks.childCount - 1).bottom <= blocks.height)
+            assertEquals(48, root.findViewById<View>(R.id.widget_agent_chat).height)
+            return blocks
+        }
+        val cover = fit(260)
+        val top = cover.getChildAt(0)
+        assertEquals("Book dentist", top.findViewById<TextView>(R.id.agent_headline).text)
+        assertTrue(top.findViewById<View>(R.id.agent_repeat_first).width > 140)
+        assertTrue(top.findViewById<View>(R.id.agent_repeat_second).width > 140)
+        assertEquals("Evening", cover.getChildAt(2).findViewById<TextView>(R.id.agent_text_value).text)
+        assertTrue(cover.childCount < 8)
+        val tall = fit(450)
+        val plain = tall.getChildAt(3)
+        assertTrue(plain.findViewById<View>(R.id.agent_repeat_text).right <= plain.findViewById<View>(R.id.agent_repeat_first).left)
+        assertEquals(80, tall.getChildAt(6).findViewById<ProgressBar>(R.id.agent_progress_bar).progress)
+    }
 }

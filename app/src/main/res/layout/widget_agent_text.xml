@@ -13,6 +13,8 @@
         style="@style/AgentWidgetNote"
         android:textSize="10sp" />
 
+    <include layout="@layout/widget_agent_headline" />
+
     <TextView
         android:id="@+id/agent_text_value"
         android:layout_width="match_parent"

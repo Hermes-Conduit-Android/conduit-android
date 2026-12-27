@@ -45,6 +45,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -203,14 +204,22 @@ private fun PreviewBlocks(spec: AgentWidgetSpec, state: AgentWidgetState) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         for (block in AgentWidgetLogic.filled(spec, state.data ?: spec.data, state).blocks) {
             when (block) {
-                is AgentWidgetBlock.Text -> PreviewText(block.label, AgentWidgetLogic.textValue(block, state).ifBlank { "…" })
+                is AgentWidgetBlock.Text -> PreviewText(block.label, AgentWidgetLogic.textValue(block, state).ifBlank { "…" }, block.headline)
                 is AgentWidgetBlock.ListBlock -> PreviewText(block.label, AgentWidgetLogic.listText(block, state).ifBlank { "…" })
-                is AgentWidgetBlock.Repeat -> Column {
-                    Text(block.text, color = mainText, fontSize = 14.sp)
-                    PreviewNote(block.caption)
-                    Row(horizontalArrangement = Arrangement.spacedBy(ConduitSpacing.SM)) {
-                        block.buttons.forEach { PreviewButton(it, Modifier.weight(1f)) }
+                is AgentWidgetBlock.Repeat -> if (block.headline) {
+                    Column {
+                        PreviewText(null, block.text, true)
+                        PreviewNote(block.caption)
+                        Row(horizontalArrangement = Arrangement.spacedBy(ConduitSpacing.SM)) {
+                            block.buttons.forEach { PreviewButton(it, Modifier.weight(1f)) }
+                        }
                     }
+                } else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Column(Modifier.weight(2f)) {
+                        PreviewText(null, block.text)
+                        PreviewNote(block.caption)
+                    }
+                    block.buttons.forEach { PreviewButton(it, Modifier.weight(1f)) }
                 }
                 is AgentWidgetBlock.Stat -> PreviewStat(block)
                 is AgentWidgetBlock.Progress -> PreviewProgress(block)
@@ -260,10 +269,12 @@ private fun PreviewButton(button: AgentWidgetBlock.Button, modifier: Modifier) {
 }
 
 @Composable
-private fun PreviewText(label: String?, value: String) {
+private fun PreviewText(label: String?, value: String, headline: Boolean = false) {
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         PreviewNote(label)
-        Text(text = value, color = mainText, fontSize = 14.sp)
+        Text(value, color = mainText, fontSize = if (headline) 21.sp else 14.sp,
+            fontFamily = if (headline) FontFamily.Serif else null,
+            maxLines = if (headline) 2 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis)
     }
 }
 

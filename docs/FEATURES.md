@@ -507,24 +507,27 @@ saves a string under one key. Neither uses the daily call allowance.
   "colors": {"background": "#0B1526", "text": "#FFFFFF", "button": "#36497A", "accent": "#F8CA80"},
   "max_age": {"time": "$.checked_at", "minutes": 120},
   "binding": {"kind": "page", "page": "today"},
-  "data": {"scene": "dim", "items": [
+  "data": {"scene": "dim", "checked_at": "2026-12-27T08:00:00+11:00", "items": [
     {"id": "dentist", "title": "Book dentist", "due": "Morning"},
     {"id": "plants", "title": "Water the plants", "due": "Evening"}
   ]},
   "blocks": [
+    {"type": "text", "style": "headline", "show_if": "$.stale", "value": "Check for updates"},
     {"type": "repeat", "items": "$.items", "max": 3, "show_if": "$.items",
      "text": "$.title", "caption": "$.due",
      "buttons": [
        {"label": "Done", "primary": true, "action": {"kind": "page", "page": "today", "key": "tick.$.id", "value": "done", "undo": "false"}},
        {"label": "Later", "action": {"kind": "page", "page": "today", "key": "tick.$.id", "value": "later", "confirm": "Later?"}}
      ]},
-    {"type": "text", "show_if": "$.stale", "value": "Check for updates"},
-    {"type": "text", "hide_if": "$.items", "value": "All clear"},
+    {"type": "text", "show_if": "$.checked_at", "hide_if": "$.stale", "value": "Up to date"},
     {"type": "progress", "value": "$.progress", "empty": "No progress recorded"}
   ]
 }
 ```
 
+- `"style": "headline"` on `text` or `repeat` gives the main text up to
+  two lines in a larger serif face. Headline buttons share the width
+  below it. Other repeat buttons sit beside the text when they fit.
 - `colors` accepts optional `background`, `text`, `button` and `accent`
   in `#RRGGBB`. Progress bars and buttons with `"primary": true` use the
   accent. The phone chooses black or white for buttons and substitutes
@@ -552,7 +555,8 @@ saves a string under one key. Neither uses the daily call allowance.
 - The page ID is literal and must match across all actions and the binding.
   Optional `undo` gives the last tap ten seconds to save a different
   string under the same key and bring the item back. It has the same
-  limits as `value`. Only `key`, `value` and `undo` accept paths in a page action. The key must resolve
+  limits as `value`. Only `key`, `value` and `undo` accept paths in a page
+  action. The key must resolve
   fully to 1–128 ASCII letters, digits, dots, underscores or hyphens and
   cannot be `.` or `..`. A missing field, invalid key or duplicate key
   for the same button hides that button. Values are strings limited to
@@ -569,10 +573,11 @@ saves a string under one key. Neither uses the daily call allowance.
 
 Bindings, prompts, links and button labels outside `repeat` stay as written.
 When a source fails, the widget keeps its last values and its footer says why. Refresh
-prompts run in hidden chats, so they don't fill the chat list. On Android
+prompts run in hidden chats, so they don't fill the chat list. By default on Android
 12 and later the widget takes its colours from the wallpaper and follows
 dark mode. A new widget is three cells tall. A short list widget may hide
-the title to fit its buttons. Make it taller to see more items.
+the title to fit its buttons. Blocks that do not fit are left out.
+Make the widget taller to see more items.
 
 Each widget has a page (tap the widget anywhere but on a control, or **Open** on the chat
 card) with a preview, **Tell the agent what to change** (the agent replies

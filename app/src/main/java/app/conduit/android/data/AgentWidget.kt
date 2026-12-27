@@ -87,6 +87,7 @@ sealed interface AgentWidgetBlock {
         val label: String?,
         val value: String,
         val binding: AgentWidgetBinding?,
+        val headline: Boolean = false,
     ) : AgentWidgetBlock
 
     data class ListBlock(
@@ -151,6 +152,7 @@ sealed interface AgentWidgetBlock {
         val text: String,
         val caption: String?,
         val buttons: List<Button>,
+        val headline: Boolean = false,
     ) : AgentWidgetBlock
 
     data class Button(
@@ -427,6 +429,7 @@ object AgentWidgetParse {
                 label = obj.text("label", MAX_LABEL),
                 value = obj.text("value", MAX_VALUE).orEmpty(),
                 binding = binding(obj.obj("binding")),
+                headline = obj.string("style") == "headline",
             )
             "list" -> AgentWidgetBlock.ListBlock(
                 id = id,
@@ -483,6 +486,7 @@ object AgentWidgetParse {
                 (obj["buttons"] as? JsonArray).orEmpty().take(2).mapIndexedNotNull { i, raw ->
                     (raw as? JsonObject)?.let { button(it, "$id:$i") }
                 },
+                headline = obj.string("style") == "headline",
             )
             "button" -> button(obj, id)
             "input" -> AgentWidgetBlock.Input(
@@ -555,6 +559,7 @@ object AgentWidgetParse {
         when (block) {
             is AgentWidgetBlock.Text -> {
                 put("type", "text")
+                if (block.headline) put("style", "headline")
                 block.label?.let { put("label", it) }
                 put("value", block.value)
                 block.binding?.let { put("binding", bindingJson(it)) }
@@ -603,6 +608,7 @@ object AgentWidgetParse {
             }
             is AgentWidgetBlock.Repeat -> {
                 put("type", "repeat")
+                if (block.headline) put("style", "headline")
                 put("items", block.items)
                 put("max", block.max)
                 put("text", block.text)

@@ -4,6 +4,8 @@
     android:layout_height="wrap_content"
     android:orientation="vertical">
 
+    <include layout="@layout/widget_agent_headline" />
+
     <TextView
         android:id="@+id/agent_repeat_heading"
         android:layout_width="match_parent"

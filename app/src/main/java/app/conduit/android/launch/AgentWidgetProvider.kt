@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.view.View
+import android.widget.FrameLayout
 import android.widget.RemoteViews
 import app.conduit.android.ConduitApp
 import app.conduit.android.MainActivity
@@ -19,6 +20,7 @@ import app.conduit.android.data.AgentWidgetBlock
 import app.conduit.android.data.AgentWidgetLogic
 import app.conduit.android.data.AgentWidgetRecord
 import app.conduit.android.data.AgentWidgetStore
+import app.conduit.android.data.AgentWidgetSpec
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
 import kotlin.math.roundToInt
@@ -191,27 +193,8 @@ class AgentWidgetProvider : AppWidgetProvider() {
             val picture = AgentWidgetPictures.cached(context, record, contentWidthDp(context, appWidgetId) + 2 * PADDING_DP, height)
             views.setViewVisibility(R.id.widget_agent_picture, if (picture == null) View.GONE else View.VISIBLE)
             views.setImageViewBitmap(R.id.widget_agent_picture, picture)
-            // Below 130dp, drop the title to fit a row. Padding and footer use 52dp, or 72dp with the title.
-            val compact = height in 1 until 130 && shown.blocks.any { it is AgentWidgetBlock.Repeat }
-            val title = shown.showTitle && !compact
             views.setTextViewText(R.id.widget_agent_title, shown.title)
-            views.setViewVisibility(R.id.widget_agent_title, if (title) View.VISIBLE else View.GONE)
             views.setOnClickPendingIntent(R.id.widget_agent_root, tap(context, appWidgetId, record.id, "", TAP_TITLE))
-            var remaining = if (height > 0) height - (if (title) 72 else 52) else Int.MAX_VALUE
-            for (block in shown.blocks) {
-                var stacked = false
-                if (block is AgentWidgetBlock.Repeat) {
-                    // A 48dp button with padding takes 52dp. Allow 90dp to stack text above
-                    // the buttons when each has less than 112dp including its share of the text.
-                    if (remaining < 52) continue
-                    stacked = remaining >= 90 &&
-                        contentWidthDp(context, appWidgetId) < 112 * block.buttons.size * context.resources.configuration.fontScale
-                    remaining -= if (stacked) 90 else 52
-                }
-                val row = blockView(context, appWidgetId, record, block, stacked)
-                colors?.apply(row, block)
-                views.addView(R.id.widget_agent_blocks, row)
-            }
             views.setViewVisibility(R.id.widget_agent_chat, if (shown.chat) View.VISIBLE else View.GONE)
             if (shown.chat) {
                 views.setContentDescription(R.id.widget_agent_chat, tr("Open Bot Chat"))
@@ -235,14 +218,66 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 views.setOnClickPendingIntent(R.id.widget_agent_undo,
                     tap(context, appWidgetId, record.id, undo.started.toString(), TAP_UNDO, undo.actionKey, record.nonce))
             }
+            addBlocks(context, appWidgetId, record, shown, views, height, colors)
             return views
+        }
+
+        private fun addBlocks(
+            context: Context, id: Int, record: AgentWidgetRecord, shown: AgentWidgetSpec,
+            views: RemoteViews, height: Int, colors: AgentWidgetColors?,
+        ) {
+            val width = contentWidthDp(context, id)
+            val repeats = shown.blocks.any { it is AgentWidgetBlock.Repeat }
+            val compact = repeats && height in 1 until 130
+            val title = shown.showTitle && !compact
+            val density = context.resources.displayMetrics.density
+            val side = (PADDING_DP * density).roundToInt()
+            val vertical = if (compact) (4 * density).roundToInt() else side
+            views.setViewPadding(R.id.widget_agent_content, side, vertical, side, vertical)
+            views.setViewVisibility(R.id.widget_agent_title, if (title) View.VISIBLE else View.GONE)
+            val fit = height > 0 && (repeats || shown.chat || colors != null || shown.picture != null || shown.maxAge != null ||
+                record.state.undo?.available() == true ||
+                shown.blocks.any { it is AgentWidgetBlock.Text && it.headline })
+            fun exact(dp: Int) = View.MeasureSpec.makeMeasureSpec((dp * density).roundToInt(), View.MeasureSpec.EXACTLY)
+            val parent = if (fit) FrameLayout(context) else null
+            // Measure the same layouts the launcher inflates, including font scaling and the footer.
+            val shell = parent?.let { views.apply(context, it) }
+            shell?.measure(exact(width + 2 * PADDING_DP), exact(height))
+            val room = shell?.findViewById<View>(R.id.widget_agent_blocks)?.measuredHeight ?: Int.MAX_VALUE
+            val rows = shown.blocks.map { block ->
+                // Keep 48dp for the text and a 48dp target plus 4dp gap for each button.
+                val stacked = block is AgentWidgetBlock.Repeat &&
+                    (block.headline || width < 48 + 52 * block.buttons.size)
+                val row = blockView(context, id, record, block, stacked)
+                colors?.apply(row, block)
+                val child = parent?.let { row.apply(context, it) }
+                child?.measure(exact(width), 0)
+                val margins = child?.layoutParams as? android.view.ViewGroup.MarginLayoutParams
+                row to ((child?.measuredHeight ?: 0) + (margins?.topMargin ?: 0) + (margins?.bottomMargin ?: 0))
+            }
+            var remaining = room
+            if (shell != null && rows.sumOf { it.second } > room) {
+                views.setViewVisibility(R.id.widget_agent_title, View.GONE)
+                remaining += shell.findViewById<View>(R.id.widget_agent_title).measuredHeight
+                if (compact && rows.first().second > remaining && !shown.chat && record.state.error == null) {
+                    views.setViewVisibility(R.id.widget_agent_footer, View.GONE)
+                    remaining += shell.findViewById<View>(R.id.widget_agent_footer).measuredHeight
+                }
+            }
+            for ((row, size) in rows) {
+                if (size > remaining) continue
+                views.addView(R.id.widget_agent_blocks, row)
+                remaining -= size
+            }
         }
 
         private fun blockView(context: Context, appWidgetId: Int, record: AgentWidgetRecord, block: AgentWidgetBlock, stacked: Boolean): RemoteViews =
             when (block) {
                 is AgentWidgetBlock.Text -> RemoteViews(context.packageName, R.layout.widget_agent_text).apply {
                     setTextOrHide(R.id.agent_text_label, block.label)
-                    setTextViewText(R.id.agent_text_value, AgentWidgetLogic.textValue(block, record.state).ifBlank { "…" })
+                    val value = AgentWidgetLogic.textValue(block, record.state).ifBlank { "…" }
+                    setTextOrHide(R.id.agent_text_value, value.takeUnless { block.headline })
+                    setTextOrHide(R.id.agent_headline, value.takeIf { block.headline })
                 }
                 is AgentWidgetBlock.ListBlock -> RemoteViews(context.packageName, R.layout.widget_agent_list).apply {
                     setTextOrHide(R.id.agent_list_label, block.label)
@@ -285,7 +320,12 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 }
                 is AgentWidgetBlock.Repeat -> {
                     val title = listOfNotNull(block.text, block.caption).joinToString("\n")
-                    itemView(context, appWidgetId, record, block.buttons, title, stacked)
+                    itemView(context, appWidgetId, record, block.buttons, title, stacked).apply {
+                        if (block.headline) {
+                            setTextOrHide(R.id.agent_headline, block.text)
+                            setTextOrHide(R.id.agent_repeat_heading, block.caption)
+                        }
+                    }
                 }
                 is AgentWidgetBlock.Button -> if (block.action is AgentWidgetAction.Page) {
                     itemView(context, appWidgetId, record, listOf(block), null, false)
@@ -437,19 +477,20 @@ class AgentWidgetProvider : AppWidgetProvider() {
         /** Redraws every placement of one widget record. */
         fun refreshRecord(context: Context, widgetId: String) {
             AgentWidgetJobService.scheduleRedraw(context)
-            val manager = AppWidgetManager.getInstance(context)
-            val ids = manager.getAppWidgetIds(ComponentName(context, AgentWidgetProvider::class.java))
-            for (id in ids) {
-                val record = AgentWidgetStore.recordForAppWidget(context, id) ?: continue
-                if (record.id == widgetId) manager.updateAppWidget(id, views(context, id))
-            }
+            refreshAll(context, widgetId)
         }
 
-        /** Redraws every placement. */
-        fun refreshAll(context: Context) {
+        /** Measure and redraw on the main thread, including when a job finishes in the background. */
+        fun refreshAll(context: Context, widgetId: String? = null) {
+            if (android.os.Looper.myLooper() != context.mainLooper) {
+                android.os.Handler(context.mainLooper).post { refreshAll(context, widgetId) }
+                return
+            }
             val manager = AppWidgetManager.getInstance(context)
-            val ids = manager.getAppWidgetIds(ComponentName(context, AgentWidgetProvider::class.java))
-            for (id in ids) manager.updateAppWidget(id, views(context, id))
+            for (id in manager.getAppWidgetIds(ComponentName(context, AgentWidgetProvider::class.java))) {
+                if (widgetId != null && AgentWidgetStore.recordForAppWidget(context, id)?.id != widgetId) continue
+                manager.updateAppWidget(id, views(context, id))
+            }
         }
 
         fun openWidgetPage(context: Context, widgetId: String) {
