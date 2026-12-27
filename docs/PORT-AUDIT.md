@@ -22,8 +22,8 @@ limit on a message's attachments still applies when the draft is sent.
 
 | List | Android | iOS |
 |---|---|---|
-| Bots named in the note under a message with @tags | every bot tagged | 16 |
-| Shops Walking past watches at once | 20, the most the host takes | 10 |
+| Bots named in the note under a message with @tags | every bot a tag resolves to | 16 |
+| Shops Walking past has room for | 20, the most the host takes (six kinds with three shops each fill 18) | 10 |
 | Radius of a saved place | up to 2 km | up to 500 m |
 | Hermes' in-chat notices kept, per dashboard | 1,000 in 1 MB | 200 in 256 KB, all together |
 | Named chats Send to Hermes remembers | 500 | 40 |
