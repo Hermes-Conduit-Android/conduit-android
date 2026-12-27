@@ -119,7 +119,7 @@ class ChatCache(
     private var vaultsStore: KeptVaults? = null
 
     /** The two stores above write in these folders under locks of their own, always taken after this cache's. */
-    private fun betweenChanges(wipe: () -> Unit) = localNotes.between { vaults.between(wipe) }
+    private fun betweenChanges(folder: File?, wipe: () -> Unit) = localNotes.between(folder) { vaults.between(wipe) }
 
     /**
      * Each saved transcript's newest shown message ([SessionSubtitle]),
@@ -619,7 +619,7 @@ class ChatCache(
     @Synchronized
     fun wipeAll() {
         ensureMigrated()
-        betweenChanges {
+        betweenChanges(folder = null) {
             files.wipe {
                 effectiveRoot?.deleteRecursively()
                 // A migration that fell back (or a both-exist cleanup that could
@@ -644,7 +644,7 @@ class ChatCache(
         var forgot = false
         for (key in setOf(scopeKey(dashboard), scopeKey(normalized))) {
             val dir = File(rootDir, key)
-            betweenChanges {
+            betweenChanges(dir) {
                 dir.deleteRecursively()
                 legacy?.let { File(it, key).deleteRecursively() }
             }

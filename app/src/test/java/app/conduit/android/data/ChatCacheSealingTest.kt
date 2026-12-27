@@ -254,4 +254,17 @@ class ChatCacheSealingTest {
             assertEquals("round $round", emptyList<File>(), files())
         }
     }
+
+    @Test
+    fun `the first note of a dashboard also waits for the key, until that dashboard is wiped`() {
+        val cache = sealed()
+        val note = LocalChatNote("n1", "default", "s1", 1.0, "first")
+        key.available = false
+        cache.localNotes.upsert(home, note)
+        cache.localNotes.upsert("https://two.example", note)
+        cache.wipeDashboard("https://two.example")
+        key.available = true
+        assertEquals(listOf("first"), cache.localNotes.load(home).map { it.content })
+        assertEquals(emptyList<LocalChatNote>(), cache.localNotes.load("https://two.example"))
+    }
 }

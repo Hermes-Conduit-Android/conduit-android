@@ -82,20 +82,26 @@ class LocalChatNoteStore(
 
     @Synchronized
     fun wipeDashboard(dashboard: String) {
-        notesFile(dashboard)?.let(::deleteAndPrune)
+        val file = notesFile(dashboard) ?: return
+        waiting.remove(file)
+        deleteAndPrune(file)
     }
 
     @Synchronized
     fun wipeAll() {
+        waiting.clear()
         root?.takeIf { it.isDirectory }?.walkTopDown()
             ?.filter { it.isFile && it.name == FILE_NAME }
             ?.toList()
             ?.forEach(::deleteAndPrune)
     }
 
-    /** Runs [wipe] with no change half made, which would put the old notes back after it. */
+    /** Runs [wipe] of [folder] with no change half made or waiting, which would put old notes back after it. */
     @Synchronized
-    internal fun between(wipe: () -> Unit) = wipe()
+    internal fun between(folder: File?, wipe: () -> Unit) {
+        waiting.keys.removeAll { folder == null || it.startsWith(folder) }
+        wipe()
+    }
 
     internal fun isNotes(file: File): Boolean = file.name == FILE_NAME
 
@@ -125,14 +131,14 @@ class LocalChatNoteStore(
         catchUp(file)
         // Behind those still waiting, so they are made in the order they came. One that couldn't be saved waits too.
         val isMade = file !in waiting && !files.isLocked(file) && change(file, update)
-        if (!isMade && file.isFile) waiting.getOrPut(file) { mutableListOf() } += update
+        if (!isMade) waiting.getOrPut(file) { mutableListOf() } += update
     }
 
     private fun catchUp(file: File) {
         if (files.isLocked(file)) return
         val updates = waiting[file] ?: return
-        // A file gone since was wiped, and the changes with it. One that can't be written now, on a full disk, is tried again.
-        val isDone = !file.isFile || change(file) { records -> updates.fold(records) { now, update -> update(now).toMutableList() } }
+        // One that can't be written now, on a full disk, is tried again.
+        val isDone = change(file) { records -> updates.fold(records) { now, update -> update(now).toMutableList() } }
         if (isDone) waiting.remove(file)
     }
 

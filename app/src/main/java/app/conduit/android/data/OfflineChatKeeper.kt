@@ -120,7 +120,11 @@ class OfflineChatKeeper(
         accounts.incrementAndGet()
         // The copies are filed under the address as it was typed.
         val dashboard = dashboard()?.takeIf { ChatCache.normalizeDashboard(it) == ChatCache.normalizeDashboard(address) } ?: address
-        cache.forgetOfflineChats(dashboard).also { if (it) onScheduleChanged() }
+        cache.forgetOfflineChats(dashboard).also {
+            // Again, for a run that started meanwhile with the last choice; any after this finds every bot off.
+            accounts.incrementAndGet()
+            if (it) onScheduleChanged()
+        }
     }
 
     /** Runs in the app's own scope; unless [now], not again soon after a run that finished. */
@@ -189,9 +193,9 @@ class OfflineChatKeeper(
         val (listed, complete) = list(host, profile, bot.cutoff(clock()))
         val wanted = listed.filter { bot.groupChats || !it.shared }
         val ids = wanted.mapTo(HashSet()) { it.chat.id }
-        dropUncovered(host.dashboard, profile, bot)
+        dropUncovered(host.dashboard, profile, bot, host::isCurrent)
         // Deleted, archived or compacted into another chat on the host, so not kept here either.
-        if (complete) cache.dropFetched(host.dashboard, profile) { it.sessionId in ids }
+        if (complete) cache.dropFetched(host.dashboard, profile) { it.sessionId in ids || !host.isCurrent() }
 
         val copies = cache.savedChats(host.dashboard, profile).associate { it.sessionId to it.upTo }
         val missing = wanted.filter { (copies[it.chat.id] ?: -1L) < it.saidAt }.sortedByDescending { it.saidAt }
@@ -275,11 +279,11 @@ class OfflineChatKeeper(
         return JsonArray(pages.flatten())
     }
 
-    private fun dropUncovered(dashboard: String, profile: String, bot: OfflineBot?) {
+    private fun dropUncovered(dashboard: String, profile: String, bot: OfflineBot?, isCurrent: () -> Boolean = { true }) {
         val cutoff = bot?.cutoff(clock())
         cache.dropFetched(dashboard, profile) { chat ->
             // A fetched chat's file is as old as its last message.
-            cutoff != null && chat.lastMessageAt >= cutoff && (bot.groupChats || !chat.shared)
+            !isCurrent() || cutoff != null && chat.lastMessageAt >= cutoff && (bot.groupChats || !chat.shared)
         }
     }
 

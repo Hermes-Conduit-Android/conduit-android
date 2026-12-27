@@ -13,6 +13,9 @@ import app.conduit.android.push.OfflineChatsJobService
 import app.conduit.android.push.OutboxDrainJobService
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -513,5 +516,40 @@ class OfflineChatKeeperTest {
         val messages = listOf(ChatMessage("1", Role.User, "hi", timestamp = 1.0))
         assertEquals(ChatCache.Kept.UNWANTED, cache.saveFetched(home, "default", chat, shared = false, messages) { false })
         assertEquals(ChatCache.Kept.SAVED, cache.saveFetched(home, "default", chat, shared = false, messages) { true })
+    }
+
+    @Test
+    fun `a run that starts while the last account is cleaned up saves nothing either`() {
+        chats["default"] = listOf(HostChat("a", 1.0, listOf("hi")))
+        turnOn("default" to OfflineBot(30))
+        lateinit var keeper: OfflineChatKeeper
+        val asking = CountDownLatch(1)
+        val answer = CompletableDeferred<Unit>()
+        before = {
+            if (it.endsWith("/a/messages")) {
+                asking.countDown()
+                answer.await()
+            }
+        }
+        // The cleanup asks for the dashboard just before it turns the bots off: a run gets as far as its first chat there.
+        var run: Thread? = null
+        keeper = OfflineChatKeeper(
+            cache = cache, scope = TestScope(), requests = { host }, isOnline = { true }, clock = { now },
+            pause = {}, dispatcher = Dispatchers.Unconfined,
+            dashboard = {
+                if (run == null) {
+                    run = thread(start = false) { runBlocking { keeper.run() } }
+                    run!!.start()
+                    assertTrue(asking.await(10, TimeUnit.SECONDS))
+                }
+                home
+            },
+        )
+        runBlocking { assertTrue(keeper.forget(home)) }
+        turnOn("default" to OfflineBot(30))
+        answer.complete(Unit)
+        run!!.join(10_000)
+        assertTrue("chat a" in asked)
+        assertEquals(emptySet<String>(), kept())
     }
 }
