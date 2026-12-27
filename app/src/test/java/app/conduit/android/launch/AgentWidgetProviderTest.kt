@@ -1266,6 +1266,22 @@ class AgentWidgetProviderTest {
     }
 
     @Test
+    @Config(sdk = [28, 35], qualifiers = "night")
+    fun aPrimaryButtonWithoutCustomColoursUsesTheWidgetAccent() {
+        val plain = AgentWidgetParse.parse(
+            """{"title":"Today","blocks":[{"type":"button","label":"Done","primary":true,"action":{"kind":"refresh"}}]}""",
+        )!!
+        val record = AgentWidgetStore.createOrUpdate(context, plain, "dash", "default")
+        AgentWidgetStore.bind(context, appWidgetId, record.id)
+        val root = inflate(appWidgetId)
+        val button = root.findViewById<TextView>(R.id.agent_button_label)
+        val accent = context.getColor(R.color.widget_agent_accent)
+        assertTrue(androidx.core.graphics.ColorUtils.calculateContrast(button.currentTextColor, accent) >= 4.5)
+        if (android.os.Build.VERSION.SDK_INT >= 31) assertEquals(accent, button.backgroundTintList!!.defaultColor)
+        else assertEquals(PorterDuffColorFilter(accent, PorterDuff.Mode.SRC_ATOP), root.findViewById<ImageView>(R.id.agent_button_label_fill).colorFilter)
+    }
+
+    @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun coverAndTallPlacementsFitCompleteBlocks() {
         val layout = AgentWidgetParse.parse(

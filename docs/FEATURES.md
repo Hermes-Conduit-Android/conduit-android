@@ -530,7 +530,8 @@ Each block has a `type`. Labels take 40 characters, captions 80 and units 16.
   `prompt`, `pulse` (top Pulse card) or `local` (on the phone).
 - `stat` shows a number or string `value`, optional `unit`, `caption`
   and `delta`. Set `delta_good` to `up` or `down` for the direction
-  shown in green. A caption can be a path.
+  shown in green. With custom `colors` the arrow keeps the text colour.
+  A caption can be a path.
 - `progress` takes a fraction from 0 to 1, optional `start_label`,
   `end_label` and `caption`. For a total, use an icon with `max`.
   On both `stat` and `progress`, `empty` can be words or a path like

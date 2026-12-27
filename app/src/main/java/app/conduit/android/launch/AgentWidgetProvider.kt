@@ -877,7 +877,11 @@ class AgentWidgetProvider : AppWidgetProvider() {
             context: Context, id: Int, record: AgentWidgetRecord, view: Int, button: AgentWidgetBlock.Button, item: String?,
         ): String {
             if (button.primary && record.spec.colors.isEmpty()) {
-                AgentWidgetColors(context, emptyMap()).action(this, view, primary = true)
+                if (Build.VERSION.SDK_INT >= 31) {
+                    // By name, so the launcher's own widget colours match the rest of the widget.
+                    setColorStateList(view, "setBackgroundTintList", R.color.widget_agent_accent)
+                    setColor(view, "setTextColor", R.color.widget_agent_surface)
+                } else AgentWidgetColors(context, emptyMap()).action(this, view, primary = true)
             }
             val action = button.action
             val undo = (action as? AgentWidgetAction.Page)?.takeIf { it.undo != null }?.let { record.undoToken(it) }
