@@ -33,7 +33,7 @@ data class DiagDirectPushStatus(
  * through [redact] before it is stored.
  */
 object DiagLog {
-    const val CAPACITY = 2_000
+    const val CAPACITY = 1_000
     private const val MAX_CRASH_CHARS = 16_384
 
     private val buffer = ArrayDeque<DiagEntry>()

@@ -467,12 +467,12 @@ class NotificationAutoDismissTest {
         notifier(dash = "dash-1").clearForChat("default", listOf("hermes-bot-main"), includeWaiting = true)
         assertEquals(1, manager.activeNotifications.size)
 
-        // Merging > 128 distinct workstreams keeps the most recent refs/sessions so expanding W33 still clears the group.
+        // Merging > 128 distinct workstreams keeps the most recent refs/sessions so expanding W129 still clears the group.
         for (i in 1..130) {
             first.postAlert("background_task.finished", "c-many-$i", sessionId = "ws-s-$i", workRef = "W$i", body = "Done $i", dashboardId = "dash-1")
         }
         assertEquals(2, manager.activeNotifications.size)
-        notifier().clearForChat("default", listOf("ws-s-33"), workRef = "W33")
+        notifier().clearForChat("default", listOf("ws-s-129"), workRef = "W129")
         assertEquals(1, manager.activeNotifications.size)
 
         // Reply PendingIntents are scoped by session URI so updating a grouped notification cannot retarget an in-flight reply.
@@ -486,17 +486,23 @@ class NotificationAutoDismissTest {
     }
 
     @Test
-    fun aConversationKeepsEveryMessageAndroidDoesAndClearsFromAnyOfTheirChats() {
+    fun aConversationKeepsEveryMessageAndroidDoesAndClearsFromAnyOfTheirChats() = assertConversationKeeps(6..30)
+
+    @Test
+    @Config(sdk = [28])
+    fun aConversationKeepsEightMessagesBeforeAndroid12() = assertConversationKeeps(23..30)
+
+    private fun assertConversationKeeps(shown: IntRange) {
         val previews = InMemoryPushStore().apply { notificationDetail = NotificationDetail.Previews }
         fun post(i: Int) = PushNotifier(context, previews, MemorySeenStore()).postAlert(
             "background_task.finished", "c-$i", workRef = "W$i", body = "Done $i",
             sessionIds = (1..4).map { "s-$i-$it" },
         )
         for (i in 1..30) post(i)
-        assertEquals((6..30).map { "Done $it" }, messagingStyleFor().messages.map { it.text.toString() })
+        assertEquals(shown.map { "Done $it" }, messagingStyleFor().messages.map { it.text.toString() })
 
         // The oldest message still shown.
-        newNotifier().clearForChat("default", listOf("s-6-1"))
+        newNotifier().clearForChat("default", listOf("s-${shown.first}-1"))
         assertEquals(emptySet<Int>(), activeIds())
     }
 

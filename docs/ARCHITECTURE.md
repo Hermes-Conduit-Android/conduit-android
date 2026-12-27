@@ -98,7 +98,7 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
   form's view state and the last metadata list in `KeptVaults` in the same cache root; `SessionSource` names the app a chat
   came from, and `HiddenChatSources` keeps the ones the list leaves out per dashboard and profile, in step with the profile's
   `conduit-prefs` on the host through `BotOrderSync`; `DiagLog` (`data/DiagLog.kt`) keeps the
-  in-memory 500-entry allow-listed diagnostics ring, per-chat host-turn read-outs (`hostRunning`, `lastHostEventAt`), redactor, and
+  in-memory 1,000-entry allow-listed diagnostics ring, per-chat host-turn read-outs (`hostRunning`, `lastHostEventAt`), redactor, and
   crash persistence across restarts (`filesDir/diagnostics/last-crash.log`); `CredentialStore`/`DashboardRegistry`
   keep encrypted saved sign-ins for multiple dashboards; `AppLock` (`data/AppLock.kt`) is the one-unlock-per-launch biometric gate a saved sign-in
   can require. Feature APIs/stores sit beside `Connection` and are reached through it or through `ConduitApp` wiring: Kanban

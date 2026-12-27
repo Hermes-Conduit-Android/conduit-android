@@ -2419,7 +2419,7 @@ prerelease.
 ## Diagnostics
 
 **Settings > Server & help > Diagnostics** (also reachable while signed out under
-**Need help connecting?** on the sign-in screen) shows a 2,000-entry redacted
+**Need help connecting?** on the sign-in screen) shows a 1,000-entry redacted
 event log for troubleshooting without ADB, with **Copy**, **Save to file**,
 **Share**, and **Clear**.
 

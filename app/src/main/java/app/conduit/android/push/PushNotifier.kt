@@ -1287,7 +1287,7 @@ class PushNotifier(
         private const val EXTRA_TRACK_CONVERSATION_KEY = "app.conduit.android.push.track_conversation_key"
         private const val EXTRA_TRACK_WORK_REFS = "app.conduit.android.push.track_work_refs"
         private const val EXTRA_TRACK_DETAIL = "app.conduit.android.push.track_detail"
-        /** As many as Android keeps. Before Android 12 each message holds its own 144 KB copy of the portrait, so fewer. */
+        /** As many as Android keeps. Before Android 12 each message holds its own copy of the portrait, so fewer. */
         private val MAX_CONVERSATION_MESSAGES =
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) NotificationCompat.MessagingStyle.MAXIMUM_RETAINED_MESSAGES else 8
         private val WORK_REF_PATTERN = Regex("^W[0-9]{1,6}$", RegexOption.IGNORE_CASE)

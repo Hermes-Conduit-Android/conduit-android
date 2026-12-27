@@ -1474,8 +1474,8 @@ class DirectHostPushWatcher(
         const val FEED_REPORTS_PATH = "${FeedsApi.PATH}/reports"
 
         /**
-         * New reports looked at in one sweep; older ones wait unread in the Inbox. Each is a notification
-         * of its own, and past 50 (25 on Android 10) Android drops an app's new ones, approvals included.
+         * New reports looked at in one sweep of a bot; older ones wait unread in the Inbox. Each is a notification
+         * of its own, and past 50 (25 on Android 10 and 11) Android drops an app's new ones, approvals included.
          */
         private const val FEED_REPORTS_LIMIT = 20
         private const val FEED_REPORT_MAX_AGE_SECONDS = 24 * 60 * 60
