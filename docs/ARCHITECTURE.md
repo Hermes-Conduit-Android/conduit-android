@@ -532,7 +532,7 @@ until handoff or disconnect. After handoff, waiting for the answered chat's resu
 cannot pin the active-call slot indefinitely. Live Telecom notification answer tokens are preserved past the 45-second alarm
 cutoff and dropped when their connection finishes.
 `CallPresence` tells the host a call is on from the moment it is accepted (90 s holds, renewed every 30 s, 0 at the
-end), so a ring answered here is not reported missed by another device. Each request goes only to the dashboard the
+end), so a ring answered within the host's 60 s is not reported missed by another device. Each request goes only to the dashboard the
 call belongs to. The call's voice gets one `HermesCallOpening` (why it rang), kept on the answered call so that a
 reconnect does not say it twice.
 Classic voice waits up to 1.5 seconds for the same Telecom call's initial route (`requestCallEndpointChange` on API 34+,
