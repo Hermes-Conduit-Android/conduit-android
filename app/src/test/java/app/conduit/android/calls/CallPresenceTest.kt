@@ -79,6 +79,16 @@ class CallPresenceTest {
         assertEquals(listOf("90 @0", "90 @2000", "90 @4000", "90 @34000", "0 @35000"), sent.map { it.removePrefix("dash-1 work ") })
     }
 
+    @Test fun `a host that never takes it is asked quickly for 30 seconds only`() = runTest {
+        fails = true
+        val end = presence().hold("dash-1", "work")
+        advanceTimeBy(100_000)
+        end()
+        advanceUntilIdle()
+        val times = sent.map { it.substringAfter('@').toLong() }
+        assertEquals((0L..30_000L step 2_000L).toList() + listOf(60_000L, 90_000L, 100_000L), times)
+    }
+
     @Test fun `a request that times out is a failure to retry, and the release still goes`() = runTest {
         takes = 60_000
         val end = presence().hold("dash-1", "work")

@@ -32,11 +32,12 @@ class CallPresence(private val scope: CoroutineScope, private val send: suspend 
         lastEnd = ended
         last = scope.launch {
             previous?.join()
-            var reached = false
+            var quickRetries = QUICK_RETRIES
             do {
-                if (tell(dashboardId, profile, HOLD_SECONDS)) reached = true
                 // Soon again until the host has heard once: after a cold start the connection may still be resuming.
-                withTimeoutOrNull(if (reached) RENEWAL_MS else RETRY_MS) { ended.await() }
+                // Not for the whole call, though: an older plugin never takes it.
+                if (tell(dashboardId, profile, HOLD_SECONDS)) quickRetries = 0
+                withTimeoutOrNull(if (quickRetries-- > 0) RETRY_MS else RENEWAL_MS) { ended.await() }
             } while (!ended.isCompleted)
             // After the renewal before it, so that the release lands last.
             tell(dashboardId, profile, 0)
@@ -59,6 +60,7 @@ class CallPresence(private val scope: CoroutineScope, private val send: suspend 
         const val HOLD_SECONDS = 90
         const val RENEWAL_MS = 30_000L
         const val RETRY_MS = 2_000L
+        const val QUICK_RETRIES = 15
         const val SEND_TIMEOUT_MS = 20_000L
     }
 }
