@@ -46,6 +46,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** A pin change accepted in the chat menu or Chats > All. */
 data class ChatPinChange(val dashboard: String?, val profile: String, val id: String, val pinned: Boolean)
@@ -246,6 +248,12 @@ interface ConduitConnection {
         profile: String?,
     ): app.conduit.android.push.ApprovalAnswerOutcome =
         app.conduit.android.push.ApprovalAnswerOutcome.Failed
+
+    /**
+     * Whether the host's waiting list still names an approval in [a]'s chat, for a card
+     * [answerWaitingApproval] answers. Null when the host keeps no such list; throws when it couldn't be read.
+     */
+    suspend fun waitingApprovalStands(a: Approval, profile: String?): Boolean? = null
 
     // --- clarify (plan 2, task 2.4) ---
 
@@ -540,6 +548,11 @@ interface ConduitConnection {
 
 /** Adapts the real [Connection] to [ConduitConnection]. */
 class ConnectionAdapter(val inner: Connection) : ConduitConnection {
+    private companion object {
+        /** How long a check waits for the plugin's capabilities after a start from a notification. */
+        const val CAPABILITIES_WAIT_MS = 5_000L
+    }
+
     override val state: StateFlow<SocketState> get() = inner.state
     override val dashboardProfile get() = inner.dashboardProfile
     override val status: StateFlow<ConnectionStatus> get() = inner.status
@@ -642,6 +655,17 @@ class ConnectionAdapter(val inner: Connection) : ConduitConnection {
         } catch (_: Throwable) {
             app.conduit.android.push.ApprovalAnswerOutcome.Failed
         }
+    }
+
+    override suspend fun waitingApprovalStands(a: Approval, profile: String?): Boolean? {
+        // Right after a start from a notification the plugin hasn't been asked yet: that is not "no list".
+        val plugin = withTimeoutOrNull(CAPABILITIES_WAIT_MS) {
+            inner.pluginCapabilities.first { it.state != NotifierPluginCapabilities.State.Unknown }
+        } ?: error("the plugin's capabilities aren't known yet")
+        if (!plugin.servesWaitingList) return null
+        val listed = inner.needsYouApi().fetchWaiting(profile?.trim()?.takeIf { it.isNotEmpty() } ?: "default")
+            ?: error("the waiting list couldn't be read")
+        return listed.any { it.kind == app.conduit.android.data.NeedsYouKind.APPROVAL && a.sessionId in it.sessionIds }
     }
 
     override suspend fun answerClarify(

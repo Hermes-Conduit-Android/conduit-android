@@ -470,9 +470,26 @@ class NotificationActionsTest {
         assertEquals("Run it?", approval.description)
         assertEquals(NotificationActions.commandSHA("deploy --prod"), approval.commandSha)
         assertTrue(approval.answerViaWaitingPost)
+        assertEquals("only what its route takes is offered", listOf("once", "deny"), approval.choices)
 
         val bare = tap.copy(command = null, description = null)
         assertNull(NotificationActions.waitingApproval(bare, fallbackSessionId = "local-turn-1"))
+    }
+
+    @Test
+    fun `an inline waiting approval that shows no command can only be denied`() {
+        val tap = PushTap(
+            sessionId = "local-turn-1",
+            profile = "mira",
+            type = "approval.needed",
+            hasDecision = true,
+            decision = buildJsonObject {
+                put("kind", "approval")
+                put("description", "Run it?")
+            },
+        )
+        val approval = NotificationActions.waitingApproval(tap, fallbackSessionId = "local-turn-1")
+        assertEquals(listOf("deny"), approval?.choices)
     }
 
     @Test

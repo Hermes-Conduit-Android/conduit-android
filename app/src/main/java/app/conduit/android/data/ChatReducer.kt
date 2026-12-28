@@ -213,6 +213,8 @@ object ChatReducer {
             messages = s.messages + msg,
             busy = s.busy || !pending,
             error = null,
+            // An approval that ended has said so by now.
+            approval = s.approval?.takeUnless { it.status == ApprovalStatus.Expired },
             turnId = null,
             segmentBase = 0,
         )
@@ -352,6 +354,20 @@ object ChatReducer {
         if (approval.status == ApprovalStatus.Expired) return s
         return s.copy(
             approval = approval.copy(status = ApprovalStatus.Expired, notice = withdrawnNotice(reason)),
+        )
+    }
+
+    /**
+     * Hermes no longer waits on [asked], a card drawn from a notification: no withdrawal names such a card, so
+     * the chat finds out by asking. It stays without its buttons, as a withdrawn one does. [answerError] is the
+     * banner a failed answer left: it goes with the card, and any other error stays.
+     */
+    fun expireApproval(s: ChatState, asked: Approval, answerError: String? = null): ChatState {
+        val approval = s.approval ?: return s
+        if (approval.status == ApprovalStatus.Expired || !approval.asksSameAs(asked)) return s
+        return s.copy(
+            approval = approval.copy(status = ApprovalStatus.Expired, notice = withdrawnNotice(null)),
+            error = s.error.takeUnless { answerError != null && it == answerError },
         )
     }
 
