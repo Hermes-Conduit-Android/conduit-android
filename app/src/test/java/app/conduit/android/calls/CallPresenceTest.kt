@@ -57,15 +57,31 @@ class CallPresenceTest {
         assertEquals(listOf("dash-1 work 90 @5000", "dash-1 work 0 @10000"), sent)
     }
 
-    @Test fun `the next call's hold lands after the last one's release`() = runTest {
-        takes = 1_000
-        val presence = presence()
-        presence.hold("dash-1", "work")()
-        val end = presence.hold("dash-1", "home")
-        advanceTimeBy(10_000)
+    /** The first request hangs for 10 seconds; then a hold for [next] starts, and the old one is ended late. */
+    private fun TestScope.handOver(next: String): List<String> {
+        val started = mutableListOf<String>()
+        val presence = CallPresence(this) { _, profile, seconds ->
+            started += "$profile $seconds @$currentTime"
+            if (started.size == 1) delay(10_000)
+        }
+        val old = presence.hold("dash-1", "work")
+        advanceTimeBy(1_000)
+        val end = presence.hold("dash-1", next)
+        runCurrent()
+        assertEquals("$next 90 @1000", started.last())
+        old()
+        advanceTimeBy(20_000)
         end()
         advanceUntilIdle()
-        assertEquals(listOf("work 90", "work 0", "home 90", "home 0"), sent.map { it.substringAfter(' ').substringBefore(" @") })
+        return started
+    }
+
+    @Test fun `a new hold for the same place goes out at once and the old one says no more`() = runTest {
+        assertEquals(listOf("work 90 @0", "work 90 @1000", "work 0 @21000"), handOver("work"))
+    }
+
+    @Test fun `a new hold elsewhere goes out at once and the old one releases itself`() = runTest {
+        assertEquals(listOf("work 90 @0", "home 90 @1000", "work 0 @10000", "home 0 @21000"), handOver("home"))
     }
 
     @Test fun `a first hold the host didn't take is retried soon, then renewed as usual`() = runTest {

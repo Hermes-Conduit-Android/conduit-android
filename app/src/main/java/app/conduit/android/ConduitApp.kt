@@ -146,10 +146,11 @@ class ConduitApp : Application() {
     /** Calls on now, told to the host of the dashboard each belongs to and no other. */
     val callPresence by lazy {
         CallPresence(appScope) { dashboardId, profile, seconds ->
+            // Taken before the check, so that a switch in between can't send it to another dashboard.
+            val request = connection.currentDashboardRequest()
             // Thrown so that a connection still resuming is tried again.
             check(dashboardId != null && dashboardId == pushService.signedInDashboardId()) { "not signed in to the call's dashboard" }
-            HermesCallsApi { method, path, p, query, body -> connection.dashboardPluginRequest(method, path, p, query, body) }
-                .setPresence(profile, seconds)
+            HermesCallsApi(request).setPresence(profile, seconds)
         }
     }
 

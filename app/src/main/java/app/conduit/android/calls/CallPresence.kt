@@ -6,6 +6,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
@@ -16,22 +18,22 @@ import kotlinx.coroutines.withTimeoutOrNull
  * and throw when it can't.
  */
 class CallPresence(private val scope: CoroutineScope, private val send: suspend (dashboardId: String?, profile: String, seconds: Int) -> Unit) {
-    private var lastEnd: CompletableDeferred<Unit>? = null
-    private var last: Job? = null
+    private class Hold(val dashboardId: String?, val profile: String, val ended: CompletableDeferred<Unit>, val job: Job)
+    private var last: Hold? = null
 
     /** An answered call's hold. Settings' test call takes none. */
     fun hold(ring: IncomingCalls.Ring): () -> Unit =
         if (ring.isTest) ({}) else hold(ring.dashboardId, ring.profile ?: "default")
 
-    /** Holds from now until the returned function is called. A hold still on is released first. */
+    /**
+     * Holds from now until the returned function is called, waiting for no earlier hold. One still on for the same
+     * dashboard and profile is dropped, so that its release can't undo this one; any other releases itself.
+     */
     @Synchronized
     fun hold(dashboardId: String?, profile: String): () -> Unit {
         val ended = CompletableDeferred<Unit>()
-        val previous = last
-        lastEnd?.complete(Unit)
-        lastEnd = ended
-        last = scope.launch {
-            previous?.join()
+        last?.let { if (it.dashboardId == dashboardId && it.profile == profile) it.job.cancel() else it.ended.complete(Unit) }
+        val job = scope.launch {
             var quickRetries = QUICK_RETRIES
             do {
                 // Soon again until the host has heard once: after a cold start the connection may still be resuming.
@@ -42,11 +44,14 @@ class CallPresence(private val scope: CoroutineScope, private val send: suspend 
             // After the renewal before it, so that the release lands last.
             tell(dashboardId, profile, 0)
         }
+        last = Hold(dashboardId, profile, ended, job)
         return { ended.complete(Unit) }
     }
 
     /** False when the host didn't take it. An older plugin has no presence route: the call goes on without it. */
     private suspend fun tell(dashboardId: String?, profile: String, seconds: Int): Boolean = try {
+        // A dropped hold says nothing more.
+        currentCoroutineContext().ensureActive()
         withTimeout(SEND_TIMEOUT_MS) { send(dashboardId, profile, seconds) }
         true
     } catch (e: Exception) {
