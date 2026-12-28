@@ -325,8 +325,10 @@ class BotManagementTest {
 
     private class Gateway(val answers: Map<String, (JsonObject?) -> JsonElement> = emptyMap()) : BotRpc {
         val calls = mutableListOf<Pair<String, JsonObject?>>()
+        val timeouts = mutableListOf<Long>()
         override suspend fun call(method: String, params: JsonObject?, timeoutMs: Long): JsonElement {
             calls += method to params
+            timeouts += timeoutMs
             return (answers[method] ?: { buildJsonObject { } })(params)
         }
     }
@@ -353,6 +355,14 @@ class BotManagementTest {
         assertEquals("photo", (meta["imageKind"] as JsonPrimitive).content)
         assertEquals(3, (meta["face"] as JsonPrimitive).content.toInt())
         assertEquals("research-buddy", (gateway.calls[0].second!!["name"] as JsonPrimitive).content)
+    }
+
+    @Test
+    fun `a picture gets an upload's time, longer for a large one, and removing it doesn't`() = runBlocking {
+        val gateway = Gateway()
+        val api = BotProfilesApi(gateway)
+        listOf(ByteArray(3), ByteArray(12_000_000), null).forEach { api.setAvatar("ada", it) }
+        assertEquals(listOf(120_000L, 250_000L, 30_000L), gateway.timeouts)
     }
 
     @Test

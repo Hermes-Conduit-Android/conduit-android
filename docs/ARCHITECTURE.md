@@ -266,7 +266,9 @@ Combine Dashboards (`data/CombinedDashboards.kt`) keeps up to three more beside 
   `session.resume`'s `pending_connection`. A chat's goal, loop and heartbeat (`ui/SessionControls.kt`, drawn by `SessionControlDock`)
   are read with `session.control.read` after every resume and `/goal` or `/loop`, replaced by each `session.control.update`, and changed
   with `session.control {action}`. When an action's `dispatch` has the type `send`, its `message` is a turn the client has to submit:
-  Hermes marks a resumed goal active but starts nothing itself.
+  Hermes marks a resumed goal active but starts nothing itself. A request gets 30 s for its answer, and as on iOS slow ones get
+  more: `prompt.submit` 180 s, `session.resume` 60 s, `session.compress` 11 minutes and an upload by its size
+  (`PictureUpload.uploadTimeoutMs`). On a dead connection a long wait ends after three unanswered pings.
 - **Everything else is REST** via `net/DashboardHttp.kt`: core `/api/...` routes, the host plugin's
   `/api/plugins/conduit_push/*` routes through `Connection.dashboardPluginRequest` (its profile parameter adapts to advertised plugin
   capabilities: `?profile=` vs `?conduit_profile=`, omitted for `default`), and signed audio sockets via `Connection.openAudioSocket`
