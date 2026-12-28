@@ -2241,6 +2241,10 @@ record events) has no Android source and is left out; Settings says which
 groups Android can actually send. **History** depth is 30 days (default),
 90 days, 1 year, or All; the first sync backfills back to that start, then
 sends recent windows and events (sleep stages, workouts) incrementally.
+Steps, distance, active energy, flights and heart rate go by the hour as well
+as by the day, for the whole of that history (a year of them takes about
+10 MB on the host). A long history can use up Health Connect's read quota;
+the next sync then goes on from where it stopped.
 
 Sync runs when Conduit opens (and on demand from Settings), at most once
 every 15 minutes unless forced. When Health Connect's background access
@@ -2264,7 +2268,8 @@ included. Because Android has no universal EventKit Reminders provider,
 Conduit keeps reminders in a private encrypted local store on the phone and
 syncs them under the same sealed schema (with a **Read only** option); view,
 complete, reopen, or delete them under **Saved reminders** in **Settings >
-Calendar & phone**.
+Calendar & phone**. Up to 20,000 events and 10,000 reminders are shared, in as
+many uploads as they need; the host keeps 2,000 characters of an item's notes.
 
 When Hermes proposes a change, Conduit syncs right after a tool call or turn
 ends and shows an app-wide confirmation card (**Add** / **Update** / **Delete**
@@ -2297,8 +2302,9 @@ before turning sharing on or requesting Android Contacts permissions):
   broadcast for Tasker / Modes & Routines. **Include with messages** enables
   compact status/Focus context on chat turns when the host advertises
   `phone-turn-status`.
-- **Alarms & timers (`phone-alarms`).** Lets Hermes read alarms Conduit set and
-  ask to set an alarm (fixed time or local `HH:MM` + optional weekly repeats),
+- **Alarms & timers (`phone-alarms`).** Lets Hermes read the alarms Conduit set (the
+  next 50, the most the host takes; later ones still ring) and ask to
+  set an alarm (fixed time or local `HH:MM` + optional weekly repeats),
   start a timer (5–86,400 s), or cancel a Conduit-managed alarm. Timers are
   delegated directly to Android's system Clock app via
   `AlarmClock.ACTION_SET_TIMER` (`com.android.alarm.permission.SET_ALARM`,
@@ -2317,9 +2323,9 @@ before turning sharing on or requesting Android Contacts permissions):
   card, and approved-change failures surface in an app-wide error banner as well
   as back to Hermes.
 - **Picked people & editable contacts (`phone-contacts`, `phone-contact-edits`).**
-  Lets you pick individual contacts via Android's system contact picker (reading
-  fields from the granted picker URI without bulk address-book access), add a
-  personal relation label (up to 40 chars), and badge matched people on chat
+  Lets you pick up to 200 individual contacts (the host's limit) via Android's
+  system contact picker (reading fields from the granted picker URI without
+  bulk address-book access), add a personal relation label (up to 40 chars), and badge matched people on chat
   contact cards (**In your contacts**). With `READ_CONTACTS`, Conduit refreshes
   picked contacts on sync and flags missing entries. With **Let Hermes edit
   contacts** + `WRITE_CONTACTS`, Hermes can propose adding, updating, or

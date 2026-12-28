@@ -47,7 +47,7 @@ sealed class PhoneAlarmError(message: String) : Exception(message) {
     class SystemTimerFailed : PhoneAlarmError(tr("Couldn't start the timer in the Clock app."))
 }
 
-/** What Conduit persists for each alarm/timer it owns (`phone.alarms.v1`, max 50). */
+/** What Conduit persists for each alarm/timer it owns (`phone.alarms.v1`). */
 @Serializable
 data class PhoneAlarmRecord(
     val id: String,
@@ -72,13 +72,14 @@ data class PhoneAlarmRecord(
 
     companion object {
         const val STORAGE_KEY = "phone.alarms.v1"
+        /** Alarms told to the host, which refuses more (phone_store's MAX_ALARMS_LISTED). The phone keeps every alarm. */
         const val MAXIMUM = 50
         const val STATE_SCHEDULED = "scheduled"
         const val STATE_COUNTDOWN = "countdown"
         const val STATE_ALERTING = "alerting"
 
         fun loadAll(storage: SharingStorage): List<PhoneAlarmRecord> = storage.readObj(STORAGE_KEY) ?: emptyList()
-        fun saveAll(storage: SharingStorage, records: List<PhoneAlarmRecord>) = storage.writeList(STORAGE_KEY, records.take(MAXIMUM))
+        fun saveAll(storage: SharingStorage, records: List<PhoneAlarmRecord>) = storage.writeList(STORAGE_KEY, records)
     }
 }
 
@@ -134,13 +135,17 @@ class AndroidPhoneAlarmSource(
     fun activeRecords(nowMs: Long = System.currentTimeMillis()): List<PhoneAlarmRecord> = synchronized(lock) {
         val loaded = PhoneAlarmRecord.loadAll(storage)
         val kept = loaded.filter { it.isRepeating || it.state == PhoneAlarmRecord.STATE_ALERTING || it.firesAtMs > nowMs }
-            .sortedBy { it.firesAtMs }.take(PhoneAlarmRecord.MAXIMUM)
+            .sortedBy { it.firesAtMs }
         if (kept != loaded) PhoneAlarmRecord.saveAll(storage, kept)
         kept
     }
 
     override fun alarms(nowMs: Long, zoneId: ZoneId): List<JsonObject> =
-        if (canScheduleExactAlarms) activeRecords(nowMs).map { it.toWireJson(zoneId) } else emptyList()
+        if (canScheduleExactAlarms) {
+            // One that rang and wasn't stopped is in the past, and must not take the place of one to come.
+            activeRecords(nowMs).sortedBy { it.state == PhoneAlarmRecord.STATE_ALERTING }
+                .take(PhoneAlarmRecord.MAXIMUM).map { it.toWireJson(zoneId) }
+        } else emptyList()
 
     override suspend fun apply(change: PhoneChange, nowMs: Long): PhoneAlarmApplyResult {
         val f = change.fields
@@ -192,16 +197,11 @@ class AndroidPhoneAlarmSource(
         } catch (_: SecurityException) {
             throw PhoneAlarmError.Denied()
         }
-        val evicted = synchronized(lock) {
+        synchronized(lock) {
             val active = PhoneAlarmRecord.loadAll(storage)
                 .filter { it.id != record.id && (it.isRepeating || it.state == PhoneAlarmRecord.STATE_ALERTING || it.firesAtMs > nowMs) }
-            val combined = active + record
-            val overflow = (combined.size - PhoneAlarmRecord.MAXIMUM).coerceAtLeast(0)
-            val dropped = combined.take(overflow)
-            PhoneAlarmRecord.saveAll(storage, combined.drop(overflow))
-            dropped
+            PhoneAlarmRecord.saveAll(storage, active + record)
         }
-        evicted.forEach { cancelPlatformAlarm(it.id) }
         return record.id
     }
 

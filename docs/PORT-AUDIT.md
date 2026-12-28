@@ -100,6 +100,10 @@ muted or open chat, 20 saved places, 6 kinds of shop, 20 unsent shop entries,
 - **More time than iOS for a bot's picture, on purpose.** Storing one gets an upload's time, two minutes or more by size (`BotProfilesApi.setAvatar`, iOS 30 s).
 - **Attachments over 100 MB.** iOS offers up to 256 MB, sent as base64 in one socket message. OkHttp allows 16 MB per message, so Android uploads larger files to `/api/files/upload-stream`, which takes 100 MB (`Connection.uploadFile`).
 
+**Calendar, phone and health sync**
+
+- **Larger limits than iOS, on purpose.** 20,000 events and 10,000 reminders (iOS 4,000 and 1,000), ten alarms of an event (iOS five), and hourly health values for the whole chosen history (iOS the last 30 days). What the host refuses or cuts is the same on both: 200 contacts, 50 alarms, 50 shortcuts, 100 calendars and 2,000 characters of notes.
+
 **Workspace folder**
 
 - **The rest of iOS' file actions.** New Folder, New File, text editing, Rename, Move, Duplicate, Copy/Paste, Upload and Delete are built (`ui/WorkspaceEdits.kt`, `ui/WorkspaceUpload.kt`, `ui/WorkspaceEditorScreen.kt`). Missing: dragging an entry onto a folder to move it, search, file tabs, syntax colours, the Markdown toolbar, hidden configuration values, and editing from Artifacts or chat cards. On purpose, an upload stops at a failure that isn't about one file, where iOS tries the rest, and Replace It sends the date of the version it replaces, where iOS sends none.
