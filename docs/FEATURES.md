@@ -2414,7 +2414,8 @@ for you (Android asks once for install permission; the system installer
 still confirms). Two channels: **Stable** follows the latest non-draft,
 non-prerelease release; **Pre-release** follows the highest SemVer among
 recent releases, so a newer stable is never hidden behind an older
-prerelease.
+prerelease. A pre-release tag written without a dot (`v0.3.1-rc2`, as this
+project tags them) is compared by its number, so rc10 is newer than rc9.
 
 - Checks run automatically when the main app opens and is unlocked, at most
   once every 6 hours, and manually via **Check for Updates** (never when
