@@ -2408,6 +2408,7 @@
     <string name="l_d94dfbe57732" formatted="false">"表示を減らす"</string>
     <string name="l_d94e7bf80c85" formatted="false">"もう知っていたと回答"</string>
     <string name="l_d962169fedab" formatted="false">"この承認リクエストは無効になりました。"</string>
+    <string name="l_d97d1ee339e4" formatted="false">"表示"</string>
     <string name="l_d985c9693aea" formatted="false">"ヘルプとプライバシー"</string>
     <string name="l_d999aeb0545f" formatted="false">"解決済み"</string>
     <string name="l_d99c1d067fbf" formatted="false">"一時停止中：ホストが位置情報データを拒否しました（%s）。"</string>

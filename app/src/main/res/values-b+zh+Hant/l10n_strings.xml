@@ -3058,6 +3058,7 @@
     <string name="l_d94e7bf80c85" formatted="false">"你說已經知道了"</string>
     <string name="l_d962169fedab" formatted="false">"此核准請求已失效。"</string>
     <string name="l_d96e5b2dd07c" formatted="false">"穩定"</string>
+    <string name="l_d97d1ee339e4" formatted="false">"顯示"</string>
     <string name="l_d985c9693aea" formatted="false">"說明與隱私權"</string>
     <string name="l_d999aeb0545f" formatted="false">"已解決"</string>
     <string name="l_d99c1d067fbf" formatted="false">"已暫停：主機拒絕了位置資料（%s）。"</string>

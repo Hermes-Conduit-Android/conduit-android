@@ -2484,6 +2484,7 @@
     <string name="l_d94dfbe57732" formatted="false">"Afficher moins"</string>
     <string name="l_d94e7bf80c85" formatted="false">"Vous avez dit que vous le saviez déjà"</string>
     <string name="l_d962169fedab" formatted="false">"Cette approbation n'est plus active."</string>
+    <string name="l_d97d1ee339e4" formatted="false">"Afficher"</string>
     <string name="l_d985c9693aea" formatted="false">"Aide et confidentialité"</string>
     <string name="l_d999aeb0545f" formatted="false">"Résolus"</string>
     <string name="l_d99c1d067fbf" formatted="false">"En pause : l'hôte a refusé les données de position (%s)."</string>

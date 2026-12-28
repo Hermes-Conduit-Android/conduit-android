@@ -2522,6 +2522,7 @@
     <string name="l_d94dfbe57732" formatted="false">"Показать меньше"</string>
     <string name="l_d94e7bf80c85" formatted="false">"Вы ответили, что уже знали"</string>
     <string name="l_d962169fedab" formatted="false">"Этот запрос разрешения больше не активен."</string>
+    <string name="l_d97d1ee339e4" formatted="false">"Показать"</string>
     <string name="l_d985c9693aea" formatted="false">"Помощь и конфиденциальность"</string>
     <string name="l_d999aeb0545f" formatted="false">"Решённые"</string>
     <string name="l_d99c1d067fbf" formatted="false">"Приостановлено: хост отклонил данные геопозиции (%s)."</string>

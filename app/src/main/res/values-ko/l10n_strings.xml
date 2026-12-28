@@ -2408,6 +2408,7 @@
     <string name="l_d94dfbe57732" formatted="false">"간략히 보기"</string>
     <string name="l_d94e7bf80c85" formatted="false">"이미 알고 있었다고 답함"</string>
     <string name="l_d962169fedab" formatted="false">"이 승인 요청은 더 이상 활성 상태가 아니에요."</string>
+    <string name="l_d97d1ee339e4" formatted="false">"보기"</string>
     <string name="l_d985c9693aea" formatted="false">"도움말 및 개인정보"</string>
     <string name="l_d999aeb0545f" formatted="false">"해결됨"</string>
     <string name="l_d99c1d067fbf" formatted="false">"일시 정지됨: 호스트가 위치 데이터를 거부했습니다(%s)."</string>
