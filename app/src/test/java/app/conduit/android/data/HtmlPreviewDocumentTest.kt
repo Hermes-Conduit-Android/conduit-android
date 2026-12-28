@@ -147,6 +147,19 @@ class HtmlPreviewDocumentTest {
     }
 
     @Test
+    fun `only published pages get the click gated file promise before their own scripts`() {
+        val html = "<script>own()</script>"
+        val page = HtmlPreviewDocument.framed(html, theme, storage = true, fileToken = "birch")
+        assertTrue(page.indexOf("window.hermes.openFile=function(path)") in 0 until page.indexOf("own()"))
+        assertTrue("conduit-file://open/birch/" in page)
+        assertTrue("e.isTrusted" in page && "phase(click)" in page)
+        assertTrue("return new Promise" in page.substringAfter("window.hermes.openFile="))
+        assertTrue("encodeURIComponent(path)" in page && "window.__conduitPage=" in page)
+        assertTrue("frame-src 'none'" in page)
+        assertFalse("openFile" in HtmlPreviewDocument.framed(html, theme))
+    }
+
+    @Test
     fun `inline heights are clamped to the message`() {
         assertEquals(60f, HtmlPreviewDocument.clampedInlineHeight(4f))
         assertEquals(280f, HtmlPreviewDocument.clampedInlineHeight(279.2f))

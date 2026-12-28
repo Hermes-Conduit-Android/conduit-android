@@ -99,6 +99,9 @@ class PagesApi(
     private val http: DashboardHttp,
     private val profileQuery: () -> List<Pair<String, String>>,
 ) {
+    internal suspend fun listedFile(path: String): ArtifactFile =
+        ArtifactsApi(http).listedFile(path, profileQuery())
+
     /** Every page, the one updated last first. */
     suspend fun list(): List<ConduitPage> =
         (http.json("GET", PATH, profileQuery(), callTimeoutMs = STORE_TIMEOUT_MS)["pages"] as? JsonArray
@@ -186,6 +189,9 @@ class PagesApi(
         /** How long one read, save or delete may take: saved data's calls wait in line, so a stalled one would hold up the rest. */
         const val STORE_TIMEOUT_MS = 30_000L
 
+        /** Finding a page's file and reading all of it, which can be 16 MB on a phone's connection. */
+        internal const val FILE_TIMEOUT_MS = 120_000L
+
         // The host's own rules (`page_store.py` PAGE_ID, DATA_KEY).
         private val PAGE_ID = Regex("[a-z0-9-]{3,64}")
         private val DATA_KEY = Regex("""(?!\.{1,2}$)[A-Za-z0-9._-]{1,128}""")
@@ -203,6 +209,8 @@ class PageStorage(private val api: PagesApi, private val pageId: String, private
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val order = Mutex()
     private var held: JsonObject? = null
+
+    internal suspend fun listedFile(path: String): ArtifactFile = api.listedFile(path)
 
     /** Runs one call and answers with its result as JSON text, or the reason it failed as a JSON string. */
     fun launch(op: String, key: String, value: String?, answer: (ok: Boolean, json: String) -> Unit) {

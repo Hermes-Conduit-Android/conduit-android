@@ -3,6 +3,7 @@ package app.conduit.android.ui
 import app.conduit.android.data.tr
 import android.content.Intent
 import android.graphics.Color as AndroidColor
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.Message
@@ -14,6 +15,7 @@ import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -43,6 +45,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,14 +59,24 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import app.conduit.android.data.ArtifactFailure
+import app.conduit.android.data.ArtifactFile
 import app.conduit.android.data.HtmlPreviewDocument
 import app.conduit.android.data.PageStorage
+import app.conduit.android.data.PagesApi
 import app.conduit.android.ui.theme.ConduitColors
 import java.util.Locale
+import java.util.UUID
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonPrimitive
 
 /**
@@ -195,7 +208,8 @@ internal fun PreviewPageCard(
         ) {
             key(html) {
                 PreviewWebView(
-                    html = HtmlPreviewDocument.framed(html, theme, storage = storage != null),
+                    html = html,
+                    theme = theme,
                     storage = storage,
                     onHeight = { cssPixels ->
                         heightDp = HtmlPreviewDocument.clampedInlineHeight(cssPixels.toFloat()).dp
@@ -340,16 +354,21 @@ internal fun PreviewFileCard(
  * The page an agent's HTML draws in. Nothing it stores outlives it, no window
  * opens on its own, navigation leaves for the browser, and its only message to
  * the app is its height (iOS `HTMLPreviewWebView`, HTMLPreviewBlock.swift:783-925),
- * and for a published page the calls that save its own data ([storage]).
+ * and for a published page the calls that save its own data ([storage]) and ask
+ * for a file to be opened ([PageFileBridge]).
  */
 @Composable
 internal fun PreviewWebView(
     html: String,
+    theme: HtmlPreviewDocument.HtmlPreviewTheme,
     onHeight: (Int) -> Unit,
     onFailed: () -> Unit,
     modifier: Modifier = Modifier,
     storage: PageStorage? = null,
-) {
+) = key(storage, html, theme) {
+    val scope = rememberCoroutineScope()
+    val files = storage?.let { remember { PageFileBridge(it::listedFile) } }
+    if (files != null) PageFileDialog(files.file, files::dismiss)
     AndroidView(
         factory = { ctx ->
             WebView(ctx).apply {
@@ -402,6 +421,17 @@ internal fun PreviewWebView(
                 webViewClient = object : WebViewClient() {
                     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                         val url = request.url
+                        if (files != null && url.scheme == "conduit-file") {
+                            val mainFrame = request.isForMainFrame
+                            val gesture = request.hasGesture()
+                            scope.launch {
+                                val script = files.request(url, mainFrame, gesture) { message ->
+                                    Toast.makeText(ctx, message, Toast.LENGTH_LONG).show()
+                                }
+                                if (script != null) view.evaluateJavascript(script, null)
+                            }
+                            return true
+                        }
                         // A navigation without a URL is the page's own load;
                         // anything else is cancelled, and a link the user
                         // tapped opens in the browser (iOS navigationDecision,
@@ -424,14 +454,8 @@ internal fun PreviewWebView(
                         return true
                     }
                 }
-                tag = html
-                loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
-            }
-        },
-        update = { view ->
-            if (view.tag != html) {
-                view.tag = html
-                view.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
+                val page = HtmlPreviewDocument.framed(html, theme, storage != null, files?.token.orEmpty())
+                loadDataWithBaseURL(null, page, "text/html", "UTF-8", null)
             }
         },
         onRelease = { view ->
@@ -444,12 +468,48 @@ internal fun PreviewWebView(
     )
 }
 
+/** A frame can target the main window. Only the injected top-level click handler knows this route. */
+internal class PageFileBridge(private val load: suspend (String) -> ArtifactFile) {
+    val token = UUID.randomUUID().toString()
+    private var loading = false
+    var file by mutableStateOf<ArtifactFile?>(null)
+        private set
+
+    fun dismiss() { file = null }
+
+    suspend fun request(url: Uri, mainFrame: Boolean, gesture: Boolean, notify: (String) -> Unit): String? {
+        if (!mainFrame || !url.toString().startsWith("${HtmlPreviewDocument.fileRoute}$token/")) return null
+        val id = url.lastPathSegment ?: return null
+        fun reject(message: String) = pageAnswer(id, false, JsonPrimitive(message).toString())
+        if (!gesture) return reject("Tap to open a file")
+        if (loading || file != null) return reject("Another file is already open")
+        val path = url.encodedQuery?.let { Uri.decode(it) } ?: return reject("Expected a file path")
+        loading = true
+        try {
+            file = withTimeoutOrNull(PagesApi.FILE_TIMEOUT_MS) {
+                withContext(Dispatchers.IO) { load(path) }
+            } ?: throw ArtifactFailure(tr("Artifacts couldn't load"))
+            return pageAnswer(id, true, "true")
+        } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
+            val message = (e as? ArtifactFailure)?.message ?: tr("Artifacts couldn't load")
+            notify(message)
+            return reject(message)
+        } finally {
+            loading = false
+        }
+    }
+}
+
+private fun pageAnswer(id: String, ok: Boolean, json: String) =
+    "window.__conduitPage(${JsonPrimitive(id)},$ok,${JsonPrimitive(json)})"
+
 /** `window.hermes.storage`'s calls from a page's script; [run] evaluates each answer in the page. */
 internal class PageStorageBridge(private val storage: PageStorage, private val run: (script: String) -> Unit) {
     @JavascriptInterface
     fun call(id: String, op: String, key: String, value: String?) {
         // Both go in as string literals, so nothing a page saved can run as script.
-        storage.launch(op, key, value) { ok, json -> run("window.__conduitPage(${JsonPrimitive(id)},$ok,${JsonPrimitive(json)})") }
+        storage.launch(op, key, value) { ok, json -> run(pageAnswer(id, ok, json)) }
     }
 }
 

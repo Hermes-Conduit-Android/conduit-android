@@ -22,6 +22,8 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.core.content.FileProvider
 import androidx.test.core.app.ApplicationProvider
+import app.conduit.android.data.ArtifactFailure
+import app.conduit.android.data.ArtifactFile
 import app.conduit.android.data.PageStore
 import app.conduit.android.data.PagesApi
 import app.conduit.android.net.AuthMode
@@ -32,6 +34,8 @@ import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.Dispatcher
@@ -40,6 +44,7 @@ import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -87,6 +92,66 @@ class PagesUiTest {
 
     private fun waitFor(text: String) = composeRule.waitUntil(10_000) {
         composeRule.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
+    }
+
+    @Test fun `only a main frame gesture on this page can offer one file at a time`() = runBlocking {
+        val reads = mutableListOf<String>()
+        val bridge = PageFileBridge { path ->
+            reads += path
+            ArtifactFile(byteArrayOf(1), "leaf.pdf")
+        }
+        val url = "conduit-file://open/${bridge.token}/one?%2Fout%2Fa%2Bb%20%23%3F.pdf"
+        suspend fun request(route: String = url, main: Boolean = true, tap: Boolean = true) =
+            bridge.request(Uri.parse(route), main, tap) { error(it) }
+        assertNull(request(url.replace("conduit-file", "https")))
+        assertNull(request(url.replace(bridge.token, "other")))
+        assertNull(request(main = false))
+        assertTrue(request(tap = false)!!.contains("Tap to open"))
+        assertTrue(reads.isEmpty())
+        assertEquals("""window.__conduitPage("one",true,"true")""", request())
+        assertTrue(request(url.replace("/one?", "/two?"))!!.contains("Another file"))
+        assertEquals(listOf("/out/a+b #?.pdf"), reads)
+        bridge.dismiss()
+        assertEquals("""window.__conduitPage("one",true,"true")""", request())
+    }
+
+    @Test fun `a second tap while downloading cannot replace the first request`() = runBlocking {
+        val started = CompletableDeferred<Unit>()
+        val download = CompletableDeferred<ArtifactFile>()
+        val bridge = PageFileBridge {
+            check(started.complete(Unit))
+            download.await()
+        }
+        suspend fun tap(id: String) = bridge.request(
+            Uri.parse("conduit-file://open/${bridge.token}/$id?$id.pdf"), true, true,
+        ) { error(it) }
+        val first = async { tap("first") }
+        started.await()
+        assertTrue(tap("second")!!.contains("Another file"))
+        download.complete(ArtifactFile(byteArrayOf(1), "first.pdf"))
+        assertEquals("""window.__conduitPage("first",true,"true")""", first.await())
+        assertEquals("first.pdf", bridge.file?.name)
+    }
+
+    @Test fun `a delivered file offers the three actions and can be dismissed`() {
+        var dismissed = false
+        composeRule.setContent { PageFileDialog(ArtifactFile(byteArrayOf(1), "leaf.pdf")) { dismissed = true } }
+        for (label in listOf("leaf.pdf", "Open", "Save to Files", "Share")) {
+            composeRule.onNodeWithText(label).assertIsDisplayed()
+        }
+        composeRule.onNodeWithText("Cancel").performClick()
+        assertTrue(dismissed)
+    }
+
+    @Test fun `a file error reaches the user and page and releases the next request`() = runBlocking {
+        val bridge = PageFileBridge { throw ArtifactFailure("Gone") }
+        val url = Uri.parse("conduit-file://open/${bridge.token}/one?leaf.pdf")
+        val messages = mutableListOf<String>()
+        repeat(2) {
+            val answer = bridge.request(url, true, true) { messages += it }
+            assertTrue(answer!!.contains("Gone") && answer.contains(",false,"))
+        }
+        assertEquals(listOf("Gone", "Gone"), messages)
     }
 
     @Test fun `a page is deleted only after a yes`() {
