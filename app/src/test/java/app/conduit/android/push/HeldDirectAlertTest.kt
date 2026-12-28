@@ -257,6 +257,14 @@ class HeldDirectAlertTest {
         assertEquals(0, shown())
     }
 
+    @Test fun `an invite answered from its list settles the invite, not a reply in that room`() {
+        val answered = OpenedChat(profile = null, roomId = "room-1", invitesOnly = true)
+        fun alert(type: String) = DirectAlert(id = type, type = type, profile = "default", sessionId = null, roomId = "room-1")
+        assertTrue(VisibleChat.settles(answered, alert("room.invite")))
+        assertFalse(VisibleChat.settles(answered, alert("response.ready")))
+        assertTrue(VisibleChat.settles(OpenedChat(profile = null, roomId = "room-1"), alert("response.ready")))
+    }
+
     @Test fun `a held approval waits for the chat that can answer it, not the overlay or a work row`() = scene {
         waiting = approval
         inUse = true
@@ -378,6 +386,7 @@ class HeldDirectAlertTest {
         assertFalse(notifier.holdsForForeground(alert("response.ready", "chat-a")))
         assertTrue(notifier.holdsForForeground(alert("response.ready", "chat-b")))
         assertFalse("a call rings", notifier.holdsForForeground(alert("call.requested", "chat-b")))
+        assertFalse("a phone change syncs at once", notifier.holdsForForeground(alert("phone.changes", "chat-b")))
         inUse = false
         assertFalse(notifier.holdsForForeground(alert("response.ready", "chat-b")))
     }

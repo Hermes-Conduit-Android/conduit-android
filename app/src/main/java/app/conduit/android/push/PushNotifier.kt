@@ -189,6 +189,8 @@ data class OpenedChat(
     val workRef: String? = null,
     val roomId: String? = null,
     val includeWaiting: Boolean = false,
+    /** A group invite was answered without opening the room, so only the invite counts as seen. */
+    val invitesOnly: Boolean = false,
 )
 
 /**
@@ -319,6 +321,7 @@ object VisibleChat {
      * question is settled only by the screen that can answer it, not by the overlay, a pane beside or a work row.
      */
     fun settles(opened: OpenedChat, alert: DirectAlert): Boolean {
+        if (opened.invitesOnly && alert.type != "room.invite") return false
         val room = (alert.roomId ?: (alert.room?.get("id") as? JsonPrimitive)?.contentOrNull).clean()
         val ids = (listOfNotNull(alert.sessionId, alert.durableSessionId) + alert.sessionIds).cleanSet()
         if (!opened.includeWaiting && alert.type in NotificationTracker.WAITING_TYPES &&
@@ -458,7 +461,7 @@ class PushNotifier(
     /** Clears notifications for group room [roomId]: non-waiting on view, invites-only on answer, all on disband. */
     fun clearForRoom(roomId: String, includeWaiting: Boolean = false, invitesOnly: Boolean = false) =
         cancelTracked {
-            onChatOpened(OpenedChat(profile = null, roomId = roomId, includeWaiting = includeWaiting))
+            onChatOpened(OpenedChat(profile = null, roomId = roomId, includeWaiting = includeWaiting, invitesOnly = invitesOnly))
             tracker.takeForRoom(roomId, includeWaiting, invitesOnly, dashboardIdProvider())
         }
 
@@ -744,7 +747,8 @@ class PushNotifier(
      * watcher keeps this one unclaimed and it shows once the app is left, if still unseen.
      */
     fun holdsForForeground(alert: DirectAlert): Boolean {
-        if (alert.type == "call.requested" || !isAppInForeground() || !store.notificationPreferences.allows(alert.type)) return false
+        // A call rings, and a phone change syncs, whatever is on screen.
+        if (alert.type == "call.requested" || alert.type == "phone.changes" || !isAppInForeground() || !store.notificationPreferences.allows(alert.type)) return false
         val routing = directRouting(alert)
         val dashboardId = routing.string("dashboard_id").clean() ?: dashboardIdProvider().clean()
         return sameDashboard(dashboardId) && !chatOnScreen(alert.type, routing, trackedSessionIds(routing), dashboardId)

@@ -1107,7 +1107,7 @@ class DirectHostPushWatcher(
             isNewAssistantReply(previews[session.id], currentCursor, allowEqualTimestamp = sameTick)
         }
         val mutedSessionIds = if (hasAssistantCandidate && isSupported(MUTED_CHATS_PATH, nowMs, profile)) {
-            fetchMutedSessionIds(profile, nowMs) ?: emptySet()
+            fetchMutedSessionIds(profile, nowMs)
         } else {
             emptySet()
         }
@@ -1142,7 +1142,7 @@ class DirectHostPushWatcher(
             val sameTick = ts == currentCursor
             if (!isNewAssistantReply(preview, currentCursor, allowEqualTimestamp = sameTick)) continue
             if (isSilentBody(preview.text)) continue
-            if (session.id in mutedSessionIds) continue
+            if (mutedSessionIds?.contains(session.id) == true) continue
 
             val alertId = sessionReplyAlertId(profile, session.id, preview.atSeconds ?: session.activitySeconds)
             if (hasSeenScoped(alertId)) continue
@@ -1154,6 +1154,8 @@ class DirectHostPushWatcher(
             }
             if (replyCursorGeneration != startGeneration) return PollOutcome.Ok(dispatched)
             if (decision?.quiet == true) continue
+            // Read again after the lookup: the chat may have been opened meanwhile.
+            if (hasSeenScoped(alertId)) continue
 
             val alert = sessionReplyAlert(
                 session = session,
@@ -1162,9 +1164,12 @@ class DirectHostPushWatcher(
                 place = decision?.place,
                 profileName = profileName,
             )
-            if (isHeld(alert)) {
+            // A mute lookup that failed leaves a held reply held, as it may be muted.
+            if (isHeld(alert) || (mutedSessionIds == null && heldAlerts.containsKey(alert.id))) {
                 hold(alert)
-                heldFrom = heldFrom ?: ts
+                // The reply's own time, which can be before the chat's last activity: the next sweep compares both with the cursor.
+                val at = minOf(preview.atSeconds ?: ts, ts)
+                heldFrom = minOf(heldFrom ?: at, at)
                 // Its message count stays as it was, so a reply at the cursor's own time is read again.
                 priorCount?.let { prior -> synchronized(stateLock) { lastSeenMessageCounts["$cursorKey:${session.id}"] = prior } }
                 continue
