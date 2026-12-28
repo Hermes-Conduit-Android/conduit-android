@@ -67,8 +67,13 @@ class ReplyMediaServiceTest {
         assertEquals(30_000L, state().position); assertEquals(0f, state().playbackSpeed); assertEquals(PlaybackState.STATE_PAUSED, state().state)
         assertEquals("Resume", buttons()[1])
 
-        report(ReplyState.Playing, ReplyProgress(30_000, null))
-        assertFalse(state() offers PlaybackState.ACTION_SEEK_TO); assertEquals(0L, length()); assertEquals(4, buttons().size)
+        // Before its first sound: the length already, and a clock that stands still.
+        report(ReplyState.Preparing, ReplyProgress(0, 90_000, speed = 0f, estimated = true, reachMs = 0))
+        assertFalse(state() offers PlaybackState.ACTION_SEEK_TO); assertEquals(90_000L, length()); assertEquals(4, buttons().size)
+        assertEquals(0L, state().position); assertEquals(0f, state().playbackSpeed)
+        // And while the rest still arrives.
+        report(ReplyState.Playing, ReplyProgress(1_000, 90_000, estimated = true, reachMs = 5_000))
+        assertTrue(state() offers PlaybackState.ACTION_SEEK_TO); assertEquals(90_000L, length())
 
         report(ReplyState.Playing, ReplyProgress(null))
         assertEquals(listOf("Back one sentence", "Pause", "Forward one sentence", "Stop"), buttons())

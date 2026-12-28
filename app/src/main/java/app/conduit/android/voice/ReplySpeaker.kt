@@ -72,6 +72,11 @@ class ReplySpeaker(
     private var onEnd: ((Outcome) -> Unit)? = null
     /** Set for a reply that can be moved about: only its audio is kept. */
     private var onSeekable: (() -> Unit)? = null
+    /** What such a reply has been given to read, how much of it [expect] counted, and how long that will take. */
+    private val words = StringBuilder()
+    private var counted = 0
+    private var letters = 0
+    @Volatile private var expectedMs = 0L
     private var output = VoiceSpeechOutput.OnDevice
     /** Read, as the same reply, once the words being read have ended. */
     private var afterwards = ""
@@ -116,6 +121,7 @@ class ReplySpeaker(
         fun append(text: String) {
             if (closed || finishSent) return
             commands.trySend(Command.Append(text))
+            if (gen == generation) expect(text)
         }
 
         /** Ends the reply and waits for the speech to finish. */
@@ -123,6 +129,7 @@ class ReplySpeaker(
             if (closed || finishSent) return
             finishSent = true
             commands.trySend(Command.Finish)
+            if (gen == generation) expect("", isAll = true)
         }
 
         /** Stops this reply (and only this reply). */
@@ -369,20 +376,45 @@ class ReplySpeaker(
         stopInternal()
     }
 
-    /** Null while there is nothing to move about in, and always for a reply begun without [onSeekable]. */
+    /** Null only for a reply begun without [onSeekable]. Before there is audio it is at 0 and can't be moved. */
     val progress: ReplyProgress?
         get() {
             if (onSeekable == null) return null
-            if (deviceStream != null) return ReplyProgress(positionMs = null)
-            val streamed = synchronized(playerLock) { pcm }
-            if (streamed != null) return (streamed as? KeptPcmPlayer)?.progress
-            val p = player?.takeIf { playerReady } ?: return null
-            return runCatching { ReplyProgress(p.currentPosition.toLong(), p.duration.toLong().takeIf { it > 0 }, rate) }.getOrNull()
+            if (deviceStream != null || output == VoiceSpeechOutput.OnDevice) return ReplyProgress(positionMs = null)
+            (synchronized(playerLock) { pcm } as? KeptPcmPlayer)?.progress?.let { return it }
+            return player?.takeIf { playerReady }?.runCatching {
+                val at = currentPosition.toLong()
+                // A length the phone can't tell stays an estimate.
+                if (duration > 0) ReplyProgress(at, duration.toLong(), rate)
+                else ReplyProgress(at, maxOf(expectedMs, at), rate, estimated = true, reachMs = 0L)
+            }?.getOrNull() ?: waiting(expectedMs)
         }
+
+    private fun waiting(durationMs: Long) = ReplyProgress(0L, durationMs, speed = 0f, estimated = true, reachMs = 0L)
+
+    /** What [progress] will be at first when [text] is read, for a reading that has yet to begin. */
+    fun progressBefore(text: String, output: VoiceSpeechOutput): ReplyProgress =
+        if (output == VoiceSpeechOutput.OnDevice || backend() == null) ReplyProgress(positionMs = null)
+        else waiting(SpeechLength.ofLetters(SpeechLength.letters(text), output))
+
+    /** Text still being written raises the length in steps of an eighth, not with every word. */
+    private fun expect(text: String, isAll: Boolean = false) {
+        if (onSeekable == null || output == VoiceSpeechOutput.OnDevice) return
+        words.append(text)
+        val more = words.length - counted
+        if (more == 0 || !isAll && counted > 0 && more < maxOf(80, counted / 8)) return
+        val grows = counted > 0
+        counted = words.length
+        letters = SpeechLength.letters(words.toString())
+        val ms = SpeechLength.ofLetters(letters, output)
+        if (ms <= expectedMs) return
+        synchronized(playerLock) { expectedMs = ms; (pcm as? KeptPcmPlayer)?.expect(ms) }
+        if (grows) onSeekable?.invoke()
+    }
 
     /** Moves to [ms], or as far towards it as there is audio. */
     fun seekTo(ms: Long) {
-        if (progress?.bySentence != false) return
+        if ((progress?.reachMs ?: 0L) == 0L) return
         val streamed = synchronized(playerLock) { pcm }
         if (streamed != null) (streamed as? KeptPcmPlayer)?.seekTo(ms)
         else runCatching { player?.run { seekTo(ms.coerceIn(0L, duration.toLong().coerceAtLeast(0L)), MediaPlayer.SEEK_CLOSEST) } }
@@ -432,6 +464,7 @@ class ReplySpeaker(
 
     private fun clear() {
         onStart = null; onEnd = null; onSeekable = null
+        words.setLength(0); counted = 0; letters = 0; expectedMs = 0L
         isSpeaking = false; isPaused = false
         afterwards = ""; isPart = false
         synchronized(playerLock) {
@@ -470,7 +503,11 @@ class ReplySpeaker(
         if (gen != generation) return false
         if (startedSpeaking) return true
         val progressed = pcm?.hasPlaybackStarted() == true
-        if (progressed) startedSpeaking = true
+        if (progressed) {
+            startedSpeaking = true
+            // The player tells of its first sound only once, and this was it.
+            if (onSeekable != null) handler.post { if (gen == generation) onStart?.invoke() }
+        }
         progressed
     }
 
@@ -514,7 +551,7 @@ class ReplySpeaker(
         if (gen != generation || pcmDiscarded) return null
         pcm?.let { return it }
         val player = if (onSeekable == null) PcmStreamPlayer(audioUsage, onPlaybackStarted = { started(gen) })
-        else KeptPcmPlayer(audioUsage, { started(gen) }, { seekable(gen) }) { KeptPcmPlayer.openFile(appContext) }
+        else KeptPcmPlayer(audioUsage, { started(gen) }, { seekable(gen) }) { KeptPcmPlayer.openFile(appContext) }.also { it.expect(expectedMs) }
         player.start(sampleRate, rate)
         if (isPaused) player.pause()
         pcm = player
@@ -569,6 +606,7 @@ class ReplySpeaker(
 
     private suspend fun drainPcm(gen: Long) {
         val p = synchronized(playerLock) { if (gen == generation) pcm else null } ?: return
+        if (p is KeptPcmPlayer) SpeechLength.learn(output, letters, p.arrivedMs)
         try {
             p.drainAndFinish()
         } catch (e: CancellationException) {
@@ -868,7 +906,7 @@ class ReplySpeaker(
                     p.setOnPreparedListener { mp ->
                         if (gen != generation || !continuation.isActive) return@setOnPreparedListener
                         playerReady = true
-                        if (onSeekable != null) seekable(gen)
+                        if (onSeekable != null) { SpeechLength.learn(output, letters, mp.duration.toLong()); seekable(gen) }
                         // Being given a speed starts a prepared player, so a paused one gets it on resume.
                         if (isPaused) return@setOnPreparedListener
                         runCatching { mp.playbackParams = mp.playbackParams.setSpeed(rate) }

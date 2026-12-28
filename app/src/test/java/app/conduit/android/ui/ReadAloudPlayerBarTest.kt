@@ -9,11 +9,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeRight
@@ -22,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import app.conduit.android.voice.HeldAudioTrack
 import app.conduit.android.voice.PcmHermes
 import app.conduit.android.voice.ReadAloudController
+import app.conduit.android.voice.SpeechLength
 import app.conduit.android.voice.VoicePrefs
 import app.conduit.android.voice.VoiceSpeechOutput
 import app.conduit.android.voice.startPhoneVoice
@@ -46,7 +50,7 @@ class ReadAloudPlayerBarTest {
     private val prefs = VoicePrefs(app).apply { speechOutput = VoiceSpeechOutput.Hermes }
     private val controller = ReadAloudController(app, prefs) { hermes }
 
-    @After fun tearDown() { controller.release(); HeldAudioTrack.reset(); ShadowTextToSpeech.reset() }
+    @After fun tearDown() { controller.release(); HeldAudioTrack.reset(); ShadowTextToSpeech.reset(); SpeechLength.forget() }
 
     private fun idle() = shadowOf(Looper.getMainLooper()).idle()
     private fun show(width: Int = 360, fontScale: Float = 1f) = rule.setContent {
@@ -58,12 +62,29 @@ class ReadAloudPlayerBarTest {
         controller.toggle("m1", "A long answer with a title that doesn't fit on one line."); idle()
         hermes.arrive(40); HeldAudioTrack.play(5_000); controller.togglePause()
     }
-    private fun allArrived() { hermes.whole.complete(true); HeldAudioTrack.waitUntil("the length") { controller.progress?.durationMs != null }; rule.waitForIdle() }
+    private fun allArrived() { hermes.whole.complete(true); HeldAudioTrack.waitUntil("the length") { controller.progress?.estimated == false }; rule.waitForIdle() }
 
-    @Test fun `the buttons come first and the seek bar once all has arrived`() {
+    @Test fun `the bar comes with the card, which keeps its height, and can be dragged as far as the audio has arrived`() {
         show(); button("Back 15 seconds").assertDoesNotExist()
-        readTo5Of40(); rule.waitForIdle()
-        button("Playback position").assertDoesNotExist()
+        // 1,000 letters are likely to take 65 seconds.
+        controller.toggle("m1", "All of it. ".repeat(100).take(1_000)); rule.waitForIdle()
+        button("Playback position").assert(hasStateDescription("0:00 / ~1:05")).assertIsNotEnabled()
+        button("Back 15 seconds").assertIsNotEnabled(); button("Forward 15 seconds").assertIsNotEnabled()
+        val height = rule.onRoot().fetchSemanticsNode().size.height
+        button("Playback position").performTouchInput { swipeRight() }; rule.waitForIdle(); assertEquals(0L, controller.positionMs)
+
+        idle(); hermes.arrive(20); HeldAudioTrack.play(5_000); controller.togglePause(); rule.waitForIdle()
+        button("Playback position").assert(hasStateDescription("0:05 / ~1:05")).assertIsEnabled()
+        button("Playback position").performTouchInput { down(center); moveTo(centerRight) }; rule.waitForIdle()
+        button("Playback position").assert(hasStateDescription("0:20 / ~1:05")); assertEquals(5_000L, controller.positionMs)
+        button("Playback position").performTouchInput { up() }; rule.waitForIdle(); assertEquals(20_000L, controller.positionMs)
+        assertEquals(height, rule.onRoot().fetchSemanticsNode().size.height)
+        allArrived(); button("Playback position").assert(hasStateDescription("0:20 / 0:20"))
+        assertEquals(height, rule.onRoot().fetchSemanticsNode().size.height)
+    }
+
+    @Test fun `the buttons move it and the bar follows`() {
+        show(); readTo5Of40(); rule.waitForIdle()
         button("Forward 15 seconds").performClick(); assertEquals(20_000L, controller.positionMs)
         button("Back 15 seconds").performClick(); assertEquals(5_000L, controller.positionMs)
         allArrived(); button("Playback position").assert(hasStateDescription("0:05 / 0:40"))

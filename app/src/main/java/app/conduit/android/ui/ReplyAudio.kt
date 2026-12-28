@@ -240,17 +240,26 @@ internal fun AudioPosition(clip: AudioClip) {
     )
 }
 
-/** A slider with the time beside it, in milliseconds, for a clip and for Read Aloud. */
+/** A slider with the time beside it, in milliseconds, for a clip and for Read Aloud, whose length may still be [estimated]. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun SeekBar(position: Long, duration: Long, onDrag: (Long) -> Unit, onDrop: () -> Unit, modifier: Modifier = Modifier) {
+internal fun SeekBar(
+    position: Long,
+    duration: Long,
+    onDrag: (Long) -> Unit,
+    onDrop: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    estimated: Boolean = false,
+) {
     val label = tr("Playback position")
-    val time = "${mediaClock((position / 1000).toInt())} / ${mediaClock((duration / 1000).toInt())}"
+    val time = "${mediaClock((position / 1000).toInt())} / ${if (estimated) "~" else ""}${mediaClock((duration / 1000).toInt())}"
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = modifier) {
         Slider(
             value = position.toFloat(),
             onValueChange = { onDrag(it.toLong()) },
             onValueChangeFinished = onDrop,
+            enabled = enabled,
             valueRange = 0f..duration.toFloat(),
             // Thin, like iOS' mini slider; the thumb's box keeps the touch area 48 dp tall.
             thumb = {

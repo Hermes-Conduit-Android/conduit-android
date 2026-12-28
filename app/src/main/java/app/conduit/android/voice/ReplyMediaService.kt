@@ -164,7 +164,7 @@ class ReplyMediaService : Service() {
         }
         val toggles = if (state.isHeld) PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE else 0L
         val moves = if (progress == null) 0L else PlaybackState.ACTION_REWIND or PlaybackState.ACTION_FAST_FORWARD or
-            if (progress.durationMs != null) PlaybackState.ACTION_SEEK_TO else 0L
+            if (progress.reachMs > 0L) PlaybackState.ACTION_SEEK_TO else 0L
         return PlaybackState.Builder()
             .setState(
                 shown, progress?.positionMs ?: PlaybackState.PLAYBACK_POSITION_UNKNOWN,

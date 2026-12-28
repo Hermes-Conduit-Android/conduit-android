@@ -15,7 +15,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -29,12 +28,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.conduit.android.data.tr
-import app.conduit.android.ui.cards.mediaClock
 import app.conduit.android.ui.theme.ConduitColors
 import app.conduit.android.ui.theme.ConduitDropdownMenu
 import app.conduit.android.voice.ReadAloudController
@@ -101,47 +98,43 @@ fun ReadAloudPlayerBar(controller: ReadAloudController, modifier: Modifier = Mod
 }
 
 /**
- * Back and forward, with the seek bar between them once all of the audio has arrived. Until then the
- * time so far is there. The phone's voice has neither, and moves by the sentence.
+ * Back and forward, with the seek bar between them. It moves once there is sound, as far as the audio
+ * has arrived. The phone's voice has no bar, and moves by the sentence.
  */
 @Composable
 private fun ReadAloudSeek(controller: ReadAloudController, progress: ReplyProgress) {
     var position by remember { mutableLongStateOf(progress.positionMs ?: 0L) }
+    var movable by remember { mutableStateOf(progress.reachMs > 0L) }
     var dragging by remember { mutableStateOf(false) }
     LaunchedEffect(progress, controller.isPaused, dragging) {
         while (!dragging && !progress.bySentence) {
             position = controller.positionMs
+            movable = controller.reachMs > 0L
             if (controller.isPaused) break
             delay(250)
         }
     }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center, modifier = Modifier.fillMaxWidth()) {
-        SkipButton(progress.skips.first(), controller)
-        val duration = progress.durationMs
-        if (duration != null) {
+        SkipButton(progress.skips.first(), controller, enabled = movable || progress.bySentence)
+        progress.durationMs?.let { duration ->
             SeekBar(
                 position, duration,
-                onDrag = { dragging = true; position = it },
+                // The thumb stops where the audio does.
+                onDrag = { dragging = true; position = it.coerceAtMost(controller.reachMs) },
                 onDrop = { controller.seekTo(position); dragging = false },
                 modifier = Modifier.weight(1f),
-            )
-        } else if (!progress.bySentence) {
-            Text(
-                mediaClock((position / 1000).toInt()),
-                color = ConduitColors.TextSecondary,
-                style = MaterialTheme.typography.labelSmall.tabularNumbers(),
-                textAlign = TextAlign.Center,
-                modifier = Modifier.weight(1f),
+                enabled = movable,
+                estimated = progress.estimated,
             )
         }
-        SkipButton(progress.skips.last(), controller)
+        SkipButton(progress.skips.last(), controller, enabled = movable || progress.bySentence)
     }
 }
 
 @Composable
-private fun SkipButton(skip: ReplySkip, controller: ReadAloudController) {
-    IconButton(onClick = { controller.skip(skip.forward) }) {
-        Icon(painterResource(skip.icon), contentDescription = skip.label, tint = ConduitColors.Accent, modifier = Modifier.size(24.dp))
+private fun SkipButton(skip: ReplySkip, controller: ReadAloudController, enabled: Boolean) {
+    IconButton(onClick = { controller.skip(skip.forward) }, enabled = enabled) {
+        Icon(painterResource(skip.icon), contentDescription = skip.label, tint = ConduitColors.Accent.copy(alpha = if (enabled) 1f else 0.38f), modifier = Modifier.size(24.dp))
     }
 }
 

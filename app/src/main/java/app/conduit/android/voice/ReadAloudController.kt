@@ -52,10 +52,13 @@ class ReadAloudController(
     var speed: ReadAloudSpeed by mutableStateOf(prefs.readAloudSpeed)
         private set
 
-    /** As of the last [report]: a clock runs on from it. Null while the reading can't be moved about. */
+    /** As of the last [report]: a clock runs on from it. There from the first moment to the last of a reading that isn't [adopt]ed. */
     var progress: ReplyProgress? by mutableStateOf(null)
         private set
+    /** [progress] until the speaker has begun, which waits for [pauseWake]. */
+    private var before: ReplyProgress? = null
     val positionMs: Long get() = speaker.progress?.positionMs ?: 0L
+    val reachMs: Long get() = speaker.progress?.reachMs ?: 0L
 
     /** The Hermes speaking the current reading, for a chat of another combined dashboard; null is [backend]'s. */
     private var source: VoiceBackend? = null
@@ -96,7 +99,7 @@ class ReadAloudController(
             is State.Playing -> if (isPaused) ReplyState.Paused else ReplyState.Playing
             else -> ReplyState.None
         }
-        progress = if (state is State.Playing) speaker.progress else null
+        progress = if (now.isHeld) speaker.progress ?: before else null
         replies?.report(this, tr("Read Aloud"), now, progress)
     }
 
@@ -219,7 +222,7 @@ class ReadAloudController(
     }
 
     private fun finishReading(nextState: State? = null) {
-        activeStream = null
+        activeStream = null; before = null
         if (nextState != null) {
             nowReading = null
             isPaused = false
@@ -239,6 +242,7 @@ class ReadAloudController(
         speed = ReadAloudSpeed.closest(prefs.readAloudSpeed.rate)
         state = State.Preparing(messageId)
         nowReading = NowReading(messageId, SpokenText.title(content))
+        before = speaker.progressBefore(content, prefs.speechOutput)
         val serial = ++activeSerial
         report() // Also before [pauseWake]: a reply this replaces releases that hold too.
         pauseWake { beginPlayback(serial, messageId, content, finish) }
@@ -258,7 +262,7 @@ class ReadAloudController(
         InlineAudio.pause()
         if (autoId != null) { autoStoppedId = autoId; clearAuto() }
         adoptedPart = if (incoming.takesWords || incoming.isPart) content else ""
-        activeSerial = serial; adoptedSerial = serial; activeStream = null
+        activeSerial = serial; adoptedSerial = serial; activeStream = null; before = null
         if (speaker !== incoming) { val prev = speaker; speaker = incoming; prev.shutdown() }
         // It reads later replies too, each through its own chat's Hermes.
         source = null
@@ -328,8 +332,8 @@ class ReadAloudController(
     }
 
     private fun soundStarted(messageId: String) {
-        if (state !is State.Preparing) return
-        state = State.Playing(nowReading?.messageId ?: messageId)
+        // Paused and resumed before it, the reading counts as playing already, but its clock starts now.
+        if (state is State.Preparing) state = State.Playing(nowReading?.messageId ?: messageId)
         report()
     }
 

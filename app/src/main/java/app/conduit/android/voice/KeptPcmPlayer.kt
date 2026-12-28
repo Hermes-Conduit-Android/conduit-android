@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.DrawableRes
+import androidx.annotation.VisibleForTesting
 import app.conduit.android.R
 import app.conduit.android.data.tr
 import kotlinx.coroutines.CompletableDeferred
@@ -13,20 +14,26 @@ import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
 import java.nio.file.Files
 import java.nio.file.StandardOpenOption
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.thread
 import kotlin.concurrent.withLock
+import kotlin.math.ceil
 
 /**
- * How far a reply has been read at [atMs] on the phone's clock. Without a [positionMs] it moves by the
- * sentence, as the phone's voice does; [durationMs] is known once all of the audio has arrived.
+ * How far a reply has been read at [atMs] on the phone's clock, which moves it on at [speed]: 0 while it
+ * waits for audio. Without a [positionMs] it moves by the sentence, as the phone's voice does.
  */
 data class ReplyProgress(
     val positionMs: Long?,
+    /** Until all of the audio has arrived it is [estimated], and never less than what has. */
     val durationMs: Long? = null,
     val speed: Float = 1f,
     val atMs: Long = SystemClock.elapsedRealtime(),
+    val estimated: Boolean = false,
+    /** It can be moved up to here, which is what has arrived; 0 while it can't be moved. */
+    val reachMs: Long = durationMs ?: 0L,
 ) {
     val bySentence get() = positionMs == null
     /** Back, then forward. */
@@ -47,6 +54,34 @@ enum class ReplySkip(val forward: Boolean, @param:DrawableRes val icon: Int) {
             BackSentence -> tr("Back one sentence")
             ForwardSentence -> tr("Forward one sentence")
         }
+}
+
+/**
+ * How long a text takes to say, for a reading whose audio hasn't all arrived. It learns each voice's pace
+ * from the readings that have, in memory only.
+ */
+internal object SpeechLength {
+    private const val MS_PER_LETTER = 65.0
+    /** Fewer say little about the pace. */
+    private const val ENOUGH_LETTERS = 40
+    private val paces = ConcurrentHashMap<VoiceSpeechOutput, Double>()
+    /** Hermes gets the text with its Markdown and leaves these out itself. */
+    private val unsaid = Regex("""```[\s\S]*?(?:```|$)|https?://[^\s)]+|\bMEDIA:\S+""")
+
+    /** Spaces and stops count too, as the voice pauses there. A Chinese, Japanese or Korean letter takes about as long as three others. */
+    fun letters(text: String): Int = unsaid.replace(text, "").sumOf { c ->
+        when { c in "*_#`|>~[]()" -> 0; c.code in 0x2E80..0xD7FF -> 3; else -> 1 }.toInt()
+    }
+
+    /** In whole seconds. */
+    fun ofLetters(letters: Int, output: VoiceSpeechOutput): Long =
+        ceil(letters * (paces[output] ?: MS_PER_LETTER) / 1000).toLong().coerceAtLeast(1L) * 1000
+
+    fun learn(output: VoiceSpeechOutput, letters: Int, ms: Long) {
+        if (letters >= ENOUGH_LETTERS && ms > 0) paces[output] = ms.toDouble() / letters
+    }
+
+    @VisibleForTesting fun forget() = paces.clear()
 }
 
 /**
@@ -91,6 +126,10 @@ internal class KeptPcmPlayer(
     private var arrived = 0L
     /** All of the reply has arrived. */
     private var whole = false
+    /** How long the reply is likely to be, until [whole] tells. Never less than what has [arrived]. */
+    private var expectedMs = 0L
+    /** Heard to the end of what has arrived, and waiting for more. */
+    private var dry = false
     /** The file has the reply up to here. */
     private var kept = 0L
     private var keeps = true
@@ -99,12 +138,21 @@ internal class KeptPcmPlayer(
     private var origin = 0L
     private var seek: Long? = null
 
-    /** Null once storage has failed: the reading goes on, but can't be moved. */
+    /** Null only before [start]. Once storage has failed the reading goes on, but can't be moved. */
     val progress: ReplyProgress?
         get() = lock.withLock {
-            if (!keeps || sampleRate == 0) null
-            else ReplyProgress(millis(seek ?: heard()), if (whole) millis(arrived) else null, rate)
+            if (sampleRate == 0) return null
+            val sounds = !dry && (playbackStarted || heard() > 0L)
+            ReplyProgress(
+                millis(seek ?: heard()), if (whole) millis(arrived) else expectedMs, if (sounds) rate else 0f,
+                estimated = !whole, reachMs = if (keeps) millis(arrived) else 0L,
+            )
         }
+
+    val arrivedMs: Long get() = lock.withLock { millis(arrived) }
+
+    /** The reply is likely to last [ms]. More audio than that raises it again. */
+    fun expect(ms: Long) = lock.withLock { expectedMs = maxOf(expectedMs, ms) }
 
     /** Moves to [ms], or as far towards it as has arrived. */
     fun seekTo(ms: Long) {
@@ -135,7 +183,7 @@ internal class KeptPcmPlayer(
 
     override fun enqueue(pcm16: ByteArray) {
         if (pcm16.isEmpty()) return
-        lock.withLock {
+        val tells = lock.withLock {
             failure?.let { throw it }
             if (over) return
             // What the file has can be read back from there. Without that, only the unheard may stay.
@@ -145,7 +193,13 @@ internal class KeptPcmPlayer(
             memory.addLast(Part(arrived, pcm16))
             arrived += pcm16.size
             changed.signalAll()
+            // In one step of a tenth, not with every packet.
+            val grows = millis(arrived) > expectedMs
+            if (grows) expectedMs = (millis(arrived) * 11 / 10 / 1000 + 1) * 1000
+            // Paused, nothing else tells that it can now be moved.
+            grows || (paused && arrived == pcm16.size.toLong())
         }
+        if (tells) onChange()
     }
 
     private fun isFull(more: Int) = arrived - (memory.firstOrNull()?.start ?: arrived) + more > maxInMemory
@@ -242,15 +296,28 @@ internal class KeptPcmPlayer(
     private var movedAt = 0L
     private var filledUp = false
     private var hasKeeper = false
+    private var emptySince: Long? = null
+
+    /** Returns true when [dry] has changed. A short gap between two packets isn't told. */
+    private fun noteDry(): Boolean {
+        val empty = !whole && !paused && playbackStarted && written == arrived && heard() >= written
+        val since = if (empty) emptySince ?: now() else null
+        emptySince = since
+        val was = dry
+        dry = since != null && now() - since >= DRY_MS
+        return dry != was
+    }
 
     /** Writes, moves or waits a little; false once the reading is over. */
     private fun step(track: PcmTrack): Boolean {
         var started = false
+        var tells = false
         val at = lock.withLock {
             if (over || failure != null) return false
             if (seek != null) track.pause() // Before the look at its head, which moving sets back.
             started = noteStarted()
             seek?.let { moveTo(track, it) }
+            tells = noteDry()
             val head = track.playbackHeadPosition
             // Only a track that should be playing can stall.
             if (head != lastHead || paused || (written == arrived && !whole)) { lastHead = head; movedAt = now() }
@@ -262,6 +329,7 @@ internal class KeptPcmPlayer(
             } else written
         }
         if (started) onPlaybackStarted()
+        if (tells) onChange()
         if (at == null) return true
         val source = part?.takeIf { at in it } ?: read(at) ?: return true
         part = source
@@ -345,6 +413,7 @@ internal class KeptPcmPlayer(
 
     companion object {
         private const val READ_BYTES = 32L * 1024L
+        private const val DRY_MS = 300L
 
         /** Deleted as soon as it is open, so no way of ending, being killed included, leaves it behind. */
         fun openFile(context: Context): FileChannel = FileChannel.open(

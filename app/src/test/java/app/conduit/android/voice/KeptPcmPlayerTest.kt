@@ -11,8 +11,6 @@ import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -99,16 +97,45 @@ class KeptPcmPlayerTest {
 
     @After fun stopAll() = players.forEach { it.stopNow() }
 
-    @Test fun `plays what arrives in order, tells the length once all has, and ends once`() {
-        val player = player()
+    @Test fun `plays what arrives in order, tells the exact length once all has, and ends once`() {
+        val player = player(); player.expect(800)
+        assertEquals(0f, player.progress!!.speed); assertEquals(0L, player.progress!!.reachMs)
         player.arrive(0..499)
         assertEquals((0..199).toList(), track.listen(200))
-        assertEquals(200L, player.progress!!.positionMs); assertNull(player.progress!!.durationMs)
+        player.progress!!.run { assertEquals(200L, positionMs); assertEquals(1f, speed); assertEquals(800L, durationMs); assertTrue(estimated); assertEquals(500L, reachMs) }
+        assertEquals(0, changes.get())
         val end = player.finish()
-        assertEquals(500L, player.progress!!.durationMs); assertEquals(1, changes.get())
+        player.progress!!.run { assertEquals(500L, durationMs); assertFalse(estimated) }; assertEquals(1, changes.get())
         assertEquals((200..499).toList(), track.listen(300))
         end.ends(); assertLetGo()
         assertEquals(1, starts.get()); assertEquals(500L, player.progress!!.positionMs)
+    }
+
+    @Test fun `more audio than expected raises the length in few steps, and never leaves it behind`() {
+        val player = player(); player.expect(2_000)
+        val lengths = (0 until 20_000 step 50).map { player.arrive(it until it + 50); player.progress!!.run { assertTrue(durationMs!! >= reachMs); durationMs } }
+        assertEquals(lengths.sorted(), lengths); assertTrue(lengths.distinct().size in 2..15)
+        assertEquals(lengths.distinct().size - 1, changes.get())
+        player.expect(1_000); assertEquals(lengths.last(), player.progress!!.durationMs)
+    }
+
+    @Test fun `waiting at the edge of what has arrived, its clock stands still until more comes`() {
+        val player = player(stallMs = 100); player.expect(5_000)
+        player.arrive(0..299); track.listen(100)
+        player.seekTo(4_000); waitUntil("it waits") { player.progress!!.speed == 0f }
+        waitUntil("it tells") { changes.get() == 1 }; assertEquals(300L, player.progress!!.positionMs); assertTrue(track.isSilent())
+        player.arrive(300..399); assertEquals((300..399).toList(), track.listen(100))
+        waitUntil("it waits again") { player.progress!!.positionMs == 400L && player.progress!!.speed == 0f }
+        player.arrive(400..499); waitUntil("it goes on") { player.progress!!.speed == 1f }
+        assertEquals((400..499).toList(), track.listen(100))
+        player.finish().ends(); assertLetGo()
+    }
+
+    @Test fun `audio that comes while paused before the first sound tells that it can be moved`() {
+        val player = player(); player.expect(5_000); player.pause()
+        player.arrive(0..299); assertEquals(1, changes.get()); assertEquals(300L, player.progress!!.reachMs)
+        player.seekTo(200); waitUntil("moved") { track.flushes == 1 }; player.resume()
+        assertEquals((200..299).toList(), track.listen(100))
     }
 
     @Test fun `goes back and forward while playing`() {
@@ -218,10 +245,10 @@ class KeptPcmPlayerTest {
     }
 
     @Test fun `without storage it reads on to the end and can't be moved`() {
-        val player = player { throw IOException("full") }
+        val player = player { throw IOException("full") }; player.expect(5_000)
         player.arrive(0..299); track.listen(100)
         waitUntil("gave up") { changes.get() == 1 }
-        assertNull(player.progress); player.seekTo(0)
+        player.progress!!.run { assertEquals(0L, reachMs); assertEquals(5_000L, durationMs) }; player.seekTo(0)
         player.arrive(300..399); val end = player.finish()
         assertEquals((100..399).toList(), track.listen(300)); end.ends(); assertLetGo()
     }
@@ -230,7 +257,7 @@ class KeptPcmPlayerTest {
         val player = player()
         player.arrive(0..999); track.listen(500); player.allKept()
         files.single().close()
-        player.seekTo(100); waitUntil("gave up") { player.progress == null }
+        player.seekTo(100); waitUntil("gave up") { player.progress!!.reachMs == 0L }
         val heard = track.listen(200)
         assertEquals((heard.first()..heard.first() + 199).toList(), heard); assertTrue(heard.first() in 400..600)
     }
@@ -243,7 +270,7 @@ class KeptPcmPlayerTest {
         arrive(20); player.seekTo(0); arrive(20)
         waitUntil("moved") { track.flushes == 1 }
         val end = player.finish()
-        assertEquals((0 until next).toList(), track.listen(next)); end.ends(); assertNotNull(player.progress)
+        assertEquals((0 until next).toList(), track.listen(next)); end.ends(); assertTrue(player.progress!!.reachMs > 0)
     }
     private fun KeptPcmPlayer.allKeptSoon() { waitUntil("a file") { files.isNotEmpty() || track.playbackHeadPosition == 0L }; if (files.isNotEmpty()) allKept() }
 
