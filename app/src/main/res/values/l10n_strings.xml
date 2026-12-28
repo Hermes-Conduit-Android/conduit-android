@@ -3172,6 +3172,7 @@
     <string name="l_d94e7bf80c85" formatted="false">"You said you already knew"</string>
     <string name="l_d962169fedab" formatted="false">"This approval is no longer active."</string>
     <string name="l_d96e5b2dd07c" formatted="false">"Stable"</string>
+    <string name="l_d97d1ee339e4" formatted="false">"Show"</string>
     <string name="l_d985c9693aea" formatted="false">"Help &amp; privacy"</string>
     <string name="l_d999aeb0545f" formatted="false">"Resolved"</string>
     <string name="l_d99c1d067fbf" formatted="false">"Paused: the host refused location data (%s)."</string>

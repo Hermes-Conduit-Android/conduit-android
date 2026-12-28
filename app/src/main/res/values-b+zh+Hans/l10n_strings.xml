@@ -3058,6 +3058,7 @@
     <string name="l_d94e7bf80c85" formatted="false">"你说已经知道了"</string>
     <string name="l_d962169fedab" formatted="false">"此批准请求已失效。"</string>
     <string name="l_d96e5b2dd07c" formatted="false">"稳定"</string>
+    <string name="l_d97d1ee339e4" formatted="false">"显示"</string>
     <string name="l_d985c9693aea" formatted="false">"帮助与隐私"</string>
     <string name="l_d999aeb0545f" formatted="false">"已解决"</string>
     <string name="l_d99c1d067fbf" formatted="false">"已暂停：主机拒绝了位置数据（%s）。"</string>
