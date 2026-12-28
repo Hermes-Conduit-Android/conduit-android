@@ -305,8 +305,10 @@ class AssistantActivity : FragmentActivity() {
                 needsYou = needsUser
                 syncReply()
                 if (needsUser) return@collectLatest
-                if (busy) chat.state.collectLatest { delay(BUSY_WAIT_MS); activeTurn?.end() }
-                else { delay(IDLE_WAIT_MS); activeTurn?.end() }
+                if (!busy) { delay(IDLE_WAIT_MS); activeTurn?.end(); return@collectLatest }
+                // Only the answer counts: a notice in the chat isn't progress.
+                chat.state.map { state -> state.messages.lastOrNull { it.role == Role.Assistant } }.distinctUntilChanged()
+                    .collectLatest { delay(BUSY_WAIT_MS); activeTurn?.end() }
             }
         }
     }

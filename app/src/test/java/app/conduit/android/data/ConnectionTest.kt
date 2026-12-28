@@ -1065,9 +1065,9 @@ class ConnectionTest {
         val conn = Connection(store, client, scope, rpcTimeoutClock = UnconfinedTestDispatcher(clock)).also { connections += it }
         conn.signIn(tokenCreds())
         suspend fun failureAfter(waitMs: Long): Throwable? = withTimeout(5_000) {
-            val result = scope.async { runCatching { conn.call() } }
+            // Undispatched, so the limit is running before the clock moves.
+            val result = scope.async(start = CoroutineStart.UNDISPATCHED) { runCatching { conn.call() } }
             val frame = held.receive()
-            delay(100) // The limit starts just after the frame is sent.
             clock.advanceTimeBy(waitMs)
             listener.awaitSocket().send("""{"jsonrpc":"2.0","id":${frame["id"]},"result":{}}""")
             result.await().exceptionOrNull()

@@ -28,6 +28,8 @@ import app.conduit.android.data.Credentials
 import app.conduit.android.phone.PhoneChange
 import app.conduit.android.phone.PhoneChangePrompt
 import app.conduit.android.proto.Approval
+import app.conduit.android.proto.HermesNotice
+import app.conduit.android.proto.NoticeLevel
 import app.conduit.android.proto.StreamEvent
 import app.conduit.android.ui.*
 import app.conduit.android.ui.orbs.OrbClock
@@ -238,7 +240,11 @@ class AssistantSpeechWiringTest {
             pass(9 * 60_000L); connection.events.tryEmit(StreamEvent.ToolStart("live-7", "terminal", null, "step-$step")); pass(300)
             assertEquals(ReplyState.Thinking, now.state)
         }
-        pass(11 * 60_000L); assertEquals(ReplyState.None, now.state)
+        // A notice in the chat is no news of the answer.
+        pass(9 * 60_000L); connection.events.tryEmit(StreamEvent.Notice("live-7", HermesNotice("disk", null, "Disk almost full", NoticeLevel.Warn, null))); pass(300)
+        assertTrue(controller.get().session!!.chat.state.value.messages.any { it.text == "Disk almost full" })
+        assertEquals(ReplyState.Thinking, now.state)
+        pass(2 * 60_000L); assertEquals(ReplyState.None, now.state)
     }
 
     @Test fun `signing out, switching or a call ends a reply out of sight`() = whileSpeaking { controller, speech ->
