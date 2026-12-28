@@ -1338,9 +1338,19 @@ reply aloud skips the line that draws a page.
 What you enter is saved on the host through `window.hermes.storage`, so it is
 there next time and on your other Conduits, and Hermes can read it. A page
 runs in the same sandbox as a `::preview` page: no network, no navigation and
-no messages to Hermes; storage is its only extra. An older version, or
+no messages to Hermes. An older version, or
 one a reply names, is read-only: it shows the page's saved data but can't
 change it. Needs a Conduit plugin with the `pages` capability.
+
+Tap a file on a Live Page to choose **Open**, **Save to Files** or
+**Share**. A page can check for `window.hermes.openFile` and call
+`window.hermes.openFile(path)` in a click handler. The path must match a
+file listed in Artifacts on the same dashboard and profile.
+The Promise resolves with `undefined` when Conduit offers the choices.
+It rejects with an `Error` whose message is `not_allowed` (no tap),
+`not_listed`, `gone`, `too_large`, `busy`, `bad_request` or `unavailable`.
+Conduit reports `unavailable` for older plugins without `artifact-file`.
+The page never receives the file contents.
 
 ### Moving bot pictures
 

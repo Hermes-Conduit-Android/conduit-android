@@ -628,6 +628,10 @@ plus the translucent `AssistantActivity` (`ACTION_ASSIST`/`ACTION_VOICE_COMMAND`
 - **Published pages**: `::page{id="…"}` and `ui/PagesScreen.kt` draw pages from the plugin's `/pages` routes (`data/Pages.kt`) in that
   same preview WebView, plus one more bridge, `ConduitPageStorage`, behind `window.hermes.storage`. It reaches only that page's own data:
   the page id is fixed by the app, and `PagesApi` checks each key against the host's rule before it joins a signed-in request's path.
+  `window.hermes.openFile(path)` uses a private navigation so WebView can verify a main-frame gesture. The page's
+  dashboard client calls `GET /artifacts/file?path=` with the page's profile on each open. A null `file` means
+  `not_listed`, `exists: false` means `gone` and a lookup 404 means `unavailable`. Only a listed, present file
+  reaches the native file actions. The page receives no bytes.
   Pages are kept per profile, so the list reads one `PageStore` for the profile in use and one for each other bot of the roster
   (`pageStores`, `listPages`). A store that can't be read keeps the rows it showed.
 - **Bot Screen (noVNC)**: `app/src/main/assets/botscreen/viewer.html` (bundled noVNC 1.7.0 page, unchanged from iOS) is loaded by

@@ -29,12 +29,15 @@ class ArtifactsApi(private val http: DashboardHttp) {
         before: Int? = null,
         callTimeoutMs: Long? = null,
     ): ArtifactPage {
-        val answer = http.json(
-            "GET", PATH, requestQuery(profile, sessionIds, filter, query, showMissing, before), callTimeoutMs = callTimeoutMs,
-        )
+        val parameters = requestQuery(profile, sessionIds, filter, query, showMissing, before)
+        val answer = http.json("GET", PATH, parameters, callTimeoutMs = callTimeoutMs)
         return ArtifactParse.page(answer, showMissing)
             ?: throw ArtifactFailure(tr(MALFORMED))
     }
+
+    internal suspend fun bytes(path: String, profile: String): ByteArray? =
+        // The shared decoder answers null for no bytes, which here is a valid file.
+        dataUrl(path, profile)?.let { if (it.endsWith(",")) ByteArray(0) else DataURLLimits.decodeBase64DataUrl(it) }
 
     /**
      * A file on the host as a data URL, within the gateway's 16 MB read
@@ -92,3 +95,5 @@ class ArtifactsApi(private val http: DashboardHttp) {
 
 /** Why the artifacts list couldn't be read: the host's own words. */
 class ArtifactFailure(message: String) : IOException(message)
+
+internal class ArtifactFile(val bytes: ByteArray, val name: String)

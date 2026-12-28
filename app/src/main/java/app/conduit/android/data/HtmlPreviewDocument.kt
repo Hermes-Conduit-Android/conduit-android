@@ -130,7 +130,7 @@ object HtmlPreviewDocument {
      * [storage], `window.hermes` can also save, and is there before the
      * file's own scripts run, since a page reads what it saved as it loads.
      */
-    fun framed(document: String, theme: HtmlPreviewTheme, storage: Boolean = false): String {
+    fun framed(document: String, theme: HtmlPreviewTheme, storage: Boolean = false, fileToken: String = ""): String {
         val prelude = themePrelude(theme)
         val withPrelude = when {
             headTag.containsMatchIn(document) -> insertAfter(document, headTag.find(document)!!.range.last + 1, prelude)
@@ -145,7 +145,7 @@ object HtmlPreviewDocument {
         } else {
             withPrelude + scripts
         }
-        return withPolicyFirst(page, if (storage) storageScript() else "")
+        return withPolicyFirst(page, if (storage) storageScript(fileToken) else "")
     }
 
     /**
@@ -189,8 +189,47 @@ object HtmlPreviewDocument {
      * Ids carry the document they came from, so an answer to a page since
      * loaded again (its colors changed) settles nothing in the new one.
      */
-    private fun storageScript(): String =
-        """<script>(function(){$HERMES_SCRIPT var waiting={},next=0,doc=Math.random().toString(36).slice(2);function call(op,key,value){return new Promise(function(resolve,reject){var id=doc+(++next);waiting[id]=[resolve,reject];window.$storageBridgeName.call(id,op,String(key),value)})}window.__conduitPage=function(id,ok,json){var w=waiting[id];delete waiting[id];if(!w)return;if(ok)w[0](JSON.parse(json));else w[1](new Error(JSON.parse(json)))};window.hermes.storage={get:function(k){return call('get',k,null)},set:function(k,v){var s=JSON.stringify(v);return s===undefined?Promise.reject(new TypeError('value must be JSON')):call('set',k,s)},remove:function(k){return call('remove',k,null)},keys:function(){return call('keys','',null)}}})()</script>"""
+    private fun storageScript(fileToken: String): String =
+        """<script>(function(){
+        $HERMES_SCRIPT
+        var waiting={},opening,next=0,doc=Math.random().toString(36).slice(2);
+        function call(op,key,value){
+          return new Promise(function(resolve,reject){
+            var id=doc+(++next);
+            waiting[id]=[resolve,reject];
+            window.$storageBridgeName.call(id,op,String(key),value)
+          })
+        }
+        window.__conduitPage=function(id,ok,json){
+          if(opening===id)opening=null;
+          var w=waiting[id];delete waiting[id];if(!w)return;
+          if(ok)w[0](JSON.parse(json));else w[1](new Error(JSON.parse(json)))
+        };
+        window.hermes.storage={
+          get:function(k){return call('get',k,null)},
+          set:function(k,v){var s=JSON.stringify(v);return s===undefined?Promise.reject(new TypeError('value must be JSON')):call('set',k,s)},
+          remove:function(k){return call('remove',k,null)},
+          keys:function(){return call('keys','',null)}
+        };
+        var route='$fileRoute$fileToken/',click;
+        var phase=Function.call.bind(Object.getOwnPropertyDescriptor(Event.prototype,'eventPhase').get);
+        document.currentScript.remove();
+        addEventListener('click',function(e){if(e.isTrusted)click=e},true);
+        window.hermes.openFile=function(path){
+          return new Promise(function(resolve,reject){
+            if(!click||!click.isTrusted||!phase(click))throw new Error('not_allowed');
+            click=null;
+            if(opening)throw new Error('busy');
+            var id=doc+(++next),encoded='';
+            try{encoded=encodeURIComponent(String(path))}catch(e){}
+            opening=id;
+            waiting[id]=[function(){resolve()},reject];
+            location.href=route+id+'?'+encoded
+          })
+        }
+        })()</script>"""
+
+    const val fileRoute = "conduit-file://open/"
 
     private const val HERMES_SCRIPT =
         "window.hermes={maxLength:500,send:function(){return Promise.resolve({ok:false,error:'undelivered'})}};"
