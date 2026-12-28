@@ -59,9 +59,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import app.conduit.android.data.ArtifactFailure
 import app.conduit.android.data.ArtifactFile
 import app.conduit.android.data.HtmlPreviewDocument
+import app.conduit.android.data.PageFileFailure
 import app.conduit.android.data.PageStorage
 import app.conduit.android.data.PagesApi
 import app.conduit.android.ui.theme.ConduitColors
@@ -481,20 +481,26 @@ internal class PageFileBridge(private val load: suspend (String) -> ArtifactFile
         if (!mainFrame || !url.toString().startsWith("${HtmlPreviewDocument.fileRoute}$token/")) return null
         val id = url.lastPathSegment ?: return null
         fun reject(message: String) = pageAnswer(id, false, JsonPrimitive(message).toString())
-        if (!gesture) return reject("Tap to open a file")
-        if (loading || file != null) return reject("Another file is already open")
-        val path = url.encodedQuery?.let { Uri.decode(it) } ?: return reject("Expected a file path")
+        if (!gesture) return reject("not_allowed")
+        if (loading || file != null) return reject("busy")
         loading = true
         try {
+            val path = url.encodedQuery?.let { Uri.decode(it) }.orEmpty().trim()
+            if (path.isEmpty()) throw PageFileFailure("bad_request")
             file = withTimeoutOrNull(PagesApi.FILE_TIMEOUT_MS) {
                 withContext(Dispatchers.IO) { load(path) }
-            } ?: throw ArtifactFailure(tr("Artifacts couldn't load"))
-            return pageAnswer(id, true, "true")
+            } ?: throw PageFileFailure("unavailable")
+            return pageAnswer(id, true, "null")
         } catch (e: Exception) {
             currentCoroutineContext().ensureActive()
-            val message = (e as? ArtifactFailure)?.message ?: tr("Artifacts couldn't load")
+            val code = (e as? PageFileFailure)?.code ?: "unavailable"
+            val message = when (code) {
+                "gone" -> tr("This file is no longer on your Hermes host.")
+                "too_large" -> tr("Too large to open on this phone")
+                else -> tr("Couldn't open this file")
+            }
             notify(message)
-            return reject(message)
+            return reject(code)
         } finally {
             loading = false
         }

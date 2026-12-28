@@ -33,51 +33,67 @@ class PagesApiTest {
     private fun next() = server.takeRequest().let { "${it.method} ${it.path}" }
 
     private fun artifact(path: String, exists: Boolean = true, source: String = "delivered") =
-        """{"ok":true,"items":[{"kind":"file","source":"$source","path":"$path","exists":$exists,
-            "session_id":"birch","message_id":5,"timestamp":2}]}"""
+        """{"ok":true,"file":{"kind":"file","source":"$source","path":"$path","exists":$exists,
+            "session_id":"birch","message_id":5,"timestamp":2}}"""
 
-    @Test fun `a listed file on a later page uses the page profile for both reads`() = runBlocking {
+    @Test fun `a listed file uses the page profile for both reads`() = runBlocking {
         val http = DashboardHttp(server.url("/").toString(), AuthMode.Token("tok"), OkHttpClient())
         val pages = PagesApi(http) { listOf("conduit_profile" to "cedar") }
-        answer("""{"ok":true,"items":[],"next_before":7}""")
         answer(artifact("/out/leaf.pdf"))
         answer("""{"dataUrl":"data:application/pdf;base64,AAEC"}""")
         val file = PageStorage(pages, "leaf-123").listedFile("/out/leaf.pdf")
         assertEquals("leaf.pdf", file.name)
         assertTrue(file.bytes.contentEquals(byteArrayOf(0, 1, 2)))
-        assertEquals("GET ${ArtifactsApi.PATH}?limit=60&q=leaf.pdf&conduit_profile=cedar", next())
-        assertEquals("GET ${ArtifactsApi.PATH}?limit=60&q=leaf.pdf&before=7&conduit_profile=cedar", next())
+        assertEquals("GET ${ArtifactsApi.PATH}/file?path=%2Fout%2Fleaf.pdf&conduit_profile=cedar", next())
         assertEquals("GET ${ArtifactsApi.DATA_URL_PATH}?path=%2Fout%2Fleaf.pdf&profile=cedar", next())
     }
 
     @Test fun `a sent file still opens once the bot has edited it`() = runBlocking {
-        answer(artifact("/out/leaf.pdf", source = "written"))
+        answer(artifact("~/leaf.pdf", source = "written"))
         answer("""{"dataUrl":"data:application/pdf;base64,AAEC"}""")
-        assertEquals("leaf.pdf", api.listedFile("/out/leaf.pdf").name)
+        assertEquals("leaf.pdf", api.listedFile("/root/leaf.pdf").name)
+        assertEquals("/root/leaf.pdf", server.takeRequest().requestUrl!!.queryParameter("path"))
+        assertEquals("~/leaf.pdf", server.takeRequest().requestUrl!!.queryParameter("path"))
     }
+
+    private suspend fun failure(path: String = "/leaf.pdf") =
+        (runCatching { api.listedFile(path) }.exceptionOrNull() as PageFileFailure).code
 
     @Test fun `unlisted paths never reach the file route`() = runBlocking {
-        for (path in listOf("leaf.pdf", "/out/Leaf.pdf", "/out/./leaf.pdf", "/out/leaf.pdf ")) {
-            answer(artifact("/out/leaf.pdf"))
-            val error = runCatching { api.listedFile(path) }.exceptionOrNull()
-            assertEquals("This file isn't listed in Artifacts.", error?.message)
-            assertTrue(next().startsWith("GET ${ArtifactsApi.PATH}?limit=60&q="))
+        for (path in listOf("leaf.pdf", "/out/Leaf.pdf", "/out/./leaf.pdf", "/out/", "/out/a+b #?.pdf")) {
+            answer("""{"ok":true,"file":null}""")
+            assertEquals("not_listed", failure(path))
+            val request = server.takeRequest()
+            assertEquals("${ArtifactsApi.PATH}/file", request.requestUrl!!.encodedPath)
+            assertEquals(path, request.requestUrl!!.queryParameter("path"))
+            assertEquals("work", request.requestUrl!!.queryParameter("profile"))
         }
-        assertEquals("This file isn't listed in Artifacts.", runCatching { api.listedFile("/out/") }.exceptionOrNull()?.message)
-        assertEquals(4, server.requestCount)
+        assertEquals(5, server.requestCount)
     }
 
-    @Test fun `a missing plugin and a missing file have distinct safe errors`() = runBlocking {
-        suspend fun failure() = runCatching { api.listedFile("/leaf.pdf") }.exceptionOrNull()?.message
+    @Test fun `an older plugin and a missing file have distinct safe errors`() = runBlocking {
         answer("""{"detail":"private"}""", 404)
-        assertEquals("Artifacts · Update the Conduit plugin", failure())
+        assertEquals("unavailable", failure())
         answer(artifact("/leaf.pdf", exists = false))
-        assertEquals("This file is no longer on your Hermes host.", failure())
+        assertEquals("gone", failure())
         assertEquals(2, server.requestCount)
         answer(artifact("/leaf.pdf"))
         answer("""{"detail":"private"}""", 404)
-        assertEquals("This file is no longer on your Hermes host.", failure())
+        assertEquals("unavailable", failure())
         assertEquals(4, server.requestCount)
+    }
+
+    @Test fun `only a valid lookup for this path allows a read`() = runBlocking {
+        answer("{}", 400)
+        assertEquals("bad_request", failure())
+        for (body in listOf("""{"ok":true}""", """{"ok":false,"file":null}""", artifact(""))) {
+            answer(body)
+            assertEquals("unavailable", failure())
+        }
+        assertEquals(4, server.requestCount)
+        answer(artifact("/leaf.pdf"))
+        answer("{}", 413)
+        assertEquals("too_large", failure())
     }
 
     @Test fun `the list keeps the host's order and drops a row it can't open`() = runBlocking {

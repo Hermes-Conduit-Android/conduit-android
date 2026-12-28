@@ -1328,8 +1328,11 @@ Tap a file on a Live Page to choose **Open**, **Save to Files** or
 **Share**. A page can check for `window.hermes.openFile` and call
 `window.hermes.openFile(path)` in a click handler. The path must match a
 file listed in Artifacts on the same dashboard and profile.
-The Promise resolves to `true` when Conduit offers the choices or rejects
-if it can't. The page never receives the file contents.
+The Promise resolves with `undefined` when Conduit offers the choices.
+It rejects with an `Error` whose message is `not_allowed` (no tap),
+`not_listed`, `gone`, `too_large`, `busy`, `bad_request` or `unavailable`.
+Conduit reports `unavailable` for older plugins without `artifact-file`.
+The page never receives the file contents.
 
 ### Moving bot pictures
 

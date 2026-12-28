@@ -22,8 +22,8 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.core.content.FileProvider
 import androidx.test.core.app.ApplicationProvider
-import app.conduit.android.data.ArtifactFailure
 import app.conduit.android.data.ArtifactFile
+import app.conduit.android.data.PageFileFailure
 import app.conduit.android.data.PageStore
 import app.conduit.android.data.PagesApi
 import app.conduit.android.net.AuthMode
@@ -100,19 +100,19 @@ class PagesUiTest {
             reads += path
             ArtifactFile(byteArrayOf(1), "leaf.pdf")
         }
-        val url = "conduit-file://open/${bridge.token}/one?%2Fout%2Fa%2Bb%20%23%3F.pdf"
+        val url = "conduit-file://open/${bridge.token}/one?%20%2Fout%2Fa%2Bb%20%23%3F.pdf%20"
         suspend fun request(route: String = url, main: Boolean = true, tap: Boolean = true) =
             bridge.request(Uri.parse(route), main, tap) { error(it) }
         assertNull(request(url.replace("conduit-file", "https")))
         assertNull(request(url.replace(bridge.token, "other")))
         assertNull(request(main = false))
-        assertTrue(request(tap = false)!!.contains("Tap to open"))
+        assertTrue(request(tap = false)!!.contains("not_allowed"))
         assertTrue(reads.isEmpty())
-        assertEquals("""window.__conduitPage("one",true,"true")""", request())
-        assertTrue(request(url.replace("/one?", "/two?"))!!.contains("Another file"))
+        assertEquals("""window.__conduitPage("one",true,"null")""", request())
+        assertTrue(request(url.replace("/one?", "/two?"))!!.contains("busy"))
         assertEquals(listOf("/out/a+b #?.pdf"), reads)
         bridge.dismiss()
-        assertEquals("""window.__conduitPage("one",true,"true")""", request())
+        assertEquals("""window.__conduitPage("one",true,"null")""", request())
     }
 
     @Test fun `a second tap while downloading cannot replace the first request`() = runBlocking {
@@ -127,9 +127,9 @@ class PagesUiTest {
         ) { error(it) }
         val first = async { tap("first") }
         started.await()
-        assertTrue(tap("second")!!.contains("Another file"))
+        assertTrue(tap("second")!!.contains("busy"))
         download.complete(ArtifactFile(byteArrayOf(1), "first.pdf"))
-        assertEquals("""window.__conduitPage("first",true,"true")""", first.await())
+        assertEquals("""window.__conduitPage("first",true,"null")""", first.await())
         assertEquals("first.pdf", bridge.file?.name)
     }
 
@@ -144,14 +144,24 @@ class PagesUiTest {
     }
 
     @Test fun `a file error reaches the user and page and releases the next request`() = runBlocking {
-        val bridge = PageFileBridge { throw ArtifactFailure("Gone") }
-        val url = Uri.parse("conduit-file://open/${bridge.token}/one?leaf.pdf")
-        val messages = mutableListOf<String>()
-        repeat(2) {
-            val answer = bridge.request(url, true, true) { messages += it }
-            assertTrue(answer!!.contains("Gone") && answer.contains(",false,"))
+        val bridge = PageFileBridge { path ->
+            if (path == "private") error(path)
+            throw PageFileFailure(path)
         }
-        assertEquals(listOf("Gone", "Gone"), messages)
+        val generic = "Couldn't open this file"
+        for ((path, code, message) in listOf(
+            Triple("%20", "bad_request", generic),
+            Triple("not_listed", "not_listed", generic),
+            Triple("gone", "gone", "This file is no longer on your Hermes host."),
+            Triple("too_large", "too_large", "Too large to open on this phone"),
+            Triple("private", "unavailable", generic),
+        )) {
+            val url = Uri.parse("conduit-file://open/${bridge.token}/one?$path")
+            val messages = mutableListOf<String>()
+            val answer = bridge.request(url, true, true) { messages += it }
+            assertEquals("""window.__conduitPage("one",false,"\"$code\"")""", answer)
+            assertEquals(listOf(message), messages)
+        }
     }
 
     @Test fun `a page is deleted only after a yes`() {

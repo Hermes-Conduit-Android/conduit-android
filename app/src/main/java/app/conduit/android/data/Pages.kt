@@ -2,6 +2,7 @@ package app.conduit.android.data
 
 import app.conduit.android.net.DashboardHttp
 import app.conduit.android.net.DashboardHttpException
+import app.conduit.android.net.DashboardResponseTooLargeException
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -94,13 +95,40 @@ suspend fun List<PageStore>.listPages(shown: List<ListedPage>): List<ListedPage>
         .sortedByDescending { it.page.updatedAtMs }
 }
 
+internal class PageFileFailure(val code: String) : IOException(code)
+
 /** The notifier plugin's Pages routes (`dashboard/api/pages.py`) for one profile. */
 class PagesApi(
     private val http: DashboardHttp,
     private val profileQuery: () -> List<Pair<String, String>>,
 ) {
-    internal suspend fun listedFile(path: String): ArtifactFile =
-        ArtifactsApi(http).listedFile(path, profileQuery())
+    internal suspend fun listedFile(path: String): ArtifactFile {
+        val profile = profileQuery()
+        val answer = try {
+            http.json("GET", "${ArtifactsApi.PATH}/file", listOf("path" to path) + profile, callTimeoutMs = STORE_TIMEOUT_MS)
+        } catch (e: DashboardHttpException) {
+            // A 404 means the plugin lacks the route.
+            throw PageFileFailure(if (e.status == 400) "bad_request" else "unavailable")
+        }
+        if (answer["ok"] != JsonPrimitive(true)) throw PageFileFailure("unavailable")
+        val row = answer["file"] ?: throw PageFileFailure("unavailable")
+        if (row == JsonNull) throw PageFileFailure("not_listed")
+        val item = ArtifactParse.item(row)?.takeIf { it.kind != ArtifactKind.Link && it.source != ArtifactSource.Link }
+            ?: throw PageFileFailure("unavailable")
+        val listed = item.path ?: throw PageFileFailure("unavailable")
+        if (!item.exists) throw PageFileFailure("gone")
+        if ((item.size ?: 0) > DataURLLimits.MAX_DECODED_BYTES) throw PageFileFailure("too_large")
+
+        // The file route always calls the profile parameter "profile".
+        val bytes = try {
+            ArtifactsApi(http).bytes(listed, profile.singleOrNull()?.second.orEmpty())
+        } catch (_: DashboardResponseTooLargeException) {
+            throw PageFileFailure("too_large")
+        } catch (e: DashboardHttpException) {
+            throw PageFileFailure(if (e.status == 413) "too_large" else "unavailable")
+        } ?: throw PageFileFailure("unavailable")
+        return ArtifactFile(bytes, item.name)
+    }
 
     /** Every page, the one updated last first. */
     suspend fun list(): List<ConduitPage> =

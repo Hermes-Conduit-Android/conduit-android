@@ -217,13 +217,14 @@ object HtmlPreviewDocument {
         addEventListener('click',function(e){if(e.isTrusted)click=e},true);
         window.hermes.openFile=function(path){
           return new Promise(function(resolve,reject){
-            if(opening)throw new Error('Another file is already open');
-            if(!click||!click.isTrusted||!phase(click))throw new Error('Tap to open a file');
-            if(typeof path!=='string'||!path)throw new TypeError('Expected a file path');
-            var id=doc+(++next),url=route+id+'?'+encodeURIComponent(path);
-            click=null;opening=id;
-            waiting[id]=[resolve,reject];
-            location.href=url
+            if(!click||!click.isTrusted||!phase(click))throw new Error('not_allowed');
+            click=null;
+            if(opening)throw new Error('busy');
+            var id=doc+(++next),encoded='';
+            try{encoded=encodeURIComponent(String(path))}catch(e){}
+            opening=id;
+            waiting[id]=[function(){resolve()},reject];
+            location.href=route+id+'?'+encoded
           })
         }
         })()</script>"""

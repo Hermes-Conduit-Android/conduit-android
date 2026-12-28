@@ -1,7 +1,6 @@
 package app.conduit.android.data
 
 import app.conduit.android.net.DashboardHttp
-import app.conduit.android.net.DashboardHttpException
 import java.io.IOException
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -29,47 +28,11 @@ class ArtifactsApi(private val http: DashboardHttp) {
         showMissing: Boolean = true,
         before: Int? = null,
         callTimeoutMs: Long? = null,
-    ): ArtifactPage = page(requestQuery(profile, sessionIds, filter, query, showMissing, before), showMissing, callTimeoutMs)
-
-    private suspend fun page(query: List<Pair<String, String>>, showMissing: Boolean, timeout: Long?): ArtifactPage {
-        val answer = http.json("GET", PATH, query, callTimeoutMs = timeout)
+    ): ArtifactPage {
+        val parameters = requestQuery(profile, sessionIds, filter, query, showMissing, before)
+        val answer = http.json("GET", PATH, parameters, callTimeoutMs = callTimeoutMs)
         return ArtifactParse.page(answer, showMissing)
             ?: throw ArtifactFailure(tr(MALFORMED))
-    }
-
-    /**
-     * The bytes of a file the profile's Artifacts lists at exactly [path], looked up by its name. A path is
-     * listed once, as its newest mention, so one the bot sent and then edited counts however it's marked.
-     * The plugin takes the page's own profile parameter; the file route always calls it "profile".
-     */
-    internal suspend fun listedFile(path: String, profileQuery: List<Pair<String, String>>): ArtifactFile {
-        val profile = if (profileQuery.isEmpty()) "" else profileQuery.single().second
-        val unlisted = tr("This file isn't listed in Artifacts.")
-        val name = path.substringAfterLast('/').ifBlank { throw ArtifactFailure(unlisted) }
-        var before: Int? = null
-        while (true) {
-            val query = requestQuery("", emptyList(), ArtifactFilter.All, name, true, before) + profileQuery
-            val list = try {
-                page(query, true, PagesApi.STORE_TIMEOUT_MS)
-            } catch (e: DashboardHttpException) {
-                if (e.status != 404) throw e
-                throw ArtifactFailure(tr("Artifacts") + " · " + tr("Update the Conduit plugin"))
-            }
-            val item = list.items.firstOrNull { it.path == path && it.kind != ArtifactKind.Link }
-            if (item != null) {
-                val gone = tr("This file is no longer on your Hermes host.")
-                val listed = item.openPath ?: throw ArtifactFailure(gone)
-                val bytes = try {
-                    bytes(listed, profile)
-                } catch (e: DashboardHttpException) {
-                    throw ArtifactFailure(if (e.status == 404 || e.status == 410) gone else tr("Couldn't open this file"))
-                } ?: throw ArtifactFailure(tr("Couldn't open this file"))
-                return ArtifactFile(bytes, item.name)
-            }
-            val next = list.nextBefore ?: throw ArtifactFailure(unlisted)
-            if (before != null && next >= before) throw ArtifactFailure(tr(MALFORMED))
-            before = next
-        }
     }
 
     internal suspend fun bytes(path: String, profile: String): ByteArray? =

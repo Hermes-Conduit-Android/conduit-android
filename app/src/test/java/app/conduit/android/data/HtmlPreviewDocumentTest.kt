@@ -154,7 +154,9 @@ class HtmlPreviewDocumentTest {
         assertTrue("conduit-file://open/birch/" in page)
         assertTrue("e.isTrusted" in page && "phase(click)" in page)
         assertTrue("return new Promise" in page.substringAfter("window.hermes.openFile="))
-        assertTrue("encodeURIComponent(path)" in page && "window.__conduitPage=" in page)
+        assertTrue("new Error('not_allowed')" in page && "new Error('busy')" in page)
+        assertTrue("function(){resolve()}" in page)
+        assertTrue("encodeURIComponent(String(path))" in page && "window.__conduitPage=" in page)
         assertTrue("frame-src 'none'" in page)
         assertFalse("openFile" in HtmlPreviewDocument.framed(html, theme))
     }
