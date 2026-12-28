@@ -418,7 +418,7 @@ class AgentWidgetJobService : JobService() {
             var refresh = false
             var keepError: String? = null
             // Still under the key's lock, so an older choice on another widget of this page can't write after this one.
-            val retired = mutableListOf<String>()
+            val retired = mutableListOf<AgentWidgetRecord>()
             val choice = saved?.let { AgentWidgetLogic.pageKey(it, key) }
             fun retireOlder(other: AgentWidgetRecord): AgentWidgetRecord {
                 if (choice == null || !other.savesTo(record, saved)) return other
@@ -429,8 +429,7 @@ class AgentWidgetJobService : JobService() {
                     offers = state.offers.filterNot { (token, at) -> token.startsWith(choice) && at <= started },
                 )
                 if (next == state) return other
-                retired += other.id
-                return other.copy(state = next)
+                return other.copy(state = next).also { retired += it }
             }
             AgentWidgetStore.update(context, record.id, record.nonce, ::retireOlder) { latest ->
                 val state = latest.state
@@ -470,7 +469,11 @@ class AgentWidgetJobService : JobService() {
                 ))
             }
             AgentWidgetProvider.refreshRecord(context, record.id)
-            retired.forEach { AgentWidgetProvider.refreshAll(context, it) }
+            for (other in retired) {
+                AgentWidgetProvider.refreshAll(context, other.id)
+                // This save replaced its older choice, so what it shows of the page is out of date too.
+                if (other.spec.binding is AgentWidgetBinding.Page) refreshAfterSave(context, other, other.state.error)
+            }
             if (refresh) refreshAfterSave(context, record, keepError)
         }
 

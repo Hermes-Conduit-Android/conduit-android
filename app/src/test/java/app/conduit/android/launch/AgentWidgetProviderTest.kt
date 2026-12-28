@@ -1167,8 +1167,9 @@ class AgentWidgetProviderTest {
             fun state(record: AgentWidgetRecord) = AgentWidgetStore.get(context, record.id)!!.state
             val elsewhere = AgentWidgetParse.parse(AgentWidgetParse.toJson(reversible).toString().replace("\"today\"", "\"garden\""))!!
             val tapped = widget(0, reversible)
-            val same = widget(1, reversible)
-            val newer = widget(2, reversible)
+            val bound = reversible.copy(binding = AgentWidgetBinding.Page("today"))
+            val same = widget(1, bound)
+            val newer = widget(2, bound)
             val others = listOf(widget(3, reversible, "ada"), widget(4, elsewhere))
             val key = "tick.a"
             fun offer(page: String) = AgentWidgetLogic.actionKey(AgentWidgetAction.Page(page, key, "done", null, "a"))
@@ -1192,6 +1193,7 @@ class AgentWidgetProviderTest {
             server.enqueue(MockResponse().setResponseCode(500))
             AgentWidgetJobService.savePage(context, app, save)
             for ((record, state) in before) assertEquals(state, state(record))
+            assertTrue(afterSave(same).isEmpty())
 
             AgentWidgetStore.updateState(context, tapped.id) { it.copy(saving = mapOf(key to save.getLong("started"))) }
             server.enqueue(MockResponse().setBody("{}"))
@@ -1200,6 +1202,7 @@ class AgentWidgetProviderTest {
             assertEquals(setOf("tick.b"), state(same).undoing.keys)
             assertEquals(setOf("another"), state(same).offers.keys)
             for (record in others + newer) assertEquals(before[record], state(record))
+            assertEquals(listOf(1, 0), listOf(same, newer).map { afterSave(it).size })
 
             // The older save and its Undo may still run, but no longer write.
             for (undo in listOf(false, true)) AgentWidgetJobService.savePage(context, app, PersistableBundle().apply {
