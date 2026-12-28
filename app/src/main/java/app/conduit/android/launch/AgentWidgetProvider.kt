@@ -47,14 +47,14 @@ class AgentWidgetProvider : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, appWidgetIds: IntArray) {
         for (id in appWidgetIds) {
             if (AgentWidgetStore.recordForAppWidget(context, id) == null) AgentWidgetStore.bindUnplaced(context, id)
-            manager.updateAppWidget(id, views(context, id))
+            publish(context, manager, id)
         }
         AgentWidgetJobService.schedulePeriodic(context)
     }
 
     /** A resize can select a different file without changing the answer. */
     override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, appWidgetId: Int, newOptions: Bundle) {
-        manager.updateAppWidget(appWidgetId, views(context, appWidgetId))
+        publish(context, manager, appWidgetId)
         fetchWidePicture(context, AgentWidgetStore.recordForAppWidget(context, appWidgetId) ?: return)
     }
 
@@ -142,6 +142,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 val action = AgentWidgetLogic.button(record, blockId)?.action as? AgentWidgetAction.Page ?: return
                 val token = intent.getStringExtra(AgentWidgetJobService.EXTRA_ACTION_KEY)
                 if (nonce != record.nonce || action.undo == null || token != record.undoToken(action)) return
+                if (refusedSignedOut(context, record)) return
                 AgentWidgetJobService.undo(context, record, action, appWidgetId)
             }
             TAP_REFRESH -> AgentWidgetJobService.refreshNow(context, widgetId, manual = true, nonce = record.nonce)
@@ -163,6 +164,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
                     AgentWidgetAction.Refresh -> AgentWidgetJobService.refreshNow(context, widgetId, manual = true, nonce = record.nonce)
                     is AgentWidgetAction.Open -> openUrl(context, action.url)
                     is AgentWidgetAction.Prompt, is AgentWidgetAction.Page -> {
+                        if (refusedSignedOut(context, record)) return
                         val key = AgentWidgetStore.confirmKey(appWidgetId, record, blockId, action)
                         if (action.confirm != null && !AgentWidgetStore.consumeConfirm(context, key)) {
                             AgentWidgetStore.armConfirm(context, key)
@@ -179,6 +181,15 @@ class AgentWidgetProvider : AppWidgetProvider() {
             }
         }
         refreshRecord(context, widgetId)
+    }
+
+    /** A tap made while signed out isn't kept: the next sign-in can be much later, or another account. */
+    private fun refusedSignedOut(context: Context, record: AgentWidgetRecord): Boolean {
+        val app = context.applicationContext as? ConduitApp ?: return false
+        if (app.dashboardRegistry.entry(record.dashboardId)?.signedIn == true) return false
+        AgentWidgetStore.updateState(context, record.id, record.nonce) { it.copy(error = AgentWidgetRefresh.pageAccessError(app, record)) }
+        refreshRecord(context, record.id)
+        return true
     }
 
     companion object {
@@ -1115,9 +1126,17 @@ class AgentWidgetProvider : AppWidgetProvider() {
             val manager = AppWidgetManager.getInstance(context)
             for (id in manager.getAppWidgetIds(ComponentName(context, AgentWidgetProvider::class.java))) {
                 if (widgetId != null && AgentWidgetStore.recordForAppWidget(context, id)?.id != widgetId) continue
-                val drawn = views(context, id)
-                if (isLocked(context)) manager.updateAppWidget(id, notice(context, tr("Locked — tap to open Conduit")))
-                else manager.updateAppWidget(id, drawn)
+                publish(context, manager, id)
+            }
+        }
+
+        private val publishing = Any()
+
+        /** Reads App Lock and shows the widget in one step, so a redraw begun before the lock can't cover its notice. */
+        private fun publish(context: Context, manager: AppWidgetManager, id: Int) {
+            val drawn = views(context, id)
+            synchronized(publishing) {
+                manager.updateAppWidget(id, if (isLocked(context)) notice(context, tr("Locked — tap to open Conduit")) else drawn)
             }
         }
 

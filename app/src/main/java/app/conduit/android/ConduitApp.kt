@@ -1146,6 +1146,8 @@ class ConduitApp : Application() {
         // Null when only switching dashboards, whose sign-in stays.
         connection.onSigningOut = { app.conduit.android.launch.AgentWidgetJobService.dropPending(this, dashboardRegistry.activeId()) }
         connection.onSignedOut = {
+            // Again, for a tap that came in while signing out. From here on a tap is refused.
+            app.conduit.android.launch.AgentWidgetJobService.dropPending(this, dashboardRegistry.activeId())
             AssistantActivity.endMinimised()
             lastKnownBotProfiles = emptyList()
             lastPluginCapabilities = null

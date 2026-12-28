@@ -345,7 +345,14 @@ class AgentWidgetJobService : JobService() {
 
         /** The sign-in of [dashboardId] ended or was replaced: its widgets show what is saved, without the taps still waiting. */
         fun dropPending(context: Context, dashboardId: String?): Boolean {
-            val dropped = AgentWidgetStore.dropPending(context, dashboardId ?: return true)
+            if (dashboardId == null) return true
+            val old = AgentWidgetStore.all(context).filter { it.dashboardId.equals(dashboardId, ignoreCase = true) }.map { it.nonce }
+            val dropped = AgentWidgetStore.dropPending(context, dashboardId)
+            // Android keeps the queue apart from the widgets, so the taps go even if the new nonces couldn't be written.
+            scheduler(context)?.run {
+                allPendingJobs.filter { it.extras.containsKey(EXTRA_ACTION_KEY) && it.extras.getString(AgentWidgetProvider.EXTRA_NONCE) in old }
+                    .forEach { cancel(it.id) }
+            }
             scheduleRedraw(context)
             AgentWidgetProvider.refreshAll(context)
             return dropped

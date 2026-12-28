@@ -1367,11 +1367,13 @@ class AgentWidgetProviderTest {
             AgentWidgetStore.updateState(context, record.id) { it.copy(running = mapOf("ask" to System.currentTimeMillis())) }
             assertEquals(4, jobs().size)
 
+            val queued = jobs()
             app.dashboardRegistry.upsert(credentials.copy(mode = AuthMode.Token("someone else")))
             assertTrue(AgentWidgetJobService.dropPending(context, dashboard))
             val now = AgentWidgetStore.get(context, record.id)!!
-            assertTrue(jobs().none { it.extras.getString(AgentWidgetProvider.EXTRA_NONCE) == now.nonce })
-            for (job in jobs().filter { it.extras.containsKey("page_key") }) AgentWidgetJobService.savePage(context, app, job.extras)
+            assertTrue("gone from Android's queue too", jobs().isEmpty())
+            // One that was already starting finds a widget that has moved on.
+            for (job in queued.filter { it.extras.containsKey("page_key") }) AgentWidgetJobService.savePage(context, app, job.extras)
             assertEquals(0, server.requestCount)
             assertEquals(now, AgentWidgetStore.get(context, record.id))
             assertTrue(listOf(now.state.saving, now.state.undoing, now.state.offers, now.state.running).all { it.isEmpty() })
@@ -1398,6 +1400,38 @@ class AgentWidgetProviderTest {
         app.connection.signOut()
         assertEquals(0, waiting)
         assertNull(app.connection.savedCredentials())
+    }
+
+    @Test
+    fun aTapWhileSignedOutIsRefusedNotKeptForTheNextSignIn() {
+        val credentials = Credentials("https://dash.example.test", AuthMode.Token("test"))
+        val app = signedInApp(credentials)
+        ContextWrapper::class.java.getDeclaredMethod("attachBaseContext", Context::class.java)
+            .apply { isAccessible = true }.invoke(app, context)
+        val launcher = object : ContextWrapper(context) {
+            override fun getApplicationContext(): Context = app
+        }
+        val record = pageWidgets(app.dashboardRegistry.activeId()!!).first()
+        fun state() = AgentWidgetStore.get(context, record.id)!!.state
+        fun tapFirst() {
+            nextTap()
+            AgentWidgetProvider().onReceive(launcher, tap(rows().getChildAt(0).findViewById(R.id.agent_repeat_first)))
+        }
+        app.dashboardRegistry.signOutActive()
+        tapFirst()
+        assertTrue(jobs().isEmpty())
+        assertTrue(state().saving.isEmpty())
+        assertEquals("Sign in to this widget's dashboard", state().error)
+        app.dashboardRegistry.upsert(credentials)
+        assertTrue("nothing was kept", jobs().isEmpty())
+        tapFirst()
+        assertEquals(1, jobs().size)
+        assertEquals(1, state().saving.size)
+        // Undo is refused the same way.
+        app.dashboardRegistry.signOutActive()
+        tapFirst()
+        assertEquals(1, jobs().size)
+        assertTrue(state().undoing.isEmpty())
     }
 
     @Test
