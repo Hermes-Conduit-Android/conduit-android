@@ -713,12 +713,12 @@ class AgentWidgetProviderTest {
         val items = (1..20).joinToString(",") { "\"item $it\"" }
         val button = """{"type":"button","label":"Go","action":{"kind":"refresh"}"""
         fun shown(width: Int, height: Int, blocks: String): List<Int> {
-            val root = layout(AgentWidgetParse.parse("""{"id":"l","title":"T","colors":{"text":"#112233"},"blocks":[$blocks]}""")!!, width, height)
+            val root = layout(AgentWidgetParse.parse("""{"id":"l","title":"T","colors":{"background":"#FFFFFF","text":"#112233"},"blocks":[$blocks]}""")!!, width, height)
             val area = root.findViewById<View>(R.id.widget_agent_blocks)
-            fun bottom(view: View): Int = view.bottom + if (view.parent === area) 0 else bottom(view.parent as View)
+            fun bottom(view: View) = view.bottom + generateSequence(view.parent as View) { it.parent as View }.takeWhile { it !== area }.sumOf { it.top }
             val go = root.findViewById<View>(R.id.agent_button_label)
             assertTrue("$width x $height loses the button", go.height > 0 && bottom(go) <= area.height)
-            return root.descendants.filter { it.id == R.id.agent_list_items }.map { it as TextView }.map { list ->
+            return (root as ViewGroup).descendants.filter { it.id == R.id.agent_list_items }.map { it as TextView }.map { list ->
                 assertEquals((1..list.lineCount).joinToString("\n") { "• item $it" }, list.text.toString())
                 assertEquals(list.layout.height, list.height)
                 assertTrue("$width x $height cuts a list", bottom(list) <= area.height)
@@ -1295,14 +1295,79 @@ class AgentWidgetProviderTest {
             AgentWidgetJobService.savePage(context, app, jobs().single { it.extras.containsKey("page_key") }.extras)
             assertTrue(afterSave(record).single().extras.getBoolean("page_only"))
 
+            AgentWidgetStore.updateState(context, record.id) { it.copy(values = mapOf("advice" to "Rest"), error = "Daily limit reached") }
             server.enqueue(MockResponse().setBody("""{"data":{"items":[{"id":"c","title":"Post the parcel"}]}}"""))
             AgentWidgetRefresh.refresh(context, app, record.id, nonce = record.nonce, pageOnly = true)
             val state = AgentWidgetStore.get(context, record.id)!!.state
+            assertEquals("Rest", state.values["advice"])
+            assertEquals("the prompt was not asked again", "Daily limit reached", state.error)
             assertTrue(state.data.toString().contains("Post the parcel"))
             assertEquals(0, state.callsToday)
             assertEquals("the prompt is still due when it was", 0L, maxOf(state.updatedAt, state.triedAt))
             assertEquals(2, server.requestCount)
+
+            // The page was swapped for a prompt while the refresh waited.
+            AgentWidgetStore.updateSpec(context, record.id, record.spec.copy(binding = AgentWidgetBinding.Prompt("My day?")))
+            val edited = AgentWidgetStore.get(context, record.id)!!.state
+            AgentWidgetRefresh.refresh(context, app, record.id, nonce = record.nonce, pageOnly = true)
+            assertEquals(edited, AgentWidgetStore.get(context, record.id)!!.state)
+            assertEquals(2, server.requestCount)
         }
+    }
+
+    @Test
+    fun aSaveOnAPromptWidgetRunsNoPrompt() = runBlocking {
+        MockWebServer().use { server ->
+            val app = signedInApp(Credentials(server.url("/").toString(), AuthMode.Token("test")))
+            val record = AgentWidgetStore.createOrUpdate(
+                context, reversible.copy(binding = AgentWidgetBinding.Prompt("My day?")), app.dashboardRegistry.activeId()!!, "default",
+            )
+            AgentWidgetStore.bind(context, appWidgetId, record.id)
+            AgentWidgetProvider().onReceive(context, tap(inflate(appWidgetId).findViewById(R.id.agent_repeat_first)))
+            server.enqueue(MockResponse().setBody("{}"))
+            AgentWidgetJobService.savePage(context, app, jobs().single { it.extras.containsKey("page_key") }.extras)
+            assertTrue(afterSave(record).isEmpty())
+            val state = AgentWidgetStore.get(context, record.id)!!.state
+            assertEquals(listOf(0L, 0L, 0L), listOf(state.callsToday.toLong(), state.updatedAt, state.triedAt))
+            assertEquals(1, server.requestCount)
+        }
+    }
+
+    @Test
+    fun aSaveStoppedWhileWaitingItsTurnFreesTheButton() = runBlocking {
+        MockWebServer().use { server ->
+            val app = signedInApp(Credentials(server.url("/").toString(), AuthMode.Token("test")))
+            val record = AgentWidgetStore.createOrUpdate(context, reversible, app.dashboardRegistry.activeId()!!, "default")
+            AgentWidgetStore.bind(context, appWidgetId, record.id)
+            AgentWidgetProvider().onReceive(context, tap(inflate(appWidgetId).findViewById(R.id.agent_repeat_first)))
+            val save = PersistableBundle(jobs().single { it.extras.containsKey("page_key") }.extras)
+            val key = save.getString("page_key")!!
+            val first = launch(Dispatchers.IO) { AgentWidgetJobService.savePage(context, app, save) }
+            requireNotNull(server.takeRequest(3, java.util.concurrent.TimeUnit.SECONDS))
+            // A newer save of the same key waits behind the first one.
+            val newer = save.getLong("started") + 5
+            suspend fun stop(started: Long) = launch(start = CoroutineStart.UNDISPATCHED) {
+                AgentWidgetJobService.savePage(context, app, PersistableBundle(save).apply { putLong("started", started) })
+            }.run { cancel(); join() }
+            AgentWidgetStore.updateState(context, record.id) { it.copy(saving = mapOf(key to newer)) }
+            stop(newer - 1)
+            assertEquals(mapOf(key to newer), AgentWidgetStore.get(context, record.id)!!.state.saving)
+            stop(newer)
+            val state = AgentWidgetStore.get(context, record.id)!!.state
+            assertTrue(state.saving.isEmpty())
+            assertEquals("Save interrupted", state.error)
+            server.enqueue(MockResponse().setBody("{}"))
+            first.join()
+        }
+    }
+
+    @Test
+    fun aHiddenItemComesBackOnTime() {
+        val record = place("""{"id":"h","title":"T","blocks":[{"type":"text","value":"v"}]}""")
+        val until = System.currentTimeMillis() + 60_000
+        AgentWidgetStore.updateState(context, record.id) { it.copy(hidden = mapOf("a" to until, "b" to 1L)) }
+        AgentWidgetJobService.scheduleRedraw(context)
+        assertEquals(until, context.getSystemService(JobScheduler::class.java)!!.getPendingJob(AgentWidgetJobService.JOB_REDRAW)!!.extras.getLong("at"))
     }
 
     @Test
@@ -1380,7 +1445,9 @@ class AgentWidgetProviderTest {
             assertEquals(setOf("tick.b"), state(same).undoing.keys)
             assertEquals(setOf("another"), state(same).offers.keys)
             for (record in others + newer) assertEquals(before[record], state(record))
-            assertEquals(listOf(1, 0), listOf(same, newer).map { afterSave(it).size })
+            // Both read the page again, also the one that lost no choice. The others show another page or profile.
+            assertEquals(listOf(1, 1), listOf(same, newer).map { afterSave(it).size })
+            assertTrue(others.all { afterSave(it).isEmpty() })
 
             // The older save and its Undo may still run, but no longer write.
             for (undo in listOf(false, true)) AgentWidgetJobService.savePage(context, app, PersistableBundle().apply {

@@ -875,7 +875,7 @@ class AgentWidgetTest {
         assertNull(parse("""{"kind":"page","page":"$.id"}"""))
         assertNull(parse("""{"kind":"unknown"}"""))
         assertNull(parse("""{"kind":"open","url":"file:///today"}"""))
-        assertNull(parse("""{"kind":"open","url":"https://example.com/${"a".repeat(500)}"}"""))
+        assertNull(parse("""{"kind":"open","url":"https://example.com/${"a".repeat(AgentWidgetParse.MAX_URL)}"}"""))
     }
 
     @Test

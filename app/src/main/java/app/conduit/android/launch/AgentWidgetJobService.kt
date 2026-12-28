@@ -152,8 +152,11 @@ class AgentWidgetJobService : JobService() {
         private fun AgentWidgetRecord.owns(extras: PersistableBundle) =
             !extras.containsKey(PLACEMENT) || extras.getInt(PLACEMENT) in placements
 
+        private fun AgentWidgetRecord.sharesPages(other: AgentWidgetRecord) =
+            dashboardId.equals(other.dashboardId, ignoreCase = true) && profile == other.profile
+
         private fun AgentWidgetRecord.savesTo(other: AgentWidgetRecord, page: String) =
-            dashboardId.equals(other.dashboardId, ignoreCase = true) && profile == other.profile && spec.blocks.any { block ->
+            sharesPages(other) && spec.blocks.any { block ->
                 val buttons = if (block is AgentWidgetBlock.Repeat) block.buttons else listOfNotNull(block as? AgentWidgetBlock.Button)
                 buttons.any { (it.action as? AgentWidgetAction.Page)?.page == page }
             }
@@ -218,7 +221,7 @@ class AgentWidgetJobService : JobService() {
                 }
                 val rollover = if (it.spec.health.isNotEmpty()) midnight else null
                 val undo = it.state.offers.values.map { start -> start + AgentWidgetLogic.UNDO_MS }
-                (pending + undo + listOfNotNull(age, it.state.savedUntil, rollover))
+                (pending + undo + it.state.hidden.values + listOfNotNull(age, it.state.savedUntil, rollover))
                     .filter { time -> time > now }.minOrNull() ?: Long.MAX_VALUE
             }.let { listOfNotNull(it, AgentWidgetStore.nextConfirmExpiry(context, now)).minOrNull() } ?: Long.MAX_VALUE
             if (next == Long.MAX_VALUE) return scheduler.cancel(JOB_REDRAW)
@@ -373,7 +376,18 @@ class AgentWidgetJobService : JobService() {
         internal suspend fun savePage(context: Context, app: ConduitApp, extras: PersistableBundle) {
             val id = extras.getString(AgentWidgetProvider.EXTRA_WIDGET_ID) ?: return
             val key = extras.getString(PAGE_KEY) ?: return
-            writes[key.hashCode() and 63].withLock { writePage(context, app, extras, id, key) }
+            var writing = false
+            try {
+                writes[key.hashCode() and 63].withLock {
+                    writing = true
+                    writePage(context, app, extras, id, key)
+                }
+            } catch (e: CancellationException) {
+                // Stopped while waiting its turn: free the button.
+                val record = AgentWidgetStore.get(context, id)?.takeIf { it.nonce == extras.getString(AgentWidgetProvider.EXTRA_NONCE) }
+                if (!writing && record != null) finishPage(context, record, key, extras, tr("Save interrupted"))
+                throw e
+            }
         }
 
         private suspend fun writePage(context: Context, app: ConduitApp, extras: PersistableBundle, id: String, key: String) {
@@ -474,10 +488,11 @@ class AgentWidgetJobService : JobService() {
                 ))
             }
             AgentWidgetProvider.refreshRecord(context, record.id)
-            for (other in retired) {
-                AgentWidgetProvider.refreshAll(context, other.id)
-                // This save replaced its older choice, so what it shows of the page is out of date too.
-                if (other.spec.binding is AgentWidgetBinding.Page) refreshAfterSave(context, other, other.state.error)
+            for (other in retired) AgentWidgetProvider.refreshAll(context, other.id)
+            // What other widgets show of the page is out of date too.
+            for (other in AgentWidgetStore.all(context)) {
+                if (saved != null && other.nonce != record.nonce && other.placements.isNotEmpty() && other.sharesPages(record) &&
+                    other.spec.binding == AgentWidgetBinding.Page(saved)) refreshAfterSave(context, other, other.state.error)
             }
             if (refresh) refreshAfterSave(context, record, keepError)
         }

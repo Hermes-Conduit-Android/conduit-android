@@ -264,11 +264,12 @@ object AgentWidgetRefresh {
             }
             if (!online) return
             for (record in records) {
-                if (unlock && record.spec.binding !is AgentWidgetBinding.Page) continue
+                // An edit can swap the page for a prompt before a queued page-only refresh runs.
+                if ((unlock || pageOnly) && record.spec.binding !is AgentWidgetBinding.Page) continue
                 if (widgetId == null && !AgentWidgetLogic.isDue(record.spec, record.state, now)) continue
                 if (!canRefresh(app, record)) continue
                 val result = resolve(context, app, record, pageOnly)
-                // Blocks a page-only refresh left out are still due when they were.
+                // Blocks a page-only refresh left out are still due when they were, and any error may be theirs.
                 val partial = pageOnly && record.spec.blocks.any { source(it) != null }
                 // The dashboard may have switched, or the spec been edited, while
                 // we waited on the network: only commit to the record we resolved.
@@ -285,7 +286,7 @@ object AgentWidgetRefresh {
                                 val listed = AgentWidgetLogic.listedKeys(record.spec, data)
                                 latest.state.hidden.filter { (key, until) -> key in listed && until > now }
                             },
-                            error = latest.state.error?.takeIf { it != record.state.error || it == keepError } ?: result.error,
+                            error = latest.state.error?.takeIf { it != record.state.error || it == keepError || partial } ?: result.error,
                             updatedAt = if (result.error == null && !partial) System.currentTimeMillis() else latest.state.updatedAt,
                             triedAt = if (partial) latest.state.triedAt else System.currentTimeMillis(),
                         ),
