@@ -509,10 +509,12 @@ phone (`ConduitApp`).
     no false alarm, and "Hey Hermes" heard 76% of the time in quiet and 60% with noise 10 dB below it. A lower threshold gains
     2 points at most; a higher boost loses more in noise than it gains.
   - *Giving way.* It stops for calls, media, other recordings, `WakeController.isPaused` and a live voice screen, and rests five
-    minutes when the microphone gives no sound at all, as Android's microphone switch does.
+    minutes when the microphone gives no sound at all, as Android's microphone switch does. At most a second of
+    sound waits for the model; more is dropped.
   - *After the phrase.* `showSession` opens `AssistantActivity` with `EXTRA_WAKE`. That never sets `lockScreenMode`, whatever **Allow on
     lock screen** says, because anyone nearby can say the phrase: the screen turns on, Android asks to unlock, and only then is
     there a chat. App Lock follows as usual.
+    `EXTRA_WAKE` carries `WAKE_KEY`, new in every process, as other apps can open the activity too.
   - *The notification* is on a default-importance channel without sound, as Android leaves silent ones off the lock screen.
 
 **Calls** (`calls/`): Hermes calls arrive as Android Telecom calls. `ConduitCallManager` registers one self-managed `PhoneAccount`
