@@ -180,6 +180,12 @@ class DirectHostPushWatcher(
     private val memory: DirectPollMemory,
     private val onAlert: (DirectAlert) -> Unit,
     /**
+     * True while the app is in use on another screen than the alert's own chat (#597). Such an alert is
+     * neither announced nor claimed, and a reply's cursor stays behind it, so the next sweep after the
+     * app is left finds it again.
+     */
+    private val isHeld: (DirectAlert) -> Boolean = { false },
+    /**
      * The loop's base interval, read before every wait so a change of state
      * (screen, socket, battery saver, metered network) applies at the next
      * one: [directPollIntervalMs] in the app (issue #208).
@@ -295,6 +301,12 @@ class DirectHostPushWatcher(
     private val knownActiveWorkstreams = mutableMapOf<String, MutableSet<String>>()
     private val workstreamsSeededProfiles = mutableSetOf<String>()
 
+    /** Whether the last sweep held an alert for the app being left ([isHeld]); a chat opened meanwhile wakes the loop. */
+    @Volatile private var holding = false
+
+    /** Waiting replies [isHeld] kept, whose chat's mute is read again when they are let go; guarded by itself. */
+    private val heldReplyIds = ConcurrentHashMap.newKeySet<String>()
+
     /** Incremented by [clearReplyCursors] so an in-flight sweep from before disarm/switch never writes stale state. */
     @Volatile
     private var replyCursorGeneration: Long = 0L
@@ -398,6 +410,11 @@ class DirectHostPushWatcher(
         wakeups.trySend(Unit)
     }
 
+    /** A chat was opened: wakes the loop when an alert is held, so one for that chat is settled at once. */
+    fun chatOpened() {
+        if (holding && isRunning) wake()
+    }
+
     /** Triggers an immediate one-shot check (optionally scoped to a single [profileOverride]). */
     fun checkNow(scope: CoroutineScope, profileOverride: String? = null) {
         scope.launch { runGuarded(Unit) { pollOnce(profileOverride) } }
@@ -474,6 +491,7 @@ class DirectHostPushWatcher(
             workstreamsSeededProfiles.clear()
             unsupportedUntilMs.clear()
             heldPulseReplies.clear()
+            heldReplyIds.clear()
         }
         lastFullSweepElapsedMs = 0L
     }
@@ -522,6 +540,7 @@ class DirectHostPushWatcher(
         var anySuccess = false
         var anyTransientError = false
         currentSweepError = null
+        holding = false
         try {
             runGuarded(Unit) { ensureCapabilities?.invoke() }
 
@@ -747,6 +766,7 @@ class DirectHostPushWatcher(
                 var safeCursor: Double? = null
                 var pendingTimestamp: Double? = null
                 var heldFrom: Double? = null
+                var mutedSessionIds: Set<String>? = null
                 var failed = false
                 for (entry in freshReplies) {
                     if (replyCursorGeneration != startGeneration) {
@@ -799,6 +819,21 @@ class DirectHostPushWatcher(
                             continue
                         }
                     }
+                    if (isHeld(enrichedAlert)) {
+                        holding = true
+                        heldReplyIds += enrichedAlert.id
+                        heldFrom = heldFrom ?: ts
+                        continue
+                    }
+                    // Let go after being held: the chat may have been muted meanwhile.
+                    val sessionId = enrichedAlert.sessionId
+                    if (heldReplyIds.remove(enrichedAlert.id) && sessionId != null && isSupported(MUTED_CHATS_PATH, nowMs, profile)) {
+                        mutedSessionIds = mutedSessionIds ?: fetchMutedSessionIds(profile, nowMs)
+                        if (sessionId in mutedSessionIds) {
+                            claimScoped(enrichedAlert.id)
+                            continue
+                        }
+                    }
                     try {
                         onAlert(enrichedAlert)
                         count += 1
@@ -819,7 +854,7 @@ class DirectHostPushWatcher(
                 if (!failed && pendingTimestamp != null) {
                     safeCursor = pendingTimestamp
                 }
-                // Stop short of a held reply, so the next sweep reads it again.
+                // Stop short of a held reply (a Pulse card's, or one kept while the app is in use), so the next sweep reads it again.
                 heldFrom?.let { held ->
                     if ((safeCursor ?: 0.0) >= held) safeCursor = freshReplies.lastOrNull { it.atSeconds < held }?.atSeconds
                 }
@@ -1060,6 +1095,7 @@ class DirectHostPushWatcher(
         var dispatched = 0
         var safeCursor: Double? = null
         var pendingTimestamp: Double? = null
+        var heldFrom: Double? = null
         var failed = false
 
         for (session in candidates) {
@@ -1103,6 +1139,11 @@ class DirectHostPushWatcher(
                 place = decision?.place,
                 profileName = profileName,
             )
+            if (isHeld(alert)) {
+                holding = true
+                heldFrom = heldFrom ?: ts
+                continue
+            }
             try {
                 onAlert(alert)
                 dispatched += 1
@@ -1117,6 +1158,10 @@ class DirectHostPushWatcher(
 
         if (!failed && pendingTimestamp != null) {
             safeCursor = pendingTimestamp
+        }
+        // Stop short of a reply kept while the app is in use, so the next sweep reads it again.
+        heldFrom?.let { held ->
+            if ((safeCursor ?: 0.0) >= held) safeCursor = candidates.lastOrNull { it.activitySeconds < held }?.activitySeconds
         }
         if (safeCursor != null) {
             saveCursor(cursorKey, safeCursor, startGeneration)
@@ -1326,6 +1371,10 @@ class DirectHostPushWatcher(
         for (alert in alerts) {
             if (replyCursorGeneration != startGeneration) return count
             if (hasSeenScoped(alert.id)) continue
+            if (isHeld(alert)) {
+                holding = true
+                continue
+            }
             try {
                 onAlert(alert)
                 count += 1
