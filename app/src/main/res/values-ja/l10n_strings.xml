@@ -535,6 +535,7 @@
     <string name="l_2eb67a6d3ffe" formatted="false">"朝は通知しない"</string>
     <string name="l_2eba6a03b89a" formatted="false">"ピンを外す"</string>
     <string name="l_2edf5461af4b" formatted="false">"HermesがChatGPTサブスクリプションでGPT-Liveを開始しなかったため、Conduitは接続しませんでした。"</string>
+    <string name="l_2eefc5d171b5" formatted="false">"こんにちは、Hermesです。"</string>
     <string name="l_2f077421dd1f" formatted="false">"ライブページ"</string>
     <string name="l_2f282dabaa38" formatted="false">"全メンバーが覚えておくべきこと"</string>
     <string name="l_2f2e89d6027c" formatted="false">"ハブのスキルを見てインストールするには Hermes をアップデートしてください。"</string>
@@ -1182,6 +1183,7 @@
     <string name="l_6a6fee240369" formatted="false">"ホストの応答を読み取れませんでした。Conduit プラグインを更新してもう一度お試しください。"</string>
     <string name="l_6a72085653e4" formatted="false">"すべて"</string>
     <string name="l_6a76cd5e945e" formatted="false">"毎時"</string>
+    <string name="l_6a7fdfe51ab8" formatted="false">"こんにちは、%sです。"</string>
     <string name="l_6a978bb57a60" formatted="false">"ジョブが終了しました。"</string>
     <string name="l_6a9f6c3fff95" formatted="false">"成功"</string>
     <string name="l_6ab595175cff" formatted="false">"サインイン応答がセキュリティチェックに合格しませんでした。"</string>

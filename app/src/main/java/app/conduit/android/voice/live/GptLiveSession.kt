@@ -26,6 +26,7 @@ class GptLiveSession(
     private val voice: String?,
     private val briefing: String,
     private val listener: Listener,
+    private val callOpening: Boolean = false,
     private val now: () -> Long = { System.nanoTime() / 1_000_000 },
     makePeer: (GptLivePeer.Listener) -> GptLivePeer,
 ) : GptLivePeer.Listener {
@@ -78,7 +79,7 @@ class GptLiveSession(
     private suspend fun connect() {
         try {
             val offer = peer.makeOffer()
-            val answer = client.createSession(offer, billing, history, voice, briefing)
+            val answer = client.createSession(offer, billing, history, voice, briefing, callOpening)
             this.answer = answer
             peer.acceptAnswer(answer.sdp)
         } catch (e: CancellationException) {

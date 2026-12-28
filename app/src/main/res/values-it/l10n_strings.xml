@@ -553,6 +553,7 @@
     <string name="l_2eb67a6d3ffe" formatted="false">"Nessuna notifica al mattino"</string>
     <string name="l_2eba6a03b89a" formatted="false">"Non fissare"</string>
     <string name="l_2edf5461af4b" formatted="false">"Hermes non ha avviato GPT-Live con l'abbonamento ChatGPT, quindi Conduit non si è connesso."</string>
+    <string name="l_2eefc5d171b5" formatted="false">"Ciao, sono Hermes."</string>
     <string name="l_2f077421dd1f" formatted="false">"Pagina live"</string>
     <string name="l_2f282dabaa38" formatted="false">"Fatti che ogni membro dovrebbe tenere a mente"</string>
     <string name="l_2f2e89d6027c" formatted="false">"Aggiorna Hermes per sfogliare e installare skill dall'hub."</string>
@@ -1222,6 +1223,7 @@
     <string name="l_6a6fee240369" formatted="false">"Impossibile leggere la risposta dell'host. Aggiorna il plugin Conduit e riprova."</string>
     <string name="l_6a72085653e4" formatted="false">"Tutti"</string>
     <string name="l_6a76cd5e945e" formatted="false">"Ogni ora"</string>
+    <string name="l_6a7fdfe51ab8" formatted="false">"Ciao, sono %s."</string>
     <string name="l_6a978bb57a60" formatted="false">"Il tuo job è finito."</string>
     <string name="l_6a9f6c3fff95" formatted="false">"superato"</string>
     <string name="l_6ab595175cff" formatted="false">"La risposta di accesso non ha superato il controllo di sicurezza."</string>

@@ -544,6 +544,7 @@
     <string name="l_2eb67a6d3ffe" formatted="false">"Sabah bildirim yok"</string>
     <string name="l_2eba6a03b89a" formatted="false">"Sabitlemeyi Kaldır"</string>
     <string name="l_2edf5461af4b" formatted="false">"Hermes, GPT-Live'ı ChatGPT aboneliğiyle başlatmadı; bu nedenle Conduit bağlanmadı."</string>
+    <string name="l_2eefc5d171b5" formatted="false">"Merhaba, ben Hermes."</string>
     <string name="l_2f077421dd1f" formatted="false">"Canlı Sayfa"</string>
     <string name="l_2f282dabaa38" formatted="false">"Her üyenin aklında tutması gereken bilgiler"</string>
     <string name="l_2f2e89d6027c" formatted="false">"Merkezdeki becerilere göz atmak ve yüklemek için Hermes'i güncelle."</string>
@@ -1202,6 +1203,7 @@
     <string name="l_6a6fee240369" formatted="false">"Ana makinenin yanıtı okunamadı. Conduit eklentisini güncelleyip tekrar dene."</string>
     <string name="l_6a72085653e4" formatted="false">"Tümü"</string>
     <string name="l_6a76cd5e945e" formatted="false">"Her saat"</string>
+    <string name="l_6a7fdfe51ab8" formatted="false">"Merhaba, ben %s."</string>
     <string name="l_6a978bb57a60" formatted="false">"İşiniz sona erdi."</string>
     <string name="l_6a9f6c3fff95" formatted="false">"başarılı"</string>
     <string name="l_6ab595175cff" formatted="false">"Giriş yanıtı güvenlik denetiminden geçemedi."</string>

@@ -562,6 +562,7 @@
     <string name="l_2eb67a6d3ffe" formatted="false">"Без уведомлений утром"</string>
     <string name="l_2eba6a03b89a" formatted="false">"Открепить"</string>
     <string name="l_2edf5461af4b" formatted="false">"Hermes не запустил GPT-Live с подпиской ChatGPT, поэтому Conduit не подключился."</string>
+    <string name="l_2eefc5d171b5" formatted="false">"Привет, это Hermes."</string>
     <string name="l_2f077421dd1f" formatted="false">"Живая страница"</string>
     <string name="l_2f282dabaa38" formatted="false">"Факты, которые каждый участник должен помнить"</string>
     <string name="l_2f2e89d6027c" formatted="false">"Обновите Hermes, чтобы просматривать и устанавливать навыки из каталога."</string>
@@ -1242,6 +1243,7 @@
     <string name="l_6a6fee240369" formatted="false">"Не удалось прочитать ответ хоста. Обновите плагин Conduit и попробуйте ещё раз."</string>
     <string name="l_6a72085653e4" formatted="false">"Все"</string>
     <string name="l_6a76cd5e945e" formatted="false">"Каждый час"</string>
+    <string name="l_6a7fdfe51ab8" formatted="false">"Привет, это %s."</string>
     <string name="l_6a978bb57a60" formatted="false">"Ваше задание завершилось."</string>
     <string name="l_6a9f6c3fff95" formatted="false">"пройдено"</string>
     <string name="l_6ab595175cff" formatted="false">"Ответ на запрос входа не прошёл проверку безопасности."</string>

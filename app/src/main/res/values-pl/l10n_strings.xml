@@ -562,6 +562,7 @@
     <string name="l_2eb67a6d3ffe" formatted="false">"Bez powiadomień rano"</string>
     <string name="l_2eba6a03b89a" formatted="false">"Odepnij"</string>
     <string name="l_2edf5461af4b" formatted="false">"Hermes nie uruchomił GPT-Live w ramach subskrypcji ChatGPT, więc Conduit nie nawiązał połączenia."</string>
+    <string name="l_2eefc5d171b5" formatted="false">"Cześć, tu Hermes."</string>
     <string name="l_2f077421dd1f" formatted="false">"Strona na żywo"</string>
     <string name="l_2f282dabaa38" formatted="false">"Fakty, o których każdy członek powinien pamiętać"</string>
     <string name="l_2f2e89d6027c" formatted="false">"Zaktualizuj Hermesa, aby przeglądać i instalować umiejętności z centrum."</string>
@@ -1242,6 +1243,7 @@
     <string name="l_6a6fee240369" formatted="false">"Nie udało się odczytać odpowiedzi hosta. Zaktualizuj wtyczkę Conduit i spróbuj ponownie."</string>
     <string name="l_6a72085653e4" formatted="false">"Wszystkie"</string>
     <string name="l_6a76cd5e945e" formatted="false">"Co godzinę"</string>
+    <string name="l_6a7fdfe51ab8" formatted="false">"Cześć, tu %s."</string>
     <string name="l_6a978bb57a60" formatted="false">"Twoje zlecenie dobiegło końca."</string>
     <string name="l_6a9f6c3fff95" formatted="false">"zakończono pomyślnie"</string>
     <string name="l_6ab595175cff" formatted="false">"Odpowiedź logowania nie przeszła kontroli bezpieczeństwa."</string>

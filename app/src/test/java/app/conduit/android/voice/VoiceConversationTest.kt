@@ -8,6 +8,8 @@ import android.os.Looper
 import android.speech.RecognizerIntent
 import app.conduit.android.data.VoiceBackend
 import app.conduit.android.proto.ChatMessage
+import app.conduit.android.proto.HermesCallOpening
+import app.conduit.android.proto.HermesCallRequest
 import app.conduit.android.proto.Role
 import java.time.Duration
 import java.util.concurrent.CountDownLatch
@@ -50,7 +52,8 @@ class VoiceConversationTest {
     private fun voice(
         backend: () -> VoiceBackend? = { null },
         pendingAudio: () -> (suspend () -> Boolean)? = { null },
-    ) = VoiceConversationController(app, prefs, backend, chat, pendingCallAudio = pendingAudio, now = { nowMs })
+        opening: HermesCallOpening? = null,
+    ) = VoiceConversationController(app, prefs, backend, chat, pendingCallAudio = pendingAudio, callOpening = opening, now = { nowMs })
         .also { controller = it }
 
     @After
@@ -136,6 +139,101 @@ class VoiceConversationTest {
         assertEquals(VoiceState.Listening, call.state)
         assertEquals(ear, audio.communicationDevice)
         assertEquals(false, call.speakerOn)
+    }
+
+    /** Hermes' speech, held until [spoken] says how it ended. */
+    private inner class Speech : VoiceBackend {
+        val said = StringBuilder()
+        val spoken = CompletableDeferred<Boolean>()
+        override suspend fun transcribe(dataUrl: String) = ""
+        override suspend fun speak(text: String) = byteArrayOf()
+        override suspend fun openSpeechStream(
+            output: VoiceSpeechOutput,
+            fallsBackToOnDevice: Boolean,
+            onStart: (Int) -> Unit,
+            onPcm16: (ByteArray, Int) -> Unit,
+            onEncodedAudio: suspend (ByteArray) -> Unit,
+            openOnDevice: () -> VoiceSpeechStream,
+            hasStartedPlayback: (() -> Boolean)?,
+            onDiscardPendingAudio: () -> Boolean,
+        ) = object : VoiceSpeechStream {
+            override suspend fun append(text: String) { said.append(text) }
+            override suspend fun finish(): Boolean = spoken.await()
+            override fun cancel() = Unit
+        }
+    }
+
+    private val rang = HermesCallOpening(HermesCallRequest.Kind.Done, "Check the server", null, null)
+
+    private fun answered(speech: Speech, pushToTalk: Boolean = false, pendingAudio: () -> (suspend () -> Boolean)? = { null }): VoiceConversationController {
+        useBlockingMic()
+        prefs.pushToTalk = pushToTalk
+        prefs.speechOutput = VoiceSpeechOutput.Hermes
+        return voice(backend = { speech }, pendingAudio = pendingAudio, opening = rang).also {
+            it.start()
+            ShadowLooper.idleMainLooper()
+        }
+    }
+
+    /** Waits for speech, which runs off the main thread, to get to [met]. */
+    private fun await(met: () -> Boolean) {
+        val end = System.nanoTime() + 5_000_000_000L
+        while (!met() && System.nanoTime() < end) {
+            ShadowLooper.idleMainLooper()
+            Thread.sleep(5)
+        }
+        assertTrue(met())
+    }
+
+    @Test fun `an answered call is told why it rang before it listens, on the call's audio`() {
+        val speech = Speech()
+        val audio = CompletableDeferred<Boolean>()
+        val call = answered(speech, pendingAudio = { if (audio.isCompleted) null else ({ audio.await() }) })
+        assertEquals(VoiceState.Speaking, call.state)
+        Thread.sleep(50)
+        assertEquals("", speech.said.toString())
+        audio.complete(true)
+        await { speech.said.isNotEmpty() }
+        assertTrue("Check the server" in speech.said)
+        assertEquals(VoiceState.Speaking, call.state)
+        speech.spoken.complete(true)
+        await { call.state == VoiceState.Listening }
+        assertTrue(rang.said)
+    }
+
+    @Test fun `push to talk waits for a press after the brief`() {
+        val speech = Speech()
+        val call = answered(speech, pushToTalk = true)
+        await { speech.said.isNotEmpty() }
+        speech.spoken.complete(true)
+        await { call.state == VoiceState.Idle }
+    }
+
+    @Test fun `muting, interrupting or a failed speech engine leave the call listening`() {
+        for (end in listOf<(VoiceConversationController, Speech) -> Unit>(
+            { call, _ -> call.muteOutput(true) },
+            { call, _ -> call.interrupt() },
+            { _, speech -> speech.spoken.completeExceptionally(java.io.IOException("no speech")) },
+        )) {
+            val speech = Speech()
+            rang.said = false
+            val call = answered(speech)
+            await { speech.said.isNotEmpty() }
+            end(call, speech)
+            await { call.state == VoiceState.Listening }
+            call.release()
+        }
+    }
+
+    @Test fun `ending the call during the brief stops it`() {
+        val speech = Speech()
+        val call = answered(speech)
+        await { speech.said.isNotEmpty() }
+        call.close()
+        speech.spoken.complete(true)
+        ShadowLooper.idleMainLooper()
+        assertEquals(VoiceState.Idle, call.state)
+        assertFalse(call.isActive)
     }
 
     private fun msg(id: String, role: Role, text: String) = ChatMessage(id = id, role = role, text = text)

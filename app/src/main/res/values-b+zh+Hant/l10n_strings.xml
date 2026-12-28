@@ -677,6 +677,7 @@
     <string name="l_2ecb584e4dda" formatted="false">"瀏覽器登入已取消。"</string>
     <string name="l_2edf5461af4b" formatted="false">"Hermes 沒有透過 ChatGPT 訂閱啟動 GPT-Live，因此 Conduit 沒有連線。"</string>
     <string name="l_2ee5e844882e" formatted="false">"這個 Hermes 沒有輔助模型欄位。"</string>
+    <string name="l_2eefc5d171b5" formatted="false">"你好，我是 Hermes。"</string>
     <string name="l_2f077421dd1f" formatted="false">"即時頁面"</string>
     <string name="l_2f282dabaa38" formatted="false">"每位成員都應記住的事項"</string>
     <string name="l_2f2e89d6027c" formatted="false">"更新 Hermes 以瀏覽並安裝技能中心的技能。"</string>
@@ -1495,6 +1496,7 @@
     <string name="l_6a6fee240369" formatted="false">"無法讀取主機的回應。請更新 Conduit 外掛程式後再試一次。"</string>
     <string name="l_6a72085653e4" formatted="false">"全部"</string>
     <string name="l_6a76cd5e945e" formatted="false">"每小時"</string>
+    <string name="l_6a7fdfe51ab8" formatted="false">"你好，我是 %s。"</string>
     <string name="l_6a978bb57a60" formatted="false">"你的工作已結束。"</string>
     <string name="l_6a97f0474c13" formatted="false">"正在執行 %s…"</string>
     <string name="l_6a9f6c3fff95" formatted="false">"已通過"</string>

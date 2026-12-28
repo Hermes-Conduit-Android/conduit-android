@@ -553,6 +553,7 @@
     <string name="l_2eb67a6d3ffe" formatted="false">"Aucune notification le matin"</string>
     <string name="l_2eba6a03b89a" formatted="false">"Désépingler"</string>
     <string name="l_2edf5461af4b" formatted="false">"Hermes n'a pas démarré GPT-Live sur l'abonnement ChatGPT : Conduit ne s'est donc pas connecté."</string>
+    <string name="l_2eefc5d171b5" formatted="false">"Bonjour, c'est Hermes."</string>
     <string name="l_2f077421dd1f" formatted="false">"Page vivante"</string>
     <string name="l_2f282dabaa38" formatted="false">"Faits que chaque membre doit garder en tête"</string>
     <string name="l_2f2e89d6027c" formatted="false">"Mettez à jour Hermes pour parcourir et installer des compétences depuis le hub."</string>
@@ -1222,6 +1223,7 @@
     <string name="l_6a6fee240369" formatted="false">"La réponse de l'hôte est illisible. Mets à jour le plugin Conduit et réessaie."</string>
     <string name="l_6a72085653e4" formatted="false">"Tous"</string>
     <string name="l_6a76cd5e945e" formatted="false">"Toutes les heures"</string>
+    <string name="l_6a7fdfe51ab8" formatted="false">"Bonjour, c'est %s."</string>
     <string name="l_6a978bb57a60" formatted="false">"Votre job a pris fin."</string>
     <string name="l_6a9f6c3fff95" formatted="false">"réussi"</string>
     <string name="l_6ab595175cff" formatted="false">"La réponse de connexion n'a pas passé son contrôle de sécurité."</string>

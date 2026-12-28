@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
 import app.conduit.android.launch.SharedPictureKind
+import app.conduit.android.proto.HermesCallOpening
 import app.conduit.android.voice.VoiceCall
 import app.conduit.android.voice.VoiceChatPort
 import app.conduit.android.voice.VoicePrefs
@@ -49,6 +50,8 @@ class GeminiLiveConversationController(
     private val openRelay: (suspend (okhttp3.WebSocketListener) -> okhttp3.WebSocket?)? = null,
     /** Waiting screenshot or photo on the attached chat at setup time (Ask Hermes About Screen). */
     private val pendingPictureKind: () -> SharedPictureKind? = { null },
+    /** Why Hermes called, on a call it placed: the model says it first. */
+    private val callOpening: HermesCallOpening? = null,
 ) : VoiceCall, GeminiLiveSession.Listener {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -91,6 +94,8 @@ class GeminiLiveConversationController(
     private data class QueuedNotice(val text: String, val turnComplete: Boolean)
     private val notices = ArrayDeque<QueuedNotice>()
     private var userSpeaking = false
+    /** This connection was sent the opening: what the model says from now on is it. */
+    private var openingSent = false
 
     override fun start() {
         // Nothing reaches the provider, a credential for it included, until the user has allowed it.
@@ -125,6 +130,7 @@ class GeminiLiveConversationController(
                                     DirectLiveProvider.Qwen -> LiveSearch.None
                                 },
                                 pendingPictureKind = pendingPictureKind(),
+                                callBlock = callOpening?.instructionBlock.orEmpty(),
                             ) + if (provider == DirectLiveProvider.Grok) GrokLiveAdapter.extraInstructions(java.time.ZonedDateTime.now()) else "",
                             functions = GeminiLiveInstructions.functions,
                             googleSearch = provider == DirectLiveProvider.Gemini,
@@ -170,12 +176,19 @@ class GeminiLiveConversationController(
             microphone = mic
         }
         if (state == VoiceState.Thinking && !isBusyWithHermes()) state = VoiceState.Listening
+        // Again only if the model never began it on an earlier connection. Hermes' notes wait behind it.
+        callOpening?.takeIf { !it.said }?.let {
+            session?.send(GeminiLiveProtocol.textTurnMessage(it.openingTurn))
+            openingSent = true
+            modelDone = false
+        }
         flushNotices()
     }
 
     override fun onReconnecting() {
         if (!isActive) return
         isConnecting = true
+        openingSent = false
     }
 
     override fun onFailed(message: String) = fail(message)
@@ -184,6 +197,7 @@ class GeminiLiveConversationController(
         if (!isActive) return
         when (event) {
             is GeminiLiveProtocol.ServerEvent.Audio -> {
+                if (openingSent) callOpening?.said = true
                 if (!isOutputMuted) speaker.play(event.pcm, event.sampleRate)
                 modelDone = false
                 userSpeaking = false
@@ -198,6 +212,7 @@ class GeminiLiveConversationController(
                 repliedOpen = false
             }
             is GeminiLiveProtocol.ServerEvent.OutputTranscription -> {
+                if (openingSent) callOpening?.said = true
                 if (!repliedOpen) { lastReply = ""; repliedOpen = true }
                 lastReply += event.text
                 heardOpen = false

@@ -4,6 +4,8 @@ import android.app.Application
 import android.os.Looper
 import app.conduit.android.launch.SharedPictureKind
 import app.conduit.android.proto.ChatMessage
+import app.conduit.android.proto.HermesCallOpening
+import app.conduit.android.proto.HermesCallRequest
 import app.conduit.android.push.DashboardRequest
 import app.conduit.android.voice.VoiceChatPort
 import app.conduit.android.voice.VoicePrefs
@@ -45,6 +47,7 @@ class GeminiLiveCallTest {
     private val sockets = CopyOnWriteArrayList<WebSocket>()
     private var consent = true
     private var hostHeld: CompletableDeferred<Unit>? = null
+    private var opening: HermesCallOpening? = null
 
     private val host = DashboardRequest { _, path, _, _, _ ->
         hostPaths += path
@@ -67,6 +70,7 @@ class GeminiLiveCallTest {
                 override fun stop() = Unit
             },
             hasConsent = { consent },
+            callOpening = opening,
             http = OkHttpClient.Builder().addInterceptor { chain ->
                 chain.proceed(chain.request().newBuilder().url(server.url("/ws")).build())
             }.build(),
@@ -144,6 +148,44 @@ class GeminiLiveCallTest {
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals(listOf(GeminiLiveTokenClient.STATUS_PATH), hostPaths)
         assertEquals(0, server.requestCount)
+    }
+
+    private fun instructions(frame: JsonObject) = frame["setup"]!!.jsonObject["systemInstruction"]!!.jsonObject["parts"]!!
+        .jsonArray.single().jsonObject["text"]!!.jsonPrimitive.content
+
+    private fun move(to: Int) {
+        sockets[to - 2].send("""{"goAway":{"timeLeft":"1s"}}""")
+        waitFor("the new connection") { sockets.size == to && !controller.isConnecting }
+    }
+
+    @Test fun `an answered call opens once with why it rang`() {
+        val call = HermesCallOpening(HermesCallRequest.Kind.Done, "Check the server", "All green.", null).also { opening = it }
+        startCall()
+        waitFor("the opening") { frames.any { it.note() == call.openingTurn } }
+        assertTrue(call.instructionBlock in instructions(frames[0]))
+        sockets[0].send("""{"serverContent":{"outputTranscription":{"text":"Your check finished."}}}""")
+        waitFor("the model") { controller.lastReply.isNotEmpty() }
+        move(to = 2)
+        controller.sharePhoto(null)
+        sockets[1].send("""{"serverContent":{"turnComplete":true}}""")
+        waitFor("the note") { frames.count { it.note() != null } >= 2 }
+        assertEquals(1, frames.count { it.note() == call.openingTurn })
+    }
+
+    @Test fun `an opening the connection lost is said on the next one`() {
+        val call = HermesCallOpening(HermesCallRequest.Kind.Done, null, null, null).also { opening = it }
+        startCall()
+        waitFor("the opening") { frames.any { it.note() == call.openingTurn } }
+        move(to = 2)
+        waitFor("the opening again") { frames.count { it.note() == call.openingTurn } == 2 }
+    }
+
+    @Test fun `a call the user starts has no opening`() {
+        startCall()
+        controller.sharePhoto(null)
+        waitFor("the note") { frames.size >= 2 }
+        assertFalse("About this call" in instructions(frames[0]))
+        assertEquals(1, frames.count { it.note() != null })
     }
 
     @Test fun `a connection that never got the photo isn't told it saw it`() {

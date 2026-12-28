@@ -535,6 +535,7 @@
     <string name="l_2eb67a6d3ffe" formatted="false">"Tanpa notifikasi di pagi hari"</string>
     <string name="l_2eba6a03b89a" formatted="false">"Lepas Sematan"</string>
     <string name="l_2edf5461af4b" formatted="false">"Hermes tidak memulai GPT-Live dengan langganan ChatGPT, jadi Conduit tidak terhubung."</string>
+    <string name="l_2eefc5d171b5" formatted="false">"Halo, ini Hermes."</string>
     <string name="l_2f077421dd1f" formatted="false">"Halaman Langsung"</string>
     <string name="l_2f282dabaa38" formatted="false">"Fakta yang perlu diingat setiap anggota"</string>
     <string name="l_2f2e89d6027c" formatted="false">"Perbarui Hermes untuk menjelajahi dan memasang skill dari hub."</string>
@@ -1182,6 +1183,7 @@
     <string name="l_6a6fee240369" formatted="false">"Jawaban host tidak dapat dibaca. Perbarui plugin Conduit lalu coba lagi."</string>
     <string name="l_6a72085653e4" formatted="false">"Semua"</string>
     <string name="l_6a76cd5e945e" formatted="false">"Setiap jam"</string>
+    <string name="l_6a7fdfe51ab8" formatted="false">"Halo, ini %s."</string>
     <string name="l_6a978bb57a60" formatted="false">"Pekerjaan Anda berakhir."</string>
     <string name="l_6a9f6c3fff95" formatted="false">"berhasil"</string>
     <string name="l_6ab595175cff" formatted="false">"Respons masuk tidak lolos pemeriksaan keamanan."</string>

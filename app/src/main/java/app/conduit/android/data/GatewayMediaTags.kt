@@ -173,15 +173,22 @@ internal object GatewayMediaTags {
     }
 
     /** [text] with every tag and directive removed, for places that read a reply rather than render it. */
-    fun removingTags(text: String): String {
+    // A link's label is words the reader wrote; the path is not.
+    fun removingTags(text: String): String = rewritingTags(text) { it.alt }
+
+    /** [text] with each file named instead of given by its path, for a model that tells about it (iOS `namingFiles`). */
+    fun namingFiles(text: String): String = rewritingTags(text) { media ->
+        (media.alt?.let { "$it " } ?: "") + "(a file in the chat: ${media.path.substringAfterLast('/').substringAfterLast('\\')})"
+    }
+
+    private fun rewritingTags(text: String, media: (Segment.Media) -> String?): String {
         if (!text.contains("MEDIA:", ignoreCase = true) && directives.none { text.contains(it) }) return text
         return text.split("\n").mapNotNull { line ->
             val segments = segments(line) ?: return@mapNotNull line
-            // A link's label is words the reader wrote; the path is not.
             val kept = segments.mapNotNull { segment ->
                 when (segment) {
                     is Segment.Text -> segment.text
-                    is Segment.Media -> segment.alt
+                    is Segment.Media -> media(segment)
                 }
             }
             if (kept.isEmpty()) null else kept.joinToString(" ")

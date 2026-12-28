@@ -3,6 +3,8 @@ package app.conduit.android.voice.live
 import android.app.Application
 import app.conduit.android.launch.SharedPictureKind
 import app.conduit.android.proto.ChatMessage
+import app.conduit.android.proto.HermesCallOpening
+import app.conduit.android.proto.HermesCallRequest
 import app.conduit.android.proto.Role
 import app.conduit.android.voice.VoiceChatPort
 import app.conduit.android.voice.VoicePrefs
@@ -59,13 +61,14 @@ class GptLiveConversationControllerTest {
     private var picture: SharedPictureKind? = null
     private lateinit var call: GptLiveConversationController
 
-    private fun call(isCallFromHermes: Boolean = false, test: suspend TestScope.() -> Unit) = runTest {
+    private fun call(isCallFromHermes: Boolean = false, opening: HermesCallOpening? = null, test: suspend TestScope.() -> Unit) = runTest {
         call = GptLiveConversationController(
             prefs, GptLiveClient(host) { "default" }, chat,
             hasConsent = { consent },
             makePeer = { listener -> FakeGptLivePeer(listener).also { peers += it } },
             personality = { "A pirate." },
             isCallFromHermes = isCallFromHermes,
+            callOpening = opening,
             pendingPictureKind = { picture },
             isAttended = { attended },
             onEnded = { ended++ },
@@ -636,6 +639,52 @@ class GptLiveConversationControllerTest {
             framelessDelegation("d3", "check the mail")
             assertEquals("$noise", listOf("Check the mail."), chat.sent)
         }
+    }
+
+    private fun opening() = HermesCallOpening(HermesCallRequest.Kind.Done, "Check the server", "All green.", null)
+    private fun openings() = peers.flatMap { it.appended("session.commentary.append") }.count { "The call just connected." in it }
+
+    @Test fun anAnsweredCallOpensWithWhyItRang() {
+        val opening = opening()
+        call(opening = opening) {
+            peer.started()
+            advanceTimeBy(1_000)
+            val body = host.sessions.single()
+            assertTrue(body["call_opening"]!!.jsonPrimitive.content.toBoolean())
+            assertTrue(opening.instructionBlock in body["briefing"]!!.jsonPrimitive.content)
+            assertTrue(spoken().contains(opening.openingTurn))
+            peer.model("Your server check finished.")
+            advanceTimeBy(10_000)
+            assertEquals(1, openings())
+            assertEquals("", call.lastHeard)
+
+            // Said: a new session is only told it's back.
+            peer.listener.onDisconnected()
+            peer.started()
+            advanceTimeBy(10_000)
+            assertEquals(2, peers.size)
+            assertEquals(1, openings())
+            assertTrue(spoken().contains(GptLiveInstructions.REJOIN_NOTE))
+        }
+    }
+
+    @Test fun anOpeningTheDropCutOffIsStillSaid() = call(opening = opening()) {
+        // Said before the opening went out: not the opening.
+        peer.model("Hm")
+        peer.started()
+        peer.listener.onDisconnected()
+        peer.started()
+        advanceTimeBy(1_000)
+        assertEquals(2, openings())
+        assertFalse(spoken().contains(GptLiveInstructions.REJOIN_NOTE))
+    }
+
+    @Test fun aCallTheUserStartsHasNoOpening() = call {
+        peer.started()
+        advanceTimeBy(5_000)
+        assertNull(host.sessions.single()["call_opening"])
+        assertFalse("About this call" in host.sessions.single()["briefing"]!!.jsonPrimitive.content)
+        assertEquals("", spoken())
     }
 
     @Test fun aCallFromHermesOpensAndWaitsForTheUser() {
