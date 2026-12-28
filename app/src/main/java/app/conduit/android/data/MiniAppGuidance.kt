@@ -16,6 +16,7 @@ object MiniAppGuidance {
     internal const val HEADER = "\n\n[[Conduit mini app guide v1, for the agent; hidden from the user]]\n"
     internal const val END = "\n[[/Conduit mini app guide]]"
     internal const val BODY_START = "Conduit (the user's Android app) can turn your reply into a mini app:"
+    private const val MAX_LISTED_APPS = 50
 
     /** The apps saved for a dashboard; set by [app.conduit.android.ConduitApp] (no Context in the view model). */
     @Volatile var savedApps: ((dashboardId: String?) -> List<MiniAppRecord>)? = null
@@ -43,7 +44,7 @@ object MiniAppGuidance {
         )
         if (apps.isNotEmpty()) {
             append("\nThe user's saved mini apps (reuse an id to update that app):")
-            for (app in apps.take(ChatGuidance.MAX_LISTED)) {
+            for (app in apps.take(MAX_LISTED_APPS)) {
                 append("\n- id=\"").append(app.id).append("\" title=\"").append(listedTitle(app.spec.title)).append('"')
             }
         }

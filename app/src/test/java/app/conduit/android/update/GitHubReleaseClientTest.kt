@@ -153,6 +153,37 @@ class GitHubReleaseClientTest {
     }
 
     @Test
+    fun prereleaseChannelPicksRc10OverRc9() = runTest {
+        val apk9 = server.url("/dl/v0.3.1-rc9.apk").toString()
+        val apk10 = server.url("/dl/v0.3.1-rc10.apk").toString()
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody(
+                    """
+                    [
+                      {
+                        "tag_name": "v0.3.1-rc9",
+                        "draft": false,
+                        "prerelease": true,
+                        "assets": [{ "name": "conduit-android-v0.3.1-rc9.apk", "browser_download_url": "$apk9", "size": 10 }]
+                      },
+                      {
+                        "tag_name": "v0.3.1-rc10",
+                        "draft": false,
+                        "prerelease": true,
+                        "assets": [{ "name": "conduit-android-v0.3.1-rc10.apk", "browser_download_url": "$apk10", "size": 10 }]
+                      }
+                    ]
+                    """.trimIndent(),
+                ),
+        )
+
+        val result = client.fetchLatestRelease(UpdateChannel.PRERELEASE) as ReleaseFetchResult.Fetched
+        assertEquals("0.3.1-rc10", result.release?.versionName)
+    }
+
+    @Test
     fun downloadApkVerifiesSha256AndClearsPreviousCachedFiles() = runTest {
         val payload = ByteArray(128 * 1024) { (it % 251).toByte() }
         val expectedHash = sha256Hex(payload)

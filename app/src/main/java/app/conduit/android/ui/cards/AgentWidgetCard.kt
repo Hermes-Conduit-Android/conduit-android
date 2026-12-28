@@ -145,7 +145,7 @@ fun AgentWidgetCard(spec: AgentWidgetSpec, cardKey: String? = null, dashboardId:
             AgentWidgetBlocks(saved?.copy(spec = spec, state = state)
                 ?: AgentWidgetRecord("", spec, activeDashboard, profile, state = state))
             if (spec.truncated) {
-                Text(tr("Only the first 12 blocks are shown"), color = ConduitColors.TextSecondary, fontSize = 12.sp)
+                Text(tr("Only the first 20 blocks are shown"), color = ConduitColors.TextSecondary, fontSize = 12.sp)
             }
             // What saving grants, shown before the user agrees to it.
             Text(text = tr("What this widget does:"), color = ConduitColors.TextSecondary, fontSize = 11.sp)

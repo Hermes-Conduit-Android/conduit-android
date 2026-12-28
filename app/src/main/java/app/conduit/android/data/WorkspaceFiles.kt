@@ -142,7 +142,7 @@ class WorkspaceApi(private val http: DashboardHttp) {
         root: String, folder: String, name: String, file: File, profile: String, onSending: () -> Unit,
     ): WorkspaceEntry? = change(
         "upload", profile, mapOf("root" to root, "path" to folder), listOf(folderAt(folder)), asOwnRoot = true,
-        send = { path, body -> http.upload(path, profileQuery(profile), WorkspaceUploadBody(body, file, onSending)) },
+        send = { path, body -> http.upload(path, profileQuery(profile), Base64FileBody(body, "data", file, onSending)) },
     ) {
         put("name", name)
         put("overwrite", false)

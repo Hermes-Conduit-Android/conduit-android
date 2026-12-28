@@ -207,6 +207,21 @@ class AgentWidgetProvider : AppWidgetProvider() {
         internal const val WIDE = 560
         internal const val MAX_COLUMNS = 4
 
+        /** The items of a list that always keep their space. The ones after them make room for the blocks below. */
+        private const val FIXED_ITEMS = 6
+
+        /**
+         * The layout for a list's later items, by how many it is for. Its weight is that number, so of two lists the
+         * longer one gives up more; with equal weights a short one runs out and the blocks below are pushed out of view.
+         */
+        private val LIST_REST = listOf(
+            1 to R.layout.widget_agent_list_rest_1,
+            3 to R.layout.widget_agent_list_rest_3,
+            6 to R.layout.widget_agent_list_rest_6,
+            10 to R.layout.widget_agent_list_rest_10,
+            14 to R.layout.widget_agent_list_rest_14,
+        )
+
         /** The RemoteViews for one placement: placeholder when unbound, locked when App Lock is on. */
         fun views(context: Context, appWidgetId: Int): RemoteViews {
             val record = AgentWidgetStore.recordForAppWidget(context, appWidgetId)
@@ -407,9 +422,9 @@ class AgentWidgetProvider : AppWidgetProvider() {
             fun room() = if (height > 0) shell?.findViewById<View>(R.id.widget_agent_blocks)?.measuredHeight ?: Int.MAX_VALUE
                 else Int.MAX_VALUE
 
-            fun cell(block: AgentWidgetBlock, space: Int): RemoteViews {
+            fun cell(block: AgentWidgetBlock, space: Int, items: Int): RemoteViews {
                 val stacked = block is AgentWidgetBlock.Repeat && stackButtons(context, space, block)
-                val row = blockView(context, id, record, block, stacked, space, chartPixels)
+                val row = blockView(context, id, record, block, stacked, space, chartPixels, items)
                 val icon = icons[block.id]
                 colors?.apply(row, block, drawBar = icon == null)
                 if (icon != null) {
@@ -478,6 +493,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
             fun line(
                 blocks: List<AgentWidgetBlock>, stacked: Boolean = false, short: Boolean = false,
                 sharing: Boolean = false, checkFit: Boolean = false, grid: Int? = grids[blocks.first().id],
+                items: Int = FIXED_ITEMS,
             ): List<Line> {
                 val half = if (shown.layout[blocks.first().id]?.bottom != true) columnWidth
                     else if (atEnd(blocks)) columnWidth + shift else columnWidth - shift
@@ -485,9 +501,9 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 // Padding fixes each start edge even on launchers that cannot set layout widths.
                 val step = if (grid == null) width.toFloat() / blocks.size else half.toFloat() / grid
                 fun fallback(): List<Line> = when {
-                    grid != null -> line(blocks, sharing = sharing, checkFit = checkFit, grid = null)
+                    grid != null -> line(blocks, sharing = sharing, checkFit = checkFit, grid = null, items = items)
                     sharing || checkFit -> emptyList()
-                    else -> blocks.flatMap { line(listOf(it), stacked = true) }
+                    else -> blocks.flatMap { line(listOf(it), stacked = true, items = items) }
                 }
                 fun requested(block: AgentWidgetBlock, space: Int): Int {
                     val percent = shown.layout[block.id]?.width ?: 100
@@ -500,7 +516,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
                     }
                     return if (short || stacked || wanted < min + 4) space else wanted
                 }
-                val row = if (blocks.size == 1 && requested(blocks.first(), width) == width) cell(blocks.first(), width) else {
+                val row = if (blocks.size == 1 && requested(blocks.first(), width) == width) cell(blocks.first(), width, items) else {
                     val cells = RemoteViews(context.packageName, R.layout.widget_agent_line)
                     val rtl = context.resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL
                     for ((i, slot) in slots.withIndex()) {
@@ -517,7 +533,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
                         val size = requested(blocks[i], space)
                         val pad = ((width - end + space - size) * density).roundToInt()
                         cells.setViewPadding(slot, if (rtl) pad else start, 0, if (rtl) start else pad, 0)
-                        cells.addView(slot, cell(blocks[i], if (blocks.size == 1) size - 4 else size))
+                        cells.addView(slot, cell(blocks[i], if (blocks.size == 1) size - 4 else size, items))
                     }
                     cells
                 }
@@ -566,8 +582,11 @@ class AgentWidgetProvider : AppWidgetProvider() {
                     size(measure(row, width)).also { row.setInt(R.id.agent_headline, "setMaxLines", 2) }
                 } else null
                 val bottom = shown.layout[blocks.first().id]?.bottom == true
+                val most = blocks.maxOf { (it as? AgentWidgetBlock.ListBlock)?.lines(record)?.size ?: 0 }
                 return listOf(Line(row, size(child), item, bottom,
-                    !bottom && (blocks.first() as? AgentWidgetBlock.Text)?.headline == true, taller))
+                    !bottom && (blocks.first() as? AgentWidgetBlock.Text)?.headline == true, taller, most) {
+                    line(blocks, stacked, short, sharing, checkFit, grid, it).singleOrNull()
+                })
             }
 
             val foot = groups.lastOrNull {
@@ -649,9 +668,18 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 shell.findViewById<View>(R.id.widget_agent_content).setPadding(side, topPadding, side, vertical)
             }
             if (height > 0) shell?.measure(exact(placementWidth), exact(height))
+            // Nothing is measured here, so a long list's later items get a weight that shrinks them when space runs out.
+            fun rest(blocks: List<AgentWidgetBlock>): List<Line> {
+                val more = (blocks.first() as? AgentWidgetBlock.ListBlock)?.lines(record).orEmpty().drop(FIXED_ITEMS)
+                if (parent != null || more.isEmpty()) return emptyList()
+                val layout = (LIST_REST.firstOrNull { more.size <= it.first } ?: LIST_REST.last()).second
+                val row = RemoteViews(context.packageName, layout)
+                row.setTextViewText(R.id.agent_list_rest, more.joinToString("\n"))
+                return listOf(Line(row, 0, null, false, false))
+            }
             val columns = List(if (split) 2 else 1) { i ->
                 groups.filter { atEnd(it) == (i == 1) }
-                    .flatMapTo(mutableListOf()) { if (it === foot && shared != null) listOf(shared) else line(it) }
+                    .flatMapTo(mutableListOf()) { if (it === foot && shared != null) listOf(shared) else line(it) + rest(it) }
             }
             fun depth(bottom: Boolean) = columns.maxOf { col -> col.filter { it.bottom == bottom }.sumOf { it.height } }
             if (shell != null && depth(true) + depth(false) > room()) {
@@ -725,11 +753,35 @@ class AgentWidgetProvider : AppWidgetProvider() {
                     fitted = after
                 } else column[i] = line
             }
+            // Then each list shows as many more whole items as the space left over holds.
+            for (column in columns) for (i in column.indices) {
+                var fits = FIXED_ITEMS
+                var most = column[i].items
+                while (parent != null && fits < most && fitted.any { column[i] in it }) {
+                    val line = column[i]
+                    val before = rows(fitted)
+                    val items = (fits + most + 1) / 2
+                    column[i] = line.withItems(items) ?: line
+                    val after = fit()
+                    if (column[i] !== line && rows(after) == before) {
+                        fits = items
+                        fitted = after
+                    } else {
+                        column[i] = line
+                        most = items - 1
+                    }
+                }
+            }
             if (shared != null && (shared !in fitted.last() || shortChat && dropped)) return false
-            val target = if (split) RemoteViews(context.packageName, R.layout.widget_agent_split) else views
+            val flow = parent == null && columns.first().any { it.items > FIXED_ITEMS }
+            val target = when {
+                split -> RemoteViews(context.packageName, R.layout.widget_agent_split)
+                flow -> RemoteViews(context.packageName, R.layout.widget_agent_flow)
+                else -> views
+            }
             val feet = if (split) RemoteViews(context.packageName, R.layout.widget_agent_feet) else views
             columns.forEachIndexed { i, column ->
-                val container = if (!split) R.id.widget_agent_blocks else if (i == 0) R.id.agent_half_0 else R.id.agent_half_1
+                val container = if (flow) R.id.agent_flow else if (!split) R.id.widget_agent_blocks else if (i == 0) R.id.agent_half_0 else R.id.agent_half_1
                 val (bottom, top) = column.filter { it in fitted[i] }.partition { it.bottom }
                 top.forEach { target.addView(container, it.views) }
                 val base = if (!split) container else if (i == 0) R.id.agent_foot_0 else R.id.agent_foot_1
@@ -740,19 +792,22 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 } else if (bottom.isNotEmpty()) views.addView(container, RemoteViews(context.packageName, R.layout.widget_agent_space))
                 bottom.forEach { feet.addView(base, it.views) }
             }
-            if (split) {
-                views.addView(R.id.widget_agent_blocks, target)
-                views.addView(R.id.widget_agent_blocks, feet)
-            }
+            if (split || flow) views.addView(R.id.widget_agent_blocks, target)
+            if (split) views.addView(R.id.widget_agent_blocks, feet)
             return true
         }
 
         private val slots = listOf(R.id.agent_cell_0, R.id.agent_cell_1, R.id.agent_cell_2, R.id.agent_cell_3)
         private val shortTitles = setOf(R.id.agent_repeat_heading, R.id.agent_repeat_text)
         private val labels = setOf(R.id.agent_repeat_first, R.id.agent_repeat_second, R.id.agent_button_label)
-        /** [taller] is the height with a third line, when two would cut a headline without buttons. */
+        /**
+         * [taller] is the height with a third line, when two would cut a headline without buttons.
+         * [items] is how many its longest list has. [withItems] is the same line with that many of them shown.
+         */
         private data class Line(val views: RemoteViews, val height: Int, val item: AgentWidgetBlock.Repeat?, val bottom: Boolean,
-            val headline: Boolean, val taller: Int? = null)
+            val headline: Boolean, val taller: Int? = null, val items: Int = 0, val withItems: (Int) -> Line? = { null })
+
+        private fun AgentWidgetBlock.ListBlock.lines(record: AgentWidgetRecord) = AgentWidgetLogic.listText(this, record.state).lines()
 
         private fun fitLines(lines: List<Line>, room: Int, modern: Boolean, footRoom: Int): List<Line> {
             val first = lines.firstOrNull { it.item != null }
@@ -822,7 +877,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
 
         private fun blockView(
             context: Context, appWidgetId: Int, record: AgentWidgetRecord, block: AgentWidgetBlock,
-            stacked: Boolean, width: Int, chartPixels: Int,
+            stacked: Boolean, width: Int, chartPixels: Int, items: Int,
         ): RemoteViews =
             when (block) {
                 is AgentWidgetBlock.Text -> RemoteViews(context.packageName, R.layout.widget_agent_text).apply {
@@ -835,7 +890,10 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 }
                 is AgentWidgetBlock.ListBlock -> RemoteViews(context.packageName, R.layout.widget_agent_list).apply {
                     setTextOrHide(R.id.agent_list_label, block.label)
-                    setTextViewText(R.id.agent_list_items, AgentWidgetLogic.listText(block, record.state).ifEmpty { "…" })
+                    val lines = block.lines(record)
+                    setTextViewText(R.id.agent_list_items, lines.take(items).joinToString("\n").ifEmpty { "…" })
+                    // Items that wrap mustn't lose their ends in the middle of a list that goes on.
+                    if (lines.size > FIXED_ITEMS) setInt(R.id.agent_list_items, "setMaxLines", Int.MAX_VALUE)
                 }
                 is AgentWidgetBlock.Stat -> RemoteViews(context.packageName, R.layout.widget_agent_stat).apply {
                     setTextOrHide(R.id.agent_stat_label, block.label)
@@ -1104,5 +1162,14 @@ object AgentWidgetOpenBus {
 
     fun consume() {
         _pending.value = null
+    }
+
+    /** Drops a page or Bot Chat tap made while signed out. The next sign-in can be much later, or another account. */
+    internal fun dropSignedOut(): Boolean {
+        val chat = BotLinkBus.pending.value?.dashboardId != null
+        val held = chat || page.value != null
+        page.value = null
+        if (chat) BotLinkBus.consume()
+        return held
     }
 }

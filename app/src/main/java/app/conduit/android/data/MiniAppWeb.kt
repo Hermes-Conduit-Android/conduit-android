@@ -32,7 +32,7 @@ object MiniAppWeb {
     private const val WORKER = 2
     private const val SUFFIX = ".localhost"
     private val HOST = Regex("""^([a-z0-9](?:[a-z0-9-]*[a-z0-9])?)-([0-9a-f]{16})\.localhost(?::(\d+))?$""")
-    private val THEME_META = Regex("""<meta\b[^>]*name\s*=\s*["']theme-color["']""", RegexOption.IGNORE_CASE)
+    private val THEME_META = Regex("""name\s*=\s*["']theme-color["']""", RegexOption.IGNORE_CASE)
     private val json = Json { prettyPrint = false }
 
     fun host(record: MiniAppRecord): String = "${record.id}-${record.instance}$SUFFIX"
@@ -61,7 +61,7 @@ object MiniAppWeb {
     fun page(record: MiniAppRecord, fallbackColor: Int): String {
         val head = buildString {
             append("""<link rel="manifest" href="/manifest.webmanifest">""")
-            if (!THEME_META.containsMatchIn(record.spec.html)) {
+            if (MiniAppParse.metaTags(record.spec.html).none(THEME_META::containsMatchIn)) {
                 append("""<meta name="theme-color" content="${themeHex(record, fallbackColor)}">""")
             }
             append("<script>").append(SHIM).append("</script>")

@@ -563,7 +563,17 @@ class BotsViewModel(
             viewModelScope.launch { store.state.collect { recomputeStatuses() } }
         }
         needsYouStore?.let { store ->
-            viewModelScope.launch { store.items.collect { recomputeStatuses() } }
+            viewModelScope.launch {
+                var before = emptySet<String>()
+                store.items.collect { items ->
+                    recomputeStatuses()
+                    // A wait that ended leaves the bots' chats as they were last read, still waiting: read them again.
+                    val listed = items.mapTo(HashSet()) { it.id }
+                    val ended = before.any { it !in listed }
+                    before = listed
+                    if (ended) refreshStatuses()
+                }
+            }
         }
         viewModelScope.launch {
             connection.pluginCapabilities.collect { if (readsStatusesWithRoster) refreshStatuses() else recomputeStatuses() }

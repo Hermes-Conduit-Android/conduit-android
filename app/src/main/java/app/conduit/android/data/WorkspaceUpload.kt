@@ -78,16 +78,17 @@ internal suspend fun <T> abandonable(clean: () -> Unit = {}, block: (Cancellatio
 }
 
 /**
- * [fields] and then [file] as the base64 `data` the plugin's upload takes, read from
- * disk as it goes out. [onSending] is called before the first byte: until then the
- * host can't have done anything.
+ * [fields], which can't be empty, and then [file] as the base64 [key] the plugin's
+ * uploads take, read from disk as it goes out. [onSending] is called before the first
+ * byte: until then the host can't have done anything.
  */
-internal class WorkspaceUploadBody(
+internal class Base64FileBody(
     fields: JsonObject,
+    key: String,
     private val file: File,
-    private val onSending: () -> Unit,
+    private val onSending: () -> Unit = {},
 ) : RequestBody() {
-    private val head = (fields.toString().dropLast(1) + ",\"data\":\"").encodeUtf8()
+    private val head = (fields.toString().dropLast(1) + ",\"$key\":\"").encodeUtf8()
     private val length = head.size + (file.length() + 2) / 3 * 4 + TAIL.length
 
     override fun contentType() = "application/json; charset=utf-8".toMediaType()

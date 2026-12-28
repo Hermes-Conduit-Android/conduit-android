@@ -232,6 +232,9 @@
     <string name="l_13c070d9c1de" formatted="false">"Imagem do Daytona"</string>
     <string name="l_13d11abaa7f2" formatted="false">"Você consegue fazer login no painel do Hermes."</string>
     <string name="l_13eb268f942a" formatted="false">"O Pulse esquece os prazos que guardou da sua Caixa de Atalhos."</string>
+    <string name="l_13f84887c9e6_many" formatted="false">"Mais %s"</string>
+    <string name="l_13f84887c9e6_one" formatted="false">"Mais %s"</string>
+    <string name="l_13f84887c9e6_other" formatted="false">"Mais %s"</string>
     <string name="l_13ff188c9be1" formatted="false">"Hermes responde"</string>
     <string name="l_1405ef01d206" formatted="false">"O que %s informou ao diretório de bots que tem, mantém ou pode conseguir, para que seus outros bots saibam pedir a ele. Só títulos, descrições curtas e locais, nunca o conteúdo."</string>
     <string name="l_142c6b7d32ef" formatted="false">"Remover todos os critérios?"</string>
@@ -2485,6 +2488,7 @@
     <string name="l_d94dfbe57732" formatted="false">"Mostrar menos"</string>
     <string name="l_d94e7bf80c85" formatted="false">"Você disse que já sabia"</string>
     <string name="l_d962169fedab" formatted="false">"Esta aprovação não está mais ativa."</string>
+    <string name="l_d97d1ee339e4" formatted="false">"Mostrar"</string>
     <string name="l_d985c9693aea" formatted="false">"Ajuda e privacidade"</string>
     <string name="l_d999aeb0545f" formatted="false">"Resolvidos"</string>
     <string name="l_d99c1d067fbf" formatted="false">"Pausado: o host recusou os dados de localização (%s)."</string>

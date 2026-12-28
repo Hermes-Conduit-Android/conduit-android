@@ -4,6 +4,9 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /*
@@ -72,13 +75,32 @@ data class CardChart(
     val labels: List<String>,
     val series: List<CardChartSeries>,
     val unit: String?,
-)
+) {
+    /** A waterfall's changes, each from where the ones before it left off, to where it leaves off. */
+    val runningTotals: List<Pair<Double, Double>>
+        get() {
+            var total = 0.0
+            return series.firstOrNull()?.values.orEmpty().map { change -> total to (total + change).also { total = it } }
+        }
+}
 
 enum class CardChartKind(val wire: String) {
     Line("line"),
     Bar("bar"),
     Area("area"),
     Pie("pie"),
+    Stacked("stacked"),
+    Donut("donut"),
+    Scatter("scatter"),
+    Range("range"),
+    Waterfall("waterfall"),
+    Histogram("histogram"),
+    Combo("combo"),
+    Heatmap("heatmap"),
+    ;
+
+    /** Draws one series (the plugin's `_ONE_SERIES`). */
+    val isSingle: Boolean get() = this == Pie || this == Donut || this == Waterfall || this == Histogram
 }
 
 data class CardChartSeries(val name: String?, val values: List<Double>)
@@ -227,45 +249,92 @@ internal fun chartCard(
     live: String?,
     source: CardSource?,
 ): ChartCard? {
-    val chart = obj.obj("chart") ?: return null
-    val kind = chart.text("kind")?.lowercase()
-        ?.let { wire -> CardChartKind.entries.firstOrNull { it.wire == wire } }
-        ?: return null
-    val labels = (chart["labels"] as? JsonArray)
-        ?.take(24)
-        ?.mapNotNull { element ->
-            ((element as? JsonPrimitive)?.takeIf { it.isString })
-                ?.content?.let(::cleanText)?.takeIf { it.isNotEmpty() }?.let { cut(it, 24) }
+    val chart = CardCharts.schema(obj["chart"])?.let(CardCharts::rules)?.let(CardCharts::model) ?: return null
+    return ChartCard(id = id, title = title, live = live, source = source, chart = chart)
+}
+
+/** A chart's data, a chart card's or one inside a composed card: cleaned to the schema's sizes, then its kind's rules. */
+internal object CardCharts {
+    const val MaxPoints = 60
+    const val MaxLabel = 24
+    const val MaxValue = 1e12
+    private const val MaxLines = 12
+
+    /** Four series at most, but a heatmap's twelve rows (the plugin's `MAX_CHART_SERIES`). */
+    private const val MaxSeries = 4
+
+    /** The chart as card-schema.json cleans it; null without a kind, a label and a series. */
+    fun schema(raw: JsonElement?): JsonObject? {
+        val chart = raw as? JsonObject ?: return null
+        val kind = chart.text("kind")?.lowercase()?.takeIf { wire -> CardChartKind.entries.any { it.wire == wire } } ?: return null
+        val labels = valid(chart["labels"], MaxPoints) { element ->
+            (element as? JsonPrimitive)?.takeIf { it.isString }?.content?.let(::cleanText)
+                ?.takeIf { it.isNotEmpty() }?.let { JsonPrimitive(cut(it, MaxLabel)) }
         }
-        ?: return null
-    if (labels.isEmpty()) return null
-    var series = (chart["series"] as? JsonArray)
-        ?.take(4)
-        ?.mapNotNull { element ->
-            val line = element as? JsonObject ?: return@mapNotNull null
-            val values = (line["values"] as? JsonArray)?.take(24)?.mapNotNull { value ->
-                ((value as? JsonPrimitive)?.takeIf { !it.isString })
-                    ?.content?.toDoubleOrNull()?.takeIf { it.isFinite() }
-            } ?: return@mapNotNull null
-            if (values.size != labels.size) return@mapNotNull null
-            CardChartSeries(name = line.text("name", 40), values = values)
+        val series = valid(chart["series"], MaxLines) { element ->
+            val line = element as? JsonObject ?: return@valid null
+            val values = valid(line["values"], MaxPoints) { value -> value.takeIf(::isValue) }
+            if (values.isEmpty()) return@valid null
+            buildJsonObject {
+                line.text("name", 40)?.let { put("name", it) }
+                put("values", JsonArray(values))
+            }
         }
-        ?.toList()
-        ?: return null
-    if (series.isEmpty()) return null
-    // A pie has one series, and no negative slice (`RichCardSchema.swift:861-866`).
-    if (kind == CardChartKind.Pie) {
-        val first = series.first()
-        if (first.values.any { it < 0 }) return null
-        series = listOf(first)
+        if (labels.isEmpty() || series.isEmpty()) return null
+        return buildJsonObject {
+            put("kind", kind)
+            put("labels", JsonArray(labels))
+            put("series", JsonArray(series))
+            chart.text("unit", 16)?.let { put("unit", it) }
+        }
     }
-    return ChartCard(
-        id = id,
-        title = title,
-        live = live,
-        source = source,
-        chart = CardChart(kind = kind, labels = labels, series = series, unit = chart.text("unit", 16)),
-    )
+
+    /** Whether [value] is a number a chart may hold. */
+    fun isValue(value: JsonElement): Boolean =
+        value is JsonPrimitive && !value.isString && value.content.toDoubleOrNull()?.let { abs(it) <= MaxValue } == true
+
+    private fun valid(list: JsonElement?, max: Int, item: (JsonElement) -> JsonElement?): List<JsonElement> =
+        (list as? JsonArray).orEmpty().asSequence().mapNotNull(item).take(max).toList()
+
+    /**
+     * The series that fit the labels, as many as the kind draws: one for a
+     * pie, a donut, a waterfall and a histogram, never negative but for a
+     * waterfall's changes; two at least for scatter and range (the plugin's
+     * `_chart_rules`).
+     */
+    fun rules(chart: JsonObject): JsonObject? {
+        val kind = kind(chart) ?: return null
+        val count = (chart["labels"] as? JsonArray)?.size ?: return null
+        val fitting = (chart["series"] as? JsonArray).orEmpty()
+            .filter { ((it as? JsonObject)?.get("values") as? JsonArray)?.size == count }
+        val series = when {
+            kind == CardChartKind.Heatmap -> fitting
+            kind == CardChartKind.Range -> fitting.take(2).takeIf { it.size == 2 }
+            kind == CardChartKind.Scatter -> fitting.take(MaxSeries).takeIf { it.size >= 2 }
+            kind == CardChartKind.Waterfall -> fitting.take(1)
+            kind.isSingle -> fitting.take(1).takeIf { lines -> lines.none { line -> values(line).any { it < 0 } } }
+            else -> fitting.take(MaxSeries)
+        }
+        if (series.isNullOrEmpty()) return null
+        return JsonObject(chart + ("series" to JsonArray(series)))
+    }
+
+    /** A chart already cleaned, as it's drawn. */
+    fun model(chart: JsonObject): CardChart? {
+        return CardChart(
+            kind = kind(chart) ?: return null,
+            labels = (chart["labels"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.content },
+            series = (chart["series"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+                .map { CardChartSeries(name = it.string("name"), values = values(it)) },
+            unit = chart.string("unit"),
+        ).takeIf { drawn -> drawn.labels.isNotEmpty() && drawn.series.isNotEmpty() && drawn.series.all { it.values.size == drawn.labels.size } }
+    }
+
+    private fun kind(chart: JsonObject): CardChartKind? =
+        CardChartKind.entries.firstOrNull { it.wire == chart.string("kind") }
+
+    private fun values(line: JsonElement): List<Double> =
+        ((line as? JsonObject)?.get("values") as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.content?.toDoubleOrNull() }
 }
 
 internal fun weatherCard(

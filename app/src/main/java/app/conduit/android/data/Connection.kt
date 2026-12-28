@@ -57,6 +57,7 @@ import app.conduit.android.proto.SlashExecResult
 import app.conduit.android.proto.StreamEvent
 import app.conduit.android.proto.WorkspaceFolders
 import app.conduit.android.ui.certainlyNotSent
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -175,6 +176,8 @@ class Connection(
     private val quietReturnWindowMs: Long = QUIET_RETURN_WINDOW_MS,
     /** How long one page of the chat list may take, a sign-in retry and a 429 wait included. */
     private val sessionListTimeoutMs: Long = SESSION_LIST_TIMEOUT_MS,
+    /** [RpcSocket]'s clock for its calls' timeouts. */
+    rpcTimeoutClock: CoroutineDispatcher = Dispatchers.Default,
     /**
      * This device's installation id for the plugin's `present/exchange`
      * ([InstallationId]); blank says nothing, as the host refuses an id it
@@ -200,7 +203,7 @@ class Connection(
     private val readsReplyAloud: (id: String) -> Boolean = { false },
 ) {
 
-    private val socket = RpcSocket(http, scope, log = log)
+    private val socket = RpcSocket(http, scope, log = log, timeoutClock = rpcTimeoutClock)
 
     /** Connection lifecycle. */
     val state: StateFlow<SocketState> get() = socket.state
@@ -1774,7 +1777,9 @@ class Connection(
             put("source", "desktop")
             if (!profile.isNullOrBlank()) put("profile", profile)
         }
-        val result = socket.call(METHOD_SESSION_RESUME, params, expectedGeneration = expectedGeneration)
+        val result = socket.call(
+            METHOD_SESSION_RESUME, params, timeoutMs = SESSION_RESUME_TIMEOUT_MS, expectedGeneration = expectedGeneration,
+        )
         val obj = result as? JsonObject ?: JsonObject(emptyMap())
         val live = stringOf(obj["session_id"])
         val storedId = stringOf(obj["resumed"]) ?: stored
@@ -1961,7 +1966,7 @@ class Connection(
             }
         }
         try {
-            val result = socket.call(METHOD_PROMPT_SUBMIT, params, expectedGeneration = expectedGeneration)
+            val result = submitOnce(params, expectedGeneration)
             sessionGenerations.noteFromResult(result, live, id)
             return result
         } catch (error: RpcError) {
@@ -1971,7 +1976,7 @@ class Connection(
                 // on) goes once more after the generation fence refreshes;
                 // a second failure propagates unchanged (#136).
                 refreshGeneration(id, error, expectedGeneration = expectedGeneration, profile = profile) ?: throw error
-                val result = socket.call(METHOD_PROMPT_SUBMIT, params, expectedGeneration = expectedGeneration)
+                val result = submitOnce(params, expectedGeneration)
                 sessionGenerations.noteFromResult(result, live, id)
                 return result
             }
@@ -1990,7 +1995,7 @@ class Connection(
                         "profile" to JsonPrimitive(effectiveProfile),
                     ),
                 )
-                val result = socket.call(METHOD_PROMPT_SUBMIT, retryParams, expectedGeneration = resumeGen)
+                val result = submitOnce(retryParams, resumeGen)
                 sessionGenerations.noteFromResult(result, retryLive, id)
                 return result
             }
@@ -2005,11 +2010,15 @@ class Connection(
             val legacy = JsonObject(
                 params.filterKeys { it != SUBMISSION_ID && it != ATTACHMENTS && it != VOICE_TURN },
             )
-            val result = socket.call(METHOD_PROMPT_SUBMIT, legacy, expectedGeneration = expectedGeneration)
+            val result = submitOnce(legacy, expectedGeneration)
             sessionGenerations.noteFromResult(result, live, id)
             return result
         }
     }
+
+    private suspend fun submitOnce(params: JsonObject, expectedGeneration: Int?): JsonElement = socket.call(
+        METHOD_PROMPT_SUBMIT, params, timeoutMs = PROMPT_SUBMIT_TIMEOUT_MS, expectedGeneration = expectedGeneration,
+    )
 
     /**
      * `session.redirect {session_id, text[, execution_generation]}` (Steer):
@@ -3527,6 +3536,9 @@ class Connection(
     fun workspaceApi(): WorkspaceApi = WorkspaceApi(restClient())
     fun workspaceApi(dashboardScope: String): WorkspaceApi? = restClientFor(dashboardScope)?.let(::WorkspaceApi)
 
+    /** Sends a group room's files to the current dashboard's plugin, each streamed from disk. */
+    fun roomFileRequest() = RoomFileRequest { path, body -> restClient().upload(path, emptyList(), body) }
+
     /** The Artifacts screen's reads over the current dashboard (iOS `ArtifactsClient`). */
     fun artifactsApi(): ArtifactsApi = ArtifactsApi(restClient())
 
@@ -4384,6 +4396,15 @@ class Connection(
         private const val METHOD_PROJECTS_UPDATE = "projects.update"
         private const val METHOD_PROJECTS_DELETE = "projects.delete"
 
+        /**
+         * A send given up on goes back to the composer, and sent again it runs twice, so a busy host gets time
+         * (iOS `promptSubmitTimeout`). A dead connection ends it sooner, through the socket's pings.
+         */
+        private const val PROMPT_SUBMIT_TIMEOUT_MS = 180_000L
+
+        /** A resume brings the whole transcript along (iOS `legacyResumeTimeout`). */
+        private const val SESSION_RESUME_TIMEOUT_MS = 60_000L
+
         /** The LLM-scale budget a manual compression gets (iOS `sessionCompressTimeout`, HermesClient.swift:1520). */
         private const val SESSION_COMPRESS_TIMEOUT_MS = 660_000L
 
@@ -4485,7 +4506,8 @@ class Connection(
          * forecasts, comparisons and steps, photos, videos, audio and
          * contacts, statuses and cards kept under a live name, tables,
          * timelines, checklists, lists, progress and callouts, changes line by
-         * line, and options to mark.
+         * line, options to mark, and charts of every kind and tables among a
+         * composed card's elements.
          *
          * Left out because this app has no such screen or shape: "show-cards"
          * (no voice call's screen), "maps-navigate" (no Go prompt that opens a
@@ -4499,7 +4521,7 @@ class Connection(
         val PRESENTED_FEATURES = listOf(
             "chat-cards", "info-cards", "media-cards", "live-cards",
             "board-cards", "diff-cards", "review-cards", "composed-cards",
-            "card-code",
+            "card-code", "card-charts",
         )
 
         /** The profile the dashboard runs as; its routes take no `profile` parameter. */

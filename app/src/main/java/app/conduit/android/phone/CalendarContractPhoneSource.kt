@@ -123,7 +123,7 @@ class CalendarContractPhoneSource(
             val defaultId = defaultWritableCalendar(native)?.id ?: native.firstOrNull()?.id
             native.mapTo(out) { cal ->
                 buildJsonObject {
-                    put("id", cal.sharedId); put("title", cal.title.take(100)); put("kind", "event")
+                    put("id", cal.sharedId); put("title", cal.title.take(200)); put("kind", "event")
                     put("color", formatColorHex(cal.color)); put("source", cal.accountName.take(60))
                     put("writable", cal.writable); put("shared", false); put("default", cal.id == defaultId)
                 }
@@ -140,7 +140,7 @@ class CalendarContractPhoneSource(
         val out = mutableListOf<PhoneCalendarRow>()
         if (eventAccess.reads && hasPermission(Manifest.permission.READ_CALENDAR)) {
             queryCalendars().take(100).mapTo(out) { cal ->
-                PhoneCalendarRow(cal.sharedId, cal.title.take(100), cal.idString, isReminder = false)
+                PhoneCalendarRow(cal.sharedId, cal.title.take(200), cal.idString, isReminder = false)
             }
         }
         if (remindersAuthorized) {
@@ -159,11 +159,20 @@ class CalendarContractPhoneSource(
         val visible = queryCalendars().filter { it.idString !in hidden }.map { it.id }.toSet()
         if (visible.isEmpty()) return@withContext emptyList()
         val localZone = zone()
+        // A repeating event is one instance per day it falls on, all with the same alarms and guests.
+        val alarms = HashMap<Long, List<Int>>()
+        val attendees = HashMap<Long, List<JsonObject>>()
         queryInstances(fromMillis, toMillis)
             .filter { it.calendarId in visible }
             .sortedBy { it.beginMillis }
             .take(limit)
-            .map { instanceToWireJson(it, details, emails, localZone) }
+            .map { inst ->
+                instanceToWireJson(
+                    inst, alarms.getOrPut(inst.eventId) { queryAlarms(inst.eventId) },
+                    if (details) attendees.getOrPut(inst.eventId) { queryAttendees(inst.eventId, emails) } else emptyList(),
+                    details, localZone,
+                )
+            }
     }
 
     override suspend fun reminders(
@@ -194,7 +203,28 @@ class CalendarContractPhoneSource(
         }
     }
 
-    private fun instanceToWireJson(inst: NativeInstance, details: Boolean, emails: Boolean, localZone: ZoneId): JsonObject {
+    /** Up to the 10 alarms an event may have on the host (phone_store's MAX_ALARMS), which leaves out one with more. */
+    private fun queryAlarms(eventId: Long): List<Int> =
+        queryRows(Reminders.CONTENT_URI, arrayOf(Reminders.MINUTES), "${Reminders.EVENT_ID} = ?", arrayOf(eventId.toString()), 10) {
+            it.getInt(0).takeIf { m -> m >= 0 }
+        }
+
+    private fun queryAttendees(eventId: Long, emails: Boolean): List<JsonObject> = queryRows(
+        Attendees.CONTENT_URI,
+        arrayOf(Attendees.ATTENDEE_NAME, Attendees.ATTENDEE_EMAIL, Attendees.ATTENDEE_STATUS, Attendees.ATTENDEE_TYPE, Attendees.ATTENDEE_RELATIONSHIP),
+        "${Attendees.EVENT_ID} = ?", arrayOf(eventId.toString()), 30,
+    ) { c ->
+        buildJsonObject {
+            put("name", c.getString(0).orEmpty().take(120))
+            put("status", mapAttendeeStatus(c.getInt(2)))
+            put("role", mapAttendeeRole(c.getInt(3), c.getInt(4)))
+            if (emails) c.getString(1)?.takeIf { it.isNotBlank() }?.let { put("email", it.take(254)) }
+        }
+    }
+
+    private fun instanceToWireJson(
+        inst: NativeInstance, alarms: List<Int>, attendees: List<JsonObject>, details: Boolean, localZone: ZoneId,
+    ): JsonObject {
         val eventZone = if (inst.allDay) localZone else inst.eventTimeZone?.let { runCatching { ZoneId.of(it) }.getOrNull() } ?: localZone
         val (wireStart, wireEnd) = if (inst.allDay) {
             val sDate = inst.beginMillis.toLocalDate(ZoneOffset.UTC)
@@ -204,23 +234,6 @@ class CalendarContractPhoneSource(
         } else {
             PhoneDates.format(inst.beginMillis, eventZone) to PhoneDates.format(inst.endMillis, eventZone)
         }
-        val alarms = queryRows(Reminders.CONTENT_URI, arrayOf(Reminders.MINUTES), "${Reminders.EVENT_ID} = ?", arrayOf(inst.eventId.toString()), 5) {
-            it.getInt(0).takeIf { m -> m >= 0 }
-        }
-        val attendees = if (details) {
-            queryRows(
-                Attendees.CONTENT_URI,
-                arrayOf(Attendees.ATTENDEE_NAME, Attendees.ATTENDEE_EMAIL, Attendees.ATTENDEE_STATUS, Attendees.ATTENDEE_TYPE, Attendees.ATTENDEE_RELATIONSHIP),
-                "${Attendees.EVENT_ID} = ?", arrayOf(inst.eventId.toString()), 30,
-            ) { c ->
-                buildJsonObject {
-                    put("name", c.getString(0).orEmpty().take(100))
-                    put("status", mapAttendeeStatus(c.getInt(2)))
-                    put("role", mapAttendeeRole(c.getInt(3), c.getInt(4)))
-                    if (emails) c.getString(1)?.takeIf { it.isNotBlank() }?.let { put("email", it.take(200)) }
-                }
-            }
-        } else emptyList()
         return buildJsonObject {
             put("id", inst.sharedId); put("calendar_id", calendarId(inst.calendarId.toString()))
             put("title", inst.title.take(200)); put("start", wireStart); put("end", wireEnd)

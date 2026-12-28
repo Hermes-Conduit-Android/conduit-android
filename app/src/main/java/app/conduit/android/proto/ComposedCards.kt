@@ -12,8 +12,8 @@ import kotlinx.serialization.json.put
 
 /*
  * The composed card: a card Hermes builds itself from sections of elements
- * (text, metrics, badges, icons, pictures, progress bars, dividers, fields
- * and buttons), with up to three buttons at its foot (iOS
+ * (text, metrics, badges, icons, pictures, progress bars, dividers, fields,
+ * buttons, charts and tables), with up to three buttons at its foot (iOS
  * `Cards/RichComposedCard.swift:1-190`, drawn in
  * `RichComposedCardViews.swift`). The rules are `RichCardSchema.swift`'s:
  * the card is first cleaned against card-schema.json (text cut to its
@@ -218,6 +218,7 @@ data class CardField(
 enum class CardElementKind(val wire: String) {
     Text("text"), Metric("metric"), Badge("badge"), Icon("icon"), Image("image"),
     Progress("progress"), Divider("divider"), Field("field"), Button("button"),
+    Chart("chart"), Table("table"),
 }
 
 enum class CardTextRole(val wire: String) { Heading("heading"), Body("body"), Caption("caption"), Mono("mono") }
@@ -236,6 +237,8 @@ data class CardElement(
     val progress: Double?,
     val field: CardField?,
     val button: CardButton?,
+    val chart: CardChart? = null,
+    val table: CardTable? = null,
     /** Its place in its section's items, as the card's code names it. */
     val place: Int = 0,
 )
@@ -290,7 +293,10 @@ internal fun composedCard(
     if (code == null) {
         // With no code no function runs, and a bind stays only when there is state for it to read.
         val drop = if (state.isEmpty()) setOf("on", "bind") else setOf("on")
-        ruled = ComposedCards.pruned(ruled.map { ComposedCards.without(it, drop) })
+        ruled = ruled.map { ComposedCards.without(it, drop) }
+        // Nothing can bring a table its rows then.
+        if (state.isEmpty()) ruled = ruled.map(ComposedCards::withoutEmptyTables)
+        ruled = ComposedCards.pruned(ruled)
         actions = actions.map { JsonObject(it - drop) }
     }
     if (ruled.isEmpty()) return null
@@ -354,6 +360,8 @@ object ComposedCards {
         "divider" to emptySet(),
         "field" to setOf("id", "input", "label", "value", "lines", "options", "min", "max", "step", "placeholder", "on", "bind"),
         "button" to setOf("label", "action", "id", "target", "symbol", "style", "confirm", "on", "bind"),
+        "chart" to setOf("chart", "label", "bind"),
+        "table" to setOf("table", "label", "bind"),
     )
 
     /**
@@ -368,8 +376,11 @@ object ComposedCards {
         "image" to setOf("label"),
         "progress" to setOf("progress", "label", "tone"),
         "field" to setOf("value"),
+        "chart" to setOf("labels", "values", "label"),
+        "table" to setOf("rows", "label"),
     )
-    private val bindNames = listOf("text", "value", "change", "progress", "tone", "label", "target")
+    private val bindNames =
+        listOf("text", "value", "change", "progress", "tone", "label", "target", "labels", "values", "rows")
 
     private val jsName = Regex("^[A-Za-z_$][A-Za-z0-9_$]*$")
 
@@ -392,6 +403,8 @@ object ComposedCards {
         "divider" to emptyList(),
         "field" to listOf("id", "input"),
         "button" to listOf("label", "action"),
+        "chart" to listOf("chart"),
+        "table" to listOf("table"),
     )
 
     /** Which inputs each field-only key fits. */
@@ -478,6 +491,8 @@ object ComposedCards {
             obj.choice("style", styles)?.let { put("style", it) }
             obj.text("confirm", 120)?.let { put("confirm", it) }
             obj.text("on", 40)?.let { put("on", it) }
+            CardCharts.schema(obj["chart"])?.let { put("chart", it) }
+            CardTable.schema(obj["table"])?.let { put("table", it) }
             binds(obj["bind"], 6, bindNames)?.let { put("bind", it) }
         }
     }
@@ -608,6 +623,16 @@ object ComposedCards {
     internal fun without(section: JsonObject, keys: Set<String>): JsonObject =
         JsonObject(section + ("items" to JsonArray(items(section).map { JsonObject(it - keys) })))
 
+    /** A section whose tables all have rows: one with none stood only for those its bind would bring. */
+    internal fun withoutEmptyTables(section: JsonObject): JsonObject =
+        JsonObject(
+            section + (
+                "items" to JsonArray(
+                    items(section).filterNot { it.string("kind") == "table" && (it.obj("table")?.get("rows") as? JsonArray).isNullOrEmpty() },
+                )
+                ),
+        )
+
     /** Keeps the binds that set a value [element] has, once each (`_bind_rules`). */
     private fun bindRules(element: JsonObject, targets: Set<String>, controls: Controls): JsonObject {
         val given = element["bind"] as? JsonArray ?: return element
@@ -628,9 +653,16 @@ object ComposedCards {
             "field" -> fieldRules(element, controls)
                 ?.let { if (isJsName(it.string("on"))) it else JsonObject(it - "on") }
             "button" -> buttonRules(element, controls)
+            "chart" -> element.obj("chart")?.let(CardCharts::rules)?.let { JsonObject(element + ("chart" to it)) }
+            "table" -> element.obj("table")?.let { CardTable.rules(it, allowsNone = bindsRows(element)) }
+                ?.let { JsonObject(element + ("table" to it)) }
             else -> element
         }?.let { if (kind in bindTargets) bindRules(it, bindTargets.getValue(kind), controls) else it }
     }
+
+    /** A filter can match nothing: a table whose rows follow the state keeps its place with none. */
+    private fun bindsRows(element: JsonObject): Boolean =
+        (element["bind"] as? JsonArray).orEmpty().any { (it as? JsonObject)?.string("to") == "rows" }
 
     private fun isHttps(value: JsonElement?): Boolean =
         (value as? JsonPrimitive)?.takeIf { it.isString }?.content?.lowercase()?.startsWith("https://") == true
@@ -852,6 +884,8 @@ object ComposedCards {
         val progress = json.number("progress")
         val field = if (kind == CardElementKind.Field) field(json) else null
         val button = if (kind == CardElementKind.Button) button(json, place) else null
+        val chart = if (kind == CardElementKind.Chart) json.obj("chart")?.let(CardCharts::model) else null
+        val table = if (kind == CardElementKind.Table) json.obj("table")?.let(CardTable::model) else null
         val needed = when (kind) {
             CardElementKind.Text, CardElementKind.Badge -> text != null
             CardElementKind.Metric -> value != null
@@ -861,6 +895,8 @@ object ComposedCards {
             CardElementKind.Divider -> true
             CardElementKind.Field -> field != null
             CardElementKind.Button -> button != null
+            CardElementKind.Chart -> chart != null
+            CardElementKind.Table -> table != null
         }
         if (!needed) return null
         return CardElement(
@@ -876,6 +912,8 @@ object ComposedCards {
             progress = progress,
             field = field,
             button = button,
+            chart = chart,
+            table = table,
             place = place,
         )
     }

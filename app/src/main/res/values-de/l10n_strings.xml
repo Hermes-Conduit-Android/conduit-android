@@ -230,6 +230,8 @@
     <string name="l_13c070d9c1de" formatted="false">"Daytona-Image"</string>
     <string name="l_13d11abaa7f2" formatted="false">"Du kannst dich beim Hermes-Dashboard anmelden."</string>
     <string name="l_13eb268f942a" formatted="false">"Pulse vergisst die Fristen, die es aus deinem Kurzbefehle-Eingang behalten hat."</string>
+    <string name="l_13f84887c9e6_one" formatted="false">"%s weiterer"</string>
+    <string name="l_13f84887c9e6_other" formatted="false">"%s weitere"</string>
     <string name="l_13ff188c9be1" formatted="false">"Hermes antwortet"</string>
     <string name="l_1405ef01d206" formatted="false">"Was %s im Bot-Verzeichnis angegeben hat, dass es hat, pflegt oder besorgen kann, damit deine anderen Bots wissen, dass sie es fragen können. Nur Titel, kurze Beschreibungen und Orte, nie Inhalte."</string>
     <string name="l_142c6b7d32ef" formatted="false">"Alle Kriterien entfernen?"</string>
@@ -2447,6 +2449,7 @@
     <string name="l_d94dfbe57732" formatted="false">"Weniger anzeigen"</string>
     <string name="l_d94e7bf80c85" formatted="false">"Du sagtest: wusste ich schon"</string>
     <string name="l_d962169fedab" formatted="false">"Diese Freigabe ist nicht mehr aktiv."</string>
+    <string name="l_d97d1ee339e4" formatted="false">"Anzeigen"</string>
     <string name="l_d985c9693aea" formatted="false">"Hilfe &amp; Datenschutz"</string>
     <string name="l_d999aeb0545f" formatted="false">"Erledigt"</string>
     <string name="l_d99c1d067fbf" formatted="false">"Pausiert: Der Host hat Standortdaten abgelehnt (%s)."</string>

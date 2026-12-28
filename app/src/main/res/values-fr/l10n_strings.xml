@@ -232,6 +232,9 @@
     <string name="l_13c070d9c1de" formatted="false">"Image Daytona"</string>
     <string name="l_13d11abaa7f2" formatted="false">"Vous pouvez vous connecter au tableau de bord Hermes."</string>
     <string name="l_13eb268f942a" formatted="false">"Pulse oublie les échéances qu'il a gardées de votre boîte de réception Raccourcis."</string>
+    <string name="l_13f84887c9e6_many" formatted="false">"%s de plus"</string>
+    <string name="l_13f84887c9e6_one" formatted="false">"%s de plus"</string>
+    <string name="l_13f84887c9e6_other" formatted="false">"%s de plus"</string>
     <string name="l_13ff188c9be1" formatted="false">"Hermes répond"</string>
     <string name="l_1405ef01d206" formatted="false">"Ce que %s a indiqué dans l’annuaire des bots qu’il a, tient à jour ou peut obtenir, pour que tes autres bots sachent le lui demander. Seulement des titres, de courtes descriptions et des emplacements, jamais le contenu."</string>
     <string name="l_142c6b7d32ef" formatted="false">"Supprimer tous les critères ?"</string>
@@ -2485,6 +2488,7 @@
     <string name="l_d94dfbe57732" formatted="false">"Afficher moins"</string>
     <string name="l_d94e7bf80c85" formatted="false">"Vous avez dit que vous le saviez déjà"</string>
     <string name="l_d962169fedab" formatted="false">"Cette approbation n'est plus active."</string>
+    <string name="l_d97d1ee339e4" formatted="false">"Afficher"</string>
     <string name="l_d985c9693aea" formatted="false">"Aide et confidentialité"</string>
     <string name="l_d999aeb0545f" formatted="false">"Résolus"</string>
     <string name="l_d99c1d067fbf" formatted="false">"En pause : l'hôte a refusé les données de position (%s)."</string>

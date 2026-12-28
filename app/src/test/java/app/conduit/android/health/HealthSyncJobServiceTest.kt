@@ -19,6 +19,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -182,6 +183,23 @@ class HealthSyncJobServiceTest {
             assertTrue(hostB.paths.isEmpty())
             assertTrue(hostA.batches.flatMap { it["windows"]!!.jsonArray }.isEmpty())
             assertNotNull(keys.key); assertNull(c.state.value.sync.lastSyncMillis); assertNull(c.state.value.sync.eventsUpToMillis); assertTrue(c.state.value.sync.recentWindows.isEmpty())
+        } finally { scope.cancel() }
+    }
+
+    @Test fun `choices changed mid-pass stop it and the new ones go right after`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val host = HealthHost()
+            val source = FakeSource()
+            val c = testController(scope, bindHost = { host.call }, source = source)
+            var sentBefore = 0
+            source.onRead = { source.onRead = null; sentBefore = host.batches.size; c.setCategories(setOf(HealthCategory.SLEEP)) }
+
+            c.syncInBackground()
+            val after = host.batches.drop(sentBefore)
+            assertTrue(after.isNotEmpty())
+            after.forEach { assertEquals(listOf("sleep"), it["categories"]!!.jsonArray.map { c -> c.jsonPrimitive.content }) }
+            assertEquals(noon, c.state.value.sync.lastSyncMillis)
         } finally { scope.cancel() }
     }
 

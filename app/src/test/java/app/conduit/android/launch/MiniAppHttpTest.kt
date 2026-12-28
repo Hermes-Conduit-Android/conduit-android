@@ -1,5 +1,6 @@
 package app.conduit.android.launch
 
+import app.conduit.android.data.AgentWidgetParse
 import app.conduit.android.data.MiniAppParse
 import app.conduit.android.data.MiniAppRecord
 import app.conduit.android.data.MiniAppWeb
@@ -136,6 +137,12 @@ class MiniAppHttpTest {
         assertEquals(405, get("/api/ask").status)
         assertEquals(405, send("OPTIONS /api/ask HTTP/1.1\r\nHost: $host\r\nOrigin: https://evil.example\r\n\r\n").status)
         assertEquals(listOf("hello"), asked)
+    }
+
+    @Test
+    fun theLongestPromptFitsEvenFullyEscaped() {
+        assertEquals(200, ask("\\u00e9".repeat(AgentWidgetParse.MAX_PROMPT)).status)
+        assertEquals("é".repeat(32_000), asked.last())
     }
 
     @Test

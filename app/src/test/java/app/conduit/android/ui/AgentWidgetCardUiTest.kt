@@ -338,10 +338,10 @@ class AgentWidgetCardUiTest {
 
     @Test
     fun cardWarnsWhenBlocksAreDropped() {
-        val blocks = (1..13).joinToString { """{"type":"text","value":"Note $it"}""" }
+        val blocks = (1..21).joinToString { """{"type":"text","value":"Note $it"}""" }
         val many = AgentWidgetParse.parse("""{"title":"Day","blocks":[$blocks]}""")!!
-        assertEquals(12, many.blocks.size)
+        assertEquals(20, many.blocks.size)
         composeRule.setContent { AgentWidgetCard(many, dashboardId = "dash") }
-        composeRule.onNodeWithText("Only the first 12 blocks are shown").assertExists()
+        composeRule.onNodeWithText("Only the first 20 blocks are shown").assertExists()
     }
 }

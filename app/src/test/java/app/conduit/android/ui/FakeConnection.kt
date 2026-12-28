@@ -28,6 +28,7 @@ import app.conduit.android.proto.SlashCatalog
 import app.conduit.android.proto.SlashExecResult
 import app.conduit.android.proto.StreamEvent
 import app.conduit.android.proto.WorkspaceFolders
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 
@@ -423,8 +424,23 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
 
     override suspend fun answerWaitingApproval(a: Approval, choice: String, profile: String?): app.conduit.android.push.ApprovalAnswerOutcome {
         waitingApprovalCalls += WaitingApprovalCall(a, choice, profile)
+        waitingApprovalGate?.await()
         waitingApprovalError?.let { throw it }
         return waitingApprovalOutcome
+    }
+
+    /** Holds [answerWaitingApproval]'s answer until it completes. */
+    var waitingApprovalGate: CompletableDeferred<Unit>? = null
+
+    /** What [waitingApprovalStands] answers, in turn; the last one stays. Empty: this host keeps no waiting list. */
+    val waitingApprovalStands = ArrayDeque<Boolean>()
+    val waitingApprovalChecks = mutableListOf<String?>()
+    var waitingApprovalStandsError: Throwable? = null
+
+    override suspend fun waitingApprovalStands(a: Approval, profile: String?): Boolean? {
+        waitingApprovalChecks += profile
+        waitingApprovalStandsError?.let { throw it }
+        return if (waitingApprovalStands.size > 1) waitingApprovalStands.removeFirst() else waitingApprovalStands.firstOrNull()
     }
 
     override suspend fun findBotChatSession(profile: String): List<app.conduit.android.proto.BotChatLookupRow>? {

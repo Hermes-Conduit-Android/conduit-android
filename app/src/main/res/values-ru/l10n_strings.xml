@@ -234,6 +234,10 @@
     <string name="l_13c070d9c1de" formatted="false">"Образ Daytona"</string>
     <string name="l_13d11abaa7f2" formatted="false">"Вы можете войти в дашборд Hermes."</string>
     <string name="l_13eb268f942a" formatted="false">"Pulse забудет сроки, которые сохранил из входящих быстрых команд."</string>
+    <string name="l_13f84887c9e6_few" formatted="false">"Ещё %s"</string>
+    <string name="l_13f84887c9e6_many" formatted="false">"Ещё %s"</string>
+    <string name="l_13f84887c9e6_one" formatted="false">"Ещё %s"</string>
+    <string name="l_13f84887c9e6_other" formatted="false">"Ещё %s"</string>
     <string name="l_13ff188c9be1" formatted="false">"Отвечает Hermes"</string>
     <string name="l_1405ef01d206" formatted="false">"Здесь то, что %s записал в справочник, чтобы другие боты знали, к кому обратиться. Только названия и короткие описания, само содержимое остаётся у бота."</string>
     <string name="l_142c6b7d32ef" formatted="false">"Удалить все критерии?"</string>
@@ -2523,6 +2527,7 @@
     <string name="l_d94dfbe57732" formatted="false">"Показать меньше"</string>
     <string name="l_d94e7bf80c85" formatted="false">"Вы ответили, что уже знали"</string>
     <string name="l_d962169fedab" formatted="false">"Этот запрос разрешения больше не активен."</string>
+    <string name="l_d97d1ee339e4" formatted="false">"Показать"</string>
     <string name="l_d985c9693aea" formatted="false">"Помощь и конфиденциальность"</string>
     <string name="l_d999aeb0545f" formatted="false">"Решённые"</string>
     <string name="l_d99c1d067fbf" formatted="false">"Приостановлено: хост отклонил данные геопозиции (%s)."</string>

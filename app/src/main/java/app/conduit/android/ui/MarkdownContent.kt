@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -78,8 +79,6 @@ import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.relocation.BringIntoViewModifierNode
 import androidx.compose.ui.relocation.bringIntoView
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
@@ -1493,16 +1492,19 @@ private fun ReplyPictureImage(
     var revealed by remember(url, pictureBaseUrl) { mutableStateOf(!foreign) }
     if (foreign && !revealed) {
         // Not the dashboard's own picture: never fetched until the reader asks.
-        Box(
+        val quietColor = if (usesAccentSurface) Color.White.copy(alpha = 0.8f) else ConduitColors.TextSecondary
+        Row(
             modifier = Modifier
                 .padding(vertical = 4.dp)
                 .widthIn(max = 300.dp)
                 .clip(RoundedCornerShape(14.dp))
                 .background(if (usesAccentSurface) Color.White.copy(alpha = 0.12f) else ConduitColors.Surface)
-                .clickable { revealed = true }
-                .padding(horizontal = 12.dp, vertical = 10.dp)
-                .semantics { contentDescription = tr("Picture") },
+                .clickable(role = Role.Button, onClickLabel = tr("Show")) { revealed = true }
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
+            Icon(Icons.Rounded.Image, contentDescription = null, tint = quietColor, modifier = Modifier.size(20.dp))
             Column {
                 Text(
                     alt.ifBlank { url.substringAfterLast('/').substringBefore('?') },
@@ -1511,8 +1513,14 @@ private fun ReplyPictureImage(
                 )
                 Text(
                     runCatching { java.net.URI(url).host }.getOrNull().orEmpty(),
-                    color = if (usesAccentSurface) Color.White.copy(alpha = 0.8f) else ConduitColors.TextSecondary,
+                    color = quietColor,
                     fontSize = 11.sp,
+                )
+                Text(
+                    tr("Tap to load picture"),
+                    color = if (usesAccentSurface) Color.White else ConduitColors.Accent,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
                 )
             }
         }

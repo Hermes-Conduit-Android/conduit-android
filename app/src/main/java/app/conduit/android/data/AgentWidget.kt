@@ -69,7 +69,7 @@ data class AgentWidgetSpec(
     val layout: Map<String, Layout> = emptyMap(),
     val truncated: Boolean = false,
 ) {
-    val usesLayout get() = layout.isNotEmpty() || pictureWide != null || blocks.size > 8
+    val usesLayout get() = layout.isNotEmpty() || pictureWide != null
 
     val usesLauncherPreview get() = usesLayout || binding is AgentWidgetBinding.Page || tap != null ||
         chat || health.isNotEmpty() || colors.isNotEmpty() || pictures.isNotEmpty() || picture != null ||
@@ -147,7 +147,7 @@ data class AgentWidgetSpec(
         internal const val CLOCK_SKEW_MINUTES = 5
         const val DEFAULT_REFRESH_MINUTES = 30
         const val MIN_REFRESH_MINUTES = 15
-        const val MAX_REFRESH_MINUTES = 60
+        const val MAX_REFRESH_MINUTES = 24 * 60
         const val FENCE_LANGUAGE = "conduit-widget"
     }
 }
@@ -350,19 +350,21 @@ object AgentWidgetParse {
     const val MAX_TITLE = 60
     const val MAX_LABEL = 40
     const val MAX_VALUE = 500
-    const val MAX_ITEMS = 6
-    const val MAX_BLOCKS = 12
-    const val MAX_PROMPT = 2000
-    const val MAX_URL = 500
+    const val MAX_ITEMS = 20
+    const val MAX_BLOCKS = 20
+    const val MAX_PROMPT = 32_000
+    const val MAX_URL = 2_000
     const val MAX_CONFIRM = 80
     const val MAX_ID = 64
     const val MAX_UNIT = 16
     const val MAX_CAPTION = 80
-    const val MAX_SERIES = 3
-    const val MAX_POINTS = 120
+    const val MAX_SERIES = 6
 
-    /** The longest JSON answer a widget keeps, in characters. */
-    const val MAX_DATA = 16_384
+    /** A year of days. */
+    const val MAX_POINTS = 366
+
+    /** The longest JSON answer a widget keeps, in characters. All widgets are saved together on every change. */
+    const val MAX_DATA = 65_536
 
     /** The longest `$.path` a field may hold in place of its value. */
     internal const val MAX_PATH = 120
@@ -673,7 +675,7 @@ object AgentWidgetParse {
         return when (obj.string("kind")?.trim()?.lowercase(Locale.US)) {
             "page" -> if (widget) obj.string("page")?.let(AgentWidgetBinding::Page) else null
             "prompt" -> obj.text("prompt", MAX_PROMPT)?.let(AgentWidgetBinding::Prompt)
-            "cron" -> obj.text("job", MAX_ID)?.let(AgentWidgetBinding::Cron)
+            "cron" -> obj.text("job", MAX_VALUE)?.let(AgentWidgetBinding::Cron)
             "pulse" -> AgentWidgetBinding.Pulse
             "url" -> obj.webUrl("url")?.let(AgentWidgetBinding::Url)
             "local" -> AgentWidgetBinding.Local

@@ -34,9 +34,15 @@ object AgentWidgetStore {
         _refreshFinished.update { it + (widgetId to ((it[widgetId] ?: 0L) + 1L)) }
     }
 
+    /** The stored text and its records: one redraw reads them many times, on the main thread. */
+    private var decoded: Pair<String, List<AgentWidgetRecord>>? = null
+
     @Synchronized
-    fun all(context: Context): List<AgentWidgetRecord> =
-        AgentWidgetCodec.decodeList(prefs(context).getString(KEY_RECORDS, null))
+    fun all(context: Context): List<AgentWidgetRecord> {
+        val raw = prefs(context).getString(KEY_RECORDS, null) ?: return emptyList()
+        decoded?.let { (text, records) -> if (text == raw) return records }
+        return AgentWidgetCodec.decodeList(raw).also { decoded = raw to it }
+    }
 
     @Synchronized
     fun get(context: Context, id: String): AgentWidgetRecord? =

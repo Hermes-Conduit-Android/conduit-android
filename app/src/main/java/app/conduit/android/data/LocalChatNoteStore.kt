@@ -116,8 +116,9 @@ class LocalChatNoteStore(
     }
 
     companion object {
-        const val MAX_NOTES = 200
-        const val MAX_BYTES = 256 * 1024
+        /** Per dashboard (iOS: 200 and 256 KB). The file is read and written whole, so it stays small. */
+        const val MAX_NOTES = 1_000
+        const val MAX_BYTES = 1024 * 1024
         private const val FILE_NAME = "local-notes.json"
         private val json = Json { ignoreUnknownKeys = true }
 

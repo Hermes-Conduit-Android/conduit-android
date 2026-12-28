@@ -387,8 +387,10 @@ class NotificationTracker {
     }
 
     companion object {
+        /** Above the 50 notifications Android shows per app, so nothing on screen goes untracked. */
         private const val MAX_TRACKED = 128
-        private const val MAX_MERGED_IDS = 32
+        /** Room for the ids of every message a conversation notification can hold, usually up to five each. */
+        private const val MAX_MERGED_IDS = 128
 
         const val TYPE_APPROVAL_NOT_SENT = "approval.not_sent"
         const val TYPE_CALL_MISSED = "call.missed"
