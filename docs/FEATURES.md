@@ -1997,8 +1997,8 @@ releases that hold.
 - **Move about in a reply being read (not on iOS).** Read Aloud's player bar has
   **Back 15 seconds**, **Forward 15 seconds** and a bar to drag, there from the tap
   on. Until all of the speech has arrived the length is an estimate, shown with a
-  "~", and the reading moves only as far as what has arrived. The media controls,
-  also on the lock screen, have the same. With the phone's own
+  "~" and a small loading sign, and the reading moves only as far as what has
+  arrived. The media controls, also on the lock screen, have the same bar and buttons. With the phone's own
   voice the buttons move by a sentence and there is no bar, as Android doesn't
   give Conduit that audio. The speech is kept in a temporary file only while it is
   being read; if the phone has no room for it, the reading goes on but

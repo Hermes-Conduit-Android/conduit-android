@@ -69,6 +69,7 @@ class ReadAloudPlayerBarTest {
         // 1,000 letters are likely to take 65 seconds.
         controller.toggle("m1", "All of it. ".repeat(100).take(1_000)); rule.waitForIdle()
         button("Playback position").assert(hasStateDescription("0:00 / ~1:05")).assertIsNotEnabled()
+        button("Loading").assertIsDisplayed()
         button("Back 15 seconds").assertIsNotEnabled(); button("Forward 15 seconds").assertIsNotEnabled()
         val height = rule.onRoot().fetchSemanticsNode().size.height
         button("Playback position").performTouchInput { swipeRight() }; rule.waitForIdle(); assertEquals(0L, controller.positionMs)
@@ -78,8 +79,8 @@ class ReadAloudPlayerBarTest {
         button("Playback position").performTouchInput { down(center); moveTo(centerRight) }; rule.waitForIdle()
         button("Playback position").assert(hasStateDescription("0:20 / ~1:05")); assertEquals(5_000L, controller.positionMs)
         button("Playback position").performTouchInput { up() }; rule.waitForIdle(); assertEquals(20_000L, controller.positionMs)
-        assertEquals(height, rule.onRoot().fetchSemanticsNode().size.height)
-        allArrived(); button("Playback position").assert(hasStateDescription("0:20 / 0:20"))
+        button("Loading").assertIsDisplayed(); assertEquals(height, rule.onRoot().fetchSemanticsNode().size.height)
+        allArrived(); button("Playback position").assert(hasStateDescription("0:20 / 0:20")); button("Loading").assertDoesNotExist()
         assertEquals(height, rule.onRoot().fetchSemanticsNode().size.height)
     }
 
@@ -95,7 +96,9 @@ class ReadAloudPlayerBarTest {
     }
 
     private fun fits(width: Int, fontScale: Float) {
-        show(width, fontScale); readTo5Of40(); allArrived()
+        show(width, fontScale); readTo5Of40(); rule.waitForIdle()
+        button("Loading").assertIsDisplayed(); assertTrue(button("Loading").fetchSemanticsNode().boundsInRoot.right <= width)
+        allArrived()
         for (label in listOf("Back 15 seconds", "Forward 15 seconds", "Resume reading response", "Stop reading response")) {
             button(label).assertIsDisplayed().assertHeightIsAtLeast(40.dp).assertWidthIsAtLeast(40.dp)
         }

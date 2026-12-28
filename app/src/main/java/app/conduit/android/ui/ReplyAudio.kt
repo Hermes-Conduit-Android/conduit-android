@@ -7,6 +7,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -281,11 +282,16 @@ internal fun SeekBar(
                 stateDescription = time
             },
         )
-        Text(
-            text = time,
-            color = ConduitColors.TextSecondary,
-            style = MaterialTheme.typography.labelSmall.tabularNumbers().copy(textDirection = TextDirection.Ltr),
-            modifier = Modifier.align(Alignment.CenterVertically),
-        )
+        Row(Modifier.align(Alignment.CenterVertically), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+            Text(
+                text = time,
+                color = ConduitColors.TextSecondary,
+                style = MaterialTheme.typography.labelSmall.tabularNumbers().copy(textDirection = TextDirection.Ltr),
+            )
+            // The rest of the audio is still on its way.
+            if (estimated) {
+                CircularProgressIndicator(Modifier.size(12.dp).semantics { contentDescription = tr("Loading") }, color = ConduitColors.Accent, strokeWidth = 1.5.dp)
+            }
+        }
     }
 }
