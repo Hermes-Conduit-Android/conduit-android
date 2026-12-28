@@ -143,12 +143,10 @@ Run the checks before you open a pull request:
 
 `--quick` skips Gradle and runs only the repo and relay groups. The
 other flags run only their group, and you can combine them (for example
-`--repo --android`). `./tools/check.sh` runs the same check groups as
-CI (repo/l10n, relay, and Android), though CI splits the Android Gradle
-steps into parallel jobs instead of a single `./gradlew` call, so a
-resource failure can differ by machine. See
+`--repo --android`). Run `--android` when you change `app/` or Gradle
+files, because CI does not run it on pull requests. See
 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md#local-checks--ci-pipeline)
-for the exact differences.
+for the details.
 
 Do not commit `google-services.json`, `keystore.properties`,
 `local.properties`, or keystore files. The repo checks fail if git
@@ -168,22 +166,27 @@ discussion up front saves you from building something that does not fit.
    pull requests may be asked to split.
 3. Run `./tools/check.sh`, or only the group your change touches.
 4. Fill in the pull request template. Write what changed and why in
-   **Summary**, and tick the boxes you ran in **Testing**.
+   **Summary**, and tick the boxes you ran in **Testing**. For Android
+   changes, add the result of `./tools/check.sh --android`.
 5. If you changed UI or platform behaviour, test on a device and tick
    the on-device smoke check box too.
 6. Update the documentation in the same pull request (see
    [Coding style](#coding-style)).
 
-CI (`.github/workflows/ci.yml`) picks jobs by changed paths. Docs-only,
-`relay/`-only, and tooling-only pull requests skip the Android build.
-One stable `CI` check reports the result. When the Android build runs,
-the debug APK is attached to the run as a zipped artifact for 14 days,
-so reviewers can install a pull request without building it. It
-installs beside the release app as "Conduit Debug" (package
+CI (`.github/workflows/ci.yml`) picks jobs by changed paths. Pull
+requests run only the fast repo and relay checks, and one stable `CI`
+check reports the result. A green `CI` there does not mean that the
+Android tests passed: the unit tests, lint, and debug build run on
+`master` after the merge, or on any branch when you
+[start the workflow by hand](docs/DEVELOPMENT.md#ci-githubworkflowsciyml).
+
+When the Android build runs, the debug APK is attached to the run as a
+zipped artifact for 14 days, so you can install it without building
+it. It installs beside the release app as "Conduit Debug" (package
 `app.conduit.android.debug`), with its own data and pairing. Each run
 signs it with a throwaway debug key, so uninstall the previous debug
 build first (this clears the debug build's data only). Only install
-builds from pull requests you have reviewed.
+builds of code you have reviewed.
 
 If CI fails on your pull request, push a fix to your branch. Resolve
 merge conflicts on your branch as well, rather than leaving them for

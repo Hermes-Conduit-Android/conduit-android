@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Run the same automated checks CI runs, locally before pushing.
+# Run the automated checks locally before pushing. Pull request CI runs only the --quick ones.
 # Usage:
 #   ./tools/check.sh            # run all checks (repo + relay + android)
 #   ./tools/check.sh --quick    # fast checks only (repo + l10n + relay, no Gradle)
