@@ -54,7 +54,8 @@ data class MiniAppRecord(
 )
 
 object MiniAppParse {
-    const val MAX_HTML = 200_000
+    /** Characters in the longest page: more than a model writes in one reply. */
+    const val MAX_HTML = 1_000_000
     const val MAX_TITLE = 40
     /** UTF-16 units in the longest icon accepted (family and flag emoji run long). */
     const val MAX_ICON_UNITS = 16
@@ -72,7 +73,7 @@ object MiniAppParse {
     fun parse(html: String): MiniAppSpec? {
         val page = html.trim()
         if (page.isEmpty() || page.length > MAX_HTML || !TAG.containsMatchIn(page)) return null
-        val metas = metaTags(page).map(::attributes)
+        val metas = metaTags(page).take(MAX_METAS).map(::attributes).toList()
         fun meta(name: String) = metas.firstOrNull { it["name"].equals(name, ignoreCase = true) }
             ?.get("content")?.trim()?.takeIf { it.isNotEmpty() }
         val title = titleText(page)?.let(::decodeEntities)?.replace(WHITESPACE, " ")?.trim()?.takeIf { it.isNotEmpty() }
@@ -91,10 +92,9 @@ object MiniAppParse {
      * where the last tag ended, and an unterminated tag ends the scan, so a
      * page full of `<meta` without `>` costs linear time, not quadratic.
      */
-    private fun metaTags(page: String): List<String> {
-        val tags = ArrayList<String>()
+    internal fun metaTags(page: String): Sequence<String> = sequence {
         var from = 0
-        while (tags.size < MAX_METAS) {
+        while (true) {
             val start = page.indexOf("<meta", from, ignoreCase = true)
             if (start < 0) break
             val next = page.getOrNull(start + 5)
@@ -104,10 +104,9 @@ object MiniAppParse {
             }
             val end = page.indexOf('>', start)
             if (end < 0) break
-            tags += page.substring(start, end + 1)
+            yield(page.substring(start, end + 1))
             from = end + 1
         }
-        return tags
     }
 
     /** The first `<title>`'s text, found with three forward searches (no backtracking). */

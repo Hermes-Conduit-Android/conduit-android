@@ -31,6 +31,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -246,6 +247,21 @@ class MiniAppActivityTest {
         assertEquals(DAILY_LIMIT, MiniAppStore.reserveCall(context, "timer", inst, today = "2026-12-21"))
         assertEquals(RESERVED, MiniAppStore.reserveCall(context, "timer", inst, today = "2026-12-22"))
         assertEquals(GONE, MiniAppStore.reserveCall(context, "missing", inst, today = "2026-12-22"))
+    }
+
+    /** A running app's calls look their app up all the time, on the main thread. */
+    @Test
+    fun aSavedPageIsReadOnceBetweenChanges() {
+        val inst = MiniAppStore.createOrUpdate(context, spec, "dash", "ada")!!.instance
+        val read = MiniAppStore.get(context, "timer")
+        assertSame(read, MiniAppStore.get(context, "timer"))
+        // Every count takes the same number of bytes, and some of them the same millisecond.
+        repeat(9) {
+            assertEquals(RESERVED, MiniAppStore.reserveCall(context, "timer", inst, today = "2026-12-21"))
+            assertEquals(it + 1, MiniAppStore.get(context, "timer")!!.callsToday)
+        }
+        File(dir, "timer.json").writeText("{not json")
+        assertEquals(MiniAppStore.Slot.Unreadable, MiniAppStore.slot(context, "timer"))
     }
 
     @Test

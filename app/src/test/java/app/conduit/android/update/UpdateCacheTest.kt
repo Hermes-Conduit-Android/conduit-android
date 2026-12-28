@@ -39,6 +39,20 @@ class UpdateCacheTest {
     }
 
     @Test
+    fun sweepKeepsRc10OverRc9() {
+        val cacheDir = tempFolder.newFolder("cache")
+        val updatesDir = UpdateCache.updatesDir(cacheDir).apply { mkdirs() }
+
+        val rc9 = File(updatesDir, UpdateCache.apkFileName(SemanticVersion.parse("0.3.1-rc9")!!)).apply { writeText("rc9") }
+        val rc10 = File(updatesDir, UpdateCache.apkFileName(SemanticVersion.parse("0.3.1-rc10")!!)).apply { writeText("rc10") }
+
+        UpdateCache.sweepStaleFiles(cacheDir, installedVersion = SemanticVersion.parse("0.3.1-rc8"))
+
+        assertFalse(rc9.exists())
+        assertTrue(rc10.exists())
+    }
+
+    @Test
     fun sweepRemovesCachedApkOnceAppUpdatesToThatVersion() {
         val cacheDir = tempFolder.newFolder("cache")
         val updatesDir = UpdateCache.updatesDir(cacheDir).apply { mkdirs() }

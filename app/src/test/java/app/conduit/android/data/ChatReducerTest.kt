@@ -213,6 +213,30 @@ class ChatReducerTest {
     }
 
     @Test
+    fun `an ended approval leaves with the next message and a waiting one stays`() {
+        val approval = Approval(LIVE, "req-9", "ls", description = null, serverRequestId = "srq-1")
+        val waiting = reduce(empty, StreamEvent.ApprovalRequest(LIVE, approval))
+        assertEquals(approval, ChatReducer.userSent(waiting, "hello").approval)
+
+        val ended = reduce(waiting, StreamEvent.ApprovalWithdrawn(LIVE, "srq-1", "timeout"))
+        assertNull(ChatReducer.userSent(ended, "hello").approval)
+    }
+
+    @Test
+    fun `an approval the host stopped waiting on drops the error of an earlier answer`() {
+        val approval = Approval(LIVE, "req-9", "ls", description = null)
+        val failed = reduce(empty, StreamEvent.ApprovalRequest(LIVE, approval)).copy(error = "Hermes didn't take that")
+
+        val ended = ChatReducer.expireApproval(failed, approval, answerError = "Hermes didn't take that")
+        assertEquals(ApprovalStatus.Expired, ended.approval?.status)
+        assertNull(ended.error)
+        assertEquals("another error stays", "Hermes didn't take that", ChatReducer.expireApproval(failed, approval).error)
+
+        val another = Approval(LIVE, "req-10", "pwd", description = null)
+        assertEquals("another card is left alone", failed, ChatReducer.expireApproval(failed, another))
+    }
+
+    @Test
     fun `a cancel for another request leaves the card answerable`() {
         val approval = Approval(
             sessionId = LIVE,

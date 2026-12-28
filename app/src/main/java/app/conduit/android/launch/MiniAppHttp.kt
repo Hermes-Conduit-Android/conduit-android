@@ -289,7 +289,9 @@ class MiniAppHttp(
         private const val READ_TIMEOUT_MS = 5_000
         const val REQUEST_DEADLINE_MS = 10_000L
         const val MAX_HEAD = 16 * 1024
-        const val MAX_BODY = 16 * 1024
         private const val MAX_PHOTO_REQUESTS = 2
+
+        /** Room for the longest `hermes.ask` prompt with every character escaped as `\uXXXX`. */
+        const val MAX_BODY = 256 * 1024
     }
 }

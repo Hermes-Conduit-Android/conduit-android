@@ -285,6 +285,7 @@
     <string name="l_13c070d9c1de" formatted="false">"Daytona 镜像"</string>
     <string name="l_13d11abaa7f2" formatted="false">"你可以登录 Hermes 仪表盘。"</string>
     <string name="l_13eb268f942a" formatted="false">"Pulse 会忘记从你的快捷指令收件箱保留的截止日期。"</string>
+    <string name="l_13f84887c9e6_other" formatted="false">"另外 %s 项"</string>
     <string name="l_13ff188c9be1" formatted="false">"由 Hermes 回答"</string>
     <string name="l_1405ef01d206" formatted="false">"%s 在机器人目录中登记的、它拥有、维护或可获取的内容，让你的其他机器人知道该找它。只有标题、简短说明和位置，从不包含内容。"</string>
     <string name="l_140766fd7a2a" formatted="false">"报告时间：%s"</string>
@@ -3058,6 +3059,7 @@
     <string name="l_d94e7bf80c85" formatted="false">"你说已经知道了"</string>
     <string name="l_d962169fedab" formatted="false">"此批准请求已失效。"</string>
     <string name="l_d96e5b2dd07c" formatted="false">"稳定"</string>
+    <string name="l_d97d1ee339e4" formatted="false">"显示"</string>
     <string name="l_d985c9693aea" formatted="false">"帮助与隐私"</string>
     <string name="l_d999aeb0545f" formatted="false">"已解决"</string>
     <string name="l_d99c1d067fbf" formatted="false">"已暂停：主机拒绝了位置数据（%s）。"</string>

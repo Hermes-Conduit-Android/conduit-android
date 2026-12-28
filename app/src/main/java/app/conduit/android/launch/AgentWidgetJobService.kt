@@ -26,8 +26,8 @@ import kotlinx.coroutines.withContext
 
 /**
  * Background work for agent-built widgets: the periodic binding refresh
- * (JobScheduler, the platform scheduler the app already uses; 15–60 minutes
- * per the spec's `refresh_minutes`), "refresh now", and button prompts.
+ * (JobScheduler, the platform scheduler the app already uses; 15 minutes to a
+ * day per the spec's `refresh_minutes`), "refresh now", and button prompts.
  *
  * Every button tap gets its own job id, so a refresh (or another tap) never
  * replaces or cancels an action that may already have reached the agent.
@@ -120,6 +120,7 @@ class AgentWidgetJobService : JobService() {
         const val JOB_ID_REFRESH_NOW = 42111
         private const val JOB_ID_ACTION_FIRST = 42200
         private const val JOB_ID_ACTION_SLOTS = 500
+        private const val MAX_SWEEP_MINUTES = 60
         const val EXTRA_ACTION_KEY = "app.conduit.android.extra.AGENT_WIDGET_ACTION_KEY"
         private const val PREFS = "conduit_agent_widget_jobs"
         private const val KEY_NEXT_ACTION = "next_action"
@@ -129,7 +130,8 @@ class AgentWidgetJobService : JobService() {
 
         /**
          * Schedules the periodic sweep at the shortest interval any placed
-         * widget asked for, or cancels it when nothing is placed.
+         * widget asked for (an hour at most: each widget's own interval decides
+         * whether it is due), or cancels it when nothing is placed.
          */
         fun schedulePeriodic(context: Context) {
             val s = scheduler(context) ?: return
@@ -139,7 +141,7 @@ class AgentWidgetJobService : JobService() {
                 return
             }
             val minutes = (placed.minOfOrNull { it.spec.refreshMinutes } ?: AgentWidgetSpec.DEFAULT_REFRESH_MINUTES)
-                .coerceIn(AgentWidgetSpec.MIN_REFRESH_MINUTES, AgentWidgetSpec.MAX_REFRESH_MINUTES)
+                .coerceIn(AgentWidgetSpec.MIN_REFRESH_MINUTES, MAX_SWEEP_MINUTES)
             val info = JobInfo.Builder(JOB_ID_REFRESH, ComponentName(context, AgentWidgetJobService::class.java))
                 .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
                 .setPersisted(true)

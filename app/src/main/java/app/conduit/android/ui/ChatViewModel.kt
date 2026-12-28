@@ -238,6 +238,12 @@ class ChatViewModel(
     /** Prevents duplicate submissions while awaiting `inbox.list` on a running scheduled-job session. */
     private var runningInboxCheckJob: Job? = null
 
+    /** The check on a card drawn from a notification, while it waits. */
+    private var waitingApprovalWatch: Job? = null
+
+    /** The banner a failed answer to such a card left, which goes if the card ends. */
+    private var waitingAnswerError: String? = null
+
     // source of truth
     private val _source = MutableStateFlow(
         ChatState(messages = initialMessages, busy = initialBusy, streaming = false),
@@ -686,6 +692,7 @@ class ChatViewModel(
                             applyImmediate {
                                 it.copy(busy = false, streaming = false, error = null, approval = inline)
                             }
+                            watchWaitingApproval(inline, drawn = true)
                             null
                         }
                         if (resumed != null) {
@@ -702,16 +709,18 @@ class ChatViewModel(
                                     busy = resumed.running,
                                     streaming = false,
                                     error = null,
-                                    // A resume that lists no approval of its
-                                    // own keeps a tap's inline one (the Bot
-                                    // Chat a workstream tap lands on, #145).
-                                    approval = resumed.approval ?: waitingOpen?.approval,
+                                    approval = resumed.approval,
                                 )
                                 // Pending questions and private-input prompts land after the
                                 // turn that asked them, as live requests would have put them.
                                 seedPendingPrompts(seeded, resumed, previousMessages = it.messages)
                             }
-                            notifyResumeSettled(resumed)
+                            // A resume that lists no approval of its own can still have a
+                            // tap's inline one waiting (the Bot Chat a workstream tap lands
+                            // on, #145), or one that ended before the tap.
+                            val inline = waitingOpen?.approval?.takeIf { resumed.approval == null }
+                            notifyResumeSettled(resumed, approvalInDoubt = inline != null)
+                            if (inline != null) watchWaitingApproval(inline, drawn = false)
                         }
                     }
                     is ChatSource.New -> {
@@ -2610,6 +2619,60 @@ class ChatViewModel(
         return executeApprovalAnswer(approval, choice)
     }
 
+    /**
+     * Asks the host whether it still waits on [inline], an approval a tap carried, and again every
+     * [WAITING_APPROVAL_CHECK_MS] while its card waits: Hermes' withdrawal names the request, which such a card
+     * doesn't know. One not [drawn] yet is drawn unless the host says it ended, or the chat has its own by then.
+     */
+    private fun watchWaitingApproval(inline: Approval, drawn: Boolean) {
+        waitingApprovalWatch?.cancel()
+        waitingApprovalWatch = viewModelScope.launch {
+            var shown = drawn
+            while (true) {
+                var hasList = true
+                val stands = if (shown && !onScreen) {
+                    true
+                } else {
+                    try {
+                        connection.waitingApprovalStands(inline, activeProfile).also { hasList = it != null }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Throwable) {
+                        null
+                    }
+                }
+                if (!shown) {
+                    if (stands == false) {
+                        settleWaitingApproval(inline)
+                        return@launch
+                    }
+                    if (_source.value.approval != null) return@launch
+                    applyImmediate { it.copy(approval = inline) }
+                    shown = true
+                }
+                val card = _source.value.approval
+                if (card == null || card.status == ApprovalStatus.Expired || !card.asksSameAs(inline)) return@launch
+                // While an answer is on its way, that answer says how it went.
+                if (stands == false && card.status == ApprovalStatus.Pending) {
+                    applyImmediate { ChatReducer.expireApproval(it, inline, waitingAnswerError) }
+                    settleWaitingApproval(inline)
+                    return@launch
+                }
+                if (!hasList) return@launch
+                delay(WAITING_APPROVAL_CHECK_MS)
+            }
+        }
+    }
+
+    /** Nothing waits on [approval] any more: its notification and its mark in the chat list go. */
+    private fun settleWaitingApproval(approval: Approval) = onNotificationEvent(
+        ChatNotificationEvent.ApprovalSettled(
+            profile = activeProfile,
+            sessionIds = trackedSessionIds(approval.sessionId),
+            requestId = approval.requestId.takeIf { it.isNotBlank() },
+        ),
+    )
+
     private suspend fun executeApprovalAnswer(approval: Approval, choice: String): Boolean {
         if (approval.answerViaWaitingPost) {
             // Drawn from a push/row because its chat named no resumable
@@ -2625,30 +2688,31 @@ class ChatViewModel(
             } catch (_: Throwable) {
                 ApprovalAnswerOutcome.Failed
             }
+            val failure = NotificationActions.notSent(outcome, approve = postChoice != "deny")?.body
+                ?: approvalFailure(IllegalStateException("waiting approval unanswered"))
+            if (outcome != ApprovalAnswerOutcome.Answered && outcome != ApprovalAnswerOutcome.NotWaiting) {
+                waitingAnswerError = failure
+            }
             applyImmediate { s ->
                 val shown = s.approval
                 if (shown != null && shown.asksSameAs(approval)) {
                     if (outcome == ApprovalAnswerOutcome.Answered) {
                         s.copy(approval = null)
+                    } else if (outcome == ApprovalAnswerOutcome.NotWaiting) {
+                        // Its answer would be refused every time: the card says so and takes no more.
+                        ChatReducer.expireApproval(s, approval, waitingAnswerError)
+                    } else if (outcome == ApprovalAnswerOutcome.Changed) {
+                        // The chat waits on another command: this card ended too, and the banner says why.
+                        ChatReducer.expireApproval(s, approval).copy(error = failure)
                     } else {
-                        s.copy(
-                            approval = shown.copy(status = ApprovalStatus.Pending),
-                            error = NotificationActions.notSent(outcome, approve = postChoice != "deny")?.body
-                                ?: approvalFailure(IllegalStateException("waiting approval unanswered")),
-                        )
+                        s.copy(approval = shown.copy(status = ApprovalStatus.Pending), error = failure)
                     }
                 } else {
                     s
                 }
             }
             if (outcome == ApprovalAnswerOutcome.Answered || outcome == ApprovalAnswerOutcome.NotWaiting) {
-                onNotificationEvent(
-                    ChatNotificationEvent.ApprovalSettled(
-                        profile = activeProfile,
-                        sessionIds = trackedSessionIds(approval.sessionId),
-                        requestId = approval.requestId.takeIf { it.isNotBlank() },
-                    ),
-                )
+                settleWaitingApproval(approval)
             }
             return outcome == ApprovalAnswerOutcome.Answered
         }
@@ -2666,13 +2730,7 @@ class ChatViewModel(
                     s
                 }
             }
-            onNotificationEvent(
-                ChatNotificationEvent.ApprovalSettled(
-                    profile = activeProfile,
-                    sessionIds = trackedSessionIds(approval.sessionId),
-                    requestId = approval.requestId.takeIf { it.isNotBlank() },
-                ),
-            )
+            settleWaitingApproval(approval)
             true
         } catch (e: CancellationException) {
             throw e
@@ -3453,6 +3511,9 @@ class ChatViewModel(
         if (event is StreamEvent.TitleChanged) {
             event.title.trim().takeIf { it.isNotEmpty() }?.let { _title.value = it }
         }
+        if (event is StreamEvent.ApprovalWithdrawn) {
+            _source.value.approval?.takeIf { it.answerViaWaitingPost }?.let { watchWaitingApproval(it, drawn = true) }
+        }
         val filtered = silenceFilter.filter(event)
         if (filtered.isEmpty()) return
         var next = _source.value
@@ -3904,9 +3965,10 @@ class ChatViewModel(
         return if (canonicalIds.any { it in base }) base + canonicalIds else base
     }
 
-    private fun notifyResumeSettled(resumed: Resumed) {
+    /** [approvalInDoubt]: a tap's approval is still being asked about, which settles its own notification. */
+    private fun notifyResumeSettled(resumed: Resumed, approvalInDoubt: Boolean = false) {
         val sessions = trackedSessionIds()
-        if (resumed.approval == null && _source.value.approval == null) {
+        if (!approvalInDoubt && resumed.approval == null && _source.value.approval == null) {
             onNotificationEvent(
                 ChatNotificationEvent.ApprovalSettled(activeProfile, sessions, requestId = null, passiveResume = true),
             )
@@ -3919,6 +3981,9 @@ class ChatViewModel(
     companion object {
         /** Coalescing window: at most one state emission per 50 ms while streaming. */
         const val COALESCE_MS = 50L
+
+        /** Between checks that the host still waits on an approval drawn from its notification. */
+        const val WAITING_APPROVAL_CHECK_MS = 20_000L
 
         /** Pause after the last change before the offline copy is written. */
         const val CACHE_WRITE_DELAY_MS = 500L

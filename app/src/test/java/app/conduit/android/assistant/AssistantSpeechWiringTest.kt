@@ -28,6 +28,10 @@ import app.conduit.android.data.Credentials
 import app.conduit.android.phone.PhoneChange
 import app.conduit.android.phone.PhoneChangePrompt
 import app.conduit.android.proto.Approval
+import app.conduit.android.proto.HermesNotice
+import app.conduit.android.proto.MessageReaction
+import app.conduit.android.proto.NoticeLevel
+import app.conduit.android.proto.Role
 import app.conduit.android.proto.StreamEvent
 import app.conduit.android.ui.*
 import app.conduit.android.ui.orbs.OrbClock
@@ -229,6 +233,22 @@ class AssistantSpeechWiringTest {
         rule.onNode(hasSetTextAction()).performTextInput("What about shoes?"); settle(); tap("Send"); pass(300)
         leave(controller); assertEquals(ReplyState.Thinking, now.state)
         pass(11 * 60_000L); assertEquals(ReplyState.None, now.state)
+    }
+
+    @Test fun `an answer is waited for while Hermes keeps working on it, however long that takes`() = whileSpeaking { controller, _ ->
+        rule.onNode(hasSetTextAction()).performTextInput("What about shoes?"); settle(); tap("Send"); pass(300)
+        leave(controller)
+        repeat(3) { step ->
+            pass(9 * 60_000L); connection.events.tryEmit(StreamEvent.ToolStart("live-7", "terminal", null, "step-$step")); pass(300)
+            assertEquals(ReplyState.Thinking, now.state)
+        }
+        // A notice in the chat and a reaction are no news of the answer.
+        pass(9 * 60_000L); connection.events.tryEmit(StreamEvent.Notice("live-7", HermesNotice("disk", null, "Disk almost full", NoticeLevel.Warn, null)))
+        connection.events.tryEmit(StreamEvent.MessageReaction("live-7", 9, listOf(MessageReaction("👍", "user")), "assistant")); pass(300)
+        val messages = controller.get().session!!.chat.state.value.messages
+        assertTrue(messages.any { it.text == "Disk almost full" }); assertEquals(1, messages.last { it.role == Role.Assistant }.reactions.size)
+        assertEquals(ReplyState.Thinking, now.state)
+        pass(2 * 60_000L); assertEquals(ReplyState.None, now.state)
     }
 
     @Test fun `signing out, switching or a call ends a reply out of sight`() = whileSpeaking { controller, speech ->

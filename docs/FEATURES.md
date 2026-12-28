@@ -390,9 +390,10 @@ biometrics (App Lock), chat indexing is skipped and any previously indexed
 chat shortcuts are cleared so chat titles do not appear on the launcher.
 Indexed chats publish as long-lived dynamic shortcuts bound to the
 `actions.intent.GET_THING` capability (declared in `res/xml/shortcuts.xml`)
-and are capped so **New Chat** and **Talk** always remain. They carry only
-chat/bot titles and dashboard and profile labels — never message previews
-or transcript text. Taps route through the existing
+and fill the shortcuts Android allows an app (often 15) after **New Chat**
+and **Talk**, which always remain. They carry only chat/bot titles and
+dashboard and profile labels — never message previews or transcript text.
+Taps route through the existing
 `conduit://widget/v1/resume`, `conduit://session/…`, and `conduit://bot/…`
 links; if Assistant launches `GET_THING` with only a `thingName` extra and
 no shortcut URI, Conduit resolves it uniquely against indexed chats/bots
@@ -434,8 +435,8 @@ list; there are no Bots, Pulse, Usage, or Conduit-chan widgets.
 Ask your agent in chat for a home-screen widget and it replies with a small
 declarative spec in a ```conduit-widget fence. Conduit draws the spec as a
 card with **Add to home screen** (Android's pin-widget flow); the pinned
-widget stays connected to the agent, refreshes its bindings every 15–60
-minutes (JobScheduler), and runs its buttons without opening the app.
+widget stays connected to the agent, refreshes its bindings every 15
+minutes to 24 hours (`refresh_minutes`, JobScheduler), and runs its buttons without opening the app.
 
 ```conduit-widget
 {
@@ -461,7 +462,7 @@ final reply; runs that said nothing are skipped; a script's output can't be
 read from a profile whose workspace is on another machine over SSH), `pulse`
 (top Pulse card),
 `url` (an http/https URL listed on the card before you add it; fetched
-without dashboard credentials or redirects, first 16 KB only), `local`.
+without dashboard credentials or redirects, first 64 KB only), `local`.
 Actions: `prompt` (with optional `confirm` for a second tap), `refresh`,
 `open`.
 
@@ -499,9 +500,14 @@ chat card is a true preview.
   says which direction is green; without it the change has no colour.
 - `progress`: `value` from 0 to 1, and optionally `label`, `start_label`,
   `end_label` and `caption`.
-- `chart`: up to 3 `series` of up to 120 `points`, each a `line` or `dots`,
+- `chart`: up to 6 `series` of up to 366 `points`, each a `line` or `dots`,
   with an optional `label`, `goal` line and `caption`. `null` is a day without
   a number. Series that differ in length end at the same, latest point.
+
+A widget holds up to 20 blocks, a list up to 20 items, a prompt up to 32,000
+characters and an answer up to 64 KB of JSON. When the blocks don't fit the
+widget's height, a list keeps its first 6 items and gives up the ones after
+them, so what comes below it stays in view.
 
 An answer only ever fills in values: a `$.path` in a button or a binding is
 not replaced. When a source fails, the widget keeps its last values and its
@@ -539,7 +545,7 @@ sent; no app can send silently. In-flight sends live in a `ViewModel` so
 rotation does not cancel or duplicate a send. If App Lock is set, the saved
 sign-in must be unlocked first. The sender trims and caps text at 100,000
 characters, can wait up to 25 seconds for a reply, reuses named chats
-(including case-insensitively, up to 40 remembered per profile), and
+(including case-insensitively, up to 500 remembered), and
 recovers from dropped connections and reaped runtimes without duplicating a
 prompt. The result extras carry the full reply text, a shortened spoken
 form, and the outcome.
@@ -605,7 +611,7 @@ The page's own tags describe it: `<title>` (up to 40 characters),
 `conduit-app-id` (lowercase letters, digits and `-`; send the same id again
 to update the app, and the card shows **Use this version**), `conduit-app-icon`
 (one emoji or letter drawn on the icon; the title's first letter otherwise), and `theme-color` (`#rrggbb`, the icon's background). A page
-without an id gets one from its content. Pages are capped at 200,000
+without an id gets one from its content. Pages are capped at 1,000,000
 characters.
 
 The page runs its own scripts, can use the internet (fetch, images,
@@ -703,7 +709,8 @@ unguessable, so it keeps out DNS rebinding, websites, and other apps on the
 phone that don't already know the app's address. `hermes.ask`
 (`POST /api/ask`, or `/api/ask-photos` with photos) additionally needs the app's own `Origin` and
 `Sec-Fetch-Site: same-origin`, which browsers set and pages can't fake.
-Requests are limited to 16 KB of headers and 16 KB of body, one per
+A prompt can be up to 32,000 characters.
+Requests are limited to 16 KB of headers and 256 KB of body, one per
 connection, with a 5 s per-read timeout and a 10 s deadline for the whole
 request. The server binds both `127.0.0.1` and `::1` and refuses to start if
 another app holds either (a phone without IPv6 loopback runs on IPv4 alone).
@@ -798,6 +805,9 @@ the Bots and Chats surfaces. Opening an approval or ordinary question
 scrolls to its inline card in the chat; questions already acted on and
 self-waiting workstreams are handled by their workstream bar or Work panel
 instead.
+The list is read when Bots or Chats comes on screen and every 20 seconds while
+it stays there; answering an approval, or Hermes withdrawing it, takes it off
+at once.
 
 ### One alert per Pulse turn
 
@@ -817,8 +827,8 @@ replies from the main bot, worker bots, and finished tasks never interrupt you
 in-app; alerts for other dashboards, incoming calls, and explicit test
 notifications still deliver. When Conduit is in the background, replies,
 failures, and finished tasks from the same conversation collapse into a single
-Android `MessagingStyle` notification that stacks recent messages instead of
-posting separate notifications (with each bot's workstreams grouped into its
+Android `MessagingStyle` notification that stacks up to 25 recent messages
+(8 on Android 11 and older) instead of posting separate notifications (with each bot's workstreams grouped into its
 main Bot Chat and counted as one conversation, and each message naming its
 scheduled job, workstream, or project, while actionable approvals and
 questions remain separate so inline actions stay intact). Opening Conduit does
@@ -842,6 +852,12 @@ when you view or act on the specific thread they belong to:
   Server withdrawals (`approval.settled`, `request.cancel`, `clarify.expire`)
   and resuming a chat whose prompt already cleared also retire stale approval
   or clarify notifications without disturbing unrelated waits.
+  An approval that timed out or was answered elsewhere keeps its card, without
+  buttons, and says so until the next message; one opened from its notification
+  is checked against the host's waiting list when the chat opens and every
+  20 seconds while it waits, so an ended one isn't offered again. That card has
+  **Once** and **Deny** alone, or **Deny** when the notification showed no
+  command: its answer goes through the plugin, which takes no wider one.
 - **Workstreams:** opening a workstream chat, viewing it in the wide-screen
   beside pane, or expanding its row in the Work panel clears completion and
   failure notifications for that workstream; approving/denying clears its
@@ -938,7 +954,7 @@ made before `session.create` finishes, and shows a notice when a mid-turn
 switch is deferred until the current reply finishes.
 
 The pin at the end of a model's row keeps it in **Pinned**, above the
-providers. **Recent** follows with up to three models switched between lately,
+providers. **Recent** follows with up to five models switched between lately,
 once the catalog has more than eight models. A pinned or recent model that
 Hermes no longer lists is hidden, and returns if the model does. With more than
 one provider, tap a provider's header to fold its models. Search matches every
@@ -1234,7 +1250,9 @@ continue it, and room
 settings for purpose, notes, and routing. Room files are uploaded through
 the host's notifier plugin and inserted above your message as an `@file:`
 line. The host takes 50 MB per file, or 16 MB in a linked room whose agents
-belong to other people's hosts; the app's picker stops at 16 MB in every room.
+belong to other people's hosts, and a lower attachment limit in Settings › Chat
+counts here too. A file is read from storage as it goes out, one after another;
+leaving the room stops the upload. A proxy in front of Hermes may take less.
 Receiving and answering room invites is built (an invites section and a join
 card). Still **not built**: creating and
 managing Links with friends' Conduits, sending or drafting invites from
@@ -1355,9 +1373,19 @@ reply aloud skips the line that draws a page.
 What you enter is saved on the host through `window.hermes.storage`, so it is
 there next time and on your other Conduits, and Hermes can read it. A page
 runs in the same sandbox as a `::preview` page: no network, no navigation and
-no messages to Hermes; storage is its only extra. An older version, or
+no messages to Hermes. An older version, or
 one a reply names, is read-only: it shows the page's saved data but can't
 change it. Needs a Conduit plugin with the `pages` capability.
+
+Tap a file on a Live Page to choose **Open**, **Save to Files** or
+**Share**. A page can check for `window.hermes.openFile` and call
+`window.hermes.openFile(path)` in a click handler. The path must match a
+file listed in Artifacts on the same dashboard and profile.
+The Promise resolves with `undefined` when Conduit offers the choices.
+It rejects with an `Error` whose message is `not_allowed` (no tap),
+`not_listed`, `gone`, `too_large`, `busy`, `bad_request` or `unavailable`.
+Conduit reports `unavailable` for older plugins without `artifact-file`.
+The page never receives the file contents.
 
 ### Moving bot pictures
 
@@ -1506,6 +1534,7 @@ Choose **Folders** to keep today's filed chats with the older ones. Between
 Pinned and Today, tap **Folders** to fold the group or tap a folder to see its
 five newest chats. **Show more** reveals the rest. Only folders with listed
 chats appear. Pinning takes a chat out of its folder until you unpin it.
+Chats and **Show more** are indented under each open folder.
 Use the folder's ⋯ menu to change the order, rename it or delete it.
 
 A folder takes its icon from its name using the same English keywords as
@@ -1751,6 +1780,15 @@ assets:
   match your other Conduits, and Hermes hears what changed with your next
   message. If a tick can't be saved it is undone and the chat says why. A
   plugin without the route keeps ticks only while the app runs.
+- **Charts and tables.** They have cards of their own, and can also sit inside
+  a card Hermes builds, between its text and buttons, with a label above. In
+  an interactive card a chart's labels and values and a table's rows can
+  follow the card's state. Charts are lines, bars, areas, pies, donuts,
+  stacked bars, scatters, ranges, waterfalls, histograms, bars with lines
+  over them, and heatmaps, with up to 60 labels. Hold a finger on one and
+  slide along it to see the values under it; a pie or donut lists its shares
+  beside it, or under it where it's narrow. A tap on a table's column heading
+  sorts by it.
 - **Interactive cards.** A card Hermes builds can carry its own state and
   code (a recipe scaler, a counter): sliders, steppers, segmented choices and
   its own buttons change what it shows at once, without a message to Hermes.
@@ -1993,8 +2031,9 @@ releases that hold.
   lock screen, have **Pause** and **Stop** and show only the bot's name. Tap
   them to go back to the chat; without the bubble, the assistant button starts a
   conversation as usual. If Hermes needs
-  an approval or an answer first, its usual notification asks you, and an answer
-  that takes longer than ten minutes arrives as a notification only. A chat
+  an approval or an answer first, its usual notification asks you. An answer is
+  waited for as long as Hermes keeps working on it; after ten minutes without
+  a new word or step it arrives as a notification only. A chat
   opened on the lock screen still ends when the screen goes off.
 - **Floating bubble.** Off by default, under **Digital assistant** settings.
   With it on and Android's **Display over other apps** allowed, leaving a chat
@@ -2230,7 +2269,7 @@ you are at, no coordinates), **Area** (neighbourhood and city, a position
 to about 1 km, distances to saved places), or **Precise** (the position as
 measured, with accuracy, plus distances). **Saved places** (up to 20;
 Home, Work, Gym, School, or Other) carry a private badge and a geofence
-radius you set with a slider. Host **retention** is yours to set: Latest
+radius you set with a slider, from 100 m to 2 km. Host **retention** is yours to set: Latest
 only, 24 hours, 7 days, 30 days, or 1 year. On Android a position is sent
 when you open Conduit or send a message; background saved-place arrival
 noticing is not built, but with location allowed "all the time" (asked
@@ -2249,7 +2288,7 @@ kind of shop. The host sends only search words, an intent (opportunity,
 errand, or arrival), and a walking circle and a driving circle (50 m to
 5 km, at most six watches) inside the sealed reply to a location batch.
 The phone searches Maps around itself, keeps the nearest few shops (saved
-places first; shops get at most ten of Android's hundred geofences), and
+places first; shops get at most twenty of Android's hundred geofences), and
 watches them with circles sized for how the phone is moving. The host
 hears only the shop's name, when you came near it, and the fix taken then.
 The shop's coordinates stay on the phone and are never sent. Being inside a
@@ -2273,6 +2312,10 @@ record events) has no Android source and is left out; Settings says which
 groups Android can actually send. **History** depth is 30 days (default),
 90 days, 1 year, or All; the first sync backfills back to that start, then
 sends recent windows and events (sleep stages, workouts) incrementally.
+Steps, distance, active energy, flights and heart rate go by the hour as well
+as by the day, for the whole of that history (a year of them takes about
+10 MB on the host). A long history can use up Health Connect's read quota;
+the next sync then goes on from where it stopped.
 
 Sync runs when Conduit opens (and on demand from Settings), at most once
 every 15 minutes unless forced. When Health Connect's background access
@@ -2296,7 +2339,8 @@ included. Because Android has no universal EventKit Reminders provider,
 Conduit keeps reminders in a private encrypted local store on the phone and
 syncs them under the same sealed schema (with a **Read only** option); view,
 complete, reopen, or delete them under **Saved reminders** in **Settings >
-Calendar & phone**.
+Calendar & phone**. Up to 20,000 events and 10,000 reminders are shared, in as
+many uploads as they need; the host keeps 2,000 characters of an item's notes.
 
 When Hermes proposes a change, Conduit syncs right after a tool call or turn
 ends and shows an app-wide confirmation card (**Add** / **Update** / **Delete**
@@ -2329,8 +2373,9 @@ before turning sharing on or requesting Android Contacts permissions):
   broadcast for Tasker / Modes & Routines. **Include with messages** enables
   compact status/Focus context on chat turns when the host advertises
   `phone-turn-status`.
-- **Alarms & timers (`phone-alarms`).** Lets Hermes read alarms Conduit set and
-  ask to set an alarm (fixed time or local `HH:MM` + optional weekly repeats),
+- **Alarms & timers (`phone-alarms`).** Lets Hermes read the alarms Conduit set (the
+  next 50, the most the host takes; later ones still ring) and ask to
+  set an alarm (fixed time or local `HH:MM` + optional weekly repeats),
   start a timer (5–86,400 s), or cancel a Conduit-managed alarm. Timers are
   delegated directly to Android's system Clock app via
   `AlarmClock.ACTION_SET_TIMER` (`com.android.alarm.permission.SET_ALARM`,
@@ -2349,9 +2394,9 @@ before turning sharing on or requesting Android Contacts permissions):
   card, and approved-change failures surface in an app-wide error banner as well
   as back to Hermes.
 - **Picked people & editable contacts (`phone-contacts`, `phone-contact-edits`).**
-  Lets you pick individual contacts via Android's system contact picker (reading
-  fields from the granted picker URI without bulk address-book access), add a
-  personal relation label (up to 40 chars), and badge matched people on chat
+  Lets you pick up to 200 individual contacts (the host's limit) via Android's
+  system contact picker (reading fields from the granted picker URI without
+  bulk address-book access), add a personal relation label (up to 40 chars), and badge matched people on chat
   contact cards (**In your contacts**). With `READ_CONTACTS`, Conduit refreshes
   picked contacts on sync and flags missing entries. With **Let Hermes edit
   contacts** + `WRITE_CONTACTS`, Hermes can propose adding, updating, or
@@ -2448,7 +2493,8 @@ for you (Android asks once for install permission; the system installer
 still confirms). Two channels: **Stable** follows the latest non-draft,
 non-prerelease release; **Pre-release** follows the highest SemVer among
 recent releases, so a newer stable is never hidden behind an older
-prerelease.
+prerelease. A pre-release tag written without a dot (`v0.3.1-rc2`, as this
+project tags them) is compared by its number, so rc10 is newer than rc9.
 
 - Checks run automatically when the main app opens and is unlocked, at most
   once every 6 hours, and manually via **Check for Updates** (never when
@@ -2471,7 +2517,7 @@ prerelease.
 ## Diagnostics
 
 **Settings > Server & help > Diagnostics** (also reachable while signed out under
-**Need help connecting?** on the sign-in screen) shows a 500-entry redacted
+**Need help connecting?** on the sign-in screen) shows a 1,000-entry redacted
 event log for troubleshooting without ADB, with **Copy**, **Save to file**,
 **Share**, and **Clear**.
 

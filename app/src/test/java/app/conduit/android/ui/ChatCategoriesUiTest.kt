@@ -17,6 +17,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -25,6 +26,7 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
@@ -32,6 +34,7 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import app.conduit.android.data.AppStrings
 import app.conduit.android.data.ChatCategoriesScope
@@ -112,6 +115,7 @@ class ChatCategoriesUiTest {
     private fun show(
         vararg rows: SessionSummary, search: String = "", sources: Set<SessionSource> = emptySet(), all: AllChats? = null,
         waits: List<NeedsYouItem> = emptyList(), local: LocalChatFilter = LocalChatFilter.None,
+        onOpen: (String) -> Unit = {},
     ) {
         connection.sessionsResult = rows.toList()
         connection.saved = credentials.load()
@@ -165,7 +169,7 @@ class ChatCategoriesUiTest {
                         onMove = { name, step, shown -> viewModel.moveCategory(name, step, shown) },
                         onPrompt = { prompt = it },
                     ),
-                    onOpenChat = { _, _ -> },
+                    onOpenChat = { id, _ -> onOpen(id) },
                     onAction = { session, action ->
                         if (action == SessionAction.Category) prompt = ChatCategoryPrompt.File(session)
                     },
@@ -192,6 +196,7 @@ class ChatCategoriesUiTest {
 
     private fun text(text: String) = compose.onNodeWithText(text, useUnmergedTree = true)
     private fun top(label: String) = text(label).getUnclippedBoundsInRoot().top
+    private fun start(label: String) = text(label).getUnclippedBoundsInRoot().left
 
     private fun assertOrder(vararg labels: String) {
         val tops = labels.map(::top)
@@ -344,6 +349,34 @@ class ChatCategoriesUiTest {
         compose.onNodeWithContentDescription("Filter chats", useUnmergedTree = true).performClick()
         compose.onNodeWithText("Sources").assertExists()
         compose.onNodeWithText("Show in Chats").assertDoesNotExist()
+    }
+
+    @Test fun `only folders indent filed chats and Show more`() {
+        val rows = (1..6).map { chat("w$it", it) }
+        file("Work", *rows.map { it.id }.toTypedArray())
+        show(chat("loose", 0), *rows.toTypedArray())
+        assertEquals(start("Chat loose"), start("Chat w1"))
+        fun more() = compose.onNodeWithText("Show 1 more").getUnclippedBoundsInRoot().left
+        val before = more()
+
+        compose.onNodeWithContentDescription("Filter chats", useUnmergedTree = true).performClick()
+        text("Folders").performClick()
+        text("Work").performClick()
+        assertEquals(FOLDER_INDENT.value, (start("Chat w1") - start("Chat loose")).value, 1f)
+        assertEquals(FOLDER_INDENT.value, (more() - before).value, 1f)
+    }
+
+    @Test fun `the start of an indented row still opens the chat`() {
+        store.setUseFolders(true)
+        file("Work", "a")
+        var opened: String? = null
+        show(chat("a", 1), onOpen = { opened = it })
+        text("Work").performClick()
+        val title = text("Chat a").getUnclippedBoundsInRoot()
+        compose.onRoot().performTouchInput {
+            click(center.copy(x = 8.dp.toPx(), y = ((title.top + title.bottom) / 2).toPx()))
+        }
+        compose.runOnIdle { assertEquals("a", opened) }
     }
 
     @Test fun `folders keep filed chats together below pins and above today`() {

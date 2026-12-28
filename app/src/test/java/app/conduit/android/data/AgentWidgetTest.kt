@@ -52,13 +52,42 @@ class AgentWidgetTest {
 
     @Test
     fun clampsRefreshAndCapsBlocks() {
-        val blocks = (1..12).joinToString(",") { """{"type":"text","value":"v$it"}""" }
+        val blocks = (1..AgentWidgetParse.MAX_BLOCKS + 4).joinToString(",") { """{"type":"text","value":"v$it"}""" }
         val low = AgentWidgetParse.parse("""{"title":"T","refresh_minutes":1,"blocks":[$blocks]}""")
         assertNotNull(low)
         assertEquals(AgentWidgetSpec.MIN_REFRESH_MINUTES, low!!.refreshMinutes)
         assertEquals(AgentWidgetParse.MAX_BLOCKS, low.blocks.size)
-        val high = AgentWidgetParse.parse("""{"title":"T","refresh_minutes":999,"blocks":[{"type":"text","value":"v"}]}""")
+        val high = AgentWidgetParse.parse("""{"title":"T","refresh_minutes":99999,"blocks":[{"type":"text","value":"v"}]}""")
         assertEquals(AgentWidgetSpec.MAX_REFRESH_MINUTES, high!!.refreshMinutes)
+    }
+
+    @Test
+    fun aBigWidgetIsKeptWholeAndSurvivesStorage() {
+        val url = "https://example.com/?q=" + "u".repeat(1_900)
+        val prompt = "p".repeat(30_000)
+        val job = "Morning digest ".repeat(8).trim()
+        val year = (1..366).joinToString(",")
+        val series = List(6) { """{"points":[$year]}""" }.joinToString(",")
+        val items = (1..20).joinToString(",") { "\"item $it\"" }
+        val texts = (1..15).joinToString(",") { """{"type":"text","value":"v$it"}""" }
+        val spec = AgentWidgetParse.parse(
+            """{"title":"T","data":{"note":"${"n".repeat(60_000)}"},"blocks":[$texts,
+                {"type":"chart","series":[$series]},
+                {"type":"list","items":[$items]},
+                {"type":"text","value":"v","binding":{"kind":"url","url":"$url"}},
+                {"type":"text","value":"v","binding":{"kind":"prompt","prompt":"$prompt"}},
+                {"type":"text","value":"v","binding":{"kind":"cron","job":"$job"}}]}""",
+        )!!
+        assertEquals(20, spec.blocks.size)
+        assertEquals(List(6) { 366 }, spec.block<AgentWidgetBlock.Chart>().series.map { it.points.size })
+        assertEquals(20, spec.block<AgentWidgetBlock.ListBlock>().items.size)
+        assertEquals(
+            listOf(AgentWidgetBinding.Url(url), AgentWidgetBinding.Prompt(prompt), AgentWidgetBinding.Cron(job)),
+            spec.blocks.mapNotNull { (it as? AgentWidgetBlock.Text)?.binding },
+        )
+        assertEquals(60_000, spec.data!!.getValue("note").toString().length - 2)
+        val record = AgentWidgetRecord("big", spec, "dash", "ada")
+        assertEquals(listOf(record), AgentWidgetCodec.decodeList(AgentWidgetCodec.encodeList(listOf(record))))
     }
 
     @Test
@@ -235,6 +264,16 @@ class AgentWidgetTest {
     }
 
     @Test
+    fun aDailyWidgetWaitsADay() {
+        val spec = AgentWidgetParse.parse("""{"title":"T","refresh_minutes":1440,"blocks":[{"type":"text","value":"v"}]}""")!!
+        assertEquals(1440, spec.refreshMinutes)
+        val now = 100_000_000L
+        fun due(hours: Int) = AgentWidgetLogic.isDue(spec, AgentWidgetState(updatedAt = now - hours * 3_600_000L), now)
+        assertFalse(due(23))
+        assertTrue(due(24))
+    }
+
+    @Test
     fun actionKeyChangesWithThePrompt() {
         val a = AgentWidgetAction.Prompt("Restart the web app", "Sure?")
         assertEquals(AgentWidgetLogic.actionKey(a), AgentWidgetLogic.actionKey(a.copy()))
@@ -244,7 +283,7 @@ class AgentWidgetTest {
     @Test
     fun repliesBecomeListItems() {
         assertEquals(listOf("one", "two", "-5 °C", "*nix"), AgentWidgetLogic.asItems("- one\n\n• two\n-5 °C\n*nix\n"))
-        assertEquals(AgentWidgetParse.MAX_ITEMS, AgentWidgetLogic.asItems((1..20).joinToString("\n")).size)
+        assertEquals(AgentWidgetParse.MAX_ITEMS, AgentWidgetLogic.asItems((1..AgentWidgetParse.MAX_ITEMS + 14).joinToString("\n")).size)
     }
 
     @Test

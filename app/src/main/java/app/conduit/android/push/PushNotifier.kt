@@ -1206,8 +1206,10 @@ class PushNotifier(
         nowMs: Long,
     ): NotificationCompat.MessagingStyle {
         val showNames = detail != NotificationDetail.Generic
+        // Every message carries the portrait: in shared memory they all use one copy.
+        val portrait = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) senderIcon.asShared() else senderIcon
         val person = Person.Builder().setName(senderName).setKey("conduit:$effectiveProfile")
-            .setIcon(IconCompat.createWithBitmap(senderIcon)).build()
+            .setIcon(IconCompat.createWithBitmap(portrait)).build()
         val style = NotificationCompat.MessagingStyle(Person.Builder().setName(tr("You")).build())
         style.setGroupConversation(roomId != null)
         when {
@@ -1285,7 +1287,9 @@ class PushNotifier(
         private const val EXTRA_TRACK_CONVERSATION_KEY = "app.conduit.android.push.track_conversation_key"
         private const val EXTRA_TRACK_WORK_REFS = "app.conduit.android.push.track_work_refs"
         private const val EXTRA_TRACK_DETAIL = "app.conduit.android.push.track_detail"
-        private const val MAX_CONVERSATION_MESSAGES = 8
+        /** As many as Android keeps. Before Android 12 each message holds its own copy of the portrait, so fewer. */
+        private val MAX_CONVERSATION_MESSAGES =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) NotificationCompat.MessagingStyle.MAXIMUM_RETAINED_MESSAGES else 8
         private val WORK_REF_PATTERN = Regex("^W[0-9]{1,6}$", RegexOption.IGNORE_CASE)
         private val GENERIC_CONVERSATION_TITLES: Set<String>
             get() = setOf(tr("Response ready"), tr("Background task finished"), tr("Task finished"), tr("Turn failed"))

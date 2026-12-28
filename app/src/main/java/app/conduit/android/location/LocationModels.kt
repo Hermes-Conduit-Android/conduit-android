@@ -73,7 +73,7 @@ data class LocationSavedPlace(
     val longitude: Double,
     val radius: Double = DEFAULT_RADIUS,
 ) {
-    /** Name and radius held to the bounds the host takes. */
+    /** The name held to what the host takes, the radius to what the slider offers. */
     fun normalized(): LocationSavedPlace =
         copy(name = name.take(MAX_NAME_LENGTH), radius = radius.coerceIn(MIN_RADIUS, MAX_RADIUS))
 
@@ -93,7 +93,8 @@ data class LocationSavedPlace(
 
     companion object {
         const val MIN_RADIUS = 100.0
-        const val MAX_RADIUS = 500.0
+        /** A campus or a village fits (iOS stops at 500 m). The host never hears a radius. */
+        const val MAX_RADIUS = 2_000.0
         const val DEFAULT_RADIUS = 150.0
 
         /** The host's list holds this many (iOS monitors 20 conditions per app; geofences cap at 100 here, the host's list is the same). */

@@ -228,6 +228,7 @@
     <string name="l_13c070d9c1de" formatted="false">"Image Daytona"</string>
     <string name="l_13d11abaa7f2" formatted="false">"Anda dapat masuk ke dasbor Hermes."</string>
     <string name="l_13eb268f942a" formatted="false">"Pulse melupakan tenggat yang disimpannya dari Kotak Masuk Pintasan kamu."</string>
+    <string name="l_13f84887c9e6_other" formatted="false">"%s lagi"</string>
     <string name="l_13ff188c9be1" formatted="false">"Hermes yang menjawab"</string>
     <string name="l_1405ef01d206" formatted="false">"Yang %s catat di direktori bot sebagai miliknya, yang dikelolanya, atau bisa didapatkannya, agar bot kamu yang lain tahu untuk bertanya padanya. Hanya judul, deskripsi singkat, dan lokasi, tidak pernah isinya."</string>
     <string name="l_142c6b7d32ef" formatted="false">"Hapus semua kriteria?"</string>
@@ -2408,6 +2409,7 @@
     <string name="l_d94dfbe57732" formatted="false">"Tampilkan lebih sedikit"</string>
     <string name="l_d94e7bf80c85" formatted="false">"Anda bilang sudah tahu"</string>
     <string name="l_d962169fedab" formatted="false">"Persetujuan ini sudah tidak aktif."</string>
+    <string name="l_d97d1ee339e4" formatted="false">"Tampilkan"</string>
     <string name="l_d985c9693aea" formatted="false">"Bantuan &amp; privasi"</string>
     <string name="l_d999aeb0545f" formatted="false">"Selesai"</string>
     <string name="l_d99c1d067fbf" formatted="false">"Dijeda: host menolak data lokasi (%s)."</string>

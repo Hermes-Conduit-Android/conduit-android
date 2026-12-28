@@ -228,6 +228,7 @@
     <string name="l_13c070d9c1de" formatted="false">"Daytona イメージ"</string>
     <string name="l_13d11abaa7f2" formatted="false">"Hermesダッシュボードにサインインできます。"</string>
     <string name="l_13eb268f942a" formatted="false">"Pulseはショートカット受信箱から保存した期限を忘れます。"</string>
+    <string name="l_13f84887c9e6_other" formatted="false">"ほか%s件"</string>
     <string name="l_13ff188c9be1" formatted="false">"Hermesが応答"</string>
     <string name="l_1405ef01d206" formatted="false">"%s がボットディレクトリに登録した、持っている・管理している・入手できるもの。ほかのボットが誰に頼めばよいかわかります。タイトル・短い説明・場所だけで、中身は含みません。"</string>
     <string name="l_142c6b7d32ef" formatted="false">"すべての条件を削除しますか？"</string>
@@ -2408,6 +2409,7 @@
     <string name="l_d94dfbe57732" formatted="false">"表示を減らす"</string>
     <string name="l_d94e7bf80c85" formatted="false">"もう知っていたと回答"</string>
     <string name="l_d962169fedab" formatted="false">"この承認リクエストは無効になりました。"</string>
+    <string name="l_d97d1ee339e4" formatted="false">"表示"</string>
     <string name="l_d985c9693aea" formatted="false">"ヘルプとプライバシー"</string>
     <string name="l_d999aeb0545f" formatted="false">"解決済み"</string>
     <string name="l_d99c1d067fbf" formatted="false">"一時停止中：ホストが位置情報データを拒否しました（%s）。"</string>

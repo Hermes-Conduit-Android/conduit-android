@@ -1,5 +1,6 @@
 package app.conduit.android.launch
 
+import app.conduit.android.data.AgentWidgetParse
 import app.conduit.android.data.MiniAppParse
 import app.conduit.android.data.MiniAppPhotos
 import app.conduit.android.data.MiniAppRecord
@@ -196,6 +197,12 @@ class MiniAppHttpTest {
         answer.countDown()
         held.forEach { it.join() }
         assertEquals(200, ask("q", path = "/api/ask-photos").status)
+    }
+
+    @Test
+    fun theLongestPromptFitsEvenFullyEscaped() {
+        assertEquals(200, ask("\\u00e9".repeat(AgentWidgetParse.MAX_PROMPT)).status)
+        assertEquals("é".repeat(32_000), asked.last())
     }
 
     @Test

@@ -189,6 +189,7 @@ class ChatOnScreenSync(
         private const val HOLD_SECONDS = 90
         private const val RENEW_INTERVAL_MS = 30_000L
         private const val UNSUPPORTED_BACKOFF_MS = 10L * 60L * 1000L
+        /** The ids of one chat; the plugin refuses more (`chat_on_screen.py` `MAX_IDS`). */
         private const val MAX_SESSION_IDS = 16
         private val UNSUPPORTED_STATUSES = setOf(404, 405, 501)
     }

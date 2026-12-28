@@ -50,8 +50,14 @@ class MiniAppTest {
 
     @Test(timeout = 5_000)
     fun aHugeAttributeRunParsesInLinearTime() {
-        val page = "<meta " + "a".repeat(190_000) + "><title>x</title>"
+        val page = "<meta " + "a".repeat(MiniAppParse.MAX_HTML - 10_000) + "><title>x</title>"
         assertEquals("x", MiniAppParse.parse(page)!!.title)
+    }
+
+    @Test
+    fun aPageWithItsLibrariesInlinedIsKeptWhole() {
+        val big = page.replace("</body>", "<script>${"x".repeat(900_000)}</script></body>")
+        assertEquals(big, MiniAppParse.parse(big)!!.html)
     }
 
     @Test

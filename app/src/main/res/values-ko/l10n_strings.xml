@@ -228,6 +228,7 @@
     <string name="l_13c070d9c1de" formatted="false">"Daytona 이미지"</string>
     <string name="l_13d11abaa7f2" formatted="false">"Hermes 대시보드에 로그인할 수 있어요."</string>
     <string name="l_13eb268f942a" formatted="false">"Pulse가 단축어 받은 편지함에서 저장한 기한을 잊습니다."</string>
+    <string name="l_13f84887c9e6_other" formatted="false">"%s개 더"</string>
     <string name="l_13ff188c9be1" formatted="false">"Hermes가 응답"</string>
     <string name="l_1405ef01d206" formatted="false">"%s이(가) 봇 디렉터리에 등록한, 가지고 있거나 관리하거나 가져올 수 있는 것입니다. 다른 봇들이 누구에게 요청할지 알 수 있습니다. 제목, 짧은 설명, 위치만 있고 내용은 없습니다."</string>
     <string name="l_142c6b7d32ef" formatted="false">"모든 조건을 제거할까요?"</string>
@@ -2408,6 +2409,7 @@
     <string name="l_d94dfbe57732" formatted="false">"간략히 보기"</string>
     <string name="l_d94e7bf80c85" formatted="false">"이미 알고 있었다고 답함"</string>
     <string name="l_d962169fedab" formatted="false">"이 승인 요청은 더 이상 활성 상태가 아니에요."</string>
+    <string name="l_d97d1ee339e4" formatted="false">"보기"</string>
     <string name="l_d985c9693aea" formatted="false">"도움말 및 개인정보"</string>
     <string name="l_d999aeb0545f" formatted="false">"해결됨"</string>
     <string name="l_d99c1d067fbf" formatted="false">"일시 정지됨: 호스트가 위치 데이터를 거부했습니다(%s)."</string>

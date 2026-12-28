@@ -285,6 +285,7 @@
     <string name="l_13c070d9c1de" formatted="false">"Daytona 映像檔"</string>
     <string name="l_13d11abaa7f2" formatted="false">"你可以登入 Hermes 儀表板。"</string>
     <string name="l_13eb268f942a" formatted="false">"Pulse 會忘記從你的捷徑收件匣保留的截止日期。"</string>
+    <string name="l_13f84887c9e6_other" formatted="false">"另外 %s 項"</string>
     <string name="l_13ff188c9be1" formatted="false">"由 Hermes 回答"</string>
     <string name="l_1405ef01d206" formatted="false">"%s 在機器人目錄中登記的、它擁有、維護或可取得的內容，讓你的其他機器人知道該找它。只有標題、簡短說明和位置，從不包含內容。"</string>
     <string name="l_140766fd7a2a" formatted="false">"報告時間：%s"</string>
@@ -3058,6 +3059,7 @@
     <string name="l_d94e7bf80c85" formatted="false">"你說已經知道了"</string>
     <string name="l_d962169fedab" formatted="false">"此核准請求已失效。"</string>
     <string name="l_d96e5b2dd07c" formatted="false">"穩定"</string>
+    <string name="l_d97d1ee339e4" formatted="false">"顯示"</string>
     <string name="l_d985c9693aea" formatted="false">"說明與隱私權"</string>
     <string name="l_d999aeb0545f" formatted="false">"已解決"</string>
     <string name="l_d99c1d067fbf" formatted="false">"已暫停：主機拒絕了位置資料（%s）。"</string>

@@ -26,7 +26,6 @@ object AppShortcuts {
 
     private const val BASE_COUNT = 2
     private const val DEFAULT_MAX_SHORTCUTS = 5
-    private const val MAX_CHAT_SHORTCUTS = 10
     private const val MATCH_CHAT_SHORTCUTS =
         ShortcutManagerCompat.FLAG_MATCH_DYNAMIC or ShortcutManagerCompat.FLAG_MATCH_CACHED
 
@@ -53,9 +52,9 @@ object AppShortcuts {
         }
     }
 
-    /** How many indexed chat shortcuts fit beside New Chat and Talk. */
+    /** How many indexed chat shortcuts Android has room for beside New Chat and Talk. */
     fun maxChatShortcuts(context: Context): Int =
-        (maxShortcutCount(context) - BASE_COUNT).coerceIn(0, MAX_CHAT_SHORTCUTS)
+        (maxShortcutCount(context) - BASE_COUNT).coerceAtLeast(0)
 
     /** Replaces indexed chat shortcuts with [entries], removes stale ids, and keeps New Chat/Talk. */
     fun publishChatShortcuts(context: Context, entries: List<ChatShortcutEntry>) {

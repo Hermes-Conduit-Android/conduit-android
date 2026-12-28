@@ -48,7 +48,7 @@ internal data class AssistantSession(
 
 private const val MAX_SCREENSHOT_EDGE = 1920
 private const val SCREENSHOT_QUALITY = 85
-/** How long an answer is waited for out of sight: one Hermes is working on, and one that never got going. */
+/** How long an answer is waited for out of sight: with no news of one Hermes is working on, and for one that never got going. */
 private const val BUSY_WAIT_MS = 10 * 60_000L
 private const val IDLE_WAIT_MS = 30_000L
 private val PROFILE_TOKEN = Regex("[A-Za-z0-9_.:-]{1,128}")
@@ -295,7 +295,7 @@ class AssistantActivity : FragmentActivity() {
         followChat()
     }
 
-    /** Shows when the chat needs the person, and gives up on an answer that takes too long. */
+    /** Shows when the chat needs the person, and gives up on an answer that no longer moves. */
     private fun followChat() {
         val chat = session?.chat ?: return
         awayJob?.cancel()
@@ -305,8 +305,10 @@ class AssistantActivity : FragmentActivity() {
                 needsYou = needsUser
                 syncReply()
                 if (needsUser) return@collectLatest
-                delay(if (busy) BUSY_WAIT_MS else IDLE_WAIT_MS)
-                activeTurn?.end()
+                if (!busy) { delay(IDLE_WAIT_MS); activeTurn?.end(); return@collectLatest }
+                // Only the answer's words and steps count: a notice in the chat or a reaction isn't progress.
+                chat.state.map { state -> state.messages.lastOrNull { it.role == Role.Assistant }?.copy(rowId = null, reactions = emptyList()) }
+                    .distinctUntilChanged().collectLatest { delay(BUSY_WAIT_MS); activeTurn?.end() }
             }
         }
     }

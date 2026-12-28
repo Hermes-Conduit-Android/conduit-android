@@ -43,7 +43,11 @@ object CardCode {
         if (original.string("kind") == "field") bound += "value"
         val out = original.toMutableMap()
         for (key in bound) {
-            if (key == "progress") {
+            if (key == "labels" || key == "values") {
+                original.obj("chart")?.let { out["chart"] = chart(it, drawn.obj("chart"), bound) }
+            } else if (key == "rows") {
+                original.obj("table")?.let { out["table"] = table(it, drawn.obj("table")) }
+            } else if (key == "progress") {
                 drawn.number(key)?.let { out[key] = JsonPrimitive(it.coerceIn(0.0, 1.0)) }
             } else if (key == "tone") {
                 drawn.string(key)?.takeIf { tone -> CardTone.entries.any { it.wire == tone } }?.let { out[key] = JsonPrimitive(it) }
@@ -59,6 +63,40 @@ object CardCode {
         }
         return JsonObject(out)
     }
+
+    /**
+     * A chart's labels and values as the runtime worked them out, each only
+     * where it's [bound]: one value for each label, or the chart as it came.
+     */
+    private fun chart(original: JsonObject, drawn: JsonObject?, bound: Set<String>): JsonObject {
+        val labels = ((if ("labels" in bound) drawn else original)?.get("labels") as? JsonArray)
+            ?.takeIf { it.size in 1..CardCharts.MaxPoints }
+            ?.map { words(it, CardCharts.MaxLabel) ?: return original } ?: return original
+        val lines = (if ("values" in bound) drawn else original)?.get("series") as? JsonArray ?: return original
+        val series = original["series"] as? JsonArray ?: return original
+        if (lines.size != series.size) return original
+        val redrawn = series.mapIndexed { place, line ->
+            val values = (lines[place] as? JsonObject)?.get("values") as? JsonArray
+            if (values == null || values.size != labels.size || !values.all(CardCharts::isValue)) return original
+            JsonObject(line as JsonObject + ("values" to values))
+        }
+        // The kind's own rules again: a pie takes no negative slice from its code either.
+        return CardCharts.rules(JsonObject(original + mapOf("labels" to JsonArray(labels), "series" to JsonArray(redrawn)))) ?: original
+    }
+
+    /** A bound table's rows as the runtime worked them out, each as wide as the table, or the table as it came. */
+    private fun table(original: JsonObject, drawn: JsonObject?): JsonObject {
+        val given = (drawn?.get("rows") as? JsonArray)?.takeIf { it.size <= CardTable.MaxRows } ?: return original
+        val width = (original["columns"] as? JsonArray)?.size
+        val rows = given.map { row ->
+            if (row !is JsonArray || row.size != width) return original
+            JsonArray(row.map { words(it, CardTable.MaxCell) ?: return original })
+        }
+        return JsonObject(original + ("rows" to JsonArray(rows)))
+    }
+
+    private fun words(value: JsonElement, max: Int): JsonPrimitive? =
+        (value as? JsonPrimitive)?.takeIf { it.isString }?.let { JsonPrimitive(cut(cleanText(it.content), max)) }
 
     /** What the host keeps the card's state under: its live name, else its title, else "card" (`card_state_store.card_key`). */
     fun stateKey(card: ComposedCard): String =

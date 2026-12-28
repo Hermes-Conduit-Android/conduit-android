@@ -774,4 +774,60 @@ class PhoneSyncEngineTest {
             host.reportedResults.associate { it["id"]!!.jsonPrimitive.content to it["outcome"]!!.jsonPrimitive.content },
         )
     }
+
+    @Test
+    fun `a calendar and reminders past one upload all reach the host, and a later deletion too`() = runBlocking {
+        val host = FakePhoneHost()
+        val calendar = FakeCalendarSource().apply {
+            eventsList = MutableList(12_000) { eventJson("e_$it") }
+            remindersList = MutableList(3_000) { buildJsonObject { put("id", "r_$it"); put("title", "Water the plants") } }
+        }
+        val engine = PhoneSyncEngine(
+            keys = InMemoryKeyStore(), host = host.call, calendarSource = calendar,
+            initialPreferences = PhoneSyncPreferences(destination = dest, calendar = PhoneCalendarAccess.FULL, reminders = true),
+            now = { clock }, zone = { ZoneOffset.UTC },
+        )
+        fun JsonObject.list(section: String, name: String) = (this[section] as? JsonObject)?.get(name)?.jsonArray.orEmpty()
+
+        assertEquals(PhoneSyncOutcome.Synced, engine.sync())
+        assertEquals(12_000, host.batches.flatMap { it.list("events", "upsert") }.map { it.jsonObject["id"] }.toSet().size)
+        assertEquals(3_000, host.batches.flatMap { it.list("reminders", "upsert") }.map { it.jsonObject["id"] }.toSet().size)
+        // phone_store.py refuses a batch of more than 5,000 items, calendars included.
+        host.batches.forEach { batch ->
+            val items = listOf("events", "reminders").sumOf { batch.list(it, "upsert").size + batch.list(it, "delete").size }
+            assertTrue(items + (batch["calendars"]?.jsonArray?.size ?: 0) <= 5_000)
+        }
+        // "full" empties the host's copy first, so only the first part may say it.
+        assertEquals(
+            listOf(true) + List(host.batches.size - 1) { false },
+            host.batches.map { batch -> listOf("events", "reminders").any { (batch[it] as? JsonObject)?.get("full")?.jsonPrimitive?.boolean == true } },
+        )
+
+        host.batches.clear()
+        calendar.eventsList.removeAt(11_999)
+        assertEquals(PhoneSyncOutcome.Synced, engine.sync())
+        assertEquals(listOf(JsonPrimitive("e_11999")), host.batches.flatMap { it.list("events", "delete") })
+    }
+
+    @Test
+    fun `parts with the longest notes stay under the host's body limit`() {
+        val upserts = List(2_000) { JsonObject(eventJson("e_$it") + ("notes" to JsonPrimitive("\u4f1a".repeat(PhoneSyncLimits.NOTES_CHARS)))) }
+        val batch = buildJsonObject {
+            put("sent_at", "2026-12-17T10:00:00Z")
+            put("events", buildJsonObject { put("full", true); put("upsert", JsonArray(upserts)); put("delete", JsonArray(emptyList())) })
+        }
+        val parts = PhoneSyncEngine.parts(batch)
+        assertEquals(upserts, parts.flatMap { it["events"]!!.jsonObject["upsert"]!!.jsonArray })
+        val key = SealingScheme.SessionKey(kid = "0".repeat(32), key = ByteArray(32), deviceId = "device-1")
+        parts.forEach { part ->
+            val sealed = PhoneCrypto.scheme.envelope(PhoneHash.canonicalJson(part).toByteArray(), key, "batch-1", "device-1")
+            assertTrue(sealed.toString().toByteArray().size <= 4 * 1024 * 1024)
+        }
+    }
+
+    @Test
+    fun `an alarm keeps the 80 characters of a label the host allows`() {
+        val label = "a".repeat(80)
+        assertEquals(label, PhoneChangeFields.fromJson(buildJsonObject { put("label", label + "b") }).label)
+    }
 }

@@ -27,7 +27,9 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
@@ -35,6 +37,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.TestCoroutineScheduler
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
@@ -1048,6 +1052,36 @@ class ConnectionTest {
         // The dashboard's own profile sends none, as before.
         assertNull(params["profile"]?.jsonPrimitive?.contentOrNull)
     }
+
+    /** Runs [call] twice on a host that holds [method]: answered just before [limitMs], and never. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun assertWaits(method: String, limitMs: Long, call: suspend Connection.() -> Unit) = runBlocking {
+        val held = Channel<JsonObject>(Channel.UNLIMITED)
+        val listener = FakeServer { frame ->
+            if (frame["method"]?.jsonPrimitive?.contentOrNull == method) null.also { held.trySend(frame) } else autoRespond()(frame)
+        }
+        enqueueWs(listener)
+        val clock = TestCoroutineScheduler()
+        val conn = Connection(store, client, scope, rpcTimeoutClock = UnconfinedTestDispatcher(clock)).also { connections += it }
+        conn.signIn(tokenCreds())
+        suspend fun failureAfter(waitMs: Long): Throwable? = withTimeout(5_000) {
+            // Undispatched, so the limit is running before the clock moves.
+            val result = scope.async(start = CoroutineStart.UNDISPATCHED) { runCatching { conn.call() } }
+            val frame = held.receive()
+            clock.advanceTimeBy(waitMs)
+            listener.awaitSocket().send("""{"jsonrpc":"2.0","id":${frame["id"]},"result":{}}""")
+            result.await().exceptionOrNull()
+        }
+
+        assertNull(failureAfter(limitMs - 1_000))
+        assertTrue(failureAfter(limitMs + 1_000) is TimeoutCancellationException)
+    }
+
+    @Test
+    fun `a send waits three minutes for a busy host`() = assertWaits("prompt.submit", 180_000) { send("live", "hello") }
+
+    @Test
+    fun `a resume waits a minute for a long transcript`() = assertWaits("session.resume", 60_000) { resume("stored") }
 
     @Test
     fun `resume sends the chat's own profile when it is not the dashboard's`() = runBlocking {
@@ -3675,6 +3709,26 @@ class ConnectionTest {
 
         assertEquals("@file:/ws/a.bin", conn.attachFile("e7d5f071", dataUrl, "a.bin"))
         assertEquals(SocketState.Open, conn.state.value)
+    }
+
+    @Test
+    fun `a room file goes to the signed-in dashboard's plugin`() = runBlocking {
+        val sent = CopyOnWriteArrayList<String>()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.path.orEmpty().startsWith("/api/ws")) return MockResponse().withWebSocketUpgrade(FakeServer(respond = autoRespond("{}")))
+                if (!request.path.orEmpty().startsWith(RoomFiles.PATH)) return MockResponse().setBody("{}")
+                sent += "${request.method} ${request.path} ${request.body.readUtf8()}"
+                return MockResponse().setBody("""{"ok":true,"ref_text":"@file:/h/a.txt"}""")
+            }
+        }
+        val conn = connection()
+        conn.signIn(tokenCreds())
+        val file = java.io.File.createTempFile("room", ".txt").apply { writeText("hello"); deleteOnExit() }
+        val attachment = Attachment("1", "a.txt", file.toURI().toString(), "text/plain", AttachmentKind.Document)
+
+        assertEquals("@file:/h/a.txt\n\nlook", RoomFilesClient(conn.roomFileRequest()).messageText("look", listOf(attachment)))
+        assertEquals(listOf("POST ${RoomFiles.PATH} {\"name\":\"a.txt\",\"data_base64\":\"aGVsbG8=\"}"), sent)
     }
 
     /** A signed-in host with the file routes: [attached] answers `file.attach`, [calls] keeps what the file routes hear. */

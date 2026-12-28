@@ -58,10 +58,10 @@ class PulseSpotWatcherTest {
             FoundShop("shop$index", 51.5 + north / 111_320.0, -0.12)
         }
 
-    @Test fun `shops get what is left of android's hundred geofences, at most ten`() = runBlocking {
+    @Test fun `shops get what is left of android's hundred geofences, at most twenty`() = runBlocking {
         val watcher = watcher()
         watcher.configure(enabled = true, savedPlaces = 3)
-        assertEquals(10, watcher.room)
+        assertEquals(20, watcher.room)
         watcher.configure(enabled = true, savedPlaces = 95)
         assertEquals(5, watcher.room)
         watcher.configure(enabled = true, savedPlaces = 100)
@@ -97,6 +97,15 @@ class PulseSpotWatcherTest {
         )
         assertEquals(listOf("0.c1", "0.c2", "0.c1", "0.c2", "0.c1", "0.c2"), watcher.state.spots.map { it.watchId })
         assertEquals(watcher.state.spots, monitor.synced)
+    }
+
+    @Test fun `the host's six watches all keep their nearest three`() = runBlocking {
+        val kinds = (1..LocationSpotWatch.MAX_COUNT).map { "kind$it" }
+        val watcher = watcher(FakeSearch(kinds.associateWith { shopsNorth(100.0, 300.0, 500.0, 700.0) }), FakeMonitor())
+        watcher.configure(enabled = true, savedPlaces = LocationSavedPlace.MAX_COUNT)
+        watcher.replied(kinds.mapIndexed { index, kind -> watch("0.c$index", kind) }, fix())
+        watcher.awaitIdle()
+        assertEquals(List(6) { 3 }, watcher.state.spots.groupBy { it.watchId }.values.map { it.size })
     }
 
     @Test fun `room caps the round robin, not one watch`() = runBlocking {
