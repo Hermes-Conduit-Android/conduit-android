@@ -153,6 +153,18 @@ class AgentWidgetProvider : AppWidgetProvider() {
         /** The items of a list that always keep their space; the ones after them make room for the blocks below. */
         private const val FIXED_ITEMS = 6
 
+        /**
+         * The layout for a list's later items, by how many it is for. Its weight is that number, so of two lists the
+         * longer one gives up more; with equal weights a short one runs out and the blocks below are pushed out of view.
+         */
+        private val LIST_REST = listOf(
+            1 to R.layout.widget_agent_list_rest_1,
+            3 to R.layout.widget_agent_list_rest_3,
+            6 to R.layout.widget_agent_list_rest_6,
+            10 to R.layout.widget_agent_list_rest_10,
+            14 to R.layout.widget_agent_list_rest_14,
+        )
+
         /** The RemoteViews for one placement: placeholder when unbound, locked when App Lock is on. */
         fun views(context: Context, appWidgetId: Int): RemoteViews {
             val record = AgentWidgetStore.recordForAppWidget(context, appWidgetId)
@@ -171,9 +183,10 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 views.addView(R.id.widget_agent_blocks, blockView(context, appWidgetId, record, block, chartScale))
                 val rest = (block as? AgentWidgetBlock.ListBlock)?.let { AgentWidgetLogic.listText(it, record.state).lines().drop(FIXED_ITEMS) }
                 if (!rest.isNullOrEmpty()) {
+                    val layout = (LIST_REST.firstOrNull { rest.size <= it.first } ?: LIST_REST.last()).second
                     views.addView(
                         R.id.widget_agent_blocks,
-                        RemoteViews(context.packageName, R.layout.widget_agent_list_rest).apply {
+                        RemoteViews(context.packageName, layout).apply {
                             setTextViewText(R.id.agent_list_rest, rest.joinToString("\n"))
                         },
                     )

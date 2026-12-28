@@ -464,22 +464,49 @@ class AgentWidgetProviderTest {
         assertTrue(chartBytes(20) in eight * 9 / 10..eight)
     }
 
+    /** The blocks of a widget with [lists] of so many items each and then [buttons], laid out [height] px tall. */
+    private fun laidOut(lists: List<Int>, buttons: Int, height: Int, item: String = "line"): ViewGroup {
+        val list = lists.map { items -> """{"type":"list","items":[${(1..items).joinToString(",") { "\"$item $it\"" }}]}""" }
+        val button = List(buttons) { """{"type":"button","label":"Go","action":{"kind":"refresh"}}""" }
+        place("""{"id":"l","title":"T","blocks":[${(list + button).joinToString(",")}]}""")
+        val view = inflate(appWidgetId)
+        fun exactly(size: Int) = View.MeasureSpec.makeMeasureSpec(size, View.MeasureSpec.EXACTLY)
+        view.measure(exactly(250), exactly(height))
+        view.layout(0, 0, 250, height)
+        return view.findViewById(R.id.widget_agent_blocks)
+    }
+
+    private fun ViewGroup.space() = (parent as View).height
+
+    @Test
+    @Config(sdk = [28, 31, 35])
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun itemsThatWrapAreAllShownWhenThereIsRoom() {
+        val rest = laidOut(listOf(20), buttons = 0, height = 2000, item = "an item with so many words that it needs a second line").getChildAt(1) as TextView
+        assertTrue("${rest.lineCount} lines", rest.lineCount >= 28)
+        assertEquals(rest.layout.height, rest.height - rest.paddingBottom)
+        assertEquals(rest.text.length, rest.layout.getLineEnd(rest.lineCount - 1))
+    }
+
+    @Test
+    @Config(sdk = [28, 31, 35])
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun aShortListBesideALongOneDoesNotPushTheButtonOut() {
+        val all = laidOut(listOf(7, 20), buttons = 1, height = 2000)
+        val rests = listOf(1, 3).map { all.getChildAt(it).height }
+        val needed = 2000 - all.space() + all.getChildAt(4).bottom
+        for (squeeze in listOf(rests.sum() / 4, rests.sum() / 2, rests.sum() * 3 / 4)) {
+            val blocks = laidOut(listOf(7, 20), buttons = 1, height = needed - squeeze)
+            val button = blocks.getChildAt(4)
+            assertTrue("$squeeze px short: ${button.bottom} of ${blocks.space()}", button.height == all.getChildAt(4).height && button.bottom <= blocks.space())
+        }
+    }
+
     @Test
     @Config(sdk = [28, 31, 35])
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun aLongListGivesWayToTheBlocksAfterItButKeepsItsFirstItems() {
-        /** The blocks of a widget with a list of [items] lines and [buttons], laid out [height] px tall. */
-        fun laidOut(items: Int, buttons: Int, height: Int): ViewGroup {
-            val lines = (1..items).joinToString(",") { "\"line $it\"" }
-            val button = """{"type":"button","label":"Go","action":{"kind":"refresh"}}"""
-            place("""{"id":"l","title":"T","blocks":[{"type":"list","items":[$lines]},${List(buttons) { button }.joinToString(",")}]}""")
-            val view = inflate(appWidgetId)
-            fun exactly(size: Int) = View.MeasureSpec.makeMeasureSpec(size, View.MeasureSpec.EXACTLY)
-            view.measure(exactly(250), exactly(height))
-            view.layout(0, 0, 250, height)
-            return view.findViewById(R.id.widget_agent_blocks)
-        }
-        fun ViewGroup.space() = (parent as View).height
+        fun laidOut(items: Int, buttons: Int, height: Int) = laidOut(listOf(items), buttons, height)
         val six = laidOut(items = 6, buttons = 1, height = 900)
         assertEquals(2, six.childCount)
         val tall = laidOut(items = 20, buttons = 1, height = 900)
