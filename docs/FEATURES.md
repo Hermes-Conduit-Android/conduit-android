@@ -1471,6 +1471,7 @@ Choose **Folders** to keep today's filed chats with the older ones. Between
 Pinned and Today, tap **Folders** to fold the group or tap a folder to see its
 five newest chats. **Show more** reveals the rest. Only folders with listed
 chats appear. Pinning takes a chat out of its folder until you unpin it.
+Chats and **Show more** are indented under each open folder.
 Use the folder's ⋯ menu to change the order, rename it or delete it.
 
 A folder takes its icon from its name using the same English keywords as
