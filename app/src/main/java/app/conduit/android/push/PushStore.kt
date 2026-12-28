@@ -687,7 +687,8 @@ class EncryptedPushStore(context: Context) : PushStore {
         private const val KEY_LIVE_BACKGROUND_ENABLED = "live_background_enabled"
         private const val KEY_LIVE_TURN_PROGRESS_ENABLED = "live_turn_progress_enabled"
         private const val KEY_FIREBASE_RUNTIME_CONFIG = "firebase_runtime_config"
-        private const val MAX_DIRECT_REPLY_CURSORS = 128
+        /** A bot has up to four cursors on each dashboard; one without a cursor misses what came while the app was closed. */
+        private const val MAX_DIRECT_REPLY_CURSORS = 1024
     }
 }
 

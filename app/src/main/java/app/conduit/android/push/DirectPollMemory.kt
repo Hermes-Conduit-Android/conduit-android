@@ -86,6 +86,6 @@ class DirectPollMemory(
         key.replace('\n', ' ').replace('\r', ' ').trim().takeIf { it.isNotEmpty() }
 
     companion object {
-        const val DEFAULT_MAX_KEYS = 512
+        const val DEFAULT_MAX_KEYS = 2048
     }
 }

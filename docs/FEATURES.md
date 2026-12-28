@@ -783,8 +783,8 @@ replies from the main bot, worker bots, and finished tasks never interrupt you
 in-app; alerts for other dashboards, incoming calls, and explicit test
 notifications still deliver. When Conduit is in the background, replies,
 failures, and finished tasks from the same conversation collapse into a single
-Android `MessagingStyle` notification that stacks recent messages instead of
-posting separate notifications (with each bot's workstreams grouped into its
+Android `MessagingStyle` notification that stacks up to 25 recent messages
+(8 on Android 11 and older) instead of posting separate notifications (with each bot's workstreams grouped into its
 main Bot Chat and counted as one conversation, and each message naming its
 scheduled job, workstream, or project, while actionable approvals and
 questions remain separate so inline actions stay intact). Opening Conduit does
@@ -2440,7 +2440,7 @@ project tags them) is compared by its number, so rc10 is newer than rc9.
 ## Diagnostics
 
 **Settings > Server & help > Diagnostics** (also reachable while signed out under
-**Need help connecting?** on the sign-in screen) shows a 500-entry redacted
+**Need help connecting?** on the sign-in screen) shows a 1,000-entry redacted
 event log for troubleshooting without ADB, with **Copy**, **Save to file**,
 **Share**, and **Clear**.
 
