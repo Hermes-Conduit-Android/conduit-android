@@ -1263,6 +1263,29 @@ class AgentWidgetProviderTest {
     }
 
     @Test
+    fun anEditDuringASaveStillReadsThePageAgain() = runBlocking {
+        for (status in listOf(200, 500)) MockWebServer().use { server ->
+            val app = signedInApp(Credentials(server.url("/").toString(), AuthMode.Token("test")))
+            val spec = dayChoice.copy(title = "Edited $status", binding = AgentWidgetBinding.Page("day"))
+            val id = AgentWidgetStore.createOrUpdate(context, spec, app.dashboardRegistry.activeId()!!, "default").id
+            val record = AgentWidgetStore.updateState(context, id) { it.copy(data = buildJsonObject { put("day", "Mon") }) }!!
+            server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+                override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse {
+                    val saved = AgentWidgetStore.get(context, id)!!.spec
+                    AgentWidgetStore.updateSpec(context, id, saved.copy(blocks = saved.blocks.map { (it as AgentWidgetBlock.Button).copy(label = "Keep") }))
+                    return MockResponse().setResponseCode(status).setBody("{}")
+                }
+            }
+            AgentWidgetJobService.runAction(context, record, AgentWidgetLogic.button(record, "save")!!)
+            val extras = PersistableBundle(jobs().single { it.extras.containsKey("page_key") }.extras)
+            context.getSystemService(JobScheduler::class.java)!!.cancelAll()
+            AgentWidgetJobService.savePage(context, app, extras)
+            assertTrue(AgentWidgetStore.get(context, id)!!.state.saving.isEmpty())
+            assertEquals(if (status == 200) 1 else 0, afterSave(record).size)
+        }
+    }
+
+    @Test
     fun aManualRefreshIsOnlyForTheWidgetThatWasTapped() {
         val spec = AgentWidgetParse.parse("""{"title":"Day","blocks":[{"type":"button","label":"Again","action":{"kind":"refresh"}}]}""")!!
         val record = AgentWidgetStore.createOrUpdate(context, spec, "dash", "default")

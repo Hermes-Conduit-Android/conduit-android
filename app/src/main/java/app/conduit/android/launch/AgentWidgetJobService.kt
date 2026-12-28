@@ -440,11 +440,12 @@ class AgentWidgetJobService : JobService() {
                         error = if (error == null) null else trf("Couldn't undo. %s", error),
                     ))
                 }
+                // An edit drops the save it interrupted, but a page that took it still needs reading again.
+                refresh = error == null && latest.spec.binding is AgentWidgetBinding.Page && key !in state.undoing
                 if (state.saving[key] != started) return@update latest
                 val now = System.currentTimeMillis()
                 val hidden = state.hidden.filterValues { it > now }.toMutableMap()
                 if (error == null) {
-                    refresh = latest.spec.binding is AgentWidgetBinding.Page && key !in state.undoing
                     val listed = key in AgentWidgetLogic.listedKeys(latest.spec, state.data ?: latest.spec.data)
                     hidden[key] = now + if (listed) AgentWidgetLogic.HIDE_MS else 1_000L
                 }
