@@ -1200,7 +1200,9 @@ continue it, and room
 settings for purpose, notes, and routing. Room files are uploaded through
 the host's notifier plugin and inserted above your message as an `@file:`
 line. The host takes 50 MB per file, or 16 MB in a linked room whose agents
-belong to other people's hosts; the app's picker stops at 16 MB in every room.
+belong to other people's hosts, and a lower attachment limit in Settings › Chat
+counts here too. A file is read from storage as it goes out, one after another;
+leaving the room stops the upload. A proxy in front of Hermes may take less.
 Receiving and answering room invites is built (an invites section and a join
 card). Still **not built**: creating and
 managing Links with friends' Conduits, sending or drafting invites from

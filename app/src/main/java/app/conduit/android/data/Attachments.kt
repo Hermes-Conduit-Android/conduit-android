@@ -805,7 +805,8 @@ object ReplyPictures {
 /** What staging a picked file or paste came to. */
 sealed interface StageResult {
     data class Staged(val attachment: Attachment) : StageResult
-    data class TooLarge(val message: String) : StageResult
+    /** [name] is the file's, when it was picked by one. */
+    data class TooLarge(val message: String, val name: String = "") : StageResult
     data class Failed(val message: String) : StageResult
 }
 
@@ -877,7 +878,7 @@ object AttachmentStaging {
         val limit = AttachmentSizeLimit.byteLimit(limitMegabytes)
         // A provider may report no size (-1): the stream's own cap decides.
         if (size != null && size > limit) {
-            return StageResult.TooLarge(AttachmentSizeLimit.tooLargeMessage(listOf(fileName), limitMegabytes))
+            return StageResult.TooLarge(AttachmentSizeLimit.tooLargeMessage(listOf(fileName), limitMegabytes), fileName)
         }
         val destination = destination(context, fileName)
         val outcome = try {
@@ -893,7 +894,7 @@ object AttachmentStaging {
             destination.delete()
             return when (outcome) {
                 CopyOutcome.TooLarge ->
-                    StageResult.TooLarge(AttachmentSizeLimit.tooLargeMessage(listOf(fileName), limitMegabytes))
+                    StageResult.TooLarge(AttachmentSizeLimit.tooLargeMessage(listOf(fileName), limitMegabytes), fileName)
                 else -> StageResult.Failed(AttachmentSizeLimit.unreadableMessage(fileName))
             }
         }
@@ -1122,7 +1123,7 @@ object AttachmentStaging {
         val limit = AttachmentSizeLimit.byteLimit(limitMegabytes)
         if (current.length() > limit) {
             current.delete()
-            return StageResult.TooLarge(AttachmentSizeLimit.tooLargeMessage(listOf(fileName), limitMegabytes))
+            return StageResult.TooLarge(AttachmentSizeLimit.tooLargeMessage(listOf(fileName), limitMegabytes), fileName)
         }
 
         var sniffed = sniffImage(current)
@@ -1165,7 +1166,7 @@ object AttachmentStaging {
         }
         if (current.length() > limit) {
             current.delete()
-            return StageResult.TooLarge(AttachmentSizeLimit.tooLargeMessage(listOf(fileName), limitMegabytes))
+            return StageResult.TooLarge(AttachmentSizeLimit.tooLargeMessage(listOf(fileName), limitMegabytes), fileName)
         }
         return StageResult.Staged(
             Attachment(

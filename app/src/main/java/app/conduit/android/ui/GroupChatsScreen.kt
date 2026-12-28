@@ -114,7 +114,6 @@ import app.conduit.android.data.RoomFilesClient
 import app.conduit.android.data.RoomInvite
 import app.conduit.android.data.RoomInviteRows
 import app.conduit.android.data.RoomInvitesApi
-import app.conduit.android.data.RoomPluginRequest
 import app.conduit.android.data.adopting
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
@@ -257,8 +256,7 @@ fun GroupChatsScreen(
     initialRoomId: String? = null,
 ) {
     val api = remember(connection) { connection.groupsApi() }
-    val pluginRequest = remember(connection) { connection.roomPluginRequest() }
-    val invitesApi = remember(pluginRequest) { pluginRequest?.let { RoomInvitesApi(it) } }
+    val invitesApi = remember(connection) { connection.roomPluginRequest()?.let(::RoomInvitesApi) }
     val controller = remember(api) { RoomsController(api, invitesApi, connection.state) }
     var open by remember { mutableStateOf<GroupRoom?>(null) }
     var openRoomId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -294,7 +292,6 @@ fun GroupChatsScreen(
             api = api,
             room = room,
             connection = connection,
-            pluginRequest = pluginRequest,
             capabilities = controller.capabilities,
             onBack = { open = null; openRoomId = null; scope.launch { controller.load() } },
         )
@@ -647,7 +644,6 @@ private fun GroupRoomScreen(
     api: GroupsApi,
     room: GroupRoom,
     connection: ConduitConnection,
-    pluginRequest: RoomPluginRequest?,
     capabilities: GroupCapabilities?,
     onBack: () -> Unit,
 ) {
@@ -705,20 +701,13 @@ private fun GroupRoomScreen(
         }
     }
 
-    val hasPeers = state.room.members.any { it.isPeer }
+    val fileCap = RoomFiles.capMegabytes(hasPeerAgents = state.room.members.any { it.isPeer })
     val filePicker = rememberRoomFilePicker(
-        capMegabytes = RoomFiles.capMegabytes(hasPeers),
+        capMegabytes = fileCap,
         onStaged = { file -> staged = staged + file },
         onProblem = { fileProblem = it },
     )
-    val filesClient = remember(pluginRequest) {
-        pluginRequest?.let { request ->
-            RoomFilesClient(
-                request = { path, body, _ -> request.call("POST", path, body) },
-                readBytes = { AttachmentStaging.readBytes(it, RoomFiles.MAXIMUM_MEGABYTES) },
-            )
-        }
-    }
+    val filesClient = remember(connection) { connection.roomFileRequest()?.let(::RoomFilesClient) }
 
     LaunchedEffect(connection) {
         roster = try {
@@ -979,7 +968,10 @@ private fun GroupRoomScreen(
                 )
             }
 
-            StagedRoomFiles(staged) { file -> staged = staged - file }
+            StagedRoomFiles(staged) { file ->
+                staged = staged - file
+                if (!uploading) AttachmentStaging.delete(file)
+            }
 
             // Grounded room composer bar
             val canSend = (draft.isNotBlank() || staged.isNotEmpty()) && !state.sending && !uploading && !state.room.isDisbanded
@@ -1053,7 +1045,7 @@ private fun GroupRoomScreen(
                                 if (files.isNotEmpty() && filesClient != null) {
                                     uploading = true
                                     try {
-                                        text = filesClient.messageText(draft, files)
+                                        text = filesClient.messageText(draft, files, fileCap)
                                     } catch (e: CancellationException) {
                                         throw e
                                     } catch (e: Throwable) {
@@ -1066,6 +1058,7 @@ private fun GroupRoomScreen(
                                 if (session.send(text)) {
                                     draft = ""
                                     staged = emptyList()
+                                    files.forEach(AttachmentStaging::delete)
                                 }
                             }
                         },

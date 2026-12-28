@@ -3534,6 +3534,9 @@ class Connection(
     /** The Folder screen's reads over the current dashboard (iOS `WorkspaceFilesClient`). */
     fun workspaceApi(): WorkspaceApi = WorkspaceApi(restClient())
 
+    /** Sends a group room's files to the current dashboard's plugin, each streamed from disk. */
+    fun roomFileRequest() = RoomFileRequest { path, body -> restClient().upload(path, emptyList(), body) }
+
     /** The Artifacts screen's reads over the current dashboard (iOS `ArtifactsClient`). */
     fun artifactsApi(): ArtifactsApi = ArtifactsApi(restClient())
 
