@@ -127,8 +127,11 @@ class WorkspaceEditsUiTest {
         finishPicking("b.txt", "c.txt")
         compose.waitUntil(10_000) { compose.waitForIdle(); host.posts.size == 1 }
         compose.onNodeWithText("1 of 2").assertExists()
+        val before = host.gets.count { it == "recent" }
         compose.activityRule.scenario.recreate()
         show(waitFor = "Uploading files…")
+        // The new screen reads the folder too. Wait for that, so it isn't counted as the upload's read.
+        compose.waitUntil(10_000) { compose.waitForIdle(); host.gets.count { it == "recent" } > before }
         compose.runOnUiThread { (ShadowDialog.getLatestDialog() as ComponentDialog).onBackPressedDispatcher.onBackPressed() }
         compose.onNodeWithText("Stop").assertExists()
         val reads = host.gets.count { it == "recent" }
