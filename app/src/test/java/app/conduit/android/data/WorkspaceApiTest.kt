@@ -74,6 +74,32 @@ class WorkspaceApiTest {
     }
 
     @Test
+    fun `a search reads names and lines, with or without a name and a date`() = runBlocking {
+        server.enqueue(
+            MockResponse().setBody(
+                """{"ok":true,"root":"/w","truncated":true,"names":[{"name":"héllo","path":"/w/héllo","isDirectory":true}],
+                "matches":[{"path":"/w/src/a.py","mtime":null,"lines":[{"line":12,"text":"…hello","matchStart":1,"matchLength":5},{"text":"no line"}]}]}""",
+            ),
+        )
+        val found = api().search("/w", "hello +&", "work")
+        assertEquals("/api/plugins/conduit_push/workspace/search?root=%2Fw&q=hello%20%2B%26&profile=work", server.takeRequest().path)
+        assertEquals(listOf("/w/héllo"), found.names.map { it.path })
+        assertEquals(WorkspaceEntry("a.py", "/w/src/a.py", isDirectory = false), found.matches.single().entry)
+        assertEquals(listOf(WorkspaceSearchLine(12, "…hello")), found.matches.single().lines)
+        assertTrue(found.truncated)
+    }
+
+    @Test
+    fun `a search that can't be read or is refused says why`() = runBlocking {
+        server.enqueue(MockResponse().setBody("""{"ok":true}"""))
+        server.enqueue(MockResponse().setResponseCode(400).setBody("""{"detail":"That search is too long"}"""))
+        assertTrue(runCatching { api().search("/w", "a", "default") }.exceptionOrNull() is WorkspaceFailure)
+        val refused = runCatching { api().search("/w", "a", "default") }.exceptionOrNull()!!
+        assertEquals("That search is too long", workspaceChangeMessage(refused))
+        assertEquals(2, server.requestCount)
+    }
+
+    @Test
     fun `a text read names the profile and keeps the host's fields`() = runBlocking {
         server.enqueue(MockResponse().setBody("""{"path":"/w/a.md","byteSize":3,"language":"markdown","text":"# a"}"""))
         val preview = api().readText("/w/a.md", "work")

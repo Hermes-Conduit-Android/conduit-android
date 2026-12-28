@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
@@ -30,8 +31,10 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
@@ -53,6 +56,7 @@ import app.conduit.android.proto.WorkspaceEntry
 import app.conduit.android.ui.theme.ConduitColors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
 /**
@@ -66,6 +70,9 @@ import kotlinx.coroutines.withContext
  * rather than an error — the stance the chat copy takes — and only a
  * file with no copy at all reports the failure.
  *
+ * With [fromSearch] no kept copy shows: the row may be of a file that changed
+ * or went since. A [line] opens the text there, Markdown as its source too.
+ *
  * With [onEdit], a text file offers Edit; [preparingEdit] while its editor loads.
  */
 @Composable
@@ -77,6 +84,9 @@ internal fun WorkspaceFileViewer(
     cache: WorkspaceTextCache? = null,
     onEdit: (() -> Unit)? = null,
     preparingEdit: Boolean = false,
+    fromSearch: Boolean = false,
+    line: Int? = null,
+    pythonLines: Boolean = false,
 ) {
     val context = LocalContext.current
     var preview by remember(entry.path) { mutableStateOf<WorkspaceFilePreview?>(null) }
@@ -88,7 +98,7 @@ internal fun WorkspaceFileViewer(
         val store = cache
         // A validated hit renders from disk without asking the host;
         // Refresh (reload > 0) always re-reads.
-        if (store != null && reload == 0) {
+        if (store != null && reload == 0 && !fromSearch) {
             val hit = withContext(Dispatchers.IO) {
                 store.load(profile, entry.path, entry.size, entry.modified)
             }
@@ -116,7 +126,8 @@ internal fun WorkspaceFileViewer(
         error = null
         try {
             val fetched = client.readText(entry.path, profile)
-            if (store != null && !fetched.binary) {
+            // Kept without a date, it would later pass for any version of the file.
+            if (store != null && !fetched.binary && (!fromSearch || entry.modified != null)) {
                 withContext(Dispatchers.IO) {
                     store.store(profile, entry.path, fetched, entry.size, entry.modified)
                 }
@@ -125,7 +136,7 @@ internal fun WorkspaceFileViewer(
         } catch (t: CancellationException) {
             throw t
         } catch (t: Throwable) {
-            val cached = store?.let {
+            val cached = store?.takeUnless { fromSearch }?.let {
                 withContext(Dispatchers.IO) { it.loadAny(profile, entry.path) }
             }
             if (cached != null) {
@@ -245,7 +256,7 @@ internal fun WorkspaceFileViewer(
             } else {
                 Column(modifier = Modifier.fillMaxSize()) {
                     WorkspaceMetadata(entry, shown, context)
-                    if (WorkspaceFileKind.forName(entry.name) == WorkspaceFileKind.Markdown) {
+                    if (line == null && WorkspaceFileKind.forName(entry.name) == WorkspaceFileKind.Markdown) {
                         Column(
                             modifier = Modifier
                                 .weight(1f)
@@ -256,7 +267,7 @@ internal fun WorkspaceFileViewer(
                             MarkdownContent(content = shown.text)
                         }
                     } else {
-                        WorkspaceCodeText(text = shown.text, modifier = Modifier.weight(1f))
+                        WorkspaceCodeText(shown.text, line, pythonLines, modifier = Modifier.weight(1f))
                     }
                     if (shown.truncated) {
                         Text(
@@ -294,16 +305,36 @@ private fun WorkspaceMetadata(entry: WorkspaceEntry, preview: WorkspaceFilePrevi
     }
 }
 
-/** A text file's lines, numbered (iOS `WorkspaceCodeText`). */
+/** The lines shown above the one a search found. */
+private const val LINES_ABOVE = 3
+
+/** Where Python's `str.splitlines` ends a line. */
+private val PYTHON_LINE_END = Regex("\r\n|[\n\r\u000B\u000C\u001C-\u001E\u0085\u2028\u2029]")
+
+/** A text file's lines, numbered, from just above [line], which is marked (iOS `WorkspaceCodeText`). */
 @Composable
-private fun WorkspaceCodeText(text: String, modifier: Modifier = Modifier) {
-    val lines = remember(text) { text.split("\n") }
+private fun WorkspaceCodeText(text: String, line: Int?, pythonLines: Boolean, modifier: Modifier = Modifier) {
+    val lines = remember(text, pythonLines) { if (pythonLines) text.split(PYTHON_LINE_END) else text.split("\n") }
+    val start = ((line ?: 1) - 1 - LINES_ABOVE).coerceAtLeast(0)
+    val list = rememberLazyListState(start)
+    // Long lines above can push the one found out of sight: it goes first then.
+    LaunchedEffect(line) {
+        val found = (line ?: return@LaunchedEffect) - 1
+        val layout = snapshotFlow { list.layoutInfo }.first { it.visibleItemsInfo.isNotEmpty() }
+        val row = layout.visibleItemsInfo.find { it.index == found }
+        val inSight = row != null && row.offset + row.size <= layout.viewportEndOffset
+        // Not after a rotation, when it has been scrolled.
+        val untouched = list.firstVisibleItemIndex == start && list.firstVisibleItemScrollOffset == 0
+        if (found in lines.indices && !inSight && untouched) list.scrollToItem(found)
+    }
     LazyColumn(
         modifier = modifier.fillMaxWidth(),
+        state = list,
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
     ) {
-        itemsIndexed(lines) { index, line ->
-            Row(modifier = Modifier.fillMaxWidth()) {
+        itemsIndexed(lines) { index, content ->
+            val marked = index + 1 == line
+            Row(Modifier.fillMaxWidth().background(if (marked) ConduitColors.Accent.copy(alpha = 0.16f) else Color.Transparent)) {
                 Text(
                     text = "${index + 1}",
                     color = ConduitColors.TextTertiary,
@@ -313,7 +344,7 @@ private fun WorkspaceCodeText(text: String, modifier: Modifier = Modifier) {
                     modifier = Modifier.width(40.dp),
                 )
                 Text(
-                    text = line.ifEmpty { " " },
+                    text = content.ifEmpty { " " },
                     color = ConduitColors.TextPrimary,
                     fontSize = 13.sp,
                     fontFamily = FontFamily.Monospace,
