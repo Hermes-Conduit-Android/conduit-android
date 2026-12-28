@@ -36,6 +36,10 @@ class PcmRecorder(
     private val onDeadInput: () -> Unit = {},
     /** True during an active VoIP/Telecom call so `VOICE_COMMUNICATION` is tried first. */
     private val preferCommunication: Boolean = false,
+    /** The audio session of each recording, before it starts. */
+    private val onOpening: (Int) -> Unit = {},
+    /** Off: only [onChunk] gets the sound, nothing is kept and there is no limit. */
+    private val keepsAudio: Boolean = true,
 ) {
     private val sources: List<Int> = MicInputPolicy.sources(preferCommunication)
     private val capture = ActiveCapture<AudioRecord> {
@@ -93,6 +97,7 @@ class PcmRecorder(
             r.release()
             return null
         }
+        onOpening(r.audioSessionId)
         try {
             r.startRecording()
         } catch (e: Exception) {
@@ -108,6 +113,7 @@ class PcmRecorder(
         var index = startIndex
         var attemptStartedAt = System.currentTimeMillis()
         var sawAudio = false
+        var lastReadAt = attemptStartedAt
         while (capture.isRunning) {
             val r = capture.current() ?: return
             val n = try {
@@ -116,10 +122,13 @@ class PcmRecorder(
                 -1
             }
             if (!capture.isRunning) return
+            // It worked and then broke: without this, the loop would go on without a sound.
+            if (n <= 0 && sawAudio && System.currentTimeMillis() - lastReadAt >= MicInputPolicy.DEAD_INPUT_MILLIS) { reportDeadInput(); return }
             if (n > 0) {
+                lastReadAt = System.currentTimeMillis()
                 val level = rmsLevel(buffer, n)
                 if (level >= MicInputPolicy.MIN_ACTIVE_LEVEL) sawAudio = true
-                synchronized(out) { out.write(buffer, n) }
+                if (keepsAudio) synchronized(out) { out.write(buffer, n) }
                 onLevel(level)
                 onChunk(buffer.copyOf(n))
                 if (synchronized(out) { out.size } >= limit) {

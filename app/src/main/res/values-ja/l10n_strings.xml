@@ -219,6 +219,7 @@
     <string name="l_130cd7fe3334" formatted="false">"クラシック"</string>
     <string name="l_1334c9d08928" formatted="false">"ラベルを付けてください。"</string>
     <string name="l_134635e9a2a6" formatted="false">"設定を開く"</string>
+    <string name="l_135f43bec2db" formatted="false">"名前とファイルの中身を検索"</string>
     <string name="l_1360785dad8f" formatted="false">"既読状態を更新できませんでした。"</string>
     <string name="l_1381dda8fa96" formatted="false">"即時通知"</string>
     <string name="l_138e6f651929" formatted="false">"%sはメッセージを送ったり停止したりしません。あなたは引き続き操作できます。"</string>
@@ -383,6 +384,7 @@
     <string name="l_20716e9262a7" formatted="false">"使用中"</string>
     <string name="l_207330c5b99d" formatted="false">"一時停止中：このダッシュボードに再度サインインしてください。Conduitを開くと位置情報の送信が再開されます。"</string>
     <string name="l_207f8ed67257" formatted="false">"通話を拒否したり出られなかったりした場合は、次にそのチャットでメッセージを送ったときにHermesに伝わります。"</string>
+    <string name="l_208d0a01b5be" formatted="false">"このフォルダを検索できませんでした"</string>
     <string name="l_20c0143ac2ee" formatted="false">"このHermesサーバではGrok Liveを利用できません。"</string>
     <string name="l_20c7c5522fc2" formatted="false">"準備完了"</string>
     <string name="l_20ccbc66c1be" formatted="false">"クリエイティブ"</string>
@@ -422,6 +424,7 @@
     <string name="l_24ba548bd546" formatted="false">"Hermesがアラームを設定しようとしています"</string>
     <string name="l_24e60d9e7c31" formatted="false">"HermesにTailscale Serveの設定を依頼"</string>
     <string name="l_24f096b221f9" formatted="false">"Return"</string>
+    <string name="l_251b7c20598c" formatted="false">"ここには Conduit が一覧にする以上の項目を含むフォルダがあります。残りは検索で見つかります。"</string>
     <string name="l_252c2cefded7" formatted="false">"ピンで固定したチャットを並べ替え"</string>
     <string name="l_25793d61860f" formatted="false">"Hermesはイベントの追加を依頼できますが、カレンダーを読み取ることはできません。"</string>
     <string name="l_25911d48e023" formatted="false">"さらに表示"</string>
@@ -748,6 +751,7 @@
     <string name="l_42b8cf9a7958" formatted="false">"カテゴリを管理…"</string>
     <string name="l_42bfbac9bcd2" formatted="false">"チャットはミュート中"</string>
     <string name="l_4306fa4ff894" formatted="false">"セキュリティコードを入力してください。"</string>
+    <string name="l_430f0bf7fffd" formatted="false">"このフォルダには一致するものがありません。"</string>
     <string name="l_43182644bba4" formatted="false">"%s について気づいたこと"</string>
     <string name="l_4321629840a1" formatted="false">"完了にしました"</string>
     <string name="l_434dddc1ba0e" formatted="false">"%sから下降、改善"</string>
@@ -1102,6 +1106,7 @@
     <string name="l_624eff69f51a" formatted="false">"ホストにインストール"</string>
     <string name="l_628eea4682a0" formatted="false">"Hermesダッシュボードにローカルネットワーク上のほかのデバイスからアクセスできることを確認し、Hermes Conduitで使用するマシンのローカルIPアドレスとダッシュボードのポートを教えてください。ダッシュボードの認証は有効のままにしてください。"</string>
     <string name="l_6290c66216c7" formatted="false">"おおらかな"</string>
+    <string name="l_629f6aa6f17c" formatted="false">"%s行目: %s"</string>
     <string name="l_62cd1b05ab6c" formatted="false">"ChatGPTプラン"</string>
     <string name="l_62ddaf7e7e90" formatted="false">"音声の返答"</string>
     <string name="l_62f521bd2a7b" formatted="false">"GPT-LiveをAPIキーに課金しますか？"</string>
@@ -2037,6 +2042,7 @@
     <string name="l_b6a01386da83" formatted="false">"追加できませんでした"</string>
     <string name="l_b6ab930408a8" formatted="false">"まだありません。Pulseのカードを評価すると、学んだことがここに表示されます。"</string>
     <string name="l_b6af315d7b7b" formatted="false">"スマートホームを使用中"</string>
+    <string name="l_b6b4d0fa2062" formatted="false">"このフォルダを検索したり、ここでファイルを作成・移動・削除したりするには、Hermes ホストの Conduitプラグインをアップデートしてください。設定 › Conduitプラグインからアップデートできます。"</string>
     <string name="l_b6bd42e4e730" formatted="false">"進行中"</string>
     <string name="l_b6e985f3d2f8" formatted="false">"Hermes が一度にファイルから読み取る最大行数です。"</string>
     <string name="l_b71314adf1d5" formatted="false">"オフのツールはHermesが使えません。"</string>
@@ -2641,6 +2647,7 @@
     <string name="l_ed642ee377f9" formatted="false">"パスワードマネージャ"</string>
     <string name="l_ed73a79fbd35" formatted="false">"カード番号を入力してください。"</string>
     <string name="l_ed7acbbe5b24" formatted="false">"このフィードはホストにもうありません。"</string>
+    <string name="l_ed7bcd65fe83" formatted="false">"ファイル内"</string>
     <string name="l_ed89630c4cb5" formatted="false">"Conduitは、選択したヘルスケアデータを%2$s上の「%1$s」プロファイルにエンドツーエンドで暗号化して送信します。Conduitの通知リレーを経由することはなく、Conduitの開発者が見ることもできません。"</string>
     <string name="l_ed9b6e3eb7af" formatted="false">"再起動後"</string>
     <string name="l_eda498e89212_other" formatted="false">"全%s行を表示"</string>
@@ -2746,6 +2753,7 @@
     <string name="l_f73f025515df" formatted="false">"ここではパスキーを使用できません"</string>
     <string name="l_f7810b2678d7" formatted="false">"関係ない"</string>
     <string name="l_f7866a2e4153" formatted="false">"Pulseからのリマインダー：%s\n\n今すぐ片付けましょう。"</string>
+    <string name="l_f7e1c7528abc" formatted="false">"最初の一致だけを表示しています。残りを見つけるには、より具体的に検索してください。"</string>
     <string name="l_f7f1997c6cd1" formatted="false">"セッション"</string>
     <string name="l_f83cc9942f62" formatted="false">"マイクを消音"</string>
     <string name="l_f8492cc1deac" formatted="false">"サインイン"</string>

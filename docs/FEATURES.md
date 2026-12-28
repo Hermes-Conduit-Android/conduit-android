@@ -1271,6 +1271,23 @@ this device: a reopen is validated against the listing, Refresh re-reads
 anyway, and when the host cannot be reached the last copy shows silently
 (only a file with no cached copy reports the failure).
 
+When the host plugin serves the folder, a field above the tree searches the
+whole folder picked at the top, not only the one the breadcrumb ends in, by
+name and inside files. It asks once typing settles. **Names** lists files and
+folders with the tree's own menu; **Inside Files** lists up to five lines of
+each file, and a line opens the file there, Markdown as its source. A folder
+opens in the tree, and Back returns to the search, then clears it, then leaves.
+A text file opened from a search is always read from the host, so one that went
+since says so instead of showing an older copy. After a change or Refresh the
+search runs again, and it survives rotation. The host looks for 8 seconds and at
+20,000 files at most, inside those up to 2 MB, and gives at most 200 of each
+kind; Conduit says when it stopped early, but not when a file has more than five
+lines. An SSH search has neither limit on files and gets up to 30 seconds; a
+plugin before 0.350.13 can cut a very large answer there without a word. The host runs two searches at a time, so Conduit asks a busy
+one again for about ten seconds. Conduit keeps no record of what you search for,
+but the words are part of the request's address, which Hermes or a proxy may log.
+Without the plugin, a note says what to update.
+
 When the host plugin serves the folder, you can also change it:
 
 - **+** makes a New Folder or New File in the folder the breadcrumb ends
@@ -1285,8 +1302,9 @@ When the host plugin serves the folder, you can also change it:
 - **Move** opens a sheet with the open folder's folders, one level at a
   time. It doesn't list the folder that moves, and **Move Here** is off where
   the entry already is. A name that is taken there is refused, never
-  replaced. The host lists at most 2000 items of a folder, and the sheet
-  doesn't say when some are missing.
+  replaced. The host lists at most 2000 items of a folder; the sheet and the
+  tree say when there are more. A folder past that limit can be found by a
+  search, but not shown in the tree: opening it says so and keeps the search.
 - **Duplicate** makes a copy beside the entry ("notes copy.md"). When the
   plugin reports `workspace-copy`, **Copy** remembers one file or folder, and
   a folder's menu or **+** then offers **Paste** under the same root. A paste
@@ -1342,7 +1360,7 @@ inside the open folder can be edited when the files are on the Hermes host
 itself: the save goes into the linked file and the link stays. On an SSH
 profile, or when it leads outside the folder, it can only be read. With Hermes' own
 listing (no plugin) nothing can be changed. **Not ported**: dragging to
-move, search, file
+move, file
 tabs, syntax colours, the Markdown toolbar, hiding configuration values, and
 editing from Artifacts or chat cards.
 
@@ -2143,6 +2161,19 @@ window (for example pressing Play via a Bluetooth headset or hardware media
 controls), Android does not provide a public API for an app to intercept
 another app's audio-focus request before playback starts, so an armed wake
 session can still interrupt media started that way.
+
+**Listen while locked** (off by default, Android only) hears the phrase with
+the screen off or the phone locked too, also after a restart. It needs
+Conduit to be the phone's default assistant and its notifications allowed.
+The phone listens by itself: no sound leaves it or is kept, and a
+notification with **Stop** shows while it listens. When it hears the phrase,
+the screen turns on and Android asks to unlock the phone; the assistant
+starts listening after that. Nothing is shown, said or done before, even with
+**Allow on lock screen** on, because anyone nearby can say the phrase. It
+pauses for calls, media, other recordings and Conduit's own voice, and, with
+**Only while charging** (on by default), whenever the phone is unplugged.
+Phrases need at least two words in the letters A to Z. Common English words
+and a quiet room work best; with noise around, it can miss the phrase.
 
 Queued voice launches from the Talk shortcut, widget, or wake phrase stay
 fresh for 30 seconds (matching iOS's external launch window) and check the

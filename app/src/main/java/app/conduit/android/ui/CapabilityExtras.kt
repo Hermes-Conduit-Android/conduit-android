@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -43,6 +44,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
@@ -1033,11 +1035,11 @@ internal fun ExtraSearchBar(query: String, hint: String, onQuery: (String) -> Un
         modifier = Modifier
             .fillMaxWidth()
             .background(ConduitColors.overlay(0.06f), RoundedCornerShape(22.dp))
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .heightIn(min = 44.dp)
+            .padding(start = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.weight(1f)) {
-            if (query.isEmpty()) Text(hint, color = ConduitColors.TextSecondary, fontSize = 15.sp)
+        Box(Modifier.weight(1f).padding(end = if (query.isEmpty()) 14.dp else 0.dp).padding(vertical = 12.dp)) {
             BasicTextField(
                 value = query,
                 onValueChange = onQuery,
@@ -1045,19 +1047,20 @@ internal fun ExtraSearchBar(query: String, hint: String, onQuery: (String) -> Un
                 textStyle = TextStyle(color = ConduitColors.TextPrimary, fontSize = 15.sp),
                 cursorBrush = SolidColor(ConduitColors.Accent),
                 modifier = Modifier.fillMaxWidth(),
+                decorationBox = { field ->
+                    // Stays unseen under what is typed, as the field's name for TalkBack.
+                    val color = if (query.isEmpty()) ConduitColors.TextSecondary else Color.Transparent
+                    Text(hint, color = color, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    field()
+                },
             )
         }
         if (query.isNotEmpty()) {
             val clear = tr("Clear search")
-            Text(
-                "✕",
-                color = ConduitColors.TextSecondary,
-                fontSize = 15.sp,
-                modifier = Modifier
-                    .clickable(role = Role.Button) { onQuery("") }
-                    .semantics { contentDescription = clear }
-                    .padding(start = 8.dp),
-            )
+            Box(
+                Modifier.size(44.dp).clickable(role = Role.Button) { onQuery("") }.semantics { contentDescription = clear },
+                contentAlignment = Alignment.Center,
+            ) { Text("✕", color = ConduitColors.TextSecondary, fontSize = 15.sp) }
         }
     }
 }
