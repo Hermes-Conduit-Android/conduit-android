@@ -698,6 +698,7 @@ class Connection(
     /** Stop reconnecting, close the socket, end the saved sign-in (its address and username stay). */
     fun signOut() {
         log("signOut")
+        onSigningOut?.invoke()
         close(endsSignIn = true)
         onSignedOut?.invoke()
     }
@@ -1242,6 +1243,10 @@ class Connection(
     /** Optional observer notified whenever `botAvatar()` fetches bytes, with its captured dashboard scope. */
     @Volatile
     var onBotAvatarLoaded: ((String, ByteArray, String) -> Unit)? = null
+
+    /** Optional observer notified by [signOut] before the sign-in goes, so what waits on it can't outlive it if the app stops. */
+    @Volatile
+    var onSigningOut: (() -> Unit)? = null
 
     /** Optional observer notified on [signOut] so background notification services/caches clean up. */
     @Volatile

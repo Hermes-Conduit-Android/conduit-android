@@ -1384,6 +1384,23 @@ class AgentWidgetProviderTest {
     }
 
     @Test
+    fun signingOutDropsTheTapsBeforeTheSignInGoes() = runBlocking {
+        val app = signedInApp(Credentials("https://dash.example.test", AuthMode.Token("test")))
+        val dashboard = app.dashboardRegistry.activeId()!!
+        val record = pageWidgets(dashboard).first()
+        tapItem(0)
+        var waiting = -1
+        app.connection.onSigningOut = {
+            assertNotNull("still signed in", app.connection.savedCredentials())
+            AgentWidgetJobService.dropPending(context, dashboard)
+            waiting = AgentWidgetStore.get(context, record.id)!!.state.saving.size
+        }
+        app.connection.signOut()
+        assertEquals(0, waiting)
+        assertNull(app.connection.savedCredentials())
+    }
+
+    @Test
     fun aRenewedTokenKeepsTheTapsStillWaiting() = runBlocking {
         MockWebServer().use { server ->
             val signIn = AuthMode.Bearer("one", "refresh one", System.currentTimeMillis() + 3_600_000, "nous", "me")

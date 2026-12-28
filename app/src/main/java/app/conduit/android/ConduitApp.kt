@@ -728,6 +728,7 @@ class ConduitApp : Application() {
         )
         dashboardRegistry.onDashboardRemoved = { removed ->
             shortcutInbox.forgetDashboard(removed.id)
+            app.conduit.android.launch.AgentWidgetJobService.dropPending(this, removed.id)
             phoneSyncController.forgetDashboard(removed.id)
             ModelPickerPrefs.forgetDashboard(this, removed.id)
             HiddenChatSources.forgetDashboard(HiddenChatSources.prefs(this), removed.id)
@@ -1142,6 +1143,8 @@ class ConduitApp : Application() {
             onSendLocalTestNotification = { pushNotifier.sendLocalTestNotification() },
             listProfiles = { connection.profilesForBackground() },
         )
+        // Null when only switching dashboards, whose sign-in stays.
+        connection.onSigningOut = { app.conduit.android.launch.AgentWidgetJobService.dropPending(this, dashboardRegistry.activeId()) }
         connection.onSignedOut = {
             AssistantActivity.endMinimised()
             lastKnownBotProfiles = emptyList()
@@ -1168,8 +1171,6 @@ class ConduitApp : Application() {
             syncOutboxSchedule()
             syncHealthSchedule()
             syncDirectNotificationRuntime()
-            // Null when only switching dashboards, whose sign-in stays.
-            app.conduit.android.launch.AgentWidgetJobService.dropPending(this, dashboardRegistry.activeId())
         }
         connection.onDashboardCredentialsReplaced = { dashboardUrl ->
             val cleared = HeldSends.clearDashboard(dashboardUrl) and
