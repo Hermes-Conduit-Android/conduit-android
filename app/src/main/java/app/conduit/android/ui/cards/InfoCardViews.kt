@@ -42,17 +42,10 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.text.rememberTextMeasurer
-import app.conduit.android.proto.CardChart
-import app.conduit.android.proto.CardChartKind
 import app.conduit.android.proto.CardOption
 import app.conduit.android.proto.CardStat
 import app.conduit.android.proto.CardStatTone
@@ -72,7 +65,6 @@ import app.conduit.android.ui.ConduitIcons
 import app.conduit.android.ui.theme.ConduitColors
 import kotlinx.coroutines.delay
 import java.security.MessageDigest
-import java.text.NumberFormat
 import java.util.Locale
 import kotlin.math.ceil
 import kotlin.math.max
@@ -198,7 +190,7 @@ private fun Sparkline(values: List<Double>, color: Color) {
 }
 
 /** A smooth path through `points`, as a catmullRom line is drawn. */
-private fun smoothPath(points: List<Offset>): Path {
+internal fun smoothPath(points: List<Offset>): Path {
     val path = Path()
     if (points.isEmpty()) return path
     path.moveTo(points[0].x, points[0].y)
@@ -227,240 +219,6 @@ fun ChartCardView(card: ChartCard) {
         ChartView(card.chart)
     }
 }
-
-/** The chart's slices' colours, which the legend's dots match (`RichChartView.palette`). */
-private val chartPalette = listOf(
-    Color(0xFF0A84FF),
-    Color(0xFF30D158),
-    Color(0xFFFF9F0A),
-    Color(0xFFBF5AF2),
-    Color(0xFFFF453A),
-    Color(0xFF40C8E0),
-    Color(0xFFFFD60A),
-    Color(0xFFFF6482),
-    Color(0xFF5E5CE6),
-    Color(0xFF63E6E2),
-    Color(0xFFAC8E68),
-    Color(0xFF64D2FF),
-)
-
-@Composable
-private fun ChartView(chart: CardChart) {
-    val total = chart.series.firstOrNull()?.values?.sum() ?: 0.0
-    // A pie of nothing but zeros has no slices, so it's drawn as bars.
-    if (chart.kind == CardChartKind.Pie && total > 0) {
-        PieChart(chart)
-    } else {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            PlotCanvas(chart)
-            if (chart.series.size > 1) Legend(chart)
-        }
-    }
-}
-
-@Composable
-private fun PlotCanvas(chart: CardChart) {
-    val measurer = rememberTextMeasurer()
-    val labelStyle = TextStyle(fontSize = 10.sp, color = ConduitColors.TextSecondary)
-    Column(modifier = Modifier.semantics { contentDescription = spokenSummary(chart) }) {
-        Canvas(
-            Modifier
-                .fillMaxWidth()
-                .height(210.dp),
-        ) {
-            val values = chart.series.flatMap { it.values }
-            val minValue = minOf(0.0, values.minOrNull() ?: 0.0)
-            var maxValue = maxOf(0.0, values.maxOrNull() ?: 0.0)
-            if (maxValue == minValue) maxValue = minValue + 1
-            val left = 34.dp.toPx()
-            val top = 8.dp.toPx()
-            val bottom = 16.dp.toPx()
-            val plotWidth = size.width - left
-            val plotHeight = size.height - top - bottom
-            fun yOf(value: Double): Float =
-                top + plotHeight - ((value - minValue) / (maxValue - minValue) * plotHeight).toFloat()
-
-            // The axis at zero, and the range's ends.
-            drawLine(
-                color = ConduitColors.TextSecondary.copy(alpha = 0.25f),
-                start = Offset(left, yOf(0.0)),
-                end = Offset(size.width, yOf(0.0)),
-                strokeWidth = 1f,
-            )
-            drawText(measurer, axisLabel(maxValue), Offset(0f, top - 4.dp.toPx()), labelStyle)
-            if (minValue != 0.0) {
-                drawText(measurer, axisLabel(minValue), Offset(0f, top + plotHeight - 6.dp.toPx()), labelStyle)
-            }
-
-            val count = chart.labels.size
-            val bandWidth = plotWidth / count
-            fun xOf(index: Int): Float = left + bandWidth * (index + 0.5f)
-
-            // X labels, thinned out when there are many.
-            val step = if (count <= 8) 1 else ceil(count / 6.0).toInt()
-            chart.labels.forEachIndexed { index, label ->
-                if (index % step != 0 && index != chart.labels.lastIndex) return@forEachIndexed
-                val layout = measurer.measure(AnnotatedString(label), labelStyle)
-                val x = (xOf(index) - layout.size.width / 2f).coerceIn(left, size.width - layout.size.width)
-                drawText(layout, topLeft = Offset(x, size.height - bottom + 2.dp.toPx()))
-            }
-
-            when (chart.kind) {
-                CardChartKind.Bar, CardChartKind.Pie -> {
-                    val barWidth = bandWidth * 0.62f / chart.series.size
-                    chart.series.forEachIndexed { seriesIndex, series ->
-                        val color = seriesColor(chart, seriesIndex)
-                        series.values.forEachIndexed { index, value ->
-                            val startX = xOf(index) - bandWidth * 0.31f + seriesIndex * barWidth
-                            val topY = yOf(value)
-                            val zeroY = yOf(0.0)
-                            drawRoundRect(
-                                color = color,
-                                topLeft = Offset(startX, min(topY, zeroY)),
-                                size = Size(barWidth * 0.9f, max(kotlin.math.abs(zeroY - topY), 1f)),
-                                cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx()),
-                            )
-                        }
-                    }
-                }
-                CardChartKind.Area -> {
-                    chart.series.forEachIndexed { seriesIndex, series ->
-                        val color = seriesColor(chart, seriesIndex)
-                        val points = series.values.mapIndexed { index, value -> Offset(xOf(index), yOf(value)) }
-                        if (points.isEmpty()) return@forEachIndexed
-                        val area = smoothPath(points).apply {
-                            lineTo(points.last().x, yOf(0.0))
-                            lineTo(points.first().x, yOf(0.0))
-                            close()
-                        }
-                        drawPath(area, color = color.copy(alpha = if (chart.series.size == 1) 0.35f else 0.18f))
-                        drawPath(
-                            path = smoothPath(points),
-                            color = color,
-                            style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
-                        )
-                    }
-                }
-                CardChartKind.Line -> {
-                    chart.series.forEachIndexed { seriesIndex, series ->
-                        val color = seriesColor(chart, seriesIndex)
-                        val points = series.values.mapIndexed { index, value -> Offset(xOf(index), yOf(value)) }
-                        drawPath(
-                            path = smoothPath(points),
-                            color = color,
-                            style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
-                        )
-                        points.forEach { point -> drawCircle(color = color, radius = 2.5.dp.toPx(), center = point) }
-                    }
-                }
-            }
-        }
-    }
-}
-
-private fun seriesColor(chart: CardChart, index: Int): Color =
-    if (chart.series.size == 1) ConduitColors.Accent else chartPalette[index % chartPalette.size]
-
-@Composable
-private fun Legend(chart: CardChart) {
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        chart.series.forEachIndexed { index, series ->
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Box(
-                    Modifier
-                        .size(7.dp)
-                        .clip(CircleShape)
-                        .background(seriesColor(chart, index)),
-                )
-                Text(
-                    text = series.name ?: (index + 1).toString(),
-                    color = ConduitColors.TextSecondary,
-                    fontSize = 11.sp,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun PieChart(chart: CardChart) {
-    val values = chart.series.firstOrNull()?.values ?: return
-    val total = values.sum()
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .semantics { contentDescription = spokenSummary(chart) },
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        Canvas(Modifier.size(150.dp)) {
-            var start = -90f
-            values.forEachIndexed { index, value ->
-                val sweep = (value / total * 360).toFloat()
-                drawArc(
-                    color = chartPalette[index % chartPalette.size],
-                    startAngle = start + 0.75f,
-                    sweepAngle = max(sweep - 1.5f, 0.5f),
-                    useCenter = false,
-                    style = Stroke(width = size.minDimension * 0.21f),
-                )
-                start += sweep
-            }
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            chart.labels.zip(values).forEachIndexed { index, slice ->
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Box(
-                        Modifier
-                            .size(8.dp)
-                            .clip(CircleShape)
-                            .background(chartPalette[index % chartPalette.size]),
-                    )
-                    Text(
-                        text = slice.first,
-                        color = ConduitColors.TextPrimary,
-                        fontSize = 12.sp,
-                        maxLines = 2,
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        text = percentOf(slice.second, total),
-                        color = ConduitColors.TextPrimary,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-            }
-        }
-    }
-}
-
-/** Every series' values with their labels, for the screen reader (`spokenSummary`). */
-private fun spokenSummary(chart: CardChart): String {
-    val unit = chart.unit?.let { " $it" } ?: ""
-    return chart.series.joinToString("; ") { series ->
-        val values = chart.labels.zip(series.values)
-            .joinToString(", ") { (label, value) -> "$label ${formatNumber(value)}$unit" }
-        series.name?.let { "$it: $values" } ?: values
-    }
-}
-
-private fun axisLabel(value: Double): String = formatNumber(value)
-
-private fun formatNumber(value: Double): String {
-    val format = NumberFormat.getNumberInstance(Locale.getDefault())
-    format.maximumFractionDigits = 2
-    return format.format(value)
-}
-
-private fun percentOf(value: Double, total: Double): String =
-    String.format(Locale.getDefault(), "%.0f%%", value / total * 100)
 
 private const val BadToneValue = 0xFFEF5B5B
 private val BadTone = Color(BadToneValue)

@@ -291,6 +291,10 @@
     <string name="l_13c070d9c1de" formatted="false">"Daytona image"</string>
     <string name="l_13d11abaa7f2" formatted="false">"You can sign in to the Hermes dashboard."</string>
     <string name="l_13eb268f942a" formatted="false">"Pulse forgets the deadlines it kept from your Shortcuts inbox."</string>
+    <string name="l_13f84887c9e6_few" formatted="false">"%s more"</string>
+    <string name="l_13f84887c9e6_many" formatted="false">"%s more"</string>
+    <string name="l_13f84887c9e6_one" formatted="false">"%s more"</string>
+    <string name="l_13f84887c9e6_other" formatted="false">"%s more"</string>
     <string name="l_13ff188c9be1" formatted="false">"Hermes answers"</string>
     <string name="l_1405ef01d206" formatted="false">"What %s told the bot directory it has, keeps or can get, so your other bots know to ask it. Only titles, short descriptions and where things are, never their contents."</string>
     <string name="l_140766fd7a2a" formatted="false">"Report times: %s"</string>

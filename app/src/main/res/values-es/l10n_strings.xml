@@ -232,6 +232,9 @@
     <string name="l_13c070d9c1de" formatted="false">"Imagen de Daytona"</string>
     <string name="l_13d11abaa7f2" formatted="false">"Puedes iniciar sesión en el panel de Hermes."</string>
     <string name="l_13eb268f942a" formatted="false">"Pulse olvida las fechas límite que guardó de tu bandeja de Atajos."</string>
+    <string name="l_13f84887c9e6_many" formatted="false">"%s más"</string>
+    <string name="l_13f84887c9e6_one" formatted="false">"%s más"</string>
+    <string name="l_13f84887c9e6_other" formatted="false">"%s más"</string>
     <string name="l_13ff188c9be1" formatted="false">"Hermes responde"</string>
     <string name="l_1405ef01d206" formatted="false">"Lo que %s indicó en el directorio de bots que tiene, mantiene o puede conseguir, para que tus otros bots sepan pedírselo. Solo títulos, descripciones breves y ubicaciones, nunca contenidos."</string>
     <string name="l_142c6b7d32ef" formatted="false">"¿Quitar todos los criterios?"</string>

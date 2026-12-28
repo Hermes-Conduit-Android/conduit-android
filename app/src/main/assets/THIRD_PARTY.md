@@ -24,7 +24,7 @@
 - Used for watching and taking over a bot's screen.
 
 ## Card runtime
-- Source: https://github.com/kaishi00/hermes-conduit (`Conduit/Cards/card-runtime.js`, commit 4837b0b)
+- Source: https://github.com/kaishi00/hermes-conduit (`Conduit/Cards/card-runtime.js`, commit 9530f6b8)
 - License: MIT (© 2026 kaishi00)
 - Files: cards/runtime.js, unchanged
 - Used for running the code of interactive cards.
