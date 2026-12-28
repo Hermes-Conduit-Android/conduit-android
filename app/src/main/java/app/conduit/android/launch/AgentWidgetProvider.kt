@@ -340,7 +340,8 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 AgentWidgetJobService.isRefreshing(record.id) -> tr("Updating…")
                 record.state.error != null -> record.state.error
                 shown.blocks.filterIsInstance<AgentWidgetBlock.Button>().any {
-                    (it.action as? AgentWidgetAction.Page)?.key in record.state.saving
+                    val started = record.state.saving[(it.action as? AgentWidgetAction.Page)?.key]
+                    started != null && System.currentTimeMillis() - started in 0..AgentWidgetLogic.ACTION_STALE_MS
                 } -> tr("Saving…")
                 record.state.savedUntil > System.currentTimeMillis() -> tr("Saved")
                 updated.isNotEmpty() -> tr("Updated") + " " + updated
@@ -719,7 +720,11 @@ class AgentWidgetProvider : AppWidgetProvider() {
                     val headline = col.firstOrNull { it.headline && it.height <= room() - reserved }
                     (if (first?.bottom == false) reserved else 0) + (headline?.height ?: 0)
                 }
-                val fitted = columns.map { fitLines(it, room(), modern, if (split) room() - priority else room()) }
+                // A first item at the foot of one half waits until it fits below the first item of the other.
+                val above = columns.maxOf { col ->
+                    col.firstOrNull { it.item != null }?.takeIf { !it.bottom && it.height <= room() }?.height ?: 0
+                }
+                val fitted = columns.map { fitLines(it, room(), modern, if (split) room() - priority else room(), room() - above) }
                 if (!split) return fitted
                 val depth = fitted.maxOf { col -> col.filter { it.bottom }.sumOf { it.height } }
                 return fitted.map { col ->
@@ -809,15 +814,16 @@ class AgentWidgetProvider : AppWidgetProvider() {
 
         private fun AgentWidgetBlock.ListBlock.lines(record: AgentWidgetRecord) = AgentWidgetLogic.listText(this, record.state).lines()
 
-        private fun fitLines(lines: List<Line>, room: Int, modern: Boolean, footRoom: Int): List<Line> {
+        private fun fitLines(lines: List<Line>, room: Int, modern: Boolean, footRoom: Int, firstFootRoom: Int): List<Line> {
             val first = lines.firstOrNull { it.item != null }
+            val fits = first != null && first.height <= if (first.bottom) firstFootRoom else room
             val keep = mutableListOf<Line>()
             var left = room
-            if (first != null && first.height <= room) {
+            if (first != null && fits) {
                 keep.add(first)
                 left -= first.height
             }
-            val candidates = if (first != null && first.height > room) {
+            val candidates = if (first != null && !fits) {
                 lines.takeWhile { it !== first }.filterNot { it.bottom }
             } else lines
             val headline = candidates.firstOrNull { it.headline && it.height <= left }?.also {

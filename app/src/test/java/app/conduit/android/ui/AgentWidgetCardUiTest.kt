@@ -213,6 +213,15 @@ class AgentWidgetCardUiTest {
     }
 
     @Test
+    fun previewAsksForEveryIconWhateverTheHealthTotalsAre() {
+        val spec = AgentWidgetParse.parse("""{"title":"Day","health":["steps"],"pictures":{"dial":"~/art/dial.png"},"blocks":[
+            {"type":"text","value":"Ready"},
+            {"type":"stat","value":"$.health.steps","show_if":"$.health.steps","icon":{"picture":"dial","value":0}}]}""")!!
+        composeRule.setContent { AgentWidgetCard(spec, dashboardId = "dash") }
+        composeRule.onNodeWithText("Preview picture").assertExists()
+    }
+
+    @Test
     fun previewShowsChatAndItemCaptions() {
         composeRule.setContent { AgentWidgetCard(todayWidget.copy(chat = true), dashboardId = "dash") }
         assertTrue("Morning" in previewText())

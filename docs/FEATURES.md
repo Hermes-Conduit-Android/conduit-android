@@ -569,8 +569,9 @@ Each block has a `type`. Labels take 40 characters, captions 80 and units 16.
   Inside each item, paths start at that item. Use a stable,
   unique key per item. **Done** on **Book dentist** saves `"done"` under
   `tick.dentist`. The page can read that key and update its list.
-  A button's `label` can include an item path such as `$.yes`, so one
-  item can offer **Tuesday** and another **Yes**. Labels are limited to
+  A button's whole `label` can be an item path such as `$.yes`, so one
+  item can offer **Tuesday** and another **Yes**. A path inside other
+  words, as in `Keep $.yes`, stays as written. Labels are limited to
   40 characters after filling. A missing, null or blank label hides the
   button and leaves the item text in place. If a refresh changes the
   label or value, tapping the old choice redraws the widget without saving.
@@ -581,11 +582,12 @@ Each block has a `type`. Labels take 40 characters, captions 80 and units 16.
   limits as `value`. Only `key`, `value` and `undo` accept paths in a page
   action. The key must resolve fully to 1–128 ASCII letters, digits,
   dots, underscores or hyphens and cannot be `.` or `..`. An invalid
-  key, a missing field or a duplicate key for the same button hides
-  that button. Values are strings limited to 500 characters.
-- A standalone page button briefly shows **Saved** on success. Without
-  Undo a repeated item disappears on tap. A failed save brings it back
-  with a reason. After a save the item stays hidden until it leaves
+  key or a missing field hides that button. If two items use the same
+  key, their buttons with that key are hidden. Values are strings limited
+  to 500 characters.
+- A standalone page button briefly shows **Saved** on success, or **Undo**
+  if it has one. Without Undo a repeated item disappears on tap. A failed
+  save brings it back with a reason. After a save the item stays hidden until it leaves
   the list or 24 hours pass. Use a different key each day for recurring
   items. Saves require the widget's dashboard and profile to be active.
 

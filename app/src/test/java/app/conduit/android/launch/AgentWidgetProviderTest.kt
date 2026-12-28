@@ -1053,6 +1053,11 @@ class AgentWidgetProviderTest {
         repeat(2) { provider.onReceive(context, after) }
         assertEquals("Saving…", inflate(appWidgetId).findViewById<TextView>(R.id.widget_agent_footer).text)
         assertEquals(1, jobs().size)
+        // Not for ever, if the app was stopped before the save could run.
+        val saving = AgentWidgetStore.get(context, record.id)!!.state.saving
+        AgentWidgetStore.updateState(context, record.id) { it.copy(saving = saving.mapValues { 1L }) }
+        assertEquals("Tap to refresh", inflate(appWidgetId).findViewById<TextView>(R.id.widget_agent_footer).text)
+        AgentWidgetStore.updateState(context, record.id) { it.copy(saving = saving) }
         server.use {
             it.enqueue(MockResponse().setBody("{}"))
             AgentWidgetJobService.savePage(context, app, jobs().single().extras)
@@ -2429,6 +2434,22 @@ class AgentWidgetProviderTest {
             assertEquals(if (rtl) edge.left else edge.right, if (rtl) done.left else done.right)
             assertFalse(android.graphics.Rect.intersects(edge, pill("Undo", 14)))
         }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun aTallerWideWidgetKeepsTheFirstItemOfEitherHalf() {
+        val spec = AgentWidgetParse.parse("""{"title":"Day","data":{"items":[{"name":"Water the ferns"}],"asks":[{"name":"Is the spare room free for the whole weekend?"}]},"blocks":[
+            {"type":"repeat","items":"$.items","text":"$.name","buttons":[{"label":"Done","action":{"kind":"refresh"}}]},
+            {"type":"repeat","side":"right","place":"bottom","items":"$.asks","text":"$.name","caption":"From the neighbours","buttons":[
+                {"label":"Monday","action":{"kind":"refresh"}},{"label":"Unquestionably","action":{"kind":"refresh"}}]}]}""")!!
+        val record = AgentWidgetRecord("day", spec, "dash", "default")
+        val shown = (131..420 step 3).map { height ->
+            drawPlacement(context, record, 640, height).descendants.filterIsInstance<TextView>()
+                .filter { it.width > 0 && it.onScreen() }.map { it.text.toString() }.toSet().let { ("Done" in it) to ("Monday" in it) }
+        }
+        assertEquals("$shown", true to true, shown.last())
+        assertTrue("$shown", shown.zipWithNext().all { (a, b) -> (!a.first || b.first) && (!a.second || b.second) })
     }
 
     @Test

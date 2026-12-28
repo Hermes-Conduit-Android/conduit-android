@@ -224,7 +224,8 @@ private fun PicturePreview(record: AgentWidgetRecord, width: Float, name: String
     val spec = record.spec
     val context = LocalContext.current
     val frames = remember(record) { AgentWidgetPictures.frames(record, record.shown) }
-    val names = frames.values.mapTo(mutableSetOf()) { it.name } + listOfNotNull(name)
+    // Every icon, so the request never depends on a health total.
+    val names = spec.layout.values.mapNotNullTo(mutableSetOf()) { it.icon?.picture } + listOfNotNull(name)
     var attempt by remember(record, names) { mutableStateOf(0) }
     var height by remember(width) { mutableStateOf(0) }
     val sources by produceState<Map<String, Bitmap>?>(null, record, names, attempt) {

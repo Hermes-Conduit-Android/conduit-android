@@ -2189,7 +2189,10 @@ internal suspend fun resolveLinkedBotChat(
     if (stillActive?.invoke() == false) return null
     val gateway = object : BotChatGateway {
         override suspend fun find(profile: String) = connection.findBotChatSession(profile)
-        override suspend fun create(profile: String) = connection.createBotChat(profile)
+        override suspend fun create(profile: String): String? {
+            check(stillActive?.invoke() != false) { "The dashboard changed" }
+            return connection.createBotChat(profile)
+        }
     }
     val storedId = try {
         BotChatOpener(gateway).open(bot).getOrNull()

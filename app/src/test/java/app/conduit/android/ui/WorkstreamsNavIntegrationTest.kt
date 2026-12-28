@@ -376,6 +376,18 @@ class WorkstreamsNavIntegrationTest {
     }
 
     @Test
+    fun botLinkMakesNoChatOnADashboardSwitchedToMeanwhile() = runTest {
+        val conn = FakeConnection().apply {
+            state.value = SocketState.Open
+            botRosterResult = BotRosterSnapshot(bots = listOf(BotProfile(name = "garden")))
+            botChatRows = emptyList()
+        }
+        assertNull(resolveLinkedBotChat(conn, "garden") { conn.botChatFindCalls.isEmpty() })
+        assertEquals(1, conn.botChatFindCalls.size)
+        assertTrue(conn.botChatCreateCalls.isEmpty())
+    }
+
+    @Test
     fun widgetPageWaitsForOpenAndChecksTheDashboardAfterTheWait() = runTest {
         val conn = FakeConnection().apply { state.value = SocketState.Connecting }
         var active = "garden"
