@@ -182,12 +182,13 @@ object WaitingApprovalHandoff {
     internal fun clear() = synchronized(lock) { pending.clear() }
 }
 
-/** A chat or group room the user just opened. */
+/** A chat or group room the user just opened, or with [includeWaiting] removed. */
 data class OpenedChat(
     val profile: String?,
     val sessionIds: Collection<String> = emptyList(),
     val workRef: String? = null,
     val roomId: String? = null,
+    val includeWaiting: Boolean = false,
 )
 
 /**
@@ -313,11 +314,17 @@ object VisibleChat {
             (overlay == null && !isWaiting && matchesSurface(beside, incomingIds, cleanProfile, cleanWork, cleanDash))
     }
 
-    /** Whether [alert] is about the chat or room just [opened]: the rules of [matches], with it as the one shown. */
-    fun isAbout(alert: DirectAlert, opened: OpenedChat): Boolean {
+    /**
+     * Whether opening [opened] settles [alert]: the rules of [matches], with it as the one shown. An approval or
+     * question is settled only by the screen that can answer it, not by the overlay, a pane beside or a work row.
+     */
+    fun settles(opened: OpenedChat, alert: DirectAlert): Boolean {
         val room = (alert.roomId ?: (alert.room?.get("id") as? JsonPrimitive)?.contentOrNull).clean()
-        if (room != null) return room.equals(opened.roomId.clean(), ignoreCase = true)
         val ids = (listOfNotNull(alert.sessionId, alert.durableSessionId) + alert.sessionIds).cleanSet()
+        if (!opened.includeWaiting && alert.type in NotificationTracker.WAITING_TYPES &&
+            !matches(null, null, alert.profile, ids.toList(), alert.workRef, room, isWaiting = true)
+        ) return false
+        if (room != null) return room.equals(opened.roomId.clean(), ignoreCase = true)
         val surface = buildShown(opened.sessionIds, opened.profile, opened.workRef, null, null)
         return matchesSurface(surface, ids, alert.profile.clean(), alert.workRef.clean(), null)
     }
@@ -403,7 +410,7 @@ class PushNotifier(
         workRef: String? = null,
         includeWaiting: Boolean = false,
     ) = cancelTrackedKeys {
-        onChatOpened(OpenedChat(profile, sessionIds, workRef))
+        onChatOpened(OpenedChat(profile, sessionIds, workRef, includeWaiting = includeWaiting))
         val effectiveProfile = profile.clean() ?: DirectHostPushWatcher.DEFAULT_PROFILE
         val cleanSessions = sessionIds.cleanSet()
         val botKey = if (cleanSessions.any { it in canonicalBotChatIdsProvider(effectiveProfile) }) {
@@ -451,7 +458,7 @@ class PushNotifier(
     /** Clears notifications for group room [roomId]: non-waiting on view, invites-only on answer, all on disband. */
     fun clearForRoom(roomId: String, includeWaiting: Boolean = false, invitesOnly: Boolean = false) =
         cancelTracked {
-            onChatOpened(OpenedChat(profile = null, roomId = roomId))
+            onChatOpened(OpenedChat(profile = null, roomId = roomId, includeWaiting = includeWaiting))
             tracker.takeForRoom(roomId, includeWaiting, invitesOnly, dashboardIdProvider())
         }
 

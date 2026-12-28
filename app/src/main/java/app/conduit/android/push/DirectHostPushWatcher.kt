@@ -412,7 +412,7 @@ class DirectHostPushWatcher(
 
     /** A chat or room was opened: its held alerts count as seen now, so no sweep, running or later, shows them. */
     fun chatOpened(opened: OpenedChat) {
-        heldAlerts.values.filter { VisibleChat.isAbout(it, opened) }.forEach {
+        heldAlerts.values.filter { VisibleChat.settles(opened, it) }.forEach {
             claimScoped(it.id)
             heldAlerts.remove(it.id)
         }

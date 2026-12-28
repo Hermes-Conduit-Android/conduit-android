@@ -249,10 +249,36 @@ class HeldDirectAlertTest {
         inUse = true
         sweep()
         assertEquals(0, shown())
+        VisibleChat.showRoom("room-1")
         notifier.clearForRoom("room-1")
+        VisibleChat.clearRoom()
         inUse = false
         sweep()
         assertEquals(0, shown())
+    }
+
+    @Test fun `a held approval waits for the chat that can answer it, not the overlay or a work row`() = scene {
+        waiting = approval
+        inUse = true
+        sweep()
+        VisibleChat.showOverlay("chat-a", "chat-a", "default")
+        notifier.clearForChat("default", listOf("chat-a"))
+        VisibleChat.clearOverlay()
+        notifier.clearForChat("default", listOf("chat-a"))
+        inUse = false
+        sweep()
+        assertEquals("still to answer", 1, shown())
+
+        manager.cancelAll()
+        waiting = approval.replace("req-1", "req-3")
+        inUse = true
+        sweep()
+        VisibleChat.show(live = "chat-a", stored = "chat-a", profile = "default")
+        notifier.clearForChat("default", listOf("chat-a"))
+        VisibleChat.clear()
+        inUse = false
+        sweep()
+        assertEquals("its chat was opened", 0, shown())
     }
 
     @Test fun `leaving and returning twice shows it once, and so does a restart`() = scene {
