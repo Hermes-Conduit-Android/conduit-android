@@ -67,6 +67,7 @@ data class LocationSpotWatch(
 
     companion object {
         val INTENTS: Set<String> = setOf("opportunity", "errand", "arrival")
+        /** The most the host lists (`pulse_spots.py` `MAX_WATCHES`). */
         const val MAX_COUNT = 6
         const val MAX_QUERY_LENGTH = 40
         /** What the host's circles can be: it keeps within this anyway. */
@@ -182,7 +183,7 @@ data class LocationSpotEntry(
     companion object {
         const val MAX_NAME_LENGTH = 120
 
-        /** Kept for the next batch at most; older ones aren't news. */
+        /** Kept for the next batch at most: the host reads no more of one (`location_store.py` `MAX_SPOT_ENTRIES`). */
         const val MAX_UNSENT = 20
 
         fun fromStoredJson(value: JsonElement?): LocationSpotEntry? {

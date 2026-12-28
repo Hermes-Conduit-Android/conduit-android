@@ -183,16 +183,16 @@ class ChatModelPickerSheetUiTest {
     }
 
     @Test
-    fun `recent shows three models, without the pinned and the one in use`() {
-        val recent = listOf("alpha-1", "alpha-2", "alpha-3", "alpha-4", "alpha-5", "alpha-6")
+    fun `recent shows five models, without the pinned and the one in use`() {
+        val recent = (1..8).map { "alpha-$it" }
         savePicks(ModelQuickPicks(listOf(ModelQuickPick("alpha", "alpha-2")), recent.map { ModelQuickPick("alpha", it) }))
         ModelPickerPrefs.saveCollapsedProviders(context, null, setOf("alpha", "beta"))
-        mount(provider("Alpha", 6), provider("Beta", 3))
+        mount(provider("Alpha", 8), provider("Beta", 3))
 
         // Only pinned and recent rows name their provider next to the model.
         fun listed(n: Int) = composeRule.onAllNodesWithText("Alpha · alpha-$n").fetchSemanticsNodes().size
-        scrollTo(hasText("Alpha 5"))
-        assertEquals(listOf(0, 1, 1, 1, 1, 0), (1..6).map { listed(it) })
+        scrollTo(hasText("Pinned"))
+        assertEquals(listOf(0, 1, 1, 1, 1, 1, 1, 0), (1..8).map { listed(it) })
     }
 
     @Test

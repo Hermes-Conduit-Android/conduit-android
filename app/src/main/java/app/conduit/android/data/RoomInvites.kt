@@ -163,6 +163,7 @@ object RoomInviteRows {
 
 /** How many of your bots the join card brings (iOS `RoomInviteLimits`). */
 object RoomInviteLimits {
+    /** The host refuses more: a room has six agents, and one is the inviter's (`room_invites.py`). */
     const val MAX_AGENTS = 5
 
     fun canPick(picked: Int, places: Int): Boolean = picked < minOf(places, MAX_AGENTS)

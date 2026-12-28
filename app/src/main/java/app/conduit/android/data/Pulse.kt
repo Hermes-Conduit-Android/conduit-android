@@ -171,6 +171,7 @@ data class PulseNight(val start: Int, val end: Int) {
 
 /** Report times as Pulse keeps them: "HH:MM" (iOS `PulseReportTime`). */
 object PulseReportTime {
+    /** The host refuses more (`pulse_control.py`). */
     const val MAX_COUNT = 12
 
     /** Minutes after midnight, or null for anything but "HH:MM". */

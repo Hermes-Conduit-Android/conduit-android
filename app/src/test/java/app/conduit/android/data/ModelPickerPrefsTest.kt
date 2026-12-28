@@ -131,12 +131,12 @@ class ModelPickerPrefsTest {
 
     @Test
     fun `recordSwitch dedupes against existing entries and caps the recent list`() {
-        val existing = (1..8).map { ModelQuickPick("p", "m$it") }
+        val existing = (1..20).map { ModelQuickPick("p", "m$it") }
         val picks = ModelQuickPicks(pinned = listOf(ModelQuickPick("p", "pin")), recent = existing)
 
         val deduped = picks.recordSwitch(to = existing[4], from = existing[1])
         assertEquals(
-            listOf("m2", "m5", "m1", "m3", "m4", "m6", "m7", "m8"),
+            listOf("m2", "m5", "m1", "m3", "m4") + (6..20).map { "m$it" },
             deduped.recent.map { it.model },
         )
 
@@ -145,11 +145,11 @@ class ModelPickerPrefsTest {
             from = ModelQuickPick("p", "new-from"),
         )
         assertEquals(
-            listOf("new-from", "new-to", "m1", "m2", "m3", "m4", "m5", "m6"),
+            listOf("new-from", "new-to") + (1..18).map { "m$it" },
             capped.recent.map { it.model },
         )
-        assertEquals(8, capped.recent.size)
-        assertEquals(8, ModelQuickPicks.RECENT_LIMIT)
+        assertEquals(20, capped.recent.size)
+        assertEquals(20, ModelQuickPicks.RECENT_LIMIT)
         assertEquals(picks.pinned, capped.pinned)
     }
 
@@ -175,7 +175,7 @@ class ModelPickerPrefsTest {
     }
 
     @Test
-    fun `recentRows excludes pinned and current entries and caps at three`() {
+    fun `recentRows excludes pinned and current entries and caps at five`() {
         val pinned = ModelQuickPick("p", "pin")
         val recent = listOf(
             ModelQuickPick("p", "r1"),
@@ -184,14 +184,16 @@ class ModelPickerPrefsTest {
             ModelQuickPick("p", "r2"),
             ModelQuickPick("p", "r3"),
             ModelQuickPick("p", "r4"),
+            ModelQuickPick("p", "r5"),
+            ModelQuickPick("p", "r6"),
         )
         val picks = ModelQuickPicks(pinned = listOf(pinned), recent = recent)
 
         assertEquals(
-            listOf("r1", "r2", "r3"),
+            listOf("r1", "r2", "r3", "r4", "r5"),
             picks.recentRows(ModelQuickPick("P", "cur")).map { it.model },
         )
-        assertEquals(3, ModelQuickPicks.RECENT_SHOWN)
+        assertEquals(5, ModelQuickPicks.RECENT_SHOWN)
     }
 
     @Test
