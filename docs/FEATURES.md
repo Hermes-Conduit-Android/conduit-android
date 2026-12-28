@@ -582,11 +582,12 @@ Each block has a `type`. Labels take 40 characters, captions 80 and units 16.
   limits as `value`. Only `key`, `value` and `undo` accept paths in a page
   action. The key must resolve fully to 1–128 ASCII letters, digits,
   dots, underscores or hyphens and cannot be `.` or `..`. An invalid
-  key or a missing field hides that button. If two items use the same
-  key, their buttons with that key are hidden. Values are strings limited
-  to 500 characters.
-- A standalone page button briefly shows **Saved** on success, or **Undo**
-  if it has one. Without Undo a repeated item disappears on tap. A failed
+  key or a missing field hides that button. If two items in the same
+  repeat block use the same key, their buttons with that key are hidden.
+  Values are strings limited to 500 characters.
+- A standalone page button briefly shows **Saved** on success. One with
+  `undo` shows **Undo** on tap instead, before the save has finished.
+  Without Undo a repeated item disappears on tap. A failed
   save brings it back with a reason. After a save the item stays hidden until it leaves
   the list or 24 hours pass. Use a different key each day for recurring
   items. Saves require the widget's dashboard and profile to be active.

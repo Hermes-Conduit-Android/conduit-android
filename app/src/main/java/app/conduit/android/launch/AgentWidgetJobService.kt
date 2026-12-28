@@ -272,14 +272,20 @@ class AgentWidgetJobService : JobService() {
             val pending = scheduler(context)?.allPendingJobs.orEmpty().firstOrNull {
                 it.id != JOB_ID_REFRESH_NOW && it.extras.getString(AgentWidgetProvider.EXTRA_NONCE) == record.nonce && !it.extras.containsKey(EXTRA_ACTION_KEY)
             }
-            scheduleRefresh(context, record.id, jobId = pending?.id ?: nextActionJobId(context), nonce = record.nonce, keepError = keepError, pageOnly = true)
+            val scheduled = runCatching {
+                scheduleRefresh(context, record.id, jobId = pending?.id ?: nextActionJobId(context), nonce = record.nonce, keepError = keepError, pageOnly = true)
+            }.getOrDefault(false)
+            if (!scheduled) {
+                AgentWidgetStore.updateState(context, record.id, record.nonce) { it.copy(error = it.error ?: tr("Couldn't refresh. Tap to try again.")) }
+                AgentWidgetProvider.refreshRecord(context, record.id)
+            }
         }
 
         private fun scheduleRefresh(
             context: Context, widgetId: String?, manual: Boolean = false,
             jobId: Int = JOB_ID_REFRESH_NOW, nonce: String? = null, keepError: String? = null, pageOnly: Boolean = false,
-        ) {
-            val s = scheduler(context) ?: return
+        ): Boolean {
+            val s = scheduler(context) ?: return false
             if (manual && widgetId != null) showRefreshing(context.applicationContext, widgetId)
             val extras = PersistableBundle().apply {
                 widgetId?.let { putString(AgentWidgetProvider.EXTRA_WIDGET_ID, it) }
@@ -294,7 +300,7 @@ class AgentWidgetJobService : JobService() {
                 .setExtras(extras)
                 .setOverrideDeadline(1_000L)
                 .build()
-            s.schedule(info)
+            return s.schedule(info) == JobScheduler.RESULT_SUCCESS
         }
 
         /** Reserve each key before scheduling so another tap cannot queue it twice. */

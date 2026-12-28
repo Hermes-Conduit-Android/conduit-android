@@ -691,12 +691,18 @@ class AgentWidgetProvider : AppWidgetProvider() {
             // The footer can grow when rows are dropped. Only remeasure a headline
             // that needs to give up its caption and use the full width.
             var noAnswers = false
+            fun above() = columns.maxOf { col -> col.firstOrNull { it.item != null }?.takeIf { !it.bottom }?.height ?: 0 }
+            val fullAbove = above()
             fun fit(): List<List<Line>> {
+                // A first item at the foot of one half waits until it fits below the first item of the other at its
+                // full height, even while that one is shortened or left out. So neither goes when the widget grows.
+                val above = maxOf(fullAbove, above())
                 for (column in columns) {
                     val index = column.indexOfFirst { it.item != null }
                     val first = column.getOrNull(index)
                     val item = first?.item
-                    if (item?.headline == true && first.height > room()) {
+                    fun space() = if (first?.bottom == true) room() - above else room()
+                    if (item?.headline == true && first.height > space()) {
                         val small = item.copy(headline = false, caption = null)
                         column[index] = line(listOf(small), short = true).single()
                         if (shell != null && column[index].height > room()) {
@@ -706,9 +712,9 @@ class AgentWidgetProvider : AppWidgetProvider() {
                             shell.measure(exact(placementWidth), exact(height))
                         }
                         val short = column[index]
-                        if (item.buttons.isNotEmpty() && (short.item?.buttons.isNullOrEmpty() || short.height > room())) {
+                        if (item.buttons.isNotEmpty() && (short.item?.buttons.isNullOrEmpty() || short.height > space())) {
                             noAnswers = true
-                            column[index] = line(listOf(item.copy(buttons = emptyList()))).single().takeIf { it.height <= room() }
+                            column[index] = line(listOf(item.copy(buttons = emptyList()))).single().takeIf { it.height <= space() }
                                 ?: line(listOf(small.copy(buttons = emptyList())), short = true).single()
                         }
                     }
@@ -719,10 +725,6 @@ class AgentWidgetProvider : AppWidgetProvider() {
                     val reserved = first?.height ?: 0
                     val headline = col.firstOrNull { it.headline && it.height <= room() - reserved }
                     (if (first?.bottom == false) reserved else 0) + (headline?.height ?: 0)
-                }
-                // A first item at the foot of one half waits until it fits below the first item of the other.
-                val above = columns.maxOf { col ->
-                    col.firstOrNull { it.item != null }?.takeIf { !it.bottom && it.height <= room() }?.height ?: 0
                 }
                 val fitted = columns.map { fitLines(it, room(), modern, if (split) room() - priority else room(), room() - above) }
                 if (!split) return fitted

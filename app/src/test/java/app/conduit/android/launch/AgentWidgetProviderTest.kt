@@ -1583,6 +1583,30 @@ class AgentWidgetProviderTest {
     }
 
     @Test
+    fun aRereadThatCannotStartAfterASaveSaysSo() = runBlocking {
+        MockWebServer().use { server ->
+            val app = signedInApp(Credentials(server.url("/").toString(), AuthMode.Token("test")))
+            val records = List(2) {
+                AgentWidgetStore.createOrUpdate(
+                    context, reversible.copy(title = "Day $it", binding = todayWidget.binding), app.dashboardRegistry.activeId()!!, "default",
+                ).also { record -> AgentWidgetStore.bind(context, appWidgetId + it, record.id) }
+            }
+            AgentWidgetProvider().onReceive(context, tap(inflate(appWidgetId).findViewById(R.id.agent_repeat_first)))
+            val save = jobs().single()
+            val scheduler = Shadows.shadowOf(context.getSystemService(JobScheduler::class.java)!!)
+            for (id in 42200 until 42700) scheduler.failOnJob(id)
+            server.enqueue(MockResponse().setBody("{}"))
+            AgentWidgetJobService.savePage(context, app, save.extras)
+            for ((i, record) in records.withIndex()) {
+                val state = AgentWidgetStore.get(context, record.id)!!.state
+                assertTrue(state.saving.isEmpty())
+                assertEquals("Couldn't refresh. Tap to try again.", state.error)
+                assertTrue(inflate(appWidgetId + i).findViewById<TextView>(R.id.widget_agent_footer).text.contains("Couldn't refresh"))
+            }
+        }
+    }
+
+    @Test
     fun aManualRefreshIsOnlyForTheWidgetThatWasTapped() {
         val spec = AgentWidgetParse.parse("""{"title":"Day","blocks":[{"type":"button","label":"Again","action":{"kind":"refresh"}}]}""")!!
         val record = AgentWidgetStore.createOrUpdate(context, spec, "dash", "default")
@@ -2439,17 +2463,25 @@ class AgentWidgetProviderTest {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun aTallerWideWidgetKeepsTheFirstItemOfEitherHalf() {
-        val spec = AgentWidgetParse.parse("""{"title":"Day","data":{"items":[{"name":"Water the ferns"}],"asks":[{"name":"Is the spare room free for the whole weekend?"}]},"blocks":[
-            {"type":"repeat","items":"$.items","text":"$.name","buttons":[{"label":"Done","action":{"kind":"refresh"}}]},
-            {"type":"repeat","side":"right","place":"bottom","items":"$.asks","text":"$.name","caption":"From the neighbours","buttons":[
-                {"label":"Monday","action":{"kind":"refresh"}},{"label":"Unquestionably","action":{"kind":"refresh"}}]}]}""")!!
-        val record = AgentWidgetRecord("day", spec, "dash", "default")
-        val shown = (131..420 step 3).map { height ->
-            drawPlacement(context, record, 640, height).descendants.filterIsInstance<TextView>()
-                .filter { it.width > 0 && it.onScreen() }.map { it.text.toString() }.toSet().let { ("Done" in it) to ("Monday" in it) }
+        val fern = "Water the ferns"
+        val room = "Is the spare room free for the whole weekend?"
+        val styles = listOf("plain", "headline")
+        for (leftOnTop in listOf(true, false)) for (left in styles) for (right in styles) {
+            fun look(style: String, top: Boolean) = (if (style == "headline") "\"style\":\"headline\"," else "") + if (top) "" else "\"place\":\"bottom\","
+            val spec = AgentWidgetParse.parse("""{"title":"Day","data":{"items":[{}]},"blocks":[
+                {"type":"repeat",${look(left, leftOnTop)}"items":"$.items","text":"$fern","caption":"On the balcony","buttons":[{"label":"Done","action":{"kind":"refresh"}}]},
+                {"type":"repeat","side":"right",${look(right, !leftOnTop)}"items":"$.items","text":"$room","caption":"From the neighbours","buttons":[
+                    {"label":"Monday","action":{"kind":"refresh"}},{"label":"Unquestionably","action":{"kind":"refresh"}}]}]}""")!!
+            val record = AgentWidgetRecord("day", spec, "dash", "default")
+            val shown = (131..420 step 4).map { height ->
+                val words = drawPlacement(context, record, 640, height).descendants.filterIsInstance<TextView>()
+                    .filter { it.width > 0 && it.onScreen() }.map { it.text.toString() }.toList()
+                words.any { fern in it } to words.any { room in it }
+            }
+            val case = "left on top $leftOnTop, $left and $right: $shown"
+            assertEquals(case, true to true, shown.last())
+            assertTrue(case, shown.zipWithNext().all { (a, b) -> (!a.first || b.first) && (!a.second || b.second) })
         }
-        assertEquals("$shown", true to true, shown.last())
-        assertTrue("$shown", shown.zipWithNext().all { (a, b) -> (!a.first || b.first) && (!a.second || b.second) })
     }
 
     @Test
