@@ -64,6 +64,10 @@ class ReplySpeaker(
     /** The reply being spoken is still being written: its [Stream] has not been told to finish. */
     val takesWords: Boolean get() = current?.takesWords == true
 
+    /** Read-only progress for the assistant bubble. Null while sound is playing. */
+    internal fun drainedPosition(previous: Long?): Long? =
+        deviceStream?.let { if (it.sounding) null else 0L } ?: pcm?.drainedPosition(previous)
+
     /** 0..1, the streamed PCM voice level while playing; 0 for other audio paths. */
     val outputLevel: Float get() = synchronized(playerLock) { pcm?.outputLevel ?: 0f }
 
@@ -553,6 +557,7 @@ class ReplySpeaker(
         @Volatile private var terminal = false
         @Volatile private var error: Throwable? = null
         @Volatile private var activeUtterance: String? = null
+        var sounding = false; private set
         private var serial = 0
         @Volatile private var spoken = false
         private val done = CompletableDeferred<Boolean>()
@@ -622,6 +627,7 @@ class ReplySpeaker(
         }
 
         internal fun pause() {
+            sounding = false
             activeUtterance = null
             if (deviceStream === this) runCatching { tts?.stop() }
         }
@@ -632,11 +638,13 @@ class ReplySpeaker(
 
         internal fun onUtteranceStart(id: String?) {
             if (!isActive() || isPaused || id == null || id != activeUtterance) return
+            sounding = true
             started(gen)
         }
 
         internal fun onUtteranceDone(id: String?) {
             if (!isActive() || isPaused || id == null || id != activeUtterance) return
+            sounding = false
             activeUtterance = null
             index++
             speakNext()
@@ -655,6 +663,7 @@ class ReplySpeaker(
             if (terminal) return
             terminal = true
             this.error = error
+            sounding = false
             activeUtterance = null
             if (deviceStream === this) runCatching { tts?.stop() }
             done.completeExceptionally(error)

@@ -609,7 +609,10 @@ plus the translucent `AssistantActivity` (`ACTION_ASSIST`/`ACTION_VOICE_COMMAND`
   setting is on and Android's permission is given; a hold brings the waiting task forward. Minimizing shows it at
   once, for the overlay to shrink into, and counts as out of sight before Android stops the activity. After a swipe up, `ReadAloudController.handBack` returns the speaker it
   adopted: a new assistant then opens the stored chat instead of a fresh one. The picture comes from
-  `NotificationAvatarCache` and is drawn once; only the ring redraws, and only while thinking, speaking or hearing a voice with motion allowed.
+  `NotificationAvatarCache` and is drawn once. The ring and badge share a view. Only the ring moves, including two pulses
+  when a card needs attention. While a reply is still being written and spoken, the bubble checks the PCM queue and
+  playback head or the phone's utterance callbacks. A second without more sound changes only the bubble to thinking.
+  The voice loop and media controls still see the same playing reply.
   Android hides the window on the lock screen and wherever an app refuses overlays.
 - **Talking from the bubble.** `AssistantActivity.bubbleTapped` runs `AssistantDictationController.talk`: one capture while away,
   which `listen()` still refuses everywhere else. The keyboard view has a controller too, active only for this. Android silences

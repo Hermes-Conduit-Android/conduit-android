@@ -10,10 +10,12 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.Process
 import android.os.SystemClock
+import android.provider.Settings
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.view.MotionEvent
+import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
@@ -25,6 +27,7 @@ import app.conduit.android.*
 import app.conduit.android.data.AppStrings
 import app.conduit.android.data.ChatIds
 import app.conduit.android.data.Credentials
+import app.conduit.android.net.SocketState
 import app.conduit.android.phone.PhoneChange
 import app.conduit.android.phone.PhoneChangePrompt
 import app.conduit.android.proto.Approval
@@ -37,6 +40,7 @@ import app.conduit.android.ui.*
 import app.conduit.android.ui.orbs.OrbClock
 import app.conduit.android.voice.DictationEngine
 import app.conduit.android.voice.ReplyMediaService
+import app.conduit.android.voice.ReplySpeaker
 import app.conduit.android.voice.ReplyState
 import app.conduit.android.voice.TurnPause
 import java.security.Provider
@@ -280,6 +284,99 @@ class AssistantSpeechWiringTest {
         connection.events.tryEmit(StreamEvent.MessageComplete("live-7", "a9", "Take the sturdy ones.")); pass(1_000)
     }
 
+    @Test fun `only the minimize button keeps an empty chat and a tap talks in it`() = whileSpeaking { controller, speech ->
+        shown = controller
+        allowBubble(); speech.stop(); settle()
+        val chat = controller.get().session
+        assertTrue(chat!!.chat.state.value.messages.isEmpty())
+        rule.onNode(hasClickLabel("Close assistant")).assertExists()
+        tap("Minimize to bubble"); pass(1_000); leave(controller)
+        assertEquals("Ready", bubble.stateDescription)
+        while (nextService() != null) {}
+        tapBubble(); answerMic(); says("What about shoes?")
+        assertSame(chat, controller.get().session)
+        assertEquals("What about shoes?", connection.sendCalls.single().second)
+    }
+
+    @Test fun `tapping outside an empty assistant closes it even with the button available`() = whileSpeaking { controller, speech ->
+        allowBubble(); speech.stop(); settle()
+        rule.onNodeWithContentDescription("Minimize to bubble").assertExists()
+        rule.onNode(hasClickLabel("Close assistant")).performSemanticsAction(SemanticsActions.OnClick); settle(); pass(1_000)
+        assertTrue(controller.get().isFinishing); assertNull(label(controller))
+    }
+
+    @Test fun `a silent picture opens on tap and a new turn clears it`() = whileSpeaking { controller, _ ->
+        shown = controller
+        allowBubble(); ask(controller)
+        connection.events.tryEmit(StreamEvent.MessageComplete("live-7", "a1", "MEDIA:/tmp/picture.png")); pass(500)
+        assertEquals("Hermes · Answer ready", label(controller)); assertEquals("Open", tapAction())
+        opened(); tapBubble(); assertTrue(opened())
+        write("Another answer")
+        assertEquals("Hermes · Thinking", label(controller)); assertEquals("Talk", tapAction())
+    }
+
+    @Test fun `a turn error opens on tap and clears on return`() = behindBubble { _, _ ->
+        connection.events.tryEmit(StreamEvent.Error("live-7", "failed")); pass(300)
+        assertEquals("Hermes · Something went wrong.", label(shown!!)); assertEquals("Open", tapAction())
+        tapBubble(); assertTrue(opened()); assertNull(nextService())
+        comeBack(shown!!, button); leave(shown!!)
+        assertEquals("Hermes", label(shown!!))
+    }
+
+    @Test fun `a lost connection shows an error until the next turn`() = behindBubble { _, _ ->
+        connection.state.value = SocketState.Closed; pass(100)
+        assertEquals("Hermes · Something went wrong.", label(shown!!))
+        connection.state.value = SocketState.Open; write("New turn")
+        assertEquals("Hermes · Thinking", label(shown!!))
+    }
+
+    @Test fun `the bubble thinks between sounds without changing playback and stays ready after the end`() = whileSpeaking { controller, _ ->
+        allowBubble(); ask(controller)
+        val activity = controller.get()
+        val speaker = FakeSpeaker()
+        val speech = AssistantSpeech(speaker)
+        activity.activeSpeech = speech; speech.onChange = activity::syncReply
+        val reply = speech.speak("One.", true, 1f, isWhole = false)
+        assertEquals("Hermes · Speaking", label(controller))
+        speaker.drained = 50
+        var duringPause: String? = null
+        activity.bubble!!.view!!.postDelayed({ duringPause = label(controller) }, 800)
+        pass(1_200)
+        assertEquals("Hermes · Speaking", duringPause)
+        assertEquals("Hermes · Thinking", label(controller)); assertEquals(ReplyState.Playing, now.state)
+        reply.append(" Two."); pass(200); assertEquals("Hermes · Thinking", label(controller))
+        speaker.drained = null; pass(150); assertEquals("Hermes · Speaking", label(controller))
+        activity.activeTurn!!.end(); answer()
+        reply.finish(); speaker.finish()
+        assertEquals("Ready", activity.bubble!!.view!!.stateDescription)
+    }
+
+    @Test fun `a failed or prematurely finished voice leaves the written answer ready`() = whileSpeaking { controller, _ ->
+        allowBubble(); ask(controller)
+        val activity = controller.get()
+        activity.activeTurn!!.end()
+        val speaker = FakeSpeaker()
+        val speech = AssistantSpeech(speaker)
+        activity.activeSpeech = speech; speech.onChange = activity::syncReply
+        speech.speak("One.", true, 1f, isWhole = false)
+        speaker.finish()
+        answer(); assertEquals("Hermes · Answer ready", label(controller))
+        write("Two.")
+        speech.speak("Two.", true, 1f)
+        speaker.finish(ReplySpeaker.Outcome.Failed("lost voice"))
+        answer(); assertEquals("Hermes · Answer ready", label(controller))
+    }
+
+    @Test fun `voice failure without an answer shows an error`() = whileSpeaking { controller, speech ->
+        allowBubble(); speech.stop()
+        val speaker = FakeSpeaker()
+        val voice = AssistantSpeech(speaker)
+        controller.get().activeSpeech = voice; voice.onChange = controller.get()::syncReply
+        voice.speak("One.", true, 1f); leave(controller)
+        speaker.finish(ReplySpeaker.Outcome.Failed("lost voice"))
+        assertEquals("Hermes · Something went wrong.", label(controller))
+    }
+
     @Test fun `the bubble says what the bot is doing, then that its answer is ready, until the chat is opened`() = whileSpeaking { controller, speech ->
         allowBubble(); ask(controller); assertEquals("Hermes · Thinking", label(controller))
         answer(); assertEquals("Hermes · Thinking", label(controller)) // Its voice is being made.
@@ -461,6 +558,29 @@ class AssistantSpeechWiringTest {
         app.appLock.lockIfNeeded(Credentials("https://hermes.example", mode = null, requireBiometric = true))
         rule.waitUntil(5_000) { pass(20); !app.readAloud.holdsAdopted } // The lock is noticed off the main thread.
         assertEquals(ReplyState.None, now.state)
+    }
+
+    @Test fun `needs you pulses twice only on entry and all motion stops with the screen or animations off`() = behindBubble { _, _ ->
+        bubble.show("Bot", BubbleLook.NeedsYou, "Open")
+        var secondPulse = false
+        bubble.postDelayed({
+            secondPulse = bubble.isMoving
+            bubble.show("Bot", BubbleLook.NeedsYou, "Open")
+        }, 1_200)
+        pass(2_200); assertTrue(secondPulse); assertFalse(bubble.isMoving)
+        bubble.onScreenStateChanged(View.SCREEN_STATE_OFF)
+        bubble.show("Bot", BubbleLook.Thinking, "Talk"); assertFalse(bubble.isMoving)
+        bubble.onScreenStateChanged(View.SCREEN_STATE_ON); assertTrue(bubble.isMoving)
+        val key = Settings.Global.ANIMATOR_DURATION_SCALE
+        try {
+            Settings.Global.putFloat(app.contentResolver, key, 0f); pass(100)
+            assertFalse(bubble.isMoving)
+            for (look in BubbleLook.entries) {
+                bubble.show("Bot", look, "Talk")
+                assertFalse(bubble.isMoving)
+            }
+        } finally { Settings.Global.putFloat(app.contentResolver, key, 1f) }
+        bubble.show("Bot", BubbleLook.NeedsYou, "Open"); assertTrue(bubble.isMoving)
     }
 
     @Test fun `Battery Saver stills the ring of a bubble already showing`() = whileSpeaking { controller, _ ->

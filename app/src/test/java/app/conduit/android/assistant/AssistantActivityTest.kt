@@ -3,7 +3,11 @@ package app.conduit.android.assistant
 import android.app.Application
 import android.app.KeyguardManager
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
 import android.os.Looper
+import android.view.View
 import android.view.WindowManager
 import app.conduit.android.MainActivity
 import app.conduit.android.data.*
@@ -26,6 +30,8 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowSettings
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
@@ -62,6 +68,78 @@ class AssistantActivityTest {
     }
 
     private fun withActivity(token: String, block: (AssistantActivity) -> Unit) = withController(token) { _, a -> block(a) }
+
+    @Test fun leavingAnEmptyChatWithoutMinimizingEndsIt() {
+        allowReady()
+        ShadowSettings.setCanDrawOverlays(true)
+        val controller = Robolectric.buildActivity(AssistantActivity::class.java, assistIntent("empty")).setup()
+        val activity = controller.get()
+        try {
+            activity.assistantPrefs.bubble = true
+            activity.session = AssistantSession(ChatViewModel(FakeConnection(), ChatIds("live", ""), ioDispatcher = Dispatchers.Unconfined), "default")
+            activity.syncReply()
+            assertTrue(activity.bubbleAllowed)
+            controller.pause().stop(); idle()
+            assertFalse(activity.isAway); assertNull(activity.bubble)
+        } finally {
+            activity.assistantPrefs.bubble = false
+            ShadowSettings.setCanDrawOverlays(false)
+            controller.destroy()
+        }
+    }
+
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "xxxhdpi")
+    @Test fun bubbleLooksAndActions() {
+        var taps = 0
+        var opens = 0
+        val bubble = AssistantBubble(app, AssistantPrefs(app), { null }, { taps++ }, { opens++ }, {})
+        val view = bubble.BubbleView()
+        val size = View.MeasureSpec.makeMeasureSpec(256, View.MeasureSpec.EXACTLY)
+        view.measure(size, size); view.layout(0, 0, 256, 256)
+        val image = Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888)
+        fun check(look: BubbleLook, label: String, ring: Long, width: Float, badge: Long, open: Boolean = false) {
+            view.show("Bot", look, "Talk")
+            assertEquals(label, look.label)
+            assertEquals(ring, look.ring); assertEquals(width, look.width); assertEquals(badge, look.badge)
+            assertEquals(1f, view.alpha)
+            view.onScreenStateChanged(View.SCREEN_STATE_OFF)
+            image.eraseColor(Color.TRANSPARENT)
+            view.draw(Canvas(image))
+            assertEquals(badge.toInt(), image.getPixel(212, 244))
+            val ink = when (look) {
+                BubbleLook.Ready -> Color.TRANSPARENT
+                BubbleLook.Speaking, BubbleLook.Paused -> 0xFF2A2008.toInt()
+                else -> Color.WHITE
+            }
+            val icon = when (look) {
+                BubbleLook.Starting, BubbleLook.Listening -> image.getPixel(212, 196)
+                BubbleLook.Speaking -> image.getPixel(205, 196)
+                BubbleLook.Paused -> image.getPixel(222, 212)
+                BubbleLook.NeedsYou, BubbleLook.Error -> image.getPixel(212, 231)
+                BubbleLook.AnswerReady -> image.getPixel(206, 224)
+                else -> image.getPixel(212, 212)
+            }
+            assertEquals(label, ink, icon)
+            view.onScreenStateChanged(View.SCREEN_STATE_ON)
+            if (look == BubbleLook.Ready) assertEquals(label, view.stateDescription)
+            else assertEquals("Bot · $label", view.contentDescription)
+            val action = view.createAccessibilityNodeInfo().actionList.last { it.id == android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK }
+            assertEquals(if (open) "Open" else "Talk", action.label)
+            taps = 0; opens = 0; view.performClick()
+            assertEquals(if (open) 1 else 0, opens); assertEquals(if (open) 0 else 1, taps)
+            if (look !in listOf(BubbleLook.Thinking, BubbleLook.Speaking, BubbleLook.NeedsYou)) assertFalse(view.isMoving)
+        }
+        check(BubbleLook.Ready, "Ready", 0, 0f, 0)
+        check(BubbleLook.Starting, "Starting microphone…", 0xFFA9C4FF, 3f, 0xFF9DB6EA)
+        check(BubbleLook.Listening, "Listening", 0xFF6194FA, 5f, 0xFF3F6FD8)
+        check(BubbleLook.Thinking, "Thinking", 0xFFA57BF7, 3.5f, 0xFF7A4BDC)
+        check(BubbleLook.Speaking, "Speaking", 0xFFF6C24E, 3.5f, 0xFFF6C24E)
+        check(BubbleLook.Paused, "Paused", 0xFFF6C24E, 3f, 0xFFE9CB85)
+        check(BubbleLook.NeedsYou, "Needs you", 0xFFF2682A, 4f, 0xFFD9501A, true)
+        check(BubbleLook.AnswerReady, "Answer ready", 0xFF35B871, 3f, 0xFF1E8E50, true)
+        check(BubbleLook.Error, "Something went wrong.", 0xFFE5484D, 3.5f, 0xFFC62F33, true)
+    }
 
     @Test fun signedOutShowsSignedOutStateWithoutStartingAConversation() {
         AssistantActivityTestHooks.signedIn = false; AssistantActivityTestHooks.locked = false
