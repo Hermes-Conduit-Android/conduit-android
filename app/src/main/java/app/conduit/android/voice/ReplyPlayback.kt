@@ -38,10 +38,14 @@ class ReplyPlayback(
         /** [byPerson] is false when sound may simply go on after an interruption. */
         fun resume(byPerson: Boolean)
         fun stop()
+        /** Only asked of a source that reports its progress. */
+        fun seekTo(ms: Long) {}
+        /** Back or forward 15 seconds, or a sentence. */
+        fun skip(forward: Boolean) {}
     }
 
-    /** [name] is all the media controls say about a reply: never its words. */
-    data class Now(val name: String = "", val state: ReplyState = ReplyState.None)
+    /** [name] is all the media controls say about a reply: never its words. Without [progress] it can't be moved about. */
+    data class Now(val name: String = "", val state: ReplyState = ReplyState.None, val progress: ReplyProgress? = null)
 
     private val _now = MutableStateFlow(Now())
     val now: StateFlow<Now> = _now.asStateFlow()
@@ -74,8 +78,8 @@ class ReplyPlayback(
         return try { take() } finally { handoffTo = null }
     }
 
-    fun report(from: Source, name: String, state: ReplyState) {
-        if (state == ReplyState.None) reports.remove(from) ?: return else reports[from] = Now(name, state)
+    fun report(from: Source, name: String, state: ReplyState, progress: ReplyProgress? = null) {
+        if (state == ReplyState.None) reports.remove(from) ?: return else reports[from] = Now(name, state, progress)
         // One voice at a time. A reply still being thought about isn't one yet, so it waits its turn.
         val replaced = if (state.isHeld) reports.filter { it.key !== from && it.value.state.isHeld }.keys else emptySet()
         reports.keys.removeAll(replaced)
@@ -92,6 +96,8 @@ class ReplyPlayback(
     fun pause() { resumeOnGain = false; source?.pause(); syncFocus() }
     fun resume() { source?.resume(byPerson = true) }
     fun stop() { source?.stop() }
+    fun seekTo(ms: Long) { source?.seekTo(ms) }
+    fun skip(forward: Boolean) { source?.skip(forward) }
 
     /** Ends a reply being read aloud; one still being thought about goes on. */
     fun stopSpeaking() { if (_now.value.state.isHeld) stop() }

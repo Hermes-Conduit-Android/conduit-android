@@ -448,7 +448,9 @@ phone (`ConduitApp`).
   `voice/SpeechServerSpeechStream.kt` speaks through the user's speech server over
   `/api/plugins/conduit_push/local-live/socket?mode=speak`, and `voice/FallbackSpeechStream.kt` drops back to one-shot
   `/api/audio/speak` and then on-device `TextToSpeech` before any audio played. `voice/ReplySpeaker.kt` plays streamed PCM16 through
-  `voice/PcmStreamPlayer.kt` (`AudioTrack` with live speed, pause/resume, bounded PCM queue, and clean drain), encoded fallback clips through
+  `voice/PcmStreamPlayer.kt` (`AudioTrack` with live speed, pause/resume, bounded PCM queue, and clean drain), or for a reply
+  begun with `onSeekable`, as only `ReadAloudController` does, `voice/KeptPcmPlayer.kt`, which also keeps the audio in an already
+  unlinked cache file so that it can be sought, encoded fallback clips through
   `MediaPlayer`, and phone speech through `TextToSpeech`; `voice/VoicePrefs.kt` stores `VoiceSpeechOutput` (`This phone`, `Hermes`,
   `Speech server`). Streaming speech sockets require `wss://` (or loopback) via `DashboardHttp.openSocket(..., requireSecure = true)`
   while existing display and live-relay sockets preserve private-network HTTP; speech-server sentences are buffered within a bounded

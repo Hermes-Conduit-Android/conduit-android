@@ -30,7 +30,7 @@ import kotlin.coroutines.resumeWithException
 /**
  * Speaks replies through iOS' layered speech pipeline: a [VoiceSpeechStream]
  * (Hermes `speak-stream`, the user's speech server, or on-device Android
- * `TextToSpeech`), with streamed PCM played by [PcmStreamPlayer], one-shot
+ * `TextToSpeech`), with streamed PCM played by a [PcmPlayer], one-shot
  * encoded fallback played by [MediaPlayer], and on-device `TextToSpeech`
  * render-tail pauses and speed changes supported. Main thread only, except
  * the stream callbacks from sockets.
@@ -70,6 +70,8 @@ class ReplySpeaker(
     @Volatile private var generation = 0L
     private var onStart: (() -> Unit)? = null
     private var onEnd: ((Outcome) -> Unit)? = null
+    /** Set for a reply that can be moved about: only its audio is kept. */
+    private var onSeekable: (() -> Unit)? = null
     private var output = VoiceSpeechOutput.OnDevice
     /** Read, as the same reply, once the words being read have ended. */
     private var afterwards = ""
@@ -79,7 +81,7 @@ class ReplySpeaker(
     private var current: Stream? = null
     private var activeVoiceStream: VoiceSpeechStream? = null
     private val playerLock = Any()
-    @Volatile private var pcm: PcmStreamPlayer? = null
+    @Volatile private var pcm: PcmPlayer? = null
     private var pcmDiscarded = false
     private var player: MediaPlayer? = null
     /** Paused or started while it still loads, a player fails: until then only [isPaused] changes. */
@@ -250,12 +252,25 @@ class ReplySpeaker(
         rate: Float,
         onStart: () -> Unit = {},
         onEnd: (Outcome) -> Unit,
+    ): Stream = beginStream(output, rate, null, onStart, onEnd)
+
+    /**
+     * With [onSeekable] the audio is kept, for [progress], [seekTo] and [skip]. It runs
+     * when [progress] changes other than by those or by time passing.
+     */
+    fun beginStream(
+        output: VoiceSpeechOutput,
+        rate: Float,
+        onSeekable: (() -> Unit)?,
+        onStart: () -> Unit,
+        onEnd: (Outcome) -> Unit,
     ): Stream {
         stop()
         this.rate = rate
         this.output = output
         this.onStart = onStart
         this.onEnd = onEnd
+        this.onSeekable = onSeekable
         isSpeaking = true
         isPaused = false
         val gen: Long
@@ -354,6 +369,33 @@ class ReplySpeaker(
         stopInternal()
     }
 
+    /** Null while there is nothing to move about in, and always for a reply begun without [onSeekable]. */
+    val progress: ReplyProgress?
+        get() {
+            if (onSeekable == null) return null
+            if (deviceStream != null) return ReplyProgress(positionMs = null)
+            val streamed = synchronized(playerLock) { pcm }
+            if (streamed != null) return (streamed as? KeptPcmPlayer)?.progress
+            val p = player?.takeIf { playerReady } ?: return null
+            return runCatching { ReplyProgress(p.currentPosition.toLong(), p.duration.toLong().takeIf { it > 0 }, rate) }.getOrNull()
+        }
+
+    /** Moves to [ms], or as far towards it as there is audio. */
+    fun seekTo(ms: Long) {
+        if (progress?.bySentence != false) return
+        val streamed = synchronized(playerLock) { pcm }
+        if (streamed != null) (streamed as? KeptPcmPlayer)?.seekTo(ms)
+        else runCatching { player?.run { seekTo(ms.coerceIn(0L, duration.toLong().coerceAtLeast(0L)), MediaPlayer.SEEK_CLOSEST) } }
+    }
+
+    /** Back or forward [SKIP_MS], or a sentence with the phone's voice. */
+    fun skip(forward: Boolean) {
+        val at = (progress ?: return).positionMs ?: return deviceStream?.skip(forward) ?: Unit
+        seekTo(at + if (forward) SKIP_MS else -SKIP_MS)
+    }
+
+    private fun seekable(gen: Long) { handler.post { if (gen == generation) onSeekable?.invoke() } }
+
     /** Swaps callbacks without stopping audio; returns whether sound started, or null if idle. */
     fun transferCallbacks(onStart: () -> Unit, onEnd: (Outcome) -> Unit): Boolean? = synchronized(playerLock) {
         if (!isSpeaking) return null
@@ -389,7 +431,7 @@ class ReplySpeaker(
     }
 
     private fun clear() {
-        onStart = null; onEnd = null
+        onStart = null; onEnd = null; onSeekable = null
         isSpeaking = false; isPaused = false
         afterwards = ""; isPart = false
         synchronized(playerLock) {
@@ -468,10 +510,11 @@ class ReplySpeaker(
         )
     }
 
-    private fun ensurePcmPlayer(gen: Long, sampleRate: Int): PcmStreamPlayer? = synchronized(playerLock) {
+    private fun ensurePcmPlayer(gen: Long, sampleRate: Int): PcmPlayer? = synchronized(playerLock) {
         if (gen != generation || pcmDiscarded) return null
         pcm?.let { return it }
-        val player = PcmStreamPlayer(audioUsage, onPlaybackStarted = { started(gen) })
+        val player = if (onSeekable == null) PcmStreamPlayer(audioUsage, onPlaybackStarted = { started(gen) })
+        else KeptPcmPlayer(audioUsage, { started(gen) }, { seekable(gen) }) { KeptPcmPlayer.openFile(appContext) }
         player.start(sampleRate, rate)
         if (isPaused) player.pause()
         pcm = player
@@ -484,7 +527,7 @@ class ReplySpeaker(
      * already started (or if [gen] is stale) so fallback will never replay.
      */
     private fun discardPendingAudio(gen: Long): Boolean {
-        val old: PcmStreamPlayer?
+        val old: PcmPlayer?
         var alreadyStarted: Boolean
         synchronized(playerLock) {
             if (gen != generation) return true
@@ -541,6 +584,7 @@ class ReplySpeaker(
         releasePcmFor(gen)
         val stream = DeviceStream(gen)
         deviceStream = stream
+        if (onSeekable != null) seekable(gen)
         return stream
     }
 
@@ -627,6 +671,15 @@ class ReplySpeaker(
         }
 
         internal fun resume() {
+            speakNext()
+        }
+
+        /** To the sentence before or after this one; after the last so far, to whatever comes. */
+        internal fun skip(forward: Boolean) {
+            if (!isActive()) return
+            synchronized(this) { index = (index + if (forward) 1 else -1).coerceIn(0, sentences.size) }
+            activeUtterance = null
+            runCatching { tts?.stop() }
             speakNext()
         }
 
@@ -815,6 +868,7 @@ class ReplySpeaker(
                     p.setOnPreparedListener { mp ->
                         if (gen != generation || !continuation.isActive) return@setOnPreparedListener
                         playerReady = true
+                        if (onSeekable != null) seekable(gen)
                         // Being given a speed starts a prepared player, so a paused one gets it on resume.
                         if (isPaused) return@setOnPreparedListener
                         runCatching { mp.playbackParams = mp.playbackParams.setSpeed(rate) }
@@ -850,5 +904,9 @@ class ReplySpeaker(
         }
         player = null
         playerFile?.delete(); playerFile = null
+    }
+
+    companion object {
+        const val SKIP_MS = 15_000L
     }
 }

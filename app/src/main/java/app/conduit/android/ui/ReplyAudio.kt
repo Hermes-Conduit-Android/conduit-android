@@ -212,7 +212,6 @@ internal fun AudioButton(clip: AudioClip, name: String) {
 }
 
 /** The only reader of the position, so its ticks redraw nothing else. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun AudioPosition(clip: AudioClip) {
     val player = clip.player ?: return
@@ -226,24 +225,33 @@ internal fun AudioPosition(clip: AudioClip) {
             if (!clip.playing) break
         }
     }
-    val label = tr("Playback position")
-    val time = "${mediaClock((position / 1000).toInt())} / ${mediaClock((clip.duration / 1000).toInt())}"
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    SeekBar(
+        position, clip.duration,
+        onDrag = {
+            dragging = true
+            position = it
+        },
+        onDrop = {
+            player.seekTo(position)
+            dragging = false
+        },
         // A tap that just misses the slider must not reach the card, which would pause.
         modifier = Modifier.pointerInput(Unit) { detectTapGestures {} },
-    ) {
+    )
+}
+
+/** A slider with the time beside it, in milliseconds, for a clip and for Read Aloud. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun SeekBar(position: Long, duration: Long, onDrag: (Long) -> Unit, onDrop: () -> Unit, modifier: Modifier = Modifier) {
+    val label = tr("Playback position")
+    val time = "${mediaClock((position / 1000).toInt())} / ${mediaClock((duration / 1000).toInt())}"
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = modifier) {
         Slider(
             value = position.toFloat(),
-            onValueChange = {
-                dragging = true
-                position = it.toLong()
-            },
-            onValueChangeFinished = {
-                player.seekTo(position)
-                dragging = false
-            },
-            valueRange = 0f..clip.duration.toFloat(),
+            onValueChange = { onDrag(it.toLong()) },
+            onValueChangeFinished = onDrop,
+            valueRange = 0f..duration.toFloat(),
             // Thin, like iOS' mini slider; the thumb's box keeps the touch area 48 dp tall.
             thumb = {
                 Box(Modifier.size(12.dp, 48.dp), contentAlignment = Alignment.Center) {

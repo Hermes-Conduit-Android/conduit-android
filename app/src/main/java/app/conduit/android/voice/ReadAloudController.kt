@@ -22,7 +22,9 @@ import app.conduit.android.ui.InlineAudio
  * be read from its button or [readFinishedReply]; a group room's queue of new
  * messages is not ported.
  *
- * Playback is a plain [ReplySpeaker]. [ReplyPlayback] gives it the audio
+ * Playback is a plain [ReplySpeaker], asked to keep the audio so the reading
+ * can be sought (not on iOS); one [adopt]ed from the assistant wasn't kept.
+ * [ReplyPlayback] gives it the audio
  * focus and the media controls that keep it going with the screen off (iOS'
  * Now Playing).
  */
@@ -49,6 +51,11 @@ class ReadAloudController(
         private set
     var speed: ReadAloudSpeed by mutableStateOf(prefs.readAloudSpeed)
         private set
+
+    /** As of the last [report]: a clock runs on from it. Null while the reading can't be moved about. */
+    var progress: ReplyProgress? by mutableStateOf(null)
+        private set
+    val positionMs: Long get() = speaker.progress?.positionMs ?: 0L
 
     /** The Hermes speaking the current reading, for a chat of another combined dashboard; null is [backend]'s. */
     private var source: VoiceBackend? = null
@@ -89,7 +96,8 @@ class ReadAloudController(
             is State.Playing -> if (isPaused) ReplyState.Paused else ReplyState.Playing
             else -> ReplyState.None
         }
-        replies?.report(this, tr("Read Aloud"), now)
+        progress = if (state is State.Playing) speaker.progress else null
+        replies?.report(this, tr("Read Aloud"), now, progress)
     }
 
     fun isActive(messageId: String): Boolean = when (val s = state) {
@@ -299,6 +307,7 @@ class ReadAloudController(
             output = prefs.speechOutput,
             rate = speed.rate,
             onStart = { if (activeSerial == serial) soundStarted(messageId) },
+            onSeekable = { if (activeSerial == serial) report() },
             onEnd = { outcome ->
                 // A reading taken over by another has already moved on.
                 if (activeSerial != serial) return@beginStream
@@ -342,11 +351,15 @@ class ReadAloudController(
         report()
     }
 
+    override fun seekTo(ms: Long) { speaker.seekTo(ms); report() }
+    override fun skip(forward: Boolean) { speaker.skip(forward); report() }
+
     /** The player's speed: retimes the reply playing and becomes the setting for later ones (iOS `setSpeed`). */
     fun changeSpeed(value: ReadAloudSpeed) {
         speed = value
         prefs.readAloudSpeed = value
         speaker.setRate(value.rate)
+        report()
     }
 
     fun release() {

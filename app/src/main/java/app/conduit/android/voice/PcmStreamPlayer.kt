@@ -74,6 +74,20 @@ private class AndroidPcmTrack(private val track: AudioTrack) : PcmTrack {
         track.write(bytes, offset, length, AudioTrack.WRITE_NON_BLOCKING)
 }
 
+/** Plays one reply's streamed PCM: [PcmStreamPlayer], or [KeptPcmPlayer] where it can be sought. */
+interface PcmPlayer {
+    val outputLevel: Float get() = 0f
+    fun hasPlaybackStarted(): Boolean
+    fun start(sampleRate: Int, rate: Float)
+    fun enqueue(pcm16: ByteArray)
+    fun setRate(rate: Float)
+    fun pause()
+    fun resume()
+    suspend fun drainAndFinish()
+    fun stopAndReportPlayed(): Boolean
+    fun stopNow() { stopAndReportPlayed() }
+}
+
 /**
  * Plays streamed 16-bit mono PCM on an [AudioTrack], with live speed,
  * pause/resume, bounded queueing, and a clean drain before stopping. Replaces
@@ -89,7 +103,7 @@ class PcmStreamPlayer internal constructor(
     private val nowMs: () -> Long = { SystemClock.elapsedRealtime() },
     private val sleepMs: (Long) -> Boolean = ::sleepQuietlyDefault,
     private val trackFactory: (sampleRate: Int, usage: Int) -> PcmTrack? = ::createAudioTrack,
-) {
+) : PcmPlayer {
     constructor(
         usage: Int = AudioAttributes.USAGE_MEDIA,
         onPlaybackStarted: () -> Unit = {},
@@ -124,7 +138,7 @@ class PcmStreamPlayer internal constructor(
     @Volatile private var outputPeakAtMillis = 0L
 
     /** How loud the streamed voice is right now (0..1), decaying after the last chunk. */
-    val outputLevel: Float
+    override val outputLevel: Float
         get() {
             val peak = outputPeak
             if (peak <= 0f) return 0f
@@ -134,7 +148,7 @@ class PcmStreamPlayer internal constructor(
         }
 
     /** True once the track's playback head has actually consumed at least one frame. */
-    fun hasPlaybackStarted(): Boolean {
+    override fun hasPlaybackStarted(): Boolean {
         val t: PcmTrack?
         synchronized(lock) {
             if (playbackStarted) return true
@@ -150,7 +164,7 @@ class PcmStreamPlayer internal constructor(
         return progressed
     }
 
-    fun start(sampleRate: Int, rate: Float) {
+    override fun start(sampleRate: Int, rate: Float) {
         val gen: Long
         synchronized(lock) {
             if (released) return
@@ -212,7 +226,7 @@ class PcmStreamPlayer internal constructor(
         }
     }
 
-    fun enqueue(pcm16: ByteArray) {
+    override fun enqueue(pcm16: ByteArray) {
         if (pcm16.isEmpty()) return
         val gen: Long
         val shouldSchedule: Boolean
@@ -311,7 +325,7 @@ class PcmStreamPlayer internal constructor(
         }
     }
 
-    fun setRate(rate: Float) {
+    override fun setRate(rate: Float) {
         synchronized(lock) {
             this.rate = rate
             track?.let { t ->
@@ -322,7 +336,7 @@ class PcmStreamPlayer internal constructor(
         }
     }
 
-    fun pause() {
+    override fun pause() {
         synchronized(lock) {
             if (paused) return
             paused = true
@@ -330,7 +344,7 @@ class PcmStreamPlayer internal constructor(
         }
     }
 
-    fun resume() {
+    override fun resume() {
         val t: PcmTrack
         val gen: Long
         synchronized(lock) {
@@ -344,7 +358,7 @@ class PcmStreamPlayer internal constructor(
     }
 
     /** Waits for every queued chunk to play, then stops the track cleanly without clipping. */
-    suspend fun drainAndFinish() = suspendCancellableCoroutine<Unit> { continuation ->
+    override suspend fun drainAndFinish() = suspendCancellableCoroutine<Unit> { continuation ->
         val existingFailure = synchronized(lock) { failure }
         if (existingFailure != null) {
             if (continuation.isActive) continuation.resumeWithException(existingFailure)
@@ -380,7 +394,7 @@ class PcmStreamPlayer internal constructor(
      * stopping. Checking the playback head after pausing and before flushing
      * prevents playback from starting between the check and discard.
      */
-    fun stopAndReportPlayed(): Boolean {
+    override fun stopAndReportPlayed(): Boolean {
         val old: PcmTrack?
         var played: Boolean
         synchronized(lock) {
@@ -420,7 +434,7 @@ class PcmStreamPlayer internal constructor(
     }
 
     /** Immediately drops queued audio and releases the track. */
-    fun stopNow() {
+    override fun stopNow() {
         stopAndReportPlayed()
     }
 
@@ -537,7 +551,7 @@ class PcmStreamPlayer internal constructor(
             false
         }
 
-        private fun createAudioTrack(sampleRate: Int, usage: Int): PcmTrack? {
+        fun createAudioTrack(sampleRate: Int, usage: Int): PcmTrack? {
             val minimum = AudioTrack.getMinBufferSize(
                 sampleRate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT,
             )
