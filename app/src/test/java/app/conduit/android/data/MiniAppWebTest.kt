@@ -53,6 +53,16 @@ class MiniAppWebTest {
         val r = record("""<meta name="theme-color" content="#c0392b"><title>T</title><p>x</p>""")
         val page = MiniAppWeb.page(r, 0)
         assertEquals(1, Regex("theme-color").findAll(page).count())
+        val late = record("<meta name=\"x\" content=\"y\">".repeat(70) + r.spec.html)
+        assertEquals("also after many other tags", 1, Regex("theme-color").findAll(MiniAppWeb.page(late, 0)).count())
+    }
+
+    @Test(timeout = 5_000)
+    fun aPageOfUnfinishedMetaTagsIsServedInLinearTime() {
+        val tags = "<meta ".repeat((MiniAppParse.MAX_HTML - 100) / 6)
+        for (html in listOf("<title>T</title>$tags", "<title>T</title>$tags>")) {
+            assertTrue(MiniAppWeb.page(record(html), 0).contains("<meta name=\"theme-color\""))
+        }
     }
 
     @Test

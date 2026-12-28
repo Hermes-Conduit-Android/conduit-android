@@ -88,6 +88,15 @@ class MiniAppGuidanceTest {
     }
 
     @Test
+    fun guideListsMoreThanAHandfulOfApps() {
+        val apps = (1..60).map { MiniAppParse.parse("""<meta name="conduit-app-id" content="app-$it"><title>A</title>""")!! }
+            .map { MiniAppRecord(it.id, it, "dash", "ada", 0L) }
+        val guide = MiniAppGuidance.guide(apps)
+        assertTrue("id=\"app-50\"" in guide)
+        assertFalse("id=\"app-51\"" in guide)
+    }
+
+    @Test
     fun aFailingAppListStillSendsTheGuide() {
         MiniAppGuidance.savedApps = { error("disk") }
         assertNotNull(MiniAppGuidance.middlewareAnnotation("make a timer app", "dash", false))
