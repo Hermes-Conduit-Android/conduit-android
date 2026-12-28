@@ -157,8 +157,8 @@ internal class KeptPcmPlayer(
     /** Moves to [ms], or as far towards it as has arrived. */
     fun seekTo(ms: Long) {
         lock.withLock {
-            if (!keeps || over) return
-            seek = (ms * sampleRate / 1000 * 2).coerceIn(0L, arrived / 2 * 2)
+            if (!keeps || over || sampleRate == 0) return
+            seek = if (ms >= millis(arrived)) arrived / 2 * 2 else ms.coerceAtLeast(0L) * sampleRate / 1000 * 2
             changed.signalAll()
         }
     }
@@ -323,8 +323,9 @@ internal class KeptPcmPlayer(
             if (head != lastHead || paused || (written == arrived && !whole)) { lastHead = head; movedAt = now() }
             else if (now() - movedAt > stallMs) { fail(); return false }
             if (written == arrived) {
-                if (!paused && whole && heard() >= written) { over = true; return false }
-                if (!whole || filledUp || head > 0L) await(if (whole) 10 else 50) else fillUp(track)
+                // The next step ends it, once the first sound has been told.
+                if (!paused && whole && heard() >= written) over = true
+                else if (!whole || filledUp || head > 0L) await(if (whole) 10 else 50) else fillUp(track)
                 null
             } else written
         }
@@ -366,7 +367,7 @@ internal class KeptPcmPlayer(
         if (!paused) track.play()
     }
 
-    /** The audio at [at], from memory or else the file. Null if the file can't be read: it moves on to what memory has. */
+    /** The audio at [at], from memory or else the file. Null if the file can't be read: it moves on to what memory has, or to what comes next. */
     private fun read(at: Long): Part? {
         val from: FileChannel?
         val bytes: ByteBuffer
@@ -380,7 +381,7 @@ internal class KeptPcmPlayer(
             while (bytes.hasRemaining()) if (from.read(bytes, at + bytes.position()) < 0) throw EOFException()
         } catch (e: IOException) {
             storageFailed(e)
-            lock.withLock { seek = memory.firstOrNull()?.start ?: throw IOException(tr("Could not play streamed audio."), e) }
+            lock.withLock { seek = memory.firstOrNull()?.start ?: arrived }
             return null
         }
         return Part(at, bytes.array())

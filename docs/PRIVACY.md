@@ -40,7 +40,7 @@ Your sign-in credentials (in Android Keystore-protected storage), saved chat
 lists and copies of recent conversations, your settings (including the
 device-local default-assistant choices), and pictures you chose
 for bots. This is kept so the app opens quickly and is excluded from cloud
-backup. While a reply is read aloud, its speech is in a temporary file, so that you can go back in it. Unsent assistant screen context and screenshots stay in memory only (apart from a temporary staged attachment when you opt in and submit a screenshot, deleted if upload fails). Submitted screen text becomes part of the saved conversation and transcript cache and follows normal conversation retention. You can erase saved chats under **Settings > Help & privacy > Delete
+backup. While Read Aloud plays speech that is streamed to the phone, that speech is in a temporary file, so that you can go back in it. The phone's own voice and a reply taken over from the assistant make no such file. Speech that comes as a finished clip instead is a temporary file until it has played; if Android stops the app first, it stays in the app's cache until that is cleared. Unsent assistant screen context and screenshots stay in memory only (apart from a temporary staged attachment when you opt in and submit a screenshot, deleted if upload fails). Submitted screen text becomes part of the saved conversation and transcript cache and follows normal conversation retention. You can erase saved chats under **Settings > Help & privacy > Delete
 Saved Chats**, sign out of a dashboard to remove its credentials, or uninstall
 the app to remove everything. **Extra headers** you set for a reverse proxy
 are stored encrypted too, but signing out keeps them: they are deleted when

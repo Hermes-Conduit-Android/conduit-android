@@ -2000,7 +2000,7 @@ releases that hold.
   "~" and a small loading sign, and the reading moves only as far as what has
   arrived. The media controls, also on the lock screen, have the same bar and buttons. With the phone's own
   voice the buttons move by a sentence and there is no bar, as Android doesn't
-  give Conduit that audio. The speech is kept in a temporary file only while it is
+  give Conduit that audio. Streamed speech is kept in a temporary file only while it is
   being read; if the phone has no room for it, the reading goes on but
   can't be moved. A reply taken over from the assistant wasn't kept, so it has none.
 - **Ask about the screen (opt-in per turn).** When **Offer screen context** is

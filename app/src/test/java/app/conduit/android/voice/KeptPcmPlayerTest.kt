@@ -162,7 +162,8 @@ class KeptPcmPlayerTest {
         player.seekTo(15_100); waitUntil("moved") { track.flushes == 1 }
         assertEquals(300L, player.progress!!.positionMs); assertTrue(track.isSilent())
         player.arrive(300..399); assertEquals((300..399).toList(), track.listen(100))
-        player.seekTo(-14_600); waitUntil("moved") { track.flushes == 2 }
+        player.seekTo(Long.MAX_VALUE); assertEquals(400L, player.progress!!.positionMs); waitUntil("moved") { track.flushes == 2 }
+        player.seekTo(-14_600); waitUntil("moved") { track.flushes == 3 }
         assertEquals((0..49).toList(), track.listen(50))
     }
 
@@ -260,6 +261,25 @@ class KeptPcmPlayerTest {
         player.seekTo(100); waitUntil("gave up") { player.progress!!.reachMs == 0L }
         val heard = track.listen(200)
         assertEquals((heard.first()..heard.first() + 199).toList(), heard); assertTrue(heard.first() in 400..600)
+    }
+
+    @Test fun `storage that fails after a move back, with nothing left in memory, goes on with what comes next`() {
+        val player = player()
+        player.arrive(0..999); track.listen(1_000); player.allKept()
+        files.single().close()
+        player.seekTo(100); waitUntil("gave up") { player.progress!!.reachMs == 0L }
+        player.arrive(1_000..1_099); assertEquals((1_000..1_099).toList(), track.listen(100))
+        player.finish().ends(); assertLetGo()
+    }
+
+    @Test fun `a clip that is over between two looks still tells that it started`() {
+        val track = FakeTrack()
+        val player = player(track)
+        player.pause(); player.arrive(0..9); val end = player.finish()
+        // It plays all of it while the player waits for its next look.
+        waitUntil("supplied") { player.progress!!.positionMs == 0L && org.robolectric.util.ReflectionHelpers.getField<Long>(player, "written") == 20L }
+        player.resume(); track.listen(10); end.ends()
+        assertEquals(1, starts.get())
     }
 
     @Test fun `audio arriving faster than it is heard, also after a move back, waits in the file and not in memory`() {
