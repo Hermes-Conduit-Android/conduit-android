@@ -92,7 +92,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
         refreshRecord(context, widgetId)
         AgentWidgetJobService.schedulePeriodic(context)
         if (record.placements.size > 1) fetchWidePicture(context, record)
-        else AgentWidgetJobService.refreshNow(context, widgetId)
+        else AgentWidgetJobService.refreshNow(context, widgetId, nonce = nonce)
     }
 
     private fun handleTap(context: Context, intent: Intent) {

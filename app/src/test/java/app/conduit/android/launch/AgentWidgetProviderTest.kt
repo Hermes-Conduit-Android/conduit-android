@@ -1156,22 +1156,60 @@ class AgentWidgetProviderTest {
     }
 
     @Test
-    fun aChoiceCancelsAnUndoWaitingOnAnotherWidgetOfThePage() {
-        fun widget(i: Int, spec: AgentWidgetSpec, profile: String = "default") =
-            AgentWidgetStore.createOrUpdate(context, spec.copy(title = "Day $i"), "dash", profile).also { AgentWidgetStore.bind(context, appWidgetId + i, it.id) }
-        val elsewhere = AgentWidgetParse.parse(AgentWidgetParse.toJson(reversible).toString().replace("\"today\"", "\"garden\""))!!
-        val tapped = widget(0, reversible)
-        val same = widget(1, reversible)
-        val others = listOf(widget(2, reversible, "ada"), widget(3, elsewhere))
-        val key = "tick.a"
-        val now = System.currentTimeMillis()
-        for (record in others + same) AgentWidgetStore.updateState(context, record.id) { it.copy(undoing = mapOf(key to now, "tick.b" to now)) }
-        nextTap()
-        AgentWidgetProvider().onReceive(context, tap(inflate(appWidgetId).findViewById(R.id.agent_repeat_first)))
-        fun undoing(record: AgentWidgetRecord) = AgentWidgetStore.get(context, record.id)!!.state.undoing.keys
-        assertEquals(setOf(key), AgentWidgetStore.get(context, tapped.id)!!.state.saving.keys)
-        assertEquals(setOf("tick.b"), undoing(same))
-        for (record in others) assertEquals(setOf(key, "tick.b"), undoing(record))
+    fun aSavedChoiceRetiresOlderOnesOnOtherWidgetsOfThePage() = runBlocking {
+        MockWebServer().use { server ->
+            val app = signedInApp(Credentials(server.url("/").toString(), AuthMode.Token("test")))
+            val dashboard = app.dashboardRegistry.activeId()!!
+            fun widget(i: Int, spec: AgentWidgetSpec, profile: String = "default") =
+                AgentWidgetStore.createOrUpdate(context, spec.copy(title = "Day $i"), dashboard, profile).also { AgentWidgetStore.bind(context, appWidgetId + i, it.id) }
+            fun state(record: AgentWidgetRecord) = AgentWidgetStore.get(context, record.id)!!.state
+            val elsewhere = AgentWidgetParse.parse(AgentWidgetParse.toJson(reversible).toString().replace("\"today\"", "\"garden\""))!!
+            val tapped = widget(0, reversible)
+            val same = widget(1, reversible)
+            val newer = widget(2, reversible)
+            val others = listOf(widget(3, reversible, "ada"), widget(4, elsewhere))
+            val key = "tick.a"
+            fun offer(record: AgentWidgetRecord, page: String) = AgentWidgetLogic.pageTokens(record, page, key).single()
+            val now = System.currentTimeMillis()
+            fun waiting(record: AgentWidgetRecord, page: String, at: Long) = AgentWidgetStore.updateState(context, record.id) {
+                it.copy(
+                    saving = mapOf(key to at, "tick.b" to at), undoing = mapOf(key to at, "tick.b" to at),
+                    offers = mapOf(offer(record, page) to at, "another" to at),
+                )
+            }
+            waiting(same, "today", now)
+            waiting(newer, "today", now + 60_000)
+            waiting(others[0], "today", now)
+            waiting(others[1], "garden", now)
+            val before = (others + same + newer).associateWith(::state)
+            nextTap()
+            AgentWidgetProvider().onReceive(context, tap(inflate(appWidgetId).findViewById(R.id.agent_repeat_first)))
+            val save = PersistableBundle(jobs().single { it.extras.containsKey("page_key") }.extras)
+            // Not saved yet, so nothing is taken from the other widgets.
+            for ((record, state) in before) assertEquals(state, state(record))
+            server.enqueue(MockResponse().setResponseCode(500))
+            AgentWidgetJobService.savePage(context, app, save)
+            for ((record, state) in before) assertEquals(state, state(record))
+
+            AgentWidgetStore.updateState(context, tapped.id) { it.copy(saving = mapOf(key to save.getLong("started"))) }
+            server.enqueue(MockResponse().setBody("{}"))
+            AgentWidgetJobService.savePage(context, app, save)
+            assertEquals(setOf("tick.b"), state(same).saving.keys)
+            assertEquals(setOf("tick.b"), state(same).undoing.keys)
+            assertEquals(setOf("another"), state(same).offers.keys)
+            for (record in others + newer) assertEquals(before[record], state(record))
+
+            // The older save and its Undo may still run, but no longer write.
+            for (undo in listOf(false, true)) AgentWidgetJobService.savePage(context, app, PersistableBundle().apply {
+                putString(AgentWidgetProvider.EXTRA_WIDGET_ID, same.id)
+                putString(AgentWidgetProvider.EXTRA_NONCE, same.nonce)
+                putString("page_key", key)
+                putString("page", "today")
+                putLong("started", now)
+                if (undo) putString("undo", "a")
+            })
+            assertEquals(2, server.requestCount)
+        }
     }
 
     @Test

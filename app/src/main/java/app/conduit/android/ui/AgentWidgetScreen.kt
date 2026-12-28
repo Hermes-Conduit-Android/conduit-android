@@ -162,7 +162,7 @@ fun AgentWidgetScreen(widgetId: String, onBack: () -> Unit) {
                             AgentWidgetStore.updateSpec(context, current.id, next)
                             AgentWidgetProvider.refreshRecord(context, current.id)
                             AgentWidgetJobService.schedulePeriodic(context)
-                            AgentWidgetJobService.refreshNow(context, current.id)
+                            AgentWidgetJobService.refreshNow(context, current.id, nonce = current.nonce)
                             changeText = ""
                             status = tr("Updated.")
                         }
@@ -199,7 +199,7 @@ fun AgentWidgetScreen(widgetId: String, onBack: () -> Unit) {
                     } else {
                         refreshSeqAtAsk = AgentWidgetStore.refreshFinished.value[widgetId]
                         refreshAsked = System.currentTimeMillis()
-                        AgentWidgetJobService.refreshNow(context, current.id, manual = true)
+                        AgentWidgetJobService.refreshNow(context, current.id, manual = true, nonce = current.nonce)
                         status = tr("Refreshing…")
                     }
                 },

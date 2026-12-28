@@ -117,7 +117,7 @@ fun AgentWidgetCard(spec: AgentWidgetSpec, cardKey: String? = null, dashboardId:
         if (!another && saved.placements.isNotEmpty()) {
             AgentWidgetJobService.schedulePeriodic(context)
             AgentWidgetProvider.refreshRecord(context, saved.id)
-            AgentWidgetJobService.refreshNow(context, saved.id)
+            AgentWidgetJobService.refreshNow(context, saved.id, nonce = saved.nonce)
             return
         }
         val manager = AppWidgetManager.getInstance(context)

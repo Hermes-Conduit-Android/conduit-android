@@ -1081,6 +1081,19 @@ object AgentWidgetLogic {
         }
     }
 
+    /** The offers this widget may hold for [key] on [page]. */
+    internal fun pageTokens(record: AgentWidgetRecord, page: String, key: String): Set<String> {
+        val data = record.state.data ?: record.spec.data
+        return record.spec.blocks.flatMap { block ->
+            when (block) {
+                is AgentWidgetBlock.Button -> listOfNotNull(resolve(block, data))
+                is AgentWidgetBlock.Repeat -> block.rows(data).flatMap { it.buttons }
+                else -> emptyList()
+            }
+        }.mapNotNull { it.action as? AgentWidgetAction.Page }
+            .filter { it.page == page && it.key == key }.mapTo(mutableSetOf(), ::actionKey)
+    }
+
     internal fun displayData(
         spec: AgentWidgetSpec, data: JsonObject?, state: AgentWidgetState, now: Long, clock: java.text.DateFormat? = null,
     ) =

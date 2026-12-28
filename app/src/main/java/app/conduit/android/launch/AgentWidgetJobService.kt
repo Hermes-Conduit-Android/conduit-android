@@ -297,14 +297,7 @@ class AgentWidgetJobService : JobService() {
             val started = System.currentTimeMillis()
             if (key != null) {
                 var accepted = false
-                // An older Undo still waiting must not replace this choice, also when another widget on the same page queued it.
-                val cancelled = mutableListOf<String>()
-                fun cancelUndo(other: AgentWidgetRecord): AgentWidgetRecord {
-                    if (!accepted || key !in other.state.undoing || !other.savesTo(record, action.page)) return other
-                    cancelled += other.id
-                    return other.copy(state = other.state.copy(undoing = other.state.undoing - key))
-                }
-                AgentWidgetStore.update(context, record.id, record.nonce, ::cancelUndo) { latest ->
+                AgentWidgetStore.update(context, record.id, record.nonce) { latest ->
                     if (latest.state.busy(key) || AgentWidgetLogic.button(latest, block.id) != block) return@update latest
                     accepted = true
                     val saving = latest.state.saving.filterValues { started - it in 0..AgentWidgetLogic.ACTION_STALE_MS }
@@ -316,7 +309,6 @@ class AgentWidgetJobService : JobService() {
                     ))
                 }
                 if (!accepted) return
-                cancelled.forEach { AgentWidgetProvider.refreshAll(context, it) }
                 extras.putString(PAGE_KEY, key)
                 extras.putLong(STARTED, started)
                 scheduleRedraw(context)
@@ -379,6 +371,7 @@ class AgentWidgetJobService : JobService() {
             val pending = if (undo == null) record.state.saving else record.state.undoing
             if (record.nonce != extras.getString(AgentWidgetProvider.EXTRA_NONCE) || pending[key] != extras.getLong(STARTED)) return
             var error: String? = tr("Save interrupted")
+            var page: String? = null
             try {
                 if (!record.owns(extras)) return
                 val blockId = extras.getString(AgentWidgetProvider.EXTRA_BLOCK_ID).orEmpty()
@@ -396,6 +389,7 @@ class AgentWidgetJobService : JobService() {
                     return
                 }
                 pages.save(action.page, key, JsonPrimitive(action.value))
+                page = action.page
                 error = null
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
@@ -406,14 +400,32 @@ class AgentWidgetJobService : JobService() {
                     else -> tr("The page didn't accept the save")
                 }
             } finally {
-                finishPage(context, record, key, extras, error)
+                finishPage(context, record, key, extras, error, page)
             }
         }
 
-        private fun finishPage(context: Context, record: AgentWidgetRecord, key: String, extras: PersistableBundle, error: String?) {
+        /** [saved] is the page a successful save or Undo changed. */
+        private fun finishPage(
+            context: Context, record: AgentWidgetRecord, key: String, extras: PersistableBundle, error: String?, saved: String? = null,
+        ) {
             val started = extras.getLong(STARTED)
             var refresh = false
-            AgentWidgetStore.update(context, record.id, record.nonce) { latest ->
+            // Still under the key's lock, so an older choice on another widget of this page can't write after this one.
+            val retired = mutableListOf<String>()
+            fun retireOlder(other: AgentWidgetRecord): AgentWidgetRecord {
+                if (saved == null || !other.savesTo(record, saved)) return other
+                val tokens = AgentWidgetLogic.pageTokens(other, saved, key)
+                val state = other.state
+                val next = state.copy(
+                    saving = state.saving.filterNot { (k, at) -> k == key && at <= started },
+                    undoing = state.undoing.filterNot { (k, at) -> k == key && at <= started },
+                    offers = state.offers.filterNot { (token, at) -> token in tokens && at <= started },
+                )
+                if (next == state) return other
+                retired += other.id
+                return other.copy(state = next)
+            }
+            AgentWidgetStore.update(context, record.id, record.nonce, ::retireOlder) { latest ->
                 val state = latest.state
                 if (extras.containsKey(UNDO)) {
                     // A later tap may own the key by now, but an Undo that was saved still changed the page.
@@ -445,6 +457,7 @@ class AgentWidgetJobService : JobService() {
                 ))
             }
             AgentWidgetProvider.refreshRecord(context, record.id)
+            retired.forEach { AgentWidgetProvider.refreshAll(context, it) }
             if (refresh) refreshAfterSave(context, record)
         }
 
