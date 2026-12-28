@@ -72,7 +72,7 @@ class AgentWidgetJobService : JobService() {
                     val online = getSystemService(ConnectivityManager::class.java)?.activeNetwork != null
                     if (!online && jobId == JOB_ID_REFRESH) catchUpWhenOnline(this@AgentWidgetJobService)
                     AgentWidgetRefresh.refresh(this@AgentWidgetJobService, app, widgetId, extras.getBoolean("manual"), online,
-                        nonce = nonce, keepError = extras.getString(KEEP_ERROR))
+                        nonce = nonce, keepError = extras.getString(KEEP_ERROR), pageOnly = extras.getBoolean(PAGE_ONLY))
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -159,6 +159,7 @@ class AgentWidgetJobService : JobService() {
 
         private const val PAGE_KEY = "page_key"
         private const val KEEP_ERROR = "keep_error"
+        private const val PAGE_ONLY = "page_only"
         private const val UNDO = "undo"
         // Keep a write and its Undo in order, without blocking unrelated keys on one slow request.
         private val writes = Array(64) { Mutex() }
@@ -259,18 +260,19 @@ class AgentWidgetJobService : JobService() {
 
         /**
          * After a page save or Undo: one job per widget record, so saves on two widgets each refresh their own.
+         * It reads the page and nothing else, so a save never runs a prompt or spends the widget's daily limit.
          * [keepError] is another save's failure, which this refresh must not clear before it has been seen.
          */
         private fun refreshAfterSave(context: Context, record: AgentWidgetRecord, keepError: String?) {
             val pending = scheduler(context)?.allPendingJobs.orEmpty().firstOrNull {
                 it.id != JOB_ID_REFRESH_NOW && it.extras.getString(AgentWidgetProvider.EXTRA_NONCE) == record.nonce && !it.extras.containsKey(EXTRA_ACTION_KEY)
             }
-            scheduleRefresh(context, record.id, jobId = pending?.id ?: nextActionJobId(context), nonce = record.nonce, keepError = keepError)
+            scheduleRefresh(context, record.id, jobId = pending?.id ?: nextActionJobId(context), nonce = record.nonce, keepError = keepError, pageOnly = true)
         }
 
         private fun scheduleRefresh(
             context: Context, widgetId: String?, manual: Boolean = false,
-            jobId: Int = JOB_ID_REFRESH_NOW, nonce: String? = null, keepError: String? = null,
+            jobId: Int = JOB_ID_REFRESH_NOW, nonce: String? = null, keepError: String? = null, pageOnly: Boolean = false,
         ) {
             val s = scheduler(context) ?: return
             if (manual && widgetId != null) showRefreshing(context.applicationContext, widgetId)
@@ -279,6 +281,7 @@ class AgentWidgetJobService : JobService() {
                 nonce?.let { putString(AgentWidgetProvider.EXTRA_NONCE, it) }
                 keepError?.let { putString(KEEP_ERROR, it) }
                 putBoolean("manual", manual)
+                if (pageOnly) putBoolean(PAGE_ONLY, true)
             }
             val local = AgentWidgetStore.all(context).any { (widgetId == null || it.id == widgetId) && it.spec.health.isNotEmpty() }
             val info = JobInfo.Builder(jobId, ComponentName(context, AgentWidgetJobService::class.java))

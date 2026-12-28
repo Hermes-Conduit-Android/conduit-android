@@ -239,7 +239,7 @@ object AgentWidgetRefresh {
 
     suspend fun refresh(
         context: Context, app: ConduitApp, widgetId: String? = null, manual: Boolean = false,
-        online: Boolean = true, unlock: Boolean = false, nonce: String? = null, keepError: String? = null,
+        online: Boolean = true, unlock: Boolean = false, nonce: String? = null, keepError: String? = null, pageOnly: Boolean = false,
         local: suspend (AgentWidgetRecord) -> AgentWidgetHealth = {
             readHealth(context, it, app.isMainAppInForeground(), healthPermissions(context))
         },
@@ -267,7 +267,9 @@ object AgentWidgetRefresh {
                 if (unlock && record.spec.binding !is AgentWidgetBinding.Page) continue
                 if (widgetId == null && !AgentWidgetLogic.isDue(record.spec, record.state, now)) continue
                 if (!canRefresh(app, record)) continue
-                val result = resolve(context, app, record)
+                val result = resolve(context, app, record, pageOnly)
+                // Blocks a page-only refresh left out are still due when they were.
+                val partial = pageOnly && record.spec.blocks.any { source(it) != null }
                 // The dashboard may have switched, or the spec been edited, while
                 // we waited on the network: only commit to the record we resolved.
                 if (!canRefresh(app, record)) continue
@@ -284,8 +286,8 @@ object AgentWidgetRefresh {
                                 latest.state.hidden.filter { (key, until) -> key in listed && until > now }
                             },
                             error = latest.state.error?.takeIf { it != record.state.error || it == keepError } ?: result.error,
-                            updatedAt = if (result.error == null) System.currentTimeMillis() else latest.state.updatedAt,
-                            triedAt = System.currentTimeMillis(),
+                            updatedAt = if (result.error == null && !partial) System.currentTimeMillis() else latest.state.updatedAt,
+                            triedAt = if (partial) latest.state.triedAt else System.currentTimeMillis(),
                         ),
                     )
                 } ?: continue
@@ -339,7 +341,13 @@ object AgentWidgetRefresh {
         }
     }
 
-    private suspend fun resolve(context: Context, app: ConduitApp, record: AgentWidgetRecord): Resolved {
+    private fun source(block: AgentWidgetBlock): AgentWidgetBinding? = when (block) {
+        is AgentWidgetBlock.Text -> block.binding
+        is AgentWidgetBlock.ListBlock -> block.binding
+        else -> null
+    }
+
+    private suspend fun resolve(context: Context, app: ConduitApp, record: AgentWidgetRecord, pageOnly: Boolean): Resolved {
         val out = Resolved()
         suspend fun read(binding: AgentWidgetBinding, use: (String) -> Unit) {
             if (!owned(app, record)) return // the dashboard switched mid-refresh: no further requests
@@ -353,12 +361,9 @@ object AgentWidgetRefresh {
                     ?: throw IOException(tr("The answer didn't fit this widget. Refresh to try again."))
             }
         }
+        if (pageOnly) return out
         for (block in record.spec.blocks) {
-            val binding = when (block) {
-                is AgentWidgetBlock.Text -> block.binding
-                is AgentWidgetBlock.ListBlock -> block.binding
-                else -> null
-            } ?: continue
+            val binding = source(block) ?: continue
             read(binding) { out.put(block, if (binding is AgentWidgetBinding.Url) urlText(it) else it) }
         }
         return out

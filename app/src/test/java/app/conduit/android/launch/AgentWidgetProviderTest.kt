@@ -1128,6 +1128,30 @@ class AgentWidgetProviderTest {
     }
 
     @Test
+    fun aSaveReadsThePageAgainAndRunsNoPrompt() = runBlocking {
+        MockWebServer().use { server ->
+            val app = signedInApp(Credentials(server.url("/").toString(), AuthMode.Token("test")))
+            val advice = AgentWidgetBlock.Text(id = "advice", label = null, value = "", binding = AgentWidgetBinding.Prompt("What next?"))
+            val record = AgentWidgetStore.createOrUpdate(
+                context, reversible.copy(binding = todayWidget.binding, blocks = reversible.blocks + advice), app.dashboardRegistry.activeId()!!, "default",
+            )
+            AgentWidgetStore.bind(context, appWidgetId, record.id)
+            AgentWidgetProvider().onReceive(context, tap(inflate(appWidgetId).findViewById(R.id.agent_repeat_first)))
+            server.enqueue(MockResponse().setBody("{}"))
+            AgentWidgetJobService.savePage(context, app, jobs().single { it.extras.containsKey("page_key") }.extras)
+            assertTrue(afterSave(record).single().extras.getBoolean("page_only"))
+
+            server.enqueue(MockResponse().setBody("""{"data":{"items":[{"id":"c","title":"Post the parcel"}]}}"""))
+            AgentWidgetRefresh.refresh(context, app, record.id, nonce = record.nonce, pageOnly = true)
+            val state = AgentWidgetStore.get(context, record.id)!!.state
+            assertTrue(state.data.toString().contains("Post the parcel"))
+            assertEquals(0, state.callsToday)
+            assertEquals("the prompt is still due when it was", 0L, maxOf(state.updatedAt, state.triedAt))
+            assertEquals(2, server.requestCount)
+        }
+    }
+
+    @Test
     fun anUndoSavedAfterALaterTapStillRefreshesThePage() = runBlocking {
         MockWebServer().use { server ->
             val app = signedInApp(Credentials(server.url("/").toString(), AuthMode.Token("test")))
