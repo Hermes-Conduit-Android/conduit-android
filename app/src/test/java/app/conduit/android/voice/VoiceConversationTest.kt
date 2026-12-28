@@ -146,6 +146,10 @@ class VoiceConversationTest {
         val said = StringBuilder()
         val spoken = CompletableDeferred<Boolean>()
         override suspend fun transcribe(dataUrl: String) = ""
+        /** The stream is cancelled as it opens, which nobody in the call asked for. */
+        var cancelled = false
+        /** Whether the words reach the phone's player, so that they sound. */
+        var plays = false
         override suspend fun speak(text: String) = byteArrayOf()
         override suspend fun openSpeechStream(
             output: VoiceSpeechOutput,
@@ -156,10 +160,42 @@ class VoiceConversationTest {
             openOnDevice: () -> VoiceSpeechStream,
             hasStartedPlayback: (() -> Boolean)?,
             onDiscardPendingAudio: () -> Boolean,
-        ) = object : VoiceSpeechStream {
-            override suspend fun append(text: String) { said.append(text) }
-            override suspend fun finish(): Boolean = spoken.await()
-            override fun cancel() = Unit
+        ): VoiceSpeechStream {
+            if (cancelled) throw kotlinx.coroutines.CancellationException()
+            return object : VoiceSpeechStream {
+                override suspend fun append(text: String) { said.append(text) }
+                override suspend fun finish(): Boolean {
+                    if (plays) onEncodedAudio(byteArrayOf(1, 2, 3, 4))
+                    return spoken.await()
+                }
+                override fun cancel() = Unit
+            }
+        }
+    }
+
+    @Test fun `speech that stops unasked leaves the call listening, and the brief still to say`() {
+        val speech = Speech().apply { cancelled = true }
+        val call = answered(speech)
+        await { call.state == VoiceState.Listening }
+        assertFalse(rang.said)
+    }
+
+    @Test fun `the brief isn't said before it sounds`() {
+        val speech = Speech()
+        answered(speech)
+        await { speech.said.isNotEmpty() }
+        assertFalse(rang.said)
+    }
+
+    @Test fun `the brief is said once it sounds`() {
+        org.robolectric.shadows.ShadowMediaPlayer.setMediaInfoProvider {
+            org.robolectric.shadows.ShadowMediaPlayer.MediaInfo(10_000, 0)
+        }
+        try {
+            answered(Speech().apply { plays = true })
+            await { rang.said }
+        } finally {
+            org.robolectric.shadows.ShadowMediaPlayer.resetStaticState()
         }
     }
 
@@ -198,7 +234,6 @@ class VoiceConversationTest {
         assertEquals(VoiceState.Speaking, call.state)
         speech.spoken.complete(true)
         await { call.state == VoiceState.Listening }
-        assertTrue(rang.said)
     }
 
     @Test fun `push to talk waits for a press after the brief`() {

@@ -170,6 +170,18 @@ class GeminiLiveCallTest {
         sockets[1].send("""{"serverContent":{"turnComplete":true}}""")
         waitFor("the note") { frames.count { it.note() != null } >= 2 }
         assertEquals(1, frames.count { it.note() == call.openingTurn })
+        val again = instructions(frames.last { "setup" in it })
+        assertTrue("Check the server" in again && "don't open with it again" in again)
+        assertFalse("Your first words" in again)
+    }
+
+    @Test fun `a silent opening doesn't hold back later notes`() {
+        val call = HermesCallOpening(HermesCallRequest.Kind.Done, null, null, null).also { opening = it }
+        startCall()
+        waitFor("the opening") { frames.any { it.note() == call.openingTurn } }
+        controller.sharePhoto(null)
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(6))
+        waitFor("the note") { frames.count { it.note() != null } == 2 }
     }
 
     @Test fun `an opening the connection lost is said on the next one`() {
@@ -178,6 +190,7 @@ class GeminiLiveCallTest {
         waitFor("the opening") { frames.any { it.note() == call.openingTurn } }
         move(to = 2)
         waitFor("the opening again") { frames.count { it.note() == call.openingTurn } == 2 }
+        assertTrue("Your first words" in instructions(frames.last { "setup" in it }))
     }
 
     @Test fun `a call the user starts has no opening`() {

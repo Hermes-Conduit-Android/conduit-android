@@ -146,11 +146,13 @@ class VoiceConversationController(
                 state = VoiceState.Idle
                 return@launch
             }
-            opening.said = true
             lastReply = opening.spokenBrief(callerName)
-            speaker.speak(lastReply, prefs.speechOutput, 1f) { outcome ->
-                saysOpening = false
-                if (outcome != ReplySpeaker.Outcome.Stopped) begin()
+            speaker.speak(lastReply, prefs.speechOutput, 1f, onStart = { opening.said = true }) {
+                // Dropped by the user, by mute or by close, it goes on as they chose. Otherwise however it ended.
+                if (saysOpening && isActive) {
+                    saysOpening = false
+                    begin()
+                }
             }
         }
     }

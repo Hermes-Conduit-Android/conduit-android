@@ -96,6 +96,8 @@ class GeminiLiveConversationController(
     private var userSpeaking = false
     /** This connection was sent the opening: what the model says from now on is it. */
     private var openingSent = false
+    /** Gives up on an opening the model answers with nothing, so that later notes aren't held behind it. */
+    private var openingWait: Job? = null
 
     override fun start() {
         // Nothing reaches the provider, a credential for it included, until the user has allowed it.
@@ -181,6 +183,12 @@ class GeminiLiveConversationController(
             session?.send(GeminiLiveProtocol.textTurnMessage(it.openingTurn))
             openingSent = true
             modelDone = false
+            openingWait?.cancel()
+            openingWait = scope.launch {
+                delay(OPENING_SILENCE_MS)
+                modelDone = true
+                flushNotices()
+            }
         }
         flushNotices()
     }
@@ -189,6 +197,7 @@ class GeminiLiveConversationController(
         if (!isActive) return
         isConnecting = true
         openingSent = false
+        openingWait?.cancel()
     }
 
     override fun onFailed(message: String) = fail(message)
@@ -198,6 +207,7 @@ class GeminiLiveConversationController(
         when (event) {
             is GeminiLiveProtocol.ServerEvent.Audio -> {
                 if (openingSent) callOpening?.said = true
+                openingWait?.cancel()
                 if (!isOutputMuted) speaker.play(event.pcm, event.sampleRate)
                 modelDone = false
                 userSpeaking = false
@@ -213,6 +223,7 @@ class GeminiLiveConversationController(
             }
             is GeminiLiveProtocol.ServerEvent.OutputTranscription -> {
                 if (openingSent) callOpening?.said = true
+                openingWait?.cancel()
                 if (!repliedOpen) { lastReply = ""; repliedOpen = true }
                 lastReply += event.text
                 heardOpen = false
@@ -223,12 +234,16 @@ class GeminiLiveConversationController(
                 if (state == VoiceState.Speaking) state = VoiceState.Listening
             }
             GeminiLiveProtocol.ServerEvent.TurnComplete -> {
+                openingWait?.cancel()
                 modelDone = true
                 heardOpen = false
                 userSpeaking = false
                 if (!speaker.isPlaying) speakerDrained()
             }
-            is GeminiLiveProtocol.ServerEvent.ToolCall -> event.calls.forEach { handle(it) }
+            is GeminiLiveProtocol.ServerEvent.ToolCall -> {
+                openingWait?.cancel()
+                event.calls.forEach { handle(it) }
+            }
             is GeminiLiveProtocol.ServerEvent.ToolCallCancellation -> Unit
             else -> Unit
         }
@@ -382,6 +397,7 @@ class GeminiLiveConversationController(
         startJob?.cancel()
         endJob?.cancel()
         askJob?.cancel()
+        openingWait?.cancel()
         session?.stop(); session = null
         microphone?.stop(); microphone = null
         speaker.flush()
@@ -415,5 +431,6 @@ class GeminiLiveConversationController(
         /** iOS `endGrace` / `endTimeout`. */
         const val END_GRACE_MS = 1_000L
         const val END_TIMEOUT_MS = 8_000L
+        const val OPENING_SILENCE_MS = 6_000L
     }
 }

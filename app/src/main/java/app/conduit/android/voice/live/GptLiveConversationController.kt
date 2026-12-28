@@ -197,7 +197,7 @@ class GptLiveConversationController(
             history = history(),
             voice = if (billing == GptLiveBilling.Api) prefs.gptLiveApiVoice else prefs.gptLiveVoice,
             briefing = briefing,
-            callOpening = callOpening != null,
+            callOpening = callOpening?.said == false,
             listener = this,
             now = now,
             makePeer = makePeer,
@@ -336,8 +336,8 @@ class GptLiveConversationController(
     }
 
     private fun say(text: String) {
-        // A turn already under way isn't the opening.
-        if (openingSent && modelLine == null) callOpening?.said = true
+        // A blank piece says nothing, and a turn already under way isn't the opening.
+        if (openingSent && text.isNotBlank() && modelLine?.text.isNullOrBlank()) callOpening?.said = true
         lastModelSpeechAt = now()
         handledUntil = NEVER
         val open = modelLine

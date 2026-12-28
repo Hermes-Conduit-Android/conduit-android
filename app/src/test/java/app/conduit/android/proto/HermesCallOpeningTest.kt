@@ -70,6 +70,16 @@ class HermesCallOpeningTest {
         assertFalse("/home/me" in block)
     }
 
+    @Test fun `the job's result is the latest ordinary reply of a chat at rest`() {
+        fun row(text: String, role: Role = Role.Assistant, kind: String? = null) = ChatMessage("$role$text", role, text, displayKind = kind)
+        val rows = listOf(row("Old"), row("All green."), row("", Role.Assistant), row("Thanks", Role.User), row("Refused", kind = "content_refused"))
+        assertEquals("All green.", HermesCallOpening.jobResult(Kind.Done, rows, busy = false))
+        assertEquals("All green.", HermesCallOpening.jobResult(null, rows, busy = false))
+        assertEquals(null, HermesCallOpening.jobResult(Kind.Done, rows, busy = true))
+        assertEquals(null, HermesCallOpening.jobResult(Kind.Done, emptyList(), busy = false))
+        for (kind in listOf(Kind.Approval, Kind.Question)) assertEquals(null, HermesCallOpening.jobResult(kind, rows, busy = false))
+    }
+
     @Test fun `classic voice's brief says who rang, why and what came of it`() {
         assertEquals("Hi, it's Hermes. “Check the server” finished.\n\nAll green.", opening().spokenBrief("Hermes"))
         assertEquals("Hi, it's Scout. The deploy needs a look\n\nAll green.", opening(reason = "The deploy needs a look").spokenBrief("Scout"))

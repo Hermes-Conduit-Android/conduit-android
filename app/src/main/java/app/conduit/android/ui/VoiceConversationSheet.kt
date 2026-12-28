@@ -106,7 +106,6 @@ import app.conduit.android.data.trf
 import app.conduit.android.proto.ApprovalStatus
 import app.conduit.android.proto.HermesCallCopy
 import app.conduit.android.proto.HermesCallOpening
-import app.conduit.android.proto.Role as ChatRole
 import app.conduit.android.ui.theme.ClampedFontScale
 import app.conduit.android.ui.theme.ConduitBackdrop
 import app.conduit.android.ui.theme.ConduitColors
@@ -200,7 +199,7 @@ internal fun createVoiceCall(
         call.opening ?: HermesCallOpening(
             kind = call.ring.call.kind,
             title = call.ring.call.title ?: viewModel.title.value,
-            result = viewModel.state.value.messages.lastOrNull { it.role == ChatRole.Assistant && it.text.isNotBlank() }?.text,
+            result = viewModel.state.value.let { HermesCallOpening.jobResult(call.ring.call.kind, it.messages, it.busy) },
             reason = call.ring.call.reason,
         ).also { call.opening = it }
     }
@@ -432,9 +431,11 @@ fun VoiceConversationSheet(
         }
     }
     // A conversation the user starts holds calls back too (iOS). An answered call has held them since its answer.
-    DisposableEffect(controller) {
+    val active = controller.isActive
+    DisposableEffect(controller, active) {
         val ownDashboard = viewModel.pictureOrigin() == app.connection.savedCredentials()?.baseUrl
-        val release = if (answeredCall == null && ownDashboard) {
+        // Not while the consent question or the permission prompt is open: no conversation yet.
+        val release = if (active && answeredCall == null && ownDashboard) {
             app.callPresence.hold(app.pushService.signedInDashboardId(), viewModel.activeProfile)
         } else null
         onDispose { release?.invoke() }

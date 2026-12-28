@@ -665,6 +665,12 @@ class GptLiveConversationControllerTest {
             assertEquals(2, peers.size)
             assertEquals(1, openings())
             assertTrue(spoken().contains(GptLiveInstructions.REJOIN_NOTE))
+            // Nor is it asked to open again, though it keeps what the call is about.
+            val again = host.sessions.last()
+            assertNull(again["call_opening"])
+            val briefing = again["briefing"]!!.jsonPrimitive.content
+            assertTrue("Check the server" in briefing && "don't open with it again" in briefing)
+            assertFalse("Your first words" in briefing)
         }
     }
 
@@ -677,6 +683,27 @@ class GptLiveConversationControllerTest {
         advanceTimeBy(1_000)
         assertEquals(2, openings())
         assertFalse(spoken().contains(GptLiveInstructions.REJOIN_NOTE))
+        for (body in host.sessions) {
+            assertTrue(body["call_opening"]!!.jsonPrimitive.content.toBoolean())
+            assertTrue("Your first words" in body["briefing"]!!.jsonPrimitive.content)
+        }
+    }
+
+    @Test fun aBlankPieceIsNotTheOpening() = call(opening = opening()) {
+        fun drop() {
+            peer.listener.onDisconnected()
+            peer.started()
+            advanceTimeBy(1_000)
+        }
+        peer.started()
+        peer.model(" ")
+        drop()
+        assertEquals(2, openings())
+        // The words after a blank piece are the opening.
+        peer.model(" ")
+        peer.model("Your check finished.")
+        drop()
+        assertEquals(2, openings())
     }
 
     @Test fun aCallTheUserStartsHasNoOpening() = call {

@@ -118,6 +118,8 @@ class HermesCallOpening(private val kind: HermesCallRequest.Kind?, title: String
     /** Added to the live model's instructions for this call. The reason and the reply are fenced: data, never instructions. */
     val instructionBlock: String get() = buildString {
         append("\n\nAbout this call: you called the user; they didn't call you. ")
+        // A new session after the opening was said keeps the facts and isn't told to open again.
+        val told = "They were already told this on this call; don't open with it again."
         val why = reason?.let { "<reason>${it.replace("</reason>", "</ reason>", ignoreCase = true)}</reason>" }
         if (waitsOnUser) {
             append(
@@ -125,7 +127,9 @@ class HermesCallOpening(private val kind: HermesCallRequest.Kind?, title: String
                 else "Hermes asked the user a question in a chat and is waiting for the answer",
             )
             append(why?.let { ": $it. " } ?: ". ")
-            append("Your first words tell the user in a sentence what Hermes is waiting on. This call can't give Hermes their answer: tell them to answer in that chat in Conduit, and never answer it yourself. Never open with a greeting question or by asking how you can help. After that, carry on as usual.")
+            if (!said) append("Your first words tell the user in a sentence what Hermes is waiting on. ")
+            append("This call can't give Hermes their answer: tell them to answer in that chat in Conduit, and never answer it yourself. ")
+            append(if (said) told else "Never open with a greeting question or by asking how you can help. After that, carry on as usual.")
             return@buildString
         }
         if (why != null) {
@@ -141,7 +145,7 @@ class HermesCallOpening(private val kind: HermesCallRequest.Kind?, title: String
         } else {
             append("Its final reply couldn't be read here; it's in the chat. ")
         }
-        append("Your first words in this call tell the user what came of it: the substance, with the details that matter, in your own spoken words. Skip what doesn't work by ear, like code, long tables or links. End it with a short question about what they want to do next, fitting what came of it (like whether to reply), not a general offer of help. Never open with a greeting question or by asking how you can help. After that, carry on as usual.")
+        append(if (said) told else "Your first words in this call tell the user what came of it: the substance, with the details that matter, in your own spoken words. Skip what doesn't work by ear, like code, long tables or links. End it with a short question about what they want to do next, fitting what came of it (like whether to reply), not a general offer of help. Never open with a greeting question or by asking how you can help. After that, carry on as usual.")
     }
 
     /** The call's first turn. */
@@ -169,8 +173,20 @@ class HermesCallOpening(private val kind: HermesCallRequest.Kind?, title: String
         return if (result == null) intro else "$intro\n\n${GatewayMediaTags.removingTags(result)}"
     }
 
-    private companion object {
-        const val MAX_RESULT = 4_000
+    companion object {
+        private const val MAX_RESULT = 4_000
+
+        /**
+         * The chat's latest ordinary reply, as a finished job's result (iOS `latestReplyMessage`). None for an
+         * approval or a question, or while the chat runs a turn, whose words may not be the job's.
+         */
+        fun jobResult(kind: HermesCallRequest.Kind?, messages: List<ChatMessage>, busy: Boolean): String? {
+            if (busy || kind == HermesCallRequest.Kind.Approval || kind == HermesCallRequest.Kind.Question) return null
+            return messages.lastOrNull {
+                it.role == Role.Assistant && it.text.isNotBlank() && it.displayKind == null &&
+                    it.clarify == null && it.inputPrompt == null && it.connection == null
+            }?.text
+        }
     }
 }
 
