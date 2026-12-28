@@ -32,7 +32,9 @@ import app.conduit.android.ui.cards.AgentWidgetBlocks
 import app.conduit.android.ui.theme.AccentButtonStyle
 import app.conduit.android.ui.theme.ConduitAccentButton
 import app.conduit.android.ui.theme.ConduitColors
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * One agent-built widget's page (#365): a preview, a "Tell the agent what to
@@ -51,22 +53,19 @@ fun AgentWidgetScreen(widgetId: String, onBack: () -> Unit) {
     var changeText by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
-    var refreshAsked by remember { mutableStateOf(0L) }
-    var refreshSeqAtAsk by remember { mutableStateOf<Long?>(null) }
+    var refreshAsk by remember { mutableStateOf<RefreshAsk?>(null) }
     // The agent's proposed edit waits here until the user has seen what it would do.
     var proposed by remember { mutableStateOf<AgentWidgetSpec?>(null) }
-    val refreshFinished by AgentWidgetStore.refreshFinished.collectAsState()
-    val refreshSeq = refreshFinished[widgetId]
-    LaunchedEffect(refreshSeq) {
-        val asked = refreshAsked
-        if (asked > 0L && refreshSeq != null && refreshSeq != refreshSeqAtAsk) {
-            refreshAsked = 0L
-            refreshSeqAtAsk = null
+    LaunchedEffect(refreshAsk, current?.nonce) {
+        val ask = refreshAsk ?: return@LaunchedEffect
+        if (current?.nonce == ask.nonce) {
+            withTimeoutOrNull(REFRESH_WAIT_MS) { AgentWidgetStore.refreshFinished.first { it[widgetId] != ask.seq } }
             val latest = AgentWidgetStore.get(context, widgetId)
             val owned = app != null && latest != null &&
                 AgentWidgetLogic.ownsDashboard(latest.dashboardId, app.dashboardRegistry.activeId())
-            status = refreshStatus(asked, latest, owned)
-        }
+            status = refreshStatus(ask.at, latest, owned)
+        } else if (status == tr("Refreshing…")) status = null // The widget was replaced, so its refresh won't run.
+        refreshAsk = null
     }
     if (current == null) {
         InfoPage(tr("Widget"), onBack) {
@@ -197,8 +196,7 @@ fun AgentWidgetScreen(widgetId: String, onBack: () -> Unit) {
                     if (current.spec.health.isEmpty() && app != null && !AgentWidgetLogic.ownsDashboard(current.dashboardId, app.dashboardRegistry.activeId())) {
                         status = tr("Switch to this widget's dashboard to change it.")
                     } else {
-                        refreshSeqAtAsk = AgentWidgetStore.refreshFinished.value[widgetId]
-                        refreshAsked = System.currentTimeMillis()
+                        refreshAsk = RefreshAsk(System.currentTimeMillis(), AgentWidgetStore.refreshFinished.value[widgetId], current.nonce)
                         AgentWidgetJobService.refreshNow(context, current.id, manual = true, nonce = current.nonce)
                         status = tr("Refreshing…")
                     }
@@ -216,6 +214,11 @@ fun AgentWidgetScreen(widgetId: String, onBack: () -> Unit) {
         }
     }
 }
+
+private data class RefreshAsk(val at: Long, val seq: Long?, val nonce: String)
+
+/** A little longer than the slowest refresh, an agent's reply. */
+private const val REFRESH_WAIT_MS = 120_000L
 
 /** What the page says once a requested refresh ends, whether or not it could commit a result. */
 internal fun refreshStatus(asked: Long, latest: AgentWidgetRecord?, owned: Boolean): String? = when {

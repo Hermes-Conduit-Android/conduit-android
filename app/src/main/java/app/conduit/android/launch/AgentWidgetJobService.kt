@@ -412,14 +412,14 @@ class AgentWidgetJobService : JobService() {
             var refresh = false
             // Still under the key's lock, so an older choice on another widget of this page can't write after this one.
             val retired = mutableListOf<String>()
+            val choice = saved?.let { AgentWidgetLogic.pageKey(it, key) }
             fun retireOlder(other: AgentWidgetRecord): AgentWidgetRecord {
-                if (saved == null || !other.savesTo(record, saved)) return other
-                val tokens = AgentWidgetLogic.pageTokens(other, saved, key)
+                if (choice == null || !other.savesTo(record, saved)) return other
                 val state = other.state
                 val next = state.copy(
                     saving = state.saving.filterNot { (k, at) -> k == key && at <= started },
                     undoing = state.undoing.filterNot { (k, at) -> k == key && at <= started },
-                    offers = state.offers.filterNot { (token, at) -> token in tokens && at <= started },
+                    offers = state.offers.filterNot { (token, at) -> token.startsWith(choice) && at <= started },
                 )
                 if (next == state) return other
                 retired += other.id
@@ -453,7 +453,9 @@ class AgentWidgetJobService : JobService() {
                 latest.copy(state = state.copy(
                     savedUntil = if (standalone && error == null && token !in state.offers) now + 4_000 else 0,
                     saving = state.saving - key, hidden = hidden, error = error ?: state.error,
-                    offers = if (error == null) state.offers else state.offers - token,
+                    // This widget's older choices for the same key have been replaced too.
+                    offers = if (choice == null) state.offers - token
+                    else state.offers.filterNot { (offer, at) -> offer.startsWith(choice) && at < started },
                 ))
             }
             AgentWidgetProvider.refreshRecord(context, record.id)

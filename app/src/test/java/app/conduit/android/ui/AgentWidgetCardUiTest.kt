@@ -157,6 +157,27 @@ class AgentWidgetCardUiTest {
     }
 
     @Test
+    @Config(qualifiers = "w720dp-h1600dp")
+    fun theRefreshingLineAlwaysEnds() {
+        val record = AgentWidgetStore.createOrUpdate(context, todayWidget, "dash", "default")
+        composeRule.setContent { AgentWidgetScreen(record.id) {} }
+        fun refresh() {
+            composeRule.onNodeWithText("Refresh now").performClick()
+            composeRule.onNodeWithText("Refreshing…").assertExists()
+        }
+        refresh()
+        composeRule.mainClock.advanceTimeBy(121_000)
+        composeRule.onNodeWithText("Refreshing…").assertDoesNotExist()
+        // No dashboard is signed in here.
+        composeRule.onNodeWithText("Switch to this widget's dashboard to refresh it.").assertExists()
+
+        refresh()
+        AgentWidgetStore.update(context, record.id) { it.copy(nonce = "replaced") }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Refreshing…").assertDoesNotExist()
+    }
+
+    @Test
     fun itemChoicesPreviewTheirWordingAndDiscloseThePage() {
         composeRule.setContent { AgentWidgetCard(choiceWidget, dashboardId = "dash") }
         val buttons = previewText()

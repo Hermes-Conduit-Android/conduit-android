@@ -1081,19 +1081,6 @@ object AgentWidgetLogic {
         }
     }
 
-    /** The offers this widget may hold for [key] on [page]. */
-    internal fun pageTokens(record: AgentWidgetRecord, page: String, key: String): Set<String> {
-        val data = record.state.data ?: record.spec.data
-        return record.spec.blocks.flatMap { block ->
-            when (block) {
-                is AgentWidgetBlock.Button -> listOfNotNull(resolve(block, data))
-                is AgentWidgetBlock.Repeat -> block.rows(data).flatMap { it.buttons }
-                else -> emptyList()
-            }
-        }.mapNotNull { it.action as? AgentWidgetAction.Page }
-            .filter { it.page == page && it.key == key }.mapTo(mutableSetOf(), ::actionKey)
-    }
-
     internal fun displayData(
         spec: AgentWidgetSpec, data: JsonObject?, state: AgentWidgetState, now: Long, clock: java.text.DateFormat? = null,
     ) =
@@ -1318,8 +1305,11 @@ object AgentWidgetLogic {
         // Preserve confirmations already armed for existing prompt buttons.
         val text = if (action is AgentWidgetAction.Prompt) action.prompt + "\u0000" + action.confirm.orEmpty()
         else AgentWidgetParse.actionJson(action).toString()
-        return fingerprint(text)
+        return if (action is AgentWidgetAction.Page) pageKey(action.page, action.key) + fingerprint(text) else fingerprint(text)
     }
+
+    /** Starts the [actionKey] of every choice for [key] on [page], so an old offer is still known after its row changes. */
+    internal fun pageKey(page: String, key: String) = fingerprint(page + "\u0000" + key)
 
     internal fun fingerprint(text: String): String {
         val digest = java.security.MessageDigest.getInstance("SHA-256")

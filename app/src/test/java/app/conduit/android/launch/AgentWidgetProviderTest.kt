@@ -52,6 +52,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -1169,12 +1171,12 @@ class AgentWidgetProviderTest {
             val newer = widget(2, reversible)
             val others = listOf(widget(3, reversible, "ada"), widget(4, elsewhere))
             val key = "tick.a"
-            fun offer(record: AgentWidgetRecord, page: String) = AgentWidgetLogic.pageTokens(record, page, key).single()
+            fun offer(page: String) = AgentWidgetLogic.actionKey(AgentWidgetAction.Page(page, key, "done", null, "a"))
             val now = System.currentTimeMillis()
             fun waiting(record: AgentWidgetRecord, page: String, at: Long) = AgentWidgetStore.updateState(context, record.id) {
                 it.copy(
                     saving = mapOf(key to at, "tick.b" to at), undoing = mapOf(key to at, "tick.b" to at),
-                    offers = mapOf(offer(record, page) to at, "another" to at),
+                    offers = mapOf(offer(page) to at, "another" to at),
                 )
             }
             waiting(same, "today", now)
@@ -1209,6 +1211,54 @@ class AgentWidgetProviderTest {
                 if (undo) putString("undo", "a")
             })
             assertEquals(2, server.requestCount)
+        }
+    }
+
+    private val dayChoice = AgentWidgetParse.parse(
+        """{"title":"Day","blocks":[{"id":"save","type":"button","label":"Save","action":
+           {"kind":"page","page":"day","key":"choice","value":"$.day","undo":"before $.day"}}]}""",
+    )!!
+
+    @Test
+    fun aSavedChoiceRetiresOffersTheWidgetNoLongerShows() = runBlocking {
+        for (sameWidget in listOf(false, true)) for (deleted in listOf(false, true)) {
+            if (sameWidget && deleted) continue
+            MockWebServer().use { server ->
+                val app = signedInApp(Credentials(server.url("/").toString(), AuthMode.Token("test")))
+                val dashboard = app.dashboardRegistry.activeId()!!
+                fun widget(title: String, day: String) = AgentWidgetStore.createOrUpdate(
+                    context, dayChoice.copy(title = title, data = buildJsonObject { put("day", day) }), dashboard, "default",
+                )
+                fun button(id: String) = AgentWidgetLogic.button(AgentWidgetStore.get(context, id)!!, "save")!!
+                fun shows(id: String, day: String) = AgentWidgetStore.updateState(context, id) {
+                    it.copy(data = buildJsonObject { put("day", day) }, hidden = emptyMap())
+                }
+                fun offered(id: String) = AgentWidgetStore.get(context, id)!!.let { it.state.offer(button(id).action as AgentWidgetAction.Page) }
+                suspend fun save(id: String) {
+                    context.getSystemService(JobScheduler::class.java)!!.cancelAll()
+                    AgentWidgetJobService.runAction(context, AgentWidgetStore.get(context, id)!!, button(id))
+                    val extras = PersistableBundle(jobs().single { it.extras.containsKey("page_key") }.extras)
+                    AgentWidgetJobService.savePage(context, app, extras)
+                }
+                server.enqueue(MockResponse().setBody("{}"))
+                val first = widget("One $sameWidget $deleted", "Mon").id
+                save(first)
+                assertNotNull(offered(first))
+                shows(first, "Tue")
+                Thread.sleep(2)
+
+                val second = if (sameWidget) first else widget("Two $deleted", "Fri").id
+                server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+                    override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse {
+                        if (deleted) AgentWidgetStore.delete(context, second)
+                        return MockResponse().setBody("{}")
+                    }
+                }
+                save(second)
+                if (sameWidget) assertNotNull(offered(first))
+                shows(first, "Mon")
+                assertNull("same widget: $sameWidget, deleted: $deleted", offered(first))
+            }
         }
     }
 

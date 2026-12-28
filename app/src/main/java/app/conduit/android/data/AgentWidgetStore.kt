@@ -71,7 +71,7 @@ object AgentWidgetStore {
 
     /**
      * Applies [change] to the latest stored copy of one record, then [others] to the rest in the same write.
-     * Returns the changed record, or null when it's gone.
+     * Returns the changed record, or null when it's gone; [others] still applies then.
      */
     @Synchronized
     fun update(
@@ -82,10 +82,11 @@ object AgentWidgetStore {
         change: (AgentWidgetRecord) -> AgentWidgetRecord,
     ): AgentWidgetRecord? {
         val records = all(context)
-        val current = records.firstOrNull { it.id == id && (nonce == null || it.nonce == nonce) } ?: return null
-        val next = change(current)
-        dropOldPictures(context, current, next)
-        write(context, records.map { if (it.id == id) next else others(it) })
+        val current = records.firstOrNull { it.id == id && (nonce == null || it.nonce == nonce) }
+        val next = current?.let(change)
+        if (current != null && next != null) dropOldPictures(context, current, next)
+        val changed = records.map { if (it === current) next ?: it else others(it) }
+        if (current != null || changed != records) write(context, changed)
         return next
     }
 
