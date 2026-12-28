@@ -734,10 +734,12 @@ private fun rememberArtifactSave(): (ArtifactFile) -> Unit {
     ) { uri ->
         val request = pendingSave
         pendingSave = null
-        if (uri != null && request != null) {
-            runCatching {
-                context.contentResolver.openOutputStream(uri)?.use { it.write(request.bytes) }
-            }
+        if (uri != null) {
+            // The request is gone when Android rebuilt the screen behind the picker, for example on a turn of the phone.
+            val saved = request != null && runCatching {
+                checkNotNull(context.contentResolver.openOutputStream(uri)).use { it.write(request.bytes) }
+            }.isSuccess
+            if (!saved) Toast.makeText(context, tr("Couldn't save the file. Try again."), Toast.LENGTH_LONG).show()
         }
     }
 

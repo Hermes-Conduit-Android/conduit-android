@@ -3,6 +3,10 @@ package app.conduit.android.ui
 import android.app.Application
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.result.ActivityResultRegistry
+import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -20,6 +24,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.core.app.ActivityOptionsCompat
 import androidx.core.content.FileProvider
 import androidx.test.core.app.ApplicationProvider
 import app.conduit.android.data.ArtifactFile
@@ -53,6 +58,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowToast
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class, qualifiers = "w360dp-h640dp")
@@ -141,6 +147,31 @@ class PagesUiTest {
         }
         composeRule.onNodeWithText("Cancel").performClick()
         assertTrue(dismissed)
+    }
+
+    @Test fun `saving writes the file or says that it could not`() {
+        val folder = ApplicationProvider.getApplicationContext<Application>().cacheDir
+        var place = File(folder, "leaf.pdf")
+        val picker = object : ActivityResultRegistryOwner {
+            override val activityResultRegistry = object : ActivityResultRegistry() {
+                override fun <I, O> onLaunch(code: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?) {
+                    dispatchResult(code, Uri.fromFile(place))
+                }
+            }
+        }
+        composeRule.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides picker) {
+                PageFileDialog(ArtifactFile(byteArrayOf(1, 2), "leaf.pdf")) {}
+            }
+        }
+        composeRule.onNodeWithText("Save to Files").performClick()
+        composeRule.waitForIdle()
+        assertEquals(listOf<Byte>(1, 2), place.readBytes().toList())
+        assertNull(ShadowToast.getLatestToast())
+        place = File(folder, "gone/leaf.pdf")
+        composeRule.onNodeWithText("Save to Files").performClick()
+        composeRule.waitForIdle()
+        assertEquals("Couldn't save the file. Try again.", ShadowToast.getTextOfLatestToast())
     }
 
     @Test fun `a file error reaches the user and page and releases the next request`() = runBlocking {

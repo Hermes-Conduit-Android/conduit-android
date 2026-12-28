@@ -36,7 +36,8 @@ class ArtifactsApi(private val http: DashboardHttp) {
     }
 
     internal suspend fun bytes(path: String, profile: String): ByteArray? =
-        dataUrl(path, profile)?.let { DataURLLimits.decodeBase64DataUrl(it) }
+        // The shared decoder answers null for no bytes, which here is a valid file.
+        dataUrl(path, profile)?.let { if (it.endsWith(",")) ByteArray(0) else DataURLLimits.decodeBase64DataUrl(it) }
 
     /**
      * A file on the host as a data URL, within the gateway's 16 MB read

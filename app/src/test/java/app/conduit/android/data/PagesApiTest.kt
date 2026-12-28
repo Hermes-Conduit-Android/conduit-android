@@ -56,6 +56,12 @@ class PagesApiTest {
         assertEquals("~/leaf.pdf", server.takeRequest().requestUrl!!.queryParameter("path"))
     }
 
+    @Test fun `an empty file is a file`() = runBlocking {
+        answer(artifact("/leaf.txt"))
+        answer("""{"dataUrl":"data:text/plain;base64,"}""")
+        assertEquals(0, api.listedFile("/leaf.txt").bytes.size)
+    }
+
     private suspend fun failure(path: String = "/leaf.pdf") =
         (runCatching { api.listedFile(path) }.exceptionOrNull() as PageFileFailure).code
 
