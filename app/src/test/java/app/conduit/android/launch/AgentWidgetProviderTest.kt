@@ -1286,6 +1286,50 @@ class AgentWidgetProviderTest {
     }
 
     @Test
+    fun aSavedChoiceCancelsAnOlderUndoOnItsOwnWidget() = runBlocking {
+        MockWebServer().use { server ->
+            val app = signedInApp(Credentials(server.url("/").toString(), AuthMode.Token("test")))
+            val spec = dayChoice.copy(title = "Undo", data = buildJsonObject { put("day", "Mon") })
+            val record = AgentWidgetStore.createOrUpdate(context, spec, app.dashboardRegistry.activeId()!!, "default")
+            AgentWidgetJobService.runAction(context, record, AgentWidgetLogic.button(record, "save")!!)
+            val save = PersistableBundle(jobs().single { it.extras.containsKey("page_key") }.extras)
+            val key = save.getString("page_key")!!
+            // The Undo of an earlier choice was tapped after this one, and waits behind it.
+            val earlier = save.getLong("started") - 1_000
+            val undo = PersistableBundle(save).apply { putLong("started", earlier); putString("undo", "before Fri"); putString("page", "day") }
+            AgentWidgetStore.updateState(context, record.id) { it.copy(undoing = mapOf(key to earlier)) }
+            repeat(2) { server.enqueue(MockResponse().setBody("{}")) }
+            AgentWidgetJobService.savePage(context, app, save)
+            AgentWidgetJobService.savePage(context, app, undo)
+            assertEquals(1, server.requestCount)
+            assertTrue(AgentWidgetStore.get(context, record.id)!!.state.undoing.isEmpty())
+        }
+    }
+
+    @Test
+    fun theRereadAfterASaveKeepsAnotherSavesError() = runBlocking {
+        MockWebServer().use { server ->
+            val app = signedInApp(Credentials(server.url("/").toString(), AuthMode.Token("test")))
+            val spec = dayChoice.copy(title = "Error", binding = AgentWidgetBinding.Page("day"))
+            val id = AgentWidgetStore.createOrUpdate(context, spec, app.dashboardRegistry.activeId()!!, "default").id
+            val record = AgentWidgetStore.updateState(context, id) { it.copy(data = buildJsonObject { put("day", "Mon") }) }!!
+            fun error() = AgentWidgetStore.get(context, id)!!.state.error
+            AgentWidgetJobService.runAction(context, record, AgentWidgetLogic.button(record, "save")!!)
+            val save = PersistableBundle(jobs().single { it.extras.containsKey("page_key") }.extras)
+            context.getSystemService(JobScheduler::class.java)!!.cancelAll()
+            AgentWidgetStore.updateState(context, id) { it.copy(error = "Another save failed") }
+            server.enqueue(MockResponse().setBody("{}"))
+            AgentWidgetJobService.savePage(context, app, save)
+            val kept = afterSave(record).single().extras.getString("keep_error")
+            repeat(2) { server.enqueue(MockResponse().setBody("""{"data":{"day":"Tue"}}""")) }
+            AgentWidgetRefresh.refresh(context, app, id, keepError = kept)
+            assertEquals("Another save failed", error())
+            AgentWidgetRefresh.refresh(context, app, id)
+            assertNull(error())
+        }
+    }
+
+    @Test
     fun aManualRefreshIsOnlyForTheWidgetThatWasTapped() {
         val spec = AgentWidgetParse.parse("""{"title":"Day","blocks":[{"type":"button","label":"Again","action":{"kind":"refresh"}}]}""")!!
         val record = AgentWidgetStore.createOrUpdate(context, spec, "dash", "default")

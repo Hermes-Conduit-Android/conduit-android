@@ -239,7 +239,7 @@ object AgentWidgetRefresh {
 
     suspend fun refresh(
         context: Context, app: ConduitApp, widgetId: String? = null, manual: Boolean = false,
-        online: Boolean = true, unlock: Boolean = false, nonce: String? = null,
+        online: Boolean = true, unlock: Boolean = false, nonce: String? = null, keepError: String? = null,
         local: suspend (AgentWidgetRecord) -> AgentWidgetHealth = {
             readHealth(context, it, app.isMainAppInForeground(), healthPermissions(context))
         },
@@ -283,7 +283,7 @@ object AgentWidgetRefresh {
                                 val listed = AgentWidgetLogic.listedKeys(record.spec, data)
                                 latest.state.hidden.filter { (key, until) -> key in listed && until > now }
                             },
-                            error = latest.state.error?.takeIf { it != record.state.error } ?: result.error,
+                            error = latest.state.error?.takeIf { it != record.state.error || it == keepError } ?: result.error,
                             updatedAt = if (result.error == null) System.currentTimeMillis() else latest.state.updatedAt,
                             triedAt = System.currentTimeMillis(),
                         ),

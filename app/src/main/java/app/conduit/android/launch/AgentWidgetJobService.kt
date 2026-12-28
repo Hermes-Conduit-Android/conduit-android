@@ -71,7 +71,8 @@ class AgentWidgetJobService : JobService() {
                 } else {
                     val online = getSystemService(ConnectivityManager::class.java)?.activeNetwork != null
                     if (!online && jobId == JOB_ID_REFRESH) catchUpWhenOnline(this@AgentWidgetJobService)
-                    AgentWidgetRefresh.refresh(this@AgentWidgetJobService, app, widgetId, extras.getBoolean("manual"), online, nonce = nonce)
+                    AgentWidgetRefresh.refresh(this@AgentWidgetJobService, app, widgetId, extras.getBoolean("manual"), online,
+                        nonce = nonce, keepError = extras.getString(KEEP_ERROR))
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -157,6 +158,7 @@ class AgentWidgetJobService : JobService() {
             }
 
         private const val PAGE_KEY = "page_key"
+        private const val KEEP_ERROR = "keep_error"
         private const val UNDO = "undo"
         // Keep a write and its Undo in order, without blocking unrelated keys on one slow request.
         private val writes = Array(64) { Mutex() }
@@ -255,23 +257,27 @@ class AgentWidgetJobService : JobService() {
         fun refreshNow(context: Context, widgetId: String?, manual: Boolean = false, nonce: String? = null) =
             scheduleRefresh(context, widgetId, manual, nonce = nonce)
 
-        /** After a page save or Undo: one job per widget record, so saves on two widgets each refresh their own. */
-        private fun refreshAfterSave(context: Context, record: AgentWidgetRecord) {
+        /**
+         * After a page save or Undo: one job per widget record, so saves on two widgets each refresh their own.
+         * [keepError] is another save's failure, which this refresh must not clear before it has been seen.
+         */
+        private fun refreshAfterSave(context: Context, record: AgentWidgetRecord, keepError: String?) {
             val pending = scheduler(context)?.allPendingJobs.orEmpty().firstOrNull {
                 it.id != JOB_ID_REFRESH_NOW && it.extras.getString(AgentWidgetProvider.EXTRA_NONCE) == record.nonce && !it.extras.containsKey(EXTRA_ACTION_KEY)
             }
-            scheduleRefresh(context, record.id, jobId = pending?.id ?: nextActionJobId(context), nonce = record.nonce)
+            scheduleRefresh(context, record.id, jobId = pending?.id ?: nextActionJobId(context), nonce = record.nonce, keepError = keepError)
         }
 
         private fun scheduleRefresh(
             context: Context, widgetId: String?, manual: Boolean = false,
-            jobId: Int = JOB_ID_REFRESH_NOW, nonce: String? = null,
+            jobId: Int = JOB_ID_REFRESH_NOW, nonce: String? = null, keepError: String? = null,
         ) {
             val s = scheduler(context) ?: return
             if (manual && widgetId != null) showRefreshing(context.applicationContext, widgetId)
             val extras = PersistableBundle().apply {
                 widgetId?.let { putString(AgentWidgetProvider.EXTRA_WIDGET_ID, it) }
                 nonce?.let { putString(AgentWidgetProvider.EXTRA_NONCE, it) }
+                keepError?.let { putString(KEEP_ERROR, it) }
                 putBoolean("manual", manual)
             }
             val local = AgentWidgetStore.all(context).any { (widgetId == null || it.id == widgetId) && it.spec.health.isNotEmpty() }
@@ -410,6 +416,7 @@ class AgentWidgetJobService : JobService() {
         ) {
             val started = extras.getLong(STARTED)
             var refresh = false
+            var keepError: String? = null
             // Still under the key's lock, so an older choice on another widget of this page can't write after this one.
             val retired = mutableListOf<String>()
             val choice = saved?.let { AgentWidgetLogic.pageKey(it, key) }
@@ -440,9 +447,14 @@ class AgentWidgetJobService : JobService() {
                         error = if (error == null) null else trf("Couldn't undo. %s", error),
                     ))
                 }
+                // This widget's older choices for the same key have been replaced too.
+                val undoing = if (choice == null) state.undoing else state.undoing.filterNot { (k, at) -> k == key && at < started }
+                val offers = if (choice == null) state.offers
+                else state.offers.filterNot { (offer, at) -> offer.startsWith(choice) && at < started }
                 // An edit drops the save it interrupted, but a page that took it still needs reading again.
-                refresh = error == null && latest.spec.binding is AgentWidgetBinding.Page && key !in state.undoing
-                if (state.saving[key] != started) return@update latest
+                refresh = error == null && latest.spec.binding is AgentWidgetBinding.Page && key !in undoing
+                keepError = state.error
+                if (state.saving[key] != started) return@update latest.copy(state = state.copy(undoing = undoing, offers = offers))
                 val now = System.currentTimeMillis()
                 val hidden = state.hidden.filterValues { it > now }.toMutableMap()
                 if (error == null) {
@@ -454,14 +466,12 @@ class AgentWidgetJobService : JobService() {
                 latest.copy(state = state.copy(
                     savedUntil = if (standalone && error == null && token !in state.offers) now + 4_000 else 0,
                     saving = state.saving - key, hidden = hidden, error = error ?: state.error,
-                    // This widget's older choices for the same key have been replaced too.
-                    offers = if (choice == null) state.offers - token
-                    else state.offers.filterNot { (offer, at) -> offer.startsWith(choice) && at < started },
+                    undoing = undoing, offers = if (choice == null) offers - token else offers,
                 ))
             }
             AgentWidgetProvider.refreshRecord(context, record.id)
             retired.forEach { AgentWidgetProvider.refreshAll(context, it) }
-            if (refresh) refreshAfterSave(context, record)
+            if (refresh) refreshAfterSave(context, record, keepError)
         }
 
         /** A fresh id from a ring of slots, skipping any still pending or running. */
