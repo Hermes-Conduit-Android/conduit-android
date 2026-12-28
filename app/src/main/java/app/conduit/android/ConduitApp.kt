@@ -33,7 +33,9 @@ import app.conduit.android.data.DashboardRegistry
 import app.conduit.android.data.DiagLog
 import app.conduit.android.data.EncryptedCredentialStore
 import app.conduit.android.data.EncryptedRegistryStorage
+import app.conduit.android.calls.CallPresence
 import app.conduit.android.data.FeedSource
+import app.conduit.android.data.HermesCallsApi
 import app.conduit.android.data.FeedsStore
 import app.conduit.android.data.HermesInboxStore
 import app.conduit.android.data.HiddenChatSources
@@ -140,6 +142,16 @@ class ConduitApp : Application() {
 
     /** Application-lifetime scope. */
     val appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    /** Calls on now, told to the host of the dashboard each belongs to and no other. */
+    val callPresence by lazy {
+        CallPresence(appScope) { dashboardId, profile, seconds ->
+            // Thrown so that a connection still resuming is tried again.
+            check(dashboardId != null && dashboardId == pushService.signedInDashboardId()) { "not signed in to the call's dashboard" }
+            HermesCallsApi { method, path, p, query, body -> connection.dashboardPluginRequest(method, path, p, query, body) }
+                .setPresence(profile, seconds)
+        }
+    }
 
     /** One shared OkHttp client. */
     lateinit var httpClient: OkHttpClient
