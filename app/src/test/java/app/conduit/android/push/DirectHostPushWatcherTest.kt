@@ -967,6 +967,46 @@ class DirectHostPushWatcherTest {
     }
 
     @Test
+    fun `pollReplies reads a held reply at the cursor's own time again once the app is left`() = runBlocking {
+        val store = InMemoryPushStore()
+        var inUse = false
+        var count = 2
+        var lastActive = 1765280000.0
+        val dashboard = DashboardRequest { _, path, _, _, _ ->
+            when (path) {
+                DirectHostPushWatcher.PROFILE_SESSIONS_PATH -> json(
+                    """{"sessions":[{"id":"chat-a","title":"A","profile":"default","message_count":$count,"last_active":$lastActive}]}""",
+                )
+                DirectHostPushWatcher.LATEST_PREVIEW_PATH -> json(
+                    """{"sessions":{"chat-a":{"role":"assistant","text":"Done.","at":$lastActive}}}""",
+                )
+                DirectHostPushWatcher.QUIET_TURNS_PATH -> json("""{"turn":{"session_id":"chat-a","quiet":false,"age_s":4.0}}""")
+                DirectHostPushWatcher.MUTED_CHATS_PATH -> json("""{"chats":[]}""")
+                else -> json("""{"waiting":[],"rings":[],"cards":[]}""")
+            }
+        }
+        val announced = mutableListOf<DirectAlert>()
+        val watcher = DirectHostPushWatcher(
+            dashboard = dashboard,
+            activeProfile = { "default" },
+            isSignedIn = { true },
+            memory = DirectPollMemory(store),
+            onAlert = { announced += it },
+            isHeld = { inUse },
+            readReplyCursor = { store.directReplyCursors[it] },
+            writeReplyCursor = { k, v -> store.directReplyCursors = store.directReplyCursors + (k to v) },
+        )
+        // The first check notes where the chat stands; the reply then lands in the same second.
+        watcher.pollOnce("default")
+        count = 3
+        inUse = true
+        assertEquals(0, watcher.pollOnce("default"))
+        inUse = false
+        assertEquals(1, watcher.pollOnce("default"))
+        assertEquals(1, announced.size)
+    }
+
+    @Test
     fun `pollReplies suppresses quiet turns and muted chats, and fails open when quiet-turns is 404`() = runBlocking {
         val store = InMemoryPushStore().apply { directReplyCursors = mapOf("work" to 100.0) }
         var quietThrows404 = false

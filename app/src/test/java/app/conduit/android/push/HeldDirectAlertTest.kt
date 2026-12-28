@@ -45,6 +45,8 @@ class HeldDirectAlertTest {
     private val replies = mutableListOf<String>()
     private var waiting = ""
     private var muted = ""
+    private var muteLookupDown = false
+    private var duringMuteLookup: suspend () -> Unit = {}
     private val events = MutableSharedFlow<StreamEvent>(extraBufferCapacity = 8)
 
     private lateinit var notifier: PushNotifier
@@ -59,7 +61,7 @@ class HeldDirectAlertTest {
         val memory = DirectPollMemory(store)
         notifier = PushNotifier(
             context, store, MemorySeenStore(), sharedPollMemory = memory,
-            isAppInForeground = { inUse }, onChatOpened = { watcher.chatOpened() },
+            isAppInForeground = { inUse }, onChatOpened = { watcher.chatOpened(it) },
         )
         watcher = DirectHostPushWatcher(
             dashboard = DashboardRequest { _, path, _, query, _ ->
@@ -69,7 +71,11 @@ class HeldDirectAlertTest {
                         val fresh = replies.filter { json(it)["at"].toString().toDouble() > after }
                         json("""{"waiting":[$waiting],"replies":[${fresh.joinToString()}],"now":1500.0}""")
                     }
-                    DirectHostPushWatcher.MUTED_CHATS_PATH -> json("""{"chats":[$muted]}""")
+                    DirectHostPushWatcher.MUTED_CHATS_PATH -> {
+                        duringMuteLookup()
+                        check(!muteLookupDown) { "host unreachable" }
+                        json("""{"chats":[$muted]}""")
+                    }
                     else -> JsonObject(emptyMap())
                 }
             },
@@ -177,6 +183,76 @@ class HeldDirectAlertTest {
         runCurrent()
         assertEquals("only the other chat's alert is left", 1, shown())
         assertTrue(titles().single().contains("chat-b"))
+    }
+
+    @Test fun `a mute lookup that fails when it is let go keeps it held for the next check`() = scene {
+        reply("r1", 1010.0)
+        inUse = true
+        sweep()
+        muted = """{"session_id":"chat-a"}"""
+        muteLookupDown = true
+        inUse = false
+        sweep()
+        assertEquals("not shown on an unknown mute", 0, shown())
+        assertEquals("the cursor stays behind it", 1000.0, cursors["wait:default"]!!, 0.0)
+        muteLookupDown = false
+        sweep()
+        assertEquals("muted, as the next lookup says", 0, shown())
+        assertEquals(1010.0, cursors["wait:default"]!!, 0.0)
+    }
+
+    @Test fun `the app used again during the mute lookup holds it again, unclaimed`() = scene {
+        reply("r1", 1010.0)
+        inUse = true
+        sweep()
+        inUse = false
+        duringMuteLookup = { inUse = true }
+        sweep()
+        assertEquals(0, shown())
+        duringMuteLookup = {}
+        inUse = false
+        sweep()
+        assertEquals("still to show after the app is left", 1, shown())
+    }
+
+    @Test fun `a dashboard switch during the mute lookup drops the old reply`() = scene {
+        reply("r1", 1010.0)
+        inUse = true
+        sweep()
+        inUse = false
+        duringMuteLookup = { watcher.clearReplyCursors() }
+        sweep()
+        assertEquals(0, shown())
+        duringMuteLookup = {}
+        sweep()
+        assertEquals("it was neither shown nor claimed", 1, shown())
+    }
+
+    @Test fun `its chat opened during the mute lookup settles it, a new reply there still shows`() = scene {
+        reply("r1", 1010.0)
+        inUse = true
+        sweep()
+        inUse = false
+        duringMuteLookup = { notifier.clearForChat("default", listOf("chat-a")) }
+        sweep()
+        assertEquals(0, shown())
+        duringMuteLookup = {}
+        sweep()
+        assertEquals("the visit settled it", 0, shown())
+        reply("r2", 1020.0)
+        sweep()
+        assertEquals(1, shown())
+    }
+
+    @Test fun `a room opened and left settles its held approval`() = scene {
+        waiting = """{"id":"req-2","kind":"approval","room":"room-1","summary":"ls","session_ids":[],"decision":{"request_id":"req-2"}}"""
+        inUse = true
+        sweep()
+        assertEquals(0, shown())
+        notifier.clearForRoom("room-1")
+        inUse = false
+        sweep()
+        assertEquals(0, shown())
     }
 
     @Test fun `leaving and returning twice shows it once, and so does a restart`() = scene {

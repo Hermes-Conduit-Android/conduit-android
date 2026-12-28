@@ -409,7 +409,9 @@ for the active dashboard while the main Conduit app (`MainActivity`) is open and
 foreground suppression; incoming calls, phone-sync wakes, test notifications, other dashboards' alerts, and the
 `AssistantActivity` overlay over other apps remain unaffected). A Direct alert is seen only when its own chat is on screen
 (`PushNotifier.holdsForForeground`): `DirectHostPushWatcher` and `DirectWebSocketBridge` leave any other unclaimed, a reply's cursor
-stays behind it, and the sweep that follows leaving the app (`ConduitApp.showHeldDirectAlerts`) raises it once. In the background, `PushNotifier` collapses non-waiting
+stays behind it, and the sweep that follows leaving the app (`ConduitApp.showHeldDirectAlerts`) raises it once. A chat or room opened meanwhile
+claims its held alerts at once (`DirectHostPushWatcher.chatOpened`). A live `turn.failed` is not kept, the host lists a reply for about ten minutes, and a profile's
+first feed check only notes where its reports end. In the background, `PushNotifier` collapses non-waiting
 conversation alerts (`response.ready`, `turn.failed`, `background_task.finished`) into one stable notification ID per
 conversation (`NotificationTracker.conversationKeyFor`) using Android's `NotificationCompat.MessagingStyle` to stack up to 8
 recent messages (recovered from `NotificationManager.activeNotifications` across process restarts and respecting lock-screen

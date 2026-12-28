@@ -857,7 +857,7 @@ class ConduitApp : Application() {
                 app.conduit.android.ui.ChatWorkstreamsLogic.resolveActiveWorkstream(botWorkStore.state.value, ids, profile) != null
             },
             profileNameProvider = readProfileName,
-            onChatOpened = { directPushWatcher.chatOpened() },
+            onChatOpened = { directPushWatcher.chatOpened(it) },
         )
         outboxDrainController = OutboxDrainController(
             activeDashboardScope = currentDashboardScope,

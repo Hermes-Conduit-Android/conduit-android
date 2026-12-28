@@ -182,6 +182,14 @@ object WaitingApprovalHandoff {
     internal fun clear() = synchronized(lock) { pending.clear() }
 }
 
+/** A chat or group room the user just opened. */
+data class OpenedChat(
+    val profile: String?,
+    val sessionIds: Collection<String> = emptyList(),
+    val workRef: String? = null,
+    val roomId: String? = null,
+)
+
 /**
  * The chat, beside workstream, or group room currently on screen, so pushes
  * about what the user is already looking at never interrupt them (iOS keeps
@@ -305,6 +313,15 @@ object VisibleChat {
             (overlay == null && !isWaiting && matchesSurface(beside, incomingIds, cleanProfile, cleanWork, cleanDash))
     }
 
+    /** Whether [alert] is about the chat or room just [opened]: the rules of [matches], with it as the one shown. */
+    fun isAbout(alert: DirectAlert, opened: OpenedChat): Boolean {
+        val room = (alert.roomId ?: (alert.room?.get("id") as? JsonPrimitive)?.contentOrNull).clean()
+        if (room != null) return room.equals(opened.roomId.clean(), ignoreCase = true)
+        val ids = (listOfNotNull(alert.sessionId, alert.durableSessionId) + alert.sessionIds).cleanSet()
+        val surface = buildShown(opened.sessionIds, opened.profile, opened.workRef, null, null)
+        return matchesSurface(surface, ids, alert.profile.clean(), alert.workRef.clean(), null)
+    }
+
     private fun buildShown(
         ids: Collection<String>,
         profile: String?,
@@ -367,8 +384,8 @@ class PushNotifier(
     private val isWorkstreamSessionProvider: (profile: String, sessionIds: Set<String>) -> Boolean = { _, _ -> false },
     /** Supplies the display name for [profile] when a notification payload omits `profile_name`. */
     private val profileNameProvider: (profile: String) -> String? = { null },
-    /** Told when a chat is opened, so the Direct watcher can settle an alert it holds for that chat (#597). */
-    private val onChatOpened: () -> Unit = {},
+    /** Told when a chat or room is opened, so the Direct watcher can settle an alert it holds for it (#597). */
+    private val onChatOpened: (OpenedChat) -> Unit = {},
 ) {
     private val pollMemory: DirectPollMemory = sharedPollMemory ?: DirectPollMemory(store)
     private val deliverLock = Any()
@@ -386,7 +403,7 @@ class PushNotifier(
         workRef: String? = null,
         includeWaiting: Boolean = false,
     ) = cancelTrackedKeys {
-        onChatOpened()
+        onChatOpened(OpenedChat(profile, sessionIds, workRef))
         val effectiveProfile = profile.clean() ?: DirectHostPushWatcher.DEFAULT_PROFILE
         val cleanSessions = sessionIds.cleanSet()
         val botKey = if (cleanSessions.any { it in canonicalBotChatIdsProvider(effectiveProfile) }) {
@@ -433,7 +450,10 @@ class PushNotifier(
 
     /** Clears notifications for group room [roomId]: non-waiting on view, invites-only on answer, all on disband. */
     fun clearForRoom(roomId: String, includeWaiting: Boolean = false, invitesOnly: Boolean = false) =
-        cancelTracked { tracker.takeForRoom(roomId, includeWaiting, invitesOnly, dashboardIdProvider()) }
+        cancelTracked {
+            onChatOpened(OpenedChat(profile = null, roomId = roomId))
+            tracker.takeForRoom(roomId, includeWaiting, invitesOnly, dashboardIdProvider())
+        }
 
     /** Clears Pulse notifications (`pulse.*`, quiet-retry, and Pulse home-chat replies) once Pulse is opened. */
     fun clearForPulse(homeChatId: String? = null, profile: String? = null) =
