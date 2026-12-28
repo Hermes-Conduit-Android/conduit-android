@@ -69,19 +69,23 @@ object AgentWidgetStore {
         prefs(context).edit().putString(KEY_CARD_PREFIX + key, id).apply()
     }
 
-    /** Applies [change] to the latest stored copy of one record; returns the result, or null when it's gone. */
+    /**
+     * Applies [change] to the latest stored copy of one record, then [others] to the rest in the same write.
+     * Returns the changed record, or null when it's gone.
+     */
     @Synchronized
     fun update(
         context: Context,
         id: String,
         nonce: String? = null,
+        others: (AgentWidgetRecord) -> AgentWidgetRecord = { it },
         change: (AgentWidgetRecord) -> AgentWidgetRecord,
     ): AgentWidgetRecord? {
         val records = all(context)
         val current = records.firstOrNull { it.id == id && (nonce == null || it.nonce == nonce) } ?: return null
         val next = change(current)
         dropOldPictures(context, current, next)
-        write(context, records.map { if (it.id == id) next else it })
+        write(context, records.map { if (it.id == id) next else others(it) })
         return next
     }
 

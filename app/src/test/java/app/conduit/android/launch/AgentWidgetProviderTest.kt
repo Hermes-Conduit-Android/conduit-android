@@ -1126,6 +1126,70 @@ class AgentWidgetProviderTest {
     }
 
     @Test
+    fun anUndoSavedAfterALaterTapStillRefreshesThePage() = runBlocking {
+        MockWebServer().use { server ->
+            val app = signedInApp(Credentials(server.url("/").toString(), AuthMode.Token("test")))
+            val record = AgentWidgetStore.createOrUpdate(
+                context, reversible.copy(binding = todayWidget.binding), app.dashboardRegistry.activeId()!!, "default",
+            )
+            AgentWidgetStore.bind(context, appWidgetId, record.id)
+            for (i in 0..1) {
+                nextTap()
+                AgentWidgetProvider().onReceive(context, tap(inflate(appWidgetId).findViewById(R.id.agent_repeat_first)))
+            }
+            val undo = jobs().single { it.extras.containsKey("undo") }.extras
+            val key = undo.getString("page_key")!!
+            val write = launch(Dispatchers.IO) { AgentWidgetJobService.savePage(context, app, undo) }
+            requireNotNull(server.takeRequest(3, java.util.concurrent.TimeUnit.SECONDS))
+            // A later tap takes the key while the Undo is on its way.
+            val later = System.currentTimeMillis() + 5
+            AgentWidgetStore.updateState(context, record.id) {
+                it.copy(saving = mapOf(key to later), undoing = emptyMap(), hidden = mapOf(key to later + 60_000))
+            }
+            server.enqueue(MockResponse().setBody("{}"))
+            write.join()
+            val state = AgentWidgetStore.get(context, record.id)!!.state
+            assertEquals(mapOf(key to later), state.saving)
+            assertTrue(state.hidden.isEmpty())
+            assertEquals(1, afterSave(record).size)
+        }
+    }
+
+    @Test
+    fun aChoiceCancelsAnUndoWaitingOnAnotherWidgetOfThePage() {
+        fun widget(i: Int, spec: AgentWidgetSpec, profile: String = "default") =
+            AgentWidgetStore.createOrUpdate(context, spec.copy(title = "Day $i"), "dash", profile).also { AgentWidgetStore.bind(context, appWidgetId + i, it.id) }
+        val elsewhere = AgentWidgetParse.parse(AgentWidgetParse.toJson(reversible).toString().replace("\"today\"", "\"garden\""))!!
+        val tapped = widget(0, reversible)
+        val same = widget(1, reversible)
+        val others = listOf(widget(2, reversible, "ada"), widget(3, elsewhere))
+        val key = "tick.a"
+        val now = System.currentTimeMillis()
+        for (record in others + same) AgentWidgetStore.updateState(context, record.id) { it.copy(undoing = mapOf(key to now, "tick.b" to now)) }
+        nextTap()
+        AgentWidgetProvider().onReceive(context, tap(inflate(appWidgetId).findViewById(R.id.agent_repeat_first)))
+        fun undoing(record: AgentWidgetRecord) = AgentWidgetStore.get(context, record.id)!!.state.undoing.keys
+        assertEquals(setOf(key), AgentWidgetStore.get(context, tapped.id)!!.state.saving.keys)
+        assertEquals(setOf("tick.b"), undoing(same))
+        for (record in others) assertEquals(setOf(key, "tick.b"), undoing(record))
+    }
+
+    @Test
+    fun aManualRefreshIsOnlyForTheWidgetThatWasTapped() {
+        val spec = AgentWidgetParse.parse("""{"title":"Day","blocks":[{"type":"button","label":"Again","action":{"kind":"refresh"}}]}""")!!
+        val record = AgentWidgetStore.createOrUpdate(context, spec, "dash", "default")
+        AgentWidgetStore.bind(context, appWidgetId, record.id)
+        val scheduler = context.getSystemService(JobScheduler::class.java)!!
+        for (view in listOf(R.id.widget_agent_footer, R.id.agent_button_label)) {
+            scheduler.cancel(AgentWidgetJobService.JOB_ID_REFRESH_NOW)
+            AgentWidgetProvider().onReceive(context, tap(inflate(appWidgetId).findViewById(view)))
+            val job = scheduler.getPendingJob(AgentWidgetJobService.JOB_ID_REFRESH_NOW)!!
+            assertEquals(record.nonce, job.extras.getString(AgentWidgetProvider.EXTRA_NONCE))
+            assertTrue(job.extras.getBoolean("manual"))
+        }
+    }
+
+    @Test
     fun bindingWithoutAgeSchedulesAmberFromTheLastSuccessfulFetch() {
         val now = System.currentTimeMillis()
         val saved = AgentWidgetStore.createOrUpdate(context, todayWidget.copy(refreshMinutes = 30), "dash", "default")

@@ -144,7 +144,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 if (nonce != record.nonce || action.undo == null || token != record.undoToken(action)) return
                 AgentWidgetJobService.undo(context, record, action, appWidgetId)
             }
-            TAP_REFRESH -> AgentWidgetJobService.refreshNow(context, widgetId, manual = true)
+            TAP_REFRESH -> AgentWidgetJobService.refreshNow(context, widgetId, manual = true, nonce = record.nonce)
             TAP_COUNTER_MINUS, TAP_COUNTER_PLUS -> {
                 val block = record.spec.blocks.firstOrNull { it.id == blockId } as? AgentWidgetBlock.Counter ?: return
                 val delta = if (tap == TAP_COUNTER_PLUS) 1 else -1
@@ -160,7 +160,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 }
                 if (block.action is AgentWidgetAction.Page && record.state.busy(block.action.key)) return
                 when (val action = block.action) {
-                    AgentWidgetAction.Refresh -> AgentWidgetJobService.refreshNow(context, widgetId, manual = true)
+                    AgentWidgetAction.Refresh -> AgentWidgetJobService.refreshNow(context, widgetId, manual = true, nonce = record.nonce)
                     is AgentWidgetAction.Open -> openUrl(context, action.url)
                     is AgentWidgetAction.Prompt, is AgentWidgetAction.Page -> {
                         val key = AgentWidgetStore.confirmKey(appWidgetId, record, blockId, action)
