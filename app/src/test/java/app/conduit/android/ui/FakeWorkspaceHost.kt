@@ -43,6 +43,21 @@ internal class FakeWorkspaceHost : Dispatcher() {
     /** Runs between a GET's reading and its answer, with its action. */
     @Volatile var afterGet: (action: String) -> Unit = {}
 
+    /** The words of each search, as they came. */
+    val searches = CopyOnWriteArrayList<String>()
+
+    /** Takes over a search: gets its words and what answers it. */
+    @Volatile var onSearch: (words: String, find: () -> MockResponse) -> MockResponse = { _, find -> find() }
+
+    /** Lists and searches say that there is more. */
+    @Volatile var truncated = false
+
+    /** Left out of listings, as what is past the host's limit. */
+    val unlisted = CopyOnWriteArrayList<String>()
+
+    /** What Recently Changed lists. */
+    val recent = CopyOnWriteArrayList<String>()
+
     /** Refuses every read, as a host that went away. */
     @Volatile var readsFail = false
 
@@ -84,6 +99,11 @@ internal class FakeWorkspaceHost : Dispatcher() {
             return onPost?.invoke(action) { apply(action, body) } ?: apply(action, body)
         }
         gets += action
+        if (action == "search" && plugin && !readsFail) {
+            val words = url.queryParameter("q").orEmpty()
+            searches += words
+            return onSearch(words) { search(real(url.queryParameter("root").orEmpty()), words) }
+        }
         val path = url.queryParameter("path").orEmpty()
         val answer = if (action == "list" && "plugins" in url.pathSegments && plugin && !readsFail) {
             list(url.queryParameter("root").orEmpty(), path)
@@ -105,14 +125,29 @@ internal class FakeWorkspaceHost : Dispatcher() {
         if (!WorkspacePaths.isIn(path, root) || !WorkspacePaths.isIn(real(path), root)) return refuse(403, "That's outside this workspace")
         if (files.containsKey(real(path))) return refuse(400, "That's not a folder")
         if (real(path) != "/w" && real(path) !in folders) return refuse(404, "That file is no longer there")
-        return answer("""{"ok":true,"path":"$path","root":"$root","entries":[${rows(real(path))}]}""")
+        return answer("""{"ok":true,"path":"$path","root":"$root","entries":[${rows(real(path))}],"truncated":$truncated}""")
+    }
+
+    /** The plugin's search: any letter case, links passed over, five lines a file and no size for them. */
+    private fun search(root: String, words: String): MockResponse {
+        if (words.length > 200) return refuse(400, "That search is too long")
+        val names = (folders + files.keys).filter { WorkspacePaths.isIn(it, root) && it != root }
+            .filter { it.substringAfterLast('/').contains(words, ignoreCase = true) }.sorted().joinToString(",", transform = ::row)
+        val matches = files.filterKeys { WorkspacePaths.isIn(it, root) }.toSortedMap().mapNotNull { (path, file) ->
+            // Python's splitlines here, grep over SSH.
+            val lines = file.text.split(if (ssh) Regex("\n") else Regex("\r\n|[\n\r\u000C\u2028]")).withIndex().filter { it.value.contains(words, ignoreCase = true) }.take(5)
+                .joinToString(",") { """{"line":${it.index + 1},"text":${JsonPrimitive(it.value)},"matchStart":0,"matchLength":1}""" }
+            """{"path":"$path","name":"${path.substringAfterLast('/')}","mtime":${if (ssh) null else file.modified},"lines":[$lines]}"""
+                .takeIf { lines.isNotEmpty() }
+        }
+        return answer("""{"ok":true,"root":"$root","names":[$names],"matches":[${matches.joinToString(",")}],"truncated":$truncated}""")
     }
 
     private fun read(action: String, path: String, fromPlugin: Boolean): MockResponse =
         when {
             readsFail -> refuse(500, "down")
             !plugin && fromPlugin -> refuse(404, "Plugin not found")
-            action == "recent" -> answer("""{"ok":true,"entries":[]}""")
+            action == "recent" -> answer("""{"ok":true,"entries":[${recent.joinToString(",", transform = ::row)}]}""")
             action == "list" -> answer("""{"ok":true,"path":"$path","entries":[${rows(path)}]}""")
             action == "stat" -> files[path]?.let { answer("""{"path":"$path","size":${it.text.length},"stamp":"s"}""") }
             action == "read-text" -> files[path]?.let { answer("""{"path":"$path","byteSize":${it.text.toByteArray().size},"text":${JsonPrimitive(it.text)}}""") }
@@ -172,7 +207,7 @@ internal class FakeWorkspaceHost : Dispatcher() {
     }
 
     private fun rows(folder: String): String =
-        (folders + files.keys + links.keys).filter { it.substringBeforeLast('/') == folder }.sorted().joinToString(",", transform = ::row)
+        (folders + files.keys + links.keys).filter { it.substringBeforeLast('/') == folder && it !in unlisted }.sorted().joinToString(",", transform = ::row)
 
     private fun row(path: String): String {
         val name = path.substringAfterLast('/')

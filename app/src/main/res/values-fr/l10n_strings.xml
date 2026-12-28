@@ -223,6 +223,7 @@
     <string name="l_130cd7fe3334" formatted="false">"Classique"</string>
     <string name="l_1334c9d08928" formatted="false">"Donnez-lui un nom."</string>
     <string name="l_134635e9a2a6" formatted="false">"Ouvrir Réglages"</string>
+    <string name="l_135f43bec2db" formatted="false">"Rechercher dans les noms et les fichiers"</string>
     <string name="l_1360785dad8f" formatted="false">"Impossible de mettre à jour l’état de lecture."</string>
     <string name="l_1381dda8fa96" formatted="false">"Urgent"</string>
     <string name="l_138e6f651929" formatted="false">"%s ne lui écrira pas et ne l’arrêtera pas. Vous le pouvez toujours."</string>
@@ -399,6 +400,7 @@
     <string name="l_20716e9262a7" formatted="false">"Utilisé"</string>
     <string name="l_207330c5b99d" formatted="false">"En pause : reconnectez-vous à ce tableau de bord. La position est de nouveau envoyée dès que vous ouvrez Conduit."</string>
     <string name="l_207f8ed67257" formatted="false">"Si vous refusez ou manquez un appel, Hermes le saura la prochaine fois que vous écrirez dans cette discussion."</string>
+    <string name="l_208d0a01b5be" formatted="false">"Impossible de rechercher dans ce dossier"</string>
     <string name="l_20c0143ac2ee" formatted="false">"Grok Live n'est pas disponible sur ce serveur Hermes."</string>
     <string name="l_20c7c5522fc2" formatted="false">"Prêt"</string>
     <string name="l_20ccbc66c1be" formatted="false">"Créative"</string>
@@ -438,6 +440,7 @@
     <string name="l_24ba548bd546" formatted="false">"Hermes veut régler une alarme"</string>
     <string name="l_24e60d9e7c31" formatted="false">"Demander à Hermes de configurer Tailscale Serve"</string>
     <string name="l_24f096b221f9" formatted="false">"Entrée"</string>
+    <string name="l_251b7c20598c" formatted="false">"Certains dossiers contiennent plus que ce que Conduit affiche. La recherche trouve le reste."</string>
     <string name="l_252c2cefded7" formatted="false">"Réorganiser les chats épinglés"</string>
     <string name="l_25793d61860f" formatted="false">"Hermes peut demander à ajouter des événements, mais ne peut pas lire votre calendrier."</string>
     <string name="l_25911d48e023" formatted="false">"Afficher plus"</string>
@@ -776,6 +779,7 @@
     <string name="l_42b8cf9a7958" formatted="false">"Gérer les catégories…"</string>
     <string name="l_42bfbac9bcd2" formatted="false">"Discussion en sourdine"</string>
     <string name="l_4306fa4ff894" formatted="false">"Saisissez le code de sécurité."</string>
+    <string name="l_430f0bf7fffd" formatted="false">"Rien dans ce dossier ne correspond."</string>
     <string name="l_43182644bba4" formatted="false">"Remarqué à propos de %s"</string>
     <string name="l_4321629840a1" formatted="false">"Marqué comme terminé"</string>
     <string name="l_434dddc1ba0e" formatted="false">"En baisse depuis %s, mieux"</string>
@@ -1140,6 +1144,7 @@
     <string name="l_624eff69f51a" formatted="false">"Installer sur l’hôte"</string>
     <string name="l_628eea4682a0" formatted="false">"Veuillez vous assurer que le tableau de bord Hermes est accessible depuis les autres appareils de mon réseau local, puis indiquez-moi l'adresse IP locale de la machine et le port du tableau de bord à utiliser avec Hermes Conduit. Laissez l'authentification du tableau de bord activée."</string>
     <string name="l_6290c66216c7" formatted="false">"Décontractée"</string>
+    <string name="l_629f6aa6f17c" formatted="false">"Ligne %s : %s"</string>
     <string name="l_62cd1b05ab6c" formatted="false">"Forfait ChatGPT"</string>
     <string name="l_62ddaf7e7e90" formatted="false">"Réponses vocales"</string>
     <string name="l_62f521bd2a7b" formatted="false">"Facturer GPT-Live sur la clé API ?"</string>
@@ -2105,6 +2110,7 @@
     <string name="l_b6a01386da83" formatted="false">"Impossible de l'ajouter"</string>
     <string name="l_b6ab930408a8" formatted="false">"Rien pour l’instant. Notez les cartes de Pulse et ce qu’il apprend s’affichera ici."</string>
     <string name="l_b6af315d7b7b" formatted="false">"Utilise votre maison connectée"</string>
+    <string name="l_b6b4d0fa2062" formatted="false">"Mettez à jour le plugin Conduit sur votre hôte Hermes pour rechercher dans ce dossier et y créer, déplacer ou supprimer des fichiers. Réglages › Plugin Conduit permet de le mettre à jour."</string>
     <string name="l_b6bd42e4e730" formatted="false">"En cours"</string>
     <string name="l_b6e985f3d2f8" formatted="false">"Nombre maximal de lignes que Hermes lit d'un fichier en une fois."</string>
     <string name="l_b71314adf1d5" formatted="false">"Hermes ne peut pas utiliser un outil désactivé."</string>
@@ -2723,6 +2729,7 @@
     <string name="l_ed642ee377f9" formatted="false">"Gestionnaires de mots de passe"</string>
     <string name="l_ed73a79fbd35" formatted="false">"Saisissez le numéro de carte."</string>
     <string name="l_ed7acbbe5b24" formatted="false">"Ce flux n’existe plus sur son hôte."</string>
+    <string name="l_ed7bcd65fe83" formatted="false">"Dans les fichiers"</string>
     <string name="l_ed89630c4cb5" formatted="false">"Conduit envoie les données de santé que vous avez choisies au profil %1$s sur %2$s, chiffrées de bout en bout. Elles ne passent jamais par le relais de notifications de Conduit, et le développeur de Conduit ne peut pas les voir."</string>
     <string name="l_ed9b6e3eb7af" formatted="false">"Après un redémarrage"</string>
     <string name="l_eda498e89212_many" formatted="false">"Afficher les %s lignes"</string>
@@ -2830,6 +2837,7 @@
     <string name="l_f73f025515df" formatted="false">"Les clés d'identification ne fonctionnent pas ici"</string>
     <string name="l_f7810b2678d7" formatted="false">"Pas pertinent"</string>
     <string name="l_f7866a2e4153" formatted="false">"Pulse m'a rappelé : %s\n\nOccupons-nous-en maintenant."</string>
+    <string name="l_f7e1c7528abc" formatted="false">"Seuls les premiers résultats s’affichent. Précisez la recherche pour trouver les autres."</string>
     <string name="l_f7f1997c6cd1" formatted="false">"Session"</string>
     <string name="l_f83cc9942f62" formatted="false">"Couper le micro"</string>
     <string name="l_f8492cc1deac" formatted="false">"Se connecter"</string>

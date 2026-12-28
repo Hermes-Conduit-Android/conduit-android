@@ -29,7 +29,6 @@ import java.io.IOException
  *
  * The plugin also makes, saves, renames, moves, copies, uploads and deletes. No change is
  * ever sent twice: one without an answer may still have been done ([isWorkspaceRefusal]).
- * Search stays out of this port.
  */
 class WorkspaceApi(private val http: DashboardHttp) {
 
@@ -57,6 +56,18 @@ class WorkspaceApi(private val http: DashboardHttp) {
         val answer = http.json("GET", "$PLUGIN_PATH/recent", listOf("root" to root) + profileQuery(profile))
         errorOf(answer)?.let { throw WorkspaceFailure(it) }
         return WorkspaceParse.entries(answer)
+    }
+
+    /**
+     * Names and lines under [root] holding [query] in any letter case (iOS `search`). The host stops a
+     * local search after 8 s, and an SSH one after 30.
+     */
+    suspend fun search(root: String, query: String, profile: String): WorkspaceSearchResult {
+        val answer = http.json(
+            "GET", "$PLUGIN_PATH/search", listOf("root" to root, "q" to query) + profileQuery(profile),
+            callTimeoutMs = CALL_TIMEOUT_MS,
+        )
+        return WorkspaceParse.search(answer) ?: throw WorkspaceFailure(errorOf(answer) ?: tr(MALFORMED))
     }
 
     /** A text file's first part, through `/api/fs/read-text` (iOS `readWorkspaceText`). */
@@ -259,6 +270,20 @@ data class WorkspaceListing(
     val fromPlugin: Boolean = false,
 )
 
+/** What a search found: entries by name, and files by their text (iOS `WorkspaceSearchResult`). */
+data class WorkspaceSearchResult(
+    val names: List<WorkspaceEntry>,
+    val matches: List<WorkspaceSearchMatch>,
+    /** The host stopped before it had looked at everything. */
+    val truncated: Boolean,
+)
+
+/** A file whose text holds the words, with its first such lines. */
+data class WorkspaceSearchMatch(val entry: WorkspaceEntry, val lines: List<WorkspaceSearchLine>)
+
+/** A line's number in its file, and its part around the words. */
+data class WorkspaceSearchLine(val number: Int, val text: String)
+
 /** A text file's first part, as `/api/fs/read-text` answers it (iOS `WorkspaceFilePreview`). */
 data class WorkspaceFilePreview(
     /** Where Hermes says the file is; null when it didn't say. */
@@ -308,6 +333,29 @@ object WorkspaceParse {
             truncated = (obj["truncated"] as? JsonPrimitive)?.booleanOrNull ?: false,
             fromPlugin = true,
         )
+    }
+
+    /** A `search` answer; null when it lacks either list. */
+    fun search(answer: JsonObject): WorkspaceSearchResult? {
+        val names = answer["names"] as? JsonArray ?: return null
+        val matches = answer["matches"] as? JsonArray ?: return null
+        return WorkspaceSearchResult(
+            names = names.mapNotNull(::entry),
+            matches = matches.mapNotNull(::match),
+            truncated = (answer["truncated"] as? JsonPrimitive)?.booleanOrNull ?: false,
+        )
+    }
+
+    /** One file of a search. An SSH profile gives it no date. */
+    private fun match(row: JsonElement): WorkspaceSearchMatch? {
+        val obj = row as? JsonObject ?: return null
+        val path = text(obj["path"])?.takeIf { it.isNotBlank() } ?: return null
+        val name = text(obj["name"])?.takeIf { it.isNotBlank() } ?: WorkspacePaths.name(path)
+        val lines = (obj["lines"] as? JsonArray).orEmpty().mapNotNull { line ->
+            val found = line as? JsonObject ?: return@mapNotNull null
+            WorkspaceSearchLine(number(found["line"])?.toInt() ?: return@mapNotNull null, text(found["text"]) ?: return@mapNotNull null)
+        }
+        return WorkspaceSearchMatch(WorkspaceEntry(name, path, isDirectory = false, modified = number(obj["mtime"])), lines)
     }
 
     /** An `entries` array's rows, with sizes and dates when the plugin gives them. */
