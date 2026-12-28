@@ -2306,9 +2306,17 @@ class AgentWidgetProviderTest {
             val root = drawPlacement(ctx, record, width, 150)
             val text = root.descendants.filterIsInstance<TextView>().filter { it.width > 0 }.toList()
             val case = "$width at $scale"
-            assertEquals(case, 1, text.single { it.text.startsWith("When") }.lineCount)
-            assertFalse(case, text.any { it.text == "Choose a day" || it.text == "Done" })
-            for (label in listOf("Tuesday", "Friday")) {
+            assertFalse(case, text.any { it.text == "Done" })
+            // Answers need room for the whole question. Without it, the widget asks to be made taller.
+            val answers = width == 610 && scale == 1f
+            if (answers) {
+                assertTrue(case, text.single { it.text.startsWith("When") }.whole())
+                assertFalse(case, text.any { it.text == "Choose a day" })
+            } else {
+                assertFalse(case, text.any { it.text == "Tuesday" || it.text == "Friday" })
+                assertTrue(case, text.any { it.text.startsWith("Make t") })
+            }
+            for (label in if (answers) listOf("Tuesday", "Friday") else emptyList()) {
                 val button = text.single { it.text == label }
                 assertTrue(case, button.height >= 48 && button.width >= 48)
                 val bounds = android.graphics.Rect()
@@ -2318,9 +2326,10 @@ class AgentWidgetProviderTest {
                 assertTrue(case, bounds.top >= 0 && bounds.bottom <= blocks.height)
             }
             val tiny = drawPlacement(ctx, record, width, 90)
-            assertNull(case, tiny.findViewById<View>(R.id.agent_repeat_first))
+            assertTrue(case, (tiny.findViewById<View>(R.id.agent_repeat_first)?.width ?: 0) == 0)
             assertFalse(case, tiny.descendants.filterIsInstance<TextView>().any { it.text == "Pick mint" })
-            assertEquals(case, "Make taller for more", tiny.findViewById<TextView>(R.id.widget_agent_status).text)
+            assertTrue(case, tiny.findViewById<TextView>(R.id.widget_agent_status).text.toString() in
+                listOf("Make taller for more", "Make the widget taller to see more"))
         }
     }
 
@@ -2401,12 +2410,11 @@ class AgentWidgetProviderTest {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Config(sdk = [26, 35])
-    fun aLongHeadlineGetsAThirdLineOnlyWhenNoRowIsLost() {
+    fun aHeadlineWithoutButtonsGetsAThirdLineOnlyWhenNoRowIsLost() {
         val question = "Should the garden order move to Thursday?"
         fun record(title: String, item: Boolean) = AgentWidgetRecord("day", AgentWidgetParse.parse("""{"title":"Garden","show_title":false,
             "chat":true,"data":{"main":[{}],"dates":[{"title":"Books"},{"title":"Permit"}]},"blocks":[
-            ${if (item) """{"type":"repeat","style":"headline","width":70,"items":"$.main","text":"$title","caption":"Garden order",
-             "buttons":[{"label":"Yes, move it","action":{"kind":"refresh"}},{"label":"Not yet","action":{"kind":"refresh"}}]}"""
+            ${if (item) """{"type":"repeat","style":"headline","width":70,"items":"$.main","text":"$title","caption":"Garden order"}"""
             else """{"type":"text","style":"headline","width":70,"value":"$title"}"""},
             {"type":"repeat","place":"bottom","items":"$.dates","text":"$.title","caption":"Friday",
              "buttons":[{"label":"Done","action":{"kind":"refresh"}}]},
@@ -2437,6 +2445,65 @@ class AgentWidgetProviderTest {
             }
             assertTrue("$width item=$item two=$two three=$three", two > 0 && three > 0)
         }
+    }
+
+    /** A full wide or narrow day whose question has two answers. */
+    private fun questionViews(title: String, width: Int, height: Int): List<TextView> {
+        val spec = AgentWidgetParse.parse("""{"title":"Garden","show_title":false,"chat":true,
+            "data":{"main":[{}],"dates":[{"title":"Books"},{"title":"Permit"}]},"blocks":[
+            {"type":"repeat","style":"headline","width":70,"items":"$.main","text":"$title",
+             "buttons":[{"label":"Yes, move it","action":{"kind":"refresh"}},{"label":"Not yet","action":{"kind":"refresh"}}]},
+            {"type":"text","width":70,"value":"One more waiting"},
+            {"type":"repeat","place":"bottom","items":"$.dates","text":"$.title","caption":"Friday",
+             "buttons":[{"label":"Done","action":{"kind":"refresh"}}]},
+            {"type":"text","side":"right","place":"bottom","value":"Rain later"}]}""")!!
+        return drawPlacement(context, AgentWidgetRecord("day", spec, "dash", "default"), width, height).descendants
+            .filterIsInstance<TextView>().filter { it.width > 0 && it.onScreen() && it.text.isNotEmpty() }.toList()
+    }
+
+    private fun View.onScreen(): Boolean = visibility == View.VISIBLE && (parent as? View)?.onScreen() != false
+
+    private fun TextView.whole() = (0 until layout.lineCount).all { layout.getEllipsisCount(it) == 0 }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(sdk = [26, 35])
+    fun aQuestionTakesAThirdLineFromTheLastRow() {
+        val question = "Reschedule Wednesday's appointment?"
+        val text = questionViews(question, 600, 300)
+        val words = text.map { it.text.toString() }
+        val headline = text.single { it.id == R.id.agent_headline }
+        assertEquals(question, headline.text.toString())
+        assertEquals(3, headline.lineCount)
+        assertTrue(headline.whole())
+        assertTrue("$words", words.containsAll(listOf("Yes, move it", "Not yet", "Books", "Permit")))
+        // The ordinary line gives way, not the question's answers or the dated rows.
+        assertTrue("One more waiting" in questionViews("Reschedule the appointment?", 600, 300).map { it.text.toString() })
+        assertFalse("One more waiting" in words)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(sdk = [26, 35])
+    fun answersNeverShowUnderACutQuestion() {
+        val question = "Reschedule Wednesday's appointment?"
+        for (width in listOf(250, 330, 600)) {
+            var hidden = 0
+            for (height in 60..420 step 5) {
+                val text = questionViews(question, width, height)
+                val answers = text.count { it.text.toString() in listOf("Yes, move it", "Not yet") }
+                val title = text.firstOrNull { it.text.toString() == question }
+                assertTrue("$width x $height", answers == 0 || answers == 2 && title?.whole() == true)
+                assertTrue("$width x $height", text.count { it.text.toString() == question } <= 1)
+                if (title != null && answers == 0) hidden++
+            }
+            assertTrue("$width", hidden > 0)
+            assertEquals("$width", 2, questionViews(question, width, 420).count { it.text.toString() in listOf("Yes, move it", "Not yet") })
+        }
+        val long = "Should the garden order move to Thursday because the delivery van is being repaired all week?"
+        val text = questionViews(long, 600, 420).map { it.text.toString() }
+        assertTrue(long in text && "Books" in text)
+        assertFalse("Yes, move it" in text || "Not yet" in text)
     }
 
     @Test

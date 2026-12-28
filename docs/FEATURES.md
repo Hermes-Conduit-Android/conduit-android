@@ -664,16 +664,18 @@ the title to fit buttons.
   `place` so they move together.
 - Each half fits whole lines. The first visible repeat gets room first,
   then a headline, bottom blocks and the rest in list order. A tall
-  headline item can shrink to one line without its caption. If it still
-  cannot fit, later repeats and bottom blocks wait for more room.
+  headline item can shrink to a small line or two without its caption. If
+  it still cannot fit, later repeats and bottom blocks wait for more room.
 - `width` is an integer from 40 to 100 percent of the available space,
   measured from the start. The default is 100. Stacked neighbours and
   buttons that need more room for a 48 dp target use the full width.
 - `"style": "headline"` on `text` or `repeat` gives the main text up to
   two lines in a larger serif face, or three when the same rows still
-  fit. Headline buttons sit together below the text. Other repeat buttons
-  sit at the end of the line when they fit. The rounded buttons fit their
-  labels and keep a 48 dp tap area.
+  fit. A headline with buttons takes the third line even if the last rows
+  must wait for more room. If its text would still be cut, its buttons are
+  hidden. Headline buttons sit together below the text. Other repeat
+  buttons sit at the end of the line when they fit. The rounded buttons
+  fit their labels and keep a 48 dp tap area.
 - `"style": "quote"` on `text` shows up to four lines in serif italic, in
   `colors.quote` or the text colour without it. `style` can also be a path,
   such as `"$.line_style"`, so the data decides whether a line is a quote.

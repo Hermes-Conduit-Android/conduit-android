@@ -358,7 +358,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
 
         internal fun stackButtons(context: Context, width: Int, item: AgentWidgetBlock.Repeat): Boolean {
             val count = item.buttons.size
-            if (count == 0) return false
+            if (count == 0) return item.headline
             // Leave room for the item and a 4dp gap before each button.
             val slot = (width - 48) / count - 4
             if (item.headline || slot < 48) return true
@@ -552,7 +552,16 @@ class AgentWidgetProvider : AppWidgetProvider() {
                     val margins = view?.layoutParams as? ViewGroup.MarginLayoutParams
                     return (view?.measuredHeight ?: 0) + (margins?.topMargin ?: 0) + (margins?.bottomMargin ?: 0)
                 }
-                val taller = if (child?.findViewById<TextView>(R.id.agent_headline)?.cut() == true) {
+                // Never offer answers under words that are cut.
+                fun clipped() = (child as? ViewGroup)?.descendants?.filterIsInstance<TextView>().orEmpty()
+                    .any { it.clipped() && (it.id == R.id.agent_headline || short && it.id in shortTitles) }
+                if (item != null && item.buttons.isNotEmpty() && clipped()) {
+                    if (short) for (view in shortTitles) row.setInt(view, "setMaxLines", 2)
+                    else row.setInt(R.id.agent_headline, "setMaxLines", 3)
+                    child = measure(row, width)
+                    if (clipped()) return line(listOf(item.copy(buttons = emptyList())), stacked, short, grid = grid)
+                }
+                val taller = if (item?.buttons.isNullOrEmpty() && child?.findViewById<TextView>(R.id.agent_headline)?.cut() == true) {
                     row.setInt(R.id.agent_headline, "setMaxLines", 3)
                     size(measure(row, width)).also { row.setInt(R.id.agent_headline, "setMaxLines", 2) }
                 } else null
@@ -652,6 +661,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
             }
             // The footer can grow when rows are dropped. Only remeasure a headline
             // that needs to give up its caption and use the full width.
+            var noAnswers = false
             fun fit(): List<List<Line>> {
                 for (column in columns) {
                     val index = column.indexOfFirst { it.item != null }
@@ -665,6 +675,12 @@ class AgentWidgetProvider : AppWidgetProvider() {
                             views.setViewPadding(R.id.widget_agent_content, side, top, side, 0)
                             shell.findViewById<View>(R.id.widget_agent_content).setPadding(side, top, side, 0)
                             shell.measure(exact(placementWidth), exact(height))
+                        }
+                        val short = column[index]
+                        if (item.buttons.isNotEmpty() && (short.item?.buttons.isNullOrEmpty() || short.height > room())) {
+                            noAnswers = true
+                            column[index] = line(listOf(item.copy(buttons = emptyList()))).single().takeIf { it.height <= room() }
+                                ?: line(listOf(small.copy(buttons = emptyList())), short = true).single()
                         }
                     }
                 }
@@ -688,7 +704,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
             }
             var fitted = fit()
             val dropped = columns.indices.any { i -> columns[i].any { it.item != null && it !in fitted[i] } }
-            if (shell != null && dropped && record.state.error == null) {
+            if (shell != null && (dropped || noAnswers) && record.state.error == null) {
                 val missingFirst = columns.indices.any { i ->
                     columns[i].any { it.item != null } && fitted[i].none { it.item != null }
                 }
@@ -698,7 +714,7 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 shell.measure(exact(placementWidth), exact(height))
                 fitted = fit()
             }
-            // A headline cut at two lines gets a third if the same rows still fit.
+            // A headline without buttons that is cut at two lines gets a third if the same rows still fit.
             fun rows(kept: List<List<Line>>) = columns.mapIndexed { i, column -> column.map { it in kept[i] } }
             for (column in columns) for ((i, line) in column.withIndex()) {
                 val before = rows(fitted)
@@ -732,8 +748,9 @@ class AgentWidgetProvider : AppWidgetProvider() {
         }
 
         private val slots = listOf(R.id.agent_cell_0, R.id.agent_cell_1, R.id.agent_cell_2, R.id.agent_cell_3)
+        private val shortTitles = setOf(R.id.agent_repeat_heading, R.id.agent_repeat_text)
         private val labels = setOf(R.id.agent_repeat_first, R.id.agent_repeat_second, R.id.agent_button_label)
-        /** [taller] is the height with a third headline line, when two would cut it. */
+        /** [taller] is the height with a third line, when two would cut a headline without buttons. */
         private data class Line(val views: RemoteViews, val height: Int, val item: AgentWidgetBlock.Repeat?, val bottom: Boolean,
             val headline: Boolean, val taller: Int? = null)
 
@@ -764,6 +781,8 @@ class AgentWidgetProvider : AppWidgetProvider() {
             }
             return keep
         }
+
+        private fun TextView.clipped() = layout?.let { l -> (0 until l.lineCount).any { l.getEllipsisCount(it) > 0 } } == true
 
         private val targets = labels + setOf(R.id.agent_input_hint, R.id.agent_counter_minus, R.id.agent_counter_plus)
         private fun TextView.cut(): Boolean {
