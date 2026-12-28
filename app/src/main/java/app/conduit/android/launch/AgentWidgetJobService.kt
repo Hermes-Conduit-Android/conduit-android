@@ -300,6 +300,7 @@ class AgentWidgetJobService : JobService() {
                 .setRequiredNetworkType(if (local) JobInfo.NETWORK_TYPE_NONE else JobInfo.NETWORK_TYPE_ANY)
                 .setExtras(extras)
                 .setOverrideDeadline(1_000L)
+                .setPersisted(pageOnly) // The save it follows is already on the page, so a restart mustn't lose it.
                 .build()
             return s.schedule(info) == JobScheduler.RESULT_SUCCESS
         }

@@ -1302,6 +1302,7 @@ class AgentWidgetProviderTest {
             server.enqueue(MockResponse().setBody("{}"))
             val save = jobs().single { it.extras.containsKey("page_key") }.extras
             AgentWidgetJobService.savePage(context, app, save)
+            assertTrue("a restart keeps it", afterSave(record).single().isPersisted)
             val reread = afterSave(record).single().extras
             assertTrue(reread.getBoolean("page_only"))
             val service = Robolectric.buildService(AgentWidgetJobService::class.java).get()
