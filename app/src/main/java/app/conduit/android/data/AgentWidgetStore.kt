@@ -158,6 +158,27 @@ object AgentWidgetStore {
     ): AgentWidgetRecord? = update(context, id, nonce) { it.copy(state = change(it.state)) }
 
     /**
+     * Drops what was tapped on [dashboardId]'s widgets and hasn't finished: the sign-in it was meant for has ended.
+     * The new nonce ends every job still queued or running. False when that couldn't be written.
+     */
+    @Synchronized
+    fun dropPending(context: Context, dashboardId: String): Boolean {
+        val records = all(context)
+        if (records.none { it.dashboardId.equals(dashboardId, ignoreCase = true) }) return true
+        val next = records.map { record ->
+            if (!record.dashboardId.equals(dashboardId, ignoreCase = true)) return@map record
+            val state = record.state
+            record.copy(nonce = AgentWidgetLogic.newId(), state = state.copy(
+                saving = emptyMap(), undoing = emptyMap(), offers = emptyMap(), savedUntil = 0, running = emptyMap(),
+                values = state.values + state.running.mapValues { tr("Interrupted — check the chat") },
+            ))
+        }
+        val written = prefs(context).edit().putString(KEY_RECORDS, AgentWidgetCodec.encodeList(next)).commit()
+        _revision.value++
+        return written
+    }
+
+    /**
      * Counts one agent call against today's cap before it is sent, so an
      * interrupted job can't spend the same allowance twice. False at the cap.
      */

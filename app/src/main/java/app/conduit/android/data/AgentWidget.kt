@@ -305,6 +305,8 @@ data class AgentWidgetState(
     val offers: Map<String, Long> = emptyMap(),
     val health: AgentWidgetHealth? = null,
     val undoing: Map<String, Long> = emptyMap(),
+    /** Not 0 while a save has changed the page and it hasn't been read since. Each save sets a later time. */
+    val reread: Long = 0L,
 ) {
     fun offer(action: AgentWidgetAction.Page, now: Long = System.currentTimeMillis()): Long? {
         if (offers.isEmpty() || action.undo == null) return null
@@ -1271,6 +1273,7 @@ object AgentWidgetLogic {
             savedUntil = if (samePageSource) state.savedUntil else 0,
             offers = if (samePageSource) state.offers else emptyMap(),
             undoing = if (samePageSource) state.undoing else emptyMap(),
+            reread = if (old.binding == new.binding) state.reread else 0L,
             hidden = if (samePageSource) state.hidden else emptyMap(),
             error = null,
             data = state.data.takeIf { old.binding == new.binding && old.data == new.data },
@@ -1376,6 +1379,7 @@ object AgentWidgetCodec {
         state.health?.let { put("health", Json.encodeToJsonElement(AgentWidgetHealth.serializer(), it)) }
         if (state.offers.isNotEmpty()) put("offers", times(state.offers))
         if (state.undoing.isNotEmpty()) put("undoing", times(state.undoing))
+        if (state.reread > 0) put("reread", state.reread)
         if (state.hidden.isNotEmpty()) put("hidden", times(state.hidden))
     }
 
@@ -1407,6 +1411,7 @@ object AgentWidgetCodec {
             health = obj["health"]?.let { runCatching { Json.decodeFromJsonElement(AgentWidgetHealth.serializer(), it) }.getOrNull() },
             offers = times("offers"),
             undoing = times("undoing"),
+            reread = (obj["reread"] as? JsonPrimitive)?.contentOrNull?.toLongOrNull() ?: 0L,
             data = obj["data"] as? JsonObject,
         )
     }

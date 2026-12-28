@@ -264,13 +264,16 @@ object AgentWidgetRefresh {
             }
             if (!online) return
             for (record in records) {
+                val due = widgetId != null || AgentWidgetLogic.isDue(record.spec, record.state, now)
+                if (!due && record.state.reread == 0L) continue
+                // One that isn't due yet but owes its page a read after a save gets only that.
+                val readPageOnly = pageOnly || !due
                 // An edit can swap the page for a prompt before a queued page-only refresh runs.
-                if ((unlock || pageOnly) && record.spec.binding !is AgentWidgetBinding.Page) continue
-                if (widgetId == null && !AgentWidgetLogic.isDue(record.spec, record.state, now)) continue
+                if ((unlock || readPageOnly) && record.spec.binding !is AgentWidgetBinding.Page) continue
                 if (!canRefresh(app, record)) continue
-                val result = resolve(context, app, record, pageOnly)
+                val result = resolve(context, app, record, readPageOnly)
                 // Blocks a page-only refresh left out are still due when they were, and any error may be theirs.
-                val partial = pageOnly && record.spec.blocks.any { source(it) != null }
+                val partial = readPageOnly && record.spec.blocks.any { source(it) != null }
                 // The dashboard may have switched, or the spec been edited, while
                 // we waited on the network: only commit to the record we resolved.
                 if (!canRefresh(app, record)) continue
@@ -282,6 +285,8 @@ object AgentWidgetRefresh {
                             values = latest.state.values + result.values,
                             items = latest.state.items + result.items,
                             data = data ?: latest.state.data,
+                            // Not for a save that finished while the page was being read.
+                            reread = if (data != null && latest.state.reread == record.state.reread) 0L else latest.state.reread,
                             hidden = if (data == null || latest.state.hidden.isEmpty()) latest.state.hidden else {
                                 val listed = AgentWidgetLogic.listedKeys(record.spec, data)
                                 latest.state.hidden.filter { (key, until) -> key in listed && until > now }

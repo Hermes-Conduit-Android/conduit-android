@@ -1168,9 +1168,12 @@ class ConduitApp : Application() {
             syncOutboxSchedule()
             syncHealthSchedule()
             syncDirectNotificationRuntime()
+            // Null when only switching dashboards, whose sign-in stays.
+            app.conduit.android.launch.AgentWidgetJobService.dropPending(this, dashboardRegistry.activeId())
         }
         connection.onDashboardCredentialsReplaced = { dashboardUrl ->
-            val cleared = HeldSends.clearDashboard(dashboardUrl)
+            val cleared = HeldSends.clearDashboard(dashboardUrl) and
+                app.conduit.android.launch.AgentWidgetJobService.dropPending(this, dashboardRegistry.find(dashboardUrl)?.id)
             pushNotifier.clearOutboxFailures()
             syncOutboxSchedule()
             cleared

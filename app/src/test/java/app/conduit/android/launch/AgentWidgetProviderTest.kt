@@ -1302,7 +1302,6 @@ class AgentWidgetProviderTest {
             server.enqueue(MockResponse().setBody("{}"))
             val save = jobs().single { it.extras.containsKey("page_key") }.extras
             AgentWidgetJobService.savePage(context, app, save)
-            assertTrue("a restart keeps it", afterSave(record).single().isPersisted)
             val reread = afterSave(record).single().extras
             assertTrue(reread.getBoolean("page_only"))
             val service = Robolectric.buildService(AgentWidgetJobService::class.java).get()
@@ -1329,6 +1328,164 @@ class AgentWidgetProviderTest {
             AgentWidgetRefresh.refresh(context, app, record.id, nonce = record.nonce, pageOnly = true)
             assertEquals(edited, AgentWidgetStore.get(context, record.id)!!.state)
             assertEquals(2, server.requestCount)
+        }
+    }
+
+    /** Two widgets that show the page and have a prompt of their own, neither due for a refresh. */
+    private fun pageWidgets(dashboard: String): List<AgentWidgetRecord> {
+        val advice = AgentWidgetBlock.Text(id = "advice", label = null, value = "", binding = AgentWidgetBinding.Prompt("What next?"))
+        val button = AgentWidgetBlock.Button("ask", "Ask", AgentWidgetAction.Prompt("What now?"))
+        return List(2) {
+            val spec = reversible.copy(title = "Day $it", binding = todayWidget.binding, blocks = reversible.blocks + advice + button)
+            val id = AgentWidgetStore.createOrUpdate(context, spec, dashboard, "default").id
+            AgentWidgetStore.bind(context, appWidgetId + it, id)
+            AgentWidgetStore.updateState(context, id) { state -> state.copy(updatedAt = System.currentTimeMillis()) }!!
+        }
+    }
+
+    private fun tapItem(i: Int) {
+        nextTap()
+        AgentWidgetProvider().onReceive(context, tap(rows().getChildAt(i).findViewById(R.id.agent_repeat_first)))
+    }
+
+    private fun rereadOwed(record: AgentWidgetRecord) = AgentWidgetStore.get(context, record.id)!!.state.reread
+
+    private val pageAnswer = MockResponse().setBody("""{"data":{"items":[{"id":"c","title":"Post the parcel"}]}}""")
+
+    @Test
+    fun aReplacedSignInDropsTheTapsStillWaiting() = runBlocking {
+        MockWebServer().use { server ->
+            val credentials = Credentials(server.url("/").toString(), AuthMode.Token("test"))
+            val app = signedInApp(credentials)
+            val dashboard = app.dashboardRegistry.activeId()!!
+            val record = pageWidgets(dashboard).first()
+            val other = AgentWidgetStore.createOrUpdate(context, reversible.copy(title = "Elsewhere"), "other", "default")
+            tapItem(0) // a save
+            tapItem(0) // and its Undo
+            tapItem(1)
+            AgentWidgetJobService.runAction(context, record, AgentWidgetLogic.button(record, "ask")!!)
+            AgentWidgetStore.updateState(context, record.id) { it.copy(running = mapOf("ask" to System.currentTimeMillis())) }
+            assertEquals(4, jobs().size)
+
+            app.dashboardRegistry.upsert(credentials.copy(mode = AuthMode.Token("someone else")))
+            assertTrue(AgentWidgetJobService.dropPending(context, dashboard))
+            val now = AgentWidgetStore.get(context, record.id)!!
+            assertTrue(jobs().none { it.extras.getString(AgentWidgetProvider.EXTRA_NONCE) == now.nonce })
+            for (job in jobs().filter { it.extras.containsKey("page_key") }) AgentWidgetJobService.savePage(context, app, job.extras)
+            assertEquals(0, server.requestCount)
+            assertEquals(now, AgentWidgetStore.get(context, record.id))
+            assertTrue(listOf(now.state.saving, now.state.undoing, now.state.offers, now.state.running).all { it.isEmpty() })
+            assertEquals("Interrupted — check the chat", now.state.values["ask"])
+            val items = rows().descendants.filterIsInstance<TextView>().map { it.text.toString() }.toList()
+            assertTrue("$items", items.containsAll(listOf("Book dentist", "Water the plants")) && "Undo" !in items)
+            assertFalse(inflate(appWidgetId).findViewById<TextView>(R.id.widget_agent_footer).text.startsWith("Saving"))
+            assertEquals(other, AgentWidgetStore.get(context, other.id))
+        }
+    }
+
+    @Test
+    fun aRenewedTokenKeepsTheTapsStillWaiting() = runBlocking {
+        MockWebServer().use { server ->
+            val signIn = AuthMode.Bearer("one", "refresh one", System.currentTimeMillis() + 3_600_000, "nous", "me")
+            val credentials = Credentials(server.url("/").toString(), signIn)
+            val app = signedInApp(credentials)
+            val dashboard = app.dashboardRegistry.activeId()!!
+            val record = pageWidgets(dashboard).first()
+            tapItem(0)
+            val renewed = credentials.copy(mode = signIn.copy(accessToken = "two", refreshToken = "refresh two"))
+            assertNotNull(app.dashboardRegistry.renewSignIn(dashboard, signIn, renewed))
+            server.enqueue(MockResponse().setBody("{}"))
+            AgentWidgetJobService.savePage(context, app, jobs().single().extras)
+            assertEquals("PUT", server.takeRequest().method)
+            assertNull(AgentWidgetStore.get(context, record.id)!!.state.error)
+        }
+    }
+
+    @Test
+    fun aRereadLostBeforeItWasScheduledIsMadeUpByTheNextSweep() = runBlocking {
+        MockWebServer().use { server ->
+            val app = signedInApp(Credentials(server.url("/").toString(), AuthMode.Token("test")))
+            val records = pageWidgets(app.dashboardRegistry.activeId()!!)
+            tapItem(0)
+            server.enqueue(MockResponse().setBody("{}"))
+            AgentWidgetJobService.savePage(context, app, jobs().single().extras)
+            // The app stopped before either reread was scheduled, and only what was stored is left.
+            context.getSystemService(JobScheduler::class.java)!!.cancelAll()
+            ReflectionHelpers.setField(AgentWidgetStore, "decoded", null)
+            assertTrue(records.all { rereadOwed(it) > 0 })
+
+            repeat(2) { server.enqueue(pageAnswer) }
+            AgentWidgetRefresh.refresh(context, app)
+            for (record in records) {
+                val state = AgentWidgetStore.get(context, record.id)!!.state
+                assertTrue(state.data.toString().contains("Post the parcel"))
+                assertEquals(0L, state.reread)
+                assertEquals("no prompt was asked", 0, state.callsToday)
+                assertEquals(record.state.updatedAt, state.updatedAt)
+            }
+            AgentWidgetRefresh.refresh(context, app)
+            assertEquals("a save and one read each", 3, server.requestCount)
+        }
+    }
+
+    @Test
+    fun aRereadThatCannotRunYetIsStillOwed() = runBlocking {
+        MockWebServer().use { server ->
+            val credentials = Credentials(server.url("/").toString(), AuthMode.Token("test"))
+            val app = signedInApp(credentials)
+            val record = pageWidgets(app.dashboardRegistry.activeId()!!).first()
+            fun owe() = AgentWidgetStore.updateState(context, record.id) { it.copy(reread = 5L) }
+            suspend fun reread(online: Boolean = true) =
+                AgentWidgetRefresh.refresh(context, app, record.id, online = online, nonce = record.nonce, pageOnly = true)
+            owe()
+            reread(online = false)
+            app.appLock.lockIfNeeded(credentials.copy(requireBiometric = true))
+            reread()
+            assertEquals(0, server.requestCount)
+            assertEquals(5L, rereadOwed(record))
+            app.appLock.unlocked()
+            server.enqueue(pageAnswer)
+            AgentWidgetRefresh.refresh(context, app, unlock = true)
+            assertEquals(0L, rereadOwed(record))
+            // A page that couldn't be read is still owed, until a sweep back online reads it.
+            owe()
+            server.enqueue(MockResponse().setResponseCode(500))
+            reread()
+            assertEquals(5L, rereadOwed(record))
+            server.enqueue(pageAnswer)
+            AgentWidgetRefresh.refresh(context, app)
+            assertEquals(0L, rereadOwed(record))
+            assertEquals(0, AgentWidgetStore.get(context, record.id)!!.state.callsToday)
+            assertEquals(3, server.requestCount)
+        }
+    }
+
+    @Test
+    fun aSaveDuringARereadOwesAnother() = runBlocking {
+        MockWebServer().use { server ->
+            val app = signedInApp(Credentials(server.url("/").toString(), AuthMode.Token("test")))
+            val record = pageWidgets(app.dashboardRegistry.activeId()!!).first()
+            tapItem(0)
+            tapItem(1)
+            val (first, second) = jobs().sortedBy { it.extras.getLong("started") }.map { PersistableBundle(it.extras) }
+            var saveDuringRead = true
+            server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+                override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse {
+                    if (request.method == "PUT") return MockResponse().setBody("{}")
+                    if (saveDuringRead) {
+                        saveDuringRead = false
+                        runBlocking { AgentWidgetJobService.savePage(context, app, second) }
+                    }
+                    return pageAnswer
+                }
+            }
+            suspend fun reread() = AgentWidgetRefresh.refresh(context, app, record.id, nonce = record.nonce, pageOnly = true)
+            AgentWidgetJobService.savePage(context, app, first)
+            val owed = rereadOwed(record)
+            reread()
+            assertTrue("the second save's mark stays", rereadOwed(record) > owed)
+            reread()
+            assertEquals(0L, rereadOwed(record))
         }
     }
 
@@ -1461,7 +1618,9 @@ class AgentWidgetProviderTest {
             assertEquals(setOf("tick.b"), state(same).saving.keys)
             assertEquals(setOf("tick.b"), state(same).undoing.keys)
             assertEquals(setOf("another"), state(same).offers.keys)
-            for (record in others + newer) assertEquals(before[record], state(record))
+            for (record in others) assertEquals(before[record], state(record))
+            assertEquals(before[newer], state(newer).copy(reread = 0L))
+            assertTrue(state(same).reread > 0 && state(newer).reread > 0)
             // Both read the page again, also the one that lost no choice. The others show another page or profile.
             assertEquals(listOf(1, 1), listOf(same, newer).map { afterSave(it).size })
             assertTrue(others.all { afterSave(it).isEmpty() })

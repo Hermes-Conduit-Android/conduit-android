@@ -70,7 +70,7 @@ class AgentWidgetJobService : JobService() {
                     runPromptAction(app, widgetId, nonce, blockId, actionKey, extras)
                 } else {
                     val online = getSystemService(ConnectivityManager::class.java)?.activeNetwork != null
-                    if (!online && jobId == JOB_ID_REFRESH) catchUpWhenOnline(this@AgentWidgetJobService)
+                    if (!online && (jobId == JOB_ID_REFRESH || extras.getBoolean(PAGE_ONLY))) catchUpWhenOnline(this@AgentWidgetJobService)
                     AgentWidgetRefresh.refresh(this@AgentWidgetJobService, app, widgetId, extras.getBoolean("manual"), online,
                         nonce = nonce, keepError = extras.getString(KEEP_ERROR), pageOnly = extras.getBoolean(PAGE_ONLY))
                 }
@@ -127,7 +127,7 @@ class AgentWidgetJobService : JobService() {
         show("…", inFlight = true)
         try {
             val reply = AgentWidgetPrompt.runFull(app, action.prompt, record.profile, record.chatTitle, record.dashboardId) {
-                AgentWidgetRefresh.owned(app, record)
+                AgentWidgetRefresh.owned(app, record) && AgentWidgetStore.get(context, widgetId)?.nonce == nonce
             }
             show(reply?.take(AgentWidgetParse.MAX_VALUE)?.trimEnd() ?: tr("No reply yet — check the chat"))
         } catch (e: CancellationException) {
@@ -300,7 +300,6 @@ class AgentWidgetJobService : JobService() {
                 .setRequiredNetworkType(if (local) JobInfo.NETWORK_TYPE_NONE else JobInfo.NETWORK_TYPE_ANY)
                 .setExtras(extras)
                 .setOverrideDeadline(1_000L)
-                .setPersisted(pageOnly) // The save it follows is already on the page, so a restart mustn't lose it.
                 .build()
             return s.schedule(info) == JobScheduler.RESULT_SUCCESS
         }
@@ -342,6 +341,14 @@ class AgentWidgetJobService : JobService() {
                 }
             }
             enqueue(context, record, extras)
+        }
+
+        /** The sign-in of [dashboardId] ended or was replaced: its widgets show what is saved, without the taps still waiting. */
+        fun dropPending(context: Context, dashboardId: String?): Boolean {
+            val dropped = AgentWidgetStore.dropPending(context, dashboardId ?: return true)
+            scheduleRedraw(context)
+            AgentWidgetProvider.refreshAll(context)
+            return dropped
         }
 
         fun undo(context: Context, record: AgentWidgetRecord, action: AgentWidgetAction.Page, placement: Int) {
@@ -421,6 +428,8 @@ class AgentWidgetJobService : JobService() {
                     else AgentWidgetRefresh.pageAccessError(app, record)
                     return
                 }
+                // The sign-in may have been replaced since the record was read.
+                if (AgentWidgetStore.get(context, id)?.nonce != record.nonce) return
                 pages.save(action.page, key, JsonPrimitive(action.value))
                 page = action.page
                 error = null
@@ -447,7 +456,12 @@ class AgentWidgetJobService : JobService() {
             // Still under the key's lock, so an older choice on another widget of this page can't write after this one.
             val retired = mutableListOf<AgentWidgetRecord>()
             val choice = saved?.let { AgentWidgetLogic.pageKey(it, key) }
-            fun retireOlder(other: AgentWidgetRecord): AgentWidgetRecord {
+            // In the same write as the rest, so the page is read again even if the app stops here.
+            fun owed(other: AgentWidgetRecord) =
+                if (saved == null || !other.sharesPages(record) || other.spec.binding != AgentWidgetBinding.Page(saved)) other
+                else other.copy(state = other.state.copy(reread = maxOf(System.currentTimeMillis(), other.state.reread + 1)))
+            fun retireOlder(stored: AgentWidgetRecord): AgentWidgetRecord {
+                val other = owed(stored)
                 if (choice == null || !other.savesTo(record, saved)) return other
                 val state = other.state
                 val next = state.copy(
@@ -458,7 +472,8 @@ class AgentWidgetJobService : JobService() {
                 if (next == state) return other
                 return other.copy(state = next).also { retired += it }
             }
-            AgentWidgetStore.update(context, record.id, record.nonce, ::retireOlder) { latest ->
+            AgentWidgetStore.update(context, record.id, record.nonce, ::retireOlder) { stored ->
+                val latest = owed(stored)
                 val state = latest.state
                 if (extras.containsKey(UNDO)) {
                     // A later tap may own the key by now, but an Undo that was saved still changed the page.
