@@ -670,9 +670,10 @@ the title to fit buttons.
   measured from the start. The default is 100. Stacked neighbours and
   buttons that need more room for a 48 dp target use the full width.
 - `"style": "headline"` on `text` or `repeat` gives the main text up to
-  two lines in a larger serif face. Headline buttons sit together below
-  the text. Other repeat buttons sit at the end of the line when they
-  fit. The rounded buttons fit their labels and keep a 48 dp tap area.
+  two lines in a larger serif face, or three when the same rows still
+  fit. Headline buttons sit together below the text. Other repeat buttons
+  sit at the end of the line when they fit. The rounded buttons fit their
+  labels and keep a 48 dp tap area.
 - `"style": "quote"` on `text` shows up to four lines in serif italic, in
   `colors.quote` or the text colour without it. `style` can also be a path,
   such as `"$.line_style"`, so the data decides whether a line is a quote.

@@ -548,10 +548,17 @@ class AgentWidgetProvider : AppWidgetProvider() {
                     row.setViewVisibility(R.id.agent_repeat_caption, View.GONE)
                     child = measure(row, width)
                 }
-                val margins = child?.layoutParams as? ViewGroup.MarginLayoutParams
-                val size = (child?.measuredHeight ?: 0) + (margins?.topMargin ?: 0) + (margins?.bottomMargin ?: 0)
+                fun size(view: View?): Int {
+                    val margins = view?.layoutParams as? ViewGroup.MarginLayoutParams
+                    return (view?.measuredHeight ?: 0) + (margins?.topMargin ?: 0) + (margins?.bottomMargin ?: 0)
+                }
+                val taller = if (child?.findViewById<TextView>(R.id.agent_headline)?.cut() == true) {
+                    row.setInt(R.id.agent_headline, "setMaxLines", 3)
+                    size(measure(row, width)).also { row.setInt(R.id.agent_headline, "setMaxLines", 2) }
+                } else null
                 val bottom = shown.layout[blocks.first().id]?.bottom == true
-                return listOf(Line(row, size, item, bottom, !bottom && (blocks.first() as? AgentWidgetBlock.Text)?.headline == true))
+                return listOf(Line(row, size(child), item, bottom,
+                    !bottom && (blocks.first() as? AgentWidgetBlock.Text)?.headline == true, taller))
             }
 
             val foot = groups.lastOrNull {
@@ -691,6 +698,17 @@ class AgentWidgetProvider : AppWidgetProvider() {
                 shell.measure(exact(placementWidth), exact(height))
                 fitted = fit()
             }
+            // A headline cut at two lines gets a third if the same rows still fit.
+            fun rows(kept: List<List<Line>>) = columns.mapIndexed { i, column -> column.map { it in kept[i] } }
+            for (column in columns) for ((i, line) in column.withIndex()) {
+                val before = rows(fitted)
+                column[i] = line.copy(height = line.taller?.takeIf { it <= room() } ?: continue)
+                val after = fit()
+                if (rows(after) == before) {
+                    line.views.setInt(R.id.agent_headline, "setMaxLines", 3)
+                    fitted = after
+                } else column[i] = line
+            }
             if (shared != null && (shared !in fitted.last() || shortChat && dropped)) return false
             val target = if (split) RemoteViews(context.packageName, R.layout.widget_agent_split) else views
             val feet = if (split) RemoteViews(context.packageName, R.layout.widget_agent_feet) else views
@@ -715,8 +733,9 @@ class AgentWidgetProvider : AppWidgetProvider() {
 
         private val slots = listOf(R.id.agent_cell_0, R.id.agent_cell_1, R.id.agent_cell_2, R.id.agent_cell_3)
         private val labels = setOf(R.id.agent_repeat_first, R.id.agent_repeat_second, R.id.agent_button_label)
-        private class Line(val views: RemoteViews, val height: Int, val item: AgentWidgetBlock.Repeat?, val bottom: Boolean,
-            val headline: Boolean)
+        /** [taller] is the height with a third headline line, when two would cut it. */
+        private data class Line(val views: RemoteViews, val height: Int, val item: AgentWidgetBlock.Repeat?, val bottom: Boolean,
+            val headline: Boolean, val taller: Int? = null)
 
         private fun fitLines(lines: List<Line>, room: Int, modern: Boolean, footRoom: Int): List<Line> {
             val first = lines.firstOrNull { it.item != null }

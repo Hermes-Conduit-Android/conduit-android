@@ -2337,6 +2337,47 @@ class AgentWidgetProviderTest {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Config(sdk = [26, 35])
+    fun aLongHeadlineGetsAThirdLineOnlyWhenNoRowIsLost() {
+        val question = "Should the garden order move to Thursday?"
+        fun record(title: String, item: Boolean) = AgentWidgetRecord("day", AgentWidgetParse.parse("""{"title":"Garden","show_title":false,
+            "chat":true,"data":{"main":[{}],"dates":[{"title":"Books"},{"title":"Permit"}]},"blocks":[
+            ${if (item) """{"type":"repeat","style":"headline","width":70,"items":"$.main","text":"$title","caption":"Garden order",
+             "buttons":[{"label":"Yes, move it","action":{"kind":"refresh"}},{"label":"Not yet","action":{"kind":"refresh"}}]}"""
+            else """{"type":"text","style":"headline","width":70,"value":"$title"}"""},
+            {"type":"repeat","place":"bottom","items":"$.dates","text":"$.title","caption":"Friday",
+             "buttons":[{"label":"Done","action":{"kind":"refresh"}}]},
+            {"type":"text","side":"right","place":"bottom","value":"Rain later"}]}""")!!, "dash", "default")
+        for (width in listOf(330, 600)) for (item in listOf(true, false)) {
+            var two = 0
+            var three = 0
+            for (height in 160..420 step 5) {
+                fun rows(title: String): Pair<Set<String>, TextView?> {
+                    val text = drawPlacement(context, record(title, item), width, height).descendants.filterIsInstance<TextView>()
+                        .filter { it.width > 0 && it.visibility == View.VISIBLE && it.text.isNotEmpty() }.toList()
+                    val headline = text.firstOrNull { it.id == R.id.agent_headline }
+                    return text.map { it.text.toString() }.filterNot { it == title }.toSet() to headline
+                }
+                // This title needs only two lines, so it shows which rows belong.
+                val (kept, plain) = rows("Should the garden order move")
+                val (now, headline) = rows(question)
+                assertEquals("$width x $height", kept, now)
+                assertEquals("$width x $height", plain == null, headline == null)
+                when (headline?.lineCount) {
+                    2 -> two++
+                    3 -> {
+                        three++
+                        assertEquals("$width x $height", 0, headline.layout.getEllipsisCount(2))
+                    }
+                }
+                if (height == 420) assertEquals("$width", 3, headline?.lineCount)
+            }
+            assertTrue("$width item=$item two=$two three=$three", two > 0 && three > 0)
+        }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(sdk = [26, 35])
     fun aTallerWideWidgetNeverShowsLess() {
         val spec = AgentWidgetParse.parse("""{"title":"Day","show_title":false,"chat":true,
             "data":{"main":[{}],"dates":[{"title":"Books"},{"title":"Permit"}]},"blocks":[
