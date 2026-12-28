@@ -2,6 +2,7 @@ package app.conduit.android.launch
 
 import android.app.Application
 import android.app.PendingIntent
+import android.app.job.JobParameters
 import android.app.job.JobScheduler
 import android.appwidget.AppWidgetManager
 import android.content.Context
@@ -66,12 +67,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadow.api.Shadow
 import org.robolectric.util.ReflectionHelpers
 
 @RunWith(RobolectricTestRunner::class)
@@ -1297,8 +1300,16 @@ class AgentWidgetProviderTest {
             AgentWidgetStore.bind(context, appWidgetId, record.id)
             AgentWidgetProvider().onReceive(context, tap(inflate(appWidgetId).findViewById(R.id.agent_repeat_first)))
             server.enqueue(MockResponse().setBody("{}"))
-            AgentWidgetJobService.savePage(context, app, jobs().single { it.extras.containsKey("page_key") }.extras)
-            assertTrue(afterSave(record).single().extras.getBoolean("page_only"))
+            val save = jobs().single { it.extras.containsKey("page_key") }.extras
+            AgentWidgetJobService.savePage(context, app, save)
+            val reread = afterSave(record).single().extras
+            assertTrue(reread.getBoolean("page_only"))
+            val service = Robolectric.buildService(AgentWidgetJobService::class.java).get()
+            fun runsAgainIfStopped(extras: PersistableBundle) = service.onStopJob(
+                Shadow.newInstanceOf(JobParameters::class.java).also { ReflectionHelpers.setField(it, "extras", extras) },
+            )
+            assertTrue(runsAgainIfStopped(reread))
+            assertFalse("a save is never repeated", runsAgainIfStopped(save))
 
             AgentWidgetStore.updateState(context, record.id) { it.copy(values = mapOf("advice" to "Rest"), error = "Daily limit reached") }
             server.enqueue(MockResponse().setBody("""{"data":{"items":[{"id":"c","title":"Post the parcel"}]}}"""))
@@ -2476,11 +2487,11 @@ class AgentWidgetProviderTest {
             val shown = (131..420 step 4).map { height ->
                 val words = drawPlacement(context, record, 640, height).descendants.filterIsInstance<TextView>()
                     .filter { it.width > 0 && it.onScreen() }.map { it.text.toString() }.toList()
-                words.any { fern in it } to words.any { room in it }
+                listOf(words.any { fern in it }, "Done" in words, words.any { room in it }, "Monday" in words)
             }
             val case = "left on top $leftOnTop, $left and $right: $shown"
-            assertEquals(case, true to true, shown.last())
-            assertTrue(case, shown.zipWithNext().all { (a, b) -> (!a.first || b.first) && (!a.second || b.second) })
+            assertTrue(case, shown.last().all { it })
+            assertTrue(case, shown.zipWithNext().all { (a, b) -> a.indices.all { !a[it] || b[it] } })
         }
     }
 

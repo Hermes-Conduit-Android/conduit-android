@@ -91,7 +91,8 @@ class AgentWidgetJobService : JobService() {
 
     override fun onStopJob(params: JobParameters): Boolean {
         running.remove(params.jobId)?.cancel()
-        return false
+        // Reading the page again after a save is safe to repeat; a button's action is not.
+        return params.extras.getBoolean(PAGE_ONLY)
     }
 
     /**
