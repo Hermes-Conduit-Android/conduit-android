@@ -617,6 +617,10 @@ plus the translucent `AssistantActivity` (`ACTION_ASSIST`/`ACTION_VOICE_COMMAND`
 - **Continue in bubble.** `ChatScreen` and assistant settings share the overlay permission request.
   The menu passes a one-use random key to the exported activity. The open `ChatViewModel` stays in process,
   so both screens follow the same turn and `sendNotificationReply` leaves the full composer alone.
+  When Back removes the chat route, `RouteChat` hands its `ViewModelStore` to the assistant.
+  Reopening the same chat from the list takes it back. The live turn and queued sends stay with
+  the model. While the assistant owns it, the model watches its dashboard for an archive or deletion
+  of that chat on its profile.
   The activity installs the bubble's dictation controller with the panel hidden and voice startup disabled.
   A menu launch creates a standard task even for the default assistant. Android trims excluded tasks
   behind Home, so `syncBubble` includes this task in Recents while the bubble shows and restores its

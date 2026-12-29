@@ -293,6 +293,8 @@ interface ConduitConnection {
     suspend fun setPinned(sessionId: String, pinned: Boolean, profile: String)
 
     val chatPinChanges: MutableSharedFlow<ChatPinChange>
+    /** Profile and session ID after a successful archive or deletion on this dashboard. */
+    val chatRemovals: Flow<Pair<String, String>>
 
     suspend fun setPinnedFromChat(sessionId: String, pinned: Boolean, profile: String) {
         val change = ChatPinChange(savedCredentials()?.baseUrl, profile, sessionId, pinned)
@@ -558,6 +560,7 @@ class ConnectionAdapter(val inner: Connection) : ConduitConnection {
     override val status: StateFlow<ConnectionStatus> get() = inner.status
     override val events: SharedFlow<StreamEvent> get() = inner.events
     override val chatPinChanges = MutableSharedFlow<ChatPinChange>()
+    override val chatRemovals = MutableSharedFlow<Pair<String, String>>()
     override val reconnected: SharedFlow<Unit> get() = inner.reconnected
     override val lastError: StateFlow<app.conduit.android.net.AuthError?> get() = inner.lastError
     override val pluginCapabilities: StateFlow<NotifierPluginCapabilities> get() = inner.pluginCapabilities
@@ -687,14 +690,18 @@ class ConnectionAdapter(val inner: Connection) : ConduitConnection {
     override suspend fun setPinned(sessionId: String, pinned: Boolean, profile: String) =
         inner.setPinned(sessionId, pinned, profile)
 
-    override suspend fun setArchived(sessionId: String, archived: Boolean, profile: String) =
+    override suspend fun setArchived(sessionId: String, archived: Boolean, profile: String) {
         inner.setArchived(sessionId, archived, profile)
+        if (archived) chatRemovals.emit(profile to sessionId)
+    }
 
     override suspend fun setUnread(sessionId: String, unread: Boolean, profile: String) =
         inner.setUnread(sessionId, unread, profile)
 
-    override suspend fun deleteSession(sessionId: String, profile: String) =
+    override suspend fun deleteSession(sessionId: String, profile: String) {
         inner.deleteSession(sessionId, profile)
+        chatRemovals.emit(profile to sessionId)
+    }
 
     override suspend fun doneIds(profile: String): Set<String> = inner.doneIds(profile)
 

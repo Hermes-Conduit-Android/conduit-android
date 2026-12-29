@@ -369,7 +369,7 @@ class ChatViewModel(
         val profile = cacheProfile
         val stored = ids.stored
         if (cache != null && dashboard != null && profile != null && stored.isNotBlank() &&
-            !snapshot.streaming && snapshot.messages.isNotEmpty()
+            !closed.value && !snapshot.streaming && snapshot.messages.isNotEmpty()
         ) {
             runCatching { cache.saveTranscript(dashboard, profile, stored, snapshot.messages) }
         }
@@ -440,6 +440,12 @@ class ChatViewModel(
 
     /** true once the chat was archived or deleted: the screen leaves it. */
     val closed: StateFlow<Boolean> = _closed.asStateFlow()
+
+    /** After Back, the chat can be archived or deleted from the list. */
+    internal fun watchRemoval() = viewModelScope.launch {
+        connection.chatRemovals.first { (profile, id) -> profile == activeProfile && id in trackedSessionIds() }
+        _closed.value = true
+    }
 
     /**
      * true while a chat drawn from the offline copy waits for its first
@@ -3941,7 +3947,7 @@ class ChatViewModel(
         cacheWrite = viewModelScope.launch {
             delay(CACHE_WRITE_DELAY_MS)
             val snapshot = _state.value
-            if (snapshot.streaming || snapshot.messages.isEmpty()) return@launch
+            if (closed.value || snapshot.streaming || snapshot.messages.isEmpty()) return@launch
             withContext(ioDispatcher) {
                 cache.saveTranscript(dashboard, profile, stored, snapshot.messages)
             }

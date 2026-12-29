@@ -125,6 +125,9 @@ class AssistantActivity : FragmentActivity() {
     private var isLeaving = false
     internal var startingInBubble by mutableStateOf(false); private set
     private var fromChat = false
+    private var chatStore: ViewModelStore? = null
+    private var closeJob: Job? = null
+    private var removalJob: Job? = null
     private var awayJob: Job? = null
     private var needsYou = false
     /** A card waits to be seen. One for a change to the phone doesn't stop Hermes, so it isn't in [needsYou]. */
@@ -204,7 +207,7 @@ class AssistantActivity : FragmentActivity() {
         val app = app ?: return closeOverlay()
         val far = request.far
         val chat = request.chat
-        if (!isSignedIn() || isAppLocked() || isKeyguardLocked() || !chat.viewModelScope.isActive ||
+        if (!isSignedIn() || isAppLocked() || isKeyguardLocked() || !chat.viewModelScope.isActive || chat.closed.value ||
             !AssistantBubble.isAllowed(this, assistantPrefs) || request.dashboard != (far?.id ?: app.dashboardRegistry.activeId())
         ) return closeOverlay()
         if (far != null) lifecycleScope.launch {
@@ -215,14 +218,13 @@ class AssistantActivity : FragmentActivity() {
         startingInBubble = true
         fromChat = true
         gate = AssistantGate.Ready
-        // Backing out of the full chat or removing its task clears the model that sends our words.
-        lifecycleScope.launch {
-            chat.viewModelScope.coroutineContext.job.join()
-            if (session?.chat === chat) closeOverlay()
-        }
         val target = AssistantSession(chat, chat.activeProfile, far = far)
         val same = chatInConduit == ChatInConduit(chat.ids.stored, target.profile, request.dashboard)
         if (app.readAloud.holdsAdopted && !same || !takeReplyBack(app, target)) session = target
+        closeJob = lifecycleScope.launch {
+            chat.closed.first { it }
+            if (session?.chat === chat) closeOverlay()
+        }
         request.owner.get()?.moveTaskToBack(true)
     }
 
@@ -238,6 +240,9 @@ class AssistantActivity : FragmentActivity() {
         launchGeneration++
         stopVoiceForDismiss()
         fromChat = false
+        closeJob?.cancel()
+        chatStore?.clear()
+        chatStore = null
         clearVisibleChat()
         session = null
         errorMessage = null
@@ -315,6 +320,7 @@ class AssistantActivity : FragmentActivity() {
         activeSpeech = null
         activeTurn = null
         if (isFinishing) clearContext()
+        chatStore?.clear()
         if (live?.get() === this) live = null
         super.onDestroy()
     }
@@ -939,6 +945,26 @@ class AssistantActivity : FragmentActivity() {
         internal val WAKE_KEY = java.util.UUID.randomUUID().toString()
         private const val EXTRA_LAUNCH_ID = "assistant_launch_id"
         private var live: WeakReference<AssistantActivity>? = null
+
+        /** The route is going away. Take its store before navigation cancels the chat's work. */
+        internal fun takeChatStore(chat: ChatViewModel, store: ViewModelStore): Boolean {
+            val activity = live?.get() ?: return false
+            if (activity.isFinishing || activity.session?.chat !== chat || chat.closed.value) return false
+            activity.chatStore = store
+            activity.removalJob = chat.watchRemoval()
+            return true
+        }
+
+        /** Reopening the chat from the list shares the same turn again. */
+        internal fun reclaimChatStore(stored: String, profile: String, far: KeptDashboard?): ViewModelStore? {
+            val activity = live?.get() ?: return null
+            val current = activity.session ?: return null
+            if (activity.isFinishing || current.far !== far || current.profile != profile || current.chat.closed.value ||
+                stored !in current.chat.trackedSessionIds()
+            ) return null
+            activity.removalJob?.cancel()
+            return activity.chatStore.also { activity.chatStore = null }
+        }
 
         /** Only the one-use key crosses the exported activity boundary. */
         private class BubbleRequest(val owner: WeakReference<Activity>, val chat: ChatViewModel, val dashboard: String?, val far: KeptDashboard?) {

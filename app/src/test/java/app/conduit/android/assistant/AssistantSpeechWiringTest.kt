@@ -24,6 +24,9 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewModelScope
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import app.conduit.android.*
@@ -58,6 +61,7 @@ import java.time.Duration
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.runner.RunWith
@@ -412,6 +416,114 @@ class AssistantSpeechWiringTest {
         assertNotNull(label(controller))
         leave(controller)
         return controller
+    }
+
+    private fun routeChat(store: ViewModelStore): ChatViewModel {
+        val factory = chatViewModelFactory(
+            store = { AssistantActivity.reclaimChatStore("7", "work", null) },
+        ) { ChatViewModel.forStored(connection, "7", profile = "work") }
+        return ViewModelProvider(store, factory)[RouteChat::class.java].chat
+    }
+
+    @Test fun `Back leaves the same idle bubble ready to talk until the assistant closes`() {
+        allowBubble()
+        app.assistantPrefs.startWith = AssistantStart.Voice
+        val store = ViewModelStore()
+        val chat = routeChat(store)
+        val job = chat.viewModelScope.coroutineContext.job
+        val controller = moveChat(chat)
+        shown = controller
+        val before = bubble
+        store.clear(); pass(300)
+        assertSame(before, bubble)
+        assertTrue(controller.get().isAway && job.isActive)
+        assertNull(ShadowSpeechRecognizer.getLatestSpeechRecognizer())
+        tapBubble(); answerMic(); says("Still here.")
+        assertEquals(listOf("live-7" to "Still here."), connection.sendCalls)
+        assertEquals(listOf("work"), connection.resumeProfiles)
+        controller.get().closeOverlay()
+        controller.destroy()
+        assertTrue(job.isCancelled)
+    }
+
+    @Test fun `Back keeps a running reply and its queued words without a second resume`() {
+        allowBubble()
+        val store = ViewModelStore()
+        val chat = routeChat(store)
+        chat.send("Question")
+        chat.queue("Next")
+        val controller = moveChat(chat)
+        assertTrue(label(controller)!!.endsWith("Thinking"))
+        store.clear(); pass(300)
+        assertTrue(label(controller)!!.endsWith("Thinking"))
+        answer()
+        assertTrue(label(controller)!!.endsWith("Answer ready"))
+        assertEquals(listOf("7"), connection.resumeCalls)
+        assertEquals(listOf("live-7" to "Question"), connection.sendCalls)
+        assertEquals(listOf("live-7" to "Next"), connection.queuedSendCalls)
+        assertTrue(connection.interruptCalls.isEmpty())
+        comeBack(controller, button)
+        assertSame(chat, controller.get().session?.chat)
+        controller.get().openInConduit()
+        assertEquals("conduit://session/7?profile=work", shadowOf(app).nextStartedActivity.dataString)
+        controller.pause().stop().destroy()
+    }
+
+    @Test fun `held words go once across Back and reopening the chat from the list`() {
+        allowBubble()
+        val store = ViewModelStore()
+        val chat = routeChat(store)
+        val controller = moveChat(chat)
+        connection.state.value = SocketState.Closed
+        chat.queue("Later")
+        store.clear(); pass(100)
+        assertTrue(connection.queuedSendCalls.isEmpty())
+        connection.state.value = SocketState.Open
+        connection.reconnected.tryEmit(Unit); pass(300)
+        assertEquals(listOf("live-7" to "Later"), connection.queuedSendCalls)
+        assertNull(AssistantActivity.reclaimChatStore("7", "other", null))
+        val reopened = ViewModelStore()
+        assertSame(chat, routeChat(reopened))
+        connection.reconnected.tryEmit(Unit); pass(300)
+        assertEquals(1, connection.queuedSendCalls.size)
+        controller.get().closeOverlay()
+        controller.destroy()
+        assertTrue(chat.viewModelScope.coroutineContext.job.isActive)
+        reopened.clear()
+        assertTrue(chat.viewModelScope.coroutineContext.job.isCancelled)
+    }
+
+    @Test fun `deleting a chat ends its bubble instead of keeping the deleted chat`() {
+        allowBubble()
+        val store = ViewModelStore()
+        val chat = routeChat(store)
+        val controller = moveChat(chat)
+        chat.delete(); pass(100)
+        store.clear(); pass(100)
+        assertTrue(controller.get().isFinishing)
+        assertNull(label(controller))
+        assertEquals(listOf("7"), connection.resumeCalls)
+        controller.destroy()
+    }
+
+    @Test fun `after Back only removing the bubble chat on its own profile closes its panel`() {
+        allowBubble()
+        val store = ViewModelStore()
+        val chat = routeChat(store)
+        val controller = moveChat(chat)
+        comeBack(controller, button)
+        store.clear(); pass(100)
+        chat.viewModelScope.launch {
+            connection.deleteSession("7", "other")
+            connection.setArchived("8", true, "work")
+        }
+        pass(100)
+        assertFalse(controller.get().isFinishing)
+        rule.onNodeWithText("Swipe up to open in Conduit").assertExists()
+        chat.viewModelScope.launch { connection.setArchived("7", true, "work") }
+        pass(100)
+        assertTrue(controller.get().isFinishing)
+        controller.pause().stop().destroy()
     }
 
     @Test fun `two trips preserve the draft and live turn without listening or resending`() {

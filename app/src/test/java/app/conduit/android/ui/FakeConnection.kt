@@ -38,6 +38,7 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
     override val status = MutableStateFlow(app.conduit.android.data.ConnectionStatus())
     override val events = MutableSharedFlow<StreamEvent>(extraBufferCapacity = 8192)
     override val chatPinChanges = MutableSharedFlow<ChatPinChange>()
+    override val chatRemovals = MutableSharedFlow<Pair<String, String>>()
     override val reconnected = MutableSharedFlow<Unit>(extraBufferCapacity = 8192)
     override val lastError = MutableStateFlow<app.conduit.android.net.AuthError?>(null)
     override val pluginCapabilities = MutableStateFlow(NotifierPluginCapabilities())
@@ -497,6 +498,7 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
     override suspend fun setArchived(sessionId: String, archived: Boolean, profile: String) {
         archiveCalls += ArchiveCall(sessionId, archived, profile)
         archiveError?.let { throw it }
+        if (archived) chatRemovals.emit(profile to sessionId)
     }
 
     data class UnreadCall(val id: String, val unread: Boolean, val profile: String)
@@ -511,6 +513,7 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
     override suspend fun deleteSession(sessionId: String, profile: String) {
         deleteCalls += sessionId to profile
         deleteError?.let { throw it }
+        chatRemovals.emit(profile to sessionId)
     }
 
     override suspend fun doneIds(profile: String): Set<String> {

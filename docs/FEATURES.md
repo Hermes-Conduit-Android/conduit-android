@@ -2041,7 +2041,8 @@ releases that hold.
   listening. A reply in progress continues. Your draft and files stay in the
   full chat. Hold the bubble and swipe up to return there. Choosing another
   chat replaces the bubble and stops its voice. Both chats stay saved.
-  Closing the full chat also closes its bubble. After the bubble closes,
+  Going back to the chat list leaves the bubble in place. Archiving or
+  deleting that chat closes its bubble. After the bubble closes,
   the assistant uses **Conversation** again. On another combined dashboard,
   you can tap to talk, but **Live** calls stay on the active dashboard.
 - **Bubble states.** The picture alone means ready. A purple ring with three
