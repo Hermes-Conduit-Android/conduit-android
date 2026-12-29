@@ -2162,6 +2162,20 @@ class ChatViewModelTest {
     }
 
     @Test
+    fun `a bubble draft waits for an older link to resolve and keeps what was typed meanwhile`() = runTest {
+        val conn = FakeConnection()
+        conn.saved = Credentials("https://dash.example", null)
+        conn.bubbleDrafts["default" to "new"] = BubbleDraft("draft", emptyList(), null)
+        conn.resumeHandler = { _, _ -> app.conduit.android.data.Resumed(ChatIds("live", "new"), emptyList(), false) }
+        val vm = ChatViewModel.forStored(conn, "old")
+        vm.restoreBubbleDraft()
+        vm.onComposerChange("typed")
+        advanceUntilIdle()
+        assertEquals("typed\n\ndraft", vm.composer.value)
+        assertTrue(conn.bubbleDrafts.isEmpty())
+    }
+
+    @Test
     fun `a spoken reply sends after reconnect recovers a failed open`() = runTest {
         val conn = FakeConnection()
         conn.resumeError = RpcSocketClosedException("offline")

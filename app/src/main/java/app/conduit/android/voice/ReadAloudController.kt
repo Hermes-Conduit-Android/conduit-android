@@ -9,6 +9,7 @@ import androidx.lifecycle.viewModelScope
 import app.conduit.android.MainActivity
 import app.conduit.android.data.VoiceBackend
 import app.conduit.android.data.tr
+import app.conduit.android.proto.ChatMessage
 import app.conduit.android.proto.Role
 import app.conduit.android.ui.ChatViewModel
 import app.conduit.android.ui.InlineAudio
@@ -72,6 +73,8 @@ class ReadAloudController(
     private var activeStream: ReplySpeaker.Stream? = null
     private var activeSerial = 0L
     private var adoptedSerial = -1L
+    /** What the current reading began with: message IDs repeat from chat to chat. */
+    private var firstWords = ""
 
     // The reply followed automatically as it streams (Read replies aloud).
     private var autoId: String? = null
@@ -242,6 +245,7 @@ class ReadAloudController(
         InlineAudio.pause()
         speaker.stop()
         source = from
+        firstWords = SpokenText.dropMediaTags(content)
         activeStream = null
         isPaused = false
         speed = ReadAloudSpeed.closest(prefs.readAloudSpeed.rate)
@@ -286,7 +290,14 @@ class ReadAloudController(
     val holdsAdopted: Boolean get() = nowReading != null && adoptedSerial == activeSerial
 
     internal fun canHandBack(chat: ChatViewModel?, from: VoiceBackend?) =
-        source === from && (holdsAdopted || chat != null && speaker.isSpeaking && chat.state.value.messages.any { isActive(it.id) })
+        source === from && (holdsAdopted || chat != null && speaker.isSpeaking && isReading(chat.state.value.messages))
+
+    private fun isReading(messages: List<ChatMessage>): Boolean {
+        val message = messages.firstOrNull { isActive(it.id) } ?: return false
+        // An automatic reading has the whole turn's words, not one message's.
+        val turn = VoiceTurnWatcher.replyAfter(messages, messages.indexOfLast { it.role == Role.User } + 1)
+        return listOf(message.text, turn).any { SpokenText.dropMediaTags(it).startsWith(firstWords) }
+    }
 
     /** Gives the adopted reply, or a reading in [chat], to the assistant without interrupting it. */
     fun handBack(chat: ChatViewModel? = null, from: VoiceBackend? = null, take: (messageId: String, text: String, speaker: ReplySpeaker) -> Boolean): Boolean {
@@ -299,15 +310,18 @@ class ReadAloudController(
             autoStoppedId = autoId
             clearAuto()
             chat.viewModelScope.launch {
-                chat.state.first { state ->
-                    val text = VoiceTurnWatcher.replyAfter(state.messages, state.messages.indexOfLast { it.role == Role.User } + 1)
-                    if (text.startsWith(sent) && text.length > sent.length) {
-                        stream.append(text.substring(sent.length))
-                        sent = text
+                try {
+                    chat.state.first { state ->
+                        val text = VoiceTurnWatcher.replyAfter(state.messages, state.messages.indexOfLast { it.role == Role.User } + 1)
+                        if (text.startsWith(sent) && text.length > sent.length) {
+                            stream.append(text.substring(sent.length))
+                            sent = text
+                        }
+                        !state.busy && !state.streaming
                     }
-                    !state.busy && !state.streaming
+                } finally {
+                    stream.finish() // Also when the chat closes first, or the reading would never end.
                 }
-                stream.finish()
             }
         }
         val given = speaker

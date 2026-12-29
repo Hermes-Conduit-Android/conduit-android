@@ -455,11 +455,18 @@ class ChatViewModel(
     }
 
     internal fun restoreBubbleDraft() {
-        if (bubbleDrafts.isEmpty() || !onOriginalDashboard) return
-        val draft = trackedSessionIds().firstNotNullOfOrNull { bubbleDrafts.remove(bubbleProfile to it) } ?: return
+        if (bubbleDrafts.isEmpty() || takeBubbleDraft()) return
+        // An older link to the chat learns the ID the draft was saved under only once it opens.
+        viewModelScope.launch { resolvedIds.first { takeBubbleDraft() } }
+    }
+
+    private fun takeBubbleDraft(): Boolean {
+        if (!onOriginalDashboard) return false
+        val draft = trackedSessionIds().firstNotNullOfOrNull { bubbleDrafts.remove(bubbleProfile to it) } ?: return false
         setComposer(if (composer.value.isEmpty()) draft.text else mergeComposerDraft(composer.value, draft.text))
-        _attachments.value = draft.files
-        _replyReference.value = draft.reply
+        _attachments.value = draft.files + _attachments.value
+        if (_replyReference.value == null) _replyReference.value = draft.reply
+        return true
     }
 
     /** After Back, the chat can be archived or deleted from the list. */
