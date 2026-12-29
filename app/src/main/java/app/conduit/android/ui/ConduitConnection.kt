@@ -1,5 +1,6 @@
 package app.conduit.android.ui
 
+import app.conduit.android.data.Attachment
 import app.conduit.android.data.BotWorkApi
 import app.conduit.android.data.BusyInputMode
 import app.conduit.android.data.ChatIds
@@ -48,6 +49,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
+
+data class BubbleDraft(val text: String, val files: List<Attachment>, val reply: ComposerReplyReference?)
 
 /** A pin change accepted in the chat menu or Chats > All. */
 data class ChatPinChange(val dashboard: String?, val profile: String, val id: String, val pinned: Boolean)
@@ -293,6 +296,21 @@ interface ConduitConnection {
     suspend fun setPinned(sessionId: String, pinned: Boolean, profile: String)
 
     val chatPinChanges: MutableSharedFlow<ChatPinChange>
+    /** Profile and session ID after a successful archive or deletion on this dashboard. */
+    val chatRemovals: MutableSharedFlow<Pair<String, String>>
+    var bubbleDrafts: java.util.concurrent.ConcurrentHashMap<Pair<String, String>, BubbleDraft>
+
+    /** A late save from a closing bubble must never reach the next sign-in. */
+    fun resetBubbleDrafts() {
+        val old = bubbleDrafts
+        bubbleDrafts = java.util.concurrent.ConcurrentHashMap()
+        old.clear()
+    }
+
+    suspend fun chatRemoved(profile: String, sessionId: String) {
+        bubbleDrafts.remove(profile to sessionId)
+        chatRemovals.emit(profile to sessionId)
+    }
 
     suspend fun setPinnedFromChat(sessionId: String, pinned: Boolean, profile: String) {
         val change = ChatPinChange(savedCredentials()?.baseUrl, profile, sessionId, pinned)
@@ -558,6 +576,8 @@ class ConnectionAdapter(val inner: Connection) : ConduitConnection {
     override val status: StateFlow<ConnectionStatus> get() = inner.status
     override val events: SharedFlow<StreamEvent> get() = inner.events
     override val chatPinChanges = MutableSharedFlow<ChatPinChange>()
+    @Volatile override var bubbleDrafts = java.util.concurrent.ConcurrentHashMap<Pair<String, String>, BubbleDraft>()
+    override val chatRemovals = MutableSharedFlow<Pair<String, String>>()
     override val reconnected: SharedFlow<Unit> get() = inner.reconnected
     override val lastError: StateFlow<app.conduit.android.net.AuthError?> get() = inner.lastError
     override val pluginCapabilities: StateFlow<NotifierPluginCapabilities> get() = inner.pluginCapabilities
@@ -687,14 +707,18 @@ class ConnectionAdapter(val inner: Connection) : ConduitConnection {
     override suspend fun setPinned(sessionId: String, pinned: Boolean, profile: String) =
         inner.setPinned(sessionId, pinned, profile)
 
-    override suspend fun setArchived(sessionId: String, archived: Boolean, profile: String) =
+    override suspend fun setArchived(sessionId: String, archived: Boolean, profile: String) {
         inner.setArchived(sessionId, archived, profile)
+        if (archived) chatRemoved(profile, sessionId)
+    }
 
     override suspend fun setUnread(sessionId: String, unread: Boolean, profile: String) =
         inner.setUnread(sessionId, unread, profile)
 
-    override suspend fun deleteSession(sessionId: String, profile: String) =
+    override suspend fun deleteSession(sessionId: String, profile: String) {
         inner.deleteSession(sessionId, profile)
+        chatRemoved(profile, sessionId)
+    }
 
     override suspend fun doneIds(profile: String): Set<String> = inner.doneIds(profile)
 

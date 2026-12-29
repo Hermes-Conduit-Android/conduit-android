@@ -2109,6 +2109,91 @@ class ChatViewModelTest {
     }
 
     @Test
+    fun `a late bubble save cannot cross sign-ins at the same URL or without credentials`() = runTest {
+        val conn = FakeConnection()
+        val missing = ChatViewModel.forStored(conn, stored)
+        assertFalse(missing.onOriginalDashboard)
+        conn.saved = Credentials("https://dash.example", null)
+        val chat = ChatViewModel.forStored(conn, stored)
+        assertTrue(chat.onOriginalDashboard)
+        chat.onComposerChange("private")
+        conn.resetBubbleDrafts()
+        chat.saveBubbleDraft()
+        assertFalse(chat.onOriginalDashboard)
+        assertTrue(conn.bubbleDrafts.isEmpty())
+    }
+
+    @Test
+    fun `a blank dashboard profile reopens a bubble as default`() = runTest {
+        val conn = FakeConnection().apply { saved = Credentials("https://dash.example", null, " ") }
+        val chat = ChatViewModel.forStored(conn, stored)
+        assertEquals("default", chat.activeProfile)
+        assertEquals("default", chat.bubbleProfile)
+    }
+
+    @Test
+    fun `a selected reply alone survives bubble dismissal`() = runTest {
+        val conn = FakeConnection().apply { saved = Credentials("https://dash.example", null) }
+        ChatViewModel.forStored(conn, stored).apply {
+            replyTo("Quoted answer")
+            saveBubbleDraft()
+        }
+        val reopened = ChatViewModel.forStored(conn, stored)
+        reopened.restoreBubbleDraft()
+        assertEquals("Quoted answer", reopened.replyReference.value?.text)
+    }
+
+    @Test
+    fun `a bubble draft follows its original profile and a notification alias only once`() = runTest {
+        val conn = FakeConnection()
+        conn.saved = Credentials("https://dash.example", null, "work")
+        val chat = ChatViewModel.forStored(conn, stored)
+        chat.onComposerChange("work draft")
+        conn.saved = conn.saved!!.copy(profile = "home")
+        chat.saveBubbleDraft()
+
+        val other = ChatViewModel.forStored(conn, stored)
+        other.restoreBubbleDraft()
+        assertEquals("", other.composer.value)
+        val tap = ChatViewModel.forStored(conn, "hook", profile = "work", alternateSessionIds = listOf(stored))
+        tap.restoreBubbleDraft()
+        assertEquals("work draft", tap.composer.value)
+        assertTrue(conn.bubbleDrafts.isEmpty())
+    }
+
+    @Test
+    fun `a bubble draft waits for an older link to resolve and keeps what was typed meanwhile`() = runTest {
+        val conn = FakeConnection()
+        conn.saved = Credentials("https://dash.example", null)
+        conn.bubbleDrafts["default" to "new"] = BubbleDraft("draft", emptyList(), null)
+        conn.resumeHandler = { _, _ -> app.conduit.android.data.Resumed(ChatIds("live", "new"), emptyList(), false) }
+        val vm = ChatViewModel.forStored(conn, "old")
+        vm.restoreBubbleDraft()
+        vm.onComposerChange("typed")
+        advanceUntilIdle()
+        assertEquals("typed\n\ndraft", vm.composer.value)
+        assertTrue(conn.bubbleDrafts.isEmpty())
+    }
+
+    @Test
+    fun `a spoken reply sends after reconnect recovers a failed open`() = runTest {
+        val conn = FakeConnection()
+        conn.resumeError = RpcSocketClosedException("offline")
+        val vm = ChatViewModel.forStored(conn, stored)
+        advanceUntilIdle()
+        vm.onComposerChange("typed")
+        conn.resumeError = null
+        conn.emitReconnected()
+        advanceUntilIdle()
+
+        vm.sendNotificationReply("spoken", spoken = true)
+        advanceUntilIdle()
+
+        assertEquals(listOf("live-$stored" to "spoken"), conn.sendCalls)
+        assertEquals("typed", vm.composer.value)
+    }
+
+    @Test
     fun `words sent to a chat left before it opened wait in the outbox`() = runTest {
         val conn = FakeConnection().apply { resumeHandler = { _, _ -> awaitCancellation() } }
         val vm = ChatViewModel.forStored(conn, stored)

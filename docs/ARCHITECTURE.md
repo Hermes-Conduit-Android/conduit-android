@@ -673,6 +673,19 @@ plus the translucent `AssistantActivity` (`ACTION_ASSIST`/`ACTION_VOICE_COMMAND`
   playback head or the phone's utterance callbacks. A second without more sound changes only the bubble to thinking.
   The voice loop and media controls still see the same playing reply.
   Android hides the window on the lock screen and wherever an app refuses overlays.
+- **Continue in bubble.** `ChatScreen` and assistant settings share the overlay permission request.
+  The menu passes a one-use random key to the exported activity. The open `ChatViewModel` stays in process,
+  so both screens follow the same turn and `sendNotificationReply` leaves the full composer alone.
+  When Back removes the chat route, `RouteChat` hands its `ViewModelStore` to the assistant.
+  Reopening the same chat takes it back with the live turn and queued sends. Swipe up gives the
+  route 30 seconds to take the store, even if the assistant finishes first. On timeout, dismissal
+  or replacement, only the unsent composer stays in memory on the dashboard connection, keyed by
+  profile and session. Archiving or deleting the chat drops the draft and closes its bubble.
+  The activity installs the bubble's dictation controller with the panel hidden and voice startup disabled.
+  A menu launch creates a standard task even for the default assistant. Android trims excluded tasks
+  behind Home, so `syncBubble` includes this task in Recents while the bubble shows and restores its
+  exclusion when hidden. A combined dashboard keeps its connection and voice backend for the bubble.
+  Swipe up uses the dashboard's own chat route.
 - **Talking from the bubble.** `AssistantActivity.bubbleTapped` runs `AssistantDictationController.talk`: one capture while away,
   which `listen()` still refuses everywhere else. The keyboard view has a controller too, active only for this.
   Once ready, a tap calls `VoiceListener.finishTurn` to transcribe the recording or settle Android's last words.

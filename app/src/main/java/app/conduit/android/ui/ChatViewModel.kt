@@ -219,6 +219,8 @@ class ChatViewModel(
 
     private val _resolvedIds = MutableStateFlow(ids)
 
+    internal val isNewChat get() = source is ChatSource.New
+
     /** Live + stored ids for this chat, updated as load/reconnect resolves them. */
     val resolvedIds: StateFlow<ChatIds> = _resolvedIds.asStateFlow()
 
@@ -367,7 +369,7 @@ class ChatViewModel(
         val profile = cacheProfile
         val stored = ids.stored
         if (cache != null && dashboard != null && profile != null && stored.isNotBlank() &&
-            !snapshot.streaming && snapshot.messages.isNotEmpty()
+            !closed.value && !snapshot.streaming && snapshot.messages.isNotEmpty()
         ) {
             runCatching { cache.saveTranscript(dashboard, profile, stored, snapshot.messages) }
         }
@@ -439,6 +441,40 @@ class ChatViewModel(
     /** true once the chat was archived or deleted: the screen leaves it. */
     val closed: StateFlow<Boolean> = _closed.asStateFlow()
 
+    // The connection may already have switched profiles by the time the bubble closes.
+    private val bubbleDrafts = connection.bubbleDrafts
+    internal val bubbleProfile get() = (cacheProfile ?: activeProfile).ifBlank { "default" }
+    internal val onOriginalDashboard get() = cacheDashboard != null && cacheDashboard == connection.savedCredentials()?.baseUrl &&
+        bubbleDrafts === connection.bubbleDrafts
+
+    /** When the bubble closes after Back, only the unsent composer needs to stay. */
+    internal fun saveBubbleDraft() {
+        if (closed.value || !onOriginalDashboard) return
+        if (composer.value.isEmpty() && attachments.value.isEmpty() && replyReference.value == null) return
+        bubbleDrafts[bubbleProfile to ids.stored] = BubbleDraft(composer.value, attachments.value, replyReference.value)
+    }
+
+    internal fun restoreBubbleDraft() {
+        if (bubbleDrafts.isEmpty() || takeBubbleDraft()) return
+        // An older link to the chat learns the ID the draft was saved under only once it opens.
+        viewModelScope.launch { resolvedIds.first { takeBubbleDraft() } }
+    }
+
+    private fun takeBubbleDraft(): Boolean {
+        if (!onOriginalDashboard) return false
+        val draft = trackedSessionIds().firstNotNullOfOrNull { bubbleDrafts.remove(bubbleProfile to it) } ?: return false
+        setComposer(if (composer.value.isEmpty()) draft.text else mergeComposerDraft(composer.value, draft.text))
+        _attachments.value = draft.files + _attachments.value
+        if (_replyReference.value == null) _replyReference.value = draft.reply
+        return true
+    }
+
+    /** After Back, the chat can be archived or deleted from the list. */
+    internal fun watchRemoval() = viewModelScope.launch {
+        connection.chatRemovals.first { (profile, id) -> profile == bubbleProfile && id in trackedSessionIds() }
+        _closed.value = true
+    }
+
     /**
      * true while a chat drawn from the offline copy waits for its first
      * resume: the composer is up, but there is no live id to send to yet.
@@ -483,7 +519,7 @@ class ChatViewModel(
         hasResumed && !mustHold && (ids.live != null || ids.stored.isNotBlank())
 
     /** The profile the dashboard runs as; [activeProfile] is the chat's own when it has one. */
-    val profile: String get() = connection.savedCredentials()?.profile ?: "default"
+    val profile: String get() = connection.savedCredentials()?.profile.orEmpty().ifBlank { "default" }
 
     /**
      * The profile the chat lives in: its own when the route or the bot that
@@ -1488,7 +1524,7 @@ class ChatViewModel(
     fun sendComposer() = send(_composer.value)
 
     /**
-     * A reply push's Reply (iOS issue 3607) or Bots Home's Ask: its words, sent in this chat as
+     * A reply push's Reply (iOS issue 3607), Bots Home's Ask or the floating bubble: its words, sent in this chat as
      * typed, once the chat has finished opening (including a transcript still
      * drawn from the offline copy). A turn already running gets them as the
      * next turn (Queue); they are never read as a slash command, carry no
@@ -1496,17 +1532,17 @@ class ChatViewModel(
      * Words that didn't go — the chat failed to open, or the send failed —
      * join the composer above what the person has typed since.
      */
-    fun sendNotificationReply(text: String) {
+    fun sendNotificationReply(text: String, spoken: Boolean = false) {
         val words = text.trim()
         if (words.isEmpty()) return
         fun outbound() = withChatGuidance(BotMentions.middlewareAnnotation(words, mentionRoster, cacheProfile) ?: words)
         viewModelScope.launch {
             val opened = try {
-                openedChat.await()
+                awaitOpen()
             } catch (t: CancellationException) {
                 // The person left before the chat opened: the words wait in the outbox, as typed ones do.
                 if (cacheDashboard == null || connection.savedCredentials()?.baseUrl == cacheDashboard) {
-                    hold(outbound(), HeldSendMode.Send, draftText = words, clearComposer = false)
+                    hold(outbound(), HeldSendMode.Send, draftText = words, spoken = spoken, clearComposer = false)
                 }
                 throw t
             }
@@ -1520,7 +1556,7 @@ class ChatViewModel(
                 // Held like any typed message while the socket is down; the
                 // composer keeps what the person typed (the words go above it
                 // if the held send fails).
-                if (!hold(outbound, mode, draftText = notificationReplyDraft(words), clearComposer = false)) {
+                if (!hold(outbound, mode, draftText = notificationReplyDraft(words), spoken = spoken, clearComposer = false)) {
                     keepNotificationReply(words)
                 }
                 return@launch
@@ -1534,7 +1570,7 @@ class ChatViewModel(
             val localId = _source.value.messages.last().id
             val submissionId = UUID.randomUUID().toString()
             try {
-                deliver(target, mode, outbound, submissionId = submissionId)
+                deliver(target, mode, outbound, submissionId = submissionId, spoken = spoken)
             } catch (t: Throwable) {
                 if (t is CancellationException && t !is TimeoutCancellationException) throw t
                 if (t is RpcSocketClosedException) {
@@ -1546,7 +1582,7 @@ class ChatViewModel(
                             possiblySent = !certainlyNotSent(t),
                             existingId = localId,
                             draftText = notificationReplyDraft(words),
-                            clearComposer = false,
+                            spoken = spoken, clearComposer = false,
                             submissionId = submissionId,
                         )
                     ) {
@@ -3932,7 +3968,7 @@ class ChatViewModel(
         cacheWrite = viewModelScope.launch {
             delay(CACHE_WRITE_DELAY_MS)
             val snapshot = _state.value
-            if (snapshot.streaming || snapshot.messages.isEmpty()) return@launch
+            if (closed.value || snapshot.streaming || snapshot.messages.isEmpty()) return@launch
             withContext(ioDispatcher) {
                 cache.saveTranscript(dashboard, profile, stored, snapshot.messages)
             }

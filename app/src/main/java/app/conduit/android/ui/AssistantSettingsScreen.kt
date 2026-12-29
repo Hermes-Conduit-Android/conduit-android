@@ -4,6 +4,8 @@ import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
@@ -24,6 +26,18 @@ import app.conduit.android.proto.BotProfile
 import app.conduit.android.ui.theme.*
 import app.conduit.android.voice.TurnPause
 import app.conduit.android.voice.VoicePrefs
+
+@Composable
+internal fun rememberAllowOverlays(onAllowed: () -> Unit = {}): () -> Unit {
+    val context = LocalContext.current
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        if (Settings.canDrawOverlays(context)) onAllowed()
+    }
+    return {
+        if (Settings.canDrawOverlays(context)) onAllowed()
+        else runCatching { launcher.launch(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))) }
+    }
+}
 
 /** Settings > Voice > Digital assistant. */
 @Composable
@@ -49,10 +63,7 @@ fun AssistantSettingsScreen(onBack: () -> Unit) {
     var allowOnLockScreen by remember { mutableStateOf(prefs.allowOnLockScreen) }
     var bubble by remember { mutableStateOf(prefs.bubble) }
     var overlaysAllowed by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
-    val allowOverlays = {
-        runCatching { context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))) }
-        Unit
-    }
+    val allowOverlays = rememberAllowOverlays()
     LifecycleResumeEffect(Unit) {
         held = AssistantRole.isHeld(context)
         appLockEnabled = app?.connection?.savedCredentials()?.requireBiometric == true

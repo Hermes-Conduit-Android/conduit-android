@@ -6,9 +6,11 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.lifecycle.viewModelScope
 import app.conduit.android.assistant.AssistantSpeech
 import app.conduit.android.assistant.forAssistant
 import app.conduit.android.data.BotWorkStore
+import app.conduit.android.data.ChatIds
 import app.conduit.android.data.Connection
 import app.conduit.android.data.DashboardRegistry
 import app.conduit.android.data.InMemoryRegistryStorage
@@ -17,11 +19,14 @@ import app.conduit.android.data.KeptDashboard
 import app.conduit.android.data.VoiceBackend
 import app.conduit.android.proto.ChatMessage
 import app.conduit.android.proto.Role
+import app.conduit.android.ui.ChatViewModel
+import app.conduit.android.ui.FakeConnection
 import app.conduit.android.ui.LocalFarDashboard
 import app.conduit.android.ui.MessageItem
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
 import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -80,6 +85,54 @@ class ReadAloudControllerTest {
             hasStartedPlayback: (() -> Boolean)?,
             onDiscardPendingAudio: () -> Boolean,
         ) = RecordingStream(appended, finishes, onFinish)
+    }
+
+    @Test fun `a matching message ID cannot take a reading from another dashboard`() {
+        val controller = controller(RuntimeEnvironment.getApplication(), mutableListOf(), mutableListOf())
+        val far = hermes(mutableListOf())
+        val chat = ChatViewModel(FakeConnection(), ChatIds("live", "7"), listOf(ChatMessage("m1", Role.Assistant, "Reply")))
+        try {
+            controller.readReplyUpdate("m1", "Reply", complete = false, from = far)
+            ShadowLooper.idleMainLooper()
+            assertTrue(controller.canHandBack(chat, far))
+            assertFalse(controller.canHandBack(chat, null))
+            assertFalse(controller.handBack(chat, null) { _, _, _ -> true })
+            assertTrue(controller.isActive("m1"))
+        } finally {
+            controller.release()
+        }
+    }
+
+    @Test fun `a matching message ID cannot take a reading from another chat`() {
+        val controller = controller(RuntimeEnvironment.getApplication(), mutableListOf(), mutableListOf(), onFinish = { kotlinx.coroutines.awaitCancellation() })
+        fun chat(text: String) = ChatViewModel(FakeConnection(), ChatIds("live", "7"), listOf(ChatMessage("live-1", Role.Assistant, text)))
+        try {
+            controller.toggle("live-1", "Reply")
+            ShadowLooper.idleMainLooper()
+            assertFalse(controller.canHandBack(chat("Something else"), null))
+            assertTrue(controller.canHandBack(chat("Reply"), null))
+        } finally {
+            controller.release()
+        }
+    }
+
+    @Test fun `a reply handed back while it streams ends when its chat closes`() {
+        val finishes = mutableListOf<Boolean>()
+        val controller = controller(RuntimeEnvironment.getApplication(), mutableListOf(), finishes)
+        val chat = ChatViewModel(FakeConnection(), ChatIds("live", "7"), listOf(ChatMessage("live-1", Role.Assistant, "Reply")), initialBusy = true)
+        var back: ReplySpeaker? = null
+        try {
+            controller.readReplyUpdate("live-1", "Reply", complete = false)
+            ShadowLooper.idleMainLooper()
+            assertTrue(controller.handBack(chat) { _, _, speaker -> back = speaker; true })
+            ShadowLooper.idleMainLooper()
+            assertTrue(finishes.isEmpty())
+            chat.viewModelScope.cancel()
+            ShadowLooper.idleMainLooper()
+            assertEquals(1, finishes.size)
+        } finally {
+            back?.shutdown(); controller.release()
+        }
     }
 
     @Test fun `another combined dashboard's reply is spoken by its own Hermes alone`() {

@@ -44,6 +44,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.rounded.BubbleChart
 import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -124,6 +125,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.conduit.android.calls.AnsweredCall
 import app.conduit.android.calls.ConduitCallManager
+import app.conduit.android.assistant.AssistantActivity
+import app.conduit.android.assistant.AssistantBubble
+import app.conduit.android.assistant.AssistantPrefs
 import app.conduit.android.data.AttachmentKind
 import app.conduit.android.data.BotQuestionAnswer
 import app.conduit.android.data.BotWorkAction
@@ -387,6 +391,26 @@ internal object ChatWorkstreamsLogic {
     }
 }
 
+@Composable
+private fun rememberContinueInBubble(
+    prefs: AssistantPrefs, chat: ChatViewModel, stored: String, hasMessages: Boolean, open: () -> Unit,
+): (() -> Unit)? {
+    if (stored.isBlank() || chat.isNewChat && !hasMessages) return null
+    val context = LocalContext.current
+    var asking by remember(chat) { mutableStateOf(false) }
+    val allow = rememberAllowOverlays { prefs.bubble = true; open() }
+    if (asking) {
+        AlertDialog(
+            onDismissRequest = { asking = false },
+            title = { Text(tr("Turn on the floating bubble?")) },
+            text = { Text(tr("It keeps this chat on top of other apps. Android may ask you to allow it.")) },
+            confirmButton = { TextButton(onClick = { asking = false; allow() }) { Text(tr("Turn on"), color = ConduitColors.Accent) } },
+            dismissButton = { TextButton(onClick = { asking = false }) { Text(tr("Not now")) } },
+        )
+    }
+    return { if (AssistantBubble.isAllowed(context, prefs)) open() else asking = true }
+}
+
 /**
  * Chat screen:
  * non-floating `ConduitTopBar` with `ConduitControlCapsule`, compact cycling `PinnedRepliesBar`,
@@ -568,6 +592,11 @@ fun ChatScreen(
     val allPendingScreenshots = screenQuestions?.pendingScreenshots?.collectAsStateWithLifecycle()?.value.orEmpty()
     val activeDashboardId = remember(conduitApp, connectionStatus.connected, allPendingScreenshots, resolvedIds) {
         far?.id ?: runCatching { conduitApp?.dashboardRegistry?.activeId() }.getOrNull()
+    }
+    val continueInBubble = conduitApp?.let { app ->
+        rememberContinueInBubble(app.assistantPrefs, viewModel, resolvedIds.stored, state.messages.isNotEmpty()) {
+            context.findActivity()?.let { AssistantActivity.continueInBubble(it, viewModel, activeDashboardId, far) }
+        }
     }
     val pendingScreenshotEntry = remember(allPendingScreenshots, resolvedIds, activeDashboardId) {
         val ids = viewModel.trackedSessionIds()
@@ -1328,6 +1357,14 @@ fun ChatScreen(
                                             }
                                         }
                                         HorizontalDivider(thickness = 0.5.dp, color = ConduitColors.Divider)
+                                        if (continueInBubble != null) {
+                                            DropdownMenuItem(
+                                                leadingIcon = { Icon(Icons.Rounded.BubbleChart, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                                                text = { Text(tr("Continue in bubble")) },
+                                                colors = menuColors,
+                                                onClick = { menuOpen = false; Haptics.tap(view); continueInBubble() },
+                                            )
+                                        }
                                         DropdownMenuItem(
                                             leadingIcon = { Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp)) },
                                             text = { Text(tr("Refresh")) },

@@ -24,6 +24,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -39,6 +42,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import app.conduit.android.ConduitApp
+import app.conduit.android.assistant.AssistantActivity
 import app.conduit.android.calls.AnsweredCall
 import app.conduit.android.calls.ConduitCallManager
 import app.conduit.android.computer.ComputerLink
@@ -515,10 +519,29 @@ fun AppNav(
     // (`SessionManagement.shouldSkipCatalogRefreshForOpen`) and resume directly.
     val sessionLink by SessionLinkBus.pending.collectAsStateWithLifecycle()
     LaunchedEffect(sessionLink, currentRoute?.destination?.route) {
-        if (sessionLink == null) return@LaunchedEffect
-        val route = currentRoute?.destination?.route
-        if (route == null || route == ROUTE_SIGNIN) return@LaunchedEffect
-        val onScreen = currentRoute?.takeIf { route == ROUTE_CHAT_STORED }?.arguments?.getString(ARG_STORED)
+        val link = sessionLink ?: return@LaunchedEffect
+        val entry = currentRoute ?: return@LaunchedEffect
+        val route = entry.destination.route ?: return@LaunchedEffect
+        if (route == ROUTE_SIGNIN) return@LaunchedEffect
+        val far = link.combinedId
+        val active = app.screenQuestions.activeChat
+        val profile = ChatStoredRoute.profile(entry.arguments?.getString(ARG_PROFILE))
+        val kept = far?.let { app.combinedDashboards.kept(it) }
+        val currentProfile = profile ?: (kept?.connection ?: app.connection).savedCredentials()?.profile
+        fun matches(name: String?) = link.profile == null || link.profile == name.orEmpty().ifBlank { "default" }
+        val stored = entry.arguments?.getString(ARG_STORED)
+        if (far != null) {
+            if (kept != null &&
+                (entry.arguments?.getString(ARG_DASHBOARD) != far || stored != link.sessionId || !matches(currentProfile))
+            ) nav.navigate(farRoute(far, ChatStoredRoute.build(link.sessionId, link.profile)))
+            SessionLinkBus.consume()
+            return@LaunchedEffect
+        }
+        val onScreen = when {
+            isChatRoute(route) && active != null && link.sessionId in active.aliases && matches(active.profile) -> link.sessionId
+            route == ROUTE_CHAT_STORED && matches(currentProfile) -> stored
+            else -> null
+        }
         // No launchSingleTop here: the Bot Chat and the workstream share
         // chat/{stored}, so singleTop would replace the Bot Chat's entry
         // with the workstream's and Back would no longer return to it.
@@ -1314,7 +1337,7 @@ fun AppNav(
         ) { entry ->
             val cwd = entry.arguments?.getString(ARG_CWD).orEmpty()
             val folderProfile = entry.arguments?.getString(ARG_PROFILE).orEmpty().ifBlank { null }
-            val vm: ChatViewModel = viewModel(
+            val vm: RouteChat = viewModel(
                 key = "$ROUTE_CHAT_IN_FOLDER:$cwd:$folderProfile",
                 factory = chatViewModelFactory {
                     ChatViewModel.forNew(
@@ -1331,7 +1354,7 @@ fun AppNav(
                 },
             )
             ChatRoute(
-                viewModel = vm,
+                viewModel = vm.chat,
                 at = here,
                 nav = nav,
                 app = app,
@@ -1349,7 +1372,7 @@ fun AppNav(
             ),
         ) { entry ->
             val newProfile = ChatStoredRoute.profile(entry.arguments?.getString(ARG_PROFILE))
-            val vm: ChatViewModel = viewModel(
+            val vm: RouteChat = viewModel(
                 key = "$ROUTE_CHAT_NEW:${newProfile.orEmpty()}",
                 factory = chatViewModelFactory {
                     ChatViewModel.forNew(
@@ -1365,7 +1388,7 @@ fun AppNav(
                 },
             )
             ChatRoute(
-                viewModel = vm,
+                viewModel = vm.chat,
                 at = here,
                 nav = nav,
                 app = app,
@@ -1378,7 +1401,7 @@ fun AppNav(
 
         // --- Chat: new chat "chat/new"; VM factory calls createSession() ---
         composable(ROUTE_CHAT_NEW) {
-            val vm: ChatViewModel = viewModel(
+            val vm: RouteChat = viewModel(
                 key = ROUTE_CHAT_NEW,
                 factory = chatViewModelFactory {
                     ChatViewModel.forNew(
@@ -1393,7 +1416,7 @@ fun AppNav(
                 },
             )
             ChatRoute(
-                viewModel = vm,
+                viewModel = vm.chat,
                 at = here,
                 nav = nav,
                 app = app,
@@ -1418,9 +1441,11 @@ fun AppNav(
             // The chat's own profile (a bot's chat lives in the bot profile's
             // state.db); null opens it on the dashboard's.
             val chatProfile = ChatStoredRoute.profile(entry.arguments?.getString(ARG_PROFILE))
-            val vm: ChatViewModel = viewModel(
+            val vm: RouteChat = viewModel(
                 key = listOfNotNull("chat-$stored:$chatProfile", at.far?.hashCode()).joinToString(":"),
-                factory = chatViewModelFactory {
+                factory = chatViewModelFactory(
+                    store = { AssistantActivity.reclaimChatStore(stored, chatProfile ?: at.profile.ifBlank { "default" }, at.far) },
+                ) {
                     ChatViewModel.forStored(
                         at.link,
                         stored,
@@ -1437,7 +1462,7 @@ fun AppNav(
                 },
             )
             ChatRoute(
-                viewModel = vm,
+                viewModel = vm.chat,
                 at = at,
                 nav = nav,
                 app = app,
@@ -2436,8 +2461,19 @@ private fun signInVmFactory(app: ConduitApp, connection: ConduitConnection, star
     }
 }
 
-private fun chatViewModelFactory(create: () -> ChatViewModel) =
-    viewModelFactory { initializer { create() } }
+/** Keep the live turn and its queued sends together when the assistant outlasts this route. */
+internal class RouteChat(private val store: ViewModelStore, create: () -> ChatViewModel) : ViewModel() {
+    val chat = ViewModelProvider(store, viewModelFactory {
+        initializer { create().also { it.restoreBubbleDraft() } }
+    })[ChatViewModel::class.java]
+
+    override fun onCleared() {
+        if (!AssistantActivity.takeChatStore(chat, store)) store.clear()
+    }
+}
+
+internal fun chatViewModelFactory(store: () -> ViewModelStore? = { null }, create: () -> ChatViewModel) =
+    viewModelFactory { initializer { RouteChat(store() ?: ViewModelStore(), create) } }
 
 internal fun recordModelSwitch(context: Context, event: ChatNotificationEvent.ModelSwitched) {
     val picks = ModelPickerPrefs.loadQuickPicks(context, event.dashboardId)

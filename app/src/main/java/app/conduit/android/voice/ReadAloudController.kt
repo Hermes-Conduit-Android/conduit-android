@@ -5,10 +5,16 @@ import android.content.Intent
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.viewModelScope
 import app.conduit.android.MainActivity
 import app.conduit.android.data.VoiceBackend
 import app.conduit.android.data.tr
+import app.conduit.android.proto.ChatMessage
+import app.conduit.android.proto.Role
+import app.conduit.android.ui.ChatViewModel
 import app.conduit.android.ui.InlineAudio
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 /**
  * Manual per-message Read Aloud, ported from iOS `MessageReadAloudController`
@@ -67,6 +73,8 @@ class ReadAloudController(
     private var activeStream: ReplySpeaker.Stream? = null
     private var activeSerial = 0L
     private var adoptedSerial = -1L
+    /** What the current reading began with: message IDs repeat from chat to chat. */
+    private var firstWords = ""
 
     // The reply followed automatically as it streams (Read replies aloud).
     private var autoId: String? = null
@@ -237,6 +245,7 @@ class ReadAloudController(
         InlineAudio.pause()
         speaker.stop()
         source = from
+        firstWords = SpokenText.dropMediaTags(content)
         activeStream = null
         isPaused = false
         speed = ReadAloudSpeed.closest(prefs.readAloudSpeed.rate)
@@ -249,7 +258,7 @@ class ReadAloudController(
     }
 
     /** Adopts an already-playing [incoming] speaker without interrupting audio; returns false if idle. */
-    fun adopt(messageId: String, content: String, incoming: ReplySpeaker): Boolean {
+    fun adopt(messageId: String, content: String, incoming: ReplySpeaker, from: VoiceBackend? = null): Boolean {
         val serial = activeSerial + 1
         val started = incoming.transferCallbacks(
             onStart = { if (activeSerial == serial) soundStarted(messageId) },
@@ -265,7 +274,7 @@ class ReadAloudController(
         activeSerial = serial; adoptedSerial = serial; activeStream = null; before = null
         if (speaker !== incoming) { val prev = speaker; speaker = incoming; prev.shutdown() }
         // It reads later replies too, each through its own chat's Hermes.
-        source = null
+        source = from
         incoming.backend = voice
         isPaused = incoming.isPaused
         speed = ReadAloudSpeed.closest(incoming.rate)
@@ -280,9 +289,41 @@ class ReadAloudController(
     /** Still on the reply it [adopt]ed: playing or paused, with nothing else read since. */
     val holdsAdopted: Boolean get() = nowReading != null && adoptedSerial == activeSerial
 
-    /** Gives the [adopt]ed reply back to [take], playing or paused, without interrupting it. */
-    fun handBack(take: (messageId: String, text: String, speaker: ReplySpeaker) -> Boolean): Boolean {
-        val reading = nowReading?.takeIf { holdsAdopted } ?: return false
+    internal fun canHandBack(chat: ChatViewModel?, from: VoiceBackend?) =
+        source === from && (holdsAdopted || chat != null && speaker.isSpeaking && isReading(chat.state.value.messages))
+
+    private fun isReading(messages: List<ChatMessage>): Boolean {
+        val message = messages.firstOrNull { isActive(it.id) } ?: return false
+        // An automatic reading has the whole turn's words, not one message's.
+        val turn = VoiceTurnWatcher.replyAfter(messages, messages.indexOfLast { it.role == Role.User } + 1)
+        return listOf(message.text, turn).any { SpokenText.dropMediaTags(it).startsWith(firstWords) }
+    }
+
+    /** Gives the adopted reply, or a reading in [chat], to the assistant without interrupting it. */
+    fun handBack(chat: ChatViewModel? = null, from: VoiceBackend? = null, take: (messageId: String, text: String, speaker: ReplySpeaker) -> Boolean): Boolean {
+        val reading = nowReading ?: return false
+        if (!canHandBack(chat, from)) return false
+        val stream = activeStream
+        if (chat != null && stream != null && autoId != null) {
+            // The full chat stops collecting while away. Finish the same stream, including words still to come.
+            var sent = autoForwarded
+            autoStoppedId = autoId
+            clearAuto()
+            chat.viewModelScope.launch {
+                try {
+                    chat.state.first { state ->
+                        val text = VoiceTurnWatcher.replyAfter(state.messages, state.messages.indexOfLast { it.role == Role.User } + 1)
+                        if (text.startsWith(sent) && text.length > sent.length) {
+                            stream.append(text.substring(sent.length))
+                            sent = text
+                        }
+                        !state.busy && !state.streaming
+                    }
+                } finally {
+                    stream.finish() // Also when the chat closes first, or the reading would never end.
+                }
+            }
+        }
         val given = speaker
         // First, as the new owner ends the old one, and that is now the same reply.
         speaker = ReplySpeaker(context, voice); activeSerial++
