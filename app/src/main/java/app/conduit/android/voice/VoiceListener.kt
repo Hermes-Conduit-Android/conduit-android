@@ -674,7 +674,8 @@ class VoiceListener(
         var lastClearPitch = -1_000L
         fun deadInput() {
             if (gen != generation || recorder == null) return
-            if (detector.isSpeaking && (!manual || turnReleased)) endHermes(gen, hermes)
+            val heard = detector.isSpeaking || (turnReleased && hasSpeechForSend)
+            if (heard && (!manual || turnReleased)) endHermes(gen, hermes)
             else finish(gen, Result.Failed(tr("The microphone opened but isn't sending any audio. Try again, or choose a different microphone mode in Voice settings.")))
         }
         // A disconnected stream can no longer report progress. Let the
@@ -757,7 +758,8 @@ class VoiceListener(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                finish(gen, Result.Failed(dashboardErrorMessage(e)))
+                if (lastEmittedPartial.isNotBlank()) finish(gen, Result.Words(lastEmittedPartial))
+                else finish(gen, Result.Failed(dashboardErrorMessage(e)))
             }
         }
     }

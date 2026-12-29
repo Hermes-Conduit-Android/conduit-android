@@ -65,6 +65,7 @@ class SpeechDetector(
 
     /** Without pitch information, require a rise above the recent room level. */
     fun feed(level: Float, millis: Long, pitch: Float? = null): Event {
+        // A delayed callback carries at most 100 ms of audio. The wait is not silence.
         elapsed += millis.coerceIn(1, 100)
         val gap = elapsed - lastVoice
         val continuing = isSpeaking && gap < 1_250

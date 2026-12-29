@@ -157,7 +157,15 @@ class VoiceListenerTest {
         assertTrue(ready.isEmpty())
     }
 
-    @Test fun `repeated live words cannot hold a Hermes turn and survive an empty upload`() = withMic { feed ->
+    @Test fun `repeated live words cannot hold a Hermes turn and survive an empty upload`() {
+        checkLiveTimeout { "" }
+    }
+
+    @Test fun `live words survive a timeout followed by an upload failure`() {
+        checkLiveTimeout { error("Upload failed") }
+    }
+
+    private fun checkLiveTimeout(upload: () -> String) = withMic { feed ->
         lateinit var live: HermesLiveTranscription
         backend = object : VoiceBackend {
             override suspend fun openLiveTranscription(sampleRate: Int, onPartial: (String) -> Unit): HermesLiveTranscription {
@@ -169,7 +177,7 @@ class VoiceListenerTest {
                 live = HermesLiveTranscription(socket, sampleRate, 10, onPartial) {}
                 return live
             }
-            override suspend fun transcribe(dataUrl: String) = ""
+            override suspend fun transcribe(dataUrl: String) = upload()
             override suspend fun speak(text: String) = byteArrayOf()
         }
         var transcribing = false
@@ -193,18 +201,51 @@ class VoiceListenerTest {
         assertEquals(VoiceListener.Result.Words("Last words."), result)
     }
 
-    @Test fun `a tap rescues faint speech even as the no-speech timeout expires`() {
+    private fun faintSpeech(): ByteArray {
         val pcm = java.nio.ByteBuffer.allocate(3_200).order(java.nio.ByteOrder.LITTLE_ENDIAN)
         repeat(1_600) { i ->
             val hz = 130 + i / 400 * 47
             pcm.putShort((80 * kotlin.math.sin(2 * Math.PI * hz * i / 16_000)).toInt().toShort())
         }
+        return pcm.array()
+    }
+
+    @Test fun `a blocked microphone during the release tail still sends accepted faint speech`() = withMic(faintSpeech()) { feed ->
+        backend = object : VoiceBackend {
+            override suspend fun transcribe(dataUrl: String) = "quiet words"
+            override suspend fun speak(text: String) = byteArrayOf()
+        }
+        listener.listen(DictationEngine.Hermes, emptyList()) { result = it }
+        repeat(3) { feed(0); feed(1) }
+        // The last slice was delivered 100 ms ago. The blocked read expires 100 ms after Send.
+        pass(11_800)
+        assertNull(result)
+        listener.finishTurn()
+        pass(100)
+        awaitResult()
+        assertEquals(VoiceListener.Result.Words("quiet words"), result)
+    }
+
+    @Test fun `a failed upload without live words still reports failure`() = withMic { feed ->
+        backend = object : VoiceBackend {
+            override suspend fun transcribe(dataUrl: String) = error("Upload failed")
+            override suspend fun speak(text: String) = byteArrayOf()
+        }
+        listener.listen(DictationEngine.Hermes, emptyList()) { result = it }
+        feed(0x20)
+        listener.finishTurn()
+        pass(300)
+        awaitResult()
+        assertTrue(result is VoiceListener.Result.Failed)
+    }
+
+    @Test fun `a tap rescues faint speech even as the no-speech timeout expires`() {
         var uploads = 0
         backend = object : VoiceBackend {
             override suspend fun transcribe(dataUrl: String): String { uploads++; return "quiet words" }
             override suspend fun speak(text: String) = byteArrayOf()
         }
-        for (tap in listOf(false, true)) withMic(pcm.array()) { feed ->
+        for (tap in listOf(false, true)) withMic(faintSpeech()) { feed ->
             result = null
             listener.listen(DictationEngine.Hermes, emptyList()) { result = it }
             repeat(119) { feed(if (it == 2 || it == 6 || it == 10) 1 else 0) }

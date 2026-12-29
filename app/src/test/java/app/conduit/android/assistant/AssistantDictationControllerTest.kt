@@ -15,13 +15,14 @@ class AssistantDictationControllerTest {
         override var onPartial: ((String) -> Unit)? = null
         override var onTranscribing: (() -> Unit)? = null
         override var onReady: ((Boolean) -> Unit)? = null
+        var finishCount = 0
         var mediaMuted = false; var listenCount = 0; var cancelCount = 0; var restoreCount = 0; var destroyCount = 0
         var callback: ((VoiceListener.Result) -> Unit)? = null
 
         override fun listen(engine: DictationEngine, words: List<String>, onResult: (VoiceListener.Result) -> Unit) {
             listenCount++; mediaMuted = true; callback = onResult
         }
-        override fun finishTurn() = Unit
+        override fun finishTurn() { finishCount++ }
         override fun restoreAudioNow() { restoreCount++; mediaMuted = false }
         override fun cancel() { cancelCount++; callback = null }
         override fun destroy() { destroyCount++; callback = null }
@@ -63,6 +64,21 @@ class AssistantDictationControllerTest {
         chat.state.value = listOf(userMsg, ChatMessage(id = "a1", role = Role.Assistant, text = reply)) to false
         assertEquals(AssistantDictationPhase.Speaking, controller.phase)
         assertTrue(controller.isAutoMuted)
+    }
+
+    @Test fun `Send waits for readiness and finishes the away turn without cancelling it`() {
+        val chat = FakeChatPort(); val listener = FakeListener()
+        val controller = buildController(chat, listener)
+        controller.talk()
+        controller.finishTalking()
+        assertEquals(0, listener.finishCount)
+        listener.onReady?.invoke(true)
+        controller.finishTalking()
+        assertEquals(1, listener.finishCount)
+        assertEquals(0, listener.cancelCount)
+        listener.emit(VoiceListener.Result.Words("quiet words"))
+        assertEquals(listOf("quiet words"), chat.sent)
+        controller.release()
     }
 
     @Test fun `hearing ends with listening even without a final signal from the listener`() {

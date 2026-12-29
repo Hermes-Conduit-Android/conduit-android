@@ -25,6 +25,15 @@ class VoiceTurnTest {
         assertTrue(ended)
     }
 
+    @Test fun oneDelayedQuietSliceDoesNotEndSpeech() {
+        val d = SpeechDetector()
+        d.feed(0.03f, 100, 0.9f)
+        assertEquals(SpeechDetector.Event.SpeechStarted, d.feed(0.03f, 100, 0.9f))
+        assertEquals(SpeechDetector.Event.None, d.feed(0f, 2_000, 0f))
+        assertEquals(SpeechDetector.Event.None, d.feed(0.03f, 100, 0.9f))
+        assertTrue(d.hearsVoice)
+    }
+
     @Test fun aClickIsNotATurn() {
         val d = SpeechDetector()
         assertEquals(SpeechDetector.Event.SpeechStarted, d.feed(0.5f, 50))
