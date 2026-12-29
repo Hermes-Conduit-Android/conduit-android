@@ -17,6 +17,7 @@ import android.webkit.WebView
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.view.children
 import app.conduit.android.ConduitApp
+import app.conduit.android.data.Credentials
 import app.conduit.android.data.DashboardRegistry
 import app.conduit.android.data.InMemoryCredentialStore
 import app.conduit.android.data.InMemoryRegistryStorage
@@ -447,6 +448,11 @@ class MiniAppActivityTest {
         ReflectionHelpers.callInstanceMethod<Unit>(activity, "onNewIntent", again)
         shadowOf(Looper.getMainLooper()).idle()
         assertFalse(activity.isDestroyed)
+        // Behind App Lock it doesn't stay on screen.
+        (activity.application as ConduitApp).appLock.lockIfNeeded(Credentials("https://dash.example", null, requireBiometric = true))
+        ReflectionHelpers.callInstanceMethod<Unit>(activity, "onNewIntent", again)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(activity.isDestroyed)
     }
 
     @Test

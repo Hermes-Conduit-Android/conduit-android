@@ -128,12 +128,15 @@ class MiniAppActivity : Activity() {
      * The icon or card opened this app again while its task was alive
      * (`documentLaunchMode="intoExisting"`): reload, since the page may have
      * been updated or removed meanwhile. While its file can't be read, the
-     * page stays as it is: a reload would only close it.
+     * page stays as it is unless App Lock is on: a reload would only close it.
      */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (loaded?.let { MiniAppStore.slot(this, it.id) } != MiniAppStore.Slot.Unreadable) recreate()
+        val keep = loaded?.let {
+            MiniAppStore.slot(this, it.id) == MiniAppStore.Slot.Unreadable && !MiniAppAsk.locked(application as ConduitApp, it)
+        }
+        if (keep != true) recreate()
     }
 
     override fun onDestroy() {
