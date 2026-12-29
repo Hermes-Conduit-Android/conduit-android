@@ -226,6 +226,38 @@ class VoiceListenerTest {
         assertEquals(VoiceListener.Result.Words("quiet words"), result)
     }
 
+    @Suppress("DEPRECATION")
+    @Test fun `push to talk still uploads when the microphone breaks after letting go`() {
+        val reading = Semaphore(0)
+        val breaks = Semaphore(0)
+        ShadowAudioRecord.setSource(object : ShadowAudioRecord.AudioRecordSource {
+            override fun readInByteArray(audioData: ByteArray, offsetInBytes: Int, sizeInBytes: Int, isBlocking: Boolean): Int {
+                reading.release()
+                breaks.acquire()
+                breaks.release()
+                return 0
+            }
+        })
+        try {
+            backend = object : VoiceBackend {
+                override suspend fun transcribe(dataUrl: String) = "quiet words"
+                override suspend fun speak(text: String) = byteArrayOf()
+            }
+            listener.listen(DictationEngine.Hermes, emptyList(), manual = true) { result = it }
+            assertTrue(reading.tryAcquire(5, java.util.concurrent.TimeUnit.SECONDS))
+            listener.finishManual()
+            breaks.release()
+            // Less than the 300 ms release tail, so the broken microphone is what ends it.
+            val deadline = System.nanoTime() + 2_000_000_000L
+            while (result == null && System.nanoTime() < deadline) { Thread.sleep(10); pass(0) }
+            assertEquals(VoiceListener.Result.Words("quiet words"), result)
+        } finally {
+            listener.cancel()
+            breaks.release()
+            ShadowAudioRecord.clearSource()
+        }
+    }
+
     @Test fun `a failed upload without live words still reports failure`() = withMic { feed ->
         backend = object : VoiceBackend {
             override suspend fun transcribe(dataUrl: String) = error("Upload failed")

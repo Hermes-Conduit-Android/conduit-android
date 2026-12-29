@@ -535,7 +535,7 @@ phone (`ConduitApp`).
   The full recording includes the audio before detection, even without streaming transcription.
   For hands-free turns, `VoiceListener` gives Android 12 seconds after readiness to produce words or changing levels during speech.
   It ignores callbacks from replaced recognizers and waits briefly for final words after stopping. Hermes signals ready on the first
-  live input. A blocked read or a live transcript unchanged for 12 seconds ends capture. Without partial words the acoustic detector
+  live input. In a hands-free turn, a blocked read or a live transcript unchanged for 12 seconds ends capture. Without partial words the acoustic detector
   alone times speech. A silent source still gets the existing microphone fallback before an error.
   Dictation and Classic voice gate ready cues on `onReadyForSpeech` (with a ready-timeout failover). `WakeController` gates
   foreground eligibility on resumed activity state (`onActivityResumed`/`onActivityPaused`) plus `MainActivity.onTopResumedActivityChanged`

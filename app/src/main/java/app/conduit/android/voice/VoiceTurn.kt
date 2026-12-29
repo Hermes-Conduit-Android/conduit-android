@@ -70,12 +70,12 @@ class SpeechDetector(
         val gap = elapsed - lastVoice
         val continuing = isSpeaking && gap < 1_250
         val threshold = when {
-            !isSpeaking -> 0.75f
-            gap <= 2_000 -> 0.68f
-            else -> 0.8f
+            !isSpeaking -> PITCH_START
+            gap <= 2_000 -> PITCH_CONTINUE
+            else -> PITCH_RESUME
         }
         quietLevel = minOf(level, quietLevel * 1.08f).coerceAtLeast(0.001f)
-        if (pitch != null && pitch >= 0.6f && level >= maxOf(0.002f, quietLevel * 1.05f)) faintSlices++
+        if (pitch != null && pitch >= PITCH_FAINT && level >= maxOf(0.002f, quietLevel * 1.05f)) faintSlices++
 
         // A whisper can lack pitch. Require two distinct slices well above
         // room sound to start, and don't revive a long pause on level alone.
@@ -88,7 +88,7 @@ class SpeechDetector(
         }
         val possible = when (pitch) {
             null -> level >= maxOf(MINIMUM_KEEP, floor * 1.6f)
-            else -> pitch >= 0.55f && level >= maxOf(0.002f, peak * 0.12f)
+            else -> pitch >= PITCH_POSSIBLE && level >= maxOf(0.002f, peak * 0.12f)
         }
         peak *= 0.98f
         floor += (level - floor) * if (level < floor) 0.2f else 0.05f
@@ -131,6 +131,14 @@ class SpeechDetector(
         const val MINIMUM_START = 0.006f
         const val MINIMUM_KEEP = 0.004f
         const val CERTAIN_START = 0.04f
+
+        /** How strongly a slice must repeat at a voice's pitch: to start a turn, go on, and come back after a pause. */
+        const val PITCH_START = 0.75f
+        const val PITCH_CONTINUE = 0.68f
+        const val PITCH_RESUME = 0.8f
+        /** Enough for a deliberate send, and to extend a sentence for a moment. */
+        const val PITCH_FAINT = 0.6f
+        const val PITCH_POSSIBLE = 0.55f
     }
 }
 

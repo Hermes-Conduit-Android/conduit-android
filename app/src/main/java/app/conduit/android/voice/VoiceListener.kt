@@ -674,7 +674,8 @@ class VoiceListener(
         var lastClearPitch = -1_000L
         fun deadInput() {
             if (gen != generation || recorder == null) return
-            val heard = detector.isSpeaking || (turnReleased && hasSpeechForSend)
+            // A released turn already has something to send, and its tail would upload it anyway.
+            val heard = detector.isSpeaking || turnReleased
             if (heard && (!manual || turnReleased)) endHermes(gen, hermes)
             else finish(gen, Result.Failed(tr("The microphone opened but isn't sending any audio. Try again, or choose a different microphone mode in Voice settings.")))
         }
