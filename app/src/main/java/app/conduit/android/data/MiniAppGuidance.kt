@@ -15,62 +15,19 @@ import app.conduit.android.proto.Role
 object MiniAppGuidance {
     internal const val HEADER = "\n\n[[Conduit mini app guide v1, for the agent; hidden from the user]]\n"
     internal const val END = "\n[[/Conduit mini app guide]]"
-    private const val BODY_START = "Conduit (the user's Android app) can turn your reply into a mini app:"
+    internal const val BODY_START = "Conduit (the user's Android app) can turn your reply into a mini app:"
     private const val MAX_LISTED_APPS = 50
 
     /** The apps saved for a dashboard; set by [app.conduit.android.ConduitApp] (no Context in the view model). */
     @Volatile var savedApps: ((dashboardId: String?) -> List<MiniAppRecord>)? = null
 
-    private val APP_WORD = Regex(
-        """\b(mini[\s-]?apps?|apps?|tracker|timer|stopwatch|pomodoro|counter|checklist|to-?do\s+list|quiz|flash\s?cards?|calculator|game|home[\s-]?screen)\b""",
-        RegexOption.IGNORE_CASE,
-    )
-    private val CREATE_INTENT = Regex(
-        """\b(make|create|build|write|design|give|want|need|add|put|pin|generate|code)\b""",
-        RegexOption.IGNORE_CASE,
-    )
-    private val EDIT_INTENT = Regex(
-        """\b(change|update|edit|fix|tweak|modify|add|remove|make\s+it|bigger|smaller|colou?r|button|theme|dark|light|reset|rename|faster|slower)\b""",
-        RegexOption.IGNORE_CASE,
-    )
-    private val FENCE = "```${MiniAppSpec.FENCE_LANGUAGE}"
+    fun middlewareAnnotation(text: String, dashboardId: String?, chatHasMiniApp: Boolean): String? =
+        ChatGuidance.middlewareAnnotation(text, dashboardId, emptyList(), chatHasMiniApp)
 
-    /**
-     * The composer middleware step: [text] with the guide appended, or null
-     * to send it untouched. Quoted lines are someone else's words and don't
-     * count. A message that already carries the guide, or writes a fence
-     * itself, is left alone.
-     */
-    fun middlewareAnnotation(text: String, dashboardId: String?, chatHasMiniApp: Boolean): String? {
-        if (text.isBlank() || text.contains(HEADER) || text.contains(FENCE, ignoreCase = true)) return null
-        val own = text.replace("\r\n", "\n").lines()
-            .filterNot { it.trimStart(' ', '\t').startsWith(">") }
-            .joinToString("\n").trim()
-        if (own.isEmpty() || !shouldAttach(own, chatHasMiniApp)) return null
-        val apps = runCatching { savedApps?.invoke(dashboardId) }.getOrNull().orEmpty()
-        return text + guide(apps)
-    }
-
-    internal fun shouldAttach(ownWords: String, chatHasMiniApp: Boolean): Boolean =
-        (APP_WORD.containsMatchIn(ownWords) && CREATE_INTENT.containsMatchIn(ownWords)) ||
-            (chatHasMiniApp && EDIT_INTENT.containsMatchIn(ownWords))
-
-    /**
-     * The user's words without the guide. Only a generated guide that ends the
-     * text exactly, and is one whole block, is removed, so text that merely
-     * mentions the markers (or writes its own marker block) is shown as written.
-     */
-    fun strippingAnnotation(text: String): String {
-        if (!text.endsWith(END)) return text
-        val at = text.lastIndexOf(HEADER)
-        if (at < 0) return text
-        val body = text.substring(at + HEADER.length, text.length - END.length)
-        if (!body.startsWith(BODY_START) || body.contains(END) || body.contains(HEADER)) return text
-        return text.substring(0, at)
-    }
+    fun strippingAnnotation(text: String): String = ChatGuidance.strippingAnnotation(text)
 
     fun chatContainsMiniApp(messages: List<ChatMessage>): Boolean =
-        messages.any { it.role == Role.Assistant && it.text.contains(FENCE, ignoreCase = true) }
+        messages.any { it.role == Role.Assistant && it.text.contains("```${MiniAppSpec.FENCE_LANGUAGE}", ignoreCase = true) }
 
     internal fun guide(apps: List<MiniAppRecord>): String = buildString {
         append(HEADER)
@@ -94,11 +51,5 @@ object MiniAppGuidance {
         append(END)
     }
 
-    /**
-     * A saved title as it's listed in the guide: one line, no quotes and no
-     * square brackets, so it can never close the guide's quote or forge its
-     * `[[...]]` markers.
-     */
-    internal fun listedTitle(title: String): String =
-        title.replace(Regex("""\s+"""), " ").replace('"', '\'').replace('[', '(').replace(']', ')').trim()
+    internal fun listedTitle(title: String) = ChatGuidance.listedTitle(title)
 }

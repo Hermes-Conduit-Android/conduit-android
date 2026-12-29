@@ -2890,6 +2890,7 @@
     <string name="l_c570dadef53d" formatted="false">"Ask Hermes for your connection details"</string>
     <string name="l_c5847eed288a" formatted="false">"Invalid board slug — use 1-64 lowercase letters or numbers with hyphens/underscores."</string>
     <string name="l_c58c654db051" formatted="false">"End-to-end encryption"</string>
+    <string name="l_c59a938fcc74" formatted="false">"%s · %s"</string>
     <string name="l_c5a6e005088e" formatted="false">"Two of these bots would claim the same @handle. Rename one bot's title, then try again."</string>
     <string name="l_c5aa340f7ece" formatted="false">"Rounded"</string>
     <string name="l_c5c7566a5268" formatted="false">"Deletes what the host kept from this phone and turns sharing off."</string>

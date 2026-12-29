@@ -698,6 +698,7 @@ class Connection(
     /** Stop reconnecting, close the socket, end the saved sign-in (its address and username stay). */
     fun signOut() {
         log("signOut")
+        onSigningOut?.invoke()
         close(endsSignIn = true)
         onSignedOut?.invoke()
     }
@@ -1242,6 +1243,10 @@ class Connection(
     /** Optional observer notified whenever `botAvatar()` fetches bytes, with its captured dashboard scope. */
     @Volatile
     var onBotAvatarLoaded: ((String, ByteArray, String) -> Unit)? = null
+
+    /** Optional observer notified by [signOut] before the sign-in goes, so what waits on it can't outlive it if the app stops. */
+    @Volatile
+    var onSigningOut: (() -> Unit)? = null
 
     /** Optional observer notified on [signOut] so background notification services/caches clean up. */
     @Volatile
@@ -3362,9 +3367,10 @@ class Connection(
 
     @Synchronized
     private fun restClient(): DashboardHttp {
-        rest?.let { return it }
         val c = credentials ?: store.load()
             ?: throw IllegalStateException(RECONNECT_NOTICE)
+        // A call during a dashboard switch can leave the last dashboard's client here.
+        rest?.takeIf { it.base == DashboardUrl.normalize(c.baseUrl) }?.let { return it }
         lateinit var client: DashboardHttp
         var grant = c.mode
         client = DashboardHttp(
@@ -3533,6 +3539,7 @@ class Connection(
 
     /** The Folder screen's reads over the current dashboard (iOS `WorkspaceFilesClient`). */
     fun workspaceApi(): WorkspaceApi = WorkspaceApi(restClient())
+    fun workspaceApi(dashboardScope: String): WorkspaceApi? = restClientFor(dashboardScope)?.let(::WorkspaceApi)
 
     /** Sends a group room's files to the current dashboard's plugin, each streamed from disk. */
     fun roomFileRequest() = RoomFileRequest { path, body -> restClient().upload(path, emptyList(), body) }
@@ -3541,8 +3548,9 @@ class Connection(
     fun artifactsApi(): ArtifactsApi = ArtifactsApi(restClient())
 
     /** The pages Hermes published for [profile], over the current dashboard. */
-    fun pagesApi(profile: String): PagesApi {
-        val http = restClient()
+    fun pagesApi(profile: String, dashboardScope: String? = null): PagesApi {
+        val http = if (dashboardScope == null) restClient()
+        else restClientFor(dashboardScope) ?: throw RpcSocketClosedException("connection changed")
         fun dashboard() = (credentials ?: store.load())?.baseUrl
         val own = dashboard()
         var conduitProfile = usesConduitProfileParam
@@ -3662,7 +3670,8 @@ class Connection(
     private fun restClientFor(dashboardScope: String): DashboardHttp? {
         val current = credentials ?: store.load() ?: return null
         if (normalizeDashboardScope(current.baseUrl) != normalizeDashboardScope(dashboardScope)) return null
-        return restClient()
+        // The sign-in can change between the check and the client: go by the client's own address.
+        return restClient().takeIf { it.base == DashboardUrl.normalize(current.baseUrl) }
     }
 
     /**

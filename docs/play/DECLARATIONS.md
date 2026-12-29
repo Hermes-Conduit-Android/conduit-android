@@ -41,7 +41,7 @@ location (coarse/fine) needs no declaration.
 
 ### Health Connect (`android.permission.health.READ_*`, 24 permissions)
 
-**Declaration data types** (each is read only for the groups the user
+**Declaration data types for sharing** (limited to the groups the user
 turns on in Settings > Health, after the in-app consent below *and*
 Health Connect's own per-group permission):
 
@@ -59,7 +59,9 @@ Health Connect's own per-group permission):
   sync in Settings > Health deliver new readings while Conduit is
   closed.
 
-**Prominent disclosure (before any Health Connect prompt):**
+Widgets request only the steps, floors, distance, active calories, hydration or nutrition they display, with optional `READ_HEALTH_DATA_IN_BACKGROUND` requested separately. Before asking, the widget names the totals in “Reads %s from Health Connect on this phone. The widget never sends these totals anywhere.”
+
+**Prominent disclosure before asking for sharing permissions**
 
 > Conduit sends the health data you chose to the %s profile on %s, sealed
 > end to end. It never goes through Conduit's notification relay, and
