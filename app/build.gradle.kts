@@ -22,8 +22,8 @@ android {
         applicationId = "app.conduit.android"
         minSdk = 26
         targetSdk = 36
-        versionCode = 27
-        versionName = "0.3.1-rc3"
+        versionCode = 28
+        versionName = "0.3.1-rc4"
     }
 
     // Release signing for Google Play: read from keystore.properties, which is
