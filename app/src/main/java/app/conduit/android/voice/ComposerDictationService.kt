@@ -236,13 +236,13 @@ class ComposerDictationService(
             }
         }
         val recorder = PcmRecorder(
-            onLevel = { level ->
+            onLevel = { level, pitch ->
                 handler.post {
                     if (gen != hermesGeneration || hermesStopped || hermesRecorder == null) return@post
                     val now = System.currentTimeMillis()
                     val elapsed = (now - lastLevelAt).coerceAtLeast(1L)
                     lastLevelAt = now
-                    when (detector.feed(level, elapsed)) {
+                    when (detector.feed(level, elapsed, pitch)) {
                         SpeechDetector.Event.SpeechEnded -> stopHermes(gen)
                         SpeechDetector.Event.NoSpeech -> finishHermes()
                         else -> Unit

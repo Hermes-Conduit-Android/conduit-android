@@ -23,15 +23,9 @@ sealed class VoiceState {
 }
 
 /**
- * Decides, from the microphone level, when a person began and finished
- * speaking. As iOS' `VoiceSpeechDetector`, it learns the room's noise floor
- * and keeps hysteresis between starting and continuing: speech starts when
- * two slices in a row rise [START_RATIO] above the floor (and over
- * [MINIMUM_START]), or one is plainly loud, and ends once the level has
- * stayed under the lower continuation level for [trailingSilenceMillis].
- * iOS' levels are peaks; [PcmRecorder]'s are RMS, several times lower for
- * the same voice, so the thresholds here are lower too. Feed it one level
- * per slice of audio.
+ * Detects a turn from 100 ms microphone slices. RMS sets the level, and the
+ * pitch of the original samples distinguishes vowels from a noisy room.
+ * Keep the recording from the beginning, including the unconfirmed onset.
  */
 class SpeechDetector(
     private val trailingSilenceMillis: Long = TRAILING_SILENCE_MILLIS,
@@ -39,99 +33,95 @@ class SpeechDetector(
 ) {
     enum class Event { None, SpeechStarted, SpeechEnded, NoSpeech }
 
-    private var floor = INITIAL_FLOOR
-    private var speaking = false
-    private var candidate = false
-    private var silentFor = 0L
-    private var waited = 0L
-    private var spokeMillis = 0L
+    var isSpeaking = false
+        private set
+    var hearsVoice = false
+        private set
 
-    /** The run of slices, while speaking, whose level has held steady. */
-    private var steadyFor = 0L
-    private var steadyLow = 0f
-    private var steadyHigh = 0f
+    var quietLevel = 1f
+        private set
 
-    val isSpeaking: Boolean get() = speaking
+    /** A deliberate send can rescue faint syllables that never started a turn. */
+    val hasSpeechForSend: Boolean get() = isSpeaking || faintSlices >= 3
 
-    /** [level] is 0…1 (RMS level of the slice) and [millis] its length. */
-    fun feed(level: Float, millis: Long): Event {
-        if (!speaking) {
-            waited += millis
-            val start = maxOf(MINIMUM_START, floor * START_RATIO)
-            if (level >= start) {
-                if (candidate || level >= maxOf(CERTAIN_START, start)) {
-                    speaking = true
-                    candidate = false
-                    silentFor = 0
-                    spokeMillis = 0
-                    steadyFor = 0
-                    steadyLow = level
-                    steadyHigh = level
-                    return Event.SpeechStarted
-                }
-                candidate = true
-            } else {
-                candidate = false
-                floor += (level - floor) * if (level < floor) FLOOR_FALL else FLOOR_RISE
+    private var faintSlices = 0
+    private var lastBurst = -1_000L
+    private var elapsed = 0L
+    private var candidate = -1_000L
+    private var previous = -1_000L
+    private var singleSlice = false
+    private var lastVoice = 0L
+    private var lastSound = 0L
+    private var peak = 0f
+    private var floor = 0.006f
+
+    /** Without pitch information, require a rise above the recent room level. */
+    fun feed(level: Float, millis: Long, pitch: Float? = null): Event {
+        elapsed += millis.coerceIn(1, 100)
+        val gap = elapsed - lastVoice
+        val continuing = isSpeaking && gap < 1_250
+        val threshold = when {
+            !isSpeaking -> 0.75f
+            gap <= 2_000 -> 0.68f
+            else -> 0.8f
+        }
+        quietLevel = minOf(level, quietLevel * 1.08f).coerceAtLeast(0.001f)
+        if (pitch != null && pitch >= 0.6f && level >= maxOf(0.002f, quietLevel * 1.05f)) faintSlices++
+
+        // A whisper can lack pitch. Require two distinct slices well above
+        // room sound to start, and don't revive a long pause on level alone.
+        val burst = pitch != null && level >= maxOf(0.03f, if (isSpeaking) floor * 1.25f else quietLevel * 3)
+        val whisper = burst && (if (isSpeaking) gap <= 2_000 else elapsed - lastBurst <= 200)
+        if (burst) lastBurst = elapsed
+        val strong = when (pitch) {
+            null -> level >= maxOf(MINIMUM_START, floor * 2)
+            else -> level >= maxOf(0.003f, peak * 0.15f) && pitch >= threshold
+        }
+        val possible = when (pitch) {
+            null -> level >= maxOf(MINIMUM_KEEP, floor * 1.6f)
+            else -> pitch >= 0.55f && level >= maxOf(0.002f, peak * 0.12f)
+        }
+        peak *= 0.98f
+        floor += (level - floor) * if (level < floor) 0.2f else 0.05f
+
+        // A click is one slice. Allow consonants between vowels. After a
+        // pause, require a fresh run before restarting the silence timer.
+        hearsVoice = whisper || strong && when {
+            pitch == null -> elapsed - candidate <= 500 || level >= CERTAIN_START
+            continuing -> true
+            isSpeaking && gap > 2_000 -> elapsed - previous <= 600
+            else -> elapsed - candidate <= 300 || elapsed - previous <= 600
+        }
+        if (strong) {
+            previous = candidate
+            candidate = elapsed
+        }
+        // Fainter syllables can extend a sentence for up to three seconds.
+        if (possible && gap <= 3_000) lastSound = elapsed
+        if (hearsVoice) {
+            singleSlice = false
+            peak = maxOf(peak, level)
+            lastVoice = elapsed
+            lastSound = elapsed
+            if (!isSpeaking) {
+                isSpeaking = true
+                singleSlice = pitch == null && elapsed - previous > 500
+                return Event.SpeechStarted
             }
-            return if (waited >= noSpeechTimeoutMillis) Event.NoSpeech else Event.None
         }
-        spokeMillis += millis
-        followRoomWhileSpeaking(level, millis)
-        if (level >= maxOf(MINIMUM_KEEP, floor * KEEP_RATIO)) {
-            silentFor = 0
-            return Event.None
+        if (isSpeaking && elapsed - lastSound >= trailingSilenceMillis) {
+            isSpeaking = false
+            if (!singleSlice) return Event.SpeechEnded
         }
-        silentFor += millis
-        if (silentFor >= trailingSilenceMillis && spokeMillis - silentFor >= MINIMUM_SPEECH_MILLIS) {
-            speaking = false
-            return Event.SpeechEnded
-        }
-        if (silentFor >= trailingSilenceMillis) {
-            // A click or a cough, not a turn: back to waiting.
-            speaking = false
-            silentFor = 0
-        }
-        return Event.None
-    }
-
-    /**
-     * A voice dips between words; a fan or traffic holds. A level that holds
-     * for [STEADY_ROOM_MILLIS] is the room, so it can't keep a turn open
-     * (iOS `activeRunHeldSteady`).
-     */
-    private fun followRoomWhileSpeaking(level: Float, millis: Long) {
-        if (level < floor) floor += (level - floor) * FLOOR_FALL
-        val low = minOf(steadyLow, level)
-        val high = maxOf(steadyHigh, level)
-        if (high - low < maxOf(STEADY_ROOM_RANGE, high / 3)) {
-            steadyLow = low
-            steadyHigh = high
-            steadyFor += millis
-            if (steadyFor >= STEADY_ROOM_MILLIS) floor = maxOf(floor, low)
-        } else {
-            steadyLow = level
-            steadyHigh = level
-            steadyFor = 0
-        }
+        return if (!isSpeaking && elapsed >= noSpeechTimeoutMillis) Event.NoSpeech else Event.None
     }
 
     companion object {
         const val TRAILING_SILENCE_MILLIS = 1_300L
         const val NO_SPEECH_TIMEOUT_MILLIS = 12_000L
-        const val MINIMUM_SPEECH_MILLIS = 250L
         const val MINIMUM_START = 0.006f
         const val MINIMUM_KEEP = 0.004f
-
-        /** Loud enough to be speech on its own; a click's RMS stays under it. */
         const val CERTAIN_START = 0.04f
-        const val START_RATIO = 2f
-        const val KEEP_RATIO = 1.6f
-        const val INITIAL_FLOOR = 0.006f
-        const val FLOOR_FALL = 0.2f
-        const val FLOOR_RISE = 0.05f
-        const val STEADY_ROOM_MILLIS = 1_500L
-        const val STEADY_ROOM_RANGE = 0.002f
     }
 }
 

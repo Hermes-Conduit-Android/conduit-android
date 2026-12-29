@@ -2175,8 +2175,8 @@ Android returns raw text, and the button waits for `onReadyForSpeech`
 with a haptic cue before switching to Stop, falling back to Hermes on
 failure when connected) or Hermes speech-to-text (streams live partials
 over `/api/audio/transcribe-stream` when the host supports it, falls back
-to uploading a 16 kHz WAV clip to `/api/audio/transcribe`, and uses RMS
-speech detection with a 10 s pause window and a 300 ms manual-stop tail).
+to uploading a 16 kHz WAV clip to `/api/audio/transcribe`, and uses level
+and pitch to detect speech with a 10 s pause window and a 300 ms manual-stop tail).
 A dictation on the phone's recognizer stops after an hour, a recording for
 Hermes after 30 minutes; one longer than ten minutes is uploaded in parts, cut
 in a pause, because Hermes takes at most 25 MB at a time. **Custom words** holds
@@ -2184,8 +2184,10 @@ up to 500 words or names of 100 characters.
 In hands-free assistant and Classic voice turns, Android (`VoiceTurn`) uses
 single-utterance low-latency endpointing (1.2 s silence, 1.5 s minimum length,
 no segmented hold, plus a client-side silence/end-of-speech settle guard so
-stalling on-device services finalize promptly), while Hermes waits for 1.25 s of
-silence. **Pause before sending**, under Settings > Voice > **Classic** for
+stalling on-device services finalize promptly), while Hermes waits for a 1.25 s
+pause in speech. Faint sounds after the last clear speech can add up to three
+seconds. Hermes can hear quieter voices even without live transcription.
+Background voices or music can still sound like speech. **Pause before sending**, under Settings > Voice > **Classic** for
 Classic turns and under **Digital assistant** for the assistant, each with its
 own choice, replaces those timings with 3.5 s (Longer) or 5 s
 (Longest) on both engines; if Android's recognizer stops before that, the

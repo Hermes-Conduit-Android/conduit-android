@@ -106,6 +106,62 @@ class VoiceTurnTest {
         assertTrue(List(130) { d.feed(fan(it), 100) }.contains(SpeechDetector.Event.SpeechEnded))
     }
 
+    @Test fun quietSpeechAfterAnImpactEndsInFluctuatingNoiseWithoutLiveWords() {
+        val d = SpeechDetector()
+        assertEquals(SpeechDetector.Event.None, d.feed(0.5f, 100, 0.2f))
+        assertEquals(SpeechDetector.Event.None, d.feed(0.005f, 100, 0.85f))
+        assertEquals(SpeechDetector.Event.SpeechStarted, d.feed(0.004f, 100, 0.9f))
+        repeat(1_000) {
+            val vowel = it % 7 < 4
+            assertEquals(SpeechDetector.Event.None, d.feed(0.005f, 100, if (vowel) 0.85f else 0.3f))
+            assertEquals(vowel, d.hearsVoice)
+        }
+        val noise = List(50) {
+            d.feed(if (it % 2 == 0) 0.008f else 0.019f, 100, 0.6f).also { assertTrue(!d.hearsVoice) }
+        }
+        assertEquals(1, noise.count { it == SpeechDetector.Event.SpeechEnded })
+    }
+
+    @Test fun faintSyllablesAllowAnExplicitSendButStillTimeOut() {
+        val d = SpeechDetector(noSpeechTimeoutMillis = 1_000)
+        repeat(3) {
+            assertTrue(!d.hasSpeechForSend)
+            d.feed(0.001f, 100, 0.7f)
+            assertEquals(SpeechDetector.Event.None, d.feed(0.0025f, 100, 0.65f))
+            d.feed(0.001f, 100, 0.2f)
+        }
+        assertTrue(d.hasSpeechForSend)
+        assertTrue(!d.hearsVoice)
+        assertEquals(SpeechDetector.Event.NoSpeech, d.feed(0.001f, 100, 0.2f))
+    }
+
+    @Test fun repeatedBurstsCanStartAWhisperButSteadyNoiseCannot() {
+        val d = SpeechDetector()
+        repeat(10) { d.feed(0.005f, 100, 0.65f) }
+        assertTrue(!d.hasSpeechForSend)
+        assertEquals(SpeechDetector.Event.None, d.feed(0.04f, 100, 0.4f))
+        assertEquals(SpeechDetector.Event.SpeechStarted, d.feed(0.035f, 100, 0.3f))
+        val room = List(40) { d.feed(0.005f, 100, 0.3f) }
+        assertEquals(1, room.count { it == SpeechDetector.Event.SpeechEnded })
+    }
+
+    @Test fun aSteadyToneIsNotAVoiceButChangingPitchIs() {
+        fun slice(changing: Boolean): ByteArray {
+            val pcm = java.nio.ByteBuffer.allocate(3_200).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            repeat(1_600) { i ->
+                val hz = if (changing) 130 + i / 400 * 47 else 200
+                pcm.putShort((300 * kotlin.math.sin(2 * Math.PI * hz * i / 16_000)).toInt().toShort())
+            }
+            return pcm.array()
+        }
+        val d = SpeechDetector()
+        fun feed(pcm: ByteArray) = d.feed(PcmRecorder.rmsLevel(pcm, pcm.size), 100, PcmRecorder.pitchStrength(pcm, pcm.size))
+        repeat(30) { assertEquals(SpeechDetector.Event.None, feed(slice(false))) }
+        assertEquals(SpeechDetector.Event.None, feed(slice(true)))
+        assertEquals(SpeechDetector.Event.SpeechStarted, feed(slice(true)))
+        assertTrue(d.hearsVoice)
+    }
+
     @Test fun replyIsTheAssistantWordsAfterTheSend() {
         val before = listOf(row("1", Role.User, "hi"), row("2", Role.Assistant, "hello"))
         val w = VoiceTurnWatcher(before.size)

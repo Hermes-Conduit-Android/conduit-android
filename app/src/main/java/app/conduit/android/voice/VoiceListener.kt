@@ -636,15 +636,15 @@ class VoiceListener(
         }
         liveFeed = feed
         val rec = PcmRecorder(
-            onLevel = { level ->
+            onLevel = { level, pitch ->
                 handler.post {
                     if (gen != generation || recorder == null) return@post
                     onLevel?.invoke(level)
                     val now = SystemClock.elapsedRealtime()
                     val millis = (now - last).coerceAtLeast(1)
                     last = now
-                    val event = detector.feed(level, millis)
-                    reportHearing(detector.isSpeaking && level >= SpeechDetector.MINIMUM_KEEP)
+                    val event = detector.feed(level, millis, pitch)
+                    reportHearing(detector.hearsVoice)
                     if (manual) return@post
                     when (event) {
                         SpeechDetector.Event.SpeechEnded -> endHermes(gen, hermes)
