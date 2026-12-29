@@ -1,5 +1,7 @@
 package app.conduit.android.launch
 
+import app.conduit.android.data.MiniAppPhotos
+import app.conduit.android.data.MiniAppWeb
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -15,6 +17,7 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.ScheduledThreadPoolExecutor
+import java.util.concurrent.Semaphore
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 
@@ -31,6 +34,12 @@ class MiniAppHttp(
     private val port: Int,
     private val handler: (Request) -> Response,
 ) {
+    /** Why a question with photos is refused, asked on its headers alone, before its large body is read. */
+    var refusal: (Request) -> Response? = { null }
+
+    /** A question's photos stay in memory until it is answered, so only so many are taken at once. */
+    private val photoRequests = Semaphore(MAX_PHOTO_REQUESTS)
+
     class Request(
         val method: String,
         val path: String,
@@ -159,30 +168,37 @@ class MiniAppHttp(
             val deadline = runCatching {
                 deadlines?.schedule({ runCatching { socket.close() } }, REQUEST_DEADLINE_MS, TimeUnit.MILLISECONDS)
             }.getOrNull()
+            var photos = false
             val response = try {
                 val request = try {
-                    read(BufferedInputStream(it.getInputStream()))
+                    read(BufferedInputStream(it.getInputStream())) { photos = true }
                 } finally {
                     deadline?.cancel(false)
                 }
                 if (request == null) Response.text(400, "Bad request") else handler(request)
-            } catch (e: TooLarge) {
-                Response.text(e.status, "Too large")
+            } catch (e: Refused) {
+                e.response
             } catch (_: SocketTimeoutException) {
                 return
             } catch (_: IOException) {
                 return
             } catch (_: RuntimeException) {
                 Response.text(500, "Error")
+            } catch (_: OutOfMemoryError) {
+                Response.text(503, "Busy")
+            } finally {
+                if (photos) photoRequests.release()
             }
             runCatching { write(it, response) }
         }
     }
 
-    private class TooLarge(val status: Int) : IOException()
+    private class Refused(val response: Response) : IOException()
 
-    /** Parses one request, or null if it's malformed. */
-    internal fun read(input: InputStream): Request? {
+    private fun tooLarge(status: Int) = Refused(Response.text(status, "Too large"))
+
+    /** Parses one request, or null if it's malformed. [onPhotos] is told once it has taken one of [photoRequests]. */
+    private fun read(input: InputStream, onPhotos: () -> Unit): Request? {
         val head = readHead(input) ?: return null
         val lines = head.split("\r\n")
         val parts = lines.first().split(" ")
@@ -201,7 +217,13 @@ class MiniAppHttp(
         if (headers["transfer-encoding"] != null) return null
         val length = headers["content-length"]?.let { it.toIntOrNull() ?: return null } ?: 0
         if (length < 0) return null
-        if (length > MAX_BODY) throw TooLarge(413)
+        val photos = path == MiniAppWeb.ASK_PHOTOS_PATH
+        if (photos) refusal(Request(method, path, headers, ByteArray(0)))?.let { throw Refused(it) }
+        if (length > if (photos) MiniAppPhotos.MAX_REQUEST else MAX_BODY) throw tooLarge(413)
+        if (photos) {
+            if (!photoRequests.tryAcquire()) throw Refused(Response.text(503, "Busy"))
+            onPhotos()
+        }
         val body = ByteArray(length)
         var read = 0
         while (read < length) {
@@ -221,7 +243,7 @@ class MiniAppHttp(
             val b = input.read()
             if (b < 0) return null
             out.write(b)
-            if (out.size() > MAX_HEAD) throw TooLarge(431)
+            if (out.size() > MAX_HEAD) throw tooLarge(431)
             matched = if (b.toByte() == end[matched]) matched + 1 else if (b.toByte() == end[0]) 1 else 0
         }
         return out.toString(Charsets.ISO_8859_1.name()).removeSuffix("\r\n\r\n")
@@ -267,6 +289,7 @@ class MiniAppHttp(
         private const val READ_TIMEOUT_MS = 5_000
         const val REQUEST_DEADLINE_MS = 10_000L
         const val MAX_HEAD = 16 * 1024
+        private const val MAX_PHOTO_REQUESTS = 2
 
         /** Room for the longest `hermes.ask` prompt with every character escaped as `\uXXXX`. */
         const val MAX_BODY = 256 * 1024

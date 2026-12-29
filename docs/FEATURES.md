@@ -850,6 +850,38 @@ cuts off its calls, greys out its icon, and clears the page's
 origin. If the icon or storage step fails, the app stays on a cleanup list
 that's retried every time Conduit starts. A replaced page reloads.
 
+`hermes.ask(prompt, { images: [file] })` sends up to five photos with the
+question (`File` or `Blob` objects), in Conduit's viewer and in an installed
+copy. `hermes.maxImages` is `5` where photos work and missing on older
+versions, so a page can hide its photo button:
+
+```html
+<input id="photo" type="file" accept="image/*" capture>
+<script>
+photo.onchange = async () => {
+  if (!photo.files.length || !window.hermes?.maxImages) return
+  alert(await hermes.ask("What's on this plate?", { images: [photo.files[0]] }))
+}
+</script>
+```
+
+In Conduit's viewer a file input opens Android's photo picker, or the camera
+app when it has `capture` (Conduit asks for camera access the first time). It
+offers photos only, and only the app's own page can open it, not an iframe.
+Each photo is made smaller on the phone, to 2,048 pixels on its longest side,
+and written out again as a JPEG, so its location and other details aren't
+sent. The page itself gets the original file, including any location in it;
+Hermes gets the copy without it. A photo that is still over 4 MB or that the
+phone can't read as a picture, or photos over 12 MB together, are refused with
+an error before anything is sent or counted. A question with
+photos counts as one of the 30. If a photo can't be uploaded the question
+isn't sent, though it has been counted: Conduit has Hermes drop the photos
+already uploaded (by detaching from the chat where Hermes can't remove a
+single photo), and the app's next question starts a new chat. The reply to a
+question with photos may take up to three minutes, and is matched by the id
+Conduit sent the question with, or by its photos' file names on a Hermes that
+doesn't keep that id.
+
 **Install app** makes the mini app a real Android app through Chrome.
 Conduit runs a small web server on the phone's loopback address only
 (`127.0.0.1`/`::1`, port 47417; the debug build uses 47418), and serves each
@@ -877,13 +909,16 @@ left, so removals still reach installed copies.
 The server answers only a Host it knows: the address's 64-bit instance is
 unguessable, so it keeps out DNS rebinding, websites, and other apps on the
 phone that don't already know the app's address. `hermes.ask`
-(`POST /api/ask`) additionally needs the app's own `Origin` and
+(`POST /api/ask`, or `/api/ask-photos` with photos) additionally needs the app's own `Origin` and
 `Sec-Fetch-Site: same-origin`, which browsers set and pages can't fake.
 A prompt can be up to 32,000 characters.
 Requests are limited to 16 KB of headers and 256 KB of body, one per
 connection, with a 5 s per-read timeout and a 10 s deadline for the whole
 request. The server binds both `127.0.0.1` and `::1` and refuses to start if
 another app holds either (a phone without IPv6 loopback runs on IPv4 alone).
+Only a question with photos may be larger: about 17 MB of body, allowed once
+its address, `Origin` and the rest have been checked on the headers alone, and
+two such questions at a time.
 
 An app whose dashboard uses App Lock never runs outside Conduit: the card
 offers **Add to home screen** (a shortcut into Conduit's own viewer) instead
