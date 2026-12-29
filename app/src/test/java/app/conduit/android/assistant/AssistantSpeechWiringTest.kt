@@ -333,6 +333,22 @@ class AssistantSpeechWiringTest {
         assertEquals("What about shoes?", connection.sendCalls.single().second)
     }
 
+    @Test fun `a tap while the panel shrinks starts listening instead of reopening it`() = whileSpeaking { controller, speech ->
+        shown = controller
+        allowBubble(); speech.stop(); settle()
+        while (nextService() != null) {}
+        opened()
+        controller.get().beginMinimise()
+        tapBubble()
+        assertFalse(opened())
+        answerMic()
+        assertTrue(controller.get().bubbleDictation!!.isCapturing)
+        controller.get().minimise()
+        leave(controller)
+        says("Still here?")
+        assertEquals("Still here?", connection.sendCalls.single().second)
+    }
+
     @Test fun `tapping outside an empty assistant closes it even with the button available`() = whileSpeaking { controller, speech ->
         allowBubble(); speech.stop(); settle()
         rule.onNodeWithContentDescription("Minimize to bubble").assertExists()
@@ -747,6 +763,25 @@ class AssistantSpeechWiringTest {
         answer(); assertTrue(speech.isHeld); assertTrue(activity.isAway); assertFalse(opened())
         val last = ShadowSpeechRecognizer.getLatestSpeechRecognizer()
         app.replies.stop(); pass(5_000); assertSame(last, ShadowSpeechRecognizer.getLatestSpeechRecognizer()); assertEquals("Hermes", label(shown!!))
+    }
+
+    @Test fun `a listening tap sends the last words once and a silent tap sends nothing`() = behindBubble { _, _ ->
+        val before = connection.sendCalls.size
+        tapBubble(); answerMic(); recognizer().onReadyForSpeech(Bundle())
+        assertEquals("Send", tapAction())
+        tapBubble(); pass(3_500)
+        assertEquals(before, connection.sendCalls.size)
+        assertEquals("Talk", tapAction())
+
+        tapBubble(); answerMic(); recognizer().onReadyForSpeech(Bundle())
+        recognizer().onPartialResults(Bundle().apply {
+            putStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION, arrayListOf("And socks?"))
+        })
+        assertEquals("Send", tapAction())
+        tapBubble(); pass(3_500)
+        assertEquals(before + 1, connection.sendCalls.size)
+        assertEquals("And socks?", connection.sendCalls.last().second)
+        assertEquals("Hermes · Thinking", label(shown!!))
     }
 
     @Test fun `talking over a held reply leaves a new picture answer ready`() = whileSpeaking { controller, speech ->

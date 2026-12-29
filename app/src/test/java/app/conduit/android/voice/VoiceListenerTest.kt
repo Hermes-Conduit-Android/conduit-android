@@ -110,7 +110,7 @@ class VoiceListenerTest {
 
     /** Feed one complete slice at a time and keep the next read blocked. */
     @Suppress("DEPRECATION")
-    private fun withMic(test: (feed: (Byte) -> Unit) -> Unit) {
+    private fun withMic(signal: ByteArray? = null, test: (feed: (Byte) -> Unit) -> Unit) {
         val slices = Semaphore(0)
         val read = Semaphore(0)
         var sample: Byte = 0
@@ -118,7 +118,7 @@ class VoiceListenerTest {
             override fun readInByteArray(audioData: ByteArray, offsetInBytes: Int, sizeInBytes: Int, isBlocking: Boolean): Int {
                 read.release()
                 slices.acquire()
-                audioData.fill(sample)
+                if (sample != 0.toByte() && signal != null) signal.copyInto(audioData) else audioData.fill(sample)
                 return sizeInBytes
             }
         })
@@ -183,6 +183,59 @@ class VoiceListenerTest {
         assertTrue(transcribing)
         awaitResult()
         assertEquals(VoiceListener.Result.Words("hello"), result)
+    }
+
+    @Test fun `a listening tap sends the Android partial even during a longer pause`() {
+        listen(TurnPause.Longest)
+        callbacks.onPartialResults(heard("last words"))
+        listener.finishTurn()
+        pass(3_000)
+        assertEquals(VoiceListener.Result.Words("Last words."), result)
+    }
+
+    @Test fun `a tap rescues faint speech even as the no-speech timeout expires`() {
+        val pcm = java.nio.ByteBuffer.allocate(3_200).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        repeat(1_600) { i ->
+            val hz = 130 + i / 400 * 47
+            pcm.putShort((80 * kotlin.math.sin(2 * Math.PI * hz * i / 16_000)).toInt().toShort())
+        }
+        var uploads = 0
+        backend = object : VoiceBackend {
+            override suspend fun transcribe(dataUrl: String): String { uploads++; return "quiet words" }
+            override suspend fun speak(text: String) = byteArrayOf()
+        }
+        for (tap in listOf(false, true)) withMic(pcm.array()) { feed ->
+            result = null
+            listener.listen(DictationEngine.Hermes, emptyList()) { result = it }
+            repeat(119) { feed(if (it == 2 || it == 6 || it == 10) 1 else 0) }
+            assertNull(result)
+            if (tap) listener.finishTurn()
+            repeat(2) { if (result == null) feed(0) }
+            if (tap) { pass(300); awaitResult() }
+            assertEquals(if (tap) VoiceListener.Result.Words("quiet words") else VoiceListener.Result.Silence, result)
+            assertEquals(if (tap) 1 else 0, uploads)
+        }
+    }
+
+    @Test fun `a listening tap uploads speech without live words but skips a quiet room`() {
+        var uploads = 0
+        backend = object : VoiceBackend {
+            override suspend fun transcribe(dataUrl: String): String {
+                uploads++
+                return "from the recording"
+            }
+            override suspend fun speak(text: String) = byteArrayOf()
+        }
+        for (speech in listOf(false, true)) withMic { feed ->
+            result = null
+            listener.listen(DictationEngine.Hermes, emptyList()) { result = it }
+            repeat(6) { feed(if (speech) 0x20 else 0x01) }
+            listener.finishTurn()
+            listener.finishTurn()
+            if (speech) { pass(300); awaitResult() }
+            assertEquals(if (speech) VoiceListener.Result.Words("from the recording") else VoiceListener.Result.Silence, result)
+            assertEquals(if (speech) 1 else 0, uploads)
+        }
     }
 
     @Test fun `standard ends the turn with the recognizer or 1,8 s after the last words`() {

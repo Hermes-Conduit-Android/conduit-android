@@ -52,7 +52,7 @@ class VoiceListener(
     /** Called with the microphone level 0…1 while listening. */
     var onLevel: ((Float) -> Unit)? = null
 
-    /** Called when transcription of a recorded clip starts (Hermes engine). */
+    /** Called while waiting for the transcript after capture ends. */
     var onTranscribing: (() -> Unit)? = null
 
     /** Called with the words so far while Android or Hermes live transcription hears them. */
@@ -67,6 +67,7 @@ class VoiceListener(
 
     private var recognizer: SpeechRecognizer? = null
     private var recorder: PcmRecorder? = null
+    private var hasSpeechForSend = false
     private var job: Job? = null
     private var done: ((Result) -> Unit)? = null
     private var generation = 0L
@@ -121,7 +122,19 @@ class VoiceListener(
 
     /** Ends a push-to-talk window and transcribes what was said after a brief release tail. */
     fun finishManual() {
-        if (!isManual || !isListening || job != null || turnReleased) return
+        if (isManual) releaseTurn()
+    }
+
+    /** Finish a hands-free turn without cancelling the pending transcript. */
+    fun finishTurn() {
+        if (!isManual) releaseTurn()
+    }
+
+    private fun releaseTurn() {
+        if (!isListening || job != null || turnReleased) return
+        if (!isManual && recorder != null && !hasSpeechForSend && lastEmittedPartial.isEmpty()) {
+            return finish(generation, Result.Silence)
+        }
         turnReleased = true
         val gen = generation
         handler.postDelayed({
@@ -132,12 +145,14 @@ class VoiceListener(
                 recorder != null -> finish(gen, Result.Failed(tr("Connect to Hermes before dictating with Hermes.")))
                 recognizer != null -> {
                     manualStopped = true
+                    cancelTurnTimers()
                     runCatching { recognizer?.stopListening() }
                     scheduleSettle(gen, MANUAL_SETTLE_MILLIS)
+                    if (!isManual) onTranscribing?.invoke()
                 }
                 else -> finishTranscriptOrSilence(gen)
             }
-        }, MANUAL_RELEASE_TAIL_MILLIS)
+        }, if (recorder != null || isManual) MANUAL_RELEASE_TAIL_MILLIS else 0)
     }
 
     /** Immediately restores any suppressed audio streams (e.g. before TTS begins speaking). */
@@ -177,6 +192,7 @@ class VoiceListener(
         job?.cancel(); job = null
         val hadRecognizer = destroyRecognizer()
         recorder?.cancel(); recorder = null
+        hasSpeechForSend = false
         liveFeed?.cancel(); liveFeed = null
         val keepSuppressed = (deferAudioRestore || hadRecognizer || restorePending) && cueSuppressor.isSuppressed
         handler.removeCallbacksAndMessages(null)
@@ -336,7 +352,7 @@ class VoiceListener(
     /** When the last Android recognizer was destroyed, to avoid rebind-before-onDestroy races. */
     private var lastDestroyAt = 0L
 
-    /** A push-to-talk window that was let go before its turn ended: recording now would never end. */
+    /** The person or the silence timer ended the turn. Do not start another recognizer. */
     private var turnReleased = false
     private var manualStopped = false
     private var readyReported = false
@@ -655,6 +671,7 @@ class VoiceListener(
         }
         val detector = SpeechDetector(trailingSilenceMillis = longPauseMillis ?: HERMES_TURN_TRAILING_SILENCE_MILLIS)
         var last = SystemClock.elapsedRealtime()
+        var lastClearPitch = -1_000L
         fun deadInput() {
             if (gen != generation || recorder == null) return
             if (detector.isSpeaking && (!manual || turnReleased)) endHermes(gen, hermes)
@@ -687,8 +704,13 @@ class VoiceListener(
                     val millis = (now - last).coerceAtLeast(1)
                     last = now
                     val event = detector.feed(level, millis, pitch)
-                    if (detector.hearsVoice) reportVoice(HEARING_HOLD_MILLIS)
-                    if (manual) return@post
+                    if (detector.hasSpeechForSend) hasSpeechForSend = true
+                    // Fans can have a pitch too. The ring needs a clearer rise than a tap.
+                    val clear = pitch != null && pitch >= 0.8f
+                    val pulse = clear && now - lastClearPitch <= 500 && level >= detector.quietLevel * 1.5f
+                    if (detector.hearsVoice && (pitch == null || pulse)) reportVoice(HEARING_HOLD_MILLIS)
+                    if (clear) lastClearPitch = now
+                    if (manual || turnReleased) return@post
                     when (event) {
                         SpeechDetector.Event.SpeechEnded -> endHermes(gen, hermes)
                         SpeechDetector.Event.NoSpeech -> finish(gen, Result.Silence)

@@ -348,9 +348,12 @@ class AssistantActivity : FragmentActivity() {
         syncReply()
     }
 
-    /** A tap talks or stops unless a card, permission or lock needs the panel. */
+    /** A tap talks or sends unless a card, permission or lock needs the panel. */
     private fun bubbleTapped() {
+        // The bubble already accepts taps while the panel is shrinking.
+        if (isLeaving && !isAway) goAway()
         val dictation = bubbleDictation
+        if (isTalking && dictation?.isListeningReady == true) return dictation.finishTalking()
         if (isTalking || dictation?.isCapturing == true) return stopTalking()
         val hasMicrophone = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         if (!isAway || hasCard || dictation == null || !hasMicrophone || isKeyguardLocked() || isAppLocked()) return bringForward()
@@ -460,7 +463,12 @@ class AssistantActivity : FragmentActivity() {
             applicationContext, assistantPrefs, picture = { session?.let { app?.notificationPicture(it.profile) } },
             onTap = ::bubbleTapped, onOpen = ::bringForward, onDismiss = ::closeOverlay,
         ).also { bubble = it }
-        val tap = if (isTalking || transcribing) tr("Stop") else if (hasCard) tr("Open") else tr("Talk")
+        val tap = when {
+            look == BubbleLook.Listening -> tr("Send")
+            isTalking || transcribing -> tr("Stop")
+            hasCard -> tr("Open")
+            else -> tr("Talk")
+        }
         shown.show(botName(), look, tap)
     }
 

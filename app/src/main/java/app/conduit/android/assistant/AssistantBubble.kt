@@ -386,7 +386,13 @@ internal class AssistantBubble(
                 canvas.drawCircle(x, y, r, paint)
             }
             when (look) {
-                BubbleLook.Starting, BubbleLook.Listening -> {
+                BubbleLook.Listening -> {
+                    paint.strokeWidth = 2f
+                    bar(0f, 5.5f)
+                    canvas.drawLine(-4.5f, -1f, 0f, -5.5f, paint)
+                    canvas.drawLine(4.5f, -1f, 0f, -5.5f, paint)
+                }
+                BubbleLook.Starting -> {
                     paint.strokeWidth = 1.5f
                     canvas.drawArc(-4.6f, -5.4f, 4.6f, 3.8f, 0f, 180f, false, paint)
                     canvas.drawLine(0f, 3.8f, 0f, 6.2f, paint)

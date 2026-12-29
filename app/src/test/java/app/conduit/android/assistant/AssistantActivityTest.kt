@@ -387,8 +387,9 @@ class AssistantActivityTest {
             override var onLevel: ((Float) -> Unit)? = null
             override var onPartial: ((String) -> Unit)? = null
             override var onTranscribing: (() -> Unit)? = null
-            override var onReady: (() -> Unit)? = null
+            override var onReady: ((Boolean) -> Unit)? = null
             override fun listen(engine: DictationEngine, words: List<String>, onResult: (VoiceListener.Result) -> Unit) = Unit
+            override fun finishTurn() = Unit
             override fun restoreAudioNow() = Unit
             override fun cancel() { cancelled++ }
             override fun destroy() = Unit
@@ -505,8 +506,9 @@ class AssistantActivityTest {
         val listener = object : AssistantDictationListener {
             override var onHearing: ((Boolean) -> Unit)? = null
             override var onLevel: ((Float) -> Unit)? = null; override var onPartial: ((String) -> Unit)? = null
-            override var onTranscribing: (() -> Unit)? = null; override var onReady: (() -> Unit)? = null
+            override var onTranscribing: (() -> Unit)? = null; override var onReady: ((Boolean) -> Unit)? = null
             override fun listen(engine: DictationEngine, words: List<String>, onResult: (VoiceListener.Result) -> Unit) = Unit
+            override fun finishTurn() = Unit
             override fun restoreAudioNow() = Unit; override fun cancel() = Unit; override fun destroy() = Unit
         }
         val updates = MutableStateFlow(emptyList<ChatMessage>() to false)

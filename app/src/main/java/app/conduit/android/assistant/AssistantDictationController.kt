@@ -20,8 +20,9 @@ internal interface AssistantDictationListener {
     var onHearing: ((Boolean) -> Unit)?
     var onPartial: ((String) -> Unit)?
     var onTranscribing: (() -> Unit)?
-    var onReady: (() -> Unit)?
+    var onReady: ((Boolean) -> Unit)?
     fun listen(engine: DictationEngine, words: List<String>, onResult: (VoiceListener.Result) -> Unit)
+    fun finishTurn()
     fun restoreAudioNow()
     fun cancel()
     fun destroy()
@@ -78,7 +79,7 @@ internal class AssistantDictationController(
         listener.onHearing = { if (phase == AssistantDictationPhase.Listening) onHearing(it) }
         listener.onPartial = { if (phase == AssistantDictationPhase.Listening && it.isNotBlank()) liveTranscript = it }
         listener.onTranscribing = { if (phase == AssistantDictationPhase.Listening) { isListeningReady = false; level = 0f; phase = AssistantDictationPhase.Transcribing } }
-        listener.onReady = { if (phase == AssistantDictationPhase.Listening) { isListeningReady = true; onChange() } }
+        listener.onReady = { if (phase == AssistantDictationPhase.Listening) { isListeningReady = it; onChange() } }
     }
 
     /** Starts listening, unless a reply is still held: then the mic stays off until it ends or the person taps Talk. */
@@ -98,6 +99,11 @@ internal class AssistantDictationController(
         if (!isActive) { activate(); isAway = true } // The keyboard view has no voice loop running.
         if (!isAway || isCapturing) return
         isManuallyMuted = false; capture()
+    }
+
+    /** The bubble's Send action. Dismissing the overlay still cancels. */
+    fun finishTalking() {
+        if (isAway && phase == AssistantDictationPhase.Listening && isListeningReady) listener.finishTurn()
     }
 
     /** Ends [talk] early. A reply it paused stays paused. */
@@ -311,11 +317,8 @@ internal class AssistantDictationController(
                     override var onHearing by vl::onHearing
                     override var onPartial by vl::onPartial
                     override var onTranscribing by vl::onTranscribing
-                    override var onReady: (() -> Unit)? = null
-                        set(value) {
-                            field = value
-                            vl.onReadyChanged = { ready -> if (ready) value?.invoke() }
-                        }
+                    override var onReady by vl::onReadyChanged
+                    override fun finishTurn() = vl.finishTurn()
                     override fun listen(engine: DictationEngine, words: List<String>, onResult: (VoiceListener.Result) -> Unit) = vl.listen(engine, words, pause = prefs.assistantTurnPause, onResult = onResult)
                     override fun restoreAudioNow() = vl.restoreAudioNow()
                     override fun cancel() = vl.cancel()

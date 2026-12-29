@@ -622,7 +622,13 @@ plus the translucent `AssistantActivity` (`ACTION_ASSIST`/`ACTION_VOICE_COMMAND`
   The voice loop and media controls still see the same playing reply.
   Android hides the window on the lock screen and wherever an app refuses overlays.
 - **Talking from the bubble.** `AssistantActivity.bubbleTapped` runs `AssistantDictationController.talk`: one capture while away,
-  which `listen()` still refuses everywhere else. The keyboard view has a controller too, active only for this. Android silences
+  which `listen()` still refuses everywhere else. The keyboard view has a controller too, active only for this.
+  Once ready, a tap calls `VoiceListener.finishTurn` to transcribe the recording or settle Android's last words.
+  On Hermes a tap also accepts three faint, separated or consecutive pitched slices above recent room sound.
+  That evidence alone never triggers an automatic upload at the no-speech timeout.
+  Startup, dismissal and returning to the panel keep their cancellation paths. On Hermes, live words or repeated
+  clear pitch rising above recent room sound drive the listening ring independently of the pause that ends the turn.
+  Android silences
   the microphone of an app out of sight, and `SpeechRecognizer` refuses such a caller with `ERROR_INSUFFICIENT_PERMISSIONS`,
   so each capture runs under `BubbleMicrophoneService`, a `microphone` foreground service. An app may start one from the
   background only in a few cases, among them a visible window, which the tapped bubble is; being the default assistant isn't

@@ -14,13 +14,14 @@ class AssistantDictationControllerTest {
         override var onHearing: ((Boolean) -> Unit)? = null
         override var onPartial: ((String) -> Unit)? = null
         override var onTranscribing: (() -> Unit)? = null
-        override var onReady: (() -> Unit)? = null
+        override var onReady: ((Boolean) -> Unit)? = null
         var mediaMuted = false; var listenCount = 0; var cancelCount = 0; var restoreCount = 0; var destroyCount = 0
         var callback: ((VoiceListener.Result) -> Unit)? = null
 
         override fun listen(engine: DictationEngine, words: List<String>, onResult: (VoiceListener.Result) -> Unit) {
             listenCount++; mediaMuted = true; callback = onResult
         }
+        override fun finishTurn() = Unit
         override fun restoreAudioNow() { restoreCount++; mediaMuted = false }
         override fun cancel() { cancelCount++; callback = null }
         override fun destroy() { destroyCount++; callback = null }
@@ -91,7 +92,7 @@ class AssistantDictationControllerTest {
         assertFalse(controller.isListeningReady); assertFalse(controller.isMicMuted); assertFalse(controller.isAutoMuted)
         assertEquals(1, listener.listenCount)
 
-        listener.onReady?.invoke(); assertTrue(controller.isListeningReady)
+        listener.onReady?.invoke(true); assertTrue(controller.isListeningReady)
         listener.onLevel?.invoke(0.7f); assertEquals(0.7f, controller.level, 0.001f)
         listener.onPartial?.invoke("What is on"); assertEquals("What is on", controller.liveTranscript)
 
