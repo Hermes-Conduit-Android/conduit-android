@@ -315,8 +315,13 @@ class AssistantActivity : FragmentActivity() {
             launch { app?.phoneSyncController?.prompts?.collect { syncReply() } }
             launch {
                 combine(chat.socketState, chat.connectionStatus) { socket, status ->
-                    socket == SocketState.Closed && !status.connected && !status.recovering
+                    when {
+                        socket == SocketState.Open -> false
+                        socket == SocketState.Closed && !status.recovering -> true
+                        else -> null // Trying again: only a connection clears the error.
+                    }
                 }.distinctUntilChanged().collectLatest { lost ->
+                    if (lost == null) return@collectLatest
                     if (lost) delay(3_000)
                     disconnected = lost
                     syncBubble()

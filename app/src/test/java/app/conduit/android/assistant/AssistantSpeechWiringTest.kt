@@ -355,6 +355,12 @@ class AssistantSpeechWiringTest {
         assertEquals("Hermes", label(shown!!))
         connection.state.value = SocketState.Closed; pass(3_100)
         assertEquals("Hermes · Something went wrong.", label(shown!!))
+        repeat(2) { // A retry that fails isn't a connection.
+            connection.state.value = SocketState.Connecting; pass(500)
+            assertEquals("Hermes · Something went wrong.", label(shown!!))
+            connection.state.value = SocketState.Closed; pass(500)
+            assertEquals("Hermes · Something went wrong.", label(shown!!))
+        }
         connection.state.value = SocketState.Open; pass(100)
         assertEquals("Hermes", label(shown!!))
         write("New turn")
