@@ -1013,10 +1013,12 @@ class DirectHostPushWatcherTest {
         var inUse = true
         var muted = ""
         var muteLookupDown = false
+        var waiting = """{"waiting":[]}"""
         var duringQuietLookup: () -> Unit = {}
         val watcher: DirectHostPushWatcher = DirectHostPushWatcher(
             dashboard = DashboardRequest { _, path, _, _, _ ->
                 when (path) {
+                    DirectHostPushWatcher.WAITING_PATH -> json(waiting)
                     DirectHostPushWatcher.PROFILE_SESSIONS_PATH -> json(
                         """{"sessions":[
                           {"id":"chat-a","title":"A","profile":"default","message_count":3,"last_active":200.0},
@@ -1044,6 +1046,21 @@ class DirectHostPushWatcherTest {
             readReplyCursor = { store.directReplyCursors[it] },
             writeReplyCursor = { k, v -> store.directReplyCursors = store.directReplyCursors + (k to v) },
         )
+    }
+
+    @Test
+    fun `opening a feed reply settles it when the next sweep falls back to sessions`() = runBlocking {
+        val host = HeldReplies(::json)
+        host.waiting = """{"now":100,"replies":[]}"""
+        host.watcher.pollOnce("default")
+        host.waiting = """{"now":160,"replies":[{"kind":"reply","id":"r","session_id":"chat-a","at":150,"body":"Done."}]}"""
+        host.watcher.pollOnce("default")
+        host.watcher.chatOpened(OpenedChat("default", listOf("chat-a")))
+        host.inUse = false
+        host.waiting = """{"now":800,"replies":[]}"""
+        host.watcher.pollOnce("default")
+        assertTrue(host.announced.isEmpty())
+        assertEquals(200.0, host.store.directReplyCursors["default"]!!, 0.0)
     }
 
     @Test

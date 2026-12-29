@@ -257,6 +257,26 @@ class HeldDirectAlertTest {
         assertEquals(0, shown())
     }
 
+    @Test fun `holding the same replies again at capacity keeps them all until their chat opens`() = scene {
+        inUse = true
+        repeat(64) { reply("r$it", 1010.0 + it) }
+        sweep()
+        sweep()
+        watcher.chatOpened(OpenedChat("default", listOf("chat-a")))
+        inUse = false
+        sweep()
+        assertEquals(0, shown())
+    }
+
+    @Test fun `opening the chat named only in the decision settles its approval`() {
+        val alert = DirectAlert(
+            id = "req", type = "approval.needed", profile = "default", sessionId = null,
+            decision = json("""{"session_key":"chat-a"}"""),
+        )
+        assertFalse(VisibleChat.settles(OpenedChat("default", listOf("chat-b"), includeWaiting = true), alert))
+        assertTrue(VisibleChat.settles(OpenedChat("default", listOf("chat-a"), includeWaiting = true), alert))
+    }
+
     @Test fun `an invite answered from its list settles the invite, not a reply in that room`() {
         val answered = OpenedChat(profile = null, roomId = "room-1", invitesOnly = true)
         fun alert(type: String) = DirectAlert(id = type, type = type, profile = "default", sessionId = null, roomId = "room-1")

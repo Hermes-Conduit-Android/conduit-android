@@ -301,11 +301,13 @@ class DirectHostPushWatcher(
     private val knownActiveWorkstreams = mutableMapOf<String, MutableSet<String>>()
     private val workstreamsSeededProfiles = mutableSetOf<String>()
 
+    private class HeldAlert(val alert: DirectAlert, val fallbackIds: List<String>)
+
     /**
      * What [isHeld] kept, by id, until it is shown or settled: a chat opened meanwhile claims its alerts
      * ([chatOpened]), and a reply let go is checked against the chat's mute first. Holds at most [MAX_HELD_ALERTS].
      */
-    private val heldAlerts = ConcurrentHashMap<String, DirectAlert>()
+    private val heldAlerts = ConcurrentHashMap<String, HeldAlert>()
 
     /** Incremented by [clearReplyCursors] so an in-flight sweep from before disarm/switch never writes stale state. */
     @Volatile
@@ -412,15 +414,18 @@ class DirectHostPushWatcher(
 
     /** A chat or room was opened: its held alerts count as seen now, so no sweep, running or later, shows them. */
     fun chatOpened(opened: OpenedChat) {
-        heldAlerts.values.filter { VisibleChat.settles(opened, it) }.forEach {
-            claimScoped(it.id)
-            heldAlerts.remove(it.id)
+        heldAlerts.values.filter { VisibleChat.settles(opened, it.alert) }.forEach { held ->
+            claimScoped(held.alert.id)
+            held.fallbackIds.forEach { claimScoped(it) }
+            heldAlerts.remove(held.alert.id, held)
         }
     }
 
-    private fun hold(alert: DirectAlert) {
-        if (heldAlerts.size >= MAX_HELD_ALERTS) heldAlerts.keys.firstOrNull()?.let(heldAlerts::remove)
-        heldAlerts[alert.id] = alert
+    private fun hold(alert: DirectAlert, fallbackIds: List<String> = emptyList()) {
+        if (!heldAlerts.containsKey(alert.id) && heldAlerts.size >= MAX_HELD_ALERTS) {
+            heldAlerts.keys.firstOrNull()?.let(heldAlerts::remove)
+        }
+        heldAlerts[alert.id] = HeldAlert(alert, fallbackIds)
     }
 
     /** Triggers an immediate one-shot check (optionally scoped to a single [profileOverride]). */
@@ -848,9 +853,13 @@ class DirectHostPushWatcher(
                     }
                     // Checked last, after the lookup: the chat may have been opened, or the app used again.
                     if (hasSeenScoped(enrichedAlert.id)) continue
+                    // Opening the chat and announcing the reply must both settle the sessions fallback.
+                    val fallbackIds = if (sessionId == null) emptyList() else {
+                        listOfNotNull(ts, matchingPreview?.atSeconds).map { sessionReplyAlertId(profile, sessionId, it) }
+                    }
                     // A lookup that failed leaves it held, as it may be muted.
                     if (muteUnknown || isHeld(enrichedAlert)) {
-                        hold(enrichedAlert)
+                        hold(enrichedAlert, fallbackIds)
                         heldFrom = heldFrom ?: ts
                         continue
                     }
@@ -865,12 +874,7 @@ class DirectHostPushWatcher(
                         break
                     }
                     claimScoped(enrichedAlert.id)
-                    enrichedAlert.sessionId?.let { sid ->
-                        claimScoped(sessionReplyAlertId(profile, sid, ts))
-                        matchingPreview?.atSeconds?.let { previewAt ->
-                            claimScoped(sessionReplyAlertId(profile, sid, previewAt))
-                        }
-                    }
+                    fallbackIds.forEach { claimScoped(it) }
                 }
                 if (!failed && pendingTimestamp != null) {
                     safeCursor = pendingTimestamp
@@ -1142,9 +1146,12 @@ class DirectHostPushWatcher(
             val sameTick = ts == currentCursor
             if (!isNewAssistantReply(preview, currentCursor, allowEqualTimestamp = sameTick)) continue
             if (isSilentBody(preview.text)) continue
-            if (mutedSessionIds?.contains(session.id) == true) continue
 
             val alertId = sessionReplyAlertId(profile, session.id, preview.atSeconds ?: session.activitySeconds)
+            if (mutedSessionIds?.contains(session.id) == true) {
+                heldAlerts.remove(alertId)
+                continue
+            }
             if (hasSeenScoped(alertId)) continue
 
             val decision = if (isSupported(QUIET_TURNS_PATH, nowMs, profile)) {
@@ -1171,7 +1178,11 @@ class DirectHostPushWatcher(
                 val at = minOf(preview.atSeconds ?: ts, ts)
                 heldFrom = minOf(heldFrom ?: at, at)
                 // Its message count stays as it was, so a reply at the cursor's own time is read again.
-                priorCount?.let { prior -> synchronized(stateLock) { lastSeenMessageCounts["$cursorKey:${session.id}"] = prior } }
+                synchronized(stateLock) {
+                    if (priorCount != null && replyCursorGeneration == startGeneration) {
+                        lastSeenMessageCounts["$cursorKey:${session.id}"] = priorCount
+                    }
+                }
                 continue
             }
             try {
@@ -1184,6 +1195,7 @@ class DirectHostPushWatcher(
                 break
             }
             claimScoped(alert.id)
+            heldAlerts.remove(alert.id)
         }
 
         if (!failed && pendingTimestamp != null) {

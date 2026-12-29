@@ -323,7 +323,8 @@ object VisibleChat {
     fun settles(opened: OpenedChat, alert: DirectAlert): Boolean {
         if (opened.invitesOnly && alert.type != "room.invite") return false
         val room = (alert.roomId ?: (alert.room?.get("id") as? JsonPrimitive)?.contentOrNull).clean()
-        val ids = (listOfNotNull(alert.sessionId, alert.durableSessionId) + alert.sessionIds).cleanSet()
+        val sessionKey = (alert.decision?.get("session_key") as? JsonPrimitive)?.contentOrNull
+        val ids = (listOfNotNull(alert.sessionId, alert.durableSessionId, sessionKey) + alert.sessionIds).cleanSet()
         if (!opened.includeWaiting && alert.type in NotificationTracker.WAITING_TYPES &&
             !matches(null, null, alert.profile, ids.toList(), alert.workRef, room, isWaiting = true)
         ) return false

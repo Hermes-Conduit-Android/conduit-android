@@ -783,7 +783,8 @@ in-app; alerts for other dashboards, incoming calls, and explicit test
 notifications still deliver. With Direct Connection, an alert counts as seen
 only when its own chat is on screen: while another screen is open it waits, and
 shows once you leave the app unless you have opened that chat, answered it,
-muted it, or switched that type off by then. A failed turn heard live isn't
+muted it, or switched that type off by then. Opening the chat also settles
+the same reply if polling falls back to the session list. A failed turn heard live isn't
 kept this way, and the host lists a reply for about ten minutes, so one held
 longer can be missed. When Conduit is in the background, replies,
 failures, and finished tasks from the same conversation collapse into a single
