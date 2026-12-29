@@ -208,7 +208,7 @@ internal class AssistantBubble(
         private fun settle(entering: Boolean = false) {
             val now = look ?: return
             val allowed = screenOn && isMotionAllowed(context)
-            if (!allowed) slide?.end()
+            if (!allowed && slide?.isRunning == true) slide?.end()
             ring.voice = if (allowed && now == BubbleLook.Listening) 0f else null
             if (allowed && now == BubbleLook.NeedsYou && !entering) return
             motion?.cancel(); motion = null

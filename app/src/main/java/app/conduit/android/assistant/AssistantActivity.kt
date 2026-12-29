@@ -141,6 +141,7 @@ class AssistantActivity : FragmentActivity() {
     private var reading = false
     private var notice = BubbleLook.Ready
     private var stoppedByPerson = false
+    private var disconnected = false
     private var lastError: String? = null
     /** From a tap on the bubble until Android answers whether it can listen. */
     private var isOpeningMic = false
@@ -156,7 +157,13 @@ class AssistantActivity : FragmentActivity() {
             if (dictation?.isCapturing != true) activeSpeech?.resume() else if (byPerson) dictation.toggleSpeech()
         }
         // The wake phrase first: whoever takes over pauses it for themselves.
-        override fun stop() { pauseWake(false); stoppedByPerson = true; activeTurn?.end(); activeSpeech?.stop() }
+        override fun stop() { pauseWake(false); stopReply() }
+    }
+
+    internal fun stopReply() {
+        stoppedByPerson = true
+        activeTurn?.end()
+        activeSpeech?.stop()
     }
 
     private val screenOffReceiver = object : BroadcastReceiver() {
@@ -309,8 +316,10 @@ class AssistantActivity : FragmentActivity() {
             launch {
                 combine(chat.socketState, chat.connectionStatus) { socket, status ->
                     socket == SocketState.Closed && !status.connected && !status.recovering
-                }.distinctUntilChanged().drop(1).collect { failed ->
-                    if (failed && bubble?.isShown == true) { notice = BubbleLook.Error; syncBubble() }
+                }.distinctUntilChanged().collectLatest { lost ->
+                    if (lost) delay(3_000)
+                    disconnected = lost
+                    syncBubble()
                 }
             }
             launch { chat.state.map { it.error }.distinctUntilChanged().collect { syncBubble() } }
@@ -329,7 +338,7 @@ class AssistantActivity : FragmentActivity() {
     private fun endAway() {
         stopTalking()
         isAway = false; isLeaving = false; needsYou = false
-        waiting = false; reading = false; stoppedByPerson = false; notice = BubbleLook.Ready
+        waiting = false; reading = false; disconnected = false; notice = BubbleLook.Ready
         awayJob?.cancel(); awayJob = null
         syncReply()
     }
@@ -403,8 +412,7 @@ class AssistantActivity : FragmentActivity() {
 
         val speech = activeSpeech
         val working = chat.busy || activeTurn?.isWaiting == true
-        // Typed turns may never take the speaker. Ignore the previous voice's result in that case.
-        if (working && !waiting) { notice = BubbleLook.Ready; stoppedByPerson = false }
+        if (working && !waiting) notice = BubbleLook.Ready
         if (chat.error != null && chat.error != lastError) notice = BubbleLook.Error
         lastError = chat.error
         if (speech?.isHeld == true) reading = true
@@ -425,13 +433,14 @@ class AssistantActivity : FragmentActivity() {
         waiting = working
         val transcribing = bubbleDictation?.phase == AssistantDictationPhase.Transcribing
         val playing = speech?.state == AssistantSpeech.State.Playing
-        watchVoice(speech.takeIf { working && playing && notice != BubbleLook.Error })
+        watchVoice(speech.takeIf { (working || dry) && playing && notice != BubbleLook.Error })
         val look = when {
             isTalking -> if (bubbleDictation?.isListeningReady == true) BubbleLook.Listening else BubbleLook.Starting
             transcribing -> BubbleLook.Thinking
             notice == BubbleLook.Error -> notice
-            speech?.state == AssistantSpeech.State.Paused -> BubbleLook.Paused
             playing && !dry -> BubbleLook.Speaking
+            disconnected -> BubbleLook.Error
+            speech?.state == AssistantSpeech.State.Paused -> BubbleLook.Paused
             needsYou -> BubbleLook.NeedsYou
             working || speech?.isHeld == true -> BubbleLook.Thinking
             else -> notice
@@ -444,7 +453,7 @@ class AssistantActivity : FragmentActivity() {
         shown.show(botName(), look, tap)
     }
 
-    /** Only sample while the bubble follows an unfinished spoken turn. Never report a gap to playback. */
+    /** Keep watching a gap until the voice resumes, even after the last words arrive. Never report a gap to playback. */
     private fun watchVoice(speech: AssistantSpeech?) {
         if (speech == null) {
             checkingVoice?.cancel(); checkingVoice = null; dry = false
@@ -671,7 +680,12 @@ class AssistantActivity : FragmentActivity() {
         val outbound = if (useText) ScreenContextPromptBuilder.build(screen, text) else text
         if (outbound.isBlank() && !useShot) return
         errorMessage = null
-        if (!useShot) { current.chat.send(outbound, spoken = spoken); onSent(); return }
+        fun sent() {
+            onSent() // Stopping the previous voice can report its result immediately.
+            reading = false
+            stoppedByPerson = false
+        }
+        if (!useShot) { current.chat.send(outbound, spoken = spoken); sent(); return }
 
         sendingPrompt = true
         lifecycleScope.launch {
@@ -705,7 +719,7 @@ class AssistantActivity : FragmentActivity() {
                 val delivered = CompletableDeferred<Boolean>()
                 current.chat.sendWithOneShotAttachment(outbound, attachment, spoken) { delivered.complete(it) }
                 if (delivered.await()) {
-                    onSent()
+                    sent()
                 } else {
                     errorMessage = current.chat.state.value.error ?: tr("Conduit couldn't prepare that screenshot.")
                     onError()

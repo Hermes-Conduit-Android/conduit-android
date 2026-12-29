@@ -89,7 +89,7 @@ internal class AssistantSpeech(private var speaker: AssistantReplySpeaker) {
         }
 
         /** Nothing more is written for now: the loop hears that it is over once the words so far are read. */
-        fun pauseWriting() { words?.finish(); words = null }
+        fun pauseWriting() { val open = words; words = null; open?.finish() }
 
         fun finish() {
             isWhole = true

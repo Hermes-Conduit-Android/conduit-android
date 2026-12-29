@@ -457,7 +457,7 @@ private fun AssistantReadyContent(activity: AssistantActivity, reduceMotion: Boo
                 }
             },
             // The turn first: Hermes can still send words before it stops, and they would be read out.
-            onStopChat = { turn.end(); speech.stop(); chat.stop() },
+            onStopChat = { activity.stopReply(); chat.stop() },
             onAnswerPhoneChange = { batch, ok -> if (!lock && batch.isNotEmpty()) { staleApprovalNotice = null; phoneController.answerChanges(batch, ok) } },
             onUndoAutoAdded = { visibleAutoAdded?.let { phoneController.undoAutoAdded(it) } },
             onDismissAutoAdded = { visibleAutoAdded?.let { phoneController.dismissAutoAdded(it) } },

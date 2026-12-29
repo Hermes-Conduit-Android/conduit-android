@@ -2037,9 +2037,11 @@ releases that hold.
   Hermes needs you. A green check marks an answer you haven't heard in full,
   such as a silent typed reply, a picture or a reply the voice couldn't finish.
   Stopping it yourself leaves no check. A red exclamation mark signals a
-  failed turn, connection or voice with no answer to show. Tap orange, green
-  or red to open the panel. Opening it or starting a new turn clears the check
-  or error. The bubble never shows the reply and stays still with animations
+  failed turn or a failed voice with no answer to show. Opening the panel or
+  starting a new turn clears the check or error. If the connection drops for
+  about three seconds, the bubble also turns red until it reconnects. It stays
+  yellow while you can still hear the reply. Tap orange, green or red to open
+  the panel. The bubble never shows the reply and stays still with animations
   off, Battery Saver on or the screen off.
 - **Tap the bubble to talk.** One tap listens for one turn, sends it to the same
   chat and reads the answer aloud, while the assistant stays small. The ring

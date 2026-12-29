@@ -60,6 +60,18 @@ class AssistantSpeechTest {
         assertEquals(AssistantSpeech.Result.Heard, speech.result)
     }
 
+    @Test fun `a caught up voice can finish inside pauseWriting before the turn ends`() {
+        val speaker = FakeSpeaker()
+        val speech = AssistantSpeech(speaker)
+        speaker.onFinish = { speaker.finish() }
+        val reply = speech.speak("One.", false, 1f, isWhole = false)
+        reply.pauseWriting()
+        assertEquals(AssistantSpeech.Result.Heard, speech.result)
+        reply.append(" Two."); reply.finish()
+        assertEquals(listOf("One.", " Two."), speaker.calls.map { it.text })
+        assertEquals(AssistantSpeech.Result.Heard, speech.result)
+    }
+
     @Test fun `only a requested stop counts as stopping the reply`() {
         val speaker = FakeSpeaker()
         val speech = AssistantSpeech(speaker)
