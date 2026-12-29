@@ -22,6 +22,7 @@ import android.media.session.PlaybackState
 import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
+import android.os.SystemClock
 import android.util.Log
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -40,7 +41,8 @@ import kotlinx.coroutines.launch
 
 /**
  * Keeps the reply in [ReplyPlayback] going with the phone locked or another app on screen, with
- * Pause and Stop in Android's media controls. It says who is speaking and never what.
+ * Pause and Stop in Android's media controls, and a seek bar and buttons for a reply with
+ * [ReplyPlayback.Now.progress]. It says who is speaking and never what.
  *
  * It lives as long as there is something to control, and nobody else stops it: stopping a service
  * that was asked to go foreground before it has done so crashes the app.
@@ -52,6 +54,16 @@ class ReplyMediaService : Service() {
     private var following: Job? = null
     private var lastStart = 0
     private var claimed = false
+
+    internal val controls = object : MediaSession.Callback() {
+        override fun onPlay() = replies.resume()
+        override fun onPause() = replies.pause()
+        override fun onStop() = replies.stop()
+        override fun onSeekTo(pos: Long) = replies.seekTo(pos)
+        override fun onRewind() = replies.skip(forward = false)
+        override fun onFastForward() = replies.skip(forward = true)
+        override fun onCustomAction(action: String, extras: Bundle?) = act(action)
+    }
 
     /** Headphones unplugged: a reply never carries on out loud. */
     private val noisy = object : BroadcastReceiver() {
@@ -65,12 +77,7 @@ class ReplyMediaService : Service() {
     override fun onCreate() {
         super.onCreate()
         session = MediaSession(this, "ConduitReply").apply {
-            setCallback(object : MediaSession.Callback() {
-                override fun onPlay() = replies.resume()
-                override fun onPause() = replies.pause()
-                override fun onStop() = replies.stop()
-                override fun onCustomAction(action: String, extras: Bundle?) { if (action == ACTION_STOP) replies.stop() }
-            })
+            setCallback(controls)
             isActive = true
         }
         ContextCompat.registerReceiver(this, noisy, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY), ContextCompat.RECEIVER_NOT_EXPORTED)
@@ -78,11 +85,7 @@ class ReplyMediaService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         lastStart = startId
-        when (intent?.action) {
-            ACTION_PLAY -> replies.resume()
-            ACTION_PAUSE -> replies.pause()
-            ACTION_STOP -> replies.stop()
-        }
+        act(intent?.action)
         ensureChannel(this)
         val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK else 0
         // Always first, even for a reply that has just ended: Android insists once it was asked to start.
@@ -97,14 +100,24 @@ class ReplyMediaService : Service() {
         return START_NOT_STICKY
     }
 
+    private fun act(action: String?) {
+        when (action) {
+            ACTION_PLAY -> replies.resume()
+            ACTION_PAUSE -> replies.pause()
+            ACTION_STOP -> replies.stop()
+            ACTION_BACK -> replies.skip(forward = false)
+            ACTION_FORWARD -> replies.skip(forward = true)
+        }
+    }
+
     private fun show(now: ReplyPlayback.Now) {
         if (!now.state.hasControls) {
             ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
             stopSelf(lastStart) // Ignored when a newer reply has already asked for it.
             return
         }
-        session.setMetadata(MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, now.name).build())
-        session.setPlaybackState(playbackState(now.state))
+        session.setMetadata(metadata(now))
+        session.setPlaybackState(playbackState(now.state, now.progress))
         if (now.state == ReplyState.Playing) claimHeadsetButtons()
         getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification(now))
     }
@@ -137,17 +150,28 @@ class ReplyMediaService : Service() {
         }
     }
 
-    /** Android 13 and newer draw the buttons from this, not from the notification, so Stop is a custom action. */
-    private fun playbackState(state: ReplyState): PlaybackState {
+    internal fun metadata(now: ReplyPlayback.Now): MediaMetadata = MediaMetadata.Builder()
+        .putString(MediaMetadata.METADATA_KEY_TITLE, now.name)
+        .apply { now.progress?.durationMs?.let { putLong(MediaMetadata.METADATA_KEY_DURATION, it) } }
+        .build()
+
+    /** Android 13 and newer draw the buttons from this, not from the notification, so Stop, back and forward are custom actions. */
+    internal fun playbackState(state: ReplyState, progress: ReplyProgress?): PlaybackState {
         val shown = when (state) {
             ReplyState.Thinking -> PlaybackState.STATE_BUFFERING
             ReplyState.Paused -> PlaybackState.STATE_PAUSED
             else -> PlaybackState.STATE_PLAYING
         }
         val toggles = if (state.isHeld) PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE else 0L
+        val moves = if (progress == null) 0L else PlaybackState.ACTION_REWIND or PlaybackState.ACTION_FAST_FORWARD or
+            if (progress.reachMs > 0L) PlaybackState.ACTION_SEEK_TO else 0L
         return PlaybackState.Builder()
-            .setState(shown, PlaybackState.PLAYBACK_POSITION_UNKNOWN, if (state.sounds) 1f else 0f)
-            .setActions(PlaybackState.ACTION_STOP or toggles)
+            .setState(
+                shown, progress?.positionMs ?: PlaybackState.PLAYBACK_POSITION_UNKNOWN,
+                if (state.sounds) progress?.speed ?: 1f else 0f, progress?.atMs ?: SystemClock.elapsedRealtime(),
+            )
+            .setActions(PlaybackState.ACTION_STOP or toggles or moves)
+            .apply { progress?.skips?.forEach { addCustomAction(it.action, it.label, it.icon) } }
             .addCustomAction(ACTION_STOP, tr("Stop"), R.drawable.ic_media_stop)
             .build()
     }
@@ -159,13 +183,14 @@ class ReplyMediaService : Service() {
             paused -> action(ACTION_PLAY, tr("Resume"), R.drawable.ic_media_play)
             else -> action(ACTION_PAUSE, tr("Pause"), R.drawable.ic_media_pause)
         }
-        val actions = listOfNotNull(toggle, action(ACTION_STOP, tr("Stop"), R.drawable.ic_media_stop))
+        val skips = now.progress?.skips.orEmpty().map { action(it.action, it.label, it.icon) }
+        val actions = listOfNotNull(skips.firstOrNull(), toggle, skips.lastOrNull(), action(ACTION_STOP, tr("Stop"), R.drawable.ic_media_stop))
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_conduit)
             .setContentTitle(now.name)
             .setContentText(tr(if (paused) "Paused" else if (now.state == ReplyState.Thinking) "Thinking" else "Speaking"))
             .setContentIntent(replies.opens?.let { PendingIntent.getActivity(this, 0, it, PENDING_FLAGS) })
-            .setStyle(Notification.MediaStyle().setMediaSession(session.sessionToken).setShowActionsInCompactView(*actions.indices.toList().toIntArray()))
+            .setStyle(Notification.MediaStyle().setMediaSession(session.sessionToken).setShowActionsInCompactView(*actions.indices.take(3).toIntArray()))
             .apply { actions.forEach(::addAction) }
             .setCategory(Notification.CATEGORY_TRANSPORT)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
@@ -175,6 +200,8 @@ class ReplyMediaService : Service() {
             .apply { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE) }
             .build()
     }
+
+    private val ReplySkip.action get() = if (forward) ACTION_FORWARD else ACTION_BACK
 
     private fun action(name: String, title: String, icon: Int): Notification.Action = Notification.Action.Builder(
         Icon.createWithResource(this, icon), title,
@@ -203,6 +230,8 @@ class ReplyMediaService : Service() {
         private const val SILENCE_RATE = 16_000
         private const val ACTION_PLAY = "app.conduit.android.action.PLAY_REPLY"
         private const val ACTION_PAUSE = "app.conduit.android.action.PAUSE_REPLY"
+        internal const val ACTION_BACK = "app.conduit.android.action.BACK_REPLY"
+        internal const val ACTION_FORWARD = "app.conduit.android.action.FORWARD_REPLY"
         internal const val ACTION_STOP = "app.conduit.android.action.STOP_REPLY"
         private const val PENDING_FLAGS = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
 

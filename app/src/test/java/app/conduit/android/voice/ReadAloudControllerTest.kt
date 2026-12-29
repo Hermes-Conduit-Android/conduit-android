@@ -225,7 +225,7 @@ class ReadAloudControllerTest {
         val replies = ReplyPlayback(app) {}; controller.replies = replies
         try {
             controller.toggle("m1", "A private answer"); ShadowLooper.idleMainLooper()
-            assertEquals(ReplyPlayback.Now("Read Aloud", ReplyState.Preparing), replies.now.value)
+            assertEquals(ReplyPlayback.Now("Read Aloud", ReplyState.Preparing), replies.now.value.copy(progress = null))
             replies.pause()
             assertEquals(ReplyState.Paused, replies.now.value.state); assertTrue(controller.isPaused)
             replies.resume()

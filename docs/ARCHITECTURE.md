@@ -499,7 +499,10 @@ phone (`ConduitApp`).
   `voice/SpeechServerSpeechStream.kt` speaks through the user's speech server over
   `/api/plugins/conduit_push/local-live/socket?mode=speak`, and `voice/FallbackSpeechStream.kt` drops back to one-shot
   `/api/audio/speak` and then on-device `TextToSpeech` before any audio played. `voice/ReplySpeaker.kt` plays streamed PCM16 through
-  `voice/PcmStreamPlayer.kt` (`AudioTrack` with live speed, pause/resume, bounded PCM queue, and clean drain), encoded fallback clips through
+  `voice/PcmStreamPlayer.kt` (`AudioTrack` with live speed, pause/resume, bounded PCM queue, and clean drain), or for a reply
+  begun with `onSeekable`, as only `ReadAloudController` does, `voice/KeptPcmPlayer.kt`, which also keeps the audio in an already
+  unlinked cache file so that it can be sought. Its `ReplyProgress` has a length from the start, which `SpeechLength` estimates from the
+  text until all of the audio has arrived. `ReplySpeaker` also plays encoded fallback clips through
   `MediaPlayer`, and phone speech through `TextToSpeech`; `voice/VoicePrefs.kt` stores `VoiceSpeechOutput` (`This phone`, `Hermes`,
   `Speech server`). Streaming speech sockets require `wss://` (or loopback) via `DashboardHttp.openSocket(..., requireSecure = true)`
   while existing display and live-relay sockets preserve private-network HTTP; speech-server sentences are buffered within a bounded
@@ -533,7 +536,14 @@ phone (`ConduitApp`).
   and configures `EXTRA_SEGMENTED_SESSION` for multi-utterance profiles (`Dictation`, `VoiceTurnManual`, `Wake`) while keeping hands-free `VoiceTurn` in fast single-utterance mode (backed by bounded post-`onEndOfSpeech`/post-segment settle and partial-idle stop timers in `VoiceListener`, where a longer `TurnPause` makes the partial-idle timer alone end the turn and restarts a recognizer that stops sooner, `DictationTranscript.receiveSegment` accumulating segments,
   `SpeechRecognizers.pickFormattedHypothesis` preferring same-word punctuated hypotheses, `SpeechRecognizers.extractPartialText` merging `RESULTS_RECOGNITION` + `UNSTABLE_TEXT`,
   and `DictationFormatter` applying an on-device punctuation/capitalization/custom-word cleanup pass on finalized Android segments and turns).
-  Hermes STT shares `HermesLiveFeed` (`/api/audio/transcribe-stream` with WAV upload fallback) across both `ComposerDictationService` (10 s silence, 300 ms manual-stop tail) and `VoiceListener` (1.25 s of silence unless a longer `TurnPause` is chosen, which Classic and the assistant each store for themselves, 300 ms PTT release tail) with RMS level metering in `PcmRecorder`.
+  Hermes STT shares `HermesLiveFeed` (`/api/audio/transcribe-stream` with WAV upload fallback) across both `ComposerDictationService` (10 s silence, 300 ms manual-stop tail) and `VoiceListener` (1.25 s of silence unless a longer `TurnPause` is chosen, which Classic and the assistant each store for themselves, 300 ms PTT release tail) with RMS level metering in `PcmRecorder`. `SpeechDetector` uses RMS relative to recent speech and short-term pitch correlation on the recorder thread's 100 ms slices.
+  A voice must recur to start a turn. Two strong bursts above recent room sound can also start a whisper without a clear pitch.
+  Weak pitch evidence alone can extend a turn by at most three seconds.
+  The full recording includes the audio before detection, even without streaming transcription.
+  For hands-free turns, `VoiceListener` gives Android 12 seconds after readiness to produce words or changing levels during speech.
+  It ignores callbacks from replaced recognizers and waits briefly for final words after stopping. Hermes signals ready on the first
+  live input. In a hands-free turn, a blocked read or a live transcript unchanged for 12 seconds ends capture. Without partial words the acoustic detector
+  alone times speech. A silent source still gets the existing microphone fallback before an error.
   Dictation and Classic voice gate ready cues on `onReadyForSpeech` (with a ready-timeout failover). `WakeController` gates
   foreground eligibility on resumed activity state (`onActivityResumed`/`onActivityPaused`) plus `MainActivity.onTopResumedActivityChanged`
   on Android 10+ so wake yields when another app takes focus in split-screen/multi-window (falling back to pause/resume on
@@ -677,7 +687,13 @@ plus the translucent `AssistantActivity` (`ACTION_ASSIST`/`ACTION_VOICE_COMMAND`
   exclusion when hidden. A combined dashboard keeps its connection and voice backend for the bubble.
   Swipe up uses the dashboard's own chat route.
 - **Talking from the bubble.** `AssistantActivity.bubbleTapped` runs `AssistantDictationController.talk`: one capture while away,
-  which `listen()` still refuses everywhere else. The keyboard view has a controller too, active only for this. Android silences
+  which `listen()` still refuses everywhere else. The keyboard view has a controller too, active only for this.
+  Once ready, a tap calls `VoiceListener.finishTurn` to transcribe the recording or settle Android's last words.
+  On Hermes a tap also accepts three faint, separated or consecutive pitched slices above recent room sound.
+  That evidence alone never triggers an automatic upload at the no-speech timeout.
+  Startup, dismissal and returning to the panel keep their cancellation paths. On Hermes, live words or repeated
+  clear pitch rising above recent room sound drive the listening ring independently of the pause that ends the turn.
+  Android silences
   the microphone of an app out of sight, and `SpeechRecognizer` refuses such a caller with `ERROR_INSUFFICIENT_PERMISSIONS`,
   so each capture runs under `BubbleMicrophoneService`, a `microphone` foreground service. An app may start one from the
   background only in a few cases, among them a visible window, which the tapped bubble is; being the default assistant isn't

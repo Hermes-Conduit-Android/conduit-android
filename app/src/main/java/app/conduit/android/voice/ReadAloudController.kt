@@ -27,7 +27,9 @@ import kotlinx.coroutines.launch
  * be read from its button or [readFinishedReply]; a group room's queue of new
  * messages is not ported.
  *
- * Playback is a plain [ReplySpeaker]. [ReplyPlayback] gives it the audio
+ * Playback is a plain [ReplySpeaker], asked to keep the audio so the reading
+ * can be sought (not on iOS); one [adopt]ed from the assistant wasn't kept.
+ * [ReplyPlayback] gives it the audio
  * focus and the media controls that keep it going with the screen off (iOS'
  * Now Playing).
  */
@@ -54,6 +56,14 @@ class ReadAloudController(
         private set
     var speed: ReadAloudSpeed by mutableStateOf(prefs.readAloudSpeed)
         private set
+
+    /** As of the last [report]: a clock runs on from it. There from the first moment to the last of a reading that isn't [adopt]ed. */
+    var progress: ReplyProgress? by mutableStateOf(null)
+        private set
+    /** [progress] until the speaker has begun, which waits for [pauseWake]. */
+    private var before: ReplyProgress? = null
+    val positionMs: Long get() = speaker.progress?.positionMs ?: 0L
+    val reachMs: Long get() = speaker.progress?.reachMs ?: 0L
 
     /** The Hermes speaking the current reading, for a chat of another combined dashboard; null is [backend]'s. */
     private var source: VoiceBackend? = null
@@ -94,7 +104,8 @@ class ReadAloudController(
             is State.Playing -> if (isPaused) ReplyState.Paused else ReplyState.Playing
             else -> ReplyState.None
         }
-        replies?.report(this, tr("Read Aloud"), now)
+        progress = if (now.isHeld) speaker.progress ?: before else null
+        replies?.report(this, tr("Read Aloud"), now, progress)
     }
 
     fun isActive(messageId: String): Boolean = when (val s = state) {
@@ -216,7 +227,7 @@ class ReadAloudController(
     }
 
     private fun finishReading(nextState: State? = null) {
-        activeStream = null
+        activeStream = null; before = null
         if (nextState != null) {
             nowReading = null
             isPaused = false
@@ -236,6 +247,7 @@ class ReadAloudController(
         speed = ReadAloudSpeed.closest(prefs.readAloudSpeed.rate)
         state = State.Preparing(messageId)
         nowReading = NowReading(messageId, SpokenText.title(content))
+        before = speaker.progressBefore(content, prefs.speechOutput)
         val serial = ++activeSerial
         report() // Also before [pauseWake]: a reply this replaces releases that hold too.
         pauseWake { beginPlayback(serial, messageId, content, finish) }
@@ -255,7 +267,7 @@ class ReadAloudController(
         InlineAudio.pause()
         if (autoId != null) { autoStoppedId = autoId; clearAuto() }
         adoptedPart = if (incoming.takesWords || incoming.isPart) content else ""
-        activeSerial = serial; adoptedSerial = serial; activeStream = null
+        activeSerial = serial; adoptedSerial = serial; activeStream = null; before = null
         if (speaker !== incoming) { val prev = speaker; speaker = incoming; prev.shutdown() }
         // It reads later replies too, each through its own chat's Hermes.
         source = from
@@ -326,6 +338,7 @@ class ReadAloudController(
             output = prefs.speechOutput,
             rate = speed.rate,
             onStart = { if (activeSerial == serial) soundStarted(messageId) },
+            onSeekable = { if (activeSerial == serial) report() },
             onEnd = { outcome ->
                 // A reading taken over by another has already moved on.
                 if (activeSerial != serial) return@beginStream
@@ -346,8 +359,8 @@ class ReadAloudController(
     }
 
     private fun soundStarted(messageId: String) {
-        if (state !is State.Preparing) return
-        state = State.Playing(nowReading?.messageId ?: messageId)
+        // Paused and resumed before it, the reading counts as playing already, but its clock starts now.
+        if (state is State.Preparing) state = State.Playing(nowReading?.messageId ?: messageId)
         report()
     }
 
@@ -369,11 +382,15 @@ class ReadAloudController(
         report()
     }
 
+    override fun seekTo(ms: Long) { speaker.seekTo(ms); report() }
+    override fun skip(forward: Boolean) { speaker.skip(forward); report() }
+
     /** The player's speed: retimes the reply playing and becomes the setting for later ones (iOS `setSpeed`). */
     fun changeSpeed(value: ReadAloudSpeed) {
         speed = value
         prefs.readAloudSpeed = value
         speaker.setRate(value.rate)
+        report()
     }
 
     fun release() {

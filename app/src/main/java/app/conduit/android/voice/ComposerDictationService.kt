@@ -230,19 +230,20 @@ class ComposerDictationService(
         val feed = HermesLiveFeed(scope, hermes, PcmRecorder.SAMPLE_RATE) { partial ->
             handler.post {
                 if (gen != hermesGeneration || !isDictating || hermesJob != null || partial.isEmpty()) return@post
+                if (partial != hermesTranscript.current) detector.wordsHeard()
                 hermesTranscript.receive(partial, endsUtterance = false)
                 hermesProducedText = true
                 onTranscript?.invoke(hermesTranscript.text)
             }
         }
         val recorder = PcmRecorder(
-            onLevel = { level ->
+            onLevel = { level, pitch ->
                 handler.post {
                     if (gen != hermesGeneration || hermesStopped || hermesRecorder == null) return@post
                     val now = System.currentTimeMillis()
                     val elapsed = (now - lastLevelAt).coerceAtLeast(1L)
                     lastLevelAt = now
-                    when (detector.feed(level, elapsed)) {
+                    when (detector.feed(level, elapsed, pitch)) {
                         SpeechDetector.Event.SpeechEnded -> stopHermes(gen)
                         SpeechDetector.Event.NoSpeech -> finishHermes()
                         else -> Unit
