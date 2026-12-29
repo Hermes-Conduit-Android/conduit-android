@@ -85,7 +85,11 @@ class WorkspaceSearchUiTest {
 
     private val field get() = compose.onNodeWithText("Search names and inside files")
 
-    private fun search(words: String) = field.performTextReplacement(words)
+    /** The field comes with the folder's listing, after the title. */
+    private fun search(words: String) {
+        waitFor("Search names and inside files")
+        field.performTextReplacement(words)
+    }
 
     private fun back() {
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }

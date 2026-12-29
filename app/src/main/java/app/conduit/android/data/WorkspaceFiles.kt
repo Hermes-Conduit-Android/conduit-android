@@ -85,9 +85,10 @@ class WorkspaceApi(private val http: DashboardHttp) {
     }
 
     /** All of a file's bytes, for the editor; an empty file is an empty array. */
-    suspend fun fileBytes(path: String, profile: String): ByteArray {
+    suspend fun fileBytes(path: String, profile: String, maxResponseBytes: Int = DashboardHttp.MAX_RESPONSE_BYTES): ByteArray {
         val answer = http.json(
             "GET", FS_READ_DATA_URL_PATH, listOf("path" to path) + profileQuery(profile),
+            maxResponseBytes = maxResponseBytes,
             callTimeoutMs = CALL_TIMEOUT_MS,
         )
         val dataUrl = (answer["dataUrl"] as? JsonPrimitive)?.contentOrNull.orEmpty()

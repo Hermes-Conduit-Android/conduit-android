@@ -698,6 +698,7 @@ class Connection(
     /** Stop reconnecting, close the socket, end the saved sign-in (its address and username stay). */
     fun signOut() {
         log("signOut")
+        onSigningOut?.invoke()
         close(endsSignIn = true)
         onSignedOut?.invoke()
     }
@@ -1242,6 +1243,10 @@ class Connection(
     /** Optional observer notified whenever `botAvatar()` fetches bytes, with its captured dashboard scope. */
     @Volatile
     var onBotAvatarLoaded: ((String, ByteArray, String) -> Unit)? = null
+
+    /** Optional observer notified by [signOut] before the sign-in goes, so what waits on it can't outlive it if the app stops. */
+    @Volatile
+    var onSigningOut: (() -> Unit)? = null
 
     /** Optional observer notified on [signOut] so background notification services/caches clean up. */
     @Volatile
@@ -1867,9 +1872,19 @@ class Connection(
         id: String,
         text: String,
         profile: String? = null,
+        images: List<String> = emptyList(),
+        submissionId: String? = null,
         expectedGeneration: Int? = null,
     ): JsonObject? =
-        promptSubmit(id, text, queued = false, profile = profile, expectedGeneration = expectedGeneration) as? JsonObject
+        promptSubmit(
+            id,
+            text,
+            queued = false,
+            profile = profile,
+            images = images,
+            submissionId = submissionId,
+            expectedGeneration = expectedGeneration,
+        ) as? JsonObject
 
     /**
      * `prompt.submit {session_id, text, queued: true}` (Queue, #842): Hermes
@@ -3064,29 +3079,58 @@ class Connection(
      * `attachImage` (`HermesClient.swift:5519-5534`).
      *
      * The upload budget scales with the payload, two minutes at the least
-     * (`uploadTimeout`, HermesClient.swift:1478-1482).
+     * (`uploadTimeout`, HermesClient.swift:1478-1482). [profile] and
+     * [expectedGeneration] pin it as they do a prompt.
      */
-    suspend fun attachImage(id: String, base64: String, filename: String): String? {
+    suspend fun attachImage(
+        id: String,
+        base64: String,
+        filename: String,
+        profile: String? = null,
+        expectedGeneration: Int? = null,
+    ): String? {
         val result = socket.call(
             METHOD_IMAGE_ATTACH_BYTES,
             buildJsonObject {
                 put("session_id", liveIdFor(id))
                 put("content_base64", base64)
                 put("filename", filename)
+                if (!profile.isNullOrBlank()) put("profile", profile)
             },
             timeoutMs = PictureUpload.uploadTimeoutMs(base64.length),
+            expectedGeneration = expectedGeneration,
         )
         return stringOf((result as? JsonObject)?.get("path"))
     }
 
     /** `image.detach {session_id, path}`: takes back a staged picture. */
-    suspend fun detachImage(id: String, path: String) {
+    suspend fun detachImage(id: String, path: String, profile: String? = null, expectedGeneration: Int? = null) {
         socket.call(
             METHOD_IMAGE_DETACH,
             buildJsonObject {
                 put("session_id", liveIdFor(id))
                 put("path", path)
+                if (!profile.isNullOrBlank()) put("profile", profile)
             },
+            expectedGeneration = expectedGeneration,
+        )
+    }
+
+    /**
+     * `session.detach {session_id, subscription_id}`: this socket leaves the
+     * chat, and Hermes forgets every picture staged there, one still
+     * uploading included. The next submit subscribes again.
+     */
+    suspend fun detachSession(id: String, profile: String, expectedGeneration: Int) {
+        val chat = resume(id, profile, expectedGeneration = expectedGeneration)
+        socket.call(
+            METHOD_SESSION_DETACH,
+            buildJsonObject {
+                put("session_id", chat.ids.live ?: return)
+                put("subscription_id", chat.subscriptionId ?: return)
+                put("profile", profile)
+            },
+            expectedGeneration = expectedGeneration,
         )
     }
 
@@ -3362,9 +3406,10 @@ class Connection(
 
     @Synchronized
     private fun restClient(): DashboardHttp {
-        rest?.let { return it }
         val c = credentials ?: store.load()
             ?: throw IllegalStateException(RECONNECT_NOTICE)
+        // A call during a dashboard switch can leave the last dashboard's client here.
+        rest?.takeIf { it.base == DashboardUrl.normalize(c.baseUrl) }?.let { return it }
         lateinit var client: DashboardHttp
         var grant = c.mode
         client = DashboardHttp(
@@ -3533,6 +3578,7 @@ class Connection(
 
     /** The Folder screen's reads over the current dashboard (iOS `WorkspaceFilesClient`). */
     fun workspaceApi(): WorkspaceApi = WorkspaceApi(restClient())
+    fun workspaceApi(dashboardScope: String): WorkspaceApi? = restClientFor(dashboardScope)?.let(::WorkspaceApi)
 
     /** Sends a group room's files to the current dashboard's plugin, each streamed from disk. */
     fun roomFileRequest() = RoomFileRequest { path, body -> restClient().upload(path, emptyList(), body) }
@@ -3541,8 +3587,9 @@ class Connection(
     fun artifactsApi(): ArtifactsApi = ArtifactsApi(restClient())
 
     /** The pages Hermes published for [profile], over the current dashboard. */
-    fun pagesApi(profile: String): PagesApi {
-        val http = restClient()
+    fun pagesApi(profile: String, dashboardScope: String? = null): PagesApi {
+        val http = if (dashboardScope == null) restClient()
+        else restClientFor(dashboardScope) ?: throw RpcSocketClosedException("connection changed")
         fun dashboard() = (credentials ?: store.load())?.baseUrl
         val own = dashboard()
         var conduitProfile = usesConduitProfileParam
@@ -3662,7 +3709,8 @@ class Connection(
     private fun restClientFor(dashboardScope: String): DashboardHttp? {
         val current = credentials ?: store.load() ?: return null
         if (normalizeDashboardScope(current.baseUrl) != normalizeDashboardScope(dashboardScope)) return null
-        return restClient()
+        // The sign-in can change between the check and the client: go by the client's own address.
+        return restClient().takeIf { it.base == DashboardUrl.normalize(current.baseUrl) }
     }
 
     /**
@@ -4353,6 +4401,7 @@ class Connection(
         private const val METHOD_PROFILES_LIST = "profiles.list"
         private const val METHOD_SESSION_CREATE = "session.create"
         private const val METHOD_SESSION_RESUME = "session.resume"
+        private const val METHOD_SESSION_DETACH = "session.detach"
         private const val METHOD_PROMPT_SUBMIT = "prompt.submit"
         private const val METHOD_SESSION_INTERRUPT = "session.interrupt"
         private const val METHOD_SESSION_UNDO = "session.undo"

@@ -151,6 +151,13 @@ object MiniAppStore {
         write(context, MiniAppLogic.noteSession(record, sessionId, reused))
     }
 
+    /** The app's next call starts a new Hermes chat. */
+    @Synchronized
+    fun leaveSession(context: Context, id: String, instance: String) {
+        val record = get(context, id)?.takeIf { it.instance == instance } ?: return
+        write(context, record.copy(sessionId = "", sessionTurns = 0))
+    }
+
     /**
      * Deletes the app's record, leaving it alone when a different [instance]
      * has replaced it since. True when it's gone (or was already, or was replaced).

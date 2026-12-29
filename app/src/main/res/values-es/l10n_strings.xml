@@ -2266,6 +2266,7 @@
     <string name="l_c551e6cf17a5" formatted="false">"Permitir una vez"</string>
     <string name="l_c570dadef53d" formatted="false">"Pide a Hermes tus datos de conexión"</string>
     <string name="l_c5847eed288a" formatted="false">"Identificador de tablero no válido: usa de 1 a 64 letras minúsculas o números con guiones o guiones bajos."</string>
+    <string name="l_c59a938fcc74" formatted="false">"%s · %s"</string>
     <string name="l_c5a6e005088e" formatted="false">"Dos de estos bots usarían el mismo @alias. Cambia el título de uno de los bots y vuelve a intentarlo."</string>
     <string name="l_c5aa340f7ece" formatted="false">"Redondeada"</string>
     <string name="l_c5f6ecb89af0" formatted="false">"Enviado a %s"</string>

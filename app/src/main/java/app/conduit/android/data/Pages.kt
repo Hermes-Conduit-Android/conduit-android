@@ -221,8 +221,8 @@ class PagesApi(
         internal const val FILE_TIMEOUT_MS = 120_000L
 
         // The host's own rules (`page_store.py` PAGE_ID, DATA_KEY).
-        private val PAGE_ID = Regex("[a-z0-9-]{3,64}")
-        private val DATA_KEY = Regex("""(?!\.{1,2}$)[A-Za-z0-9._-]{1,128}""")
+        internal val PAGE_ID = Regex("[a-z0-9-]{3,64}")
+        internal val DATA_KEY = Regex("""(?!\.{1,2}$)[A-Za-z0-9._-]{1,128}""")
 
         fun isPageId(id: String): Boolean = PAGE_ID.matches(id)
     }

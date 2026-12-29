@@ -2,43 +2,131 @@
 <!-- An agent-built widget (#365): the agent's title, the blocks it asked for,
      and when the bindings last refreshed. The provider adds one child view per
      block into widget_agent_blocks. -->
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_agent_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:orientation="vertical"
-    android:padding="14dp"
+    android:clipToOutline="true"
     android:background="@drawable/widget_agent_background">
 
-    <TextView
-        android:id="@+id/widget_agent_title"
+    <ImageView
+        android:id="@+id/widget_agent_fill"
+        style="@style/AgentWidgetFill" />
+
+    <ImageView
+        android:id="@+id/widget_agent_picture"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:ellipsize="end"
-        android:maxLines="1"
-        android:textColor="@color/widget_agent_text"
-        android:textSize="15sp"
-        android:textStyle="bold" />
+        android:adjustViewBounds="true"
+        android:importantForAccessibility="no"
+        android:scaleType="fitStart"
+        android:visibility="gone" />
 
-    <!-- wrap_content inside the frame: a long list's weight then only takes effect when the blocks don't fit. -->
+    <!-- Controls in the content above this target get first chance at the tap. -->
+    <TextView
+        android:id="@+id/widget_agent_status"
+        style="@style/AgentWidgetNote"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="start"
+        android:minHeight="48dp"
+        android:gravity="top|start"
+        android:textSize="10sp"
+        android:visibility="gone" />
+
     <FrameLayout
+        android:id="@+id/widget_agent_top_chat"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:layout_gravity="top|end"
+        android:layout_marginEnd="4dp" />
+
+    <LinearLayout
+        android:id="@+id/widget_agent_content"
         android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
-        android:layout_marginTop="6dp">
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:padding="14dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical">
+                <TextView
+                    android:id="@+id/widget_agent_title"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:textColor="@color/widget_agent_text"
+                    android:textSize="15sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/widget_agent_health"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="48dp"
+                    android:gravity="center_vertical"
+                    android:textColor="@color/widget_agent_text"
+                    android:textSize="13sp"
+                    android:visibility="gone" />
+
+            </LinearLayout>
+
+            <FrameLayout
+                android:id="@+id/widget_agent_header_gap"
+                android:layout_width="0dp"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:layout_marginStart="24dp"
+                android:visibility="gone" />
+        </LinearLayout>
+
         <LinearLayout
             android:id="@+id/widget_agent_blocks"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:layout_marginTop="6dp"
             android:orientation="vertical" />
-    </FrameLayout>
 
-    <TextView
-        android:id="@+id/widget_agent_footer"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
-        style="@style/AgentWidgetNote"
-        android:maxLines="2"
-        android:textSize="11sp" />
-</LinearLayout>
+        <LinearLayout
+            android:id="@+id/widget_agent_bottom"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/widget_agent_footer"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                style="@style/AgentWidgetNote"
+                android:maxLines="2"
+                android:textSize="10sp" />
+
+            <FrameLayout
+                android:id="@+id/widget_agent_gap"
+                android:layout_width="0dp"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:layout_marginStart="28dp"
+                android:visibility="gone" />
+
+            <FrameLayout
+                android:id="@+id/widget_agent_chat_box"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:visibility="gone" />
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>

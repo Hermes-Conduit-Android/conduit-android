@@ -1,0 +1,10 @@
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/agent_headline"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:ellipsize="end"
+    android:fontFamily="serif"
+    android:maxLines="2"
+    android:textColor="@color/widget_agent_text"
+    android:textSize="21sp"
+    android:visibility="gone" />

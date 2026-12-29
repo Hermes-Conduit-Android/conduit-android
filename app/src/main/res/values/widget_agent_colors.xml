@@ -5,6 +5,8 @@
     <color name="widget_agent_surface">#FF1C1B22</color>
     <color name="widget_agent_text">#FFFFFFFF</color>
     <color name="widget_agent_text_secondary">#B3FFFFFF</color>
+    <color name="widget_agent_old">#FFE0AA47</color>
+    <color name="widget_agent_time">#FFA9A8AD</color>
     <color name="widget_agent_accent">#FFE0AA47</color>
     <color name="widget_agent_fill">#33FFFFFF</color>
     <color name="widget_agent_good">#FF61CD80</color>

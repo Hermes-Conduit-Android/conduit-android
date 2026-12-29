@@ -2782,6 +2782,7 @@
     <string name="l_c570dadef53d" formatted="false">"向 Hermes 詢問你的連線詳細資料"</string>
     <string name="l_c5847eed288a" formatted="false">"看板代稱無效：請使用 1 到 64 個小寫字母或數字，可包含連字號或底線。"</string>
     <string name="l_c58c654db051" formatted="false">"端對端加密"</string>
+    <string name="l_c59a938fcc74" formatted="false">"%s · %s"</string>
     <string name="l_c5a6e005088e" formatted="false">"其中兩個機器人會使用相同的 @ 代稱。請重新命名其中一個機器人的標題，然後再試一次。"</string>
     <string name="l_c5aa340f7ece" formatted="false">"圓體"</string>
     <string name="l_c5c7566a5268" formatted="false">"刪除主機為這支手機保存的內容並關閉分享。"</string>
