@@ -54,6 +54,7 @@ class AgentWidgetGuidanceTest {
         assertNull(send("@fix-it thanks", app))
         assertTrue(send("@study-tracker make me a timer app")!!.endsWith(MiniAppGuidance.END))
         assertTrue(send("@study-tracker make it blue", app)!!.endsWith(MiniAppGuidance.END))
+        assertTrue(send("show tomorrow too @app", widget)!!.endsWith(AgentWidgetGuidance.END))
     }
 
     @Test fun editIncludesCurrentSpecAndBoundedCleanDashboardList() {
