@@ -77,6 +77,8 @@ private class AndroidPcmTrack(private val track: AudioTrack) : PcmTrack {
 /** Plays one reply's streamed PCM: [PcmStreamPlayer], or [KeptPcmPlayer] where it can be sought. */
 interface PcmPlayer {
     val outputLevel: Float get() = 0f
+    /** Where playback stands once everything it was given has been heard. Null while sound is playing. */
+    fun drainedPosition(previous: Long?): Long? = null
     fun hasPlaybackStarted(): Boolean
     fun start(sampleRate: Int, rate: Float)
     fun enqueue(pcm16: ByteArray)
@@ -148,7 +150,7 @@ class PcmStreamPlayer internal constructor(
         }
 
     /** A refill only breaks a gap once the track plays another frame. */
-    internal fun drainedPosition(previous: Long?): Long? {
+    override fun drainedPosition(previous: Long?): Long? {
         val head = track?.playbackHeadPosition ?: return null
         return synchronized(lock) {
             head.takeIf { it == previous || queuedBytes == 0L && it >= framesWritten }
