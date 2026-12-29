@@ -9,6 +9,7 @@ import androidx.compose.ui.test.performClick
 import app.conduit.android.assistant.AssistantSpeech
 import app.conduit.android.assistant.forAssistant
 import app.conduit.android.data.BotWorkStore
+import app.conduit.android.data.ChatIds
 import app.conduit.android.data.Connection
 import app.conduit.android.data.DashboardRegistry
 import app.conduit.android.data.InMemoryRegistryStorage
@@ -17,6 +18,8 @@ import app.conduit.android.data.KeptDashboard
 import app.conduit.android.data.VoiceBackend
 import app.conduit.android.proto.ChatMessage
 import app.conduit.android.proto.Role
+import app.conduit.android.ui.ChatViewModel
+import app.conduit.android.ui.FakeConnection
 import app.conduit.android.ui.LocalFarDashboard
 import app.conduit.android.ui.MessageItem
 import kotlinx.coroutines.CompletableDeferred
@@ -80,6 +83,22 @@ class ReadAloudControllerTest {
             hasStartedPlayback: (() -> Boolean)?,
             onDiscardPendingAudio: () -> Boolean,
         ) = RecordingStream(appended, finishes, onFinish)
+    }
+
+    @Test fun `a matching message ID cannot take a reading from another dashboard`() {
+        val controller = controller(RuntimeEnvironment.getApplication(), mutableListOf(), mutableListOf())
+        val far = hermes(mutableListOf())
+        val chat = ChatViewModel(FakeConnection(), ChatIds("live", "7"), listOf(ChatMessage("m1", Role.Assistant, "Reply")))
+        try {
+            controller.readReplyUpdate("m1", "Reply", complete = false, from = far)
+            ShadowLooper.idleMainLooper()
+            assertTrue(controller.canHandBack(chat, far))
+            assertFalse(controller.canHandBack(chat, null))
+            assertFalse(controller.handBack(chat, null) { _, _, _ -> true })
+            assertTrue(controller.isActive("m1"))
+        } finally {
+            controller.release()
+        }
     }
 
     @Test fun `another combined dashboard's reply is spoken by its own Hermes alone`() {

@@ -1148,8 +1148,8 @@ class ConduitApp : Application() {
         connection.onSignedOut = {
             // Again, for a tap that came in while signing out. From here on a tap is refused.
             app.conduit.android.launch.AgentWidgetJobService.dropPending(this, dashboardRegistry.activeId())
+            conduitConnection.resetBubbleDrafts()
             AssistantActivity.endMinimised()
-            conduitConnection.bubbleDrafts.clear()
             lastKnownBotProfiles = emptyList()
             lastPluginCapabilities = null
             botWorkStore.switchDashboard()
@@ -1176,6 +1176,9 @@ class ConduitApp : Application() {
             syncDirectNotificationRuntime()
         }
         connection.onDashboardCredentialsReplaced = { dashboardUrl ->
+            conduitConnection.resetBubbleDrafts()
+            combinedDashboards.kept(dashboardRegistry.find(dashboardUrl)?.id)?.link?.resetBubbleDrafts()
+            AssistantActivity.endMinimised()
             val cleared = HeldSends.clearDashboard(dashboardUrl) and
                 app.conduit.android.launch.AgentWidgetJobService.dropPending(this, dashboardRegistry.find(dashboardUrl)?.id)
             pushNotifier.clearOutboxFailures()
@@ -1196,8 +1199,8 @@ class ConduitApp : Application() {
             }
         }
         connection.onDashboardChanged = {
+            conduitConnection.resetBubbleDrafts()
             AssistantActivity.endMinimised()
-            conduitConnection.bubbleDrafts.clear()
             lastKnownBotProfiles = emptyList()
             lastPluginCapabilities = null
             botWorkStore.switchDashboard()

@@ -442,20 +442,21 @@ class ChatViewModel(
     val closed: StateFlow<Boolean> = _closed.asStateFlow()
 
     // The connection may already have switched profiles by the time the bubble closes.
-    internal val bubbleProfile get() = cacheProfile ?: activeProfile
-    internal val onOriginalDashboard get() = cacheDashboard == connection.savedCredentials()?.baseUrl
+    private val bubbleDrafts = connection.bubbleDrafts
+    internal val bubbleProfile get() = (cacheProfile ?: activeProfile).ifBlank { "default" }
+    internal val onOriginalDashboard get() = cacheDashboard != null && cacheDashboard == connection.savedCredentials()?.baseUrl &&
+        bubbleDrafts === connection.bubbleDrafts
 
     /** When the bubble closes after Back, only the unsent composer needs to stay. */
     internal fun saveBubbleDraft() {
         if (closed.value || !onOriginalDashboard) return
-        if (composer.value.isEmpty() && attachments.value.isEmpty()) return
-        connection.bubbleDrafts[bubbleProfile to ids.stored] = BubbleDraft(composer.value, attachments.value, replyReference.value)
+        if (composer.value.isEmpty() && attachments.value.isEmpty() && replyReference.value == null) return
+        bubbleDrafts[bubbleProfile to ids.stored] = BubbleDraft(composer.value, attachments.value, replyReference.value)
     }
 
     internal fun restoreBubbleDraft() {
-        val drafts = connection.bubbleDrafts
-        if (drafts.isEmpty()) return
-        val draft = trackedSessionIds().firstNotNullOfOrNull { drafts.remove(bubbleProfile to it) } ?: return
+        if (bubbleDrafts.isEmpty() || !onOriginalDashboard) return
+        val draft = trackedSessionIds().firstNotNullOfOrNull { bubbleDrafts.remove(bubbleProfile to it) } ?: return
         setComposer(if (composer.value.isEmpty()) draft.text else mergeComposerDraft(composer.value, draft.text))
         _attachments.value = draft.files
         _replyReference.value = draft.reply
@@ -511,7 +512,7 @@ class ChatViewModel(
         hasResumed && !mustHold && (ids.live != null || ids.stored.isNotBlank())
 
     /** The profile the dashboard runs as; [activeProfile] is the chat's own when it has one. */
-    val profile: String get() = connection.savedCredentials()?.profile ?: "default"
+    val profile: String get() = connection.savedCredentials()?.profile.orEmpty().ifBlank { "default" }
 
     /**
      * The profile the chat lives in: its own when the route or the bot that

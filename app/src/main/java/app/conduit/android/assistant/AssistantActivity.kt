@@ -185,7 +185,10 @@ class AssistantActivity : FragmentActivity() {
         // Android gives the assistant button, Try and the media controls a task each. There is still only one assistant.
         val older = live?.get()?.takeIf { !it.isFinishing && !it.isDestroyed }
         val request = takeBubbleRequest(intent)
-        if (request == null && older?.takeBack(intent) == true) { finish(); return }
+        if (request == null && (intent?.action?.startsWith(BUBBLE_ACTION) == true || older?.takeBack(intent) == true)) {
+            finish()
+            return
+        }
         live = WeakReference(this)
         older?.closeOverlay()
         enableEdgeToEdge()
@@ -209,9 +212,13 @@ class AssistantActivity : FragmentActivity() {
         if (!isSignedIn() || isAppLocked() || isKeyguardLocked() || !chat.viewModelScope.isActive || chat.closed.value ||
             !AssistantBubble.isAllowed(this, assistantPrefs) || request.dashboard != (far?.id ?: app.dashboardRegistry.activeId())
         ) return closeOverlay()
-        if (far != null) lifecycleScope.launch {
-            app.combinedDashboards.group.first { group -> group.none { it.kept === far } }
-            if (session == null || session?.far === far) closeOverlay()
+        closeJob = lifecycleScope.launch {
+            if (far != null) launch(start = CoroutineStart.UNDISPATCHED) {
+                app.combinedDashboards.group.first { group -> group.none { it.kept === far } }
+                closeOverlay()
+            }
+            chat.closed.first { it }
+            if (session?.chat === chat) closeOverlay()
         }
         if (isFinishing) return
         startingInBubble = true
@@ -220,17 +227,15 @@ class AssistantActivity : FragmentActivity() {
         val target = AssistantSession(chat, chat.activeProfile, far = far)
         val same = chatInConduit == ChatInConduit(chat.ids.stored, target.profile, request.dashboard)
         if (app.readAloud.holdsAdopted && !same || !takeReplyBack(app, target)) session = target
-        closeJob = lifecycleScope.launch {
-            chat.closed.first { it }
-            if (session?.chat === chat) closeOverlay()
-        }
         request.owner.get()?.moveTaskToBack(true)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        val request = takeBubbleRequest(intent)
+        if (request == null && intent.action?.startsWith(BUBBLE_ACTION) == true) return
         setIntent(intent)
-        if (returnsToChat(intent)) return
+        if (request == null && returnsToChat(intent)) return
         startingInBubble = false
         reopens = false
         token = intent.getStringExtra(EXTRA_TOKEN)
@@ -244,7 +249,7 @@ class AssistantActivity : FragmentActivity() {
         clearVisibleChat()
         session = null
         errorMessage = null
-        beginLaunch()
+        if (request != null) startInBubble(request) else beginLaunch()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -499,13 +504,13 @@ class AssistantActivity : FragmentActivity() {
             working || speech?.isHeld == true -> BubbleLook.Thinking
             else -> notice
         }
+        // Android trims excluded standard tasks as soon as another app opens from Home.
+        val entering = fromChat && bubble?.isShown != true
         val shown = bubble ?: AssistantBubble(
             applicationContext, assistantPrefs, picture = { session?.let { if (it.far == null) app?.notificationPicture(it.profile) else null } },
             onTap = ::bubbleTapped, onOpen = ::bringForward, onDismiss = ::closeOverlay,
         ).also { bubble = it }
         val tap = if (isTalking || transcribing) tr("Stop") else if (hasCard) tr("Open") else tr("Talk")
-        // Android trims excluded standard tasks as soon as another app opens from Home.
-        val entering = fromChat && !shown.isShown
         shown.show(botName(), look, tap)
         if (entering && shown.isShown) setExcluded(false)
     }
@@ -685,15 +690,21 @@ class AssistantActivity : FragmentActivity() {
     /** The reply Read Aloud took along into Conduit comes back here, still being read. */
     private fun takeReplyBack(app: ConduitApp, chat: AssistantSession): Boolean {
         val aloud = app.readAloud
-        if (!aloud.holdsAdopted && (!fromChat || !aloud.canHandBack(chat.chat))) return false
+        val source = chat.far?.voice
+        if ((!fromChat && !aloud.holdsAdopted) || !aloud.canHandBack(chat.chat, source)) return false
         val speech = AssistantSpeech(ReplySpeaker(this) { chat.far?.voice ?: app.voiceBackend }.forAssistant())
-        session = chat.copy(speech = speech)
-        activeSpeech = speech; speech.onChange = ::syncReply
-        voiceHeld = true; app.wake.microphoneHeld = true // First, or the wake phrase would listen in between.
         return app.replies.handoff(aloud, reply) {
-            aloud.handBack(chat.chat) { id, text, speaker ->
+            aloud.handBack(chat.chat, source) { id, text, speaker ->
                 speaker.backend = { chat.far?.voice ?: app.voiceBackend }
-                speech.adopt(id, text, speaker)
+                if (!speech.adopt(id, text, speaker)) return@handBack false
+                session = chat.copy(speech = speech)
+                activeSpeech = speech
+                speech.onChange = ::syncReply
+                // Hold the microphone before syncReply releases Read Aloud's hold on wake listening.
+                voiceHeld = true
+                app.wake.microphoneHeld = true
+                syncReply()
+                true
             }
         }
     }
@@ -823,7 +834,9 @@ class AssistantActivity : FragmentActivity() {
     }
 
     internal fun openInConduit() = openConduit(startVoiceCall = false)
-    internal fun openLiveCallInConduit() = openConduit(startVoiceCall = true)
+    internal fun openLiveCallInConduit() {
+        if (session?.far == null) openConduit(startVoiceCall = true)
+    }
     private fun openConduit(startVoiceCall: Boolean) = unlockedThen { launchMainActivity(startVoiceCall) }
 
     /** Hermes' link to Voice settings, tapped in the overlay: AppNav opens them once Conduit is in front. */
@@ -883,7 +896,7 @@ class AssistantActivity : FragmentActivity() {
             val adopt = AssistantActivityTestHooks.onAdoptSpeech
             if (adopt != null) return@handoff adopt(messageId ?: id, text, speaker)
             val app = app ?: return@handoff false
-            app.replies.handoff(reply, app.readAloud) { app.readAloud.adopt(messageId ?: id, text, speaker) }
+            app.replies.handoff(reply, app.readAloud) { app.readAloud.adopt(messageId ?: id, text, speaker, session?.far?.voice) }
         } == true
     }
 
@@ -1005,9 +1018,11 @@ class AssistantActivity : FragmentActivity() {
             return held.store
         }
 
+        private const val BUBBLE_ACTION = "app.conduit.android.CONTINUE_IN_BUBBLE."
+
         /** Only the one-use key crosses the exported activity boundary. */
         private class BubbleRequest(val owner: WeakReference<Activity>, val chat: ChatViewModel, val dashboard: String?, val far: KeptDashboard?) {
-            val key = UUID.randomUUID().toString()
+            val key = BUBBLE_ACTION + UUID.randomUUID()
         }
         private var pendingBubble: BubbleRequest? = null
 

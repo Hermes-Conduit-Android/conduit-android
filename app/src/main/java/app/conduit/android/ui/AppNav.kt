@@ -528,18 +528,18 @@ fun AppNav(
         val profile = ChatStoredRoute.profile(entry.arguments?.getString(ARG_PROFILE))
         val kept = far?.let { app.combinedDashboards.kept(it) }
         val currentProfile = profile ?: (kept?.connection ?: app.connection).savedCredentials()?.profile
-        val matches = link.profile == null || link.profile == currentProfile
+        fun matches(name: String?) = link.profile == null || link.profile == name.orEmpty().ifBlank { "default" }
         val stored = entry.arguments?.getString(ARG_STORED)
         if (far != null) {
             if (kept != null &&
-                (entry.arguments?.getString(ARG_DASHBOARD) != far || stored != link.sessionId || !matches)
+                (entry.arguments?.getString(ARG_DASHBOARD) != far || stored != link.sessionId || !matches(currentProfile))
             ) nav.navigate(farRoute(far, ChatStoredRoute.build(link.sessionId, link.profile)))
             SessionLinkBus.consume()
             return@LaunchedEffect
         }
         val onScreen = when {
-            isChatRoute(route) && active != null && link.sessionId in active.aliases && (link.profile == null || link.profile == active.profile) -> link.sessionId
-            route == ROUTE_CHAT_STORED && matches -> stored
+            isChatRoute(route) && active != null && link.sessionId in active.aliases && matches(active.profile) -> link.sessionId
+            route == ROUTE_CHAT_STORED && matches(currentProfile) -> stored
             else -> null
         }
         // No launchSingleTop here: the Bot Chat and the workstream share

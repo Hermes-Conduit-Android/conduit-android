@@ -35,6 +35,14 @@ import app.conduit.android.data.Attachment
 import app.conduit.android.data.AttachmentKind
 import app.conduit.android.data.ChatIds
 import app.conduit.android.data.Credentials
+import app.conduit.android.data.BotWorkStore
+import app.conduit.android.data.CombinedDashboard
+import app.conduit.android.data.Connection
+import app.conduit.android.data.DashboardMark
+import app.conduit.android.data.DashboardRegistry
+import app.conduit.android.data.InMemoryRegistryStorage
+import app.conduit.android.data.KeptCredentialStore
+import app.conduit.android.data.KeptDashboard
 import app.conduit.android.net.SocketState
 import app.conduit.android.phone.PhoneChange
 import app.conduit.android.phone.PhoneChangePrompt
@@ -62,6 +70,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
+import okhttp3.OkHttpClient
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.runner.RunWith
@@ -389,6 +398,72 @@ class AssistantSpeechWiringTest {
         }
     }
 
+    @Test fun `a superseded bubble request cannot open the default assistant`() {
+        allowBubble()
+        val owner = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        val chat = ChatViewModel.forStored(connection, "7")
+        fun request(): Intent {
+            AssistantActivity.continueInBubble(owner.get(), chat, app.dashboardRegistry.activeId(), null)
+            return shadowOf(owner.get()).nextStartedActivity
+        }
+        val first = request()
+        val second = request()
+        val stale = Robolectric.buildActivity(AssistantActivity::class.java, first).create()
+        assertTrue(stale.get().isFinishing)
+        stale.destroy()
+        val current = Robolectric.buildActivity(AssistantActivity::class.java, second).create()
+        assertSame(chat, current.get().session?.chat)
+        current.destroy()
+        owner.pause().stop().destroy()
+    }
+
+    @Test fun `a kept dashboard cannot start a Live call or close a later launch`() {
+        allowBubble()
+        val store = KeptCredentialStore(DashboardRegistry(InMemoryRegistryStorage()), "work")
+        val far = KeptDashboard("work", "https://work.example", Connection(store, OkHttpClient(), app.appScope), BotWorkStore(), store, app.appScope)
+        val group = MutableStateFlow(listOf(CombinedDashboard(DashboardMark("work", "Work", "W", 1), connection, far)))
+        ReflectionHelpers.setField(app.combinedDashboards, "group", group)
+        val owner = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        AssistantActivity.continueInBubble(owner.get(), ChatViewModel.forStored(connection, "7"), far.id, far)
+        val controller = Robolectric.buildActivity(AssistantActivity::class.java, shadowOf(owner.get()).nextStartedActivity).create()
+        val activity = controller.get()
+        assertSame(far, activity.session?.far)
+        activity.openLiveCallInConduit()
+        assertFalse(activity.isFinishing)
+        AssistantActivityTestHooks.signedIn = false
+        controller.newIntent(button)
+        assertNull(activity.session)
+        group.value = emptyList()
+        pass(100)
+        assertFalse(activity.isFinishing)
+        controller.destroy()
+        owner.pause().stop().destroy()
+    }
+
+    @Test fun `replacing credentials at the same address discards the previous bubble drafts`() {
+        val link = app.conduitConnection
+        link.bubbleDrafts["work" to "7"] = BubbleDraft("private", emptyList(), null)
+        app.connection.onDashboardCredentialsReplaced!!("https://dash.example")
+        assertTrue(link.bubbleDrafts.isEmpty())
+    }
+
+    @Test fun `a speaker that ends during handoff leaves the microphone free`() = whileSpeaking { controller, _ ->
+        allowBubble()
+        controller.get().openInConduit()
+        val speaker = ReflectionHelpers.getField<ReplySpeaker>(app.readAloud, "speaker")
+        speaker.transferCallbacks({}, {})
+        speaker.stop()
+        assertTrue(app.readAloud.holdsAdopted)
+        val owner = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        val chat = ChatViewModel.forStored(connection, "stored-7")
+        AssistantActivity.continueInBubble(owner.get(), chat, app.dashboardRegistry.activeId(), null)
+        val next = Robolectric.buildActivity(AssistantActivity::class.java, shadowOf(owner.get()).nextStartedActivity).create()
+        assertFalse(app.readAloud.holdsAdopted)
+        assertFalse(app.wake.microphoneHeld)
+        next.destroy()
+        owner.pause().stop().destroy()
+    }
+
     private fun moveChat(chat: ChatViewModel): ActivityController<AssistantActivity> {
         val owner = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         AssistantActivity.continueInBubble(owner.get(), chat, app.dashboardRegistry.activeId(), null)
@@ -419,6 +494,7 @@ class AssistantSpeechWiringTest {
     }
 
     private fun routeChat(store: ViewModelStore): ChatViewModel {
+        connection.saved = Credentials("https://dash.example", null)
         val factory = chatViewModelFactory(
             store = { AssistantActivity.reclaimChatStore("7", "work", null) },
         ) { ChatViewModel.forStored(connection, "7", profile = "work") }

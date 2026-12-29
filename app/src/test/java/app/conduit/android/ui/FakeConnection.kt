@@ -38,7 +38,7 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
     override val status = MutableStateFlow(app.conduit.android.data.ConnectionStatus())
     override val events = MutableSharedFlow<StreamEvent>(extraBufferCapacity = 8192)
     override val chatPinChanges = MutableSharedFlow<ChatPinChange>()
-    override val bubbleDrafts = java.util.concurrent.ConcurrentHashMap<Pair<String, String>, BubbleDraft>()
+    override var bubbleDrafts = java.util.concurrent.ConcurrentHashMap<Pair<String, String>, BubbleDraft>()
     override val chatRemovals = MutableSharedFlow<Pair<String, String>>()
     override val reconnected = MutableSharedFlow<Unit>(extraBufferCapacity = 8192)
     override val lastError = MutableStateFlow<app.conduit.android.net.AuthError?>(null)

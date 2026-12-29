@@ -298,7 +298,14 @@ interface ConduitConnection {
     val chatPinChanges: MutableSharedFlow<ChatPinChange>
     /** Profile and session ID after a successful archive or deletion on this dashboard. */
     val chatRemovals: MutableSharedFlow<Pair<String, String>>
-    val bubbleDrafts: MutableMap<Pair<String, String>, BubbleDraft>
+    var bubbleDrafts: java.util.concurrent.ConcurrentHashMap<Pair<String, String>, BubbleDraft>
+
+    /** A late save from a closing bubble must never reach the next sign-in. */
+    fun resetBubbleDrafts() {
+        val old = bubbleDrafts
+        bubbleDrafts = java.util.concurrent.ConcurrentHashMap()
+        old.clear()
+    }
 
     suspend fun chatRemoved(profile: String, sessionId: String) {
         bubbleDrafts.remove(profile to sessionId)
@@ -569,7 +576,7 @@ class ConnectionAdapter(val inner: Connection) : ConduitConnection {
     override val status: StateFlow<ConnectionStatus> get() = inner.status
     override val events: SharedFlow<StreamEvent> get() = inner.events
     override val chatPinChanges = MutableSharedFlow<ChatPinChange>()
-    override val bubbleDrafts = java.util.concurrent.ConcurrentHashMap<Pair<String, String>, BubbleDraft>()
+    @Volatile override var bubbleDrafts = java.util.concurrent.ConcurrentHashMap<Pair<String, String>, BubbleDraft>()
     override val chatRemovals = MutableSharedFlow<Pair<String, String>>()
     override val reconnected: SharedFlow<Unit> get() = inner.reconnected
     override val lastError: StateFlow<app.conduit.android.net.AuthError?> get() = inner.lastError

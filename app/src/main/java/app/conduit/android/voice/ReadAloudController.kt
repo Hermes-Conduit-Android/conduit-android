@@ -242,7 +242,7 @@ class ReadAloudController(
     }
 
     /** Adopts an already-playing [incoming] speaker without interrupting audio; returns false if idle. */
-    fun adopt(messageId: String, content: String, incoming: ReplySpeaker): Boolean {
+    fun adopt(messageId: String, content: String, incoming: ReplySpeaker, from: VoiceBackend? = null): Boolean {
         val serial = activeSerial + 1
         val started = incoming.transferCallbacks(
             onStart = { if (activeSerial == serial) soundStarted(messageId) },
@@ -258,7 +258,7 @@ class ReadAloudController(
         activeSerial = serial; adoptedSerial = serial; activeStream = null
         if (speaker !== incoming) { val prev = speaker; speaker = incoming; prev.shutdown() }
         // It reads later replies too, each through its own chat's Hermes.
-        source = null
+        source = from
         incoming.backend = voice
         isPaused = incoming.isPaused
         speed = ReadAloudSpeed.closest(incoming.rate)
@@ -273,13 +273,13 @@ class ReadAloudController(
     /** Still on the reply it [adopt]ed: playing or paused, with nothing else read since. */
     val holdsAdopted: Boolean get() = nowReading != null && adoptedSerial == activeSerial
 
-    internal fun canHandBack(chat: ChatViewModel) =
-        speaker.isSpeaking && chat.state.value.messages.any { isActive(it.id) }
+    internal fun canHandBack(chat: ChatViewModel?, from: VoiceBackend?) =
+        source === from && (holdsAdopted || chat != null && speaker.isSpeaking && chat.state.value.messages.any { isActive(it.id) })
 
     /** Gives the adopted reply, or a reading in [chat], to the assistant without interrupting it. */
-    fun handBack(chat: ChatViewModel? = null, take: (messageId: String, text: String, speaker: ReplySpeaker) -> Boolean): Boolean {
+    fun handBack(chat: ChatViewModel? = null, from: VoiceBackend? = null, take: (messageId: String, text: String, speaker: ReplySpeaker) -> Boolean): Boolean {
         val reading = nowReading ?: return false
-        if (!holdsAdopted && (chat == null || !canHandBack(chat))) return false
+        if (!canHandBack(chat, from)) return false
         val stream = activeStream
         if (chat != null && stream != null && autoId != null) {
             // The full chat stops collecting while away. Finish the same stream, including words still to come.

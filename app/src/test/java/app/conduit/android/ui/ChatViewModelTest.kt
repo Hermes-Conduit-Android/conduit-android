@@ -2109,6 +2109,41 @@ class ChatViewModelTest {
     }
 
     @Test
+    fun `a late bubble save cannot cross sign-ins at the same URL or without credentials`() = runTest {
+        val conn = FakeConnection()
+        val missing = ChatViewModel.forStored(conn, stored)
+        assertFalse(missing.onOriginalDashboard)
+        conn.saved = Credentials("https://dash.example", null)
+        val chat = ChatViewModel.forStored(conn, stored)
+        assertTrue(chat.onOriginalDashboard)
+        chat.onComposerChange("private")
+        conn.resetBubbleDrafts()
+        chat.saveBubbleDraft()
+        assertFalse(chat.onOriginalDashboard)
+        assertTrue(conn.bubbleDrafts.isEmpty())
+    }
+
+    @Test
+    fun `a blank dashboard profile reopens a bubble as default`() = runTest {
+        val conn = FakeConnection().apply { saved = Credentials("https://dash.example", null, " ") }
+        val chat = ChatViewModel.forStored(conn, stored)
+        assertEquals("default", chat.activeProfile)
+        assertEquals("default", chat.bubbleProfile)
+    }
+
+    @Test
+    fun `a selected reply alone survives bubble dismissal`() = runTest {
+        val conn = FakeConnection().apply { saved = Credentials("https://dash.example", null) }
+        ChatViewModel.forStored(conn, stored).apply {
+            replyTo("Quoted answer")
+            saveBubbleDraft()
+        }
+        val reopened = ChatViewModel.forStored(conn, stored)
+        reopened.restoreBubbleDraft()
+        assertEquals("Quoted answer", reopened.replyReference.value?.text)
+    }
+
+    @Test
     fun `a bubble draft follows its original profile and a notification alias only once`() = runTest {
         val conn = FakeConnection()
         conn.saved = Credentials("https://dash.example", null, "work")
