@@ -717,7 +717,7 @@ class ReplySpeaker(
             if (!isActive()) return
             synchronized(this) { index = (index + if (forward) 1 else -1).coerceIn(0, sentences.size) }
             activeUtterance = null
-            runCatching { tts?.stop() }
+            if (deviceStream === this) runCatching { tts?.stop() }
             speakNext()
         }
 

@@ -290,7 +290,7 @@ internal fun SeekBar(
             )
             // The rest of the audio is still on its way.
             if (estimated) {
-                CircularProgressIndicator(Modifier.size(12.dp).semantics { contentDescription = tr("Loading") }, color = ConduitColors.Accent, strokeWidth = 1.5.dp)
+                CircularProgressIndicator(Modifier.size(12.dp).semantics { contentDescription = tr("Loading…") }, color = ConduitColors.Accent, strokeWidth = 1.5.dp)
             }
         }
     }

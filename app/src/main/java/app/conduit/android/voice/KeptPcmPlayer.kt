@@ -188,7 +188,7 @@ internal class KeptPcmPlayer(
             if (over) return
             // What the file has can be read back from there. Without that, only the unheard may stay.
             if (isFull(pcm16.size)) forget(kept)
-            if (isFull(pcm16.size)) stopKeeping()
+            val stoppedKeeping = isFull(pcm16.size) && stopKeeping()
             if (isFull(pcm16.size)) throw fail()
             memory.addLast(Part(arrived, pcm16))
             arrived += pcm16.size
@@ -197,7 +197,7 @@ internal class KeptPcmPlayer(
             val grows = millis(arrived) > expectedMs
             if (grows) expectedMs = (millis(arrived) * 11 / 10 / 1000 + 1) * 1000
             // Paused, nothing else tells that it can now be moved.
-            grows || (paused && arrived == pcm16.size.toLong())
+            stoppedKeeping || grows || (paused && arrived == pcm16.size.toLong())
         }
         if (tells) onChange()
     }
@@ -206,12 +206,12 @@ internal class KeptPcmPlayer(
 
     private fun forget(upTo: Long) { while ((memory.firstOrNull() ?: return).end <= upTo) memory.removeFirst() }
 
-    private fun stopKeeping() {
-        if (!keeps) return
+    private fun stopKeeping(): Boolean {
+        if (!keeps) return false
         keeps = false
         seek = null // It may lead to something that wasn't kept.
         forget(written)
-        onChange()
+        return true
     }
 
     private fun fail(error: IOException = IOException(tr("Could not play streamed audio."))): IOException =
@@ -389,7 +389,7 @@ internal class KeptPcmPlayer(
 
     private fun storageFailed(e: Exception) {
         Log.w(VOICE_LOG_TAG, "a reading can't be sought: ${e.javaClass.simpleName}")
-        lock.withLock { stopKeeping() }
+        if (lock.withLock { stopKeeping() }) onChange()
     }
 
     /** The other thread: copies what arrives to the file until the reading is over or all is kept. */
@@ -417,9 +417,14 @@ internal class KeptPcmPlayer(
         private const val DRY_MS = 300L
 
         /** Deleted as soon as it is open, so no way of ending, being killed included, leaves it behind. */
-        fun openFile(context: Context): FileChannel = FileChannel.open(
-            Files.createTempFile(context.cacheDir.toPath(), "conduit-read-aloud", ".pcm"),
-            StandardOpenOption.READ, StandardOpenOption.WRITE, StandardOpenOption.DELETE_ON_CLOSE,
-        )
+        fun openFile(context: Context): FileChannel {
+            val path = Files.createTempFile(context.cacheDir.toPath(), "conduit-read-aloud", ".pcm")
+            try {
+                return FileChannel.open(path, StandardOpenOption.READ, StandardOpenOption.WRITE, StandardOpenOption.DELETE_ON_CLOSE)
+            } catch (e: Exception) {
+                Files.deleteIfExists(path)
+                throw e
+            }
+        }
     }
 }

@@ -20,6 +20,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -92,7 +93,9 @@ fun ReadAloudPlayerBar(controller: ReadAloudController, modifier: Modifier = Mod
                     ReadAloudControls(controller)
                 }
             }
-            controller.progress?.let { ReadAloudSeek(controller, it) }
+            controller.progress?.let { progress ->
+                key(controller.nowReading?.messageId) { ReadAloudSeek(controller, progress) }
+            }
         }
     }
 }

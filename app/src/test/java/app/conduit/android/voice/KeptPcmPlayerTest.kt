@@ -245,6 +245,25 @@ class KeptPcmPlayerTest {
         storage.countDown()
     }
 
+    @Test fun `one packet that both ends seeking and extends the estimate tells once`() {
+        val storage = CountDownLatch(1)
+        val player = player(maxInMemory = 2_000) { storage.await(); KeptPcmPlayer.openFile(app) }
+        try {
+            player.expect(1_000)
+            player.enqueue(audio(0..99))
+            track.listen(100)
+            waitUntil("first write recorded") { player.progress?.positionMs == 100L }
+            player.pause()
+            val before = changes.get()
+            player.enqueue(audio(100..1099))
+            assertEquals(before + 1, changes.get())
+            assertEquals(0L, player.progress!!.reachMs)
+            assertTrue(player.progress!!.durationMs!! > 1_000L)
+        } finally {
+            storage.countDown()
+        }
+    }
+
     @Test fun `without storage it reads on to the end and can't be moved`() {
         val player = player { throw IOException("full") }; player.expect(5_000)
         player.arrive(0..299); track.listen(100)
