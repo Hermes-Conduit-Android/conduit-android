@@ -2095,6 +2095,42 @@ class ChatViewModelTest {
     }
 
     @Test
+    fun `a bubble draft follows its original profile and a notification alias only once`() = runTest {
+        val conn = FakeConnection()
+        conn.saved = Credentials("https://dash.example", null, "work")
+        val chat = ChatViewModel.forStored(conn, stored)
+        chat.onComposerChange("work draft")
+        conn.saved = conn.saved!!.copy(profile = "home")
+        chat.saveBubbleDraft()
+
+        val other = ChatViewModel.forStored(conn, stored)
+        other.restoreBubbleDraft()
+        assertEquals("", other.composer.value)
+        val tap = ChatViewModel.forStored(conn, "hook", profile = "work", alternateSessionIds = listOf(stored))
+        tap.restoreBubbleDraft()
+        assertEquals("work draft", tap.composer.value)
+        assertTrue(conn.bubbleDrafts.isEmpty())
+    }
+
+    @Test
+    fun `a spoken reply sends after reconnect recovers a failed open`() = runTest {
+        val conn = FakeConnection()
+        conn.resumeError = RpcSocketClosedException("offline")
+        val vm = ChatViewModel.forStored(conn, stored)
+        advanceUntilIdle()
+        vm.onComposerChange("typed")
+        conn.resumeError = null
+        conn.emitReconnected()
+        advanceUntilIdle()
+
+        vm.sendNotificationReply("spoken", spoken = true)
+        advanceUntilIdle()
+
+        assertEquals(listOf("live-$stored" to "spoken"), conn.sendCalls)
+        assertEquals("typed", vm.composer.value)
+    }
+
+    @Test
     fun `words sent to a chat left before it opened wait in the outbox`() = runTest {
         val conn = FakeConnection().apply { resumeHandler = { _, _ -> awaitCancellation() } }
         val vm = ChatViewModel.forStored(conn, stored)

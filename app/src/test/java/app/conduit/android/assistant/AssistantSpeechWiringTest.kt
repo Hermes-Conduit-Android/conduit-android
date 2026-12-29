@@ -469,6 +469,74 @@ class AssistantSpeechWiringTest {
         controller.pause().stop().destroy()
     }
 
+    private val draftFile = Attachment("id", "draft.pdf", "file:///draft.pdf", "application/pdf", AttachmentKind.Document)
+
+    private fun leaveDraft(): Pair<ChatViewModel, ActivityController<AssistantActivity>> {
+        allowBubble()
+        val store = ViewModelStore()
+        val chat = routeChat(store)
+        chat.send("Question")
+        chat.onComposerChange("Unsent")
+        chat.addAttachment(draftFile)
+        val controller = moveChat(chat)
+        store.clear()
+        return chat to controller
+    }
+
+    @Test fun `swiping up after Back returns the live chat before or after assistant destruction`() {
+        for (destroyFirst in listOf(false, true)) {
+            val (chat, controller) = leaveDraft()
+            comeBack(controller, button)
+            controller.get().openInConduit()
+            if (destroyFirst) controller.pause().stop().destroy()
+            val store = ViewModelStore()
+            val reopened = routeChat(store)
+            if (!destroyFirst) controller.pause().stop().destroy()
+            assertSame(chat, reopened)
+            assertEquals("Unsent", reopened.composer.value)
+            assertEquals(listOf(draftFile), reopened.attachments.value)
+            assertTrue(reopened.state.value.busy)
+            answer()
+            assertEquals("Take the sturdy ones.", reopened.state.value.messages.last().text)
+            store.clear()
+        }
+        assertEquals(2, connection.resumeCalls.size)
+        assertEquals(2, connection.sendCalls.size)
+    }
+
+    @Test fun `an unclaimed return releases the model but keeps the draft and file for its own chat`() {
+        val (chat, controller) = leaveDraft()
+        comeBack(controller, button)
+        controller.get().openInConduit()
+        controller.pause().stop().destroy()
+        assertNull(AssistantActivity.reclaimChatStore("8", "work", null))
+        pass(31_000)
+        assertTrue(chat.viewModelScope.coroutineContext.job.isCancelled)
+        val store = ViewModelStore()
+        val reopened = routeChat(store)
+        assertNotSame(chat, reopened)
+        assertEquals("Unsent", reopened.composer.value)
+        assertEquals(listOf(draftFile), reopened.attachments.value)
+        store.clear()
+    }
+
+    @Test fun `dismissing or replacing a bubble after Back saves the composer before destruction`() {
+        for (replace in listOf(false, true)) {
+            val (chat, controller) = leaveDraft()
+            val next = if (replace) moveChat(ChatViewModel.forStored(connection, "8")) else null
+            if (!replace) controller.get().closeOverlay()
+            val store = ViewModelStore()
+            val reopened = routeChat(store)
+            controller.destroy()
+            assertTrue(chat.viewModelScope.coroutineContext.job.isCancelled)
+            assertEquals("Unsent", reopened.composer.value)
+            assertEquals(listOf(draftFile), reopened.attachments.value)
+            next?.get()?.closeOverlay()
+            next?.destroy()
+            store.clear()
+        }
+    }
+
     @Test fun `held words go once across Back and reopening the chat from the list`() {
         allowBubble()
         val store = ViewModelStore()

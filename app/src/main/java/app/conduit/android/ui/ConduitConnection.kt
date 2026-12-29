@@ -1,5 +1,6 @@
 package app.conduit.android.ui
 
+import app.conduit.android.data.Attachment
 import app.conduit.android.data.BotWorkApi
 import app.conduit.android.data.BusyInputMode
 import app.conduit.android.data.ChatIds
@@ -48,6 +49,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
+
+data class BubbleDraft(val text: String, val files: List<Attachment>, val reply: ComposerReplyReference?)
 
 /** A pin change accepted in the chat menu or Chats > All. */
 data class ChatPinChange(val dashboard: String?, val profile: String, val id: String, val pinned: Boolean)
@@ -294,7 +297,13 @@ interface ConduitConnection {
 
     val chatPinChanges: MutableSharedFlow<ChatPinChange>
     /** Profile and session ID after a successful archive or deletion on this dashboard. */
-    val chatRemovals: Flow<Pair<String, String>>
+    val chatRemovals: MutableSharedFlow<Pair<String, String>>
+    val bubbleDrafts: MutableMap<Pair<String, String>, BubbleDraft>
+
+    suspend fun chatRemoved(profile: String, sessionId: String) {
+        bubbleDrafts.remove(profile to sessionId)
+        chatRemovals.emit(profile to sessionId)
+    }
 
     suspend fun setPinnedFromChat(sessionId: String, pinned: Boolean, profile: String) {
         val change = ChatPinChange(savedCredentials()?.baseUrl, profile, sessionId, pinned)
@@ -560,6 +569,7 @@ class ConnectionAdapter(val inner: Connection) : ConduitConnection {
     override val status: StateFlow<ConnectionStatus> get() = inner.status
     override val events: SharedFlow<StreamEvent> get() = inner.events
     override val chatPinChanges = MutableSharedFlow<ChatPinChange>()
+    override val bubbleDrafts = java.util.concurrent.ConcurrentHashMap<Pair<String, String>, BubbleDraft>()
     override val chatRemovals = MutableSharedFlow<Pair<String, String>>()
     override val reconnected: SharedFlow<Unit> get() = inner.reconnected
     override val lastError: StateFlow<app.conduit.android.net.AuthError?> get() = inner.lastError
@@ -692,7 +702,7 @@ class ConnectionAdapter(val inner: Connection) : ConduitConnection {
 
     override suspend fun setArchived(sessionId: String, archived: Boolean, profile: String) {
         inner.setArchived(sessionId, archived, profile)
-        if (archived) chatRemovals.emit(profile to sessionId)
+        if (archived) chatRemoved(profile, sessionId)
     }
 
     override suspend fun setUnread(sessionId: String, unread: Boolean, profile: String) =
@@ -700,7 +710,7 @@ class ConnectionAdapter(val inner: Connection) : ConduitConnection {
 
     override suspend fun deleteSession(sessionId: String, profile: String) {
         inner.deleteSession(sessionId, profile)
-        chatRemovals.emit(profile to sessionId)
+        chatRemoved(profile, sessionId)
     }
 
     override suspend fun doneIds(profile: String): Set<String> = inner.doneIds(profile)

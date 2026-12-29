@@ -125,9 +125,8 @@ class AssistantActivity : FragmentActivity() {
     private var isLeaving = false
     internal var startingInBubble by mutableStateOf(false); private set
     private var fromChat = false
-    private var chatStore: ViewModelStore? = null
+    private var retained: RetainedChat? = null
     private var closeJob: Job? = null
-    private var removalJob: Job? = null
     private var awayJob: Job? = null
     private var needsYou = false
     /** A card waits to be seen. One for a change to the phone doesn't stop Hermes, so it isn't in [needsYou]. */
@@ -241,8 +240,7 @@ class AssistantActivity : FragmentActivity() {
         stopVoiceForDismiss()
         fromChat = false
         closeJob?.cancel()
-        chatStore?.clear()
-        chatStore = null
+        releaseChat()
         clearVisibleChat()
         session = null
         errorMessage = null
@@ -320,7 +318,7 @@ class AssistantActivity : FragmentActivity() {
         activeSpeech = null
         activeTurn = null
         if (isFinishing) clearContext()
-        chatStore?.clear()
+        releaseChat()
         if (live?.get() === this) live = null
         super.onDestroy()
     }
@@ -865,6 +863,8 @@ class AssistantActivity : FragmentActivity() {
             chatInConduit = chat?.ids?.stored?.takeIf { it.isNotBlank() }?.let { ChatInConduit(it, profile, far?.id ?: app?.dashboardRegistry?.activeId()) }
         }
         stopVoiceForDismiss()
+        retained?.let(::handBack)
+        retained = null
         if (startVoiceCall) VoiceLaunch.request(profile = profile, dashboardId = app?.dashboardRegistry?.activeId(), sessionId = targetSessionId)
         runCatching {
             if (far != null) {
@@ -888,7 +888,20 @@ class AssistantActivity : FragmentActivity() {
     }
 
     internal fun stopVoiceForDismiss() { activeDictation?.close(); bubbleDictation?.close(); activeTurn?.end(); activeSpeech?.stop(); setVoiceActive(false); endAway() }
-    internal fun closeOverlay() { if (!isFinishing) { clearVisibleChat(); stopVoiceForDismiss(); clearContext(); finish(); syncKeepScreenOn() } }
+    private fun releaseChat() {
+        retained?.release()
+        retained = null
+    }
+
+    internal fun closeOverlay() {
+        if (isFinishing) return
+        clearVisibleChat()
+        stopVoiceForDismiss()
+        releaseChat()
+        clearContext()
+        finish()
+        syncKeepScreenOn()
+    }
 
     private fun syncKeepScreenOn() =
         if (visibleChatStarted && gate == AssistantGate.Ready && !isFinishing && !isDestroyed) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -946,24 +959,50 @@ class AssistantActivity : FragmentActivity() {
         private const val EXTRA_LAUNCH_ID = "assistant_launch_id"
         private var live: WeakReference<AssistantActivity>? = null
 
+        private class RetainedChat(val chat: ChatViewModel, val far: KeptDashboard?, val store: ViewModelStore) {
+            val removal = chat.watchRemoval()
+            var expiry: Job? = null
+
+            fun release() {
+                chat.saveBubbleDraft()
+                store.clear()
+            }
+        }
+
+        /** MainActivity can open the route on either side of onDestroy, or follow another link instead. */
+        private var returning: RetainedChat? = null
+
+        private fun handBack(held: RetainedChat) {
+            returning?.release()
+            returning = held
+            held.expiry = held.chat.viewModelScope.launch {
+                withTimeoutOrNull(30_000) { held.chat.closed.first { it } }
+                if (returning === held) {
+                    returning = null
+                    held.release()
+                }
+            }
+        }
+
         /** The route is going away. Take its store before navigation cancels the chat's work. */
         internal fun takeChatStore(chat: ChatViewModel, store: ViewModelStore): Boolean {
             val activity = live?.get() ?: return false
-            if (activity.isFinishing || activity.session?.chat !== chat || chat.closed.value) return false
-            activity.chatStore = store
-            activity.removalJob = chat.watchRemoval()
+            val current = activity.session ?: return false
+            if (activity.isFinishing || current.chat !== chat || chat.closed.value) return false
+            activity.retained = RetainedChat(chat, current.far, store)
             return true
         }
 
-        /** Reopening the chat from the list shares the same turn again. */
         internal fun reclaimChatStore(stored: String, profile: String, far: KeptDashboard?): ViewModelStore? {
-            val activity = live?.get() ?: return null
-            val current = activity.session ?: return null
-            if (activity.isFinishing || current.far !== far || current.profile != profile || current.chat.closed.value ||
-                stored !in current.chat.trackedSessionIds()
-            ) return null
-            activity.removalJob?.cancel()
-            return activity.chatStore.also { activity.chatStore = null }
+            val activity = live?.get()
+            val held = listOfNotNull(returning, activity?.retained).firstOrNull {
+                it.far === far && it.chat.onOriginalDashboard && it.chat.bubbleProfile == profile && !it.chat.closed.value &&
+                    stored in it.chat.trackedSessionIds()
+            } ?: return null
+            if (held === returning) returning = null else activity?.retained = null
+            held.expiry?.cancel()
+            held.removal.cancel()
+            return held.store
         }
 
         /** Only the one-use key crosses the exported activity boundary. */
@@ -993,6 +1032,8 @@ class AssistantActivity : FragmentActivity() {
         fun endMinimised() {
             val end = {
                 pendingBubble = null
+                returning?.release()
+                returning = null
                 live?.get()?.takeIf { it.isBehind || it.startingInBubble }?.closeOverlay()
                 Unit
             }

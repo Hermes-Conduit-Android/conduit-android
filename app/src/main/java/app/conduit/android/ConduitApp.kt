@@ -1136,6 +1136,7 @@ class ConduitApp : Application() {
         )
         connection.onSignedOut = {
             AssistantActivity.endMinimised()
+            conduitConnection.bubbleDrafts.clear()
             lastKnownBotProfiles = emptyList()
             lastPluginCapabilities = null
             botWorkStore.switchDashboard()
@@ -1182,6 +1183,7 @@ class ConduitApp : Application() {
         }
         connection.onDashboardChanged = {
             AssistantActivity.endMinimised()
+            conduitConnection.bubbleDrafts.clear()
             lastKnownBotProfiles = emptyList()
             lastPluginCapabilities = null
             botWorkStore.switchDashboard()

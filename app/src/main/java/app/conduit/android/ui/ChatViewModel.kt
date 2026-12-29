@@ -441,9 +441,29 @@ class ChatViewModel(
     /** true once the chat was archived or deleted: the screen leaves it. */
     val closed: StateFlow<Boolean> = _closed.asStateFlow()
 
+    // The connection may already have switched profiles by the time the bubble closes.
+    internal val bubbleProfile get() = cacheProfile ?: activeProfile
+    internal val onOriginalDashboard get() = cacheDashboard == connection.savedCredentials()?.baseUrl
+
+    /** When the bubble closes after Back, only the unsent composer needs to stay. */
+    internal fun saveBubbleDraft() {
+        if (closed.value || !onOriginalDashboard) return
+        if (composer.value.isEmpty() && attachments.value.isEmpty()) return
+        connection.bubbleDrafts[bubbleProfile to ids.stored] = BubbleDraft(composer.value, attachments.value, replyReference.value)
+    }
+
+    internal fun restoreBubbleDraft() {
+        val drafts = connection.bubbleDrafts
+        if (drafts.isEmpty()) return
+        val draft = trackedSessionIds().firstNotNullOfOrNull { drafts.remove(bubbleProfile to it) } ?: return
+        setComposer(if (composer.value.isEmpty()) draft.text else mergeComposerDraft(composer.value, draft.text))
+        _attachments.value = draft.files
+        _replyReference.value = draft.reply
+    }
+
     /** After Back, the chat can be archived or deleted from the list. */
     internal fun watchRemoval() = viewModelScope.launch {
-        connection.chatRemovals.first { (profile, id) -> profile == activeProfile && id in trackedSessionIds() }
+        connection.chatRemovals.first { (profile, id) -> profile == bubbleProfile && id in trackedSessionIds() }
         _closed.value = true
     }
 
@@ -1517,7 +1537,7 @@ class ChatViewModel(
         fun outbound() = withMiniAppGuidance(BotMentions.middlewareAnnotation(words, mentionRoster, cacheProfile) ?: words)
         viewModelScope.launch {
             val opened = try {
-                openedChat.await()
+                awaitOpen()
             } catch (t: CancellationException) {
                 // The person left before the chat opened: the words wait in the outbox, as typed ones do.
                 if (cacheDashboard == null || connection.savedCredentials()?.baseUrl == cacheDashboard) {

@@ -2380,7 +2380,9 @@ private fun signInVmFactory(app: ConduitApp, connection: ConduitConnection, star
 
 /** Keep the live turn and its queued sends together when the assistant outlasts this route. */
 internal class RouteChat(private val store: ViewModelStore, create: () -> ChatViewModel) : ViewModel() {
-    val chat = ViewModelProvider(store, viewModelFactory { initializer { create() } })[ChatViewModel::class.java]
+    val chat = ViewModelProvider(store, viewModelFactory {
+        initializer { create().also { it.restoreBubbleDraft() } }
+    })[ChatViewModel::class.java]
 
     override fun onCleared() {
         if (!AssistantActivity.takeChatStore(chat, store)) store.clear()
