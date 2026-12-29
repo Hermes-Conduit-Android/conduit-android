@@ -1,20 +1,27 @@
 package app.conduit.android.assistant
 
 import android.app.Application
+import android.os.Looper
+import android.speech.tts.UtteranceProgressListener
 import app.conduit.android.voice.ReplySpeaker
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.util.ReflectionHelpers
 
 internal class FakeSpeaker(private val handedOver: ReplySpeaker? = null) : AssistantReplySpeaker {
     data class Call(val text: String, val useHermes: Boolean, val rate: Float)
     val calls = mutableListOf<Call>(); var stopCount = 0; var shutdownCount = 0; var pauseCount = 0; var resumeCount = 0
     var onResume: () -> Unit = {}
+    var onFinish: () -> Unit = {}
     /** Off, sound starts only with [startSound], as when a Hermes voice is still being made. */
     var startsAtOnce = true
+    var drained: Long? = null
+    override fun drainedPosition(previous: Long?) = drained
     private var onStart: (() -> Unit)? = null
     private var onEnd: ((ReplySpeaker.Outcome) -> Unit)? = null
 
@@ -28,7 +35,7 @@ internal class FakeSpeaker(private val handedOver: ReplySpeaker? = null) : Assis
         if (startsAtOnce) startSound()
         return object : AssistantReplySpeaker.Words {
             override fun append(text: String) { if (takesWords) calls[mine] = calls[mine].copy(text = calls[mine].text + text) }
-            override fun finish() { if (mine == calls.lastIndex) takesWords = false }
+            override fun finish() { if (mine == calls.lastIndex) { takesWords = false; onFinish() } }
         }
     }
     fun startSound() { val cb = onStart; onStart = null; cb?.invoke() }
@@ -44,6 +51,74 @@ internal class FakeSpeaker(private val handedOver: ReplySpeaker? = null) : Assis
 @Config(sdk = [35], application = Application::class)
 class AssistantSpeechTest {
     private val real = ReplySpeaker(RuntimeEnvironment.getApplication()) { null }
+
+    @Test fun `a voice already caught up can finish immediately when the turn ends`() {
+        val speaker = FakeSpeaker()
+        val speech = AssistantSpeech(speaker)
+        speaker.onFinish = { speaker.finish() }
+        speech.speak("One.", false, 1f, isWhole = false).finish()
+        assertEquals(AssistantSpeech.Result.Heard, speech.result)
+    }
+
+    @Test fun `a caught up voice can finish inside pauseWriting before the turn ends`() {
+        val speaker = FakeSpeaker()
+        val speech = AssistantSpeech(speaker)
+        speaker.onFinish = { speaker.finish() }
+        val reply = speech.speak("One.", false, 1f, isWhole = false)
+        reply.pauseWriting()
+        assertEquals(AssistantSpeech.Result.Heard, speech.result)
+        reply.append(" Two."); reply.finish()
+        assertEquals(listOf("One.", " Two."), speaker.calls.map { it.text })
+        assertEquals(AssistantSpeech.Result.Heard, speech.result)
+    }
+
+    @Test fun `only a requested stop counts as stopping the reply`() {
+        val speaker = FakeSpeaker()
+        val speech = AssistantSpeech(speaker)
+        speech.speak("One.", false, 1f)
+        speaker.finish(ReplySpeaker.Outcome.Stopped)
+        assertEquals(AssistantSpeech.Result.Failed, speech.result)
+        speech.speak("Two.", false, 1f)
+        speech.stop()
+        assertEquals(AssistantSpeech.Result.Stopped, speech.result)
+        speaker.startsAtOnce = false
+        speech.speak("Three.", false, 1f)
+        speaker.finish()
+        assertEquals(AssistantSpeech.Result.Silent, speech.result)
+    }
+
+    @Test fun `a gap lasts a second and never changes the held voice`() {
+        val speaker = FakeSpeaker()
+        val speech = AssistantSpeech(speaker)
+        speech.speak("One.", true, 1f, isWhole = false)
+        speaker.drained = 20
+        assertFalse(speech.isDry(0)); assertFalse(speech.isDry(999))
+        speaker.drained = null
+        assertFalse(speech.isDry(1_000))
+        speaker.drained = 30
+        assertFalse(speech.isDry(1_100)); assertTrue(speech.isDry(2_100))
+        assertEquals(AssistantSpeech.State.Playing, speech.state)
+        speaker.drained = null
+        assertFalse(speech.isDry(2_101))
+        assertEquals(0, speaker.stopCount + speaker.pauseCount + speaker.resumeCount)
+    }
+
+    @Test fun `the phone voice reports a gap between utterance callbacks`() {
+        val speech = AssistantSpeech(real.forAssistant())
+        try {
+            speech.speak("One.", false, 1f, isWhole = false)
+            val stream = ReflectionHelpers.getField<Any>(real, "deviceStream")
+            val listener = ReflectionHelpers.getField<UtteranceProgressListener>(real, "utteranceListener")
+            ReflectionHelpers.setField(stream, "activeUtterance", "one")
+            listener.onStart("one"); shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(AssistantSpeech.State.Playing, speech.state)
+            listener.onDone("one"); shadowOf(Looper.getMainLooper()).idle()
+            assertFalse(speech.isDry(0)); assertTrue(speech.isDry(1_000))
+            ReflectionHelpers.setField(stream, "activeUtterance", "two")
+            listener.onStart("two"); shadowOf(Looper.getMainLooper()).idle()
+            assertFalse(speech.isDry(1_100))
+        } finally { speech.shutdown() }
+    }
 
     @Test fun `a new reply replaces the last without reporting it ended`() {
         val speaker = FakeSpeaker(); val speech = AssistantSpeech(speaker); val ended = mutableListOf<ReplySpeaker.Outcome>()

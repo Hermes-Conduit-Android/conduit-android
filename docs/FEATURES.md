@@ -2258,30 +2258,44 @@ releases that hold.
 - **Floating bubble.** Off by default, under **Digital assistant** settings.
   With it on and Android's **Display over other apps** allowed, leaving a chat
   that has something in it leaves a small bubble with the bot's picture on top
-  of other apps, also when no reply is playing. The **Minimize to bubble**
-  button, or a tap outside the assistant, shrinks it into the bubble. Hold the bubble or use the assistant button to
-  come back to the same chat, also after swiping up into Conduit while that reply is still
-  playing or paused; with **Voice** as the starting mode it listens
-  straight away unless a reply is playing or paused. Its ring shows when
-  Hermes is thinking, speaking, paused or needs you, and a dot marks an answer
-  you haven't opened; it never shows the reply. Drag it to either side, where
-  it stays, or to the bottom to close the chat and end the reply. It fades
-  slightly when nothing is happening, stays still with Battery Saver or
-  animations off, and hides while the phone is locked and on screens that
-  don't allow bubbles. Without the permission, replies carry on as above.
+  of other apps, even when no reply is playing. **Minimize to bubble** works
+  in an empty chat too. Leaving an empty assistant any other way closes it.
+  Hold the bubble or use the assistant button to come back to the same chat,
+  even after swiping up into Conduit while a reply is playing or paused.
+  With **Voice** as the starting mode it listens straight away unless a reply
+  is playing or paused. Drag the bubble to either side, where it stays, or to
+  the bottom to close the chat and end the reply. It hides while the phone is
+  locked and on screens that don't allow bubbles. Without the permission,
+  replies carry on as above.
+- **Bubble states.** The picture alone means ready. A purple ring with three
+  dots means Hermes is thinking, including a break of about a second or more
+  between spoken parts of an answer. Yellow waves mean speaking
+  and pale yellow bars mean paused. An orange question mark pulses twice when
+  Hermes needs you. A green check marks an answer you haven't heard in full,
+  such as a silent typed reply, a picture or a reply the voice couldn't finish.
+  Stopping it yourself leaves no check. A red exclamation mark signals a
+  microphone failure, a failed turn or a failed voice with no answer to show.
+  Opening the panel or starting a new turn clears the check or error. If the
+  connection drops for about three seconds, the bubble also turns red until
+  it reconnects. It stays yellow while you can still hear the reply. Tap
+  orange, green or red to open the panel. The bubble never shows the reply
+  and stays still with animations off, Battery Saver on or the screen off.
 - **Tap the bubble to talk.** One tap listens for one turn, sends it to the same
   chat and reads the answer aloud, while the assistant stays small. The ring
-  turns thick and blue with a microphone beside it from the moment of the tap,
-  at full strength once the microphone is ready, and swells with your voice.
+  and microphone start pale blue. A thin blue ring means the microphone is
+  ready. When it hears speech, the ring thickens and pulses. With animations
+  off or Battery Saver on, it thickens without pulsing.
   Tap again to stop. A tap while a reply is playing pauses it to listen; after
   stopping or silence it stays paused, for the media controls or the assistant
   to resume. The microphone never comes back on by itself, and an answer that
   arrives while you talk waits, paused. Said while Hermes is still answering,
   new words are sent once it has finished, and only their answer is read. A tap
   opens the assistant instead when Hermes needs an approval or an answer, when a
-  change to your phone waits for your OK, or when the microphone can't be used
-  out of sight. Locking the phone, turning the
-  screen off, opening the assistant or closing the bubble stops listening.
+  change to your phone waits for your OK, or when Conduit needs microphone
+  permission. If the microphone can't start or stops working while you talk,
+  the bubble turns red and stays in place. Tap it to see what went wrong.
+  Locking the phone, turning the screen off, opening the assistant or closing
+  the bubble stops listening.
   Android may show a small **Listening** notification while the microphone is on.
 - **One voice at a time.** A spoken reply, from the assistant or Read Aloud,
   pauses other apps' music and gives it back. After a phone call or navigation

@@ -654,7 +654,10 @@ plus the translucent `AssistantActivity` (`ACTION_ASSIST`/`ACTION_VOICE_COMMAND`
   setting is on and Android's permission is given; a hold brings the waiting task forward. Minimizing shows it at
   once, for the overlay to shrink into, and counts as out of sight before Android stops the activity. After a swipe up, `ReadAloudController.handBack` returns the speaker it
   adopted: a new assistant then opens the stored chat instead of a fresh one. The picture comes from
-  `NotificationAvatarCache` and is drawn once; only the ring redraws, and only while thinking, speaking or hearing a voice with motion allowed.
+  `NotificationAvatarCache` and is drawn once. The ring and badge share a view. Only the ring moves, including two pulses
+  when a card needs attention. Throughout reply playback, the bubble checks the PCM queue and
+  playback head or the phone's utterance callbacks. A second without more sound changes only the bubble to thinking.
+  The voice loop and media controls still see the same playing reply.
   Android hides the window on the lock screen and wherever an app refuses overlays.
 - **Talking from the bubble.** `AssistantActivity.bubbleTapped` runs `AssistantDictationController.talk`: one capture while away,
   which `listen()` still refuses everywhere else. The keyboard view has a controller too, active only for this. Android silences
@@ -662,8 +665,8 @@ plus the translucent `AssistantActivity` (`ACTION_ASSIST`/`ACTION_VOICE_COMMAND`
   so each capture runs under `BubbleMicrophoneService`, a `microphone` foreground service. An app may start one from the
   background only in a few cases, among them a visible window, which the tapped bubble is; being the default assistant isn't
   needed. The service checks `OPSTR_RECORD_AUDIO` before anything listens, as a refusal is an exception only from Android 14.
-  Refused, or if the recognizer fails, the assistant opens. `syncReply` stops the service with the capture and keeps a reply that
-  arrives meanwhile paused.
+  Missing microphone permission opens the assistant. A service or dictation failure leaves the bubble red and saves
+  the reason for the panel. `syncReply` stops the service with the capture and keeps a reply that arrives meanwhile paused.
 - **Reply playback.** `voice/ReplyPlayback.kt` is the one owner in front of the assistant's reply and `ReadAloudController`:
   audio focus, one voice at a time, and the state that
   `voice/ReplyMediaService.kt` shows. After a temporary focus loss, only an explicit handoff of the same

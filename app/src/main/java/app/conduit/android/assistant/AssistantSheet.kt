@@ -129,20 +129,21 @@ internal fun AssistantOverlay(activity: AssistantActivity) {
     if (gate == AssistantGate.Checking) { Box(Modifier.fillMaxSize()); return }
     val chat = activity.session?.chat
     val hasMessages by remember(chat) { chat?.state?.map { it.messages.isNotEmpty() }?.distinctUntilChanged() ?: flowOf(false) }.collectAsStateWithLifecycle(false)
-    val leavesBubble = activity.bubbleAllowed && hasMessages && !activity.lockScreenMode && gate == AssistantGate.Ready
+    val canMinimize = activity.bubbleAllowed && !activity.lockScreenMode && gate == AssistantGate.Ready
+    val leavesBubble = canMinimize && hasMessages
 
     AssistantScaffold(
         visible, reduceMotion, if (leavesBubble) requestMinimise else requestDismiss,
         closeLabel = if (leavesBubble) tr("Minimize assistant") else tr("Close assistant"),
         onSwipeUp = if (gate == AssistantGate.Ready) activity::openInConduit else null,
         triggerGeneration = gen, emphasizeTrigger = gate == AssistantGate.Ready,
-        shrinksTo = if (minimising && leavesBubble && !reduceMotion) activity.assistantPrefs.run { TransformOrigin(if (bubbleOnLeft) 0f else 1f, bubbleHeight * 0.9f) } else null,
+        shrinksTo = if (minimising && canMinimize && !reduceMotion) activity.assistantPrefs.run { TransformOrigin(if (bubbleOnLeft) 0f else 1f, bubbleHeight * 0.9f) } else null,
     ) {
         Crossfade(targetState = gate, animationSpec = ConduitMotion.settleSpec(reduceMotion), label = "assistantStage") { g ->
             when (g) {
                 AssistantGate.SignedOut -> AssistantGateBody(tr("Conduit isn't signed in"), tr("Sign in to Conduit to use the assistant."), tr("Open Conduit"), activity::openInConduit, requestDismiss)
                 AssistantGate.Locked -> AssistantGateBody(tr("Unlock Conduit"), tr("Unlock with biometrics to use the assistant."), tr("Unlock Conduit"), activity::unlock, requestDismiss, enabled = !activity.unlocking)
-                AssistantGate.Ready -> AssistantReadyContent(activity, reduceMotion, leavesBubble, requestDismiss, requestMinimise)
+                AssistantGate.Ready -> AssistantReadyContent(activity, reduceMotion, canMinimize, requestDismiss, requestMinimise)
                 AssistantGate.Checking -> Unit
             }
         }
@@ -456,7 +457,7 @@ private fun AssistantReadyContent(activity: AssistantActivity, reduceMotion: Boo
                 }
             },
             // The turn first: Hermes can still send words before it stops, and they would be read out.
-            onStopChat = { turn.end(); speech.stop(); chat.stop() },
+            onStopChat = { activity.stopReply(); chat.stop() },
             onAnswerPhoneChange = { batch, ok -> if (!lock && batch.isNotEmpty()) { staleApprovalNotice = null; phoneController.answerChanges(batch, ok) } },
             onUndoAutoAdded = { visibleAutoAdded?.let { phoneController.undoAutoAdded(it) } },
             onDismissAutoAdded = { visibleAutoAdded?.let { phoneController.dismissAutoAdded(it) } },
