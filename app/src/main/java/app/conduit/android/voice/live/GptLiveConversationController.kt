@@ -552,7 +552,11 @@ class GptLiveConversationController(
             if (!live.append(lead + notice.text, notice.channel, delegation)) return
             notices.removeFirst()
             if (notice.isResult) untold += notice
-            if (notice.channel == GptLiveProtocol.Channel.Speakable) awaitingSpeechUntil = now() + SPEECH_GRACE_MS
+            if (notice.channel == GptLiveProtocol.Channel.Speakable) {
+                awaitingSpeechUntil = now() + SPEECH_GRACE_MS
+                // What the model says next answers this, not the opening.
+                openingSent = false
+            }
         }
     }
 

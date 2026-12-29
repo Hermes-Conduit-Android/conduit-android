@@ -178,6 +178,8 @@ class GeminiLiveConversationController(
             microphone = mic
         }
         if (state == VoiceState.Thinking && !isBusyWithHermes()) state = VoiceState.Listening
+        // A turn the last connection was in the middle of never completes on this one.
+        modelDone = true
         // Again only if the model never began it on an earlier connection. Hermes' notes wait behind it.
         callOpening?.takeIf { !it.said }?.let {
             session?.send(GeminiLiveProtocol.textTurnMessage(it.openingTurn))
@@ -190,12 +192,14 @@ class GeminiLiveConversationController(
                 flushNotices()
             }
         }
-        flushNotices()
+        if (!speaker.isPlaying) speakerDrained()
     }
 
     override fun onReconnecting() {
         if (!isActive) return
         isConnecting = true
+        // What the user was saying went with the connection.
+        userSpeaking = false
         openingSent = false
         openingWait?.cancel()
     }
@@ -206,6 +210,8 @@ class GeminiLiveConversationController(
         if (!isActive) return
         when (event) {
             is GeminiLiveProtocol.ServerEvent.Audio -> {
+                // An empty frame plays nothing, so the model hasn't begun to speak.
+                if (event.pcm.isEmpty()) return
                 if (openingSent) callOpening?.said = true
                 openingWait?.cancel()
                 if (!isOutputMuted) speaker.play(event.pcm, event.sampleRate)
@@ -222,8 +228,10 @@ class GeminiLiveConversationController(
                 repliedOpen = false
             }
             is GeminiLiveProtocol.ServerEvent.OutputTranscription -> {
-                if (openingSent) callOpening?.said = true
-                openingWait?.cancel()
+                if (event.text.isNotBlank()) {
+                    if (openingSent) callOpening?.said = true
+                    openingWait?.cancel()
+                }
                 if (!repliedOpen) { lastReply = ""; repliedOpen = true }
                 lastReply += event.text
                 heardOpen = false
@@ -333,6 +341,8 @@ class GeminiLiveConversationController(
             if (next.turnComplete) {
                 live.send(GeminiLiveProtocol.textTurnMessage(next.text))
                 modelDone = false
+                // What the model says next answers this, not the opening.
+                openingSent = false
                 break
             } else {
                 live.send(GeminiLiveProtocol.contextNoteMessage(next.text))

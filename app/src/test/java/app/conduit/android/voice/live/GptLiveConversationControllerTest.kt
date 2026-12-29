@@ -706,6 +706,23 @@ class GptLiveConversationControllerTest {
         assertEquals(2, openings())
     }
 
+    @Test fun anAnswerToHermesReplyIsNotTheOpening() = call(opening = opening()) {
+        peer.started()
+        peer.user("check my mail")
+        peer.delegation("d1")
+        advanceTimeBy(10_000)
+        chat.reply("Two new messages.")
+        advanceTimeBy(1_000)
+        assertTrue(spoken().contains("Two new messages."))
+        peer.model("You have two new messages.")
+        advanceTimeBy(5_000)
+        assertEquals(1, openings())
+        peer.listener.onDisconnected()
+        peer.started()
+        advanceTimeBy(1_000)
+        assertEquals(2, openings())
+    }
+
     @Test fun aCallTheUserStartsHasNoOpening() = call {
         peer.started()
         advanceTimeBy(5_000)
