@@ -2310,6 +2310,16 @@ releases that hold.
   prompt, the reply resumes even if you moved between the assistant and Read
   Aloud during the interruption. It stays paused if you press Pause, another
   app takes over or you unplug the headphones. Read Aloud has the same media controls.
+- **Move about in a reply being read (not on iOS).** Read Aloud's player bar has
+  **Back 15 seconds**, **Forward 15 seconds** and a bar to drag, there from the tap
+  on. Until all of the speech has arrived the length is an estimate, shown with a
+  "~" and a small loading sign, and the reading moves only as far as what has
+  arrived. Switching replies cancels a drag in progress. The media controls,
+  also on the lock screen, have the same bar and buttons. With the phone's own
+  voice the buttons move by a sentence and there is no bar, as Android doesn't
+  give Conduit that audio. Streamed speech is kept in a temporary file only while it is
+  being read; if the phone has no room for it, the reading goes on but
+  can't be moved. A reply taken over from the assistant wasn't kept, so it has none.
 - **Ask about the screen (opt-in per turn).** When **Offer screen context** is
   on, both the voice and keyboard views show **Screenshot** and **Screen text**
   buttons above the chat for content delivered by the system assist framework
