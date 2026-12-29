@@ -78,7 +78,6 @@ class VoiceListener(
     private var hearing = false
     /** Between Android's start and end of speech: it need not report any words in that time. */
     private var speaking = false
-    private var lastVoiceAt = 0L
 
     /** The pause that ends this turn when the person chose a longer one than the engine's own. */
     private var longPauseMillis: Long? = null
@@ -163,6 +162,8 @@ class VoiceListener(
 
     private fun destroyRecognizer(): Boolean {
         val current = recognizer ?: return false
+        cancelTurnTimers()
+        reportReady(false)
         stopHearing()
         lastDestroyAt = SystemClock.elapsedRealtime()
         recognizer = null
@@ -273,14 +274,17 @@ class VoiceListener(
         scheduleSettle(gen, delayMillis, bounded = true)
     }
 
-    private fun resetIdleStop(gen: Long) {
+    private fun resetIdleStop(gen: Long, delay: Long = longPauseMillis ?: PARTIAL_IDLE_STOP_MILLIS) {
         idleStopRunnable?.let(handler::removeCallbacks)
         val runnable = Runnable {
             idleStopRunnable = null
-            if (gen == generation && isListening && !isManual) stopAndSettle(gen, END_OF_SPEECH_SETTLE_MILLIS)
+            if (gen == generation && isListening && !isManual) {
+                turnReleased = true
+                stopAndSettle(gen, END_OF_SPEECH_SETTLE_MILLIS)
+            }
         }
         idleStopRunnable = runnable
-        handler.postDelayed(runnable, longPauseMillis ?: PARTIAL_IDLE_STOP_MILLIS)
+        handler.postDelayed(runnable, delay)
     }
 
     /**
@@ -291,7 +295,7 @@ class VoiceListener(
     private fun endedDuringLongPause(gen: Long): Boolean {
         stopHearing()
         when {
-            longPauseMillis == null -> return false
+            longPauseMillis == null || lastEmittedPartial.isEmpty() || turnReleased -> return false
             settleRunnable != null -> finishTranscriptOrSilence(gen)
             idleStopRunnable == null -> return false
             else -> {
@@ -307,7 +311,7 @@ class VoiceListener(
     /** One for all, and with a cancel first: a second or late error must not start a session over an open one. */
     private val listenAgainRunnable = Runnable {
         // If it can't start, the pause still ends the turn with the words so far.
-        if (settleRunnable == null) runCatching {
+        if (!turnReleased && settleRunnable == null) runCatching {
             attemptStartedAt = SystemClock.elapsedRealtime()
             recognizer?.cancel()
             recognizer?.startListening(intent(activeCustomWords, manual = false))
@@ -337,24 +341,26 @@ class VoiceListener(
     private var manualStopped = false
     private var readyReported = false
 
-    /** [voice] is whether this moment has a voice in it; short gaps between words still count as hearing. */
-    private fun reportHearing(voice: Boolean, holdMillis: Long = HEARING_HOLD_MILLIS) {
-        val now = SystemClock.elapsedRealtime()
-        if (voice) lastVoiceAt = now
-        val hears = lastVoiceAt > 0L && now - lastVoiceAt < holdMillis
-        if (hears == hearing) return
-        hearing = hears
-        onHearing?.invoke(hears)
+    /** A missing callback must not leave the listening indicator pulsing. */
+    private val hearingEnds = Runnable {
+        if (hearing) {
+            hearing = false
+            onHearing?.invoke(false)
+        }
     }
 
-    /** Words can arrive after the last level: hearing still has to end by itself. */
-    private val hearingEnds = Runnable { reportHearing(speaking, RECOGNIZER_HEARING_HOLD_MILLIS) }
+    private fun reportVoice(holdMillis: Long) {
+        handler.removeCallbacks(hearingEnds)
+        handler.postDelayed(hearingEnds, holdMillis)
+        if (hearing) return
+        hearing = true
+        onHearing?.invoke(true)
+    }
 
     private fun stopHearing() {
         handler.removeCallbacks(hearingEnds)
         speaking = false
-        lastVoiceAt = 0L
-        reportHearing(false)
+        hearingEnds.run()
     }
 
     private fun reportReady(ready: Boolean) {
@@ -402,40 +408,58 @@ class VoiceListener(
         }
         recognizer = r
         r.setRecognitionListener(object : RecognitionListener {
+            private val stale get() = gen != generation || recognizer !== r
+            private var lastRms = 0f
+
+            // A final-only recognizer may never send words until asked to stop.
+            // A changing voice can keep it open for as long as the person talks.
+            private fun voiceActivity() {
+                if (!manual && !heardWords && !turnReleased && settleRunnable == null) {
+                    resetIdleStop(gen, SpeechDetector.NO_SPEECH_TIMEOUT_MILLIS)
+                }
+                reportVoice(3_500)
+            }
+
             override fun onReadyForSpeech(params: Bundle?) {
-                if (gen != generation) return
+                if (stale) return
                 val now = SystemClock.elapsedRealtime()
+                if (!manual && !heardWords && idleStopRunnable == null && settleRunnable == null) {
+                    resetIdleStop(gen, SpeechDetector.NO_SPEECH_TIMEOUT_MILLIS)
+                }
                 readyForSpeechAt = now
                 Log.i(VOICE_LOG_TAG, "onReadyForSpeech maker=${maker.name} bindMs=${(now - attemptStartedAt).coerceAtLeast(0L)}")
                 reportReady(true)
             }
             override fun onBeginningOfSpeech() {
-                if (gen != generation) return
+                if (stale || speaking) return
                 reportReady(true)
+                if (readyForSpeechAt == 0L) readyForSpeechAt = SystemClock.elapsedRealtime()
                 speaking = true
-                reportHearing(true, RECOGNIZER_HEARING_HOLD_MILLIS)
+                voiceActivity()
             }
             override fun onRmsChanged(rmsdB: Float) {
-                if (gen != generation) return
+                if (stale) return
                 onLevel?.invoke(((rmsdB + 2f) / 12f).coerceIn(0f, 1f))
-                reportHearing(speaking, RECOGNIZER_HEARING_HOLD_MILLIS)
+                if (speaking && kotlin.math.abs(rmsdB - lastRms) >= 3f) {
+                    lastRms = rmsdB
+                    if (rmsdB > 0f) voiceActivity()
+                }
             }
             override fun onBufferReceived(buffer: ByteArray?) = Unit
             override fun onEndOfSpeech() {
-                if (gen == generation) stopHearing()
-                if (gen != generation || manual || !heardWords || longPauseMillis != null) return
+                if (stale) return
+                stopHearing()
+                if (manual || !heardWords || longPauseMillis != null) return
                 idleStopRunnable?.let(handler::removeCallbacks); idleStopRunnable = null
                 scheduleSettle(gen, END_OF_SPEECH_SETTLE_MILLIS, bounded = true)
             }
             override fun onEvent(eventType: Int, params: Bundle?) = Unit
             override fun onPartialResults(partialResults: Bundle?) {
-                if (gen != generation) return
+                if (stale) return
                 val partial = SpeechRecognizers.extractPartialText(partialResults)
                 if (partial.isNotEmpty()) {
                     reportReady(true)
-                    reportHearing(true, RECOGNIZER_HEARING_HOLD_MILLIS)
-                    handler.removeCallbacks(hearingEnds)
-                    handler.postDelayed(hearingEnds, RECOGNIZER_HEARING_HOLD_MILLIS)
+                    reportVoice(RECOGNIZER_HEARING_HOLD_MILLIS)
                     heardWords = true
                     transcript.receive(partial, endsUtterance = false)
                     if (emitPartialIfChanged() && !manual) {
@@ -445,7 +469,7 @@ class VoiceListener(
                 }
             }
             override fun onSegmentResults(segmentResults: Bundle) {
-                if (gen != generation) return
+                if (stale) return
                 val segment = SpeechRecognizers.extractFinalText(segmentResults)
                 if (segment.isNotEmpty()) {
                     reportReady(true)
@@ -458,7 +482,7 @@ class VoiceListener(
                 }
             }
             override fun onEndOfSegmentedSession() {
-                if (gen != generation || endedDuringLongPause(gen)) return
+                if (stale || endedDuringLongPause(gen)) return
                 val action = RecognizerFallback.action(
                     RecognizerFallback.Kind.NoMatchOrTimeout,
                     sinceReadyMs(),
@@ -472,7 +496,7 @@ class VoiceListener(
                 }
             }
             override fun onResults(results: Bundle?) {
-                if (gen != generation) return
+                if (stale) return
                 heardWords = true
                 val finalText = SpeechRecognizers.extractFinalText(results)
                 if (finalText.isNotEmpty()) {
@@ -481,7 +505,7 @@ class VoiceListener(
                 if (!endedDuringLongPause(gen)) finishTranscriptOrSilence(gen)
             }
             override fun onError(error: Int) {
-                if (gen != generation || endedDuringLongPause(gen)) return
+                if (stale || endedDuringLongPause(gen)) return
                 val sinceReadyMs = sinceReadyMs()
                 val kind = when (error) {
                     SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> RecognizerFallback.Kind.NoMatchOrTimeout
@@ -631,20 +655,39 @@ class VoiceListener(
         }
         val detector = SpeechDetector(trailingSilenceMillis = longPauseMillis ?: HERMES_TURN_TRAILING_SILENCE_MILLIS)
         var last = SystemClock.elapsedRealtime()
+        fun deadInput() {
+            if (gen != generation || recorder == null) return
+            if (detector.isSpeaking && (!manual || turnReleased)) endHermes(gen, hermes)
+            else finish(gen, Result.Failed(tr("The microphone opened but isn't sending any audio. Try again, or choose a different microphone mode in Voice settings.")))
+        }
+        // A disconnected stream can no longer report progress. Let the
+        // microphone time the remaining speech for the upload instead.
+        val idleWords = Runnable { if (liveFeed?.receiving == true) endHermes(gen, hermes) }
         val feed = HermesLiveFeed(scope, hermes, PcmRecorder.SAMPLE_RATE) { partial ->
-            handler.post { if (gen == generation && job == null) onPartial?.invoke(partial) }
+            handler.post {
+                if (gen != generation || recorder == null || partial == lastEmittedPartial) return@post
+                lastEmittedPartial = partial
+                detector.wordsHeard()
+                reportVoice(HEARING_HOLD_MILLIS)
+                if (!manual) {
+                    handler.removeCallbacks(idleWords)
+                    handler.postDelayed(idleWords, SpeechDetector.NO_SPEECH_TIMEOUT_MILLIS)
+                }
+                onPartial?.invoke(partial)
+            }
         }
         liveFeed = feed
         val rec = PcmRecorder(
             onLevel = { level, pitch ->
                 handler.post {
                     if (gen != generation || recorder == null) return@post
+                    if (level >= MicInputPolicy.MIN_ACTIVE_LEVEL) reportReady(true)
                     onLevel?.invoke(level)
                     val now = SystemClock.elapsedRealtime()
                     val millis = (now - last).coerceAtLeast(1)
                     last = now
                     val event = detector.feed(level, millis, pitch)
-                    reportHearing(detector.hearsVoice)
+                    if (detector.hearsVoice) reportVoice(HEARING_HOLD_MILLIS)
                     if (manual) return@post
                     when (event) {
                         SpeechDetector.Event.SpeechEnded -> endHermes(gen, hermes)
@@ -654,22 +697,23 @@ class VoiceListener(
                 }
             },
             onChunk = { chunk -> feed.push(chunk) },
-            // Every source opened but none carried audio: say so instead of
-            // leaving the screen on "Listening" with a flat level (#220).
-            onDeadInput = {
-                handler.post {
-                    if (gen == generation && recorder != null) {
-                        finish(gen, Result.Failed(tr("The microphone opened but isn't sending any audio. Try again, or choose a different microphone mode in Voice settings.")))
-                    }
-                }
-            },
+            onDeadInput = { handler.post { deadInput() } },
             preferCommunication = callAudio,
         )
         recorder = rec
         if (!rec.start(onLimit = { handler.post { endHermes(gen, hermes) } })) {
             finish(gen, Result.Failed(tr("The microphone is not available right now.")))
-        } else {
+        } else if (manual) {
             reportReady(true)
+        } else {
+            // Source fallback handles zero reads. A blocked read delivers no
+            // slices at all, so the detector's own clock cannot advance.
+            fun checkInput() {
+                if (gen != generation || recorder == null) return
+                val remaining = SpeechDetector.NO_SPEECH_TIMEOUT_MILLIS - (SystemClock.elapsedRealtime() - last)
+                if (remaining <= 0) deadInput() else handler.postDelayed(::checkInput, remaining)
+            }
+            checkInput()
         }
     }
 
@@ -686,7 +730,7 @@ class VoiceListener(
                 // Words heard live come first; an error, an empty result or no answer
                 // sends the whole recording to the upload, as iOS does.
                 val live = withContext(Dispatchers.Default) { feed?.finish() }
-                val text = live ?: withContext(Dispatchers.Default) { hermes.transcribe(audio) }
+                val text = live ?: withContext(Dispatchers.Default) { hermes.transcribe(audio) }.ifBlank { lastEmittedPartial }
                 finish(gen, if (text.isEmpty()) Result.Silence else Result.Words(text))
             } catch (e: CancellationException) {
                 throw e

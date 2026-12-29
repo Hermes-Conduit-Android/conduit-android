@@ -55,6 +55,14 @@ class SpeechDetector(
     private var peak = 0f
     private var floor = 0.006f
 
+    /** Changed live words confirm speech even when the room masks the voice. */
+    fun wordsHeard() {
+        isSpeaking = true
+        singleSlice = false
+        lastVoice = elapsed
+        lastSound = elapsed
+    }
+
     /** Without pitch information, require a rise above the recent room level. */
     fun feed(level: Float, millis: Long, pitch: Float? = null): Event {
         elapsed += millis.coerceIn(1, 100)

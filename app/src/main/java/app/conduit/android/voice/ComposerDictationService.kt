@@ -230,6 +230,7 @@ class ComposerDictationService(
         val feed = HermesLiveFeed(scope, hermes, PcmRecorder.SAMPLE_RATE) { partial ->
             handler.post {
                 if (gen != hermesGeneration || !isDictating || hermesJob != null || partial.isEmpty()) return@post
+                if (partial != hermesTranscript.current) detector.wordsHeard()
                 hermesTranscript.receive(partial, endsUtterance = false)
                 hermesProducedText = true
                 onTranscript?.invoke(hermesTranscript.text)

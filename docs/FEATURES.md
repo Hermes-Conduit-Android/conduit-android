@@ -2187,7 +2187,10 @@ no segmented hold, plus a client-side silence/end-of-speech settle guard so
 stalling on-device services finalize promptly), while Hermes waits for a 1.25 s
 pause in speech. Faint sounds after the last clear speech can add up to three
 seconds. Hermes can hear quieter voices even without live transcription.
-Background voices or music can still sound like speech. **Pause before sending**, under Settings > Voice > **Classic** for
+Whispers can be harder to detect. Background voices or music can still sound like speech. If the phone's
+recognizer stalls after getting ready, or Hermes stops updating live words
+for 12 seconds, Conduit finishes the turn with what it heard.
+**Pause before sending**, under Settings > Voice > **Classic** for
 Classic turns and under **Digital assistant** for the assistant, each with its
 own choice, replaces those timings with 3.5 s (Longer) or 5 s
 (Longest) on both engines; if Android's recognizer stops before that, the

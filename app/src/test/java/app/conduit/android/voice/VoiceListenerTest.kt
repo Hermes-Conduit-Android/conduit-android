@@ -58,6 +58,133 @@ class VoiceListenerTest {
     private fun silenceAskedFor() =
         recognizer.lastRecognizerIntent.getIntExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 0)
 
+    @Test fun `ready without words or an end times out even after a false beginning`() {
+        val hearing = mutableListOf<Boolean>()
+        listener.onHearing = { hearing += it }
+        listen(TurnPause.Standard)
+        pass(12_000)
+        assertEquals(VoiceListener.Result.Silence, result)
+
+        result = null
+        listen(TurnPause.Longer)
+        callbacks.onBeginningOfSpeech()
+        repeat(10) { callbacks.onRmsChanged(5f); pass(1_000) }
+        assertEquals(listOf(true, false), hearing)
+        pass(3_000)
+        assertEquals(VoiceListener.Result.Silence, result)
+    }
+
+    @Test fun `a long final-only turn can finish during the stop grace period`() {
+        listen(TurnPause.Standard)
+        callbacks.onBeginningOfSpeech()
+        pass(4_000) // A pause can outlast the hearing indicator.
+        repeat(100) {
+            callbacks.onRmsChanged(0f)
+            callbacks.onRmsChanged(6f)
+            pass(1_000)
+        }
+        assertNull(result)
+        pass(11_100)
+        callbacks.onResults(heard("a long answer"))
+        assertEquals(VoiceListener.Result.Words("A long answer."), result)
+    }
+
+    @Test fun `late callbacks cannot end the replacement recognizer or the next turn`() {
+        listen(TurnPause.Standard)
+        val old = callbacks
+        old.onError(SpeechRecognizer.ERROR_RECOGNIZER_BUSY)
+        pass(300)
+        val replacement = callbacks
+        assertNotSame(old, replacement)
+        replacement.onReadyForSpeech(Bundle())
+        old.onResults(heard("late"))
+        assertNull(result)
+        listener.cancel()
+        listen(TurnPause.Standard)
+        replacement.onError(SpeechRecognizer.ERROR_AUDIO)
+        replacement.onResults(heard("late"))
+        assertNull(result)
+        callbacks.onResults(heard("here"))
+        assertEquals(VoiceListener.Result.Words("Here."), result)
+    }
+
+    /** Feed one complete slice at a time and keep the next read blocked. */
+    @Suppress("DEPRECATION")
+    private fun withMic(test: (feed: (Byte) -> Unit) -> Unit) {
+        val slices = Semaphore(0)
+        val read = Semaphore(0)
+        var sample: Byte = 0
+        ShadowAudioRecord.setSource(object : ShadowAudioRecord.AudioRecordSource {
+            override fun readInByteArray(audioData: ByteArray, offsetInBytes: Int, sizeInBytes: Int, isBlocking: Boolean): Int {
+                read.release()
+                slices.acquire()
+                audioData.fill(sample)
+                return sizeInBytes
+            }
+        })
+        try {
+            fun awaitRead() = assertTrue(read.tryAcquire(5, java.util.concurrent.TimeUnit.SECONDS))
+            var first = true
+            test { value ->
+                if (first) { awaitRead(); first = false }
+                sample = value
+                slices.release()
+                awaitRead()
+                pass(100)
+            }
+        } finally {
+            listener.cancel()
+            slices.release()
+            ShadowAudioRecord.clearSource()
+        }
+    }
+
+    private fun awaitResult() {
+        val deadline = System.nanoTime() + 2_000_000_000L
+        while (result == null && System.nanoTime() < deadline) { Thread.sleep(10); pass(10) }
+    }
+
+    @Test fun `a stuck Hermes read ends without reporting a ready microphone`() = withMic {
+        backend = object : VoiceBackend {
+            override suspend fun transcribe(dataUrl: String) = error("No audio to upload")
+            override suspend fun speak(text: String) = byteArrayOf()
+        }
+        val ready = mutableListOf<Boolean>()
+        listener.onReadyChanged = { ready += it }
+        listener.listen(DictationEngine.Hermes, emptyList()) { result = it }
+        pass(12_000)
+        assertTrue(result is VoiceListener.Result.Failed)
+        assertTrue(ready.isEmpty())
+    }
+
+    @Test fun `repeated live words cannot hold a Hermes turn and survive an empty upload`() = withMic { feed ->
+        lateinit var live: HermesLiveTranscription
+        backend = object : VoiceBackend {
+            override suspend fun openLiveTranscription(sampleRate: Int, onPartial: (String) -> Unit): HermesLiveTranscription {
+                val socket = object : SpeechSocket {
+                    override fun send(text: String) = true
+                    override fun send(bytes: ByteArray) = true
+                    override fun close() = Unit
+                }
+                live = HermesLiveTranscription(socket, sampleRate, 10, onPartial) {}
+                return live
+            }
+            override suspend fun transcribe(dataUrl: String) = ""
+            override suspend fun speak(text: String) = byteArrayOf()
+        }
+        var transcribing = false
+        listener.onTranscribing = { transcribing = true }
+        listener.listen(DictationEngine.Hermes, emptyList()) { result = it }
+        repeat(3) {
+            live.onText("""{"type":"partial","text":"hello"}""")
+            feed(0x20)
+            pass(3_900)
+        }
+        assertTrue(transcribing)
+        awaitResult()
+        assertEquals(VoiceListener.Result.Words("hello"), result)
+    }
+
     @Test fun `standard ends the turn with the recognizer or 1,8 s after the last words`() {
         listen(TurnPause.Standard)
         assertEquals(1_200, silenceAskedFor())
