@@ -2270,7 +2270,7 @@ releases that hold.
 - **Bubble states.** The picture alone means ready. A purple ring with three
   dots means Hermes is thinking, including a break of about a second or more
   between spoken parts of an answer. Yellow waves mean speaking
-  and pale yellow bars mean paused. An orange question mark pulses twice when
+  and a pale yellow play symbol means paused. An orange question mark pulses twice when
   Hermes needs you. A green check marks an answer you haven't heard in full,
   such as a silent typed reply, a picture or a reply the voice couldn't finish.
   Stopping it yourself leaves no check. A red exclamation mark signals a
@@ -2282,15 +2282,19 @@ releases that hold.
   and stays still with animations off, Battery Saver on or the screen off.
 - **Tap the bubble to talk.** One tap listens for one turn, sends it to the same
   chat and reads the answer aloud, while the assistant stays small. The ring
-  and microphone start pale blue. A thin blue ring and a send arrow mean the
+  and microphone start pale blue. They turn a stronger blue once the
   microphone is ready. When it detects a voice, the ring thickens and pulses.
   With animations off or Battery Saver on, it thickens without pulsing.
-  Tap the arrow to finish and send what you said without waiting for a pause.
+  Tap again to send what you said without waiting for a pause. Another tap while
+  it is being sent does nothing.
   With Hermes, a tap can send faint speech even if the ring never pulsed.
   If nothing was heard, the microphone simply closes. A tap during startup
-  cancels. A tap while a reply is playing pauses it to listen. After
-  cancellation or silence it stays paused, for the media controls or the assistant
-  to resume. The microphone never comes back on by itself, and an answer that
+  cancels. A tap while a reply is playing pauses it: the bubble shows the yellow
+  play symbol, and a small blue microphone while it can hear you. Tap again and
+  the reply carries on. Start talking instead and the bubble turns blue: your
+  words go in place of the rest of the reply. Do neither and the small microphone
+  goes away after a while; the reply stays paused until you tap. The microphone
+  never comes back on by itself, and an answer that
   arrives while you talk waits, paused. Said while Hermes is still answering,
   new words are sent once it has finished, and only their answer is read. A tap
   opens the assistant instead when Hermes needs an approval or an answer, when a

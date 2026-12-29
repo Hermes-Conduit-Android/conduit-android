@@ -214,6 +214,17 @@ class AssistantDictationControllerTest {
         controller.release()
     }
 
+    @Test fun `out of sight, a tap with nothing said goes on with the reply`() = with(Speaking()) {
+        controller.leave(); controller.talk(); listener.onReady?.invoke(true); assertListeningWithReplyHeld()
+        controller.finishTalking(); listener.emit(VoiceListener.Result.Silence)
+        assertEquals(AssistantSpeech.State.Playing, speech.state); assertEquals(AssistantDictationPhase.Speaking, controller.phase); assertFalse(listener.mediaMuted)
+        controller.talk(); controller.carryOn() // Before the microphone is ready.
+        assertEquals(AssistantSpeech.State.Playing, speech.state); assertNull(listener.callback)
+        // The tap counts for that turn only.
+        controller.talk(); listener.emit(VoiceListener.Result.Silence); assertPaused()
+        controller.release()
+    }
+
     @Test fun `talking out of sight over a reply being written sends a turn of its own`() = with(Writing()) {
         controller.leave(); controller.talk(); listener.emit(VoiceListener.Result.Words("Another one"))
         assertEquals(listOf("Tell me a story"), chat.sent); write("Once upon a time.", busy = false)

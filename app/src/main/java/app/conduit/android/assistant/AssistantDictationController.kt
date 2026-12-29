@@ -41,7 +41,12 @@ internal class AssistantDictationController(
     private val onBusyChatWords: (String) -> Unit = {},
 ) {
     private var captureGen = 0L
+    /** A voice was detected since this capture began. */
+    var hasHeardVoice = false
+        private set
     private var silences = 0
+    /** The person ended this capture themselves, so without words the reply goes on. */
+    private var endedByTap = false
     private var confirmationKey: Any? = null
     private var captureConfirmationKey: Any? = null
     private val hasActiveTurn: Boolean get() = turn.isWaiting
@@ -76,7 +81,7 @@ internal class AssistantDictationController(
 
     init {
         listener.onLevel = { if (phase == AssistantDictationPhase.Listening) level = it }
-        listener.onHearing = { if (phase == AssistantDictationPhase.Listening) onHearing(it) }
+        listener.onHearing = { if (phase == AssistantDictationPhase.Listening) { if (it) hasHeardVoice = true; onHearing(it) } }
         listener.onPartial = { if (phase == AssistantDictationPhase.Listening && it.isNotBlank()) liveTranscript = it }
         listener.onTranscribing = { if (phase == AssistantDictationPhase.Listening) { isListeningReady = false; level = 0f; phase = AssistantDictationPhase.Transcribing } }
         listener.onReady = { if (phase == AssistantDictationPhase.Listening) { isListeningReady = it; onChange() } }
@@ -101,9 +106,19 @@ internal class AssistantDictationController(
         isManuallyMuted = false; capture()
     }
 
-    /** The bubble's Send action. Dismissing the overlay still cancels. */
+    /** The bubble's Send action. If nothing was said, a reply it interrupted carries on. Dismissing the overlay still cancels. */
     fun finishTalking() {
-        if (isAway && phase == AssistantDictationPhase.Listening && isListeningReady) listener.finishTurn()
+        if (!isAway || phase != AssistantDictationPhase.Listening || !isListeningReady) return
+        endedByTap = true
+        listener.finishTurn()
+    }
+
+    /** Ends a [talk] that has nothing to send and goes on with the paused reply. */
+    fun carryOn() {
+        stopTalking()
+        // Listening mutes media for a moment after it ends, which would swallow the first words.
+        listener.restoreAudioNow()
+        speech.resume()
     }
 
     /** Ends [talk] early. A reply it paused stays paused. */
@@ -201,7 +216,7 @@ internal class AssistantDictationController(
 
     fun release() { close(); listener.destroy() }
 
-    private fun resetCapture() { captureGen++; isListeningReady = false; level = 0f; liveTranscript = ""; captureConfirmationKey = null }
+    private fun resetCapture() { captureGen++; endedByTap = false; hasHeardVoice = false; isListeningReady = false; level = 0f; liveTranscript = ""; captureConfirmationKey = null }
 
     /** Where the loop waits with the mic off. */
     private fun rest() {
@@ -263,6 +278,7 @@ internal class AssistantDictationController(
 
     private fun handleSilence() {
         liveTranscript = ""; silences++
+        if (isAway && endedByTap) { resetCapture(); rest(); return carryOn() }
         if (speech.isHeld || isAway) rest()
         else if (!isManuallyMuted && silences < MAXIMUM_SILENCES) listen() else phase = AssistantDictationPhase.Idle
     }

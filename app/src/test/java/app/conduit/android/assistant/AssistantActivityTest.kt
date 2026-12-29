@@ -149,18 +149,20 @@ class AssistantActivityTest {
             assertEquals(badge.toInt(), image.getPixel(212, 244))
             val ink = when (look) {
                 BubbleLook.Ready -> Color.TRANSPARENT
-                BubbleLook.Speaking, BubbleLook.Paused -> 0xFF2A2008.toInt()
+                BubbleLook.Speaking, BubbleLook.Paused, BubbleLook.PausedListening -> 0xFF2A2008.toInt()
                 else -> Color.WHITE
             }
             val icon = when (look) {
                 BubbleLook.Starting, BubbleLook.Listening -> image.getPixel(212, 196)
                 BubbleLook.Speaking -> image.getPixel(205, 196)
-                BubbleLook.Paused -> image.getPixel(222, 212)
+                BubbleLook.Paused, BubbleLook.PausedListening -> image.getPixel(222, 212)
                 BubbleLook.NeedsYou, BubbleLook.Error -> image.getPixel(212, 231)
                 BubbleLook.AnswerReady -> image.getPixel(206, 224)
                 else -> image.getPixel(212, 212)
             }
             assertEquals(label, ink, icon)
+            // The small microphone, on the other side.
+            assertEquals(label, look == BubbleLook.PausedListening, image.getPixel(44, 239) == 0xFF3F6FD8.toInt())
             view.onScreenStateChanged(View.SCREEN_STATE_ON)
             if (look == BubbleLook.Ready) assertEquals(label, view.stateDescription)
             else assertEquals("Bot · $label", view.contentDescription)
@@ -176,6 +178,7 @@ class AssistantActivityTest {
         check(BubbleLook.Thinking, "Thinking", 0xFFA57BF7, 3.5f, 0xFF7A4BDC)
         check(BubbleLook.Speaking, "Speaking", 0xFFF6C24E, 3.5f, 0xFFF6C24E)
         check(BubbleLook.Paused, "Paused", 0xFFF6C24E, 3f, 0xFFE9CB85)
+        check(BubbleLook.PausedListening, "Paused · Listening", 0xFFF6C24E, 3f, 0xFFE9CB85)
         check(BubbleLook.NeedsYou, "Needs you", 0xFFF2682A, 4f, 0xFFD9501A, true)
         check(BubbleLook.AnswerReady, "Answer ready", 0xFF35B871, 3f, 0xFF1E8E50, true)
         check(BubbleLook.Error, "Something went wrong.", 0xFFE5484D, 3.5f, 0xFFC62F33, true)
