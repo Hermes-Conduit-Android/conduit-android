@@ -51,6 +51,7 @@ class HermesLiveTranscription(
     }
 
     private val result = CompletableDeferred<Outcome>()
+    internal val receiving: Boolean get() = !result.isCompleted
     private val lock = Any()
     private var sawPartial = false
     private var ended = false
@@ -136,6 +137,7 @@ internal class HermesLiveFeed(
 ) {
     private val held = mutableListOf<ByteArray>()
     private var live: HermesLiveTranscription? = null
+    val receiving: Boolean get() = synchronized(this) { live?.receiving == true }
     private var openDone = false
     private var cancelled = false
     private val opening: Job = scope.launch {

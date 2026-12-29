@@ -14,13 +14,15 @@ class AssistantDictationControllerTest {
         override var onHearing: ((Boolean) -> Unit)? = null
         override var onPartial: ((String) -> Unit)? = null
         override var onTranscribing: (() -> Unit)? = null
-        override var onReady: (() -> Unit)? = null
+        override var onReady: ((Boolean) -> Unit)? = null
+        var finishCount = 0
         var mediaMuted = false; var listenCount = 0; var cancelCount = 0; var restoreCount = 0; var destroyCount = 0
         var callback: ((VoiceListener.Result) -> Unit)? = null
 
         override fun listen(engine: DictationEngine, words: List<String>, onResult: (VoiceListener.Result) -> Unit) {
             listenCount++; mediaMuted = true; callback = onResult
         }
+        override fun finishTurn() { finishCount++ }
         override fun restoreAudioNow() { restoreCount++; mediaMuted = false }
         override fun cancel() { cancelCount++; callback = null }
         override fun destroy() { destroyCount++; callback = null }
@@ -64,6 +66,21 @@ class AssistantDictationControllerTest {
         assertTrue(controller.isAutoMuted)
     }
 
+    @Test fun `Send waits for readiness and finishes the away turn without cancelling it`() {
+        val chat = FakeChatPort(); val listener = FakeListener()
+        val controller = buildController(chat, listener)
+        controller.talk()
+        controller.finishTalking()
+        assertEquals(0, listener.finishCount)
+        listener.onReady?.invoke(true)
+        controller.finishTalking()
+        assertEquals(1, listener.finishCount)
+        assertEquals(0, listener.cancelCount)
+        listener.emit(VoiceListener.Result.Words("quiet words"))
+        assertEquals(listOf("quiet words"), chat.sent)
+        controller.release()
+    }
+
     @Test fun `hearing ends with listening even without a final signal from the listener`() {
         val listener = FakeListener()
         val controller = buildController(listener = listener)
@@ -91,7 +108,7 @@ class AssistantDictationControllerTest {
         assertFalse(controller.isListeningReady); assertFalse(controller.isMicMuted); assertFalse(controller.isAutoMuted)
         assertEquals(1, listener.listenCount)
 
-        listener.onReady?.invoke(); assertTrue(controller.isListeningReady)
+        listener.onReady?.invoke(true); assertTrue(controller.isListeningReady)
         listener.onLevel?.invoke(0.7f); assertEquals(0.7f, controller.level, 0.001f)
         listener.onPartial?.invoke("What is on"); assertEquals("What is on", controller.liveTranscript)
 
@@ -194,6 +211,17 @@ class AssistantDictationControllerTest {
         controller.stopTalking(); assertPaused(); assertNull(listener.callback)
         controller.talk(); listener.emit(VoiceListener.Result.Silence); assertPaused(); assertTrue(failures.isEmpty())
         controller.talk(); listener.emit(VoiceListener.Result.Failed("No microphone")); assertPaused(); assertEquals(listOf("No microphone"), failures)
+        controller.release()
+    }
+
+    @Test fun `out of sight, a tap with nothing said goes on with the reply`() = with(Speaking()) {
+        controller.leave(); controller.talk(); listener.onReady?.invoke(true); assertListeningWithReplyHeld()
+        controller.finishTalking(); listener.emit(VoiceListener.Result.Silence)
+        assertEquals(AssistantSpeech.State.Playing, speech.state); assertEquals(AssistantDictationPhase.Speaking, controller.phase); assertFalse(listener.mediaMuted)
+        controller.talk(); controller.carryOn() // Before the microphone is ready.
+        assertEquals(AssistantSpeech.State.Playing, speech.state); assertNull(listener.callback)
+        // The tap counts for that turn only.
+        controller.talk(); listener.emit(VoiceListener.Result.Silence); assertPaused()
         controller.release()
     }
 

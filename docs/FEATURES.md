@@ -2278,7 +2278,7 @@ releases that hold.
 - **Bubble states.** The picture alone means ready. A purple ring with three
   dots means Hermes is thinking, including a break of about a second or more
   between spoken parts of an answer. Yellow waves mean speaking
-  and pale yellow bars mean paused. An orange question mark pulses twice when
+  and a pale yellow play symbol means paused. An orange question mark pulses twice when
   Hermes needs you. A green check marks an answer you haven't heard in full,
   such as a silent typed reply, a picture or a reply the voice couldn't finish.
   Stopping it yourself leaves no check. A red exclamation mark signals a
@@ -2290,12 +2290,19 @@ releases that hold.
   and stays still with animations off, Battery Saver on or the screen off.
 - **Tap the bubble to talk.** One tap listens for one turn, sends it to the same
   chat and reads the answer aloud, while the assistant stays small. The ring
-  and microphone start pale blue. A thin blue ring means the microphone is
-  ready. When it hears speech, the ring thickens and pulses. With animations
-  off or Battery Saver on, it thickens without pulsing.
-  Tap again to stop. A tap while a reply is playing pauses it to listen; after
-  stopping or silence it stays paused, for the media controls or the assistant
-  to resume. The microphone never comes back on by itself, and an answer that
+  and microphone start pale blue. They turn a stronger blue once the
+  microphone is ready. When it detects a voice, the ring thickens and pulses.
+  With animations off or Battery Saver on, it thickens without pulsing.
+  Tap again to send what you said without waiting for a pause. Another tap while
+  it is being sent does nothing.
+  With Hermes, a tap can send faint speech even if the ring never pulsed.
+  If nothing was heard, the microphone simply closes. A tap during startup
+  cancels. A tap while a reply is playing pauses it: the bubble shows the yellow
+  play symbol, and a small blue microphone while it can hear you. Tap again and
+  the reply carries on. Start talking instead and the bubble turns blue: your
+  words go in place of the rest of the reply. Do neither and the small microphone
+  goes away after a while; the reply stays paused until you tap. The microphone
+  never comes back on by itself, and an answer that
   arrives while you talk waits, paused. Said while Hermes is still answering,
   new words are sent once it has finished, and only their answer is read. A tap
   opens the assistant instead when Hermes needs an approval or an answer, when a
@@ -2430,8 +2437,8 @@ Android returns raw text, and the button waits for `onReadyForSpeech`
 with a haptic cue before switching to Stop, falling back to Hermes on
 failure when connected) or Hermes speech-to-text (streams live partials
 over `/api/audio/transcribe-stream` when the host supports it, falls back
-to uploading a 16 kHz WAV clip to `/api/audio/transcribe`, and uses RMS
-speech detection with a 10 s pause window and a 300 ms manual-stop tail).
+to uploading a 16 kHz WAV clip to `/api/audio/transcribe`, and uses level
+and pitch to detect speech with a 10 s pause window and a 300 ms manual-stop tail).
 A dictation on the phone's recognizer stops after an hour, a recording for
 Hermes after 30 minutes; one longer than ten minutes is uploaded in parts, cut
 in a pause, because Hermes takes at most 25 MB at a time. **Custom words** holds
@@ -2439,8 +2446,13 @@ up to 500 words or names of 100 characters.
 In hands-free assistant and Classic voice turns, Android (`VoiceTurn`) uses
 single-utterance low-latency endpointing (1.2 s silence, 1.5 s minimum length,
 no segmented hold, plus a client-side silence/end-of-speech settle guard so
-stalling on-device services finalize promptly), while Hermes waits for 1.25 s of
-silence. **Pause before sending**, under Settings > Voice > **Classic** for
+stalling on-device services finalize promptly), while Hermes waits for a 1.25 s
+pause in speech. Faint sounds after the last clear speech can add up to three
+seconds. Hermes can hear quieter voices even without live transcription.
+Whispers can be harder to detect. Background voices or music can still sound like speech. If the phone's
+recognizer stalls after getting ready, or Hermes stops updating live words
+for 12 seconds, Conduit finishes the turn with what it heard.
+**Pause before sending**, under Settings > Voice > **Classic** for
 Classic turns and under **Digital assistant** for the assistant, each with its
 own choice, replaces those timings with 3.5 s (Longer) or 5 s
 (Longest) on both engines; if Android's recognizer stops before that, the

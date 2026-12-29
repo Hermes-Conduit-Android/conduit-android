@@ -333,6 +333,22 @@ class AssistantSpeechWiringTest {
         assertEquals("What about shoes?", connection.sendCalls.single().second)
     }
 
+    @Test fun `a tap while the panel shrinks starts listening instead of reopening it`() = whileSpeaking { controller, speech ->
+        shown = controller
+        allowBubble(); speech.stop(); settle()
+        while (nextService() != null) {}
+        opened()
+        controller.get().beginMinimise()
+        tapBubble()
+        assertFalse(opened())
+        answerMic()
+        assertTrue(controller.get().bubbleDictation!!.isCapturing)
+        controller.get().minimise()
+        leave(controller)
+        says("Still here?")
+        assertEquals("Still here?", connection.sendCalls.single().second)
+    }
+
     @Test fun `tapping outside an empty assistant closes it even with the button available`() = whileSpeaking { controller, speech ->
         allowBubble(); speech.stop(); settle()
         rule.onNodeWithContentDescription("Minimize to bubble").assertExists()
@@ -749,6 +765,25 @@ class AssistantSpeechWiringTest {
         app.replies.stop(); pass(5_000); assertSame(last, ShadowSpeechRecognizer.getLatestSpeechRecognizer()); assertEquals("Hermes", label(shown!!))
     }
 
+    @Test fun `a listening tap sends the last words once and a silent tap sends nothing`() = behindBubble { _, _ ->
+        val before = connection.sendCalls.size
+        tapBubble(); answerMic(); recognizer().onReadyForSpeech(Bundle())
+        assertEquals("Send", tapAction())
+        tapBubble(); pass(3_500)
+        assertEquals(before, connection.sendCalls.size)
+        assertEquals("Talk", tapAction())
+
+        tapBubble(); answerMic(); recognizer().onReadyForSpeech(Bundle())
+        recognizer().onPartialResults(Bundle().apply {
+            putStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION, arrayListOf("And socks?"))
+        })
+        assertEquals("Send", tapAction())
+        tapBubble(); pass(3_500)
+        assertEquals(before + 1, connection.sendCalls.size)
+        assertEquals("And socks?", connection.sendCalls.last().second)
+        assertEquals("Hermes · Thinking", label(shown!!))
+    }
+
     @Test fun `talking over a held reply leaves a new picture answer ready`() = whileSpeaking { controller, speech ->
         shown = controller
         allowBubble(); ask(controller); answer()
@@ -759,12 +794,49 @@ class AssistantSpeechWiringTest {
         assertEquals("Hermes · Answer ready", label(controller))
     }
 
-    @Test fun `a tap while it is speaking pauses the reply, and another or silence leaves it paused`() = behindBubble { _, speech ->
+    @Test fun `a tap while it is speaking pauses the reply, and another goes on with it`() = behindBubble { _, speech ->
         speech.speak("Water, a light rain jacket.", useHermes = false, rate = 1f); pass(100); while (nextService() != null) Unit
-        tapBubble(); assertEquals(AssistantSpeech.State.Paused, speech.state); answerMic()
-        tapBubble(); assertEquals("Hermes · Paused", label(shown!!)); assertEquals(AssistantSpeech.State.Paused, speech.state)
+        val before = connection.sendCalls.size
+        tapBubble(); assertEquals(AssistantSpeech.State.Paused, speech.state)
+        assertEquals("Hermes · Paused", label(shown!!)); assertEquals("Resume", tapAction()); answerMic()
+        tapBubble(); assertEquals(AssistantSpeech.State.Preparing, speech.state) // Before the microphone was ready.
+        tapBubble(); answerMic(); recognizer().onReadyForSpeech(Bundle()); pass(100)
+        assertEquals("Hermes · Paused · Listening", label(shown!!)); assertEquals("Resume", tapAction())
+        tapBubble(); pass(100)
+        assertEquals(AssistantSpeech.State.Preparing, speech.state); assertFalse(shown!!.get().bubbleDictation!!.isCapturing)
+        assertEquals(before, connection.sendCalls.size); assertNull(nextService()); assertFalse(opened())
+    }
+
+    @Test fun `talking over a paused reply turns the bubble to listening, and a tap then sends`() = behindBubble { _, speech ->
+        speech.speak("Water, a light rain jacket.", useHermes = false, rate = 1f); pass(100); while (nextService() != null) Unit
+        val before = connection.sendCalls.size
+        tapBubble(); answerMic(); recognizer().onReadyForSpeech(Bundle()); pass(100)
+        recognizer().onBeginningOfSpeech()
+        assertEquals("Hermes · Listening", label(shown!!)); assertEquals("Send", tapAction()); assertTrue(bubble.isMoving)
+        recognizer().onPartialResults(Bundle().apply { putStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION, arrayListOf("And socks?")) })
+        pass(1_500); assertEquals("Hermes · Listening", label(shown!!)) // A breath doesn't go back to paused.
+        tapBubble(); pass(3_500)
+        assertEquals(before + 1, connection.sendCalls.size); assertEquals("And socks?", connection.sendCalls.last().second); assertFalse(speech.isHeld)
+    }
+
+    @Test fun `another tap while the words are being sent keeps them`() = behindBubble { activity, _ ->
+        tapBubble(); answerMic(); recognizer().onReadyForSpeech(Bundle()); recognizer().onBeginningOfSpeech(); pass(100)
+        val dictation = activity.bubbleDictation!!
+        ReflectionHelpers.getField<AssistantDictationListener>(dictation, "listener").onTranscribing!!.invoke()
+        assertEquals("Hermes · Thinking", label(shown!!))
+        tapBubble(); pass(100); assertEquals(AssistantDictationPhase.Transcribing, dictation.phase); assertFalse(opened())
+        says("And socks?"); assertEquals("And socks?", connection.sendCalls.last().second)
+    }
+
+    @Test fun `after silence the reply stays paused, and the next tap goes on with it`() = behindBubble { _, speech ->
+        speech.speak("Water, a light rain jacket.", useHermes = false, rate = 1f); pass(100); while (nextService() != null) Unit
         tapBubble(); answerMic(); recognizer().onReadyForSpeech(Bundle()); pass(5_000); recognizer().onError(SpeechRecognizer.ERROR_SPEECH_TIMEOUT); pass(1_000)
-        assertEquals("Hermes · Paused", label(shown!!)); assertNull(nextService()); assertFalse(opened())
+        assertEquals("Hermes · Paused", label(shown!!)); assertEquals("Resume", tapAction()); assertEquals(AssistantSpeech.State.Paused, speech.state)
+        tapBubble(); pass(100)
+        assertEquals(AssistantSpeech.State.Preparing, speech.state); assertNull(nextService()); assertFalse(opened())
+        tapBubble(); answerMic(); assertEquals(AssistantSpeech.State.Paused, speech.state)
+        says("What about shoes?")
+        assertFalse(speech.isHeld); assertEquals("What about shoes?", connection.sendCalls.last().second)
     }
 
     @Test fun `an answer that comes while the person talks waits, paused`() = behindBubble { activity, speech ->

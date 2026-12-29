@@ -142,6 +142,8 @@ class AssistantActivity : FragmentActivity() {
     private var notice = BubbleLook.Ready
     private var stoppedByPerson = false
     private var disconnected = false
+    /** What the bubble shows, and so what a tap on it does. */
+    private var look = BubbleLook.Ready
     private var lastError: String? = null
     /** From a tap on the bubble until Android answers whether it can listen. */
     private var isOpeningMic = false
@@ -348,12 +350,16 @@ class AssistantActivity : FragmentActivity() {
         syncReply()
     }
 
-    /** A tap talks or stops unless a card, permission or lock needs the panel. */
+    /** A tap talks, sends or resumes a paused reply, unless a card, permission or lock needs the panel. */
     private fun bubbleTapped() {
         val dictation = bubbleDictation
-        if (isTalking || dictation?.isCapturing == true) return stopTalking()
+        if (look == BubbleLook.Paused || look == BubbleLook.PausedListening) return carryOn()
+        if (isTalking && dictation?.isListeningReady == true) return dictation.finishTalking()
+        if (isTalking) return carryOn()
+        if (dictation?.isCapturing == true) return // The words are on their way: a second tap must not lose them.
         val hasMicrophone = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-        if (!isAway || hasCard || dictation == null || !hasMicrophone || isKeyguardLocked() || isAppLocked()) return bringForward()
+        if (!(isAway || isLeaving) || hasCard || dictation == null || !hasMicrophone || isKeyguardLocked() || isAppLocked()) return bringForward()
+        goAway() // The bubble already accepts taps while the panel is shrinking.
         isOpeningMic = true; micRuns = true
         app?.connection?.foregrounded() // The words may be the first in a long while.
         app?.readAloud?.stop()
@@ -372,6 +378,13 @@ class AssistantActivity : FragmentActivity() {
         syncBubble()
     }
 
+    /** Back to what the bot was doing before the tap. */
+    private fun carryOn() {
+        isOpeningMic = false
+        bubbleDictation?.carryOn() ?: activeSpeech?.resume()
+        syncReply()
+    }
+
     private fun stopTalking() {
         if (!isAway) return
         isOpeningMic = false
@@ -382,7 +395,7 @@ class AssistantActivity : FragmentActivity() {
     /** Follows the microphone for the bubble, whichever view the overlay was left in. */
     internal fun follow(dictation: AssistantDictationController) {
         bubbleDictation = dictation
-        dictation.onHearing = { bubble?.setHearing(it) }
+        dictation.onHearing = { if (it) syncBubble(); bubble?.setHearing(it) }
         dictation.onAwayFailure = ::microphoneFailed
         dictation.onChange = {
             if (isAway) { if (dictation.phase == AssistantDictationPhase.Thinking) followChat(); syncReply() }
@@ -445,7 +458,10 @@ class AssistantActivity : FragmentActivity() {
         val transcribing = bubbleDictation?.phase == AssistantDictationPhase.Transcribing
         val playing = speech?.state == AssistantSpeech.State.Playing
         watchVoice(speech.takeIf { playing })
-        val look = when {
+        look = when {
+            // A tap over a reply may only be to pause it, so it shows as paused until the person speaks.
+            isTalking && speech?.state == AssistantSpeech.State.Paused && bubbleDictation?.hasHeardVoice != true ->
+                if (bubbleDictation?.isListeningReady == true) BubbleLook.PausedListening else BubbleLook.Paused
             isTalking -> if (bubbleDictation?.isListeningReady == true) BubbleLook.Listening else BubbleLook.Starting
             transcribing -> BubbleLook.Thinking
             notice == BubbleLook.Error -> notice
@@ -460,7 +476,14 @@ class AssistantActivity : FragmentActivity() {
             applicationContext, assistantPrefs, picture = { session?.let { app?.notificationPicture(it.profile) } },
             onTap = ::bubbleTapped, onOpen = ::bringForward, onDismiss = ::closeOverlay,
         ).also { bubble = it }
-        val tap = if (isTalking || transcribing) tr("Stop") else if (hasCard) tr("Open") else tr("Talk")
+        val tap = when {
+            look == BubbleLook.Listening -> tr("Send")
+            look == BubbleLook.Paused || look == BubbleLook.PausedListening -> tr("Resume")
+            isTalking -> tr("Stop")
+            transcribing -> ""
+            hasCard -> tr("Open")
+            else -> tr("Talk")
+        }
         shown.show(botName(), look, tap)
     }
 

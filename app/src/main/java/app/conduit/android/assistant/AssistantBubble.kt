@@ -48,6 +48,8 @@ internal enum class BubbleLook(val ring: Long, val width: Float, val badge: Long
     Thinking(0xFFA57BF7, 3.5f, 0xFF7A4BDC),
     Speaking(0xFFF6C24E, 3.5f, 0xFFF6C24E),
     Paused(0xFFF6C24E, 3f, 0xFFE9CB85, 0.6f),
+    /** Paused by a tap, with the microphone open in case the person wants to talk. */
+    PausedListening(0xFFF6C24E, 3f, 0xFFE9CB85, 0.6f),
     NeedsYou(0xFFF2682A, 4f, 0xFFD9501A),
     AnswerReady(0xFF35B871, 3f, 0xFF1E8E50),
     Error(0xFFE5484D, 3.5f, 0xFFC62F33);
@@ -60,6 +62,7 @@ internal enum class BubbleLook(val ring: Long, val width: Float, val badge: Long
         Thinking -> tr("Thinking")
         Speaking -> tr("Speaking")
         Paused -> tr("Paused")
+        PausedListening -> "${tr("Paused")} · ${tr("Listening")}"
         NeedsYou -> tr("Needs you")
         AnswerReady -> tr("Answer ready")
         Error -> tr("Something went wrong.")
@@ -342,6 +345,7 @@ internal class AssistantBubble(
     private class RingView(context: Context, private val density: Float) : View(context) {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
         private val question = PathParser.createPathFromPathData("M-2.9,-2.9 A2.9,2.9 0 1,1 1.5,-0.4 C0.5,0.2 0,0.7 0,1.7")
+        private val play = PathParser.createPathFromPathData("M-3.3,-5 L5,0 L-3.3,5 Z")
         private val tick = PathParser.createPathFromPathData("M-4.2,0.3 L-1.4,3.2 L4.3,-3")
         var look = BubbleLook.Ready
             set(value) { field = value; invalidate() }
@@ -379,31 +383,51 @@ internal class AssistantBubble(
             paint.color = Color.WHITE
             paint.strokeWidth = 1.2f
             canvas.drawCircle(0f, 0f, 11f, paint)
-            if (look == BubbleLook.Speaking || look == BubbleLook.Paused) paint.color = DARK_INK
+            if (look == BubbleLook.Speaking || look == BubbleLook.Paused || look == BubbleLook.PausedListening) paint.color = DARK_INK
             fun bar(x: Float, h: Float) = canvas.drawLine(x, -h, x, h, paint)
             fun dot(x: Float, y: Float, r: Float) {
                 paint.style = Paint.Style.FILL
                 canvas.drawCircle(x, y, r, paint)
             }
             when (look) {
-                BubbleLook.Starting, BubbleLook.Listening -> {
-                    paint.strokeWidth = 1.5f
-                    canvas.drawArc(-4.6f, -5.4f, 4.6f, 3.8f, 0f, 180f, false, paint)
-                    canvas.drawLine(0f, 3.8f, 0f, 6.2f, paint)
-                    paint.style = Paint.Style.FILL
-                    canvas.drawRoundRect(-2.4f, -6f, 2.4f, 1.6f, 2.4f, 2.4f, paint)
-                }
+                BubbleLook.Starting, BubbleLook.Listening -> microphone(canvas)
                 BubbleLook.Thinking -> for (i in -1..1) dot(i * 4.3f, 0f, 1.6f)
                 BubbleLook.Speaking -> {
                     paint.strokeWidth = 1.8f
                     bar(-4.8f, 2f); bar(-1.6f, 5f); bar(1.6f, 3.2f); bar(4.8f, 1.6f)
                 }
-                BubbleLook.Paused -> { paint.strokeWidth = 2.4f; bar(-2.4f, 4f); bar(2.4f, 4f) }
+                BubbleLook.Paused, BubbleLook.PausedListening -> {
+                    paint.style = Paint.Style.FILL
+                    canvas.drawPath(play, paint)
+                    if (look == BubbleLook.PausedListening) smallMicrophone(canvas)
+                }
                 BubbleLook.NeedsYou -> { paint.strokeWidth = 1.9f; canvas.drawPath(question, paint); dot(0f, 4.9f, 1.2f) }
                 BubbleLook.AnswerReady -> { paint.strokeWidth = 2.1f; canvas.drawPath(tick, paint) }
                 BubbleLook.Error -> { paint.strokeWidth = 2.2f; canvas.drawLine(0f, -5f, 0f, 1f, paint); dot(0f, 4.7f, 1.35f) }
                 BubbleLook.Ready -> Unit
             }
+        }
+
+        private fun microphone(canvas: Canvas) {
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = 1.5f
+            canvas.drawArc(-4.6f, -5.4f, 4.6f, 3.8f, 0f, 180f, false, paint)
+            canvas.drawLine(0f, 3.8f, 0f, 6.2f, paint)
+            paint.style = Paint.Style.FILL
+            canvas.drawRoundRect(-2.4f, -6f, 2.4f, 1.6f, 2.4f, 2.4f, paint)
+        }
+
+        /** On the other side from the play symbol, for as long as the microphone is open. */
+        private fun smallMicrophone(canvas: Canvas) {
+            canvas.translate(-42f, 0f)
+            canvas.scale(0.8f, 0.8f)
+            paint.color = BubbleLook.Listening.badge.toInt()
+            canvas.drawCircle(0f, 0f, 11f, paint)
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = 1.2f
+            paint.color = Color.WHITE
+            canvas.drawCircle(0f, 0f, 11f, paint)
+            microphone(canvas)
         }
     }
 
