@@ -46,6 +46,7 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -633,6 +634,20 @@ class ChatViewModelTest {
     // --- sending ---
 
     @Test
+    fun `widget request sends and stores the guide while the bubble shows only the request`() = runTest {
+        val conn = FakeConnection()
+        val vm = ChatViewModel(conn, ids)
+        advanceUntilIdle()
+        val ask = "Build a widget for my garden"
+        vm.send(ask)
+        advanceUntilIdle()
+        val sent = conn.sendCalls.single().second
+        assertTrue(sent.contains("```conduit-widget"))
+        assertEquals(sent, vm.state.value.messages.last().text)
+        assertEquals(ask, app.conduit.android.data.ChatGuidance.strippingAnnotation(sent))
+    }
+
+    @Test
     fun `sending clears the composer and appends the user message immediately`() = runTest {
         val conn = FakeConnection()
         val vm = ChatViewModel(conn, ids)
@@ -1014,7 +1029,7 @@ class ChatViewModelTest {
     }
 
     @Test
-    fun `an inline approval the host no longer waits on stays answerable with why`() = runTest {
+    fun `an inline approval the host no longer waits on says so and takes no more answers`() = runTest {
         val conn = FakeConnection()
         conn.resumeErrorsById["hook-1"] = notFound()
         conn.waitingApprovalOutcome = ApprovalAnswerOutcome.NotWaiting
@@ -1035,8 +1050,172 @@ class ChatViewModelTest {
             listOf(FakeConnection.WaitingApprovalCall(approval, "deny", "default")),
             conn.waitingApprovalCalls,
         )
+        assertEquals(ApprovalStatus.Expired, vm.state.value.approval?.status)
+        assertEquals("This approval is no longer active.", vm.state.value.approval?.notice)
+        assertNull(vm.state.value.error)
+
+        vm.answerApproval("once")
+        advanceUntilIdle()
+        assertEquals("a card that ended sends nothing", 1, conn.waitingApprovalCalls.size)
+    }
+
+    @Test
+    fun `an answer that failed leaves no error beside the card once it ended`() = runTest {
+        val conn = FakeConnection()
+        conn.resumeErrorsById["hook-1"] = notFound()
+        conn.waitingApprovalOutcome = ApprovalAnswerOutcome.Failed
+        WaitingApprovalHandoff.put("hook-1", WaitingChatOpen(approval = waitingApproval(), approvalTap = true))
+        val vm = ChatViewModel.forStored(conn, "hook-1")
+        advanceUntilIdle()
+        vm.answerApproval("once")
+        advanceUntilIdle()
+        assertNotNull(vm.state.value.error)
+
+        conn.waitingApprovalOutcome = ApprovalAnswerOutcome.NotWaiting
+        vm.answerApproval("once")
+        advanceUntilIdle()
+
+        assertEquals(ApprovalStatus.Expired, vm.state.value.approval?.status)
+        assertNull(vm.state.value.error)
+    }
+
+    @Test
+    fun `an error that isn't the answer's stays when the card ends`() = runTest {
+        val conn = FakeConnection().apply { waitingApprovalStands += listOf(true, false) }
+        val vm = openTap(conn, mutableListOf())
+        vm.attachmentFailed("Couldn't attach that file.")
+
+        advanceUntilIdle()
+
+        assertEquals(ApprovalStatus.Expired, vm.state.value.approval?.status)
+        assertEquals("Couldn't attach that file.", vm.state.value.error)
+    }
+
+    @Test
+    fun `an answer that failed leaves no error beside the card the list ended`() = runTest {
+        val conn = FakeConnection().apply { waitingApprovalStands += listOf(true, false) }
+        conn.waitingApprovalOutcome = ApprovalAnswerOutcome.Failed
+        val vm = openTap(conn, mutableListOf())
+        vm.answerApproval("once")
+        runCurrent()
+        assertNotNull(vm.state.value.error)
+
+        advanceUntilIdle()
+
+        assertEquals(ApprovalStatus.Expired, vm.state.value.approval?.status)
+        assertNull(vm.state.value.error)
+    }
+
+    @Test
+    fun `an inline approval replaced by another command ends and leaves the new one's notification`() = runTest {
+        val conn = FakeConnection()
+        conn.resumeErrorsById["hook-1"] = notFound()
+        conn.waitingApprovalOutcome = ApprovalAnswerOutcome.Changed
+        WaitingApprovalHandoff.put("hook-1", WaitingChatOpen(approval = waitingApproval(), approvalTap = true))
+        val events = mutableListOf<ChatNotificationEvent>()
+        val vm = ChatViewModel.forStored(conn, "hook-1", onNotificationEvent = { events += it })
+        advanceUntilIdle()
+
+        vm.answerApproval("once")
+        advanceUntilIdle()
+
+        assertEquals(ApprovalStatus.Expired, vm.state.value.approval?.status)
+        assertEquals("Hermes is waiting on another command now. Tap to review it.", vm.state.value.error)
+        assertTrue(settledRequests(events).isEmpty())
+    }
+
+    @Test
+    fun `an inline approval that could not be sent stays answerable`() = runTest {
+        val conn = FakeConnection()
+        conn.resumeErrorsById["hook-1"] = notFound()
+        conn.waitingApprovalOutcome = ApprovalAnswerOutcome.Failed
+        WaitingApprovalHandoff.put("hook-1", WaitingChatOpen(approval = waitingApproval(), approvalTap = true))
+        val vm = ChatViewModel.forStored(conn, "hook-1")
+        advanceUntilIdle()
+
+        vm.answerApproval("once")
+        advanceUntilIdle()
+
         assertEquals(ApprovalStatus.Pending, vm.state.value.approval?.status)
-        assertEquals("Hermes wasn't waiting on it any more. Tap to open the chat.", vm.state.value.error)
+        assertNotNull(vm.state.value.error)
+    }
+
+    private fun TestScope.openTap(conn: FakeConnection, events: MutableList<ChatNotificationEvent>): ChatViewModel {
+        WaitingApprovalHandoff.put(stored, WaitingChatOpen(approval = waitingApproval(), approvalTap = true))
+        return ChatViewModel.forStored(conn, stored, onNotificationEvent = { events += it }).also { runCurrent() }
+    }
+
+    private fun settledRequests(events: List<ChatNotificationEvent>) =
+        events.filterIsInstance<ChatNotificationEvent.ApprovalSettled>().map { it.requestId to it.passiveResume }
+
+    @Test
+    fun `a tap on an approval that already ended draws no card and clears its notification`() = runTest {
+        val conn = FakeConnection().apply { waitingApprovalStands += false }
+        val events = mutableListOf<ChatNotificationEvent>()
+
+        val vm = openTap(conn, events)
+
+        assertNull(vm.state.value.approval)
+        assertNull(vm.state.value.error)
+        assertEquals(listOf<Pair<String?, Boolean>>("req-1" to false), settledRequests(events))
+    }
+
+    @Test
+    fun `a tap's approval the chat does not list shows while the host waits and ends with it`() = runTest {
+        val conn = FakeConnection().apply { waitingApprovalStands += listOf(true, true, false) }
+        val events = mutableListOf<ChatNotificationEvent>()
+
+        val vm = openTap(conn, events)
+        assertEquals(ApprovalStatus.Pending, vm.state.value.approval?.status)
+        assertTrue("its notification stays while it waits", settledRequests(events).isEmpty())
+
+        advanceTimeBy(ChatViewModel.WAITING_APPROVAL_CHECK_MS + 1)
+        assertEquals(ApprovalStatus.Pending, vm.state.value.approval?.status)
+
+        advanceUntilIdle()
+        assertEquals(ApprovalStatus.Expired, vm.state.value.approval?.status)
+        assertEquals(listOf<Pair<String?, Boolean>>("req-1" to false), settledRequests(events))
+        assertEquals("nothing is asked once it ended", 3, conn.waitingApprovalChecks.size)
+    }
+
+    @Test
+    fun `a tap's approval still shows when the waiting list cannot be read`() = runTest {
+        val conn = FakeConnection().apply { waitingApprovalStandsError = RuntimeException("offline") }
+        val vm = openTap(conn, mutableListOf())
+        assertEquals(ApprovalStatus.Pending, vm.state.value.approval?.status)
+
+        conn.waitingApprovalStandsError = null
+        conn.waitingApprovalStands += false
+        advanceUntilIdle()
+        assertEquals(ApprovalStatus.Expired, vm.state.value.approval?.status)
+    }
+
+    @Test
+    fun `a withdrawal in the chat checks its inline approval at once`() = runTest {
+        val conn = FakeConnection().apply { waitingApprovalStands += listOf(true, false) }
+        val vm = openTap(conn, mutableListOf())
+        assertEquals(ApprovalStatus.Pending, vm.state.value.approval?.status)
+
+        conn.events.emit(StreamEvent.ApprovalWithdrawn("live-$stored", "srq-1", "timeout"))
+        runCurrent()
+
+        assertEquals(ApprovalStatus.Expired, vm.state.value.approval?.status)
+    }
+
+    @Test
+    fun `an answer on its way is not called expired by the list`() = runTest {
+        val conn = FakeConnection().apply { waitingApprovalStands += listOf(true, false) }
+        val gate = CompletableDeferred<Unit>()
+        conn.waitingApprovalGate = gate
+        val vm = openTap(conn, mutableListOf())
+
+        vm.answerApproval("once")
+        advanceTimeBy(ChatViewModel.WAITING_APPROVAL_CHECK_MS + 1)
+        assertEquals(ApprovalStatus.Submitting, vm.state.value.approval?.status)
+
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertNull(vm.state.value.approval)
     }
 
     @Test

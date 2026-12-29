@@ -111,12 +111,13 @@ class BotProfilesApi(
 
     /** `profiles.set_asset`: stores the avatar PNG, or clears it when null. */
     suspend fun setAvatar(name: String, png: ByteArray?) {
+        val data = png?.let(BotAvatarImage::dataUrl)
         val params = buildJsonObject {
             put("name", name)
             put("asset", BotManagement.AVATAR_ASSET)
-            if (png != null) put("data", BotAvatarImage.dataUrl(png)) else put("clear", true)
+            if (data != null) put("data", data) else put("clear", true)
         }
-        rpc.call("profiles.set_asset", params, DEFAULT_MS)
+        rpc.call("profiles.set_asset", params, data?.let { PictureUpload.uploadTimeoutMs(it.length) } ?: DEFAULT_MS)
     }
 
     suspend fun delete(name: String) = deleteProfile(name)

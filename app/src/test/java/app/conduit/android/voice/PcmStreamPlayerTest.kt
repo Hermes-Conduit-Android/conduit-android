@@ -51,6 +51,25 @@ class PcmStreamPlayerTest {
         }
     }
 
+    @Test fun gapLastsUntilTheRefillActuallyPlays() {
+        val track = FakeTrack()
+        val player = PcmStreamPlayer(nowMs = { 0L }, trackFactory = { _, _ -> track })
+        try {
+            player.start(24_000, 1f)
+            player.enqueue(ByteArray(100))
+            track.head = 49
+            assertEquals(null, player.drainedPosition(null))
+            track.head = 50
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2)
+            while (player.drainedPosition(null) == null && System.nanoTime() < deadline) Thread.yield()
+            assertEquals(50L, player.drainedPosition(null))
+            player.enqueue(ByteArray(100))
+            assertEquals(50L, player.drainedPosition(50L))
+            track.head++
+            assertEquals(null, player.drainedPosition(50L))
+        } finally { player.stopNow() }
+    }
+
     @Test fun playbackStartDependsOnHeadProgressNotQueuedWriteOrResume() {
         val track = FakeTrack()
         val wrote = CountDownLatch(1)

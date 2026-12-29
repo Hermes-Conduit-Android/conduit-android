@@ -1,11 +1,34 @@
 package app.conduit.android.data
 
+import app.conduit.android.health.FakeSource
+import app.conduit.android.health.HealthAggregation
+import app.conduit.android.health.HealthMetric
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+
+internal val todayWidget = AgentWidgetParse.parse(
+    """{"title":"Today","binding":{"kind":"page","page":"today"},
+       "data":{"items":[{"id":"a","title":"Book dentist","due":"Morning"},{"id":"b","title":"Water the plants","due":"Evening"}]},
+       "blocks":[{"type":"repeat","items":"$.items","text":"$.title","caption":"$.due","buttons":[
+         {"label":"Done","action":{"kind":"page","page":"today","key":"tick.$.id","value":"done"}},
+         {"label":"Later","action":{"kind":"page","page":"today","key":"tick.$.id","value":"later","confirm":"Sure?"}}]}]}""",
+)!!
+
+internal val choiceWidget = AgentWidgetParse.parse(
+    """{"title":"Choices","data":{"items":[
+         {"id":"a","title":"Book dentist","yes":"Tuesday","no":"Thursday","code":"thu"},
+         {"id":"b","title":"Water the plants","yes":"Yes","no":"No","code":"no"}]},
+       "blocks":[{"type":"repeat","items":"$.items","text":"$.title","buttons":[
+         {"label":"$.yes","action":{"kind":"page","page":"today","key":"answer.$.id","value":"$.yes"}},
+         {"label":"$.no","action":{"kind":"page","page":"today","key":"answer.$.id","value":"$.code"}}]}]}""",
+)!!
 
 class AgentWidgetTest {
 
@@ -52,13 +75,42 @@ class AgentWidgetTest {
 
     @Test
     fun clampsRefreshAndCapsBlocks() {
-        val blocks = (1..12).joinToString(",") { """{"type":"text","value":"v$it"}""" }
+        val blocks = (1..AgentWidgetParse.MAX_BLOCKS + 4).joinToString(",") { """{"type":"text","value":"v$it"}""" }
         val low = AgentWidgetParse.parse("""{"title":"T","refresh_minutes":1,"blocks":[$blocks]}""")
         assertNotNull(low)
         assertEquals(AgentWidgetSpec.MIN_REFRESH_MINUTES, low!!.refreshMinutes)
         assertEquals(AgentWidgetParse.MAX_BLOCKS, low.blocks.size)
-        val high = AgentWidgetParse.parse("""{"title":"T","refresh_minutes":999,"blocks":[{"type":"text","value":"v"}]}""")
+        val high = AgentWidgetParse.parse("""{"title":"T","refresh_minutes":99999,"blocks":[{"type":"text","value":"v"}]}""")
         assertEquals(AgentWidgetSpec.MAX_REFRESH_MINUTES, high!!.refreshMinutes)
+    }
+
+    @Test
+    fun aBigWidgetIsKeptWholeAndSurvivesStorage() {
+        val url = "https://example.com/?q=" + "u".repeat(1_900)
+        val prompt = "p".repeat(30_000)
+        val job = "Morning digest ".repeat(8).trim()
+        val year = (1..366).joinToString(",")
+        val series = List(6) { """{"points":[$year]}""" }.joinToString(",")
+        val items = (1..20).joinToString(",") { "\"item $it\"" }
+        val texts = (1..15).joinToString(",") { """{"type":"text","value":"v$it"}""" }
+        val spec = AgentWidgetParse.parse(
+            """{"title":"T","data":{"note":"${"n".repeat(60_000)}"},"blocks":[$texts,
+                {"type":"chart","series":[$series]},
+                {"type":"list","items":[$items]},
+                {"type":"text","value":"v","binding":{"kind":"url","url":"$url"}},
+                {"type":"text","value":"v","binding":{"kind":"prompt","prompt":"$prompt"}},
+                {"type":"text","value":"v","binding":{"kind":"cron","job":"$job"}}]}""",
+        )!!
+        assertEquals(20, spec.blocks.size)
+        assertEquals(List(6) { 366 }, spec.block<AgentWidgetBlock.Chart>().series.map { it.points.size })
+        assertEquals(20, spec.block<AgentWidgetBlock.ListBlock>().items.size)
+        assertEquals(
+            listOf(AgentWidgetBinding.Url(url), AgentWidgetBinding.Prompt(prompt), AgentWidgetBinding.Cron(job)),
+            spec.blocks.mapNotNull { (it as? AgentWidgetBlock.Text)?.binding },
+        )
+        assertEquals(60_000, spec.data!!.getValue("note").toString().length - 2)
+        val record = AgentWidgetRecord("big", spec, "dash", "ada")
+        assertEquals(listOf(record), AgentWidgetCodec.decodeList(AgentWidgetCodec.encodeList(listOf(record))))
     }
 
     @Test
@@ -113,7 +165,7 @@ class AgentWidgetTest {
             spec = spec,
             dashboardId = "dash-1",
             profile = "ada",
-            appWidgetId = 42,
+            placements = setOf(42, 43),
             state = AgentWidgetState(
                 values = mapOf("status" to "Up"),
                 items = mapOf("digest" to listOf("a", "b")),
@@ -232,6 +284,20 @@ class AgentWidgetTest {
         assertTrue(AgentWidgetLogic.isDue(spec, AgentWidgetState(), now))
         assertFalse(AgentWidgetLogic.isDue(spec, AgentWidgetState(updatedAt = now - 20 * 60_000L), now))
         assertTrue(AgentWidgetLogic.isDue(spec, AgentWidgetState(updatedAt = now - 59 * 60_000L), now))
+        // A failed refresh keeps the old "Updated" time, and still waits its turn.
+        val failed = AgentWidgetState(updatedAt = now - 300 * 60_000L, triedAt = now - 20 * 60_000L)
+        assertFalse(AgentWidgetLogic.isDue(spec, failed, now))
+        assertTrue(AgentWidgetLogic.isDue(spec, failed, now + 39 * 60_000L))
+    }
+
+    @Test
+    fun aDailyWidgetWaitsADay() {
+        val spec = AgentWidgetParse.parse("""{"title":"T","refresh_minutes":1440,"blocks":[{"type":"text","value":"v"}]}""")!!
+        assertEquals(1440, spec.refreshMinutes)
+        val now = 100_000_000L
+        fun due(hours: Int) = AgentWidgetLogic.isDue(spec, AgentWidgetState(updatedAt = now - hours * 3_600_000L), now)
+        assertFalse(due(23))
+        assertTrue(due(24))
     }
 
     @Test
@@ -244,7 +310,7 @@ class AgentWidgetTest {
     @Test
     fun repliesBecomeListItems() {
         assertEquals(listOf("one", "two", "-5 °C", "*nix"), AgentWidgetLogic.asItems("- one\n\n• two\n-5 °C\n*nix\n"))
-        assertEquals(AgentWidgetParse.MAX_ITEMS, AgentWidgetLogic.asItems((1..20).joinToString("\n")).size)
+        assertEquals(AgentWidgetParse.MAX_ITEMS, AgentWidgetLogic.asItems((1..AgentWidgetParse.MAX_ITEMS + 14).joinToString("\n")).size)
     }
 
     @Test
@@ -429,5 +495,500 @@ class AgentWidgetTest {
         val deepest = (1..399).last { AgentWidgetParse.data(nested(it)) != null }
         val record = AgentWidgetRecord("weight", weight, "dash", "ada", state = AgentWidgetState(data = AgentWidgetParse.data(nested(deepest))))
         assertEquals(listOf(record), AgentWidgetCodec.decodeList(AgentWidgetCodec.encodeList(listOf(record))))
+    }
+
+    private val tasks = """
+        {"title":"Today","binding":{"kind":"page","page":"today"},"blocks":[
+          {"type":"repeat","items":"$.tasks","max":8,"text":"$.title","caption":"$.when[0]","show_if":"$.tasks",
+           "buttons":[{"label":"Done","action":{"kind":"page","page":"today","key":"tick.$.id","value":"Done $.title"}},
+                      {"label":"Later","action":{"kind":"page","page":"today","key":"tick.$.id","value":"later"}},
+                      {"label":"More","action":{"kind":"refresh"}}]},
+          {"type":"text","hide_if":"$.tasks","value":"All clear"}]}
+    """.trimIndent()
+
+    @Test
+    fun oneLiteralPageEvenForHiddenAndExcessButtons() {
+        assertNull(AgentWidgetParse.parse(tasks.replaceFirst("today", "other")))
+        assertNull(AgentWidgetParse.parse(tasks.replace("today", "$.page")))
+        assertNull(AgentWidgetParse.parse(tasks.replace("today", "../today")))
+        assertNull(AgentWidgetParse.parse(tasks.replace("\"kind\":\"refresh\"", "\"kind\":\"page\",\"page\":\"other\"")))
+        assertNull(AgentWidgetParse.parse(tasks.replace("\"$.tasks\",\"value\"", "\"$.tasks || true\",\"value\"")))
+    }
+
+    @Test
+    fun repeatScopesPathsAndLimitsRowsAndButtons() {
+        val spec = AgentWidgetParse.parse(tasks)!!
+        assertEquals(spec, AgentWidgetParse.fromJson(AgentWidgetParse.toJson(spec)))
+        val data = AgentWidgetParse.data("""{"title":"Today","tasks":[
+            {"id":0,"title":"Book dentist","when":["Tomorrow"]},{"id":1,"title":"Water the plants"},{},{}]}""")
+        val shown = AgentWidgetLogic.filled(spec, data)
+        assertEquals(3, shown.blocks.size)
+        val row = shown.blocks.first() as AgentWidgetBlock.Repeat
+        assertEquals("Book dentist", row.text)
+        assertEquals("Tomorrow", row.caption)
+        assertEquals(2, row.buttons.size)
+        assertEquals(AgentWidgetAction.Page("today", "tick.0", "Done Book dentist", null), row.buttons.first().action)
+        assertTrue(AgentWidgetLogic.filled(spec, null).blocks.isEmpty())
+        assertEquals("All clear", AgentWidgetLogic.filled(spec, AgentWidgetParse.data("{}")).block<AgentWidgetBlock.Text>().value)
+    }
+
+    @Test
+    fun pageKeysMustResolveCompletelyAndValuesAreBounded() {
+        val spec = AgentWidgetParse.parse(tasks)!!
+        for (id in listOf(null, "null", "\"\"", "\"a/b\"", "\"${"a".repeat(124)}\"")) {
+            val field = if (id == null) "" else "\"id\":$id,"
+            val data = AgentWidgetParse.data("""{"tasks":[{${field}"title":"Book dentist"}]}""")
+            assertTrue(AgentWidgetLogic.filled(spec, data).block<AgentWidgetBlock.Repeat>().buttons.isEmpty())
+        }
+        val button = AgentWidgetParse.parse("""{"title":"Today","blocks":[{"type":"button","label":"Done",
+            "action":{"kind":"page","page":"today","key":"$.key","value":"$.text"}}]}""")!!
+        assertTrue(AgentWidgetLogic.filled(button, AgentWidgetParse.data("""{"key":"..","text":"yes"}""")).blocks.isEmpty())
+        val data = AgentWidgetParse.data("""{"key":"ok","text":"${"a".repeat(600)}"}""")
+        val action = AgentWidgetLogic.filled(button, data).block<AgentWidgetBlock.Button>().action as AgentWidgetAction.Page
+        assertEquals(AgentWidgetParse.MAX_VALUE, action.value.length)
+    }
+
+    @Test
+    fun conditionsUsePresenceOnlyAndCanHideEveryBlock() {
+        val spec = AgentWidgetParse.parse("""{"title":"Today","blocks":[
+            {"type":"counter","show_if":"$.x"},{"type":"input","hide_if":"$.x"}]}""")!!
+        for (x in listOf("null", "false", "\"\"", "[]", "{}")) {
+            assertTrue(AgentWidgetLogic.filled(spec, AgentWidgetParse.data("""{"x":$x}""")).blocks.single() is AgentWidgetBlock.Input)
+        }
+        for (x in listOf("0", "true", "\"false\"", "[0]", """{"a":false}""")) {
+            assertTrue(AgentWidgetLogic.filled(spec, AgentWidgetParse.data("""{"x":$x}""")).blocks.single() is AgentWidgetBlock.Counter)
+        }
+        assertTrue(AgentWidgetLogic.filled(spec.copy(blocks = spec.blocks.take(1)), null).blocks.isEmpty())
+    }
+
+    @Test
+    fun emptyReplacesMissingAndNullButKeepsZeroAndEmptyStrings() {
+        val spec = AgentWidgetParse.parse("""{"title":"Today","data":{},"blocks":[
+            {"type":"stat","value":"$.x","unit":"kg","empty":"No entry"},
+            {"type":"progress","value":"$.x","empty":"No progress"}]}""")!!
+        for (data in listOf("{}", """{"x":null}""")) {
+            val blocks = AgentWidgetLogic.filled(spec, AgentWidgetParse.data(data)).blocks
+            assertEquals(listOf("No entry", "No progress"), blocks.map { (it as AgentWidgetBlock.Text).value })
+        }
+        for (x in listOf("0", "\"\"")) {
+            val shown = AgentWidgetLogic.filled(spec, AgentWidgetParse.data("""{"x":$x}"""))
+            assertEquals(x.trim('"'), shown.block<AgentWidgetBlock.Stat>().value)
+            assertEquals(x.trim('"'), shown.block<AgentWidgetBlock.Progress>().value)
+        }
+    }
+
+    @Test
+    fun emptyPathsReplaceCaptionsAndLeaveTheIconIndependent() {
+        val spec = AgentWidgetParse.parse("""{"title":"Today","data":{},"pictures":{"lamp":"~/lamp.png"},"blocks":[
+            {"type":"stat","value":"$.food","caption":"$.of","empty":"$.none",
+             "icon":{"picture":"lamp","frames":11,"value":"$.lamp","max":10}},
+            {"type":"progress","value":"$.ratio","caption":"$.of","empty":"$.none"}]}""")!!
+        val data = AgentWidgetParse.data("""{"food":"1,265","of":"of 1,750 cal","none":"Couldn't check food","lamp":6}""")!!
+        val stat = AgentWidgetLogic.filled(spec, data).block<AgentWidgetBlock.Stat>()
+        assertEquals("1,265", stat.value)
+        assertEquals("of 1,750 cal", stat.caption)
+        val missing = kotlinx.serialization.json.JsonObject(data - "food")
+        val shown = AgentWidgetLogic.filled(spec, missing)
+        assertEquals(listOf("Couldn't check food", "Couldn't check food"), shown.blocks.map { (it as AgentWidgetBlock.Text).value })
+        assertEquals(6, shown.layout[stat.id]!!.icon!!.frame(missing))
+    }
+
+    @Test
+    fun onlyLocalHealthTotalsGetGrouping() {
+        val now = System.currentTimeMillis()
+        val reading = AgentWidgetHealth.Reading(1393.0, now)
+        val totals = AgentWidgetHealth(AgentWidgetLogic.today(), ZoneId.systemDefault().id, now, mapOf("steps" to reading), false)
+        val data = AgentWidgetParse.data("""{"kcal":2026}""")!!
+        val shown = AgentWidgetLogic.filled(healthSpec, data, AgentWidgetState(health = totals), now)
+        assertEquals(listOf(java.text.NumberFormat.getNumberInstance().format(1393), "2026"),
+            shown.blocks.map { (it as AgentWidgetBlock.Stat).value })
+        assertEquals("1393", totals.display(now)["steps"].toString())
+    }
+
+    @Test
+    fun duplicateKeysCannotTargetAnArbitraryItem() {
+        val data = AgentWidgetParse.data("""{"items":[{"id":"a","title":"Book dentist"},{"id":"a","title":"Water the plants"}]}""")
+        val choices = AgentWidgetParse.data("""{"items":[{"id":"a","yes":"Tuesday"},{"id":"a","yes":"Yes"}]}""")
+        // Each row shows a different button, but both would save the same key.
+        val split = AgentWidgetParse.data("""{"items":[{"id":"a","yes":"Tuesday"},{"id":"a","no":"Friday","code":"fri"}]}""")
+        for ((spec, answer) in listOf(todayWidget to data, choiceWidget to choices, choiceWidget to split)) {
+            val rows = AgentWidgetLogic.filled(spec, answer).blocks
+            assertEquals(2, rows.size)
+            assertTrue(rows.all { (it as AgentWidgetBlock.Repeat).buttons.isEmpty() })
+        }
+    }
+
+    @Test
+    fun onlyWholePathsOnRepeatedButtonsFillFromTheItem() {
+        val key = "option".repeat(8)
+        val spec = AgentWidgetParse.parse(
+            """{"title":"Choices","data":{"yes":"Yes","items":[{"$key":"${"a".repeat(60)}"}]},"blocks":[
+               {"type":"button","label":"$.yes","action":{"kind":"refresh"}},
+               {"type":"repeat","items":"$.items","text":"Book dentist","buttons":[
+                 {"label":"$.$key","action":{"kind":"refresh"}},
+                 {"label":"Keep $.yes","action":{"kind":"refresh"}}]}]}""",
+        )!!
+        val shown = AgentWidgetLogic.filled(spec, spec.data)
+        assertEquals("$.yes", shown.block<AgentWidgetBlock.Button>().label)
+        assertEquals(listOf("a".repeat(40), "Keep $.yes"), shown.block<AgentWidgetBlock.Repeat>().buttons.map { it.label })
+    }
+
+    @Test
+    fun missingNullAndBlankLabelsHideOnlyTheirButtons() {
+        val data = AgentWidgetParse.data(
+            """{"items":[{"id":"a","title":"Book dentist","code":"thu"},
+               {"id":"b","title":"Water the plants","code":"no","no":null},
+               {"id":"c","title":"Choose a day","code":"fri","no":"   ","yes":"Tuesday"}]}""",
+        )
+        val rows = AgentWidgetLogic.filled(choiceWidget, data).blocks.filterIsInstance<AgentWidgetBlock.Repeat>()
+        assertEquals(listOf("Book dentist", "Water the plants", "Choose a day"), rows.map { it.text })
+        assertTrue(rows[0].buttons.isEmpty())
+        assertTrue(rows[1].buttons.isEmpty())
+        val button = rows[2].buttons.single()
+        assertEquals("Tuesday", button.label)
+        assertEquals(AgentWidgetAction.Page("today", "answer.c", "Tuesday", null), button.action)
+    }
+
+    @Test
+    fun aMissingLabelCannotUndoASavedChoice() {
+        val data = AgentWidgetParse.data("""{"items":[{"id":"a","title":"Book dentist","code":"thu"}]}""")
+        val state = AgentWidgetState(hidden = mapOf("answer.a" to Long.MAX_VALUE))
+        assertEquals(setOf("answer.a"), AgentWidgetLogic.listedKeys(choiceWidget, data))
+        assertTrue(AgentWidgetLogic.filled(choiceWidget, data, state).blocks.isEmpty())
+    }
+
+    @Test
+    fun checkedTimeDrivesTheHeadlineAndBothPictureSizes() {
+        val spec = AgentWidgetParse.parse("""{"title":"Day","refresh_minutes":30,
+            "binding":{"kind":"page","page":"day"},
+            "pictures":{"sky":"~/sky.png","mist":"~/mist.png","wide":"~/wide.png"},"picture":"sky",
+            "max_age":{"time":"$.at","headline":"Check later","picture":"mist","picture_wide":"wide"},
+            "blocks":[{"type":"text","style":"headline","value":"All clear","show_if":"$.fresh","hide_if":"$.items"},
+            {"type":"text","style":"headline","value":"Retry","show_if":"$.stale"},
+            {"type":"repeat","style":"headline","items":"$.items","text":"$.title"}]}""")!!
+        assertEquals(spec, AgentWidgetParse.fromJson(AgentWidgetParse.toJson(spec)))
+        val data = AgentWidgetParse.data("""{"at":1000}""")!!
+        val expires = 1_000_000L + 90 * 60_000
+        val record = AgentWidgetRecord("day", spec, "", "", state = AgentWidgetState(data = data, updatedAt = expires))
+        assertEquals(expires, record.expires(expires))
+        assertEquals(1_000_000L, AgentWidgetLogic.footerTime(record, expires))
+        assertEquals("sky", spec.pictureName(data, true, expires - 1))
+        assertEquals("mist", spec.pictureName(data, false, expires))
+        assertEquals("wide", spec.pictureName(data, true, expires))
+        fun headline(now: Long, source: AgentWidgetSpec = spec) =
+            AgentWidgetLogic.filled(source, data, now = now).block<AgentWidgetBlock.Text>().value
+        assertEquals("All clear", headline(expires - 1))
+        assertEquals("Check later", headline(expires))
+        assertEquals("Retry", headline(expires, spec.copy(maxAge = spec.maxAge!!.copy(headline = null))))
+        val waiting = AgentWidgetLogic.filled(spec, todayWidget.data, now = expires).blocks
+        assertEquals(2, waiting.size)
+        assertTrue(waiting.all { it is AgentWidgetBlock.Repeat })
+        val missing = record.copy(state = record.state.copy(data = null))
+        assertEquals(expires, AgentWidgetLogic.footerTime(missing, expires))
+        assertEquals(0L, missing.expires(expires))
+    }
+
+    @Test
+    fun onlyThePhoneDecidesWhenDataGoesStale() {
+        val spec = AgentWidgetParse.parse(
+            """{"title":"Today","max_age":{"time":"$.checked_at","minutes":120},"blocks":[
+              {"type":"text","value":"Old","show_if":"$.stale"},
+              {"type":"text","value":"Current","hide_if":"$.stale"}]}""",
+        )!!
+        assertEquals(spec, AgentWidgetParse.fromJson(AgentWidgetParse.toJson(spec)))
+        fun shown(time: String, now: Long = 8_000_000L): String {
+            val data = AgentWidgetParse.data("""{"checked_at":$time,"stale":true}""")
+            return AgentWidgetLogic.filled(spec, data, now = now).block<AgentWidgetBlock.Text>().value
+        }
+        assertEquals("Current", shown("800", 7_999_999))
+        assertEquals("Old", shown("800"))
+        assertEquals("Current", shown("800.5"))
+        assertEquals("Current", shown("\"1970-01-01T01:14+01:00\""))
+        assertEquals("Current", shown("\"1970-01-01T01:13:21+01:00\""))
+        assertEquals("Old", shown("8301"))
+        assertEquals("Old", shown("null"))
+        assertEquals("Old", shown("\"bad\""))
+        assertEquals("Old", AgentWidgetLogic.filled(spec, null).block<AgentWidgetBlock.Text>().value)
+    }
+
+    @Test
+    fun onlyDeclaredPictureNamesCanSelectFiles() {
+        val spec = AgentWidgetParse.parse(
+            """{"title":"Today","picture":"$.scene","pictures":{"dim":"~/art/dim.png","web":"https://example.invalid/a.png",
+              "path":"$.file.png","up":"../a.jpg","a":"","b":"","c":"","d":"","e":"","f":"","extra":"/art/extra.webp"},"blocks":[{"type":"text","value":"Today"}]}""",
+        )!!
+        assertEquals(mapOf("dim" to "~/art/dim.png"), spec.pictures)
+        assertEquals("dim", spec.pictureName(AgentWidgetParse.data("""{"scene":"dim"}""")))
+        assertNull(spec.pictureName(AgentWidgetParse.data("""{"scene":"~/art/dim.png"}""")))
+        val long = AgentWidgetParse.toJson(spec).toString().replace("$.scene", "$." + "a".repeat(120))
+        assertNull(AgentWidgetParse.parse(long)!!.picture)
+        val relative = AgentWidgetParse.parse(AgentWidgetParse.toJson(spec).toString().replace("~/art", "art"))!!
+        assertTrue(relative.pictures.isEmpty())
+        assertEquals(1, relative.blocks.size)
+        assertEquals("dim", spec.copy(picture = "dim").pictureName(null))
+        assertEquals(spec, AgentWidgetParse.fromJson(AgentWidgetParse.toJson(spec)))
+    }
+
+    @Test
+    fun promptsNeedAStandaloneButtonToShowTheirReply() {
+        val spec = AgentWidgetParse.parse(
+            """{"title":"Today","blocks":[{"type":"repeat","items":"$.items","text":"$.title","buttons":[
+              {"label":"Ask","action":{"kind":"prompt","prompt":"Check"}},
+              {"label":"Update","action":{"kind":"refresh"}}]}]}""",
+        )!!
+        assertEquals("Update", spec.block<AgentWidgetBlock.Repeat>().buttons.single().label)
+    }
+
+    private val healthSpec = AgentWidgetParse.parse(
+        """{"title":"Today","health":["steps","heart_rate","sleep","body_mass","unknown"],
+           "binding":{"kind":"page","page":"today"},"blocks":[
+             {"type":"stat","value":"$.health.steps","empty":"No steps yet"},
+             {"type":"stat","value":"$.kcal"},
+             {"type":"text","show_if":"$.health.as_of","value":"$.health.as_of"}]}""",
+    )!!
+
+    @Test
+    fun healthIsLocalAndOnlyTotalsAreAllowed() {
+        assertEquals(setOf(WidgetTotal.STEPS), healthSpec.health)
+        assertEquals(HealthMetric.entries.filter { it.aggregation == HealthAggregation.SUM }.toSet(), WidgetTotal.entries.map { it.metric }.toSet())
+        val prompt = AgentWidgetLogic.dataPrompt(healthSpec, "Today")
+        assertTrue("$.kcal" in prompt)
+        assertFalse("$.health" in prompt)
+        for (field in listOf("key", "value", "undo")) {
+            val fields = listOf("key", "value", "undo").joinToString { key ->
+                """"$key":"${if (key == field) "item.$.health.steps" else "done"}""""
+            }
+            val button = """{"type":"button","label":"Done","action":{"kind":"page","page":"today",$fields}}"""
+            val spec = AgentWidgetParse.parse("""{"title":"Today","health":["steps"],"blocks":[$button,
+                {"type":"repeat","items":"$.items","text":"$.name","buttons":[$button]}]}""")!!
+            assertTrue((spec.blocks.single() as AgentWidgetBlock.Repeat).buttons.isEmpty())
+        }
+    }
+
+    @Test
+    fun afternoonReadUsesWholeLocalDayAndExpiresAtMidnightOrZoneChange() = runBlocking {
+        val zone = ZoneId.of("Europe/Paris")
+        val now = ZonedDateTime.of(2026, 3, 29, 15, 0, 0, 0, zone).toInstant().toEpochMilli()
+        fun midnight(day: Int) = ZonedDateTime.of(2026, 3, day, 0, 0, 0, 0, zone).toInstant().toEpochMilli()
+        val source = FakeSource().apply { sum = 5312.0 }
+        val spec = healthSpec.copy(binding = null)
+        assertEquals(spec, AgentWidgetParse.fromJson(AgentWidgetParse.toJson(spec)))
+        val record = AgentWidgetRecord("today", spec, "", "")
+        val first = AgentWidgetHealth.read(record, spec.health, source, now, zone)
+        assertEquals(Triple("steps", "day", midnight(29) to midnight(30)), source.bucketCalls.single())
+        assertEquals(5312.0, first.totals["steps"]?.value)
+        assertTrue(first.display(midnight(30), zone).isEmpty())
+        assertTrue(first.display(now, ZoneId.of("UTC")).isEmpty())
+    }
+
+    @Test
+    fun aTotalCanCountOneAppAndTheRestStayMerged() = runBlocking {
+        fun parse(health: String) = AgentWidgetParse.parse(
+            """{"title":"T","health":$health,"blocks":[{"type":"stat","value":"$.health.steps"}]}""")
+        val spec = parse("""[{"total":"steps","app":"com.sec.android.app.shealth"},"distance"]""")!!
+        assertEquals(setOf(WidgetTotal.STEPS, WidgetTotal.DISTANCE), spec.health)
+        assertEquals(mapOf(WidgetTotal.STEPS to "com.sec.android.app.shealth"), spec.healthApps)
+        assertEquals(spec, AgentWidgetParse.fromJson(AgentWidgetParse.toJson(spec)))
+        for (bad in listOf("\"\"", "\"steps\"", "\"com.x;y\"", "7", "null")) assertNull(parse("""[{"total":"steps","app":$bad}]"""))
+        assertNull(parse("""[{"total":"water","app":"com.x.y"}]"""))
+        val source = FakeSource()
+        val now = System.currentTimeMillis()
+        val health = AgentWidgetHealth.read(AgentWidgetRecord("t", spec, "", ""), spec.health, source, now, ZoneId.systemDefault())
+        assertEquals(listOf("com.sec.android.app.shealth"), source.apps)
+        assertEquals(1, source.bucketCalls.size)
+        // Switching between one app and the merged total never shows the other one's number.
+        val state = AgentWidgetState(health = health)
+        assertEquals(health, AgentWidgetLogic.carryState(spec, spec, state).health)
+        assertNull(AgentWidgetLogic.carryState(spec, parse("""["steps","distance"]""")!!, state).health)
+    }
+
+    @Test
+    fun dataDecidesWhetherALineIsAQuote() {
+        val spec = AgentWidgetParse.parse("""{"title":"T","colors":{"quote":"#ECC88A"},"data":{"line":"x"},"blocks":[
+            {"type":"text","style":"$.line_style","value":"$.line"}, {"type":"text","style":"quote","value":"Fixed"}]}""")!!
+        assertEquals("#ECC88A", spec.colors["quote"])
+        assertEquals(spec, AgentWidgetParse.fromJson(AgentWidgetParse.toJson(spec)))
+        fun line(data: String) = AgentWidgetLogic.filled(spec, AgentWidgetParse.data(data), AgentWidgetState(), 0)
+            .blocks.map { it as AgentWidgetBlock.Text }
+        assertEquals(listOf(true, true), line("""{"line":"Calm seas","line_style":"quote"}""").map { it.quote })
+        assertEquals(listOf(false, true), line("""{"line":"Nothing needs you."}""").map { it.quote })
+        assertEquals("Nothing needs you.", line("""{"line":"Nothing needs you."}""").first().value)
+    }
+
+    @Test
+    fun zeroMissingDeniedAndFailedStayDistinctBesidePageData() = runBlocking {
+        val now = System.currentTimeMillis()
+        val source = FakeSource().apply { sum = 0.0 }
+        val data = AgentWidgetParse.data("""{"health":{"steps":987},"kcal":340}""")!!
+        var record = AgentWidgetRecord("today", healthSpec, "", "", state = AgentWidgetState(data = data))
+        suspend fun read(granted: Set<WidgetTotal> = healthSpec.health, at: Long = now): AgentWidgetHealth {
+            val health = AgentWidgetHealth.read(record, granted, source, at, ZoneId.systemDefault())
+            record = record.copy(state = record.state.copy(health = health))
+            return health
+        }
+        fun blocks() = AgentWidgetLogic.filled(healthSpec, data, record.state, now).blocks
+        assertEquals("…", (blocks().first() as AgentWidgetBlock.Text).value)
+        read()
+        assertEquals(listOf("0", "340"), blocks().map { (it as AgentWidgetBlock.Stat).value })
+        assertEquals(record.state, AgentWidgetCodec.decodeState(AgentWidgetCodec.encodeState(record.state)))
+        val skipped = AgentWidgetHealth.read(record, healthSpec.health, null, now + 1, ZoneId.systemDefault())
+        assertTrue("as_of" in skipped.display(now))
+        assertEquals(record.state.health!!.totals, skipped.totals)
+        source.onRead = { error("Unavailable") }
+        read(at = now + 1)
+        assertEquals("0", (blocks().first() as AgentWidgetBlock.Stat).value)
+        assertTrue((blocks()[2] as AgentWidgetBlock.Text).value.isNotBlank())
+        source.onRead = null
+        source.sum = null
+        assertFalse(read().denied)
+        assertEquals("No steps yet", (blocks().first() as AgentWidgetBlock.Text).value)
+        source.sum = 5.0
+        read()
+        assertTrue(read(emptySet()).denied)
+        assertEquals("…", (blocks().first() as AgentWidgetBlock.Text).value)
+        assertEquals("340", (blocks()[1] as AgentWidgetBlock.Stat).value)
+    }
+
+    @Test
+    fun widgetTapIsOptionalAndIndependentOfBindingAndActions() {
+        fun parse(tap: String, extra: String = "") = AgentWidgetParse.parse(
+            """{"title":"Today","tap":$tap,$extra"blocks":[{"type":"text","value":"Ready"}]}""",
+        )
+        val page = """{"kind":"page","page":"today"}"""
+        for (target in listOf(page, """{"kind":"chat"}""", """{"kind":"open","url":"https://example.com/today"}""")) {
+            val spec = parse(target)!!
+            assertNotNull(spec.tap)
+            assertEquals(spec, AgentWidgetParse.fromJson(AgentWidgetParse.toJson(spec)))
+            assertNull(spec.binding)
+            assertTrue(spec.blocks.none { it is AgentWidgetBlock.Button })
+        }
+        assertNull(todayWidget.tap)
+        assertFalse("tap" in AgentWidgetParse.toJson(todayWidget))
+        assertEquals(AgentWidgetTap.Page("today"), parse(page, """"binding":$page,""")!!.tap)
+        val separate = todayWidget.copy(tap = AgentWidgetTap.Page("daily"))
+        val parsed = AgentWidgetParse.fromJson(AgentWidgetParse.toJson(separate))!!
+        assertEquals(separate, parsed)
+        assertEquals(AgentWidgetBinding.Page("today"), parsed.binding)
+        val row = parsed.blocks.single() as AgentWidgetBlock.Repeat
+        assertTrue(row.buttons.all { (it.action as AgentWidgetAction.Page).page == "today" })
+        assertNull(AgentWidgetParse.fromJson(AgentWidgetParse.toJson(separate.copy(binding = AgentWidgetBinding.Page("daily")))))
+        assertNull(parse("""{"kind":"page","page":"$.id"}"""))
+        assertNull(parse("""{"kind":"unknown"}"""))
+        assertNull(parse("""{"kind":"open","url":"file:///today"}"""))
+        assertNull(parse("""{"kind":"open","url":"https://example.com/${"a".repeat(AgentWidgetParse.MAX_URL)}"}"""))
+    }
+
+    @Test
+    fun localFieldsAreReservedOnlyWhenEnabledAndFreshNeedsAnAnswer() {
+        val spec = AgentWidgetParse.parse("""{"title":"Today","binding":{"kind":"prompt","prompt":"Read"},
+            "blocks":[{"type":"stat","value":"$.health.steps"},{"type":"text","value":"Old","show_if":"$.stale"},
+            {"type":"text","value":"All clear","show_if":"$.fresh","hide_if":"$.items"},
+            {"type":"button","label":"Save","action":{"kind":"page","page":"today","key":"count","value":"$.health.steps"}}]}""")!!
+        val data = AgentWidgetParse.data("""{"health":{"steps":12},"stale":true,"fresh":true,"time":100}""")
+        val old = AgentWidgetLogic.filled(spec, data)
+        assertEquals("12", old.block<AgentWidgetBlock.Stat>().value)
+        assertEquals("Old", old.block<AgentWidgetBlock.Text>().value)
+        assertEquals("12", (old.block<AgentWidgetBlock.Button>().action as AgentWidgetAction.Page).value)
+        val prompt = AgentWidgetLogic.dataPrompt(spec, "Read")
+        assertTrue("$.health.steps" in prompt && "$.stale" in prompt && "$.fresh" !in prompt)
+        val timed = spec.copy(maxAge = AgentWidgetSpec.MaxAge("$.time", 1))
+        assertFalse("$.stale" in AgentWidgetLogic.dataPrompt(timed, "Read"))
+        fun text(now: Long) = AgentWidgetLogic.filled(timed, data, now = now).block<AgentWidgetBlock.Text>().value
+        assertEquals("All clear", text(159999))
+        assertEquals("Old", text(160000))
+        assertEquals("Old", AgentWidgetLogic.filled(timed, null).block<AgentWidgetBlock.Text>().value)
+    }
+
+    @Test
+    fun healthClockTracksRealReadsAndDisplayRoundsOnlyTheCopy() = runBlocking {
+        val zone = ZoneId.systemDefault()
+        val now = java.time.LocalDate.now().atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+        val spec = healthSpec.copy(health = WidgetTotal.entries.toSet())
+        val record = AgentWidgetRecord("today", spec, "", "")
+        val source = FakeSource().apply { sum = 12.67 }
+        val first = AgentWidgetHealth.read(record, spec.health, source, now, zone)
+        val display = first.display(now)
+        for (total in spec.health) {
+            val grams = total.key in listOf("fat", "carbs", "protein")
+            assertEquals(if (grams) "12.7" else "13", display[total.key].toString())
+            assertEquals(12.67, first.totals[total.key]?.value)
+        }
+        val saved = record.copy(state = AgentWidgetState(health = first, updatedAt = now - 500))
+        assertEquals(now - 500, AgentWidgetLogic.footerTime(saved, now))
+        assertEquals(now, AgentWidgetLogic.footerTime(saved.copy(spec = spec.copy(binding = null)), now))
+        val later = now + 13 * 60_000
+        val skipped = AgentWidgetHealth.read(saved, spec.health, null, later, zone)
+        assertEquals(now, skipped.lastRead)
+        assertFalse(skipped.due(15, later - 1, zone))
+        assertTrue(skipped.due(15, later, zone))
+        assertTrue(first.due(15, now, ZoneId.of("UTC").takeUnless { it == zone } ?: ZoneId.of("GMT")))
+        assertTrue(first.copy(day = "yesterday").due(15, now, zone))
+        val partial = AgentWidgetHealth.read(saved, setOf(WidgetTotal.STEPS), source, later, zone)
+        assertFalse(partial.denied)
+        assertEquals(setOf("steps"), partial.totals.keys)
+        source.onRead = { throw SecurityException() }
+        val failed = AgentWidgetHealth.read(saved, spec.health, source, later, zone)
+        assertFalse(failed.denied)
+        assertEquals(first.totals, failed.totals)
+        assertFalse(AgentWidgetHealth.read(record, null, null, now, zone).denied)
+        val mixed = first.copy(totals = first.totals + ("steps" to AgentWidgetHealth.Reading(2.0, now - 900)))
+        assertEquals(now - 900, AgentWidgetLogic.footerTime(saved.copy(state = saved.state.copy(health = mixed)), now))
+    }
+
+    @Test
+    fun repeatPathsStayInsideTheListAndPageDataKeepsOnlyReadKeys() {
+        val spec = todayWidget.copy(title = "$.name", picture = "$.scene", maxAge = AgentWidgetSpec.MaxAge("$.checked", 60))
+        val paths = AgentWidgetLogic.dataPrompt(spec, "Read")
+        assertTrue("$.items[].title" in paths && "$.items[].id" in paths)
+        assertFalse("$.title" in paths || "$.id" in paths)
+        val data = AgentWidgetParse.data("""{"name":"Today","items":[],"scene":"dim","checked":1,"title":"Unused"}""")!!
+        assertEquals(setOf("name", "items", "scene", "checked"), AgentWidgetLogic.pageData(spec, data).keys)
+    }
+
+    @Test
+    fun layoutIsFlatAndOnlyRecognisedOptionsSurvive() {
+        val spec = AgentWidgetParse.parse("""{"title":"Day","blocks":[
+            {"type":"text","value":"A","side":"middle","beside":"yes"},
+            {"type":"text","value":"B","side":"right","beside":true},
+            {"type":"repeat","items":"$.list","text":"$.name","beside":true}]}""")!!
+        assertEquals(mapOf("b1" to AgentWidgetSpec.Layout(beside = true, right = true)), spec.layout)
+        assertEquals(spec, AgentWidgetParse.fromJson(AgentWidgetParse.toJson(spec)))
+    }
+
+    @Test
+    fun widePictureUsesItsOwnSelectorAndOnlyTenFiles() {
+        val files = (1..11).joinToString { """"p$it":"~/art/p$it.png"""" }
+        val spec = AgentWidgetParse.parse("""{"title":"Day","picture":"p1","picture_wide":"$.wide",
+            "pictures":{$files},"blocks":[{"type":"text","value":"Ready"}]}""")!!
+        assertEquals(10, spec.pictures.size)
+        val data = AgentWidgetParse.data("""{"wide":"p10"}""")
+        assertEquals("p1", spec.pictureName(data))
+        assertEquals("p10", spec.pictureName(data, true))
+        assertNull(spec.pictureName(null, true))
+        assertEquals("p1", spec.copy(pictureWide = null).pictureName(data, true))
+        assertEquals(spec, AgentWidgetParse.fromJson(AgentWidgetParse.toJson(spec)))
+        assertEquals(data, AgentWidgetLogic.pageData(spec, data!!))
+    }
+
+    @Test
+    fun iconFramesUseExactThresholdsAndGiveBackMissingSpace() {
+        fun icon(fields: String) = AgentWidgetParse.parse("""{"title":"Steps","pictures":{"steps":"~/steps.png"},
+            "blocks":[{"type":"stat","value":"$.count","icon":{"picture":"steps","value":"$.count"$fields}}]}""")!!
+        for ((count, max) in listOf(11 to 10000, 11 to 10, 22 to 21)) {
+            val spec = icon(""","frames":$count,"max":$max""")
+            assertEquals(spec, AgentWidgetParse.fromJson(AgentWidgetParse.toJson(spec)))
+            val strip = spec.layout.getValue("b0").icon!!
+            fun frame(n: String) = strip.frame(AgentWidgetParse.data("""{"count":$n}"""))
+            for (i in 0 until count) assertEquals(i, frame((i * max / (count - 1)).toString()))
+            assertEquals(0, frame("-1"))
+            assertEquals(count - 1, frame("99999"))
+            assertEquals(0, frame((max.toDouble() / (count - 1) - 0.01).toString()))
+            assertNull(strip.frame(null))
+            assertNull(frame("null"))
+            assertNull(frame("\"unknown\""))
+        }
+        assertEquals(5, icon(""","frames":7""").layout.getValue("b0").icon!!.frame(AgentWidgetParse.data("""{"count":5.9}""")))
+        assertEquals(1, icon("").layout.getValue("b0").icon!!.frames)
+        for (n in listOf(0, -1, 25)) assertTrue(icon(""","frames":$n""").layout.isEmpty())
     }
 }

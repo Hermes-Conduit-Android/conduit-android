@@ -258,11 +258,13 @@ object NotificationActions {
                 command = command.orEmpty(),
                 description = tap.description,
             )
+        val sha = decision?.text("command_sha")?.trim()?.takeIf { it.isNotEmpty() } ?: command?.let { commandSHA(it) }
         return base.copy(
             command = base.command.ifBlank { command.orEmpty() },
-            commandSha = decision?.text("command_sha")?.trim()?.takeIf { it.isNotEmpty() }
-                ?: command?.let { commandSHA(it) },
+            commandSha = sha,
             answerViaWaitingPost = true,
+            // That route takes no wider answer, and approves only the command that was shown.
+            choices = if (command != null && sha != null) listOf("once", "deny") else listOf("deny"),
         )
     }
 

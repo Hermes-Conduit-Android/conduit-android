@@ -32,6 +32,76 @@ class PagesApiTest {
     private fun answer(body: String, status: Int = 200) = server.enqueue(MockResponse().setResponseCode(status).setBody(body))
     private fun next() = server.takeRequest().let { "${it.method} ${it.path}" }
 
+    private fun artifact(path: String, exists: Boolean = true, source: String = "delivered") =
+        """{"ok":true,"file":{"kind":"file","source":"$source","path":"$path","exists":$exists,
+            "session_id":"birch","message_id":5,"timestamp":2}}"""
+
+    @Test fun `a listed file uses the page profile for both reads`() = runBlocking {
+        val http = DashboardHttp(server.url("/").toString(), AuthMode.Token("tok"), OkHttpClient())
+        val pages = PagesApi(http) { listOf("conduit_profile" to "cedar") }
+        answer(artifact("/out/leaf.pdf"))
+        answer("""{"dataUrl":"data:application/pdf;base64,AAEC"}""")
+        val file = PageStorage(pages, "leaf-123").listedFile("/out/leaf.pdf")
+        assertEquals("leaf.pdf", file.name)
+        assertTrue(file.bytes.contentEquals(byteArrayOf(0, 1, 2)))
+        assertEquals("GET ${ArtifactsApi.PATH}/file?path=%2Fout%2Fleaf.pdf&conduit_profile=cedar", next())
+        assertEquals("GET ${ArtifactsApi.DATA_URL_PATH}?path=%2Fout%2Fleaf.pdf&profile=cedar", next())
+    }
+
+    @Test fun `a sent file still opens once the bot has edited it`() = runBlocking {
+        answer(artifact("~/leaf.pdf", source = "written"))
+        answer("""{"dataUrl":"data:application/pdf;base64,AAEC"}""")
+        assertEquals("leaf.pdf", api.listedFile("/root/leaf.pdf").name)
+        assertEquals("/root/leaf.pdf", server.takeRequest().requestUrl!!.queryParameter("path"))
+        assertEquals("~/leaf.pdf", server.takeRequest().requestUrl!!.queryParameter("path"))
+    }
+
+    @Test fun `an empty file is a file`() = runBlocking {
+        answer(artifact("/leaf.txt"))
+        answer("""{"dataUrl":"data:text/plain;base64,"}""")
+        assertEquals(0, api.listedFile("/leaf.txt").bytes.size)
+    }
+
+    private suspend fun failure(path: String = "/leaf.pdf") =
+        (runCatching { api.listedFile(path) }.exceptionOrNull() as PageFileFailure).code
+
+    @Test fun `unlisted paths never reach the file route`() = runBlocking {
+        for (path in listOf("leaf.pdf", "/out/Leaf.pdf", "/out/./leaf.pdf", "/out/", "/out/a+b #?.pdf")) {
+            answer("""{"ok":true,"file":null}""")
+            assertEquals("not_listed", failure(path))
+            val request = server.takeRequest()
+            assertEquals("${ArtifactsApi.PATH}/file", request.requestUrl!!.encodedPath)
+            assertEquals(path, request.requestUrl!!.queryParameter("path"))
+            assertEquals("work", request.requestUrl!!.queryParameter("profile"))
+        }
+        assertEquals(5, server.requestCount)
+    }
+
+    @Test fun `an older plugin and a missing file have distinct safe errors`() = runBlocking {
+        answer("""{"detail":"private"}""", 404)
+        assertEquals("unavailable", failure())
+        answer(artifact("/leaf.pdf", exists = false))
+        assertEquals("gone", failure())
+        assertEquals(2, server.requestCount)
+        answer(artifact("/leaf.pdf"))
+        answer("""{"detail":"private"}""", 404)
+        assertEquals("unavailable", failure())
+        assertEquals(4, server.requestCount)
+    }
+
+    @Test fun `only a valid lookup for this path allows a read`() = runBlocking {
+        answer("{}", 400)
+        assertEquals("bad_request", failure())
+        for (body in listOf("""{"ok":true}""", """{"ok":false,"file":null}""", artifact(""))) {
+            answer(body)
+            assertEquals("unavailable", failure())
+        }
+        assertEquals(4, server.requestCount)
+        answer(artifact("/leaf.pdf"))
+        answer("{}", 413)
+        assertEquals("too_large", failure())
+    }
+
     @Test fun `the list keeps the host's order and drops a row it can't open`() = runBlocking {
         answer(
             """{"ok":true,"pages":[

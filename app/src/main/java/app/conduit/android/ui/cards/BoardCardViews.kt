@@ -38,6 +38,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -94,76 +95,84 @@ import kotlinx.coroutines.delay
 /** Rows shown before Show all. */
 private const val TableShownRows = 12
 
+/** Keeps a column of numbers, which ends at its right edge, apart from the text after it. */
+private val TableColumnGap = 16.dp
+
 @Composable
 fun TableCardView(card: TableCard) {
-    val table = card.table
-    var sort by remember(card.id) { mutableStateOf<Pair<Int, Boolean>?>(null) }
-    var showsAll by remember(card.id) { mutableStateOf(false) }
+    CardFrame(title = card.title, source = card.source) { key(card.id) { TableView(card.table) } }
+}
+
+/** A table's rows, sorted by the column its user taps: a table card's, and one inside a composed card (`RichTableView`). */
+@Composable
+internal fun TableView(table: CardTable) {
+    var sort by remember { mutableStateOf<Pair<Int, Boolean>?>(null) }
+    var showsAll by remember { mutableStateOf(false) }
     val rows = sort?.let { table.sorted(by = it.first, ascending = it.second) } ?: table.rows
     val shown = if (showsAll) rows else rows.take(TableShownRows)
     val widths = table.columns.indices.map { column ->
         val longest = max(table.columns[column].length, table.rows.maxOfOrNull { it[column].length } ?: 0)
         (longest * 7.2f).coerceIn(72f, 220f).dp
     }
-    CardFrame(title = card.title, source = card.source) {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            val sideways = rememberScrollState()
-            Row(Modifier.edgeFade(sideways).horizontalScroll(sideways)) {
-                Column {
-                    Row {
-                        table.columns.forEachIndexed { column, name ->
-                            TableHeader(
-                                name = name,
-                                width = widths[column],
-                                sort = sort,
-                                column = column,
-                                onSort = {
-                                    val current = sort
-                                    sort = if (current != null && current.first == column) {
-                                        column to !current.second
-                                    } else {
-                                        // Numbers start biggest first, text from A.
-                                        column to !table.isNumeric(column)
-                                    }
-                                },
-                            )
-                        }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        val sideways = rememberScrollState()
+        Row(Modifier.edgeFade(sideways).horizontalScroll(sideways)) {
+            // As wide as its rows, so the line under the names spans them all.
+            Column(Modifier.width(IntrinsicSize.Max)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(TableColumnGap)) {
+                    table.columns.forEachIndexed { column, name ->
+                        TableHeader(
+                            name = name,
+                            width = widths[column],
+                            sort = sort,
+                            column = column,
+                            numeric = table.isNumeric(column),
+                            onSort = {
+                                val current = sort
+                                sort = if (current != null && current.first == column) {
+                                    column to !current.second
+                                } else {
+                                    // Numbers start biggest first, text from A.
+                                    column to !table.isNumeric(column)
+                                }
+                            },
+                        )
                     }
-                    Divider(color = ConduitColors.TextSecondary.copy(alpha = 0.25f))
-                    shown.forEach { row ->
-                        Row {
-                            row.forEachIndexed { column, cell ->
-                                Text(
-                                    text = cell,
-                                    color = if (cell == CardTable.blankCell) {
-                                        ConduitColors.TextSecondary
-                                    } else {
-                                        ConduitColors.TextPrimary
-                                    },
-                                    fontSize = 13.sp,
-                                    maxLines = 3,
-                                    textAlign = if (table.isNumeric(column)) TextAlign.End else TextAlign.Start,
-                                    modifier = Modifier
-                                        .width(widths[column])
-                                        .padding(vertical = 4.dp, horizontal = 2.dp),
-                                )
-                            }
+                }
+                Divider(color = ConduitColors.TextSecondary.copy(alpha = 0.25f))
+                shown.forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(TableColumnGap)) {
+                        row.forEachIndexed { column, cell ->
+                            Text(
+                                text = cell,
+                                color = if (cell == CardTable.blankCell) {
+                                    ConduitColors.TextSecondary
+                                } else {
+                                    ConduitColors.TextPrimary
+                                },
+                                fontSize = 13.sp,
+                                maxLines = 3,
+                                textAlign = if (table.isNumeric(column)) TextAlign.End else TextAlign.Start,
+                                modifier = Modifier
+                                    .width(widths[column])
+                                    .padding(vertical = 4.dp, horizontal = 2.dp),
+                            )
                         }
                     }
                 }
             }
-            if (rows.size > TableShownRows) {
-                Text(
-                    text = if (showsAll) tr("Show fewer") else tr("Show all"),
-                    color = ConduitColors.Accent,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .clickable { showsAll = !showsAll }
-                        .padding(vertical = 8.dp),
-                )
-            }
+        }
+        if (rows.size > TableShownRows) {
+            Text(
+                text = if (showsAll) tr("Show fewer") else tr("Show all"),
+                color = ConduitColors.Accent,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .clickable { showsAll = !showsAll }
+                    .padding(vertical = 8.dp),
+            )
         }
     }
 }
@@ -174,6 +183,7 @@ private fun TableHeader(
     width: androidx.compose.ui.unit.Dp,
     sort: Pair<Int, Boolean>?,
     column: Int,
+    numeric: Boolean,
     onSort: () -> Unit,
 ) {
     val active = sort?.first == column
@@ -184,7 +194,7 @@ private fun TableHeader(
             .clickable(onClick = onSort)
             .padding(vertical = 6.dp, horizontal = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp, if (numeric) Alignment.End else Alignment.Start),
     ) {
         Text(
             text = name,

@@ -50,6 +50,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.conduit.android.data.Attachment
 import app.conduit.android.data.AttachmentStaging
+import app.conduit.android.data.ChatDeviceSettings
 import app.conduit.android.data.RoomChoices
 import app.conduit.android.data.RoomFiles
 import app.conduit.android.data.RoomInvite
@@ -82,19 +83,20 @@ fun rememberRoomFilePicker(
 ): RoomFilePicker {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val limit = RoomFiles.stagingLimit(RoomFiles.STAGING_MEGABYTES, capMegabytes)
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         scope.launch {
+            val preference = ChatDeviceSettings.attachmentLimitMegabytes()
+            val limit = RoomFiles.stagingLimit(preference, capMegabytes)
             val results = withContext(Dispatchers.IO) { uris.map { AttachmentStaging.stage(context, it, limit) } }
             val tooLarge = ArrayList<String>()
             results.forEach { result ->
                 when (result) {
                     is StageResult.Staged -> onStaged(result.attachment)
-                    is StageResult.TooLarge -> tooLarge += result.message
+                    is StageResult.TooLarge -> tooLarge += result.name
                     is StageResult.Failed -> onProblem(result.message)
                 }
             }
-            if (tooLarge.isNotEmpty()) onProblem(tooLarge.first())
+            if (tooLarge.isNotEmpty()) onProblem(RoomFiles.tooLargeMessage(tooLarge, preference, capMegabytes))
         }
     }
     return remember(launcher) { RoomFilePicker { launcher.launch(arrayOf("*/*")) } }

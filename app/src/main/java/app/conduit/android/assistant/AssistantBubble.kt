@@ -1,7 +1,5 @@
 package app.conduit.android.assistant
 
-import android.animation.Animator
-import android.animation.ObjectAnimator
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.BroadcastReceiver
@@ -9,11 +7,14 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.res.Configuration
+import android.database.ContentObserver
 import android.graphics.*
 import android.graphics.drawable.GradientDrawable
 import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
 import android.util.Log
@@ -25,46 +26,51 @@ import android.widget.ImageView
 import android.widget.TextView
 import androidx.annotation.VisibleForTesting
 import androidx.compose.ui.graphics.toArgb
+import androidx.core.animation.doOnEnd
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.PathParser
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.drawable.toBitmap
-import app.conduit.android.R
+import androidx.core.view.ViewCompat
 import app.conduit.android.data.tr
 import app.conduit.android.ui.Haptics
 import app.conduit.android.ui.LiquidOrbPresets
 import app.conduit.android.ui.theme.isMotionAllowed
-import app.conduit.android.voice.ReplyState
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
-/** Whether the bubble listens. [Starting] is from the tap until the microphone hears. */
-internal enum class BubbleMic { Off, Starting, On }
+/** Ring and badge tokens for the assistant window, in dp. */
+internal enum class BubbleLook(val ring: Long, val width: Float, val badge: Long, val opacity: Float = 1f) {
+    Ready(0, 0f, 0),
+    Starting(0xFFA9C4FF, 3f, 0xFF9DB6EA, 0.75f),
+    Listening(0xFF6194FA, 5f, 0xFF3F6FD8),
+    Thinking(0xFFA57BF7, 3.5f, 0xFF7A4BDC),
+    Speaking(0xFFF6C24E, 3.5f, 0xFFF6C24E),
+    Paused(0xFFF6C24E, 3f, 0xFFE9CB85, 0.6f),
+    NeedsYou(0xFFF2682A, 4f, 0xFFD9501A),
+    AnswerReady(0xFF35B871, 3f, 0xFF1E8E50),
+    Error(0xFFE5484D, 3.5f, 0xFFC62F33);
 
-/** What the bubble shows. [answerReady] stays until the overlay is opened again. */
-internal data class BubbleLook(
-    val name: String, val state: ReplyState = ReplyState.None, val answerReady: Boolean = false,
-    val mic: BubbleMic = BubbleMic.Off, /** What a tap does, for a screen reader. */ val tapLabel: String = tr("Talk"),
-) {
-    /** For a screen reader, and all the bubble ever says: never the reply's words. */
-    val label: String get() = listOfNotNull(
-        name,
-        if (mic == BubbleMic.On) tr("Listening") else if (mic == BubbleMic.Starting) tr("Starting microphone…") else when (state) {
-            ReplyState.Thinking, ReplyState.Preparing -> tr("Thinking")
-            ReplyState.Playing -> tr("Speaking")
-            ReplyState.Paused -> tr("Paused")
-            ReplyState.NeedsYou -> tr("Needs you")
-            ReplyState.None -> if (answerReady) tr("Answer ready") else null
-        },
-    ).joinToString(" · ")
-    val moves: Boolean get() = mic == BubbleMic.Off && (state == ReplyState.Thinking || state.sounds)
+    val opens get() = this == NeedsYou || this == AnswerReady || this == Error
+    val label get() = when (this) {
+        Ready -> tr("Ready")
+        Starting -> tr("Starting microphone…")
+        Listening -> tr("Listening")
+        Thinking -> tr("Thinking")
+        Speaking -> tr("Speaking")
+        Paused -> tr("Paused")
+        NeedsYou -> tr("Needs you")
+        AnswerReady -> tr("Answer ready")
+        Error -> tr("Something went wrong.")
+    }
 }
 
 /**
  * The bot's picture floating over other apps while the assistant is minimized, for those who turned it
  * on and allowed Android's "Display over other apps". A tap talks from here, a hold opens the chat again;
  * dragged to the bottom it goes away and takes the reply with it. The picture is drawn once: only the
- * ring around it moves, and only while the bot is thinking or speaking, or hears a voice.
+ * ring around it moves, including two pulses when the bot needs the person.
  */
 internal class AssistantBubble(
     context: Context, private val prefs: AssistantPrefs, private val picture: () -> Bitmap?,
@@ -77,19 +83,18 @@ internal class AssistantBubble(
 
     val isShown: Boolean get() = view != null
 
-    fun show(look: BubbleLook) {
+    fun show(name: String, look: BubbleLook, tap: String) {
         val shown = view ?: BubbleView().also { fresh ->
-            fresh.setFace(picture() ?: monogram(look.name) ?: appIcon())
+            fresh.setFace(picture() ?: monogram(name) ?: appIcon())
             place(fresh)
             runCatching { windows.addView(fresh, fresh.params) }
                 .onFailure { Log.w("Conduit", "no assistant bubble: ${it.javaClass.simpleName}"); return }
             view = fresh
         }
-        shown.show(look)
+        shown.show(name, look, tap)
     }
 
-    /** The voice it hears, from 0 to 1. */
-    fun hear(level: Float) { view?.hear(level) }
+    fun setHearing(hearing: Boolean) { view?.setHearing(hearing) }
 
     fun hide() {
         hideTarget()
@@ -160,20 +165,15 @@ internal class AssistantBubble(
         val params = overlayParams(dp(SIZE), dp(SIZE)).apply { gravity = Gravity.TOP or Gravity.LEFT }
         private val face = ImageView(context)
         private val ring = RingView(context, context.resources.displayMetrics.density)
-        /** Tells listening apart without its color or movement. */
-        private val mic = ImageView(context).apply {
-            setImageResource(R.drawable.ic_assistant_mic); setPadding(dp(4), dp(4), dp(4), dp(4))
-            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(LiquidOrbPresets.LISTENING.colorD.toArgb()); setStroke(dp(1), Color.WHITE) }
-        }
-        private val dot = View(context).apply {
-            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(LiquidOrbPresets.LISTENING.colorB.toArgb()); setStroke(dp(2), Color.WHITE) }
-        }
         private val slop = ViewConfiguration.get(context).scaledTouchSlop
+        private var name = ""
+        private var tap = ""
         private var look: BubbleLook? = null
-        private var motion: Animator? = null
+        private var needsPulse = false
+        private var motion: ValueAnimator? = null
         @VisibleForTesting internal val isMoving: Boolean get() = motion != null
         private var slide: ValueAnimator? = null
-        private var screenOn = true
+        private var screenOn = context.getSystemService(PowerManager::class.java).isInteractive
         private var density = context.resources.displayMetrics.densityDpi
         private var downX = 0f; private var downY = 0f
         private var fromX = 0; private var fromY = 0
@@ -184,64 +184,73 @@ internal class AssistantBubble(
         init {
             addView(face, LayoutParams(dp(FACE), dp(FACE), Gravity.CENTER))
             addView(ring, LayoutParams(dp(SIZE), dp(SIZE), Gravity.CENTER))
-            addView(dot, LayoutParams(dp(14), dp(14), Gravity.TOP or Gravity.RIGHT).apply { topMargin = dp(4); rightMargin = dp(4) })
-            addView(mic, LayoutParams(dp(22), dp(22), Gravity.BOTTOM or Gravity.RIGHT))
             isClickable = true
-            setOnClickListener { Haptics.tap(this); onTap() }
+            setOnClickListener { Haptics.tap(this); if (look?.opens == true) onOpen() else onTap() }
             setOnLongClickListener { onOpen(); true }
             importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
         }
 
         fun setFace(bitmap: Bitmap) = face.setImageBitmap(bitmap)
 
-        fun show(next: BubbleLook) {
-            if (next == look) return
+        fun show(name: String, next: BubbleLook, tap: String) {
+            val action = if (next.opens) tr("Open") else tap
+            if (name == this.name && next == look && action == this.tap) return
+            this.name = name
+            this.tap = action
+            contentDescription = if (next == BubbleLook.Ready) name else "$name · ${next.label}"
+            ViewCompat.setStateDescription(this, next.label.takeIf { next == BubbleLook.Ready })
+            if (look == next) return
             look = next
-            contentDescription = next.label
-            dot.visibility = if (next.answerReady && next.mic == BubbleMic.Off) VISIBLE else GONE
-            mic.visibility = if (next.mic != BubbleMic.Off) VISIBLE else GONE
-            ring.look(
-                if (next.mic != BubbleMic.Off) LiquidOrbPresets.LISTENING.colorB.toArgb() else when (next.state) {
-                    ReplyState.Thinking, ReplyState.Preparing -> LiquidOrbPresets.LISTENING.colorB
-                    ReplyState.Playing, ReplyState.Paused -> LiquidOrbPresets.SPEAKING.colorA
-                    ReplyState.NeedsYou -> LiquidOrbPresets.SPEAKING.colorD
-                    ReplyState.None -> LiquidOrbPresets.IDLE.colorC
-                }.toArgb(),
-                whole = next.mic != BubbleMic.Off || next.state != ReplyState.Thinking && next.state != ReplyState.Preparing,
-                listens = next.mic != BubbleMic.Off,
-            )
-            ring.alpha = if (next.mic != BubbleMic.Off) { if (next.mic == BubbleMic.On) 1f else 0.6f } else if (next.state == ReplyState.Paused || next.state == ReplyState.None) 0.5f else 1f
+            ring.look = next
+            if (next != BubbleLook.Listening) ring.hearing = false
+            needsPulse = next == BubbleLook.NeedsYou
             settle()
         }
 
-        /** Fades a little when nothing is happening, and moves the ring only while something is. */
         private fun settle() {
             val now = look ?: return
-            alpha = if (now.state == ReplyState.None && now.mic == BubbleMic.Off && !now.answerReady && !dragging) 0.7f else 1f
+            val allowed = screenOn && isMotionAllowed(context)
+            if (!allowed && slide?.isRunning == true) slide?.end()
+            val twice = now == BubbleLook.NeedsYou
+            if (allowed && twice && !needsPulse) return
+            if (screenOn) needsPulse = false
             motion?.cancel(); motion = null
-            ring.rotation = 0f
-            val still = !screenOn || !isMotionAllowed(context)
-            ring.voice = if (still || now.mic != BubbleMic.On) null else 0f
-            if (!now.moves || still) return
-            motion = if (now.state == ReplyState.Playing) {
-                ObjectAnimator.ofFloat(ring, ALPHA, 1f, 0.45f).apply { duration = 900; repeatMode = ValueAnimator.REVERSE }
-            } else {
-                ObjectAnimator.ofFloat(ring, ROTATION, 0f, 360f).apply { duration = 1_600; interpolator = null }
-            }.apply { repeatCount = ValueAnimator.INFINITE; start() }
+            ring.pulse = null
+            val hearing = now == BubbleLook.Listening && ring.hearing
+            if (!allowed || !twice && !hearing && now != BubbleLook.Thinking && now != BubbleLook.Speaking) return
+            val animator = ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = if (twice) 500 else 1_000
+                repeatMode = ValueAnimator.REVERSE
+                repeatCount = if (twice) 3 else ValueAnimator.INFINITE
+                addUpdateListener { ring.pulse = it.animatedValue as Float }
+                if (twice) doOnEnd { motion = null; ring.pulse = null }
+            }
+            motion = animator
+            animator.start()
         }
 
-        fun hear(level: Float) { ring.voice = ring.voice?.let { maxOf(level.coerceIn(0f, 1f), it * 0.7f) } }
+        fun setHearing(hearing: Boolean) {
+            if (look != BubbleLook.Starting && look != BubbleLook.Listening || ring.hearing == hearing) return
+            ring.hearing = hearing
+            if (look == BubbleLook.Listening) settle()
+        }
 
         fun still() { motion?.cancel(); motion = null; slide?.cancel(); slide = null }
 
+        private val scale = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) = settle()
+        }
         private val powerSave = object : BroadcastReceiver() { override fun onReceive(context: Context?, intent: Intent?) = settle() }
 
         override fun onAttachedToWindow() {
             super.onAttachedToWindow()
+            context.contentResolver.registerContentObserver(Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE), false, scale)
             ContextCompat.registerReceiver(context, powerSave, IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED)
         }
 
         override fun onDetachedFromWindow() {
+            still()
+            context.contentResolver.unregisterContentObserver(scale)
             super.onDetachedFromWindow()
             removeCallbacks(hold)
             runCatching { context.unregisterReceiver(powerSave) }
@@ -258,8 +267,12 @@ internal class AssistantBubble(
             // Posted, as folding reports the new shape before the window has it.
             post {
                 if (view !== this) return@post
-                if (density != context.resources.displayMetrics.densityDpi) { val now = look; hide(); now?.let(this@AssistantBubble::show) }
-                else { slide?.cancel(); place(this); move(this) }
+                if (density != context.resources.displayMetrics.densityDpi) {
+                    val now = look ?: return@post
+                    hide()
+                    this@AssistantBubble.show(name, now, tap)
+                    this@AssistantBubble.setHearing(ring.hearing)
+                } else { slide?.cancel(); place(this); move(this) }
             }
         }
 
@@ -276,7 +289,7 @@ internal class AssistantBubble(
                 }
                 MotionEvent.ACTION_MOVE -> if (!held) {
                     val dx = event.rawX - downX; val dy = event.rawY - downY
-                    if (!dragging && hypot(dx, dy) > slop) { dragging = true; removeCallbacks(hold); settle(); showTarget() }
+                    if (!dragging && hypot(dx, dy) > slop) { dragging = true; removeCallbacks(hold); showTarget() }
                     if (dragging) {
                         val room = room()
                         params.x = (fromX + dx.roundToInt()).coerceIn(0, (room.x - width).coerceAtLeast(0))
@@ -294,7 +307,7 @@ internal class AssistantBubble(
             return true
         }
 
-        private fun drop() { dragging = false; hideTarget(); settle() }
+        private fun drop() { dragging = false; hideTarget() }
 
         /** To the nearest side, remembered with the height as a share of the screen. */
         private fun snap() {
@@ -304,7 +317,7 @@ internal class AssistantBubble(
             val from = params.x
             place(this)
             val to = params.x
-            if (abs(from - to) < 2 || !isMotionAllowed(context)) { move(this); return }
+            if (abs(from - to) < 2 || !screenOn || !isMotionAllowed(context)) { move(this); return }
             slide = ValueAnimator.ofInt(from, to).apply {
                 duration = 180
                 addUpdateListener { params.x = it.animatedValue as Int; move(this@BubbleView) }
@@ -315,7 +328,7 @@ internal class AssistantBubble(
         override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
             super.onInitializeAccessibilityNodeInfo(info)
             info.className = "android.widget.Button"
-            info.addAction(AccessibilityAction(AccessibilityAction.ACTION_CLICK.id, look?.tapLabel ?: tr("Talk")))
+            info.addAction(AccessibilityAction(AccessibilityAction.ACTION_CLICK.id, tap))
             info.addAction(AccessibilityAction(AccessibilityAction.ACTION_LONG_CLICK.id, tr("Open")))
             info.addAction(AccessibilityAction(AccessibilityAction.ACTION_DISMISS.id, tr("Dismiss")))
         }
@@ -326,27 +339,76 @@ internal class AssistantBubble(
         }
     }
 
-    /** A thin circle, or three quarters of one that shows it turning. While listening it is thick, and swells with the voice. */
     private class RingView(context: Context, private val density: Float) : View(context) {
-        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
-        private var sweep = 360f
-        private var listens = false
-        /** From 0 to 1; null for a listening ring that keeps still. */
-        var voice: Float? = null
-            set(value) { if (field != value) { field = value; if (listens) invalidate() } }
-
-        fun look(color: Int, whole: Boolean, listens: Boolean) { paint.color = color; sweep = if (whole) 360f else 270f; this.listens = listens; invalidate() }
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
+        private val question = PathParser.createPathFromPathData("M-2.9,-2.9 A2.9,2.9 0 1,1 1.5,-0.4 C0.5,0.2 0,0.7 0,1.7")
+        private val tick = PathParser.createPathFromPathData("M-4.2,0.3 L-1.4,3.2 L4.3,-3")
+        var look = BubbleLook.Ready
+            set(value) { field = value; invalidate() }
+        var pulse: Float? = null
+            set(value) { field = value; invalidate() }
+        var hearing = false
 
         override fun onDraw(canvas: Canvas) {
-            val stroke = (if (listens) voice?.let { 4.5f + 2.5f * it } ?: 6f else 3f) * density
+            if (look == BubbleLook.Ready) return
+            canvas.translate(width / 2f, height / 2f)
+            canvas.scale(density, density)
+            val stroke = when (look) {
+                BubbleLook.Listening -> if (hearing) look.width + 2f * (1f - (pulse ?: 0f)) else 2.5f
+                BubbleLook.Thinking -> pulse?.let { 3f + 2f * it } ?: look.width
+                BubbleLook.NeedsYou -> look.width + 2.5f * (pulse ?: 0f)
+                else -> look.width
+            }
+            paint.style = Paint.Style.STROKE
             paint.strokeWidth = stroke
-            // It grows outwards only, clear of the picture.
-            val radius = (FACE / 2 + if (listens) 1 else 2) * density + stroke / 2
-            canvas.drawArc(width / 2 - radius, height / 2 - radius, width / 2 + radius, height / 2 + radius, -90f, sweep, false, paint)
+            paint.color = look.ring.toInt()
+            val opacity = when (look) {
+                BubbleLook.Thinking -> pulse?.let { 0.45f + 0.55f * it }
+                BubbleLook.Listening, BubbleLook.Speaking -> pulse?.let { 1f - 0.4f * it }
+                else -> null
+            }
+            paint.alpha = (255 * (opacity ?: look.opacity)).roundToInt()
+            val gap = if (look == BubbleLook.Listening) 1 else 2
+            canvas.drawCircle(0f, 0f, FACE / 2 + gap + stroke / 2, paint)
+
+            canvas.translate(21f, 21f)
+            paint.style = Paint.Style.FILL
+            paint.color = look.badge.toInt()
+            canvas.drawCircle(0f, 0f, 11f, paint)
+            paint.style = Paint.Style.STROKE
+            paint.color = Color.WHITE
+            paint.strokeWidth = 1.2f
+            canvas.drawCircle(0f, 0f, 11f, paint)
+            if (look == BubbleLook.Speaking || look == BubbleLook.Paused) paint.color = DARK_INK
+            fun bar(x: Float, h: Float) = canvas.drawLine(x, -h, x, h, paint)
+            fun dot(x: Float, y: Float, r: Float) {
+                paint.style = Paint.Style.FILL
+                canvas.drawCircle(x, y, r, paint)
+            }
+            when (look) {
+                BubbleLook.Starting, BubbleLook.Listening -> {
+                    paint.strokeWidth = 1.5f
+                    canvas.drawArc(-4.6f, -5.4f, 4.6f, 3.8f, 0f, 180f, false, paint)
+                    canvas.drawLine(0f, 3.8f, 0f, 6.2f, paint)
+                    paint.style = Paint.Style.FILL
+                    canvas.drawRoundRect(-2.4f, -6f, 2.4f, 1.6f, 2.4f, 2.4f, paint)
+                }
+                BubbleLook.Thinking -> for (i in -1..1) dot(i * 4.3f, 0f, 1.6f)
+                BubbleLook.Speaking -> {
+                    paint.strokeWidth = 1.8f
+                    bar(-4.8f, 2f); bar(-1.6f, 5f); bar(1.6f, 3.2f); bar(4.8f, 1.6f)
+                }
+                BubbleLook.Paused -> { paint.strokeWidth = 2.4f; bar(-2.4f, 4f); bar(2.4f, 4f) }
+                BubbleLook.NeedsYou -> { paint.strokeWidth = 1.9f; canvas.drawPath(question, paint); dot(0f, 4.9f, 1.2f) }
+                BubbleLook.AnswerReady -> { paint.strokeWidth = 2.1f; canvas.drawPath(tick, paint) }
+                BubbleLook.Error -> { paint.strokeWidth = 2.2f; canvas.drawLine(0f, -5f, 0f, 1f, paint); dot(0f, 4.7f, 1.35f) }
+                BubbleLook.Ready -> Unit
+            }
         }
     }
 
     companion object {
+        private val DARK_INK = 0xFF2A2008.toInt()
         private const val FACE = 48
         private const val SIZE = 64
         /** The bottom of the screen, where letting go closes it. */

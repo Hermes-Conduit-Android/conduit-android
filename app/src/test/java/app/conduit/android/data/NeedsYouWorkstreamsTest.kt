@@ -265,12 +265,74 @@ class NeedsYouWorkstreamsTest {
         assertTrue(store.items.value.isEmpty())
 
         // After the 30s hold expires, a fresh read naming it again shows it.
-        nowMs += NeedsYouStore.ANSWERED_QUESTION_HOLD_MS
+        nowMs += NeedsYouStore.ANSWERED_HOLD_MS
         store.apply(listOf(item), profile = "furina", dashboardId = "dash-1")
         assertEquals(1, store.items.value.size)
 
         // Dashboard switch clears items.
         store.reset(dashboardId = "dash-2")
+        assertTrue(store.items.value.isEmpty())
+    }
+
+    @Test
+    fun `NeedsYouStore dropApproval clears the chat's approval and leaves its next one`() {
+        var nowMs = 1_000_000L
+        val store = NeedsYouStore(clockMs = { nowMs })
+        fun wait(id: String, chat: String, kind: NeedsYouKind = NeedsYouKind.APPROVAL, profile: String = "default") =
+            NeedsYouItem(waitId = id, profile = profile, kind = kind, sessionIds = listOf(chat, "live-$chat"))
+        val approval = wait("w1", "s1")
+        val question = wait("w2", "s1", NeedsYouKind.QUESTION)
+        val otherChat = wait("w3", "s2")
+        val read = listOf(approval, question, otherChat)
+        store.apply(read, profile = "default")
+
+        store.dropApproval(listOf("live-s1"), profile = "other")
+        assertEquals("another profile's chat stays", 3, store.items.value.size)
+
+        store.dropApproval(listOf("live-s1"), profile = "Default")
+        assertEquals(setOf(question, otherChat), store.items.value.toSet())
+
+        // A read that left before the answer can't bring it back; the chat's next approval shows at once.
+        nowMs += 5_000L
+        val next = wait("w4", "s1")
+        store.apply(read + next, profile = "default")
+        assertEquals(setOf(question, otherChat, next), store.items.value.toSet())
+    }
+
+    @Test
+    fun `NeedsYouStore dropApproval keeps a read from before the answer out, on a scoped store too`() {
+        var nowMs = 1_000_000L
+        val store = NeedsYouStore(clockMs = { nowMs })
+        val approval = NeedsYouItem(
+            waitId = "w1",
+            profile = "default",
+            kind = NeedsYouKind.APPROVAL,
+            sessionIds = listOf("s1"),
+        )
+        store.apply(listOf(approval), profile = "default", dashboardId = "dash-b")
+
+        store.dropApproval(listOf("s1"), profile = "default")
+        nowMs += 5_000L
+        store.apply(listOf(approval), profile = "default", dashboardId = "dash-b")
+
+        assertTrue("a read that left before the answer can't bring it back", store.items.value.isEmpty())
+    }
+
+    @Test
+    fun `NeedsYouStore dropApproval ignores an answer from another dashboard`() {
+        val store = NeedsYouStore(clockMs = { 1_000_000L })
+        val approval = NeedsYouItem(
+            waitId = "w1",
+            profile = "default",
+            kind = NeedsYouKind.APPROVAL,
+            sessionIds = listOf("s1"),
+        )
+        store.apply(listOf(approval), profile = "default", dashboardId = "dash-b")
+
+        store.dropApproval(listOf("s1"), profile = "default", dashboardId = "dash-a")
+        assertEquals("the answer was for the other dashboard", listOf(approval), store.items.value)
+
+        store.dropApproval(listOf("s1"), profile = "default", dashboardId = "dash-b")
         assertTrue(store.items.value.isEmpty())
     }
 
@@ -327,7 +389,7 @@ class NeedsYouWorkstreamsTest {
         assertTrue(store.items.value.isEmpty())
 
         // After hold expires and item returns, dropping with omitted/null dashboardId still targets active "dash-1".
-        nowMs += NeedsYouStore.ANSWERED_QUESTION_HOLD_MS
+        nowMs += NeedsYouStore.ANSWERED_HOLD_MS
         store.apply(listOf(item), profile = "furina", dashboardId = "dash-1")
         assertEquals(1, store.items.value.size)
 

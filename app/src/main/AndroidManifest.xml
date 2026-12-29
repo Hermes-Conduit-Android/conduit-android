@@ -31,7 +31,7 @@
     <!-- A Classic or GPT-Live call plays through the loudspeaker or a headset instead of the earpiece, unless you choose the earpiece in Classic. Granted at install. -->
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <!-- QR pairing codes on the sign-in screen (images never leave the device) and the
-         composer's camera capture: Android denies ACTION_IMAGE_CAPTURE to an app that
+         composer's and mini apps' camera capture: Android denies ACTION_IMAGE_CAPTURE to an app that
          declares CAMERA without holding it, so the capture launch asks for it on first denial. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
@@ -291,9 +291,11 @@
 
         <!-- An agent-built mini app (conduit://mini-app/<id>), full screen. Each app gets its own
              task in Recents; home-screen icons are pinned shortcuts, which the launcher starts
-             as Conduit, so the activity needn't be exported. -->
+             as Conduit, so the activity needn't be exported. Turning the phone (to take a photo, say)
+             mustn't start the page over. -->
         <activity
             android:name=".launch.MiniAppActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout"
             android:exported="false"
             android:documentLaunchMode="intoExisting"
             android:theme="@style/Theme.Conduit"
@@ -330,6 +332,8 @@
             android:exported="false"
             android:label="@string/widget_agent_label">
             <intent-filter>
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.TIME_SET" />
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <meta-data
@@ -435,6 +439,12 @@
         <!-- Runs only while the assistant's bubble listens. -->
         <service
             android:name=".assistant.BubbleMicrophoneService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
+
+        <!-- Runs only while the wake phrase is listened for on a locked phone. -->
+        <service
+            android:name=".voice.wake.LockedWakeService"
             android:exported="false"
             android:foregroundServiceType="microphone" />
 

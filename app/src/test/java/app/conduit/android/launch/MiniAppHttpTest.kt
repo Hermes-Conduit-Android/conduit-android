@@ -1,6 +1,8 @@
 package app.conduit.android.launch
 
+import app.conduit.android.data.AgentWidgetParse
 import app.conduit.android.data.MiniAppParse
+import app.conduit.android.data.MiniAppPhotos
 import app.conduit.android.data.MiniAppRecord
 import app.conduit.android.data.MiniAppWeb
 import java.io.File
@@ -26,6 +28,7 @@ class MiniAppHttpTest {
     private var saved: MiniAppRecord? = record
     private var insideOnly = false
     private val asked = mutableListOf<String>()
+    private val photos = java.util.concurrent.CopyOnWriteArrayList<List<String>>()
     private var whileAsking: () -> Unit = {}
     private lateinit var server: MiniAppHttp
     private var port = 0
@@ -40,9 +43,9 @@ class MiniAppHttpTest {
             fallbackColor = { 0xFF336699.toInt() },
             icon = { _, size, maskable -> "png:$size:$maskable".toByteArray() },
             insideOnly = { insideOnly },
-            ask = { _, prompt -> asked += prompt; whileAsking(); true to "reply to $prompt" },
+            ask = { _, prompt, images -> asked += prompt; photos += images; whileAsking(); true to "reply to $prompt" },
         )
-        server = MiniAppHttp(port, routes::handle)
+        server = MiniAppHttp(port, routes::handle).apply { refusal = routes::refusal }
         assertTrue(server.start())
         assertEquals(port, server.boundPort)
     }
@@ -70,13 +73,19 @@ class MiniAppHttpTest {
 
     private fun get(path: String, host: String = this.host) = send("GET $path HTTP/1.1\r\nHost: $host\r\n\r\n")
 
-    private fun ask(prompt: String, origin: String? = this.origin, site: String? = "same-origin", type: String = "application/json"): Reply {
-        val body = """{"prompt":"$prompt"}"""
+    private fun ask(
+        prompt: String,
+        origin: String? = this.origin,
+        site: String? = "same-origin",
+        type: String = "application/json",
+        path: String = "/api/ask",
+        body: String = """{"prompt":"$prompt"}""",
+    ): Reply {
         val extra = buildString {
             origin?.let { append("Origin: $it\r\n") }
             site?.let { append("Sec-Fetch-Site: $it\r\n") }
         }
-        return send("POST /api/ask HTTP/1.1\r\nHost: $host\r\n${extra}Content-Type: $type\r\nContent-Length: ${body.toByteArray().size}\r\n\r\n$body")
+        return send("POST $path HTTP/1.1\r\nHost: $host\r\n${extra}Content-Type: $type\r\nContent-Length: ${body.toByteArray().size}\r\n\r\n$body")
     }
 
     @Test
@@ -136,6 +145,64 @@ class MiniAppHttpTest {
         assertEquals(405, get("/api/ask").status)
         assertEquals(405, send("OPTIONS /api/ask HTTP/1.1\r\nHost: $host\r\nOrigin: https://evil.example\r\n\r\n").status)
         assertEquals(listOf("hello"), asked)
+    }
+
+    @Test
+    fun runningOutOfMemoryIsAnsweredAsBusy() {
+        whileAsking = { throw OutOfMemoryError() }
+        assertEquals(503, ask("", path = "/api/ask-photos", body = """{"prompt":"look","images":["AA=="]}""").status)
+        whileAsking = {}
+        assertEquals(200, ask("still here").status)
+    }
+
+    @Test
+    fun aQuestionWithPhotosHasItsOwnSizeLimit() {
+        val photo = "A".repeat(1_000_000)
+        val body = """{"prompt":"look","images":["$photo","$photo"]}"""
+        assertEquals(200, ask("", path = "/api/ask-photos", body = body).status)
+        assertEquals(listOf(listOf(photo, photo)), photos.toList())
+        assertEquals(413, headersOnly("/api/ask", length = MiniAppHttp.MAX_BODY + 1).status)
+        assertEquals(413, headersOnly("/api/ask-photos", length = MiniAppPhotos.MAX_REQUEST + 1).status)
+        // An image that isn't text is passed on to be refused, never dropped.
+        ask("", path = "/api/ask-photos", body = """{"prompt":"look","images":[7,{}]}""")
+        assertEquals(listOf("7", ""), photos.last())
+    }
+
+    /** Only the headers of a request for [length] bytes: an answer means the body was never waited for. */
+    private fun headersOnly(path: String, length: Int = 5_000_000, host: String = this.host, origin: String = this.origin, site: String = "same-origin") =
+        send("POST $path HTTP/1.1\r\nHost: $host\r\nOrigin: $origin\r\nSec-Fetch-Site: $site\r\nContent-Type: application/json\r\nContent-Length: $length\r\n\r\n")
+
+    @Test
+    fun aQuestionWithPhotosIsCheckedBeforeItsBodyIsRead() {
+        val path = "/api/ask-photos"
+        assertEquals(421, headersOnly(path, host = "attacker.example:$port").status)
+        assertEquals(410, headersOnly(path, host = "timer-fedcba9876543210.localhost:$port").status)
+        assertEquals(403, headersOnly(path, origin = "https://evil.example").status)
+        assertEquals(403, headersOnly(path, site = "cross-site").status)
+        assertEquals(405, get(path).status)
+        insideOnly = true
+        assertEquals(423, headersOnly(path).status)
+        assertTrue(asked.isEmpty())
+    }
+
+    @Test
+    fun onlyTwoQuestionsWithPhotosAreHeldAtOnce() {
+        val waiting = java.util.concurrent.CountDownLatch(2)
+        val answer = java.util.concurrent.CountDownLatch(1)
+        whileAsking = { waiting.countDown(); answer.await() }
+        val held = List(2) { Thread { ask("q", path = "/api/ask-photos") }.apply { start() } }
+        waiting.await()
+        assertEquals(503, headersOnly("/api/ask-photos").status)
+        assertEquals(200, get("/").status)
+        answer.countDown()
+        held.forEach { it.join() }
+        assertEquals(200, ask("q", path = "/api/ask-photos").status)
+    }
+
+    @Test
+    fun theLongestPromptFitsEvenFullyEscaped() {
+        assertEquals(200, ask("\\u00e9".repeat(AgentWidgetParse.MAX_PROMPT)).status)
+        assertEquals("é".repeat(32_000), asked.last())
     }
 
     @Test
@@ -251,9 +318,9 @@ class MiniAppHttpTest {
             fallbackColor = { 0xFF336699.toInt() },
             icon = { _, _, _ -> png ?: ByteArray(0) },
             insideOnly = { lockedFlag.exists() },
-            ask = { _, prompt -> true to "Hermes says hi to: $prompt" },
+            ask = { _, prompt, images -> true to "Hermes says hi to: $prompt" + if (images.isEmpty()) "" else " (${images.size} photos, ${images.sumOf { it.length }} characters)" },
         )
-        val live = MiniAppHttp(fixed, routes::handle)
+        val live = MiniAppHttp(fixed, routes::handle).apply { refusal = routes::refusal }
         assertTrue(live.start())
         println("MINIAPP_URL=" + MiniAppWeb.url(record, fixed))
         Thread.sleep(seconds * 1000)

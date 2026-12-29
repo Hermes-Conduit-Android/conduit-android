@@ -262,12 +262,12 @@ class NeedsYouApi(
 
 /**
  * Reactive store holding every profile's [NeedsYouItem] rows (newest first), with optimistic
- * answered-question suppression matching iOS `NeedsYouStore` (`Conduit/Services/NeedsYou.swift`).
+ * suppression of answered waits matching iOS `NeedsYouStore` (`Conduit/Services/NeedsYou.swift`).
  */
 class NeedsYouStore(
     private val clockMs: () -> Long = { System.currentTimeMillis() },
 ) {
-    private data class AnsweredQuestion(
+    private data class AnsweredWait(
         val waitId: String,
         val profile: String,
         val atMs: Long,
@@ -279,7 +279,7 @@ class NeedsYouStore(
     val items: StateFlow<List<NeedsYouItem>> = _items.asStateFlow()
 
     private var dashboardId: String? = null
-    private val answeredQuestions = ArrayList<AnsweredQuestion>()
+    private val answeredWaits = ArrayList<AnsweredWait>()
 
     /** Currently active dashboard scope held by this store. */
     fun currentDashboardId(): String? = synchronized(lock) { dashboardId }
@@ -309,7 +309,7 @@ class NeedsYouStore(
 
     /**
      * Immediately removes an answered coordination question and suppresses it for
-     * [ANSWERED_QUESTION_HOLD_MS] so an in-flight `/waiting` read cannot resurrect it.
+     * [ANSWERED_HOLD_MS] so an in-flight `/waiting` read cannot resurrect it.
      */
     fun dropAnsweredQuestion(
         questionId: String,
@@ -322,13 +322,36 @@ class NeedsYouStore(
             val waitId = "asked-$questionId"
             val now = clockMs()
             pruneAnsweredLocked(now)
-            answeredQuestions += AnsweredQuestion(waitId, profile, now, effectiveDashboardId)
+            answeredWaits += AnsweredWait(waitId, profile, now, effectiveDashboardId)
             val kept = _items.value.filterNot {
                 it.waitId == waitId && it.profile.equals(profile, ignoreCase = true)
             }
             if (kept != _items.value) {
                 _items.value = kept
             }
+        }
+    }
+
+    /**
+     * Immediately removes the approvals waiting in a chat known by any of [sessionIds], once one was answered or
+     * withdrawn, and suppresses those waits as [dropAnsweredQuestion] does. The plugin gives each wait its own id,
+     * so the chat's next approval still shows. A drop for another [dashboardId] than the store's now is ignored,
+     * as it is for a question.
+     */
+    fun dropApproval(sessionIds: Collection<String>, profile: String?, dashboardId: String? = null) {
+        synchronized(lock) {
+            if (dashboardId != null && dashboardId != this.dashboardId) return
+            val scope = this.dashboardId
+            val (ended, kept) = _items.value.partition { item ->
+                item.kind == NeedsYouKind.APPROVAL &&
+                    (profile == null || item.profile.equals(profile, ignoreCase = true)) &&
+                    item.sessionIds.any { it in sessionIds }
+            }
+            if (ended.isEmpty()) return
+            val now = clockMs()
+            pruneAnsweredLocked(now)
+            ended.forEach { answeredWaits += AnsweredWait(it.waitId, it.profile, now, scope) }
+            _items.value = kept
         }
     }
 
@@ -351,25 +374,25 @@ class NeedsYouStore(
 
     private fun resetLocked(dashboardId: String?) {
         this.dashboardId = dashboardId
-        answeredQuestions.clear()
+        answeredWaits.clear()
         if (_items.value.isNotEmpty()) {
             _items.value = emptyList()
         }
     }
 
     private fun pruneAnsweredLocked(nowMs: Long) {
-        answeredQuestions.removeAll { nowMs - it.atMs >= ANSWERED_QUESTION_HOLD_MS }
+        answeredWaits.removeAll { nowMs - it.atMs >= ANSWERED_HOLD_MS }
     }
 
     private fun isAnsweredLatelyLocked(item: NeedsYouItem, dashboardId: String?, nowMs: Long): Boolean =
-        answeredQuestions.any {
+        answeredWaits.any {
             it.waitId == item.waitId &&
                 it.profile.equals(item.profile, ignoreCase = true) &&
                 it.dashboardId == dashboardId &&
-                nowMs - it.atMs < ANSWERED_QUESTION_HOLD_MS
+                nowMs - it.atMs < ANSWERED_HOLD_MS
         }
 
     companion object {
-        const val ANSWERED_QUESTION_HOLD_MS = 30_000L
+        const val ANSWERED_HOLD_MS = 30_000L
     }
 }

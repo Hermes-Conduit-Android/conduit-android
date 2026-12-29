@@ -54,7 +54,8 @@ data class MiniAppRecord(
 )
 
 object MiniAppParse {
-    const val MAX_HTML = 200_000
+    /** Characters in the longest page: more than a model writes in one reply. */
+    const val MAX_HTML = 1_000_000
     const val MAX_TITLE = 40
     /** UTF-16 units in the longest icon accepted (family and flag emoji run long). */
     const val MAX_ICON_UNITS = 16
@@ -72,7 +73,7 @@ object MiniAppParse {
     fun parse(html: String): MiniAppSpec? {
         val page = html.trim()
         if (page.isEmpty() || page.length > MAX_HTML || !TAG.containsMatchIn(page)) return null
-        val metas = metaTags(page).map(::attributes)
+        val metas = metaTags(page).take(MAX_METAS).map(::attributes).toList()
         fun meta(name: String) = metas.firstOrNull { it["name"].equals(name, ignoreCase = true) }
             ?.get("content")?.trim()?.takeIf { it.isNotEmpty() }
         val title = titleText(page)?.let(::decodeEntities)?.replace(WHITESPACE, " ")?.trim()?.takeIf { it.isNotEmpty() }
@@ -91,10 +92,9 @@ object MiniAppParse {
      * where the last tag ended, and an unterminated tag ends the scan, so a
      * page full of `<meta` without `>` costs linear time, not quadratic.
      */
-    private fun metaTags(page: String): List<String> {
-        val tags = ArrayList<String>()
+    internal fun metaTags(page: String): Sequence<String> = sequence {
         var from = 0
-        while (tags.size < MAX_METAS) {
+        while (true) {
             val start = page.indexOf("<meta", from, ignoreCase = true)
             if (start < 0) break
             val next = page.getOrNull(start + 5)
@@ -104,10 +104,9 @@ object MiniAppParse {
             }
             val end = page.indexOf('>', start)
             if (end < 0) break
-            tags += page.substring(start, end + 1)
+            yield(page.substring(start, end + 1))
             from = end + 1
         }
-        return tags
     }
 
     /** The first `<title>`'s text, found with three forward searches (no backtracking). */
@@ -171,6 +170,9 @@ object MiniAppParse {
      */
     fun withBridge(html: String, bridgeName: String): String = withHead(html, NO_FORMS + "<script>${bridgeScript(bridgeName)}</script>")
 
+    /** The page's answer to whether it opened the file input itself ([bridgeScript]). */
+    const val PICKED = "ConduitPicked"
+
     const val NO_FORMS = """<meta http-equiv="Content-Security-Policy" content="form-action 'none'">"""
 
     /**
@@ -186,14 +188,26 @@ object MiniAppParse {
     /**
      * `hermes.ask(prompt)` resolves with the agent's reply text, or rejects
      * with an Error whose message says why (limit reached, no connection).
+     * `hermes.ask(prompt, { images: [file] })` sends photos with it
+     * ([MiniAppPhotos.SCRIPT]); `hermes.maxImages` says how many it takes.
      * It talks to Conduit through a web message listener (`window.<bridgeName>`)
      * that Android only gives this app's own origin, top frame only. Without
      * it (an old WebView), `ask` rejects.
+     *
+     * `window.$PICKED()` tells Conduit whether this page itself has just opened a
+     * file input: Android doesn't say if one was in an iframe, whose clicks this
+     * page never sees. An input outside the document is clicked by script only.
      */
     private fun bridgeScript(bridgeName: String): String = """
         (function(){var n=0,w={};var b=window.$bridgeName;
         if(b){b.onmessage=function(e){var m;try{m=JSON.parse(e.data);}catch(x){return;}var p=w[m.id];if(!p)return;delete w[m.id];m.ok?p[0](m.text):p[1](new Error(m.text));};}
-        window.hermes=Object.freeze({ask:function(prompt){return new Promise(function(res,rej){if(!b){rej(new Error("This phone's WebView is too old for hermes.ask"));return;}var id=String(++n);w[id]=[res,rej];b.postMessage(JSON.stringify({id:id,prompt:String(prompt)}));});}});
+        ${MiniAppPhotos.SCRIPT}
+        function send(m){return new Promise(function(res,rej){if(!b){rej(new Error("This phone's WebView is too old for hermes.ask"));return;}m.id=String(++n);w[m.id]=[res,rej];b.postMessage(JSON.stringify(m));});}
+        window.hermes=Object.freeze({maxImages:${MiniAppPhotos.MAX_PHOTOS},ask:function(prompt,o){var m={prompt:String(prompt)};if(!o||o.images==null)return send(m);return photos(o).then(function(l){m.images=l;return send(m);});}});
+        var at=0;function own(e){if(e&&e.type==='file')at=Date.now();}
+        addEventListener('click',function(e){own(e.composedPath()[0]);},true);
+        [[HTMLElement,'click'],[HTMLInputElement,'showPicker']].forEach(function(k){var p=k[0].prototype,f=p[k[1]];if(f)p[k[1]]=function(){own(this);return f.apply(this,arguments);};});
+        window.$PICKED=function(){var ok=Date.now()-at<30000;at=0;return ok;};
         })();
     """.trimIndent().replace("\n", "")
 

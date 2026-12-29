@@ -143,8 +143,6 @@ data class HealthEvent(
 }
 
 object HealthSyncLimits {
-    const val HOURLY_HISTORY_DAYS = 30
-
     /** Recent days are recomputed on every pass: a watch often syncs late. */
     const val RECOMPUTED_DAYS = 3
 

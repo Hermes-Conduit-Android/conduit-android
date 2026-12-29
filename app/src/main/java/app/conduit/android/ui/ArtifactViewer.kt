@@ -115,7 +115,8 @@ internal fun ArtifactPageViewer(
                 // Each read of a page has a storage of its own, so one read again is drawn afresh.
                 key(storage) {
                     PreviewWebView(
-                        html = HtmlPreviewDocument.framed(html, theme, storage = true),
+                        html = html,
+                        theme = theme,
                         storage = storage,
                         onHeight = {},
                         onFailed = onClose,

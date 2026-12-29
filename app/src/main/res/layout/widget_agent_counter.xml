@@ -26,24 +26,38 @@
         android:textSize="14sp"
         android:textStyle="bold" />
 
-    <TextView
-        android:id="@+id/agent_counter_minus"
-        android:layout_width="34dp"
-        android:layout_height="34dp"
-        android:background="@drawable/widget_agent_button_background"
-        android:gravity="center"
-        android:text="−"
-        android:textColor="@color/widget_agent_text"
-        android:textSize="16sp" />
+    <FrameLayout
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content">
+        <ImageView android:id="@+id/agent_counter_minus_fill" style="@style/AgentWidgetFill" />
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:width="34dp"
+            android:height="34dp"
+            android:id="@+id/agent_counter_minus"
+            android:background="@drawable/widget_agent_button_background"
+            android:gravity="center"
+            android:text="−"
+            android:textColor="@color/widget_agent_text"
+            android:textSize="16sp" />
+    </FrameLayout>
 
-    <TextView
-        android:id="@+id/agent_counter_plus"
-        android:layout_width="34dp"
-        android:layout_height="34dp"
-        android:layout_marginStart="6dp"
-        android:background="@drawable/widget_agent_button_background"
-        android:gravity="center"
-        android:text="+"
-        android:textColor="@color/widget_agent_text"
-        android:textSize="16sp" />
+    <FrameLayout
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="6dp">
+        <ImageView android:id="@+id/agent_counter_plus_fill" style="@style/AgentWidgetFill" />
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:width="34dp"
+            android:height="34dp"
+            android:id="@+id/agent_counter_plus"
+            android:background="@drawable/widget_agent_button_background"
+            android:gravity="center"
+            android:text="+"
+            android:textColor="@color/widget_agent_text"
+            android:textSize="16sp" />
+    </FrameLayout>
 </LinearLayout>

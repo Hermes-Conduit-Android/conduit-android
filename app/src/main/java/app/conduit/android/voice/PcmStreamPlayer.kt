@@ -147,6 +147,14 @@ class PcmStreamPlayer internal constructor(
             return if (remaining <= 0f) 0f else peak * remaining
         }
 
+    /** A refill only breaks a gap once the track plays another frame. */
+    internal fun drainedPosition(previous: Long?): Long? {
+        val head = track?.playbackHeadPosition ?: return null
+        return synchronized(lock) {
+            head.takeIf { it == previous || queuedBytes == 0L && it >= framesWritten }
+        }
+    }
+
     /** True once the track's playback head has actually consumed at least one frame. */
     override fun hasPlaybackStarted(): Boolean {
         val t: PcmTrack?

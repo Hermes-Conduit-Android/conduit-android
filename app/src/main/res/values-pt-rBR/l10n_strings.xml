@@ -223,6 +223,7 @@
     <string name="l_130cd7fe3334" formatted="false">"Clássico"</string>
     <string name="l_1334c9d08928" formatted="false">"Dê um nome."</string>
     <string name="l_134635e9a2a6" formatted="false">"Abrir Ajustes"</string>
+    <string name="l_135f43bec2db" formatted="false">"Buscar nomes e dentro dos arquivos"</string>
     <string name="l_1360785dad8f" formatted="false">"Não foi possível atualizar o estado de leitura."</string>
     <string name="l_1381dda8fa96" formatted="false">"Urgente"</string>
     <string name="l_138e6f651929" formatted="false">"%s não vai enviar mensagens nem pará-lo. Você ainda pode."</string>
@@ -232,6 +233,9 @@
     <string name="l_13c070d9c1de" formatted="false">"Imagem do Daytona"</string>
     <string name="l_13d11abaa7f2" formatted="false">"Você consegue fazer login no painel do Hermes."</string>
     <string name="l_13eb268f942a" formatted="false">"O Pulse esquece os prazos que guardou da sua Caixa de Atalhos."</string>
+    <string name="l_13f84887c9e6_many" formatted="false">"Mais %s"</string>
+    <string name="l_13f84887c9e6_one" formatted="false">"Mais %s"</string>
+    <string name="l_13f84887c9e6_other" formatted="false">"Mais %s"</string>
     <string name="l_13ff188c9be1" formatted="false">"Hermes responde"</string>
     <string name="l_1405ef01d206" formatted="false">"O que %s informou ao diretório de bots que tem, mantém ou pode conseguir, para que seus outros bots saibam pedir a ele. Só títulos, descrições curtas e locais, nunca o conteúdo."</string>
     <string name="l_142c6b7d32ef" formatted="false">"Remover todos os critérios?"</string>
@@ -396,6 +400,7 @@
     <string name="l_20716e9262a7" formatted="false">"Em uso"</string>
     <string name="l_207330c5b99d" formatted="false">"Pausado: entre neste painel novamente. A localização volta a ser enviada quando você abrir o Conduit."</string>
     <string name="l_207f8ed67257" formatted="false">"Se você recusar ou perder uma ligação, o Hermes fica sabendo na próxima vez que você escrever naquele chat."</string>
+    <string name="l_208d0a01b5be" formatted="false">"Não foi possível buscar nesta pasta"</string>
     <string name="l_20c0143ac2ee" formatted="false">"O Grok Live não está disponível neste servidor Hermes."</string>
     <string name="l_20c7c5522fc2" formatted="false">"Pronto"</string>
     <string name="l_20ccbc66c1be" formatted="false">"Criativo"</string>
@@ -435,6 +440,7 @@
     <string name="l_24ba548bd546" formatted="false">"O Hermes quer definir um alarme"</string>
     <string name="l_24e60d9e7c31" formatted="false">"Pedir ao Hermes para configurar o Tailscale Serve"</string>
     <string name="l_24f096b221f9" formatted="false">"Return"</string>
+    <string name="l_251b7c20598c" formatted="false">"Algumas pastas aqui têm mais do que o Conduit lista. A busca encontra o resto."</string>
     <string name="l_252c2cefded7" formatted="false">"Reordenar conversas fixadas"</string>
     <string name="l_25793d61860f" formatted="false">"O Hermes pode pedir para adicionar eventos, mas não pode ler seu calendário."</string>
     <string name="l_25911d48e023" formatted="false">"Ver mais"</string>
@@ -773,6 +779,7 @@
     <string name="l_42b8cf9a7958" formatted="false">"Gerenciar categorias…"</string>
     <string name="l_42bfbac9bcd2" formatted="false">"Chat silenciado"</string>
     <string name="l_4306fa4ff894" formatted="false">"Digite o código de segurança."</string>
+    <string name="l_430f0bf7fffd" formatted="false">"Nada nesta pasta corresponde."</string>
     <string name="l_43182644bba4" formatted="false">"Notado sobre %s"</string>
     <string name="l_4321629840a1" formatted="false">"Marcado como concluído"</string>
     <string name="l_434dddc1ba0e" formatted="false">"Caiu de %s, melhor"</string>
@@ -1137,6 +1144,7 @@
     <string name="l_624eff69f51a" formatted="false">"Instalar no host"</string>
     <string name="l_628eea4682a0" formatted="false">"Garanta que o painel do Hermes esteja acessível a partir de outros dispositivos da minha rede local e depois me diga o endereço IP local da máquina e a porta do painel que devo usar com o Hermes Conduit. Mantenha a autenticação do painel ativada."</string>
     <string name="l_6290c66216c7" formatted="false">"Tranquila"</string>
+    <string name="l_629f6aa6f17c" formatted="false">"Linha %s: %s"</string>
     <string name="l_62cd1b05ab6c" formatted="false">"Plano do ChatGPT"</string>
     <string name="l_62ddaf7e7e90" formatted="false">"Respostas por voz"</string>
     <string name="l_62f521bd2a7b" formatted="false">"Cobrar o GPT-Live na chave de API?"</string>
@@ -2102,6 +2110,7 @@
     <string name="l_b6a01386da83" formatted="false">"Não foi possível adicionar"</string>
     <string name="l_b6ab930408a8" formatted="false">"Nada ainda. Avalie os cartões do Pulse e o que ele aprender aparecerá aqui."</string>
     <string name="l_b6af315d7b7b" formatted="false">"Usando sua casa inteligente"</string>
+    <string name="l_b6b4d0fa2062" formatted="false">"Atualize o Plugin do Conduit no seu host do Hermes para buscar nesta pasta e criar, mover ou apagar arquivos aqui. Ajustes › Plugin do Conduit pode atualizá-lo."</string>
     <string name="l_b6bd42e4e730" formatted="false">"Em andamento"</string>
     <string name="l_b6e985f3d2f8" formatted="false">"Máximo de linhas que o Hermes lê de um arquivo de uma vez."</string>
     <string name="l_b71314adf1d5" formatted="false">"O Hermes não pode usar uma ferramenta desativada."</string>
@@ -2257,6 +2266,7 @@
     <string name="l_c551e6cf17a5" formatted="false">"Permitir uma vez"</string>
     <string name="l_c570dadef53d" formatted="false">"Pedir ao Hermes os dados de conexão"</string>
     <string name="l_c5847eed288a" formatted="false">"Slug do quadro inválido — use de 1 a 64 letras minúsculas ou números, com hifens/sublinhados."</string>
+    <string name="l_c59a938fcc74" formatted="false">"%s · %s"</string>
     <string name="l_c5a6e005088e" formatted="false">"Dois destes bots usariam o mesmo @identificador. Renomeie o título de um dos bots e tente de novo."</string>
     <string name="l_c5aa340f7ece" formatted="false">"Arredondada"</string>
     <string name="l_c5f6ecb89af0" formatted="false">"Enviado para %s"</string>
@@ -2484,6 +2494,7 @@
     <string name="l_d94dfbe57732" formatted="false">"Mostrar menos"</string>
     <string name="l_d94e7bf80c85" formatted="false">"Você disse que já sabia"</string>
     <string name="l_d962169fedab" formatted="false">"Esta aprovação não está mais ativa."</string>
+    <string name="l_d97d1ee339e4" formatted="false">"Mostrar"</string>
     <string name="l_d985c9693aea" formatted="false">"Ajuda e privacidade"</string>
     <string name="l_d999aeb0545f" formatted="false">"Resolvidos"</string>
     <string name="l_d99c1d067fbf" formatted="false">"Pausado: o host recusou os dados de localização (%s)."</string>
@@ -2719,6 +2730,7 @@
     <string name="l_ed642ee377f9" formatted="false">"Gerenciadores de senhas"</string>
     <string name="l_ed73a79fbd35" formatted="false">"Digite o número do cartão."</string>
     <string name="l_ed7acbbe5b24" formatted="false">"Este feed não existe mais no host."</string>
+    <string name="l_ed7bcd65fe83" formatted="false">"Dentro dos arquivos"</string>
     <string name="l_ed89630c4cb5" formatted="false">"O Conduit envia os dados de saúde que você escolheu para o perfil %1$s em %2$s, com criptografia de ponta a ponta. Eles nunca passam pela retransmissão de notificações do Conduit, e o desenvolvedor do Conduit não pode vê-los."</string>
     <string name="l_ed9b6e3eb7af" formatted="false">"Depois de reiniciar"</string>
     <string name="l_eda498e89212_many" formatted="false">"Mostrar todas as %s de linhas"</string>
@@ -2826,6 +2838,7 @@
     <string name="l_f73f025515df" formatted="false">"As chaves-senha não funcionam aqui"</string>
     <string name="l_f7810b2678d7" formatted="false">"Não é relevante"</string>
     <string name="l_f7866a2e4153" formatted="false">"O Pulse me lembrou: %s\n\nVamos resolver isso agora."</string>
+    <string name="l_f7e1c7528abc" formatted="false">"Mostrando as primeiras correspondências. Busque algo mais específico para achar o resto."</string>
     <string name="l_f7f1997c6cd1" formatted="false">"Sessão"</string>
     <string name="l_f83cc9942f62" formatted="false">"Silenciar microfone"</string>
     <string name="l_f8492cc1deac" formatted="false">"Fazer Login"</string>

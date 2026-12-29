@@ -418,4 +418,4 @@ internal fun ReorderRow(
     }
 }
 
-private val FOLDER_INDENT = 22.dp
+internal val FOLDER_INDENT = 22.dp

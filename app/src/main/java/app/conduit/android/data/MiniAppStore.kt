@@ -36,6 +36,9 @@ object MiniAppStore {
     /** Why [reserveCall] did or didn't reserve a call. */
     enum class Reservation { RESERVED, DAILY_LIMIT, GONE, NOT_SAVED }
 
+    /** The record read last, by its file's path, time and size: a running app's calls check theirs every second or so. */
+    private var lastRead: Pair<String, MiniAppRecord>? = null
+
     /** The saved app with this id; null when there's none or it can't be read. */
     @Synchronized
     fun get(context: Context, id: String): MiniAppRecord? = (slot(context, id) as? Slot.Saved)?.record
@@ -49,8 +52,12 @@ object MiniAppStore {
         if (!MiniAppParse.isSafeId(id)) return Slot.Unreadable
         val file = file(context, id)
         if (!file.exists()) return Slot.Missing
+        val version = "${file.path} ${file.lastModified()} ${file.length()}"
+        lastRead?.let { (read, record) -> if (read == version) return Slot.Saved(record) }
         val record = runCatching { file.readText() }.getOrNull()?.let(MiniAppCodec::decode)?.takeIf { it.id == id }
-        return record?.let { Slot.Saved(it) } ?: Slot.Unreadable
+            ?: return Slot.Unreadable
+        lastRead = version to record
+        return Slot.Saved(record)
     }
 
     /**
@@ -144,6 +151,13 @@ object MiniAppStore {
         write(context, MiniAppLogic.noteSession(record, sessionId, reused))
     }
 
+    /** The app's next call starts a new Hermes chat. */
+    @Synchronized
+    fun leaveSession(context: Context, id: String, instance: String) {
+        val record = get(context, id)?.takeIf { it.instance == instance } ?: return
+        write(context, record.copy(sessionId = "", sessionTurns = 0))
+    }
+
     /**
      * Deletes the app's record, leaving it alone when a different [instance]
      * has replaced it since. True when it's gone (or was already, or was replaced).
@@ -198,6 +212,7 @@ object MiniAppStore {
 
     /** Writes beside the file, then atomically replaces it. False (and the old file kept) on any failure. */
     private fun write(context: Context, record: MiniAppRecord): Boolean {
+        lastRead = null // Two writes within a millisecond can leave the same time and size.
         val committed = writeAtomically(file(context, record.id), MiniAppCodec.encode(record))
         if (committed) _revision.value++
         return committed

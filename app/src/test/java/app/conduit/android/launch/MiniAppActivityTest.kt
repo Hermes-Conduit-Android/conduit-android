@@ -1,10 +1,24 @@
 package app.conduit.android.launch
 
+import android.Manifest
+import android.app.Activity
 import android.app.Application
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.provider.MediaStore
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.WebChromeClient
+import android.webkit.WebView
 import androidx.core.content.pm.ShortcutManagerCompat
+import androidx.core.view.children
+import app.conduit.android.ConduitApp
+import app.conduit.android.data.DashboardRegistry
+import app.conduit.android.data.InMemoryCredentialStore
+import app.conduit.android.data.InMemoryRegistryStorage
 import app.conduit.android.data.MiniAppParse
 import app.conduit.android.data.MiniAppRecord
 import app.conduit.android.data.MiniAppStore
@@ -17,6 +31,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -24,7 +39,9 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.util.ReflectionHelpers
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
@@ -232,6 +249,21 @@ class MiniAppActivityTest {
         assertEquals(GONE, MiniAppStore.reserveCall(context, "missing", inst, today = "2026-12-22"))
     }
 
+    /** A running app's calls look their app up all the time, on the main thread. */
+    @Test
+    fun aSavedPageIsReadOnceBetweenChanges() {
+        val inst = MiniAppStore.createOrUpdate(context, spec, "dash", "ada")!!.instance
+        val read = MiniAppStore.get(context, "timer")
+        assertSame(read, MiniAppStore.get(context, "timer"))
+        // Every count takes the same number of bytes, and some of them the same millisecond.
+        repeat(9) {
+            assertEquals(RESERVED, MiniAppStore.reserveCall(context, "timer", inst, today = "2026-12-21"))
+            assertEquals(it + 1, MiniAppStore.get(context, "timer")!!.callsToday)
+        }
+        File(dir, "timer.json").writeText("{not json")
+        assertEquals(MiniAppStore.Slot.Unreadable, MiniAppStore.slot(context, "timer"))
+    }
+
     @Test
     fun aRemovedOrReplacedInstanceCantSpendCalls() {
         val old = MiniAppStore.createOrUpdate(context, spec, "dash", "ada")!!
@@ -390,5 +422,86 @@ class MiniAppActivityTest {
         dir.deleteRecursively()
         File(dir, "served-in-browser").mkdirs()
         assertFalse(MiniAppStore.markServed(context))
+    }
+
+    private val picked = mutableListOf<List<Uri>?>()
+
+    /** Opens the page's file input as WebView does; the page answers [own] when asked whether it was its own. */
+    private fun openInput(activity: MiniAppActivity, capture: Boolean = false, own: String = "true") {
+        val view = webView(activity.window.decorView)!!
+        val params = object : WebChromeClient.FileChooserParams() {
+            override fun getMode() = MODE_OPEN
+            override fun getAcceptTypes() = arrayOf("image/*")
+            override fun isCaptureEnabled() = capture
+            override fun getTitle() = null
+            override fun getFilenameHint() = null
+            override fun createIntent() = Intent()
+        }
+        assertTrue(shadowOf(view).webChromeClient.onShowFileChooser(view, { picked += it?.toList() }, params))
+        shadowOf(view).lastEvaluatedJavascriptCallback.onReceiveValue(own)
+    }
+
+    private fun webView(view: View): WebView? =
+        view as? WebView ?: (view as? ViewGroup)?.children?.firstNotNullOfOrNull(::webView)
+
+    private fun runningApp(): MiniAppActivity {
+        MiniAppStore.createOrUpdate(context, spec, "dash", "ada")!!
+        val controller = Robolectric.buildActivity(MiniAppActivity::class.java, MiniAppActivity.intent(context, "timer"))
+        // Conduit without onCreate: an opening app only looks up its dashboard's sign-in.
+        val conduit = ConduitApp()
+        ReflectionHelpers.setField(conduit, "credentialStore", InMemoryCredentialStore())
+        ReflectionHelpers.setField(conduit, "dashboardRegistry", DashboardRegistry(InMemoryRegistryStorage()))
+        ReflectionHelpers.callInstanceMethod<Unit>(
+            ContextWrapper::class.java, conduit, "attachBaseContext", ReflectionHelpers.ClassParameter.from(Context::class.java, context),
+        )
+        ReflectionHelpers.setField(Activity::class.java, controller.get(), "mApplication", conduit)
+        return controller.create().start().resume().get()
+    }
+
+    @Test
+    fun thePhotoPickerAlwaysAnswersThePage() {
+        val activity = runningApp()
+        openInput(activity)
+        // A second input while the picker is open is answered at once, and the first keeps waiting.
+        openInput(activity)
+        assertEquals(listOf<List<Uri>?>(null), picked)
+        val request = shadowOf(activity).nextStartedActivityForResult
+        shadowOf(activity).receiveResult(request.intent, Activity.RESULT_CANCELED, null)
+        assertEquals(listOf<List<Uri>?>(null, null), picked)
+
+        openInput(activity)
+        val photo = Uri.parse("content://media/picker/1")
+        shadowOf(activity).receiveResult(shadowOf(activity).nextStartedActivityForResult.intent, Activity.RESULT_OK, Intent().setData(photo))
+        assertEquals(listOf(photo), picked.last())
+    }
+
+    @Test
+    fun anIframesFileInputOpensNothing() {
+        val activity = runningApp()
+        for (answer in listOf("false", "null")) openInput(activity, own = answer)
+        assertEquals(listOf<List<Uri>?>(null, null), picked)
+        assertNull(shadowOf(activity).nextStartedActivityForResult)
+    }
+
+    @Test
+    fun theCameraAsksForItsPermissionFirst() {
+        val activity = runningApp()
+        openInput(activity, capture = true)
+        assertEquals("android.content.pm.action.REQUEST_PERMISSIONS", shadowOf(activity).nextStartedActivityForResult.intent.action)
+        activity.onRequestPermissionsResult(2, arrayOf(Manifest.permission.CAMERA), intArrayOf(PackageManager.PERMISSION_DENIED))
+        assertEquals(listOf<List<Uri>?>(null), picked)
+
+        shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(Manifest.permission.CAMERA)
+        openInput(activity, capture = true)
+        val camera = shadowOf(activity).nextStartedActivityForResult.intent
+        assertEquals(MediaStore.ACTION_IMAGE_CAPTURE, camera.action)
+        // The camera app said yes but wrote nothing.
+        shadowOf(activity).receiveResult(camera, Activity.RESULT_OK, null)
+        assertEquals(listOf<List<Uri>?>(null, null), picked)
+
+        openInput(activity, capture = true)
+        ReflectionHelpers.getField<File>(activity, "cameraShot").writeText("photo")
+        shadowOf(activity).receiveResult(shadowOf(activity).nextStartedActivityForResult.intent, Activity.RESULT_OK, null)
+        assertEquals(1, picked.last()?.size)
     }
 }

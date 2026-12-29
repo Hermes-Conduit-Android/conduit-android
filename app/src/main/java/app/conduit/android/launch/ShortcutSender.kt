@@ -211,7 +211,8 @@ class ShortcutChatStore(private val file: File) {
 
     companion object {
         const val FILE_NAME = "shortcut-chats.json"
-        const val MAXIMUM_CHATS = 40
+        /** A name that is forgotten starts a second chat, so this is far more than anyone uses (iOS: 40). */
+        const val MAXIMUM_CHATS = 500
         private val JSON = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
         fun key(name: String, profile: String): String = "${profile.trim().lowercase()}\n${name.trim().lowercase()}"

@@ -255,7 +255,7 @@ class ShortcutSenderTest {
         assertEquals(listOf("resumed-1"), hermes.submitted.map { it.first })
     }
 
-    @Test fun `the chat store keeps only the 40 most recent chats and persists JSON`() {
+    @Test fun `the chat store keeps only the most recent chats and persists JSON`() {
         val file = File(tmp.root, "shortcut-chats.json")
         val store = ShortcutChatStore(file)
         for (i in 0..ShortcutChatStore.MAXIMUM_CHATS) {
@@ -270,6 +270,12 @@ class ShortcutSenderTest {
         reloaded.forget("c1", "default")
         assertNull(reloaded.chat("c1", "default"))
         assertTrue(file.parentFile!!.listFiles()!!.none { it.name.endsWith(".tmp") })
+    }
+
+    @Test fun `a named chat is still found after a hundred others`() {
+        val store = store()
+        for (i in 0..100) store.save(ShortcutChatTarget("r$i", null, "c$i", "default"), "c$i", "default", at = i.toLong())
+        assertEquals("r0", store.chat("c0", "default")?.runtimeSessionId)
     }
 
     @Test fun `the chat store recovers from corrupted JSON`() {

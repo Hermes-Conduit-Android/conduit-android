@@ -219,6 +219,7 @@
     <string name="l_130cd7fe3334" formatted="false">"클래식"</string>
     <string name="l_1334c9d08928" formatted="false">"레이블을 입력하세요."</string>
     <string name="l_134635e9a2a6" formatted="false">"설정 열기"</string>
+    <string name="l_135f43bec2db" formatted="false">"이름과 파일 내용 검색"</string>
     <string name="l_1360785dad8f" formatted="false">"읽음 상태를 업데이트할 수 없습니다."</string>
     <string name="l_1381dda8fa96" formatted="false">"긴급"</string>
     <string name="l_138e6f651929" formatted="false">"%s은(는) 메시지를 보내거나 중지하지 않습니다. 직접은 계속 할 수 있습니다."</string>
@@ -228,6 +229,7 @@
     <string name="l_13c070d9c1de" formatted="false">"Daytona 이미지"</string>
     <string name="l_13d11abaa7f2" formatted="false">"Hermes 대시보드에 로그인할 수 있어요."</string>
     <string name="l_13eb268f942a" formatted="false">"Pulse가 단축어 받은 편지함에서 저장한 기한을 잊습니다."</string>
+    <string name="l_13f84887c9e6_other" formatted="false">"%s개 더"</string>
     <string name="l_13ff188c9be1" formatted="false">"Hermes가 응답"</string>
     <string name="l_1405ef01d206" formatted="false">"%s이(가) 봇 디렉터리에 등록한, 가지고 있거나 관리하거나 가져올 수 있는 것입니다. 다른 봇들이 누구에게 요청할지 알 수 있습니다. 제목, 짧은 설명, 위치만 있고 내용은 없습니다."</string>
     <string name="l_142c6b7d32ef" formatted="false">"모든 조건을 제거할까요?"</string>
@@ -382,6 +384,7 @@
     <string name="l_20716e9262a7" formatted="false">"사용 중"</string>
     <string name="l_207330c5b99d" formatted="false">"일시 정지됨: 이 대시보드에 다시 로그인하세요. Conduit를 열면 위치 전송이 다시 시작됩니다."</string>
     <string name="l_207f8ed67257" formatted="false">"전화를 거절하거나 놓치면, 다음에 그 채팅에 글을 쓸 때 Hermes가 알게 돼요."</string>
+    <string name="l_208d0a01b5be" formatted="false">"이 폴더를 검색할 수 없습니다"</string>
     <string name="l_20c0143ac2ee" formatted="false">"이 Hermes 서버에서는 Grok Live를 사용할 수 없어요."</string>
     <string name="l_20c7c5522fc2" formatted="false">"준비됨"</string>
     <string name="l_20ccbc66c1be" formatted="false">"창의적"</string>
@@ -421,6 +424,7 @@
     <string name="l_24ba548bd546" formatted="false">"Hermes가 알람을 설정하려고 합니다"</string>
     <string name="l_24e60d9e7c31" formatted="false">"Hermes에게 Tailscale Serve 구성 요청"</string>
     <string name="l_24f096b221f9" formatted="false">"Return"</string>
+    <string name="l_251b7c20598c" formatted="false">"일부 폴더에는 Conduit가 표시하는 것보다 더 많은 항목이 있습니다. 나머지는 검색으로 찾을 수 있습니다."</string>
     <string name="l_252c2cefded7" formatted="false">"고정한 채팅 순서 변경"</string>
     <string name="l_25793d61860f" formatted="false">"Hermes는 이벤트 추가를 요청할 수 있지만 캘린더를 읽을 수는 없어요."</string>
     <string name="l_25911d48e023" formatted="false">"더 보기"</string>
@@ -747,6 +751,7 @@
     <string name="l_42b8cf9a7958" formatted="false">"카테고리 관리…"</string>
     <string name="l_42bfbac9bcd2" formatted="false">"채팅 음소거됨"</string>
     <string name="l_4306fa4ff894" formatted="false">"보안 코드를 입력하세요."</string>
+    <string name="l_430f0bf7fffd" formatted="false">"이 폴더에 일치하는 항목이 없습니다."</string>
     <string name="l_43182644bba4" formatted="false">"%s에 대해 알아차린 것"</string>
     <string name="l_4321629840a1" formatted="false">"완료로 표시됨"</string>
     <string name="l_434dddc1ba0e" formatted="false">"%s에서 하락, 개선"</string>
@@ -1101,6 +1106,7 @@
     <string name="l_624eff69f51a" formatted="false">"호스트에 설치"</string>
     <string name="l_628eea4682a0" formatted="false">"로컬 네트워크의 다른 기기에서 Hermes 대시보드에 접근할 수 있는지 확인한 다음, Hermes Conduit에서 사용할 이 컴퓨터의 로컬 IP 주소와 대시보드 포트를 알려 주세요. 대시보드 인증은 켜 둔 상태로 유지해 주세요."</string>
     <string name="l_6290c66216c7" formatted="false">"느긋함"</string>
+    <string name="l_629f6aa6f17c" formatted="false">"%s행: %s"</string>
     <string name="l_62cd1b05ab6c" formatted="false">"ChatGPT 요금제"</string>
     <string name="l_62ddaf7e7e90" formatted="false">"음성 응답"</string>
     <string name="l_62f521bd2a7b" formatted="false">"GPT-Live를 API 키로 과금할까요?"</string>
@@ -2036,6 +2042,7 @@
     <string name="l_b6a01386da83" formatted="false">"추가하지 못했어요"</string>
     <string name="l_b6ab930408a8" formatted="false">"아직 없습니다. Pulse 카드를 평가하면 배운 내용이 여기에 표시됩니다."</string>
     <string name="l_b6af315d7b7b" formatted="false">"스마트 홈 사용 중"</string>
+    <string name="l_b6b4d0fa2062" formatted="false">"이 폴더를 검색하고 여기에서 파일을 만들거나 이동하거나 삭제하려면 Hermes 호스트의 Conduit 플러그인을 업데이트하세요. 설정 › Conduit 플러그인에서 업데이트할 수 있습니다."</string>
     <string name="l_b6bd42e4e730" formatted="false">"진행 중"</string>
     <string name="l_b6e985f3d2f8" formatted="false">"Hermes가 한 번에 파일에서 읽는 최대 줄 수입니다."</string>
     <string name="l_b71314adf1d5" formatted="false">"꺼진 도구는 Hermes가 사용할 수 없습니다."</string>
@@ -2187,6 +2194,7 @@
     <string name="l_c551e6cf17a5" formatted="false">"한 번 허용"</string>
     <string name="l_c570dadef53d" formatted="false">"Hermes에게 연결 정보 묻기"</string>
     <string name="l_c5847eed288a" formatted="false">"잘못된 보드 슬러그 — 소문자, 숫자, 하이픈/밑줄로 1~64자를 사용하세요."</string>
+    <string name="l_c59a938fcc74" formatted="false">"%s · %s"</string>
     <string name="l_c5a6e005088e" formatted="false">"이 봇 중 두 개가 같은 @핸들을 사용하게 돼요. 봇 하나의 제목을 바꾼 다음 다시 시도하세요."</string>
     <string name="l_c5aa340f7ece" formatted="false">"둥근"</string>
     <string name="l_c5f6ecb89af0" formatted="false">"%s에 보냄"</string>
@@ -2408,6 +2416,7 @@
     <string name="l_d94dfbe57732" formatted="false">"간략히 보기"</string>
     <string name="l_d94e7bf80c85" formatted="false">"이미 알고 있었다고 답함"</string>
     <string name="l_d962169fedab" formatted="false">"이 승인 요청은 더 이상 활성 상태가 아니에요."</string>
+    <string name="l_d97d1ee339e4" formatted="false">"보기"</string>
     <string name="l_d985c9693aea" formatted="false">"도움말 및 개인정보"</string>
     <string name="l_d999aeb0545f" formatted="false">"해결됨"</string>
     <string name="l_d99c1d067fbf" formatted="false">"일시 정지됨: 호스트가 위치 데이터를 거부했습니다(%s)."</string>
@@ -2639,6 +2648,7 @@
     <string name="l_ed642ee377f9" formatted="false">"암호 관리자"</string>
     <string name="l_ed73a79fbd35" formatted="false">"카드 번호를 입력하세요."</string>
     <string name="l_ed7acbbe5b24" formatted="false">"이 피드는 호스트에서 사라졌습니다."</string>
+    <string name="l_ed7bcd65fe83" formatted="false">"파일 내용"</string>
     <string name="l_ed89630c4cb5" formatted="false">"Conduit은 선택한 건강 데이터를 종단 간 암호화하여 %2$s의 %1$s 프로필로 보내요. Conduit의 알림 릴레이를 거치지 않으며, Conduit 개발자는 이 데이터를 볼 수 없어요."</string>
     <string name="l_ed9b6e3eb7af" formatted="false">"재시작 후"</string>
     <string name="l_eda498e89212_other" formatted="false">"%s줄 모두 보기"</string>
@@ -2744,6 +2754,7 @@
     <string name="l_f73f025515df" formatted="false">"여기에서는 패스키를 사용할 수 없어요"</string>
     <string name="l_f7810b2678d7" formatted="false">"관련 없음"</string>
     <string name="l_f7866a2e4153" formatted="false">"Pulse가 알려 준 일: %s\n\n지금 처리해 줘."</string>
+    <string name="l_f7e1c7528abc" formatted="false">"처음 일치하는 항목만 표시합니다. 나머지를 찾으려면 더 구체적으로 검색하세요."</string>
     <string name="l_f7f1997c6cd1" formatted="false">"세션"</string>
     <string name="l_f83cc9942f62" formatted="false">"마이크 음소거"</string>
     <string name="l_f8492cc1deac" formatted="false">"로그인"</string>

@@ -3,6 +3,10 @@ package app.conduit.android.ui
 import android.app.Application
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.result.ActivityResultRegistry
+import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -20,8 +24,11 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.core.app.ActivityOptionsCompat
 import androidx.core.content.FileProvider
 import androidx.test.core.app.ApplicationProvider
+import app.conduit.android.data.ArtifactFile
+import app.conduit.android.data.PageFileFailure
 import app.conduit.android.data.PageStore
 import app.conduit.android.data.PagesApi
 import app.conduit.android.net.AuthMode
@@ -32,6 +39,8 @@ import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.Dispatcher
@@ -40,6 +49,7 @@ import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -48,6 +58,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowToast
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class, qualifiers = "w360dp-h640dp")
@@ -87,6 +98,101 @@ class PagesUiTest {
 
     private fun waitFor(text: String) = composeRule.waitUntil(10_000) {
         composeRule.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
+    }
+
+    @Test fun `only a main frame gesture on this page can offer one file at a time`() = runBlocking {
+        val reads = mutableListOf<String>()
+        val bridge = PageFileBridge { path ->
+            reads += path
+            ArtifactFile(byteArrayOf(1), "leaf.pdf")
+        }
+        val url = "conduit-file://open/${bridge.token}/one?%20%2Fout%2Fa%2Bb%20%23%3F.pdf%20"
+        suspend fun request(route: String = url, main: Boolean = true, tap: Boolean = true) =
+            bridge.request(Uri.parse(route), main, tap) { error(it) }
+        assertNull(request(url.replace("conduit-file", "https")))
+        assertNull(request(url.replace(bridge.token, "other")))
+        assertNull(request(main = false))
+        assertTrue(request(tap = false)!!.contains("not_allowed"))
+        assertTrue(reads.isEmpty())
+        assertEquals("""window.__conduitPage("one",true,"null")""", request())
+        assertTrue(request(url.replace("/one?", "/two?"))!!.contains("busy"))
+        assertEquals(listOf("/out/a+b #?.pdf"), reads)
+        bridge.dismiss()
+        assertEquals("""window.__conduitPage("one",true,"null")""", request())
+    }
+
+    @Test fun `a second tap while downloading cannot replace the first request`() = runBlocking {
+        val started = CompletableDeferred<Unit>()
+        val download = CompletableDeferred<ArtifactFile>()
+        val bridge = PageFileBridge {
+            check(started.complete(Unit))
+            download.await()
+        }
+        suspend fun tap(id: String) = bridge.request(
+            Uri.parse("conduit-file://open/${bridge.token}/$id?$id.pdf"), true, true,
+        ) { error(it) }
+        val first = async { tap("first") }
+        started.await()
+        assertTrue(tap("second")!!.contains("busy"))
+        download.complete(ArtifactFile(byteArrayOf(1), "first.pdf"))
+        assertEquals("""window.__conduitPage("first",true,"null")""", first.await())
+        assertEquals("first.pdf", bridge.file?.name)
+    }
+
+    @Test fun `a delivered file offers the three actions and can be dismissed`() {
+        var dismissed = false
+        composeRule.setContent { PageFileDialog(ArtifactFile(byteArrayOf(1), "leaf.pdf")) { dismissed = true } }
+        for (label in listOf("leaf.pdf", "Open", "Save to Files", "Share")) {
+            composeRule.onNodeWithText(label).assertIsDisplayed()
+        }
+        composeRule.onNodeWithText("Cancel").performClick()
+        assertTrue(dismissed)
+    }
+
+    @Test fun `saving writes the file or says that it could not`() {
+        val folder = ApplicationProvider.getApplicationContext<Application>().cacheDir
+        var place = File(folder, "leaf.pdf")
+        val picker = object : ActivityResultRegistryOwner {
+            override val activityResultRegistry = object : ActivityResultRegistry() {
+                override fun <I, O> onLaunch(code: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?) {
+                    dispatchResult(code, Uri.fromFile(place))
+                }
+            }
+        }
+        composeRule.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides picker) {
+                PageFileDialog(ArtifactFile(byteArrayOf(1, 2), "leaf.pdf")) {}
+            }
+        }
+        composeRule.onNodeWithText("Save to Files").performClick()
+        composeRule.waitForIdle()
+        assertEquals(listOf<Byte>(1, 2), place.readBytes().toList())
+        assertNull(ShadowToast.getLatestToast())
+        place = File(folder, "gone/leaf.pdf")
+        composeRule.onNodeWithText("Save to Files").performClick()
+        composeRule.waitForIdle()
+        assertEquals("Couldn't save the file. Try again.", ShadowToast.getTextOfLatestToast())
+    }
+
+    @Test fun `a file error reaches the user and page and releases the next request`() = runBlocking {
+        val bridge = PageFileBridge { path ->
+            if (path == "private") error(path)
+            throw PageFileFailure(path)
+        }
+        val generic = "Couldn't open this file"
+        for ((path, code, message) in listOf(
+            Triple("%20", "bad_request", generic),
+            Triple("not_listed", "not_listed", generic),
+            Triple("gone", "gone", "This file is no longer on your Hermes host."),
+            Triple("too_large", "too_large", "Too large to open on this phone"),
+            Triple("private", "unavailable", generic),
+        )) {
+            val url = Uri.parse("conduit-file://open/${bridge.token}/one?$path")
+            val messages = mutableListOf<String>()
+            val answer = bridge.request(url, true, true) { messages += it }
+            assertEquals("""window.__conduitPage("one",false,"\"$code\"")""", answer)
+            assertEquals(listOf(message), messages)
+        }
     }
 
     @Test fun `a page is deleted only after a yes`() {
@@ -354,5 +460,37 @@ class PagesUiTest {
         composeRule.onNodeWithText("no longer on the host", substring = true).performClick()
         waitFor("Habit tracker")
         composeRule.onNodeWithText("Open").assertExists()
+    }
+
+    @Test fun widgetViewerDismissesToTheScreenUnderneathAndHandlesMissingPages() {
+        answers["GET /today"] = MockResponse().setBody("""{"page":{"id":"today","title":"Today","current":2}}""")
+        answers["GET /today/html?v=2"] = MockResponse().setBody("<p>Today</p>")
+        val target = androidx.compose.runtime.mutableStateOf<String?>("today")
+        val route = androidx.compose.runtime.mutableStateOf("home")
+        composeRule.setContent {
+            androidx.compose.material3.Text(if (target.value == null) "Home" else "Opening")
+            target.value?.let { WidgetPage(api, it, route.value) { target.value = null } }
+        }
+        waitFor("Today")
+        composeRule.onNodeWithText("Version 2, read-only").assertDoesNotExist()
+        composeRule.onNodeWithText("Done").performClick()
+        composeRule.onNodeWithText("Home").assertIsDisplayed()
+        composeRule.runOnIdle { target.value = "today" }
+        waitFor("Today")
+        composeRule.runOnIdle { route.value = "chat" }
+        waitFor("Home")
+        composeRule.onNodeWithText("Today").assertDoesNotExist()
+        // Leaving while the page is still loading closes it too.
+        answers["GET /slow"] = MockResponse().setHeadersDelay(1, java.util.concurrent.TimeUnit.SECONDS)
+            .setBody("""{"page":{"id":"slow","title":"Slow","current":2}}""")
+        composeRule.runOnIdle { target.value = "slow" }
+        composeRule.runOnIdle { route.value = "settings" }
+        composeRule.runOnIdle { assertEquals(null, target.value) }
+        composeRule.runOnIdle { target.value = "missing" }
+        waitFor("Home")
+        assertEquals(null, target.value)
+        assertTrue("GET /missing" in requests)
+        assertEquals("Page no longer on the host", org.robolectric.shadows.ShadowToast.getTextOfLatestToast())
+        composeRule.onNodeWithText("Home").assertIsDisplayed()
     }
 }

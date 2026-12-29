@@ -11,10 +11,12 @@
         <exclude domain="sharedpref" path="conduit_credentials.xml" />
         <exclude domain="sharedpref" path="conduit_dashboards.xml" />
         <exclude domain="sharedpref" path="conduit_headers.xml" />
+        <exclude domain="sharedpref" path="conduit_agent_widgets.xml" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="conduit_credentials.xml" />
         <exclude domain="sharedpref" path="conduit_dashboards.xml" />
         <exclude domain="sharedpref" path="conduit_headers.xml" />
+        <exclude domain="sharedpref" path="conduit_agent_widgets.xml" />
     </device-transfer>
 </data-extraction-rules>

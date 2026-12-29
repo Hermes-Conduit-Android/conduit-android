@@ -7,6 +7,7 @@ import app.conduit.android.voice.VoiceSpeechOutput
 internal interface AssistantReplySpeaker {
     /** Speaks the words it is given until told to finish. [onStart] runs when sound begins, [onEnd] once all is said. */
     fun begin(useHermes: Boolean, rate: Float, onStart: () -> Unit, onEnd: (ReplySpeaker.Outcome) -> Unit): Words
+    fun drainedPosition(previous: Long?): Long? = null
     fun pause()
     fun resume()
     fun stop()
@@ -28,6 +29,7 @@ internal fun ReplySpeaker.forAssistant() = object : AssistantReplySpeaker {
             override fun finish() = stream.finish()
         }
     }
+    override fun drainedPosition(previous: Long?) = speaker.drainedPosition(previous)
     override fun pause() = speaker.pause()
     override fun resume() = speaker.resume()
     override fun stop() = speaker.stop()
@@ -44,12 +46,33 @@ internal class AssistantSpeech(private var speaker: AssistantReplySpeaker) {
     /** Preparing until the first sound, which a Hermes voice can take seconds to send. */
     enum class State { None, Preparing, Playing, Paused }
 
+    enum class Result { Heard, Stopped, Failed, Silent }
+    var result: Result? = null; private set
+
+    /** Only the bubble waits out sentence breaks. Playback and the voice loop stay in Playing. */
+    private var drainedAt: Long? = null
+    private var drySince = 0L
+    fun isDry(now: Long): Boolean {
+        val position = speaker.drainedPosition(drainedAt)
+        if (position != drainedAt) { drainedAt = position; drySince = now }
+        return position != null && now - drySince >= 1_000
+    }
+
     /** One reply, which may still be being written. Once it is stopped, fails or is replaced, more words do nothing. */
     inner class Reply internal constructor(
         internal var text: String, internal val messageId: String?, private val useHermes: Boolean = false, private val rate: Float = 1f,
         internal var isWhole: Boolean = true,
     ) {
         internal var hasSound = false
+        internal var stopped = false
+
+        internal fun result(outcome: ReplySpeaker.Outcome) = when {
+            stopped -> Result.Stopped
+            outcome != ReplySpeaker.Outcome.Finished || !isWhole && words != null -> Result.Failed
+            hasSound -> Result.Heard
+            else -> Result.Silent
+        }
+
         /** Takes more words until told to finish. */
         private var words: AssistantReplySpeaker.Words? = null
         /** Written since [words] was told to finish. */
@@ -66,7 +89,7 @@ internal class AssistantSpeech(private var speaker: AssistantReplySpeaker) {
         }
 
         /** Nothing more is written for now: the loop hears that it is over once the words so far are read. */
-        fun pauseWriting() { words?.finish(); words = null }
+        fun pauseWriting() { val open = words; words = null; open?.finish() }
 
         fun finish() {
             isWhole = true
@@ -77,7 +100,7 @@ internal class AssistantSpeech(private var speaker: AssistantReplySpeaker) {
         /** Reads what is new, paused if the words before it ended paused. */
         internal fun readOn(first: String = later) {
             val paused = state == State.Paused
-            hasSound = false; later = ""
+            hasSound = false; later = ""; result = null; drainedAt = null
             if (state == State.None) onBegin?.invoke()
             if (!paused) state = State.Preparing
             words = speaker.begin(useHermes, rate, onStart = { started(this) }, onEnd = { ended(this, it) }).also { it.append(first) }
@@ -129,6 +152,7 @@ internal class AssistantSpeech(private var speaker: AssistantReplySpeaker) {
     private fun ended(current: Reply, outcome: ReplySpeaker.Outcome) {
         if (reply !== current) return
         if (outcome == ReplySpeaker.Outcome.Finished && current.later.isNotEmpty()) { current.readOn(); return onChange() }
+        result = current.result(outcome)
         state = State.None
         if (outcome != ReplySpeaker.Outcome.Finished || current.isWhole) reply = null
         onEnd?.invoke(outcome)
@@ -144,7 +168,11 @@ internal class AssistantSpeech(private var speaker: AssistantReplySpeaker) {
         if (current != null && reply === current) change(if (current.hasSound) State.Playing else State.Preparing)
     }
     fun togglePause() = if (state == State.Paused) resume() else pause()
-    fun stop() { if (isHeld && !detached) speaker.stop() }
+    fun stop() {
+        if (!isHeld || detached) return
+        reply?.stopped = true
+        speaker.stop()
+    }
     fun shutdown() { if (!detached) speaker.shutdown() }
 
     /** Hands the held reply to [adopt], playing or paused, without interrupting it. */
@@ -163,5 +191,5 @@ internal class AssistantSpeech(private var speaker: AssistantReplySpeaker) {
         return true
     }
 
-    private fun change(next: State) { state = next; onChange() }
+    private fun change(next: State) { drainedAt = null; state = next; onChange() }
 }

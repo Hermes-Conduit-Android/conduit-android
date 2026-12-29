@@ -217,6 +217,20 @@ class ChatShortcutIndexerAndroidTest {
     }
 
     @Test
+    fun chatsFillEveryShortcutAndroidAllows() {
+        shadowOf(manager).setMaxShortcutCountPerActivity(15)
+        val rows = (1..20).map { i ->
+            SessionSummary(id = "s$i", title = "Chat $i", preview = null, updatedAt = 1.0, profile = "default", archived = false)
+        }
+        val limit = AppShortcuts.maxChatShortcuts(context)
+        assertEquals(13, limit)
+        AppShortcuts.publishChatShortcuts(context, ChatIndex.build(ChatIndexContext(dashboardId, "Home", "default"), rows, limit = limit))
+
+        val dynamic = ShortcutManagerCompat.getDynamicShortcuts(context).sortedBy { it.rank }
+        assertEquals(listOf("New Chat", "Talk") + (1..13).map { "Chat $it" }, dynamic.map { it.shortLabel.toString() })
+    }
+
+    @Test
     fun lowCapLauncherKeepsBaseShortcutsChatsAndReservedBot() {
         shadowOf(manager).setMaxShortcutCountPerActivity(5)
         val ctx = ChatIndexContext(dashboardId, "Home", "default")

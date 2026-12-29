@@ -1,5 +1,6 @@
 package app.conduit.android.ui
 
+import app.conduit.android.data.AppLock
 import app.conduit.android.data.BotEditorDraft
 import app.conduit.android.data.BotWorkApi
 import app.conduit.android.data.BotWorkItem
@@ -10,6 +11,7 @@ import app.conduit.android.data.BotWorkStore
 import app.conduit.android.data.BotWorkTransport
 import app.conduit.android.data.Credentials
 import app.conduit.android.data.InMemoryCredentialStore
+import app.conduit.android.net.SocketState
 import app.conduit.android.proto.BotCategoryTag
 import app.conduit.android.proto.BotChatLookupRow
 import app.conduit.android.proto.BotMode
@@ -21,10 +23,12 @@ import app.conduit.android.proto.ProjectSummary
 import app.conduit.android.proto.SessionSummary
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.serialization.json.Json
@@ -351,5 +355,61 @@ class WorkstreamsNavIntegrationTest {
         val (afterEdit, seeded2) = seedBotEditorDraftIfNeeded(userEdited, bot = furina, seededBotName = seeded1)
         assertEquals(userEdited, afterEdit)
         assertEquals("furina", seeded2)
+    }
+
+    @Test
+    fun botLinkWaitsForTheSocketAndTimesOutWhenOffline() = runTest {
+        val conn = FakeConnection().apply {
+            state.value = SocketState.Connecting
+            botRosterResult = BotRosterSnapshot(bots = listOf(BotProfile(name = "garden")))
+            botChatRows = listOf(BotChatLookupRow(id = "plants", title = BotMode.CANONICAL_CHAT_TITLE))
+        }
+        val chat = async { resolveLinkedBotChat(conn, "garden") { true } }
+        runCurrent()
+        assertFalse(chat.isCompleted)
+        assertTrue(conn.botChatFindCalls.isEmpty())
+        conn.state.value = SocketState.Open
+        assertEquals("plants" to "garden", chat.await())
+        conn.state.value = SocketState.Closed
+        assertNull(resolveLinkedBotChat(conn, "garden") { true })
+        assertEquals(15_000L, testScheduler.currentTime)
+    }
+
+    @Test
+    fun botLinkMakesNoChatOnADashboardSwitchedToMeanwhile() = runTest {
+        val conn = FakeConnection().apply {
+            state.value = SocketState.Open
+            botRosterResult = BotRosterSnapshot(bots = listOf(BotProfile(name = "garden")))
+            botChatRows = emptyList()
+        }
+        assertNull(resolveLinkedBotChat(conn, "garden") { conn.botChatFindCalls.isEmpty() })
+        assertEquals(1, conn.botChatFindCalls.size)
+        assertTrue(conn.botChatCreateCalls.isEmpty())
+    }
+
+    @Test
+    fun widgetPageWaitsForOpenAndChecksTheDashboardAfterTheWait() = runTest {
+        val conn = FakeConnection().apply { state.value = SocketState.Connecting }
+        var active = "garden"
+        val ready = async { awaitLinkedDashboard(conn) { active == "garden" } }
+        runCurrent()
+        assertFalse(ready.isCompleted)
+        active = "other"
+        conn.state.value = SocketState.Open
+        assertFalse(ready.await())
+        assertTrue(awaitLinkedDashboard(conn) { active == "other" })
+    }
+
+    @Test
+    fun widgetChatReportsSignOutAndCallsAndWaitsForUnlock() {
+        val lock = AppLock()
+        val saved = Credentials("https://example.test", app.conduit.android.net.AuthMode.Token("test"), requireBiometric = true)
+        assertEquals("Sign in to this widget's dashboard", widgetOpenError(null, false, lock))
+        assertEquals("Finish the call before opening this widget", widgetOpenError(saved, true, lock))
+        assertNull(widgetOpenError(saved, false, lock))
+        assertTrue(lock.locked.value)
+        lock.unlocked()
+        assertNull(widgetOpenError(saved, false, lock))
+        assertFalse(lock.locked.value)
     }
 }

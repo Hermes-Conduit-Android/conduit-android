@@ -13,9 +13,6 @@ import app.conduit.android.proto.BotProfile
  * address all stay ordinary text (fail closed, never guess).
  */
 object BotMentions {
-    /** Upper bound on the identification note so a pathological roster cannot balloon a submission. */
-    const val MAX_ANNOTATED_BOTS = 16
-
     /** Tokens friendly names may never reduce to (reserved room handles and the primary identity). */
     val reservedTokens: Set<String> = setOf("all", "everyone", "user", "default", "hermes")
 
@@ -70,10 +67,7 @@ object BotMentions {
             if (match.groups[2] != null) continue
             val token = match.groupValues[1].lowercase()
             val owner = owners[token] as? Owner.Bot ?: continue
-            if (seen.add(owner.bot.name)) {
-                mentioned += owner.bot
-                if (mentioned.size >= MAX_ANNOTATED_BOTS) break
-            }
+            if (seen.add(owner.bot.name)) mentioned += owner.bot
         }
         return mentioned
     }
