@@ -13,6 +13,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.view.WindowManager
 import androidx.activity.compose.setContent
@@ -351,6 +352,21 @@ class AssistantActivity : FragmentActivity() {
         clearContext(); token = null
         syncReply()
         followChat()
+        VisibleChat.keepAway(
+            owner = this,
+            profile = { session?.chat?.activeProfile },
+            dashboardId = { app?.pushService?.signedInDashboardId() },
+        ) { session?.takeIf { it.far == null && tellsAway() }?.chat?.trackedSessionIds().orEmpty() }
+    }
+
+    /**
+     * Whether a notification from this chat would only repeat, or talk over, what the person already gets here:
+     * its answer read aloud, or the bubble in sight. Asked from the notifier's own thread.
+     */
+    private fun tellsAway(): Boolean {
+        val speech = activeSpeech?.state
+        if (speech == AssistantSpeech.State.Preparing || speech == AssistantSpeech.State.Playing) return true
+        return bubble?.isShown == true && !isKeyguardLocked() && getSystemService(PowerManager::class.java)?.isInteractive == true
     }
 
     /** Shows when the chat needs the person, and gives up on an answer that no longer moves. */
@@ -390,6 +406,7 @@ class AssistantActivity : FragmentActivity() {
         stopTalking()
         if (isAway && session?.far != null) app?.combinedDashboards?.keepForBubble(null)
         isAway = false; isLeaving = false; needsYou = false
+        VisibleChat.clearAway(owner = this)
         waiting = false; reading = false; disconnected = false; notice = BubbleLook.Ready
         awayJob?.cancel(); awayJob = null
         syncReply()

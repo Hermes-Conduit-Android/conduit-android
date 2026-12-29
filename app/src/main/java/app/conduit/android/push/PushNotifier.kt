@@ -222,6 +222,12 @@ object VisibleChat {
     @Volatile
     private var visibleRoom: RoomShown? = null
 
+    private data class Away(val owner: Any, val chat: () -> Shown?)
+
+    /** The assistant's chat behind the other apps. It isn't on screen, so only [isToldAway] looks at it. */
+    @Volatile
+    private var away: Away? = null
+
     fun show(
         live: String?,
         stored: String?,
@@ -273,6 +279,19 @@ object VisibleChat {
     fun clearBeside(owner: Any? = null) {
         if (owner == null || beside?.owner === owner) beside = null
     }
+
+    /** The chat [owner] keeps behind the other apps. [sessionIds] gives none while the person wouldn't notice its news there. */
+    fun keepAway(owner: Any, profile: () -> String?, dashboardId: () -> String?, sessionIds: () -> Collection<String>) {
+        away = Away(owner) { buildShown(sessionIds(), profile(), null, dashboardId(), owner) }
+    }
+
+    fun clearAway(owner: Any? = null) {
+        if (owner == null || away?.owner === owner) away = null
+    }
+
+    /** Whether the bubble or the voice already tells the person about this chat. Neither can answer what [isWaiting]. */
+    fun isToldAway(sessionIds: Collection<String>, profile: String?, dashboardId: String?, isWaiting: Boolean): Boolean =
+        !isWaiting && matchesSurface(away?.chat?.invoke(), sessionIds.cleanSet(), profile.clean(), null, dashboardId.clean())
 
     fun showRoom(roomId: String?, dashboardId: String? = null) {
         visibleRoom = roomId.clean()?.let { RoomShown(it, dashboardId.clean()) }
@@ -773,18 +792,23 @@ class PushNotifier(
             ).cleanSet()
     }
 
-    /** Whether the chat, work or room [routing] names is the one on screen now. */
-    private fun chatOnScreen(trackedType: String?, routing: JsonObject?, sessions: Set<String>, dashboardId: String?): Boolean =
-        routing != null && VisibleChat.matches(
+    /** Whether the chat, work or room [routing] names is the one on screen now, or the assistant's behind the other apps. */
+    private fun chatOnScreen(trackedType: String?, routing: JsonObject?, sessions: Set<String>, dashboardId: String?): Boolean {
+        if (routing == null) return false
+        val profile = routing.string("profile").clean()
+        val roomId = (NotificationActions.roomId(routing) ?: routing.string("room")).clean()
+        val isWaiting = trackedType in NotificationTracker.WAITING_TYPES
+        return VisibleChat.matches(
             sessionId = null,
             storedSessionId = null,
-            profile = routing.string("profile").clean(),
+            profile = profile,
             alternateSessionIds = sessions.toList(),
             workRef = routing.string("work").clean(),
-            roomId = (NotificationActions.roomId(routing) ?: routing.string("room")).clean(),
+            roomId = roomId,
             dashboardId = dashboardId,
-            isWaiting = trackedType in NotificationTracker.WAITING_TYPES,
-        )
+            isWaiting = isWaiting,
+        ) || (roomId == null && VisibleChat.isToldAway(sessions, profile, dashboardId, isWaiting))
+    }
 
     /** Posts a silent retry notification when Pulse "Quiet for today" failed offline. */
     fun postPulseQuietRetry() {

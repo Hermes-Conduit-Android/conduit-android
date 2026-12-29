@@ -98,6 +98,7 @@ class NotificationAutoDismissTest {
         VisibleChat.clearOverlay()
         VisibleChat.clearBeside()
         VisibleChat.clearRoom()
+        VisibleChat.clearAway()
     }
 
     @Test
@@ -294,6 +295,36 @@ class NotificationAutoDismissTest {
         assertFalse(suppressed in activeIds())
         assertTrue(waiting in activeIds())
         assertTrue(background in activeIds())
+    }
+
+    @Test
+    fun theBubblesChatStaysQuietOnlyWhileItTellsThePersonItself() {
+        var tells = true
+        val owner = Any()
+        VisibleChat.show(live = "main-live", stored = "main-chat", profile = "work", owner = Any())
+        VisibleChat.keepAway(owner, { "work" }, { null }) { if (tells) listOf("bubble-chat") else emptyList() }
+        val notifier = newNotifier()
+        fun alert(type: String, id: String, chat: String, room: String? = null): Boolean {
+            manager.cancelAll() // One chat's alerts share a notification.
+            val posted = notifier.postAlert(type, id, profile = "work", sessionId = chat, roomId = room)
+            return posted in activeIds()
+        }
+
+        assertFalse(alert("response.ready", "bubble-reply", "bubble-chat"))
+        assertFalse(alert("turn.failed", "bubble-failed", "bubble-chat"))
+        assertTrue("Only the panel can answer it", alert("approval.needed", "bubble-approval", "bubble-chat"))
+        assertTrue(alert("response.ready", "other-reply", "other-chat"))
+        assertTrue(alert("response.ready", "room-reply", "bubble-chat", room = "room-1"))
+        assertFalse("The chat screen still counts as on screen", alert("response.ready", "main-reply", "main-chat"))
+        assertFalse("It isn't on screen for anything else", VisibleChat.matches("bubble-chat", null, "work"))
+
+        tells = false
+        assertTrue(alert("response.ready", "silent-reply", "bubble-chat"))
+        tells = true
+        VisibleChat.clearAway(owner = Any())
+        assertFalse(alert("response.ready", "still-kept", "bubble-chat"))
+        VisibleChat.clearAway(owner)
+        assertTrue(alert("response.ready", "closed-reply", "bubble-chat"))
     }
 
     @Test

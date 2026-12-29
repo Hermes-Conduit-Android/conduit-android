@@ -56,6 +56,7 @@ import app.conduit.android.proto.MessageReaction
 import app.conduit.android.proto.NoticeLevel
 import app.conduit.android.proto.Role
 import app.conduit.android.proto.StreamEvent
+import app.conduit.android.push.VisibleChat
 import app.conduit.android.ui.*
 import app.conduit.android.ui.orbs.OrbClock
 import app.conduit.android.voice.DictationEngine
@@ -776,6 +777,29 @@ class AssistantSpeechWiringTest {
     private fun answer() {
         connection.events.tryEmit(StreamEvent.MessageStart("live-7")); connection.events.tryEmit(StreamEvent.MessageDelta("live-7", "Take the sturdy ones.")); pass(100)
         connection.events.tryEmit(StreamEvent.MessageComplete("live-7", "a9", "Take the sturdy ones.")); pass(1_000)
+    }
+
+    /** Whether a reply in the bubble's own chat would leave out its notification. */
+    private fun isQuiet(isWaiting: Boolean = false) = VisibleChat.isToldAway(listOf("stored-7"), "default", null, isWaiting)
+
+    @Test fun `the bubble's own chat sends no notification while it is read aloud or the bubble is in sight`() = whileSpeaking { controller, speech ->
+        val screen = shadowOf(app.getSystemService(PowerManager::class.java))
+        allowBubble(); assertFalse(isQuiet())
+        leave(controller); assertNotNull(label(controller))
+        assertTrue(isQuiet()); assertFalse(isQuiet(isWaiting = true)); assertFalse(VisibleChat.isToldAway(listOf("other"), "default", null, false))
+
+        AssistantActivityTestHooks.keyguardLocked = true; screen.turnScreenOn(false)
+        assertTrue("Still being read", isQuiet())
+        speech.pause(); assertFalse("Nothing is heard or seen", isQuiet())
+        screen.turnScreenOn(true); assertFalse("The bubble hides on the lock screen", isQuiet())
+        AssistantActivityTestHooks.keyguardLocked = false; assertTrue(isQuiet())
+
+        comeBack(controller); assertFalse(isQuiet())
+    }
+
+    @Test fun `without a bubble the chat sends no notification only while it is read aloud`() = whileSpeaking { controller, speech ->
+        leave(controller); assertNull(label(controller)); assertTrue(isQuiet())
+        speech.pause(); assertFalse(isQuiet())
     }
 
     @Test fun `only the minimize button keeps an empty chat and a tap talks in it`() = whileSpeaking { controller, speech ->

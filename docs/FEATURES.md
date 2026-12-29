@@ -2276,6 +2276,10 @@ releases that hold.
   the bottom to close the chat and end the reply. It hides while the phone is
   locked and on screens that don't allow bubbles. Without the permission,
   replies carry on as above.
+- **No alerts over the reply.** The chat behind the bubble sends no
+  notification while its reply is read aloud, or while the phone is unlocked
+  and the bubble shows. Approvals, questions and calls still notify, and so
+  does a reply that arrives silently while the phone is locked.
 - **Continue in bubble.** In a saved chat, open the three-dot menu and choose
   **Continue in bubble**. This works in Bot Chats, workstream chats and side
   chats too. Group rooms and empty new chats don't offer it. If needed, choose
