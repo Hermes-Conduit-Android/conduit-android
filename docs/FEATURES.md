@@ -897,7 +897,8 @@ images it loaded) cached, so an installed app opens even when Conduit isn't
 running; while Conduit is running it loads the latest version, and
 `hermes.ask` works. A new version of the app, or of the worker itself,
 reloads an open copy once, so it never stays on stale HTML. If Conduit is
-busy or answers with a server error, the cached page opens instead. Offline,
+busy, answers with a server error or can't read the saved app, the cached
+page opens instead and the app keeps its data. Offline,
 the cached copy opens for 14 days after Conduit
 last served it, then asks for Conduit. Removing the app makes the server
 answer `410 Gone` the next time the installed copy opens with Conduit

@@ -86,7 +86,7 @@ object MiniAppWeb {
         function forget(){return caches.keys().then(function(ks){return Promise.all(ks.map(function(k){return caches.delete(k);}));}).then(function(){return navigator.serviceWorker?navigator.serviceWorker.getRegistration():null;}).then(function(reg){return reg?reg.unregister():null;}).catch(function(){});}
         ${MiniAppPhotos.SCRIPT}
         function call(p,l){return fetch(l?'$ASK_PHOTOS_PATH':'$ASK_PATH',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt:String(p),images:l})})
-        .then(function(r){if(r.status===503)throw new Error('Conduit is busy. Try again.');if(r.status===401||r.status===410||r.status===423){forget().then(function(){location.reload();});}return r.json().catch(function(){throw new Error('Conduit sent an answer this app can\'t read')});},function(){throw new Error('Open Conduit, then try again')})
+        .then(function(r){if(r.status===401||r.status===410||r.status===423){forget().then(function(){location.reload();});}return r.json().catch(function(){throw new Error(r.status===503?'Conduit is busy. Try again.':'Conduit sent an answer this app can\'t read')});},function(){throw new Error('Open Conduit, then try again')})
         .then(function(j){if(!j.ok)throw new Error(j.text);return j.text;});}
         window.hermes=Object.freeze({maxImages:${MiniAppPhotos.MAX_PHOTOS},ask:function(p,o){var r=q.then(function(){return o&&o.images!=null?photos(o).then(function(l){return call(p,l.length?l:undefined);}):call(p);});q=r.catch(function(){});return r;}});
         if('serviceWorker' in navigator){
