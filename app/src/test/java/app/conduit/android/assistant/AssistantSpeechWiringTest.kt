@@ -680,6 +680,25 @@ class AssistantSpeechWiringTest {
     /** Whether the tap asked for the assistant itself. The intent only shows in tests, where the task can't be moved. */
     private fun opened() = generateSequence { shadowOf(app).nextStartedActivity }.any { it.component?.className == AssistantActivity::class.java.name }
 
+    @Test fun `only detected speech pulses the listening bubble and reduced motion stops it`() = behindBubble { _, _ ->
+        tapBubble(); answerMic()
+        val mic = recognizer()
+        mic.onReadyForSpeech(Bundle()); mic.onRmsChanged(10f)
+        assertFalse(bubble.isMoving)
+        mic.onBeginningOfSpeech(); mic.onRmsChanged(-2f)
+        assertTrue(bubble.isMoving)
+        val key = Settings.Global.ANIMATOR_DURATION_SCALE
+        try {
+            Settings.Global.putFloat(app.contentResolver, key, 0f); pass(100)
+            assertFalse(bubble.isMoving)
+            mic.onEndOfSpeech(); mic.onBeginningOfSpeech()
+            assertFalse(bubble.isMoving)
+        } finally { Settings.Global.putFloat(app.contentResolver, key, 1f); pass(100) }
+        assertTrue(bubble.isMoving)
+        mic.onEndOfSpeech(); assertFalse(bubble.isMoving)
+        assertEquals("Hermes · Listening", label(shown!!))
+    }
+
     @Test fun `a tap on the bubble hears one turn, sends it and reads the answer, all out of sight`() = behindBubble { activity, speech ->
         assertEquals("Talk", tapAction()); tapBubble()
         assertEquals("Hermes · Starting microphone…", label(shown!!)); assertEquals("Stop", tapAction()) // At once, before Android answers.

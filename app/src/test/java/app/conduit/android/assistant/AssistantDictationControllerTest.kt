@@ -11,6 +11,7 @@ import org.junit.Test
 class AssistantDictationControllerTest {
     private class FakeListener : AssistantDictationListener {
         override var onLevel: ((Float) -> Unit)? = null
+        override var onHearing: ((Boolean) -> Unit)? = null
         override var onPartial: ((String) -> Unit)? = null
         override var onTranscribing: (() -> Unit)? = null
         override var onReady: (() -> Unit)? = null
@@ -61,6 +62,24 @@ class AssistantDictationControllerTest {
         chat.state.value = listOf(userMsg, ChatMessage(id = "a1", role = Role.Assistant, text = reply)) to false
         assertEquals(AssistantDictationPhase.Speaking, controller.phase)
         assertTrue(controller.isAutoMuted)
+    }
+
+    @Test fun `hearing ends with listening even without a final signal from the listener`() {
+        val listener = FakeListener()
+        val controller = buildController(listener = listener)
+        val changes = mutableListOf<Boolean>()
+        controller.onHearing = { changes += it }
+        controller.talk()
+        listener.onLevel?.invoke(1f); assertTrue(changes.isEmpty())
+        listener.onHearing?.invoke(true)
+        listener.onTranscribing?.invoke()
+        listener.onHearing?.invoke(true)
+        assertEquals(listOf(true, false), changes)
+        controller.stopTalking(); controller.talk()
+        listener.onHearing?.invoke(true)
+        controller.stopTalking()
+        assertEquals(listOf(true, false, true, false), changes)
+        controller.release()
     }
 
     @Test fun `full dictation loop streams partials sends turn auto-mutes while speaking and auto-unmutes after`() {

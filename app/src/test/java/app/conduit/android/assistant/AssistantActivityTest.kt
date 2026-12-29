@@ -1,5 +1,6 @@
 package app.conduit.android.assistant
 
+import android.animation.ValueAnimator
 import android.app.Application
 import android.app.KeyguardManager
 import android.content.Intent
@@ -32,6 +33,7 @@ import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowSettings
+import org.robolectric.util.ReflectionHelpers
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
@@ -86,6 +88,44 @@ class AssistantActivityTest {
             ShadowSettings.setCanDrawOverlays(false)
             controller.destroy()
         }
+    }
+
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "xxxhdpi")
+    @Test fun listeningStrokeFollowsHearingWithAndWithoutMotion() {
+        val bubble = AssistantBubble(app, AssistantPrefs(app), { null }, {}, {}, {})
+        val view = bubble.BubbleView()
+        val size = View.MeasureSpec.makeMeasureSpec(256, View.MeasureSpec.EXACTLY)
+        view.measure(size, size); view.layout(0, 0, 256, 256)
+        val image = Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888)
+        // Count the blue pixels above the face at four pixels per dp.
+        fun stroke(): Float {
+            image.eraseColor(Color.TRANSPARENT)
+            view.draw(Canvas(image))
+            return (0 until 32).count { Color.alpha(image.getPixel(128, it)) > 100 } / 4f
+        }
+        view.show("Bot", BubbleLook.Listening, "Stop")
+        assertEquals(2.5f, stroke()); assertFalse(view.isMoving)
+        view.setHearing(true)
+        assertEquals(7f, stroke()); assertTrue(view.isMoving)
+        val pulse = ReflectionHelpers.getField<ValueAnimator>(view, "motion")
+        assertEquals(1_000L, pulse.duration)
+        assertEquals(ValueAnimator.REVERSE, pulse.repeatMode)
+        pulse.currentPlayTime = 1_000
+        assertEquals(5f, stroke())
+        view.setHearing(false)
+        assertEquals(2.5f, stroke()); assertFalse(pulse.isStarted); assertFalse(view.isMoving)
+
+        view.onScreenStateChanged(View.SCREEN_STATE_OFF)
+        view.setHearing(true)
+        assertEquals(7f, stroke()); assertFalse(view.isMoving)
+        view.setHearing(false)
+        assertEquals(2.5f, stroke()); assertFalse(view.isMoving)
+        view.onScreenStateChanged(View.SCREEN_STATE_ON)
+        view.setHearing(true); assertTrue(view.isMoving)
+        view.show("Bot", BubbleLook.Ready, "Talk"); assertFalse(view.isMoving)
+        view.show("Bot", BubbleLook.Listening, "Stop")
+        assertEquals(2.5f, stroke()); assertFalse(view.isMoving)
     }
 
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -343,6 +383,7 @@ class AssistantActivityTest {
         allowReady()
         var cancelled = 0
         val listener = object : AssistantDictationListener {
+            override var onHearing: ((Boolean) -> Unit)? = null
             override var onLevel: ((Float) -> Unit)? = null
             override var onPartial: ((String) -> Unit)? = null
             override var onTranscribing: (() -> Unit)? = null
@@ -462,6 +503,7 @@ class AssistantActivityTest {
         AssistantActivityTestHooks.onAdoptSpeech = { id, text, sp -> adopted += Triple(id, text, sp); true }
         val speech = AssistantSpeech(liveSpeaker.forAssistant()); val typed = AssistantSpeech(FakeSpeaker(liveSpeaker))
         val listener = object : AssistantDictationListener {
+            override var onHearing: ((Boolean) -> Unit)? = null
             override var onLevel: ((Float) -> Unit)? = null; override var onPartial: ((String) -> Unit)? = null
             override var onTranscribing: (() -> Unit)? = null; override var onReady: (() -> Unit)? = null
             override fun listen(engine: DictationEngine, words: List<String>, onResult: (VoiceListener.Result) -> Unit) = Unit

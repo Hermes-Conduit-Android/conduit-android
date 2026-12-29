@@ -2045,8 +2045,9 @@ releases that hold.
   off, Battery Saver on or the screen off.
 - **Tap the bubble to talk.** One tap listens for one turn, sends it to the same
   chat and reads the answer aloud, while the assistant stays small. The ring
-  and microphone start pale blue. Once the microphone is ready the ring
-  turns thick and blue and swells with your voice.
+  and microphone start pale blue. A thin blue ring means the microphone is
+  ready. When it hears speech, the ring thickens and pulses. With animations
+  off or Battery Saver on, it thickens without pulsing.
   Tap again to stop. A tap while a reply is playing pauses it to listen; after
   stopping or silence it stays paused, for the media controls or the assistant
   to resume. The microphone never comes back on by itself, and an answer that

@@ -94,8 +94,7 @@ internal class AssistantBubble(
         shown.show(name, look, tap)
     }
 
-    /** The voice it hears, from 0 to 1. */
-    fun hear(level: Float) { view?.hear(level) }
+    fun setHearing(hearing: Boolean) { view?.setHearing(hearing) }
 
     fun hide() {
         hideTarget()
@@ -202,6 +201,7 @@ internal class AssistantBubble(
             if (look == next) return
             look = next
             ring.look = next
+            ring.hearing = false
             settle(entering = true)
         }
 
@@ -209,12 +209,11 @@ internal class AssistantBubble(
             val now = look ?: return
             val allowed = screenOn && isMotionAllowed(context)
             if (!allowed && slide?.isRunning == true) slide?.end()
-            ring.voice = if (allowed && now == BubbleLook.Listening) 0f else null
             if (allowed && now == BubbleLook.NeedsYou && !entering) return
             motion?.cancel(); motion = null
             ring.pulse = null
             val twice = now == BubbleLook.NeedsYou
-            if (!allowed || !twice && now != BubbleLook.Thinking && now != BubbleLook.Speaking) return
+            if (!allowed || !twice && !ring.hearing && now != BubbleLook.Thinking && now != BubbleLook.Speaking) return
             val animator = ValueAnimator.ofFloat(0f, 1f).apply {
                 duration = if (twice) 500 else 1_000
                 repeatMode = ValueAnimator.REVERSE
@@ -226,7 +225,11 @@ internal class AssistantBubble(
             animator.start()
         }
 
-        fun hear(level: Float) { ring.voice = ring.voice?.let { maxOf(level.coerceIn(0f, 1f), it * 0.7f) } }
+        fun setHearing(hearing: Boolean) {
+            if (look != BubbleLook.Listening || ring.hearing == hearing) return
+            ring.hearing = hearing
+            settle()
+        }
 
         fun still() { motion?.cancel(); motion = null; slide?.cancel(); slide = null }
 
@@ -260,8 +263,12 @@ internal class AssistantBubble(
             // Posted, as folding reports the new shape before the window has it.
             post {
                 if (view !== this) return@post
-                if (density != context.resources.displayMetrics.densityDpi) { val now = look; hide(); if (now != null) this@AssistantBubble.show(name, now, tap) }
-                else { slide?.cancel(); place(this); move(this) }
+                if (density != context.resources.displayMetrics.densityDpi) {
+                    val now = look ?: return@post
+                    hide()
+                    this@AssistantBubble.show(name, now, tap)
+                    this@AssistantBubble.setHearing(ring.hearing)
+                } else { slide?.cancel(); place(this); move(this) }
             }
         }
 
@@ -336,15 +343,14 @@ internal class AssistantBubble(
             set(value) { field = value; invalidate() }
         var pulse: Float? = null
             set(value) { field = value; invalidate() }
-        var voice: Float? = null
-            set(value) { if (field != value) { field = value; invalidate() } }
+        var hearing = false
 
         override fun onDraw(canvas: Canvas) {
             if (look == BubbleLook.Ready) return
             canvas.translate(width / 2f, height / 2f)
             canvas.scale(density, density)
             val stroke = when (look) {
-                BubbleLook.Listening -> voice?.let { 4.5f + 2.5f * it } ?: look.width
+                BubbleLook.Listening -> if (hearing) look.width + 2f * (1f - (pulse ?: 0f)) else 2.5f
                 BubbleLook.Thinking -> pulse?.let { 3f + 2f * it } ?: look.width
                 BubbleLook.NeedsYou -> look.width + 2.5f * (pulse ?: 0f)
                 else -> look.width
@@ -354,7 +360,7 @@ internal class AssistantBubble(
             paint.color = look.ring.toInt()
             val opacity = when (look) {
                 BubbleLook.Thinking -> pulse?.let { 0.45f + 0.55f * it }
-                BubbleLook.Speaking -> pulse?.let { 1f - 0.4f * it }
+                BubbleLook.Listening, BubbleLook.Speaking -> pulse?.let { 1f - 0.4f * it }
                 else -> null
             }
             paint.alpha = (255 * (opacity ?: look.opacity)).roundToInt()

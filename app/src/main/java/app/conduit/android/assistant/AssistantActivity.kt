@@ -371,7 +371,7 @@ class AssistantActivity : FragmentActivity() {
     /** Follows the microphone for the bubble, whichever view the overlay was left in. */
     internal fun follow(dictation: AssistantDictationController) {
         bubbleDictation = dictation
-        dictation.onLevel = { bubble?.hear(it) }
+        dictation.onHearing = { bubble?.setHearing(it) }
         dictation.onAwayFailure = { errorMessage = it; bringForward() }
         dictation.onChange = {
             if (isAway) { if (dictation.phase == AssistantDictationPhase.Thinking) followChat(); syncReply() }

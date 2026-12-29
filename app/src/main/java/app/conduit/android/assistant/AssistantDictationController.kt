@@ -17,6 +17,7 @@ sealed interface AssistantDictationPhase {
 
 internal interface AssistantDictationListener {
     var onLevel: ((Float) -> Unit)?
+    var onHearing: ((Boolean) -> Unit)?
     var onPartial: ((String) -> Unit)?
     var onTranscribing: (() -> Unit)?
     var onReady: (() -> Unit)?
@@ -47,15 +48,19 @@ internal class AssistantDictationController(
 
     /** Told after each change of [phase] and of [isListeningReady], for the bubble. */
     var onChange: () -> Unit = {}
-    /** Told how loud the voice is while listening. */
-    var onLevel: (Float) -> Unit = {}
+    /** The listener already holds this through short pauses between words. */
+    var onHearing: (Boolean) -> Unit = {}
     /** Listening out of sight failed, and why. */
     var onAwayFailure: (String) -> Unit = {}
 
     private var _phase by mutableStateOf<AssistantDictationPhase>(AssistantDictationPhase.Idle)
     var phase: AssistantDictationPhase
         get() = _phase
-        private set(value) { _phase = value; onChange() }
+        private set(value) {
+            if (_phase == AssistantDictationPhase.Listening) onHearing(false)
+            _phase = value
+            onChange()
+        }
     var isManuallyMuted by mutableStateOf(false); private set
     var isActive by mutableStateOf(false); private set
     /** Out of sight: the microphone is on only for [talk], while a reply held or on its way carries on. */
@@ -69,7 +74,8 @@ internal class AssistantDictationController(
     val isMicMuted: Boolean get() = isManuallyMuted || phase != AssistantDictationPhase.Listening
 
     init {
-        listener.onLevel = { if (phase == AssistantDictationPhase.Listening) { level = it; onLevel(it) } }
+        listener.onLevel = { if (phase == AssistantDictationPhase.Listening) level = it }
+        listener.onHearing = { if (phase == AssistantDictationPhase.Listening) onHearing(it) }
         listener.onPartial = { if (phase == AssistantDictationPhase.Listening && it.isNotBlank()) liveTranscript = it }
         listener.onTranscribing = { if (phase == AssistantDictationPhase.Listening) { isListeningReady = false; level = 0f; phase = AssistantDictationPhase.Transcribing } }
         listener.onReady = { if (phase == AssistantDictationPhase.Listening) { isListeningReady = true; onChange() } }
@@ -302,6 +308,7 @@ internal class AssistantDictationController(
                 chat,
                 object : AssistantDictationListener {
                     override var onLevel by vl::onLevel
+                    override var onHearing by vl::onHearing
                     override var onPartial by vl::onPartial
                     override var onTranscribing by vl::onTranscribing
                     override var onReady: (() -> Unit)? = null
