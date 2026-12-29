@@ -620,8 +620,8 @@ plus the translucent `AssistantActivity` (`ACTION_ASSIST`/`ACTION_VOICE_COMMAND`
   so each capture runs under `BubbleMicrophoneService`, a `microphone` foreground service. An app may start one from the
   background only in a few cases, among them a visible window, which the tapped bubble is; being the default assistant isn't
   needed. The service checks `OPSTR_RECORD_AUDIO` before anything listens, as a refusal is an exception only from Android 14.
-  Refused, or if the recognizer fails, the assistant opens. `syncReply` stops the service with the capture and keeps a reply that
-  arrives meanwhile paused.
+  Missing microphone permission opens the assistant. A service or dictation failure leaves the bubble red and saves
+  the reason for the panel. `syncReply` stops the service with the capture and keeps a reply that arrives meanwhile paused.
 - **Reply playback.** `voice/ReplyPlayback.kt` is the one owner in front of the assistant's reply and `ReadAloudController`:
   audio focus, one voice at a time, and the state that
   `voice/ReplyMediaService.kt` shows. After a temporary focus loss, only an explicit handoff of the same

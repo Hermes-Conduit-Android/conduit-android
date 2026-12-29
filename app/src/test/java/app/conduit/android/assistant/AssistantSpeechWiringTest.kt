@@ -777,14 +777,54 @@ class AssistantSpeechWiringTest {
         prompts.value = emptyList(); pass(100); assertEquals("Talk", tapAction())
     }
 
-    @Test fun `a tap opens the assistant when the microphone can't be heard out of sight`() = behindBubble { activity, _ ->
+    @Test fun `microphone startup failure stays red until a tap opens the reason`() = behindBubble { activity, _ ->
         tapBubble(); answerMic(hears = false)
-        assertTrue(opened()); assertNull(ShadowSpeechRecognizer.getLatestSpeechRecognizer()); assertEquals("Hermes", label(shown!!))
-        tapBubble(); answerMic(); assertFalse(opened())
-        // Before any words Hermes would record instead, and how that ends depends on how fast the test's microphone is read.
+        assertNull(ShadowSpeechRecognizer.getLatestSpeechRecognizer())
+        activity.syncReply(); pass(300)
+        assertFalse(opened()); assertTrue(activity.isAway)
+        assertEquals("Hermes · Something went wrong.", label(shown!!)); assertEquals("Open", tapAction())
+        assertEquals("The microphone is not available right now.", activity.errorMessage)
+        tapBubble(); assertTrue(opened()); assertNull(nextService())
+        comeBack(shown!!, button)
+        rule.onNodeWithText("The microphone is not available right now.").assertIsDisplayed()
+        leave(shown!!); assertEquals("Hermes", label(shown!!))
+    }
+
+    @Test fun `a microphone that fails mid-speech stops listening and leaves the reason on red`() = behindBubble { activity, _ ->
+        tapBubble(); answerMic()
+        val mic = recognizer()
+        mic.onReadyForSpeech(Bundle()); mic.onBeginningOfSpeech()
+        assertEquals("Hermes · Listening", label(shown!!)); assertTrue(bubble.isMoving)
+        // Before any words Android can still hand the turn to another recognizer.
+        mic.onPartialResults(Bundle().apply { putStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION, arrayListOf("And")) })
+        mic.onError(SpeechRecognizer.ERROR_AUDIO); pass(300)
+        assertFalse(opened()); assertFalse(activity.bubbleDictation!!.isCapturing); assertFalse(bubble.isMoving)
+        assertEquals("Hermes · Something went wrong.", label(shown!!))
+        assertEquals("The microphone is not available right now.", activity.errorMessage)
+        assertTrue(generateSequence { shadowOf(app).nextStoppedService }.any { it.component?.className == BubbleMicrophoneService::class.java.name })
+        tapBubble(); assertTrue(opened())
+        comeBack(shown!!, button)
+        rule.onNodeWithText("The microphone is not available right now.").assertIsDisplayed()
+    }
+
+    @Test fun `a paused reply cannot hide a dictation failure and a new turn clears red`() = behindBubble { activity, speech ->
+        speech.speak("One.", useHermes = false, rate = 1f); pass(100)
+        while (nextService() != null) {}
+        tapBubble(); answerMic()
         recognizer().onPartialResults(Bundle().apply { putStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION, arrayListOf("And")) })
-        recognizer().onError(SpeechRecognizer.ERROR_AUDIO); pass(100)
-        assertTrue(opened()); assertNotNull(activity.errorMessage)
+        recognizer().onError(SpeechRecognizer.ERROR_AUDIO); pass(300)
+        assertEquals(AssistantSpeech.State.Paused, speech.state)
+        activity.syncReply(); assertFalse(opened())
+        assertEquals("Hermes · Something went wrong.", label(shown!!))
+        app.replies.stop(); assertEquals("Hermes · Something went wrong.", label(shown!!))
+        write("New turn"); assertEquals("Hermes · Thinking", label(shown!!))
+    }
+
+    @Test fun `silence leaves the plain picture without opening the panel`() = behindBubble { activity, _ ->
+        tapBubble(); answerMic(); recognizer().onReadyForSpeech(Bundle()); pass(5_000)
+        recognizer().onError(SpeechRecognizer.ERROR_SPEECH_TIMEOUT); pass(1_000)
+        assertFalse(opened()); assertNull(activity.errorMessage)
+        assertEquals("Hermes", label(shown!!)); assertEquals("Talk", tapAction())
     }
 
     @Test fun `a tap opens the assistant without the microphone permission, behind the lock screen and behind App Lock`() = behindBubble { _, _ ->

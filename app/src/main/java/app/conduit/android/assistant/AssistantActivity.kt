@@ -343,7 +343,7 @@ class AssistantActivity : FragmentActivity() {
         syncReply()
     }
 
-    /** A tap on the bubble talks or stops. What has to be seen, or can't be heard out of sight, opens the assistant. */
+    /** A tap talks or stops unless a card, permission or lock needs the panel. */
     private fun bubbleTapped() {
         val dictation = bubbleDictation
         if (isTalking || dictation?.isCapturing == true) return stopTalking()
@@ -357,8 +357,14 @@ class AssistantActivity : FragmentActivity() {
             if (hears) dictation.talk()
             isOpeningMic = false
             syncReply()
-            if (!hears) bringForward()
+            if (!hears) microphoneFailed(tr("The microphone is not available right now."))
         }
+    }
+
+    private fun microphoneFailed(reason: String) {
+        errorMessage = reason
+        notice = BubbleLook.Error
+        syncBubble()
     }
 
     private fun stopTalking() {
@@ -372,7 +378,7 @@ class AssistantActivity : FragmentActivity() {
     internal fun follow(dictation: AssistantDictationController) {
         bubbleDictation = dictation
         dictation.onHearing = { bubble?.setHearing(it) }
-        dictation.onAwayFailure = { errorMessage = it; bringForward() }
+        dictation.onAwayFailure = ::microphoneFailed
         dictation.onChange = {
             if (isAway) { if (dictation.phase == AssistantDictationPhase.Thinking) followChat(); syncReply() }
         }
