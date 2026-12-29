@@ -116,10 +116,12 @@ turn on Listen while locked → connect a charger → lock the phone → the not
 
 **Use:** an optional floating bubble that brings the assistant's chat back
 after the user leaves it. It is off by default. The user turns on
-**Floating bubble**, reads why the permission is needed and allows it on
-Android's own screen. The bubble is 64 dp, shows the bot's picture and its
-status, appears only after the user leaves an assistant chat, and goes
-when it is held or dragged to the bottom. A tap talks to the assistant. It shows no ads and no message
+**Floating bubble** in settings or from **Continue in bubble** in a saved
+chat, reads why the permission is needed and allows it on Android's own
+screen. The 64 dp bubble shows the bot's picture and its status. It appears
+when the user leaves an assistant chat or chooses **Continue in bubble** and
+goes when held or dragged to the bottom. A tap talks to the assistant.
+It shows no ads and no message
 text, and covers nothing else. Everything else works
 without the permission.
 

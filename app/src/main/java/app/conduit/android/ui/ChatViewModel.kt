@@ -219,6 +219,8 @@ class ChatViewModel(
 
     private val _resolvedIds = MutableStateFlow(ids)
 
+    internal val isNewChat get() = source is ChatSource.New
+
     /** Live + stored ids for this chat, updated as load/reconnect resolves them. */
     val resolvedIds: StateFlow<ChatIds> = _resolvedIds.asStateFlow()
 
@@ -1494,7 +1496,7 @@ class ChatViewModel(
     fun sendComposer() = send(_composer.value)
 
     /**
-     * A reply push's Reply (iOS issue 3607) or Bots Home's Ask: its words, sent in this chat as
+     * A reply push's Reply (iOS issue 3607), Bots Home's Ask or the floating bubble: its words, sent in this chat as
      * typed, once the chat has finished opening (including a transcript still
      * drawn from the offline copy). A turn already running gets them as the
      * next turn (Queue); they are never read as a slash command, carry no
@@ -1502,7 +1504,7 @@ class ChatViewModel(
      * Words that didn't go — the chat failed to open, or the send failed —
      * join the composer above what the person has typed since.
      */
-    fun sendNotificationReply(text: String) {
+    fun sendNotificationReply(text: String, spoken: Boolean = false) {
         val words = text.trim()
         if (words.isEmpty()) return
         // The notes a typed message carries for whom it tags and for mini apps.
@@ -1513,7 +1515,7 @@ class ChatViewModel(
             } catch (t: CancellationException) {
                 // The person left before the chat opened: the words wait in the outbox, as typed ones do.
                 if (cacheDashboard == null || connection.savedCredentials()?.baseUrl == cacheDashboard) {
-                    hold(outbound(), HeldSendMode.Send, draftText = words, clearComposer = false)
+                    hold(outbound(), HeldSendMode.Send, draftText = words, spoken = spoken, clearComposer = false)
                 }
                 throw t
             }
@@ -1527,7 +1529,7 @@ class ChatViewModel(
                 // Held like any typed message while the socket is down; the
                 // composer keeps what the person typed (the words go above it
                 // if the held send fails).
-                if (!hold(outbound, mode, draftText = notificationReplyDraft(words), clearComposer = false)) {
+                if (!hold(outbound, mode, draftText = notificationReplyDraft(words), spoken = spoken, clearComposer = false)) {
                     keepNotificationReply(words)
                 }
                 return@launch
@@ -1541,7 +1543,7 @@ class ChatViewModel(
             val localId = _source.value.messages.last().id
             val submissionId = UUID.randomUUID().toString()
             try {
-                deliver(target, mode, outbound, submissionId = submissionId)
+                deliver(target, mode, outbound, submissionId = submissionId, spoken = spoken)
             } catch (t: Throwable) {
                 if (t is CancellationException && t !is TimeoutCancellationException) throw t
                 if (t is RpcSocketClosedException) {
@@ -1553,7 +1555,7 @@ class ChatViewModel(
                             possiblySent = !certainlyNotSent(t),
                             existingId = localId,
                             draftText = notificationReplyDraft(words),
-                            clearComposer = false,
+                            spoken = spoken, clearComposer = false,
                             submissionId = submissionId,
                         )
                     ) {

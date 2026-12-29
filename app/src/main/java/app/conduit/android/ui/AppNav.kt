@@ -509,10 +509,29 @@ fun AppNav(
     // (`SessionManagement.shouldSkipCatalogRefreshForOpen`) and resume directly.
     val sessionLink by SessionLinkBus.pending.collectAsStateWithLifecycle()
     LaunchedEffect(sessionLink, currentRoute?.destination?.route) {
-        if (sessionLink == null) return@LaunchedEffect
-        val route = currentRoute?.destination?.route
-        if (route == null || route == ROUTE_SIGNIN) return@LaunchedEffect
-        val onScreen = currentRoute?.takeIf { route == ROUTE_CHAT_STORED }?.arguments?.getString(ARG_STORED)
+        val link = sessionLink ?: return@LaunchedEffect
+        val entry = currentRoute ?: return@LaunchedEffect
+        val route = entry.destination.route ?: return@LaunchedEffect
+        if (route == ROUTE_SIGNIN) return@LaunchedEffect
+        val far = link.combinedId
+        val active = app.screenQuestions.activeChat
+        val profile = ChatStoredRoute.profile(entry.arguments?.getString(ARG_PROFILE))
+        val kept = far?.let { app.combinedDashboards.kept(it) }
+        val currentProfile = profile ?: (kept?.connection ?: app.connection).savedCredentials()?.profile
+        val matches = link.profile == null || link.profile == currentProfile
+        val stored = entry.arguments?.getString(ARG_STORED)
+        if (far != null) {
+            if (kept != null &&
+                (entry.arguments?.getString(ARG_DASHBOARD) != far || stored != link.sessionId || !matches)
+            ) nav.navigate(farRoute(far, ChatStoredRoute.build(link.sessionId, link.profile)))
+            SessionLinkBus.consume()
+            return@LaunchedEffect
+        }
+        val onScreen = when {
+            isChatRoute(route) && active != null && link.sessionId in active.aliases && (link.profile == null || link.profile == active.profile) -> link.sessionId
+            route == ROUTE_CHAT_STORED && matches -> stored
+            else -> null
+        }
         // No launchSingleTop here: the Bot Chat and the workstream share
         // chat/{stored}, so singleTop would replace the Bot Chat's entry
         // with the workstream's and Back would no longer return to it.

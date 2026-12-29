@@ -1,6 +1,7 @@
 package app.conduit.android.assistant
 
 import android.Manifest
+import android.app.ActivityManager
 import android.app.AppOpsManager
 import android.app.Notification
 import android.content.Intent
@@ -17,6 +18,8 @@ import android.speech.SpeechRecognizer
 import android.view.MotionEvent
 import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
@@ -25,12 +28,18 @@ import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import app.conduit.android.*
 import app.conduit.android.data.AppStrings
+import app.conduit.android.data.Attachment
+import app.conduit.android.data.AttachmentKind
 import app.conduit.android.data.ChatIds
 import app.conduit.android.data.Credentials
 import app.conduit.android.net.SocketState
 import app.conduit.android.phone.PhoneChange
 import app.conduit.android.phone.PhoneChangePrompt
 import app.conduit.android.proto.Approval
+import app.conduit.android.proto.BotCanonicalSession
+import app.conduit.android.proto.BotProfile
+import app.conduit.android.proto.BotRosterSnapshot
+import app.conduit.android.proto.ChatMessage
 import app.conduit.android.proto.HermesNotice
 import app.conduit.android.proto.MessageReaction
 import app.conduit.android.proto.NoticeLevel
@@ -58,6 +67,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowAppTask
 import org.robolectric.shadows.ShadowSettings
 import org.robolectric.shadows.ShadowSpeechRecognizer
 import org.robolectric.util.ReflectionHelpers
@@ -307,6 +317,199 @@ class AssistantSpeechWiringTest {
         assertTrue(back.get().isFinishing); assertTrue(speech.isHeld); back.destroy()
         val fresh = Robolectric.buildActivity(AssistantActivity::class.java, Intent(app, AssistantActivity::class.java)).create()
         assertFalse(fresh.get().isFinishing); assertFalse(speech.isHeld); assertTrue(controller.get().isFinishing); fresh.destroy()
+    }
+
+    private fun fullChat(chat: ChatViewModel, block: (ComponentActivity) -> Unit) {
+        val host = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        try {
+            host.get().setContent { ConduitTheme { ChatScreen(chat, connection, onBack = {}) } }
+            pass(500)
+            tap("Conversation options")
+            block(host.get())
+        } finally { host.pause().stop().destroy() }
+    }
+
+    @Test fun `a new empty chat has no bubble action even once it has an id`() {
+        val chat = ChatViewModel.forNew(connection)
+        fullChat(chat) {
+            assertTrue(chat.ids.stored.isNotBlank())
+            rule.onNodeWithText("Refresh").assertExists()
+            rule.onNodeWithText("Continue in bubble").assertDoesNotExist()
+        }
+    }
+
+    @Test fun `a live id without a saved session does not offer the bubble`() {
+        val message = ChatMessage(id = "user", role = Role.User, text = "Hello")
+        fullChat(ChatViewModel(connection, ChatIds("live", ""), listOf(message))) {
+            rule.onNodeWithText("Refresh").assertExists()
+            rule.onNodeWithText("Continue in bubble").assertDoesNotExist()
+        }
+    }
+
+    @Test fun `the first chat action offers permission and waits for Android before leaving`() {
+        fullChat(ChatViewModel.forStored(connection, "saved")) { host ->
+            val item = rule.onNodeWithText("Continue in bubble")
+            val refresh = rule.onNodeWithText("Refresh")
+            val status = rule.onNodeWithText(connectionStatusWord(connection.status.value))
+            assertTrue(status.fetchSemanticsNode().boundsInRoot.top < item.fetchSemanticsNode().boundsInRoot.top)
+            assertTrue(item.fetchSemanticsNode().boundsInRoot.top < refresh.fetchSemanticsNode().boundsInRoot.top)
+            item.performClick()
+            rule.onNodeWithText("Turn on the floating bubble?").assertExists()
+            rule.onNodeWithText("Not now").performClick()
+            assertNull(shadowOf(host).nextStartedActivity)
+            for (allowed in listOf(false, true)) {
+                tap("Conversation options")
+                item.performClick()
+                rule.onNodeWithText("Turn on").performClick()
+                val settings = shadowOf(host).nextStartedActivity
+                assertEquals(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, settings.action)
+                ShadowSettings.setCanDrawOverlays(allowed)
+                shadowOf(host).receiveResult(settings, android.app.Activity.RESULT_CANCELED, Intent())
+                pass(100)
+                assertEquals(allowed, app.assistantPrefs.bubble)
+                assertEquals(allowed, opened())
+            }
+        }
+    }
+
+    @Test fun `a saved Bot Chat can turn on an already permitted bubble without visiting settings`() {
+        ShadowSettings.setCanDrawOverlays(true)
+        val bot = BotProfile("work", canonicalSession = BotCanonicalSession("bot", null, null, null))
+        connection.botRosterResult = BotRosterSnapshot(listOf(bot))
+        fullChat(ChatViewModel.forStored(connection, "bot", profile = "work")) { host ->
+            rule.onNodeWithText("Edit Bot").assertExists()
+            rule.onNodeWithText("Continue in bubble").performClick()
+            rule.onNodeWithText("Turn on").performClick()
+            assertTrue(app.assistantPrefs.bubble)
+            assertEquals(AssistantActivity::class.java.name, shadowOf(host).nextStartedActivity.component?.className)
+        }
+    }
+
+    private fun moveChat(chat: ChatViewModel): ActivityController<AssistantActivity> {
+        val owner = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        AssistantActivity.continueInBubble(owner.get(), chat, app.dashboardRegistry.activeId(), null)
+        val intent = shadowOf(owner.get()).nextStartedActivity
+        owner.pause().stop()
+        assertNull(intent.data)
+        assertNull(intent.extras)
+        val controller = Robolectric.buildActivity(AssistantActivity::class.java, intent)
+        val task = ShadowAppTask.newInstance()
+        shadowOf(task).setTaskInfo(ActivityManager.RecentTaskInfo().apply { taskId = controller.get().taskId })
+        task.setExcludeFromRecents(true)
+        shadowOf(app.getSystemService(ActivityManager::class.java)).setAppTasks(listOf(task))
+        controller.setup()
+        pass(500)
+        assertTrue(shadowOf(owner.get()).isTaskMovedToBack)
+        owner.destroy()
+        assertTrue(shadowOf(controller.get()).isTaskMovedToBack)
+        assertSame(chat, controller.get().session?.chat)
+        assertEquals(chat.activeProfile, controller.get().session?.profile)
+        assertTrue(controller.get().isAway)
+        assertFalse(shadowOf(task).isExcludedFromRecents)
+        rule.onNodeWithText("Swipe up to open in Conduit").assertDoesNotExist()
+        rule.onNode(hasSetTextAction()).assertDoesNotExist()
+        assertFalse(controller.get().bubbleDictation!!.isCapturing)
+        assertNotNull(label(controller))
+        leave(controller)
+        return controller
+    }
+
+    @Test fun `two trips preserve the draft and live turn without listening or resending`() {
+        allowBubble()
+        app.assistantPrefs.startWith = AssistantStart.Voice
+        connection.resumeMessages = listOf(ChatMessage(id = "u", role = Role.User, text = "What about shoes?"))
+        connection.resumeRunning = true
+        val chat = ChatViewModel.forStored(connection, "7", profile = "work")
+        chat.onComposerChange("draft")
+        pass(100)
+        repeat(2) { index ->
+            val controller = moveChat(chat)
+            assertNull("microphone on trip $index", ShadowSpeechRecognizer.getLatestSpeechRecognizer())
+            if (index == 0) {
+                assertTrue(label(controller)!!.endsWith("Thinking"))
+                answer()
+                assertTrue(label(controller)!!.endsWith("Answer ready"))
+                app.assistantPrefs.startWith = AssistantStart.Keyboard
+            }
+            comeBack(controller, button)
+            assertSame(chat, controller.get().session?.chat)
+            rule.onNodeWithText("Swipe up to open in Conduit").assertExists()
+            assertTrue(shadowOf(app.getSystemService(ActivityManager::class.java).appTasks.single()).isExcludedFromRecents)
+            assertNull(label(controller))
+            assertEquals(listOf("What about shoes?", "Take the sturdy ones."), chat.state.value.messages.map { it.text })
+            controller.get().openInConduit()
+            assertEquals("conduit://session/7?profile=work", shadowOf(app).nextStartedActivity.dataString)
+            controller.pause().stop().destroy()
+        }
+        assertEquals("draft", chat.composer.value)
+        assertTrue(connection.sendCalls.isEmpty() && connection.interruptCalls.isEmpty())
+        assertEquals(listOf("7"), connection.resumeCalls)
+    }
+
+    @Test fun `a tap sends only the spoken words and both views see them once`() {
+        allowBubble()
+        val chat = ChatViewModel.forStored(connection, "7")
+        val file = Attachment("id", "draft.pdf", "file:///draft.pdf", "application/pdf", AttachmentKind.Document)
+        chat.onComposerChange("draft")
+        chat.addAttachment(file)
+        val controller = moveChat(chat)
+        shown = controller
+        tapBubble(); answerMic(); says("Only this."); answer()
+        assertEquals(listOf("live-7" to "Only this."), connection.sendCalls)
+        assertEquals("draft", chat.composer.value)
+        assertEquals(listOf(file), chat.attachments.value)
+        assertEquals(listOf("Only this.", "Take the sturdy ones."), chat.state.value.messages.map { it.text })
+        assertTrue(controller.get().activeSpeech!!.isHeld)
+        controller.get().closeOverlay()
+        controller.destroy()
+    }
+
+    @Test fun `a manual reading stays paused in the bubble and returns with the same reply`() {
+        allowBubble()
+        val reply = ChatMessage(id = "a1", role = Role.Assistant, text = "Read this one")
+        val chat = ChatViewModel(connection, ChatIds("live-7", "7"), listOf(reply))
+        app.readAloud.toggle(reply.id, reply.text)
+        pass(300)
+        app.readAloud.pause()
+        val controller = moveChat(chat)
+        assertEquals(AssistantSpeech.State.Paused, controller.get().activeSpeech!!.state)
+        assertNull(app.readAloud.nowReading)
+        comeBack(controller, button)
+        controller.get().openInConduit()
+        assertTrue(app.readAloud.isPaused)
+        assertTrue(app.readAloud.isActive(reply.id))
+        controller.pause().stop().destroy()
+    }
+
+    @Test fun `another chat replaces the speaking bubble and closing restores the conversation setting`() {
+        allowBubble()
+        app.assistantPrefs.conversationProfile = "usual"
+        val first = moveChat(ChatViewModel.forStored(connection, "first"))
+        val speech = first.get().activeSpeech!!
+        speech.speak("Still reading", useHermes = false, rate = 1f)
+        assertTrue(speech.isHeld)
+        shown = first
+        while (nextService() != null) Unit
+        tapBubble(); answerMic()
+        val microphone = first.get().bubbleDictation!!
+        assertTrue(microphone.isCapturing)
+        val second = moveChat(ChatViewModel.forStored(connection, "second"))
+        assertFalse(microphone.isCapturing)
+        assertTrue(first.get().isFinishing)
+        assertNull(label(first))
+        assertFalse(speech.isHeld)
+        second.get().closeOverlay()
+        assertNull(label(second))
+        first.destroy()
+        second.destroy()
+        val outside = button.putExtra("profile", "other").putExtra("stored", "second").putExtra("sessionId", "second")
+        val next = Robolectric.buildActivity(AssistantActivity::class.java, outside).setup()
+        try {
+            rule.waitUntil(5_000) { pass(20); next.get().session != null }
+            assertEquals("usual", next.get().session!!.profile)
+            assertNotEquals("second", next.get().session!!.chat.ids.stored)
+            assertFalse(next.get().isAway)
+        } finally { next.pause().stop().destroy() }
     }
 
     private fun allowBubble() { ShadowSettings.setCanDrawOverlays(true); app.assistantPrefs.bubble = true }

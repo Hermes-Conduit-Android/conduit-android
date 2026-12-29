@@ -97,7 +97,7 @@ internal data class AssistantStageState(
 internal data class AssistantStageActions(
     val onToggleScreenshot: () -> Unit = {}, val onToggleText: () -> Unit = {},
     val onToggleMic: () -> Unit = {}, val onToggleSpeech: () -> Unit = {},
-    val onOpenLiveCall: () -> Unit = {}, val onOpenInConduit: () -> Unit = {},
+    val onOpenLiveCall: (() -> Unit)? = {}, val onOpenInConduit: () -> Unit = {},
     val onModeChange: (AssistantMode) -> Unit = {}, val onClose: () -> Unit = {},
     val onMinimise: (() -> Unit)? = null,
     val onDraftChange: (String) -> Unit = {}, val onToggleSpeakTyped: () -> Unit = {},
@@ -119,7 +119,7 @@ internal fun AssistantOverlay(activity: AssistantActivity) {
     val requestMinimise: () -> Unit = { if (!dismissing) { minimising = true; dismissing = true; visible = false; activity.beginMinimise() } }
     fun finishDismiss() { if (minimising) activity.minimise() else activity.closeOverlay() }
 
-    LaunchedEffect(gen, gate != AssistantGate.Checking) { if (gate != AssistantGate.Checking && !dismissing) visible = true }
+    LaunchedEffect(gen, gate != AssistantGate.Checking) { if (!activity.startingInBubble && gate != AssistantGate.Checking && !dismissing) visible = true }
     LaunchedEffect(dismissing, gen) {
         if (!dismissing) return@LaunchedEffect
         delay(if (reduceMotion) REDUCED_EXIT_MS else ConduitMotion.PROFILE_FADE_OUT_MS.toLong())
@@ -204,7 +204,7 @@ private fun AssistantReadyContent(activity: AssistantActivity, reduceMotion: Boo
     val phonePrompts by phoneController.prompts.collectAsStateWithLifecycle()
     val phoneAutoAdded by phoneController.autoAdded.collectAsStateWithLifecycle()
     val phoneChangeError by phoneController.changeError.collectAsStateWithLifecycle()
-    val onBoundDashboard = phoneUi.preferences.destination?.dashboardId?.let { it == phoneUi.destination?.dashboardId } == true
+    val onBoundDashboard = session.far == null && phoneUi.preferences.destination?.dashboardId?.let { it == phoneUi.destination?.dashboardId } == true
     val phoneBatch = if (onBoundDashboard) PhoneChangeWording.batchablePrompts(phonePrompts) else emptyList()
     val visiblePhoneBatch = if (lock) emptyList() else phoneBatch
     val visibleAutoAdded = if (onBoundDashboard && !lock) phoneAutoAdded else null
@@ -262,7 +262,7 @@ private fun AssistantReadyContent(activity: AssistantActivity, reduceMotion: Boo
         )
     })
     // One owner for both modes, so opening or closing the keyboard never cuts a reply off.
-    val speech = remember(chat) { session.speech ?: AssistantSpeech(ReplySpeaker(context) { app.voiceBackend }.forAssistant()) }
+    val speech = remember(chat) { session.speech ?: AssistantSpeech(ReplySpeaker(context) { session.far?.voice ?: app.voiceBackend }.forAssistant()) }
     DisposableEffect(speech) {
         activity.activeSpeech = speech
         speech.onChange = activity::syncReply
@@ -271,8 +271,8 @@ private fun AssistantReadyContent(activity: AssistantActivity, reduceMotion: Boo
             speech.shutdown()
         }
     }
-    val latestBusyChat = rememberUpdatedState<(String) -> Unit>({ text -> speech.stop(); chat.queue(text, spoken = true) })
-    var mode by remember(chat, lock) { mutableStateOf(if (!lock && !activity.startsWithVoice) AssistantMode.Keyboard else AssistantMode.Voice) }
+    val latestBusyChat = rememberUpdatedState<(String) -> Unit>({ text -> speech.stop(); activity.queuePrompt(text, spoken = true) })
+    var mode by remember(chat, lock, activity.startingInBubble) { mutableStateOf(if (!lock && !activity.startsWithVoice) AssistantMode.Keyboard else AssistantMode.Voice) }
     val store = activity.contextStore
     val snapshot = rememberAssistantContextSnapshot(store, activity.token)
     var systemAccess by remember { mutableStateOf(AssistantRole.systemScreenAccess(context)) }
@@ -310,7 +310,7 @@ private fun AssistantReadyContent(activity: AssistantActivity, reduceMotion: Boo
     val voicePort = remember(activity, chat) {
         object : VoiceChatPort {
             override val updates = chat.state.map { it.messages to it.busy }
-            override val waitsForUser = combine(chat.state, phoneController.prompts) { now, cards -> now.needsUser || cards.isNotEmpty() }
+            override val waitsForUser = combine(chat.state, phoneController.prompts) { now, cards -> now.needsUser || session.far == null && cards.isNotEmpty() }
             override suspend fun awaitOpen() { chat.awaitOpen() }
             override fun send(text: String) = activity.sendPrompt(text, latestUseText.value, latestUseShot.value, { speech.stop(); clearContext() }, spoken = true) { dictationRef?.onSendFailed() }
             override fun stop() = chat.stop()
@@ -330,14 +330,14 @@ private fun AssistantReadyContent(activity: AssistantActivity, reduceMotion: Boo
     DisposableEffect(turn, mode) { onDispose { if (!turn.isReading) turn.end() } }
     val dictation = remember(chat, mode) {
         AssistantDictationController.create(
-            context, app.voicePrefs, { app.voiceBackend }, voicePort, speech, turn,
+            context, app.voicePrefs, { session.far?.voice ?: app.voiceBackend }, voicePort, speech, turn,
             { DictationCustomWords.load(context) },
             onConfirmationWords = { key, raw -> latestConfirm.value(key, raw) },
             onBusyChatWords = { text -> latestBusyChat.value(text) },
         )
     }
     // Left in the keyboard view, only the bubble uses it.
-    val controller = dictation.takeIf { mode == AssistantMode.Voice }
+    val controller = dictation.takeIf { mode == AssistantMode.Voice && !activity.startingInBubble }
     dictationRef = dictation
     LaunchedEffect(controller, confirmationKey) { controller?.setConfirmationKey(confirmationKey) }
 
@@ -360,14 +360,20 @@ private fun AssistantReadyContent(activity: AssistantActivity, reduceMotion: Boo
         // The activity ends the loop if there is no reply to keep.
         onStopOrDispose { controller?.leave() }
     }
+    SideEffect { activity.activeDictation = controller }
     DisposableEffect(dictation) {
-        activity.activeDictation = controller
         activity.follow(dictation)
         onDispose {
-            if (activity.activeDictation === controller) activity.activeDictation = null
+            if (activity.activeDictation === dictation) activity.activeDictation = null
             if (activity.bubbleDictation === dictation) activity.bubbleDictation = null
             dictation.release()
         }
+    }
+
+    if (activity.startingInBubble) {
+        // Install the tap-to-talk controller before moving the transparent activity behind the other apps.
+        LaunchedEffect(chat) { activity.beginMinimise(); activity.minimise() }
+        return
     }
 
     var draft by rememberSaveable(chat) { mutableStateOf("") }
@@ -410,7 +416,7 @@ private fun AssistantReadyContent(activity: AssistantActivity, reduceMotion: Boo
             },
             onToggleMic = { if (!hasMicPermission) requestMicPermission() else controller?.toggleMic() },
             onToggleSpeech = { controller?.toggleSpeech() ?: speech.togglePause() },
-            onOpenLiveCall = activity::openLiveCallInConduit,
+            onOpenLiveCall = if (session.far == null) activity::openLiveCallInConduit else null,
             onOpenInConduit = activity::openInConduit,
             onModeChange = { mode = it },
             onClose = onClose,
@@ -442,7 +448,7 @@ private fun AssistantReadyContent(activity: AssistantActivity, reduceMotion: Boo
                     state.busy -> if (!useText && !useShot && q.isNotEmpty()) {
                         staleApprovalNotice = null
                         speech.stop()
-                        chat.queue(q)
+                        activity.queuePrompt(q)
                         draft = ""
                         draftConfirmationKey = null
                     }
@@ -806,7 +812,7 @@ private fun DictationOrbDock(state: AssistantStageState, actions: AssistantStage
                         if (atReply && paused) PausedMark(40.dp)
                     }
                 }
-                OrbSideButton(Icons.Rounded.GraphicEq, tr("Live"), tr("Open live call in Conduit"), ConduitColors.Accent.copy(0.16f), ConduitColors.Accent.copy(0.44f), ConduitColors.Accent, state.reduceMotion, Modifier.triggerSide(motion, state.reduceMotion, -rtlSign)) { Haptics.tap(view); actions.onOpenLiveCall() }
+                if (actions.onOpenLiveCall != null) OrbSideButton(Icons.Rounded.GraphicEq, tr("Live"), tr("Open live call in Conduit"), ConduitColors.Accent.copy(0.16f), ConduitColors.Accent.copy(0.44f), ConduitColors.Accent, state.reduceMotion, Modifier.triggerSide(motion, state.reduceMotion, -rtlSign)) { Haptics.tap(view); actions.onOpenLiveCall() }
             }
         }
         AssistantStatusText(statusText, if (phase is AssistantDictationPhase.Failed) ConduitColors.Destructive else ConduitColors.TextSecondary, announce = atReply && paused, state.reduceMotion)

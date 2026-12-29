@@ -614,6 +614,14 @@ plus the translucent `AssistantActivity` (`ACTION_ASSIST`/`ACTION_VOICE_COMMAND`
   playback head or the phone's utterance callbacks. A second without more sound changes only the bubble to thinking.
   The voice loop and media controls still see the same playing reply.
   Android hides the window on the lock screen and wherever an app refuses overlays.
+- **Continue in bubble.** `ChatScreen` and assistant settings share the overlay permission request.
+  The menu passes a one-use random key to the exported activity. The open `ChatViewModel` stays in process,
+  so both screens follow the same turn and `sendNotificationReply` leaves the full composer alone.
+  The activity installs the bubble's dictation controller with the panel hidden and voice startup disabled.
+  A menu launch creates a standard task even for the default assistant. Android trims excluded tasks
+  behind Home, so `syncBubble` includes this task in Recents while the bubble shows and restores its
+  exclusion when hidden. A combined dashboard keeps its connection and voice backend for the bubble.
+  Swipe up uses the dashboard's own chat route.
 - **Talking from the bubble.** `AssistantActivity.bubbleTapped` runs `AssistantDictationController.talk`: one capture while away,
   which `listen()` still refuses everywhere else. The keyboard view has a controller too, active only for this. Android silences
   the microphone of an app out of sight, and `SpeechRecognizer` refuses such a caller with `ERROR_INSUFFICIENT_PERMISSIONS`,

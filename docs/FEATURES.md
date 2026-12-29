@@ -200,7 +200,8 @@ again.* or *Sign In required*.
   shows its files alone too, except from a chat that is open in place.
 
 The other connections open when Conduit does, after the one on screen, and
-close 30 seconds after Conduit leaves the screen. Nothing connects behind the
+close 30 seconds after Conduit leaves the screen. A chat in the floating
+bubble keeps its own connection until the bubble closes. Nothing connects behind the
 app lock. A dashboard's connection also closes when it signs out, is removed,
 is switched off here or comes on screen.
 
@@ -2030,6 +2031,19 @@ releases that hold.
   the bottom to close the chat and end the reply. It hides while the phone is
   locked and on screens that don't allow bubbles. Without the permission,
   replies carry on as above.
+- **Continue in bubble.** In a saved chat, open the three-dot menu and choose
+  **Continue in bubble**. This works in Bot Chats, workstream chats and side
+  chats too. Group rooms and empty new chats don't offer it. If needed, choose
+  **Turn on** and allow Conduit to display over other apps. You can leave
+  Conduit without making it your default assistant. Android may show a second
+  Conduit card in recent apps while this bubble is out.
+  The bubble returns to its last position without opening the panel or
+  listening. A reply in progress continues. Your draft and files stay in the
+  full chat. Hold the bubble and swipe up to return there. Choosing another
+  chat replaces the bubble and stops its voice. Both chats stay saved.
+  Closing the full chat also closes its bubble. After the bubble closes,
+  the assistant uses **Conversation** again. On another combined dashboard,
+  you can tap to talk, but **Live** calls stay on the active dashboard.
 - **Bubble states.** The picture alone means ready. A purple ring with three
   dots means Hermes is thinking, including a break of about a second or more
   between spoken parts of an answer. Yellow waves mean speaking

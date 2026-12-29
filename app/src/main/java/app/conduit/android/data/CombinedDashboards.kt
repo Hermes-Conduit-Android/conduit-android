@@ -241,6 +241,12 @@ class CombinedDashboards(
     private val kept = LinkedHashMap<String, KeptDashboard>()
     private var networkUp = true
     private var paused = false
+    private var bubble: KeptDashboard? = null
+
+    internal fun keepForBubble(dashboard: KeptDashboard?) = synchronized(lock) {
+        if (paused && bubble !== dashboard) bubble?.pause()
+        bubble = dashboard
+    }
     private var backgroundJob: Job? = null
     private var following: Job? = null
     private val unlocks = MutableStateFlow(0)
@@ -319,7 +325,7 @@ class CombinedDashboards(
                 synchronized(lock) {
                     ensureActive()
                     paused = true
-                    kept.values.forEach { it.pause() }
+                    kept.values.forEach { if (it !== bubble) it.pause() }
                 }
             }
             return
