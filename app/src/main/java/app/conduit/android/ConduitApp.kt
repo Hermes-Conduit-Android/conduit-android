@@ -876,6 +876,7 @@ class ConduitApp : Application() {
                 app.conduit.android.ui.ChatWorkstreamsLogic.resolveActiveWorkstream(botWorkStore.state.value, ids, profile) != null
             },
             profileNameProvider = readProfileName,
+            onChatOpened = { directPushWatcher.chatOpened(it) },
         )
         outboxDrainController = OutboxDrainController(
             activeDashboardScope = currentDashboardScope,
@@ -1024,6 +1025,7 @@ class ConduitApp : Application() {
             isSignedIn = isSignedIn,
             memory = directPollMemory,
             onAlert = { alert -> pushNotifier.postDirectNotification(alert) },
+            isHeld = pushNotifier::holdsForForeground,
             // Issue #208: 20 s on screen or without the socket, 5 min off screen with it, stretched
             // by battery saver / metered network (iOS PowerPolicy.swift `PollCadence.stretched`).
             pollIntervalMs = { directPollIntervalMs(hasForegroundActivity(), connection.status.value.connected, isPowerSave(), isMetered()) },
@@ -1084,6 +1086,7 @@ class ConduitApp : Application() {
             memoryScope = currentDashboardScope,
             resolveDurableSessionId = { connection.durableIdFor(it) },
             onAlert = { alert -> pushNotifier.postDirectNotification(alert) },
+            isHeld = pushNotifier::holdsForForeground,
             onTriggerSweep = { profile -> directPushWatcher.checkWaitingNow(appScope, profile) },
         )
         appScope.launch(Dispatchers.IO) {
@@ -1289,6 +1292,7 @@ class ConduitApp : Application() {
                     refreshLocalWidgets(unlock = true)
                 }
                 liveTurnController.onForegroundChanged(isMainAppInForeground())
+                if (locked) showHeldDirectAlerts()
             }
         }
 
@@ -1452,7 +1456,10 @@ class ConduitApp : Application() {
                 if (activity is MainActivity) {
                     mainActivityRotating = activity.isChangingConfigurations
                     startedMainActivities = (startedMainActivities - 1).coerceAtLeast(0)
-                    if (startedMainActivities == 0 && !mainActivityRotating) liveTurnController.onForegroundChanged(false)
+                    if (startedMainActivities == 0 && !mainActivityRotating) {
+                        liveTurnController.onForegroundChanged(false)
+                        showHeldDirectAlerts()
+                    }
                 }
                 if (startedActivities == 0) {
                     combinedDashboards.onForegroundChanged(false)
@@ -1465,6 +1472,11 @@ class ConduitApp : Application() {
             override fun onActivitySaveInstanceState(activity: android.app.Activity, outState: android.os.Bundle) {}
             override fun onActivityDestroyed(activity: android.app.Activity) {}
         })
+    }
+
+    /** The app was left: one check shows the Direct alerts kept while it was in use (#597). */
+    private fun showHeldDirectAlerts() {
+        if (credentialStore.load() != null && pushService.shouldRunDirectWatcher()) directPushWatcher.checkNow(appScope)
     }
 
     /**

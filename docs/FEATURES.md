@@ -1027,7 +1027,13 @@ While Conduit is open and unlocked in the foreground, incoming push and Direct
 Connection notifications for the active dashboard stay quiet (matching iOS) so
 replies from the main bot, worker bots, and finished tasks never interrupt you
 in-app; alerts for other dashboards, incoming calls, and explicit test
-notifications still deliver. When Conduit is in the background, replies,
+notifications still deliver. With Direct Connection, an alert counts as seen
+only when its own chat is on screen: while another screen is open it waits, and
+shows once you leave the app unless you have opened that chat, answered it,
+muted it, or switched that type off by then. Opening the chat also settles
+the same reply if polling falls back to the session list. A failed turn heard live isn't
+kept this way, and the host lists a reply for about ten minutes, so one held
+longer can be missed. When Conduit is in the background, replies,
 failures, and finished tasks from the same conversation collapse into a single
 Android `MessagingStyle` notification that stacks up to 25 recent messages
 (8 on Android 11 and older) instead of posting separate notifications (with each bot's workstreams grouped into its
@@ -1423,7 +1429,9 @@ scheduled jobs' list.
   metered data, 3 on battery saver); a profile's first ever report can take 5.
   With Instant background delivery off, Android's own background checks find
   them, about every 15 minutes. While Conduit is on screen a new report only
-  shows in the Inbox. A check takes each profile's newest 20 unread reports, and
+  shows in the Inbox, and its alert follows once you leave the app if it is still unread
+  (a profile's first check only notes where its reports end, so none before it
+  alerts). A check takes each profile's newest 20 unread reports, and
   its newest 20 critical ones when more came, up to a day old; the rest wait in
   the Inbox. A report that a relay push already announced isn't announced again.
 - **Managing feeds:** **New Feed** takes a name, how it notifies and, with

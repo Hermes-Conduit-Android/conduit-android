@@ -182,6 +182,17 @@ object WaitingApprovalHandoff {
     internal fun clear() = synchronized(lock) { pending.clear() }
 }
 
+/** A chat or group room the user just opened, or with [includeWaiting] removed. */
+data class OpenedChat(
+    val profile: String?,
+    val sessionIds: Collection<String> = emptyList(),
+    val workRef: String? = null,
+    val roomId: String? = null,
+    val includeWaiting: Boolean = false,
+    /** A group invite was answered without opening the room, so only the invite counts as seen. */
+    val invitesOnly: Boolean = false,
+)
+
 /**
  * The chat, beside workstream, or group room currently on screen, so pushes
  * about what the user is already looking at never interrupt them (iOS keeps
@@ -305,6 +316,23 @@ object VisibleChat {
             (overlay == null && !isWaiting && matchesSurface(beside, incomingIds, cleanProfile, cleanWork, cleanDash))
     }
 
+    /**
+     * Whether opening [opened] settles [alert]: the rules of [matches], with it as the one shown. An approval or
+     * question is settled only by the screen that can answer it, not by the overlay, a pane beside or a work row.
+     */
+    fun settles(opened: OpenedChat, alert: DirectAlert): Boolean {
+        if (opened.invitesOnly && alert.type != "room.invite") return false
+        val room = (alert.roomId ?: (alert.room?.get("id") as? JsonPrimitive)?.contentOrNull).clean()
+        val sessionKey = (alert.decision?.get("session_key") as? JsonPrimitive)?.contentOrNull
+        val ids = (listOfNotNull(alert.sessionId, alert.durableSessionId, sessionKey) + alert.sessionIds).cleanSet()
+        if (!opened.includeWaiting && alert.type in NotificationTracker.WAITING_TYPES &&
+            !matches(null, null, alert.profile, ids.toList(), alert.workRef, room, isWaiting = true)
+        ) return false
+        if (room != null) return room.equals(opened.roomId.clean(), ignoreCase = true)
+        val surface = buildShown(opened.sessionIds, opened.profile, opened.workRef, null, null)
+        return matchesSurface(surface, ids, alert.profile.clean(), alert.workRef.clean(), null)
+    }
+
     private fun buildShown(
         ids: Collection<String>,
         profile: String?,
@@ -367,6 +395,8 @@ class PushNotifier(
     private val isWorkstreamSessionProvider: (profile: String, sessionIds: Set<String>) -> Boolean = { _, _ -> false },
     /** Supplies the display name for [profile] when a notification payload omits `profile_name`. */
     private val profileNameProvider: (profile: String) -> String? = { null },
+    /** Told when a chat or room is opened, so the Direct watcher can settle an alert it holds for it (#597). */
+    private val onChatOpened: (OpenedChat) -> Unit = {},
 ) {
     private val pollMemory: DirectPollMemory = sharedPollMemory ?: DirectPollMemory(store)
     private val deliverLock = Any()
@@ -384,6 +414,7 @@ class PushNotifier(
         workRef: String? = null,
         includeWaiting: Boolean = false,
     ) = cancelTrackedKeys {
+        onChatOpened(OpenedChat(profile, sessionIds, workRef, includeWaiting = includeWaiting))
         val effectiveProfile = profile.clean() ?: DirectHostPushWatcher.DEFAULT_PROFILE
         val cleanSessions = sessionIds.cleanSet()
         val botKey = if (cleanSessions.any { it in canonicalBotChatIdsProvider(effectiveProfile) }) {
@@ -430,7 +461,10 @@ class PushNotifier(
 
     /** Clears notifications for group room [roomId]: non-waiting on view, invites-only on answer, all on disband. */
     fun clearForRoom(roomId: String, includeWaiting: Boolean = false, invitesOnly: Boolean = false) =
-        cancelTracked { tracker.takeForRoom(roomId, includeWaiting, invitesOnly, dashboardIdProvider()) }
+        cancelTracked {
+            onChatOpened(OpenedChat(profile = null, roomId = roomId, includeWaiting = includeWaiting, invitesOnly = invitesOnly))
+            tracker.takeForRoom(roomId, includeWaiting, invitesOnly, dashboardIdProvider())
+        }
 
     /** Clears Pulse notifications (`pulse.*`, quiet-retry, and Pulse home-chat replies) once Pulse is opened. */
     fun clearForPulse(homeChatId: String? = null, profile: String? = null) =
@@ -628,25 +662,7 @@ class PushNotifier(
         if (!store.notificationPreferences.allows(alert.type)) return
         val detail = store.notificationDetail
         val formatted = formatDirectAlert(alert, detail)
-        val routing = buildJsonObject {
-            put("type", alert.type)
-            if (alert.type == "call.requested" || alert.type == "feed.report") alert.dashboardId?.let { put("dashboard_id", it) }
-            alert.sessionId?.let { put("session_id", it) }
-            alert.durableSessionId?.let { put("stored_session_id", it) }
-            alert.profile?.let { put("profile", it) }
-            alert.room?.let { put("room", it) } ?: alert.roomId?.let { put("room", it) }
-            alert.feed?.let { put("feed", it) }
-            alert.decision?.let { put("decision", it) }
-            alert.call?.let { put("call", it) }
-            if (alert.sessionIds.isNotEmpty()) {
-                put("session_ids", buildJsonArray { alert.sessionIds.forEach { add(JsonPrimitive(it)) } })
-            }
-            alert.workRef?.let { put("work", it) }
-            alert.waitId?.let { put("wait_id", it) }
-            alert.waitKind?.let { put("wait_kind", it) }
-            alert.command?.let { put("command", it) }
-            alert.body?.let { put("summary", it) }
-        }
+        val routing = directRouting(alert)
         // Claimed only once shown: a report that failed to post is tried again on the next sweep.
         val feedReport = feedReportKey(routing)
         if (feedReport != null && pollMemory.hasSeen(feedReport)) return
@@ -705,6 +721,70 @@ class PushNotifier(
         )
         feedReport?.let(pollMemory::claim)
     }
+
+    private fun directRouting(alert: DirectAlert): JsonObject = buildJsonObject {
+        put("type", alert.type)
+        if (alert.type == "call.requested" || alert.type == "feed.report") alert.dashboardId?.let { put("dashboard_id", it) }
+        alert.sessionId?.let { put("session_id", it) }
+        alert.durableSessionId?.let { put("stored_session_id", it) }
+        alert.profile?.let { put("profile", it) }
+        alert.room?.let { put("room", it) } ?: alert.roomId?.let { put("room", it) }
+        alert.feed?.let { put("feed", it) }
+        alert.decision?.let { put("decision", it) }
+        alert.call?.let { put("call", it) }
+        if (alert.sessionIds.isNotEmpty()) {
+            put("session_ids", buildJsonArray { alert.sessionIds.forEach { add(JsonPrimitive(it)) } })
+        }
+        alert.workRef?.let { put("work", it) }
+        alert.waitId?.let { put("wait_id", it) }
+        alert.waitKind?.let { put("wait_kind", it) }
+        alert.command?.let { put("command", it) }
+        alert.body?.let { put("summary", it) }
+    }
+
+    /**
+     * Whether the app is in use on another screen than [alert]'s own chat, so [postDirectNotification]
+     * would pass it over. A Direct alert counts as seen only when its chat is on screen (#344, #597): the
+     * watcher keeps this one unclaimed and it shows once the app is left, if still unseen.
+     */
+    fun holdsForForeground(alert: DirectAlert): Boolean {
+        // A call rings, and a phone change syncs, whatever is on screen.
+        if (alert.type == "call.requested" || alert.type == "phone.changes" || !isAppInForeground() || !store.notificationPreferences.allows(alert.type)) return false
+        val routing = directRouting(alert)
+        val dashboardId = routing.string("dashboard_id").clean() ?: dashboardIdProvider().clean()
+        return sameDashboard(dashboardId) && !chatOnScreen(alert.type, routing, trackedSessionIds(routing), dashboardId)
+    }
+
+    private fun sameDashboard(trackedDashboardId: String?): Boolean {
+        val active = dashboardIdProvider().clean()
+        return trackedDashboardId == null || active == null || trackedDashboardId.equals(active, ignoreCase = true)
+    }
+
+    private fun trackedSessionIds(routing: JsonObject?): Set<String> {
+        val decision = routing?.get("decision") as? JsonObject
+        return (
+            listOfNotNull(
+                routing?.string("session_id"),
+                routing?.string("stored_session_id"),
+                routing?.string("session_key"),
+                routing?.string("chat_id"),
+                decision?.string("session_key"),
+            ) + routing.stringArray("session_ids") + (routing?.get("call") as? JsonObject).stringArray("session_ids")
+            ).cleanSet()
+    }
+
+    /** Whether the chat, work or room [routing] names is the one on screen now. */
+    private fun chatOnScreen(trackedType: String?, routing: JsonObject?, sessions: Set<String>, dashboardId: String?): Boolean =
+        routing != null && VisibleChat.matches(
+            sessionId = null,
+            storedSessionId = null,
+            profile = routing.string("profile").clean(),
+            alternateSessionIds = sessions.toList(),
+            workRef = routing.string("work").clean(),
+            roomId = (NotificationActions.roomId(routing) ?: routing.string("room")).clean(),
+            dashboardId = dashboardId,
+            isWaiting = trackedType in NotificationTracker.WAITING_TYPES,
+        )
 
     /** Posts a silent retry notification when Pulse "Quiet for today" failed offline. */
     fun postPulseQuietRetry() {
@@ -885,32 +965,9 @@ class PushNotifier(
                     else -> null
                 }
             ).clean()
-        val trackedSessions = (
-            listOfNotNull(
-                routing?.string("session_id"),
-                routing?.string("stored_session_id"),
-                routing?.string("session_key"),
-                routing?.string("chat_id"),
-                decisionObj?.string("session_key"),
-            ) + routing.stringArray("session_ids") + (routing?.get("call") as? JsonObject).stringArray("session_ids")
-            ).cleanSet()
-        val activeDashboardId = dashboardIdProvider().clean()
-        val sameDashboard = trackedDashboardId == null || activeDashboardId == null ||
-            trackedDashboardId.equals(activeDashboardId, ignoreCase = true)
-        if (isAppInForeground() && sameDashboard && type != "call.requested") return
-        if (routing != null && VisibleChat.matches(
-                sessionId = null,
-                storedSessionId = null,
-                profile = profile,
-                alternateSessionIds = trackedSessions.toList(),
-                workRef = workRef,
-                roomId = roomId,
-                dashboardId = trackedDashboardId,
-                isWaiting = trackedType in NotificationTracker.WAITING_TYPES,
-            )
-        ) {
-            return
-        }
+        val trackedSessions = trackedSessionIds(routing)
+        if (isAppInForeground() && sameDashboard(trackedDashboardId) && type != "call.requested") return
+        if (chatOnScreen(trackedType, routing, trackedSessions, trackedDashboardId)) return
         val tap = routing?.let { routed -> NotificationActions.routingTap(routed) }
         val channel = channelFor(type, level)
         ensureChannels()

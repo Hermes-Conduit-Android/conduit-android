@@ -454,7 +454,11 @@ instead of silently pairing only the viewed bot.
 **Selective auto-dismissal, conversation grouping, and on-screen suppression:** `PushNotifier` suppresses incoming push and Direct Connection alerts
 for the active dashboard while the main Conduit app (`MainActivity`) is open and unlocked in the foreground (matching iOS
 foreground suppression; incoming calls, phone-sync wakes, test notifications, other dashboards' alerts, and the
-`AssistantActivity` overlay over other apps remain unaffected). In the background, `PushNotifier` collapses non-waiting
+`AssistantActivity` overlay over other apps remain unaffected). A Direct alert is seen only when its own chat is on screen
+(`PushNotifier.holdsForForeground`): `DirectHostPushWatcher` and `DirectWebSocketBridge` leave any other unclaimed, a reply's cursor
+stays behind it, and the sweep that follows leaving the app (`ConduitApp.showHeldDirectAlerts`) raises it once. A chat or room opened meanwhile
+claims its held alerts at once (`DirectHostPushWatcher.chatOpened`), an approval or question only on the screen that can answer it. A live `turn.failed` is not kept, the host lists a reply for about ten minutes, and a profile's
+first feed check only notes where its reports end. In the background, `PushNotifier` collapses non-waiting
 conversation alerts (`response.ready`, `turn.failed`, `background_task.finished`) into one stable notification ID per
 conversation (`NotificationTracker.conversationKeyFor`) using Android's `NotificationCompat.MessagingStyle` to stack up to 25
 recent messages, as many as Android keeps, or 8 before Android 12, where the messages can't share one copy of the portrait
