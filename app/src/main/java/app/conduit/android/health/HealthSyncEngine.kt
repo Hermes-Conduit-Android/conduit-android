@@ -140,6 +140,8 @@ data class HealthSyncState(
 interface HealthDataSource {
     /** Buckets for [metric] in [fromMillis, toMillis) at [grain] (hour or day). */
     suspend fun buckets(metric: HealthMetric, grain: HealthGrain, fromMillis: Long, toMillis: Long, zone: ZoneId): List<HealthBucket>
+    /** What [app] alone recorded on the local day of [dayMillis], or null when it recorded nothing. Activity totals only. */
+    suspend fun appTotal(metric: HealthMetric, dayMillis: Long, zone: ZoneId, app: String): Double?
     suspend fun sleepSegments(fromMillis: Long, toMillis: Long): List<HealthSleepSegment>
     suspend fun workouts(fromMillis: Long, toMillis: Long): List<HealthEvent>
 

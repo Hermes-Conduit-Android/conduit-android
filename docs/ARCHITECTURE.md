@@ -211,6 +211,51 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
   downloads (`UpdateCache`, `UpdateNotifier`), Data Saver/Wi-Fi-only constraints; `GitHubReleaseClient` fetches over an HTTPS-only
   host allowlist, honors ETags, and verifies SHA-256 before `ApkInstaller` runs. `ConduitApp` only triggers `onAppOpened()` and allows
   automatic install prompts (`canPromptForUpdates()`) while `MainActivity` is open and unlocked without `AssistantActivity` overlaid.
+- **Chat format guides.** `ChatGuidance` chooses the widget or mini app
+  guide from the user's own words and the latest matching assistant reply.
+  `ChatViewModel` sends and stores the annotated turn. `MessageItem` strips
+  the guide for display, copy, quote and edit. The widget settings page
+  sends its spec and the same widget guide directly with a change request.
+- **Local widget totals.** The widget sweep runs offline when a placement
+  uses Health Connect. It checks each widget's interval separately from
+  its dashboard refresh. An offline sweep queues one catch-up when a
+  network returns. Foreground and unlock check due totals again, and
+  unlock also checks due pages. The existing redraw job covers local
+  midnight. Daily totals stay in widget state. Only display fields and
+  conditions see the totals. Sharing still requires its own settings.
+- **Home-screen widget page actions.** `AgentWidgetParse` checks that every
+  binding and save name the same literal page ID. `AgentWidgetLogic` resolves
+  conditions, missing values and item paths for both previews and launcher
+  views. Each page button's immutable intent identifies the placement,
+  record nonce, button and resolved action, including the item's key.
+  A repeated button with a label path includes a hash of the displayed
+  label in its ID, so a wording change invalidates old taps and confirmations.
+  `AgentWidgetStore` records pending keys before scheduling separate jobs.
+  `AgentWidgetJobService` checks the action again and merges each result
+  into the latest state. Failed saves release their keys. Successful ones
+  expire after a day or when a refresh stops listing them.
+  Page reads and writes require the owning dashboard and an unlocked
+  app. `PagesApi.data` names the saved profile even when another is in
+  use. `PagesApi.save` also requires that profile to be active. Each item keeps its own Undo
+  for ten seconds across placements and page refreshes. A lock orders writes to the same key. Undo retires a
+  queued save or follows a write already in progress.
+  A custom body tap checks the placement, record nonce and target.
+  A page tap stays in memory in `AgentWidgetOpenBus` until sign-in and
+  unlock. `AppNav` switches to the saved dashboard, waits for its socket
+  and opens the saved profile's page in the normal `PageViewer` over
+  the current screen. There is no public Live Page link.
+  A single persisted job redraws placements at the next age or Undo
+  deadline or pending save expiry without a network constraint. Page
+  saves survive reboot. Saves and Undo reread a bound page on success. The chat button passes the
+  saved dashboard and profile to the existing Bot Chat link handler.
+  `AgentWidgetPictures` reads selected files with `WorkspaceApi.fileBytes`
+  after the data is saved. Cached pictures survive a failed reread.
+  The provider measures visible lines per launcher size, reserving room
+  for the footer and bottom blocks in each half. Block IDs stay flat.
+  Cards and settings reuse the launcher layout without live actions
+  for new features. Earlier widgets keep their original Compose preview.
+  Charts, background crops and selected icon frames share a pixel budget
+  across sizes. A small contrast mask shades each background crop.
 - **`ui/`**. Compose UI: `AppNav` (navigation host, routes above; calls `resolveWidgetLaunch` in `ui/WidgetLaunchRouting.kt` to
   switch a widget/shortcut link's saved dashboard and profile, including profile-scoped Talk links that match iOS's profile
   parameter on the voice intent, respecting saved credentials and the biometric lock), screens

@@ -27,6 +27,7 @@ import androidx.health.connect.client.records.SleepSessionRecord
 import androidx.health.connect.client.records.StepsRecord
 import androidx.health.connect.client.records.Vo2MaxRecord
 import androidx.health.connect.client.records.WeightRecord
+import androidx.health.connect.client.records.metadata.DataOrigin
 import androidx.health.connect.client.records.metadata.Device
 import androidx.health.connect.client.request.AggregateGroupByDurationRequest
 import androidx.health.connect.client.request.AggregateGroupByPeriodRequest
@@ -35,10 +36,29 @@ import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.time.TimeRangeFilter
 import java.time.Duration
 import java.time.Instant
+import java.time.LocalDate
 import java.time.Period
 import java.time.ZoneId
+import java.time.ZoneOffset
 import kotlin.math.roundToLong
 import kotlin.reflect.KClass
+
+/** One record of an activity total. */
+internal data class HealthSpan(val start: Instant, val offset: ZoneOffset?, val end: Instant, val value: Double) {
+    companion object {
+        /** Adds up the records that began on [day] by their own clock. One inside another counts once. */
+        fun total(spans: List<HealthSpan>, day: LocalDate, zone: ZoneId): Double? {
+            val own = spans.filter { it.start.atZone(it.offset ?: zone).toLocalDate() == day }
+                .sortedWith(compareBy<HealthSpan> { it.start }.thenByDescending { it.end }.thenByDescending { it.value })
+            var last: Instant? = null
+            return own.filter { span ->
+                val inside = last?.let { span.end <= it } == true
+                if (!inside) last = span.end
+                !inside
+            }.takeIf { it.isNotEmpty() }?.sumOf { it.value }
+        }
+    }
+}
 
 /**
  * Reads Health Connect where iOS reads HealthKit (`Conduit/Health/HealthKitSource.swift`).
@@ -176,12 +196,39 @@ class HealthConnectSource(context: Context) : HealthDataSource {
         return out
     }
 
-    private suspend fun <T : Record> readAll(type: KClass<T>, from: Instant, to: Instant): List<T> {
+    /**
+     * Samsung Health keeps one record for the whole day and updates it in place. On some phones a
+     * total by local dates misses that record and one by the hour splits it, so an app's own total
+     * is added up from its records, read over a span wide enough for any time zone they began in.
+     */
+    override suspend fun appTotal(metric: HealthMetric, dayMillis: Long, zone: ZoneId, app: String): Double? {
+        val day = Instant.ofEpochMilli(dayMillis).atZone(zone).toLocalDate()
+        val records = readAll(
+            recordTypes(metric).single(),
+            day.minusDays(2).atStartOfDay(zone).toInstant(),
+            day.plusDays(3).atStartOfDay(zone).toInstant(),
+            setOf(DataOrigin(app)),
+        )
+        return HealthSpan.total(records.mapNotNull(::span), day, zone)
+    }
+
+    private fun span(record: Record): HealthSpan? = when (record) {
+        is StepsRecord -> HealthSpan(record.startTime, record.startZoneOffset, record.endTime, record.count.toDouble())
+        is DistanceRecord -> HealthSpan(record.startTime, record.startZoneOffset, record.endTime, record.distance.inMeters)
+        is FloorsClimbedRecord -> HealthSpan(record.startTime, record.startZoneOffset, record.endTime, record.floors)
+        is ActiveCaloriesBurnedRecord -> HealthSpan(record.startTime, record.startZoneOffset, record.endTime, record.energy.inKilocalories)
+        else -> null
+    }
+
+    private suspend fun <T : Record> readAll(type: KClass<T>, from: Instant, to: Instant, origins: Set<DataOrigin> = emptySet()): List<T> {
         val out = ArrayList<T>()
         var token: String? = null
         do {
             val response = client.readRecords(
-                ReadRecordsRequest(recordType = type, timeRangeFilter = TimeRangeFilter.between(from, to), pageSize = 5000, pageToken = token),
+                ReadRecordsRequest(
+                    recordType = type, timeRangeFilter = TimeRangeFilter.between(from, to),
+                    dataOriginFilter = origins, pageSize = 5000, pageToken = token,
+                ),
             )
             out.addAll(response.records)
             token = response.pageToken
@@ -287,6 +334,9 @@ class HealthConnectSource(context: Context) : HealthDataSource {
             if (includeBackground) perms.add(androidx.health.connect.client.permission.HealthPermission.PERMISSION_READ_HEALTH_DATA_IN_BACKGROUND)
             return perms
         }
+
+        internal fun readPermission(metric: HealthMetric) =
+            androidx.health.connect.client.permission.HealthPermission.getReadPermission(recordTypes(metric).single())
 
         private fun recordTypes(metric: HealthMetric): List<KClass<out Record>> = when (metric) {
             HealthMetric.STEPS -> listOf(StepsRecord::class)

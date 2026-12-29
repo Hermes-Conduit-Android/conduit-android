@@ -3,6 +3,8 @@ package app.conduit.android.launch
 import app.conduit.android.ConduitApp
 import app.conduit.android.data.AgentWidgetLogic
 import app.conduit.android.data.AgentWidgetParse
+import app.conduit.android.data.MiniAppPhotoException
+import app.conduit.android.data.MiniAppPhotos
 import app.conduit.android.data.MiniAppRecord
 import app.conduit.android.data.MiniAppStore
 import app.conduit.android.data.tr
@@ -19,7 +21,7 @@ import kotlinx.coroutines.withContext
  * one at a time (they share a Hermes chat), only while the app is still the
  * instance the page loaded, only on the dashboard it was saved on, and never
  * while that dashboard is behind App Lock. Each is counted against the daily
- * cap before it is sent.
+ * cap before it is sent, and one whose photos can't be read isn't sent or counted.
  */
 object MiniAppAsk {
     private val locks = ConcurrentHashMap<String, Mutex>()
@@ -35,11 +37,19 @@ object MiniAppAsk {
     fun guardedByAppLock(app: ConduitApp, record: MiniAppRecord): Boolean =
         (app.dashboardRegistry.entry(record.dashboardId)?.credentials() ?: app.credentialStore.load())?.requireBiometric == true
 
-    /** (ok, reply or a readable error) for [prompt] from the page of [loaded]. */
-    suspend fun answer(app: ConduitApp, loaded: MiniAppRecord, prompt: String, browser: Boolean = false): Pair<Boolean, String> =
+    /** (ok, reply or a readable error) for [prompt], with its photos in base64, from the page of [loaded]. */
+    suspend fun answer(
+        app: ConduitApp,
+        loaded: MiniAppRecord,
+        prompt: String,
+        images: List<String> = emptyList(),
+        browser: Boolean = false,
+    ): Pair<Boolean, String> =
         locks.getOrPut(loaded.id) { Mutex() }.withLock {
             try {
-                ask(app, loaded, prompt, browser)
+                ask(app, loaded, prompt, images, browser)
+            } catch (e: MiniAppPhotoException) {
+                false to e.message.orEmpty()
             } catch (_: IOException) {
                 false to tr("Couldn't save the app's usage. Try again.")
             }
@@ -48,7 +58,13 @@ object MiniAppAsk {
     private fun isCurrent(app: ConduitApp, loaded: MiniAppRecord): Boolean =
         MiniAppStore.get(app, loaded.id)?.instance == loaded.instance
 
-    private suspend fun ask(app: ConduitApp, loaded: MiniAppRecord, prompt: String, browser: Boolean): Pair<Boolean, String> {
+    private suspend fun ask(
+        app: ConduitApp,
+        loaded: MiniAppRecord,
+        prompt: String,
+        images: List<String>,
+        browser: Boolean,
+    ): Pair<Boolean, String> {
         val record = withContext(Dispatchers.IO) { MiniAppStore.get(app, loaded.id) }
             ?.takeIf { it.instance == loaded.instance }
             ?: return false to tr("This app was removed")
@@ -60,13 +76,14 @@ object MiniAppAsk {
         if (!allowed()) return false to tr("Sign in to the dashboard this app was saved on")
         val text = prompt.trim().take(AgentWidgetParse.MAX_PROMPT)
         if (text.isEmpty()) return false to tr("Nothing to send")
+        val photos = withContext(Dispatchers.Default) { MiniAppPhotos.prepare(images) }
         when (withContext(Dispatchers.IO) { MiniAppStore.reserveCall(app, record.id, record.instance) }) {
             MiniAppStore.Reservation.RESERVED -> Unit
             MiniAppStore.Reservation.DAILY_LIMIT -> return false to tr("Daily limit reached")
             MiniAppStore.Reservation.GONE -> return false to tr("This app was removed")
             MiniAppStore.Reservation.NOT_SAVED -> return false to tr("Couldn't save the app's usage. Try again.")
         }
-        val reply = MiniAppPrompt.ask(app, record, text) { allowed() }
+        val reply = MiniAppPrompt.ask(app, record, text, photos) { allowed() }
             ?: return false to tr("The agent didn't answer in time")
         withContext(Dispatchers.IO) {
             MiniAppStore.noteSession(app, record.id, record.instance, reply.sessionId, reply.reused)

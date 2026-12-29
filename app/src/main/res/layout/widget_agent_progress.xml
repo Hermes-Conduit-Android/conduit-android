@@ -30,6 +30,15 @@
             android:textSize="12sp" />
     </LinearLayout>
 
+    <ImageView
+        android:id="@+id/agent_progress_color"
+        android:layout_width="match_parent"
+        android:layout_height="8dp"
+        android:layout_marginVertical="3dp"
+        android:importantForAccessibility="no"
+        android:scaleType="fitXY"
+        android:visibility="gone" />
+
     <ProgressBar
         android:id="@+id/agent_progress_bar"
         style="?android:attr/progressBarStyleHorizontal"

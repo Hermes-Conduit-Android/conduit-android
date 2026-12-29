@@ -234,4 +234,17 @@ class HealthSyncJobServiceTest {
             assertFalse(c.state.value.isOn)
         } finally { scope.cancel() }
     }
+
+    @Test fun `a widget grant cannot enable sharing or schedule a sync`() = runBlocking {
+        val steps = HealthConnectSource.readPermission(HealthMetric.STEPS)
+        assertEquals("android.permission.health.READ_STEPS", steps)
+        val permissions = setOf(steps, HealthPermission.PERMISSION_READ_HEALTH_DATA_IN_BACKGROUND)
+        val controller = testController(this, categories = emptySet(), bindHost = { error("Sharing is off") }, granted = { permissions })
+        val before = controller.state.value.preferences
+        controller.onAppOpened()
+        controller.syncInBackground()
+        assertEquals(before, controller.state.value.preferences)
+        assertFalse(controller.state.value.isOn)
+        assertEquals(ScheduleAction.CANCEL, controller.backgroundScheduleAction())
+    }
 }

@@ -634,6 +634,20 @@ class ChatViewModelTest {
     // --- sending ---
 
     @Test
+    fun `widget request sends and stores the guide while the bubble shows only the request`() = runTest {
+        val conn = FakeConnection()
+        val vm = ChatViewModel(conn, ids)
+        advanceUntilIdle()
+        val ask = "Build a widget for my garden"
+        vm.send(ask)
+        advanceUntilIdle()
+        val sent = conn.sendCalls.single().second
+        assertTrue(sent.contains("```conduit-widget"))
+        assertEquals(sent, vm.state.value.messages.last().text)
+        assertEquals(ask, app.conduit.android.data.ChatGuidance.strippingAnnotation(sent))
+    }
+
+    @Test
     fun `sending clears the composer and appends the user message immediately`() = runTest {
         val conn = FakeConnection()
         val vm = ChatViewModel(conn, ids)

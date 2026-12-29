@@ -48,4 +48,14 @@ class MiniAppAskTest {
         assertFalse(ok)
         assertEquals("This app now opens only inside Conduit", text)
     }
+
+    @Test
+    fun anUnreadablePhotoIsRefusedBeforeTheQuestionIsCounted() {
+        app.dashboardRegistry.upsert(Credentials(baseUrl = "https://dash.example", mode = null))
+        val record = MiniAppStore.createOrUpdate(context, spec, app.dashboardRegistry.activeId()!!, "ada")!!
+        val (ok, text) = runBlocking { MiniAppAsk.answer(app, record, "hi", images = listOf("not base64!")) }
+        assertFalse(ok)
+        assertEquals("That photo can't be read", text)
+        assertEquals(0, MiniAppStore.get(context, record.id)!!.callsToday)
+    }
 }
