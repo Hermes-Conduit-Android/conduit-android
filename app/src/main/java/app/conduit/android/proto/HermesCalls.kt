@@ -95,9 +95,14 @@ class HermesCallOpening(private val kind: HermesCallRequest.Kind?, title: String
         var clipped = text.take(MAX_RESULT)
         // A file tag cut in half can't be named or left unsaid: it goes.
         val tag = clipped.lastIndexOf("MEDIA:", ignoreCase = true)
-        if (tag >= 0 && clipped.substring(tag + 6).trimStart(' ', '\t').none { it.isWhitespace() }) clipped = clipped.take(tag)
+        if (tag >= 0 && isCut(clipped.substring(tag))) clipped = clipped.take(tag)
         "$clipped […]"
     }
+
+    /** Whether the text may end inside the file tag [tail] starts with. Unlike iOS, a path may hold spaces. */
+    private fun isCut(tail: String): Boolean = '\n' !in tail &&
+        (tail.drop("MEDIA:".length).trimStart().none { it.isWhitespace() } ||
+            TAG_WITH_PATH.matchesAt(tail, 0) && GatewayMediaTags.segments(tail)?.any { it is GatewayMediaTags.Segment.Media } != true)
 
     /** The model, or Classic's voice, has begun it: it isn't said again. */
     var said = false
@@ -175,6 +180,9 @@ class HermesCallOpening(private val kind: HermesCallRequest.Kind?, title: String
 
     companion object {
         private const val MAX_RESULT = 4_000
+
+        /** A tag before a path or an address, unlike the words "social media: ...". */
+        private val TAG_WITH_PATH = Regex("""MEDIA:\s*[`"'<]?(?:~?/|[a-z][a-z0-9+.-]*:[/\\])""", RegexOption.IGNORE_CASE)
 
         /**
          * The chat's latest ordinary reply, as a finished job's result (iOS `latestReplyMessage`). None for an

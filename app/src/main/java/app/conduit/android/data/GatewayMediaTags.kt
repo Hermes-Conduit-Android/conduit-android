@@ -6,9 +6,7 @@ package app.conduit.android.data
  * `removingTags`, `normalizedPath`, `appendText`, `leftoverMarkers` and inline-code spans), so a tag
  * Hermes would deliver as a file is a card in the chat, and is shown, not said, in a call.
  *
- * Not ported: `namingFiles`, `fileName` and `rewritingTags`' naming form (a voice model describing a
- * reply says a file came; a call doesn't), and the Desktop directives beside the tags
- * (`TranscriptDirectives`).
+ * Not ported: the Desktop directives beside the tags (`TranscriptDirectives`).
  */
 internal object GatewayMediaTags {
     /** One piece of a line that holds at least one tag. */
@@ -177,14 +175,22 @@ internal object GatewayMediaTags {
     fun removingTags(text: String): String = rewritingTags(text) { it.alt }
 
     /** [text] with each file named instead of given by its path, for a model that tells about it (iOS `namingFiles`). */
-    fun namingFiles(text: String): String = rewritingTags(text) { media ->
-        (media.alt?.let { "$it " } ?: "") + "(a file in the chat: ${media.path.substringAfterLast('/').substringAfterLast('\\')})"
+    fun namingFiles(text: String): String = rewritingTags(text, plainTags = true) { media ->
+        (media.alt?.let { "$it " } ?: "") + "(a file in the chat: ${fileName(media.path)})"
     }
 
-    private fun rewritingTags(text: String, media: (Segment.Media) -> String?): String {
+    /** A file's name, never its path on the host or the rest of its address (iOS `fileName`). */
+    private fun fileName(path: String): String =
+        (if ("://" in path) path.substringBefore('?').substringBefore('#') else path)
+            .split('/', '\\').lastOrNull { it.isNotEmpty() } ?: path
+
+    /** With [plainTags], a line [plainTagExpression] reads is a file too. */
+    private fun rewritingTags(text: String, plainTags: Boolean = false, media: (Segment.Media) -> String?): String {
         if (!text.contains("MEDIA:", ignoreCase = true) && directives.none { text.contains(it) }) return text
         return text.split("\n").mapNotNull { line ->
-            val segments = segments(line) ?: return@mapNotNull line
+            val segments = segments(line)
+                ?: plainTagExpression.matchEntire(line.trim())?.takeIf { plainTags }?.let { listOf(Segment.Media(it.groupValues[1])) }
+                ?: return@mapNotNull line
             val kept = segments.mapNotNull { segment ->
                 when (segment) {
                     is Segment.Text -> segment.text

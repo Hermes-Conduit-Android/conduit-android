@@ -70,6 +70,17 @@ class HermesCallOpeningTest {
         assertFalse("/home/me" in block)
     }
 
+    @Test fun `a file name with spaces is clipped whole or not at all`() {
+        val cut = opening(result = "a".repeat(3_980) + " MEDIA:/home/me/my very long file name.pdf")
+        cut.instructionBlock.has("a  […]")
+        for (text in listOf(cut.instructionBlock, cut.spokenBrief("Hermes"))) assertFalse("/home/me" in text)
+        opening(result = "MEDIA:/home/me/my report.pdf " + "a".repeat(5_000)).instructionBlock.has("(a file in the chat: my report.pdf) aaa", "a […]")
+    }
+
+    @Test fun `words about media aren't a file tag`() {
+        opening(result = "Social media: posts and/or replies " + "a".repeat(5_000)).instructionBlock.has("Social media: posts and/or replies aaa", "a […]")
+    }
+
     @Test fun `the job's result is the latest ordinary reply of a chat at rest`() {
         fun row(text: String, role: Role = Role.Assistant, kind: String? = null) = ChatMessage("$role$text", role, text, displayKind = kind)
         val rows = listOf(row("Old"), row("All green."), row("", Role.Assistant), row("Thanks", Role.User), row("Refused", kind = "content_refused"))
