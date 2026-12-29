@@ -234,6 +234,16 @@ class AssistantSpeechWiringTest {
         assertEquals("Hermes", label(controller))
     }
 
+    @Test fun `panel Stop does not suppress a later dictated picture answer`() = whileSpeaking { controller, _ ->
+        allowBubble(); type("What about shoes?"); write("Take the")
+        tap("Stop"); connection.events.tryEmit(StreamEvent.Interrupted("live-7")); pass(300)
+        tap("Voice"); pass(300); says("Show me a picture.")
+        assertEquals("Show me a picture.", connection.sendCalls.last().second)
+        leave(controller)
+        connection.events.tryEmit(StreamEvent.MessageComplete("live-7", "a2", "MEDIA:/tmp/picture.png")); pass(500)
+        assertEquals("Hermes · Answer ready", label(controller))
+    }
+
     @Test fun `panel Stop before minimizing suppresses the interrupted answer`() = whileSpeaking { controller, _ ->
         allowBubble(); type("What about shoes?"); write("Take the")
         tap("Stop"); assertEquals(listOf("live-7"), connection.interruptCalls)
@@ -404,6 +414,11 @@ class AssistantSpeechWiringTest {
         activity.activeTurn!!.end(); answer()
         reply.finish(); pass(200)
         assertFalse(activity.session!!.chat.state.value.busy)
+        assertEquals("Hermes · Thinking", label(controller))
+        speaker.drained = null; pass(150)
+        assertEquals("Hermes · Speaking", label(controller))
+        // A new gap can start even after Hermes has finished writing.
+        speaker.drained = 150; pass(1_200)
         assertEquals("Hermes · Thinking", label(controller))
         speaker.drained = null; pass(150)
         assertEquals("Hermes · Speaking", label(controller))
@@ -647,6 +662,15 @@ class AssistantSpeechWiringTest {
         bubble.show("Bot", BubbleLook.NeedsYou, "Open"); assertTrue(bubble.isMoving)
     }
 
+    @Test fun `needs you arriving with the screen off pulses on the first wake only`() = behindBubble { _, _ ->
+        bubble.onScreenStateChanged(View.SCREEN_STATE_OFF)
+        bubble.show("Bot", BubbleLook.NeedsYou, "Open"); assertFalse(bubble.isMoving)
+        bubble.onScreenStateChanged(View.SCREEN_STATE_ON); assertTrue(bubble.isMoving)
+        pass(2_200); assertFalse(bubble.isMoving)
+        bubble.onScreenStateChanged(View.SCREEN_STATE_OFF)
+        bubble.onScreenStateChanged(View.SCREEN_STATE_ON); assertFalse(bubble.isMoving)
+    }
+
     @Test fun `Battery Saver stills the ring of a bubble already showing`() = whileSpeaking { controller, _ ->
         allowBubble(); ask(controller); assertTrue(controller.get().bubble!!.view!!.isMoving)
         val power = shadowOf(app.getSystemService(PowerManager::class.java))
@@ -685,6 +709,15 @@ class AssistantSpeechWiringTest {
     }
     /** Whether the tap asked for the assistant itself. The intent only shows in tests, where the task can't be moved. */
     private fun opened() = generateSequence { shadowOf(app).nextStartedActivity }.any { it.component?.className == AssistantActivity::class.java.name }
+
+    @Test fun `speech detected during startup pulses only in that listening session`() = behindBubble { _, _ ->
+        bubble.show("Bot", BubbleLook.Starting, "Stop")
+        bubble.setHearing(true); assertFalse(bubble.isMoving)
+        bubble.show("Bot", BubbleLook.Listening, "Stop"); assertTrue(bubble.isMoving)
+        bubble.show("Bot", BubbleLook.Ready, "Talk"); assertFalse(bubble.isMoving)
+        bubble.show("Bot", BubbleLook.Starting, "Stop")
+        bubble.show("Bot", BubbleLook.Listening, "Stop"); assertFalse(bubble.isMoving)
+    }
 
     @Test fun `only detected speech pulses the listening bubble and reduced motion stops it`() = behindBubble { _, _ ->
         tapBubble(); answerMic()

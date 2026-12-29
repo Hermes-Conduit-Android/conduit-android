@@ -444,7 +444,7 @@ class AssistantActivity : FragmentActivity() {
         waiting = working
         val transcribing = bubbleDictation?.phase == AssistantDictationPhase.Transcribing
         val playing = speech?.state == AssistantSpeech.State.Playing
-        watchVoice(speech.takeIf { (working || dry) && playing && notice != BubbleLook.Error })
+        watchVoice(speech.takeIf { playing })
         val look = when {
             isTalking -> if (bubbleDictation?.isListeningReady == true) BubbleLook.Listening else BubbleLook.Starting
             transcribing -> BubbleLook.Thinking

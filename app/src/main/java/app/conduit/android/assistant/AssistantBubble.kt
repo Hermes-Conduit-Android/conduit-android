@@ -169,6 +169,7 @@ internal class AssistantBubble(
         private var name = ""
         private var tap = ""
         private var look: BubbleLook? = null
+        private var needsPulse = false
         private var motion: ValueAnimator? = null
         @VisibleForTesting internal val isMoving: Boolean get() = motion != null
         private var slide: ValueAnimator? = null
@@ -201,19 +202,22 @@ internal class AssistantBubble(
             if (look == next) return
             look = next
             ring.look = next
-            ring.hearing = false
-            settle(entering = true)
+            if (next != BubbleLook.Listening) ring.hearing = false
+            needsPulse = next == BubbleLook.NeedsYou
+            settle()
         }
 
-        private fun settle(entering: Boolean = false) {
+        private fun settle() {
             val now = look ?: return
             val allowed = screenOn && isMotionAllowed(context)
             if (!allowed && slide?.isRunning == true) slide?.end()
-            if (allowed && now == BubbleLook.NeedsYou && !entering) return
+            val twice = now == BubbleLook.NeedsYou
+            if (allowed && twice && !needsPulse) return
+            if (screenOn) needsPulse = false
             motion?.cancel(); motion = null
             ring.pulse = null
-            val twice = now == BubbleLook.NeedsYou
-            if (!allowed || !twice && !ring.hearing && now != BubbleLook.Thinking && now != BubbleLook.Speaking) return
+            val hearing = now == BubbleLook.Listening && ring.hearing
+            if (!allowed || !twice && !hearing && now != BubbleLook.Thinking && now != BubbleLook.Speaking) return
             val animator = ValueAnimator.ofFloat(0f, 1f).apply {
                 duration = if (twice) 500 else 1_000
                 repeatMode = ValueAnimator.REVERSE
@@ -226,9 +230,9 @@ internal class AssistantBubble(
         }
 
         fun setHearing(hearing: Boolean) {
-            if (look != BubbleLook.Listening || ring.hearing == hearing) return
+            if (look != BubbleLook.Starting && look != BubbleLook.Listening || ring.hearing == hearing) return
             ring.hearing = hearing
-            settle()
+            if (look == BubbleLook.Listening) settle()
         }
 
         fun still() { motion?.cancel(); motion = null; slide?.cancel(); slide = null }

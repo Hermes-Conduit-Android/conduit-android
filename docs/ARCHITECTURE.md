@@ -610,7 +610,7 @@ plus the translucent `AssistantActivity` (`ACTION_ASSIST`/`ACTION_VOICE_COMMAND`
   once, for the overlay to shrink into, and counts as out of sight before Android stops the activity. After a swipe up, `ReadAloudController.handBack` returns the speaker it
   adopted: a new assistant then opens the stored chat instead of a fresh one. The picture comes from
   `NotificationAvatarCache` and is drawn once. The ring and badge share a view. Only the ring moves, including two pulses
-  when a card needs attention. While a reply is still being written and spoken, the bubble checks the PCM queue and
+  when a card needs attention. Throughout reply playback, the bubble checks the PCM queue and
   playback head or the phone's utterance callbacks. A second without more sound changes only the bubble to thinking.
   The voice loop and media controls still see the same playing reply.
   Android hides the window on the lock screen and wherever an app refuses overlays.

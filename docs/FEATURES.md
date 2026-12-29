@@ -2032,7 +2032,7 @@ releases that hold.
   replies carry on as above.
 - **Bubble states.** The picture alone means ready. A purple ring with three
   dots means Hermes is thinking, including a break of about a second or more
-  while it works between spoken parts of an answer. Yellow waves mean speaking
+  between spoken parts of an answer. Yellow waves mean speaking
   and pale yellow bars mean paused. An orange question mark pulses twice when
   Hermes needs you. A green check marks an answer you haven't heard in full,
   such as a silent typed reply, a picture or a reply the voice couldn't finish.
