@@ -21,7 +21,7 @@ cloud and no account.
 <p align="center"><sub>▶ Watch the 27-second launch film</sub></p>
 
 <p align="center">
-  <img src="docs/play/assets/mascot-512.png" alt="Conduit-chan, the Conduit mascot" width="150">
+  <img src="docs/play/assets/mascot-512.png" alt="The Conduit mascot" width="150">
   &nbsp;&nbsp;&nbsp;
   <img src="docs/play/assets/icon-512.png" alt="Conduit app icon" width="150">
 </p>
@@ -31,7 +31,7 @@ cloud and no account.
 - **Your server, your data.** Conduit connects to the Hermes dashboard you
   run. Your chats, files and history stay on your machine.
 - **A cast of bots.** Every Hermes profile becomes a bot with its own
-  portrait, personality and chats. Meet Conduit-chan, Mira, Piko, Riri and
+  portrait, personality and chats. Meet Atlas, Nova, Quill, Sage and
   Default in the screenshots below — switch in a tap, or put them in one
   group room.
 - **Pulse** brings things up as cards from your own chats: morning briefs,
