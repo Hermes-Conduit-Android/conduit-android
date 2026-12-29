@@ -43,7 +43,7 @@ internal object ChatGuidance {
         text: String, dashboardId: String?, messages: List<ChatMessage>, chatHasMiniApp: Boolean = false,
     ): String? {
         if (text.contains(MiniAppGuidance.HEADER) || text.contains(AgentWidgetGuidance.HEADER)) return null
-        val own = BotMentions.strippingAnnotation(text).lines()
+        val own = BotMentions.withoutTagNames(BotMentions.strippingAnnotation(text)).lines()
             .filterNot { it.trimStart(' ', '\t').startsWith(">") }.joinToString("\n")
         if (own.contains("```$APP", true) || own.contains("```$WIDGET", true)) return null
         val create = CREATE_INTENT.containsMatchIn(own)

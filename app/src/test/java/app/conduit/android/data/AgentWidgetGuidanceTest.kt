@@ -47,6 +47,15 @@ class AgentWidgetGuidanceTest {
         }
     }
 
+    @Test fun aTaggedBotsNameIsNotARequest() {
+        for (text in listOf("@make-app good morning", "ask @study-tracker to add algebra", "@widget-maker can you add Tuesday?")) {
+            assertNull(text, send(text))
+        }
+        assertNull(send("@fix-it thanks", app))
+        assertTrue(send("@study-tracker make me a timer app")!!.endsWith(MiniAppGuidance.END))
+        assertTrue(send("@study-tracker make it blue", app)!!.endsWith(MiniAppGuidance.END))
+    }
+
     @Test fun editIncludesCurrentSpecAndBoundedCleanDashboardList() {
         val spec = AgentWidgetParse.parse("""{"title":"Water","blocks":[{"type":"counter"}]}""")!!
         val record = AgentWidgetRecord("water", spec, "dash", "default")
