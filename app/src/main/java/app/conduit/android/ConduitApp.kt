@@ -146,11 +146,12 @@ class ConduitApp : Application() {
     /** Calls on now, told to the host of the dashboard each belongs to and no other. */
     val callPresence by lazy {
         CallPresence(appScope) { dashboardId, profile, seconds ->
-            // Taken before the check, so that a switch in between can't send it to another dashboard.
-            val request = connection.currentDashboardRequest()
+            // The id and the client come from one address, so that a switch in between can't send it to another dashboard.
+            val base = (connection.savedCredentials() ?: credentialStore.load())?.baseUrl
+            val request = base?.takeIf { pushService.dashboardIdOf(it) == dashboardId }
+                ?.let { connection.pinnedPluginClient(it, null, CALL_PRESENCE_REQUEST_TIMEOUT_MS, connection.usesConduitProfileParam) }
             // Thrown so that a connection still resuming is tried again.
-            check(dashboardId != null && dashboardId == pushService.signedInDashboardId()) { "not signed in to the call's dashboard" }
-            HermesCallsApi(request).setPresence(profile, seconds)
+            HermesCallsApi(checkNotNull(request) { "not signed in to the call's dashboard" }).setPresence(profile, seconds)
         }
     }
 
@@ -1624,6 +1625,7 @@ class ConduitApp : Application() {
     private companion object {
         const val SHORTCUT_INBOX_REQUEST_TIMEOUT_MS = 20_000L
         const val FEEDS_REQUEST_TIMEOUT_MS = 20_000L
+        const val CALL_PRESENCE_REQUEST_TIMEOUT_MS = 20_000L
         const val CHAT_CATEGORIES_REQUEST_TIMEOUT_MS = 20_000L
         const val AGENT_SETTINGS_REQUEST_TIMEOUT_MS = 20_000L
     }

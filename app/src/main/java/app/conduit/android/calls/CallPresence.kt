@@ -18,8 +18,10 @@ import kotlinx.coroutines.withTimeoutOrNull
  * and throw when it can't.
  */
 class CallPresence(private val scope: CoroutineScope, private val send: suspend (dashboardId: String?, profile: String, seconds: Int) -> Unit) {
-    private class Hold(val dashboardId: String?, val profile: String, val ended: CompletableDeferred<Unit>, val job: Job)
-    private var last: Hold? = null
+    private class Hold(val ended: CompletableDeferred<Unit>, val job: Job)
+
+    /** The holds on or still releasing, by dashboard and profile. */
+    private val holds = mutableMapOf<Pair<String?, String>, Hold>()
 
     /** An answered call's hold. Settings' test call takes none. */
     fun hold(ring: IncomingCalls.Ring): () -> Unit =
@@ -32,7 +34,9 @@ class CallPresence(private val scope: CoroutineScope, private val send: suspend 
     @Synchronized
     fun hold(dashboardId: String?, profile: String): () -> Unit {
         val ended = CompletableDeferred<Unit>()
-        last?.let { if (it.dashboardId == dashboardId && it.profile == profile) it.job.cancel() else it.ended.complete(Unit) }
+        val place = dashboardId to profile
+        holds.remove(place)?.job?.cancel()
+        holds.values.forEach { it.ended.complete(Unit) }
         val job = scope.launch {
             var quickRetries = QUICK_RETRIES
             do {
@@ -44,7 +48,9 @@ class CallPresence(private val scope: CoroutineScope, private val send: suspend 
             // After the renewal before it, so that the release lands last.
             tell(dashboardId, profile, 0)
         }
-        last = Hold(dashboardId, profile, ended, job)
+        val hold = Hold(ended, job)
+        holds[place] = hold
+        job.invokeOnCompletion { synchronized(this) { if (holds[place] === hold) holds.remove(place) } }
         return { ended.complete(Unit) }
     }
 

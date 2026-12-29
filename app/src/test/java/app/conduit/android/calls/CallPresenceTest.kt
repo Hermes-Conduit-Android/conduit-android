@@ -84,6 +84,24 @@ class CallPresenceTest {
         assertEquals(listOf("work 90 @0", "home 90 @1000", "work 0 @10000", "home 0 @21000"), handOver("home"))
     }
 
+    @Test fun `a place held again after another isn't released by its first hold`() = runTest {
+        val started = mutableListOf<String>()
+        val presence = CallPresence(this) { _, profile, seconds ->
+            started += "$profile $seconds @$currentTime"
+            if (started.size == 1) delay(10_000)
+        }
+        presence.hold("dash-1", "work")
+        advanceTimeBy(1_000)
+        presence.hold("dash-1", "home")
+        advanceTimeBy(1_000)
+        val end = presence.hold("dash-1", "work")
+        advanceTimeBy(20_000)
+        end()
+        advanceUntilIdle()
+        assertEquals(listOf("work 90 @0", "work 90 @2000", "work 0 @22000"), started.filter { "work" in it })
+        assertEquals(listOf("home 90 @1000", "home 0 @2000"), started.filter { "home" in it })
+    }
+
     @Test fun `a first hold the host didn't take is retried soon, then renewed as usual`() = runTest {
         fails = true
         val end = presence().hold("dash-1", "work")
