@@ -905,7 +905,8 @@ switching it off ends what is running. An update of the app keeps its answers;
 removing it, or saving it from another bot's chat, forgets them. As with
 `hermes.ask`, only the app's own top-level page can call it, and not while its
 dashboard is behind App Lock. Keeping the screen on and vibrating need no
-bridge: a page can use `navigator.wakeLock` and `navigator.vibrate`.
+bridge: a page can use `navigator.wakeLock` and `navigator.vibrate`, after
+checking that they are there (an old WebView has no `wakeLock`).
 
 An installed copy has no `hermes.device`: its address in Chrome doesn't prove
 that Conduit served the page (see the known limit below), so what the person
