@@ -1,8 +1,14 @@
 package app.conduit.android.launch
 
+import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.location.Location
 import android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+import android.webkit.PermissionRequest
+import android.widget.Toast
 import app.conduit.android.ConduitApp
 import app.conduit.android.data.MiniAppFeature
 import app.conduit.android.data.MiniAppRecord
@@ -10,11 +16,15 @@ import app.conduit.android.data.MiniAppStore
 import app.conduit.android.data.MiniAppStore.Slot
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
+import app.conduit.android.location.LocationFixProvider
+import app.conduit.android.location.LocationPrecisionRules
 import kotlin.coroutines.resume
+import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
@@ -22,71 +32,207 @@ import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 
 /**
- * `hermes.device` for one open mini app: what its page may use of the phone,
- * one [MiniAppFeature] at a time, each only after the user allowed it for this
- * app. The answer is kept with the app ([MiniAppRecord.permissions]). What
- * goes on, like a brighter screen, ends when the page stops it or loads again,
- * when the app closes, or when the user takes the permission back.
+ * What the page of one open mini app may use of the phone, one
+ * [MiniAppFeature] at a time, each only after the user allowed it for this
+ * app: `hermes.device`, `navigator.geolocation` and `getUserMedia`. The answer
+ * is kept with the app ([MiniAppRecord.permissions]).
+ *
+ * What goes on, like a brighter screen, ends when the page stops it or loads
+ * again, when the app closes, or when the user takes the permission back. It
+ * pauses while the app isn't on screen. WebView can't pause a live camera or
+ * microphone, so a page that keeps one on after the user left is loaded again
+ * ([reload]).
  */
-class MiniAppDevice(private val activity: Activity, private val loaded: MiniAppRecord) {
-    private class Running(val call: String, val stop: () -> Unit)
+class MiniAppDevice(private val activity: Activity, private val loaded: MiniAppRecord, private val reload: () -> Unit) {
+    /** What one call of the page started. [start] gives what stops it, or null when the phone can't do it now. */
+    private class Running(
+        val feature: MiniAppFeature,
+        val call: String,
+        val reply: (JSONObject) -> Unit,
+        val start: () -> (() -> Unit)?,
+    ) {
+        var stop: (() -> Unit)? = null
+    }
 
     private val calls = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val asking = Mutex()
-
-    /** One per feature: starting it again replaces the last one, so a page can't pile them up. */
-    private val running = mutableMapOf<MiniAppFeature, Running>()
+    private val running = mutableListOf<Running>()
+    private val capture = MiniAppCapture(activity)
+    private var inFront = false
+    private var androidAnswer: CancellableContinuation<Unit>? = null
+    private var scanned: CancellableContinuation<String?>? = null
 
     /** One message from the page: `{id, device, options}` starts a feature, `{stop: id}` ends what that call started. */
     fun receive(message: JSONObject, reply: (JSONObject) -> Unit) {
         val call = message.optString("id")
-        if (message.has("stop")) return stop(running.keys.filter { running[it]?.call == message.optString("stop") })
-        val feature = MiniAppFeature.entries.firstOrNull { it.id == message.optString("device") } ?: return
+        if (message.has("stop")) return end(running.filter { it.call == message.optString("stop") })
+        val feature = MiniAppFeature.entries.firstOrNull { it.id == message.optString("device") && it !in CAPTURE.values } ?: return
+        val options = message.optJSONObject("options") ?: JSONObject()
         calls.launch {
             val refused = asking.withLock { refusal(feature) }
-            if (refused == null) {
-                stop(listOf(feature))
-                running[feature] = Running(call, start(feature, message.optJSONObject("options") ?: JSONObject()))
-            }
-            reply(JSONObject().put("id", call).put("ok", refused == null).put("text", refused).put("stops", true))
+            if (refused != null) return@launch reply(failure(call, refused))
+            val done = JSONObject().put("id", call).put("ok", true)
+            if (feature == MiniAppFeature.SCAN) return@launch reply(done.put("value", scan() ?: JSONObject.NULL))
+            // The oldest makes room, so a page can't pile them up.
+            end(running.filter { it.feature == feature }.dropLast(if (feature.web) MAX_WATCHES - 1 else 0))
+            val new = Running(feature, call, reply) { start(feature, options) { reply(JSONObject().put("id", call).put("event", it)) } }
+            running += new
+            if (resume(new)) reply(done.put("stops", true))
         }
     }
 
-    /** The page loads again, or the app closes: nothing it asked for or started goes on. */
+    /** The page's `getUserMedia`. WebView takes one answer for everything it asks for at once. */
+    fun receive(request: PermissionRequest) {
+        val features = request.resources.mapNotNull(CAPTURE::get)
+        if (features.isEmpty() || features.size < request.resources.size) return request.deny()
+        calls.launch {
+            val refused = asking.withLock { features.firstNotNullOfOrNull { refusal(it) } ?: features.firstNotNullOfOrNull(::lost) }
+            if (refused == null) {
+                capture.allow(features)
+                request.grant(request.resources)
+            } else {
+                // The page only learns that it was refused, not why.
+                request.deny()
+                if (inFront) Toast.makeText(activity, refused, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    /** The app is on screen (again). */
+    fun comeBack() {
+        inFront = true
+        capture.inFront = true
+        stopRevoked()
+        running.toList().forEach(::resume)
+    }
+
+    /** The app isn't on screen any more. */
+    fun leave() {
+        inFront = false
+        capture.inFront = false
+        running.forEach(::pause)
+        if (capture.allowed.isEmpty()) return
+        calls.launch {
+            delay(LET_GO_MS)
+            if (!inFront && capture.isOn()) reload()
+        }
+    }
+
+    /** The page loads again: nothing it asked for or started goes on. */
     fun reset() {
         calls.coroutineContext.cancelChildren()
-        stop(running.keys.toList())
+        end(running.toList())
+        capture.reset()
+    }
+
+    fun close() {
+        reset()
+        capture.close()
     }
 
     /** Ends what the user no longer allows. */
     fun stopRevoked() {
-        val allowed = MiniAppStore.get(activity, loaded.id)?.permissions.orEmpty()
-        stop(running.keys.filter { allowed[it.id] != true })
+        for (one in running.toList()) lost(one.feature)?.let { fail(one, failure(one.call, it)) }
+        if (capture.allowed.any { lost(it) != null } && capture.isOn()) reload()
     }
 
-    private fun stop(features: List<MiniAppFeature>) = features.forEach { running.remove(it)?.stop?.invoke() }
+    /** Android's own permission question was answered. */
+    fun onPermissions() {
+        androidAnswer?.takeIf { it.isActive }?.resume(Unit)
+        androidAnswer = null
+    }
+
+    /** The scanner closed, with the code it read. */
+    fun onScanned(code: String?) {
+        scanned?.takeIf { it.isActive }?.resume(code)
+        scanned = null
+    }
+
+    private fun resume(one: Running): Boolean {
+        if (one.stop == null) one.stop = one.start()
+        if (one.stop == null) fail(one, failure(one.call, tr("Location is turned off on this phone."), POSITION_UNAVAILABLE))
+        return one.stop != null
+    }
+
+    private fun pause(one: Running) {
+        one.stop?.invoke()
+        one.stop = null
+    }
+
+    private fun end(some: List<Running>) {
+        some.forEach(::pause)
+        running -= some.toSet()
+    }
+
+    private fun fail(one: Running, why: JSONObject) {
+        end(listOf(one))
+        one.reply(why)
+    }
+
+    /** [code] as in the web's GeolocationPositionError. */
+    private fun failure(call: String, text: String, code: Int = PERMISSION_DENIED) =
+        JSONObject().put("id", call).put("ok", false).put("text", text).put("code", code)
 
     /**
      * Why the app may not use [feature] now, or null. Asks the user the first
-     * time, then checks everything again. All on the main thread, so nothing
-     * changes between the last check and the start.
+     * time, then Android if Conduit itself needs its permission, and checks
+     * everything again after each. All on the main thread, so nothing changes
+     * between the last check and the start.
      */
     private suspend fun refusal(feature: MiniAppFeature): String? {
+        var askedAndroid = false
         while (true) {
-            val slot = MiniAppStore.slot(activity, loaded.id)
-            if (slot == Slot.Unreadable) return tr("Conduit can't read this app right now. Try again.")
-            val record = (slot as? Slot.Saved)?.record?.takeIf { it.instance == loaded.instance } ?: return tr("This app was removed")
-            if (MiniAppAsk.locked(activity.application as ConduitApp, record)) return tr("Open Conduit and unlock it, then try again")
-            when (record.permissions[feature.id]) {
-                true -> return null
-                false -> return tr("This app isn't allowed to do that. You can allow it in Settings > Mini apps.")
+            if (!inFront) return tr("Open the app, then try again")
+            unusable()?.let { return it }
+            if (feature in lacking(activity)) return tr("This phone has no camera")
+            when (answer(feature)) {
+                false -> return notAllowed()
                 null -> {
-                    val allowed = ask(feature, record.spec.title)
-                    val saved = MiniAppStore.setPermission(activity, record.id, record.instance, feature, allowed)
+                    val allowed = ask(feature, loaded.spec.title)
+                    val saved = MiniAppStore.setPermission(activity, loaded.id, loaded.instance, feature, allowed)
                     if (!saved) return tr("Couldn’t save that change. Try again.")
+                }
+                true -> {
+                    val needed = ANDROID[feature] ?: return null
+                    if (askedAndroid || needed.all(::granted)) return if (needed.any(::granted)) null else androidRefused(feature)
+                    askedAndroid = true
+                    askAndroid(needed)
                 }
             }
         }
+    }
+
+    /** Why the app may no longer use a [feature] it was allowed, or null. */
+    private fun lost(feature: MiniAppFeature): String? = unusable() ?: if (answer(feature) == true) null else notAllowed()
+
+    /** Why the app may use nothing at all now, or null. */
+    private fun unusable(): String? {
+        val slot = MiniAppStore.slot(activity, loaded.id)
+        if (slot == Slot.Unreadable) return tr("Conduit can't read this app right now. Try again.")
+        val record = (slot as? Slot.Saved)?.record?.takeIf { it.instance == loaded.instance } ?: return tr("This app was removed")
+        return if (MiniAppAsk.locked(activity.application as ConduitApp, record)) tr("Open Conduit and unlock it, then try again") else null
+    }
+
+    /** The user's answer for [feature], null before there is one. Who may see the precise position isn't asked about the approximate one. */
+    private fun answer(feature: MiniAppFeature): Boolean? {
+        val permissions = MiniAppStore.get(activity, loaded.id)?.permissions.orEmpty()
+        val precise = feature == MiniAppFeature.LOCATION && permissions[MiniAppFeature.PRECISE_LOCATION.id] == true
+        return permissions[feature.id] ?: if (precise) true else null
+    }
+
+    private fun notAllowed() = tr("This app isn't allowed to do that. You can allow it in Settings > Mini apps.")
+
+    private fun androidRefused(feature: MiniAppFeature) = when (feature) {
+        MiniAppFeature.CAMERA -> tr("Conduit needs camera access for this. You can allow it in Settings.")
+        MiniAppFeature.MICROPHONE -> tr("Conduit needs microphone access for this. You can allow it in Settings.")
+        else -> tr("Conduit needs location access for this. You can allow it in Settings.")
+    }
+
+    private fun granted(permission: String) = activity.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+
+    private suspend fun askAndroid(permissions: List<String>) = suspendCancellableCoroutine { answer ->
+        androidAnswer = answer
+        activity.requestPermissions(permissions.toTypedArray(), REQUEST_PERMISSION)
     }
 
     private suspend fun ask(feature: MiniAppFeature, title: String): Boolean = suspendCancellableCoroutine { answer ->
@@ -96,7 +242,7 @@ class MiniAppDevice(private val activity: Activity, private val loaded: MiniAppR
         }
         val dialog = AlertDialog.Builder(activity)
             .setTitle(trf("Allow “%s” to do this?", title))
-            .setMessage(feature.label())
+            .setMessage(if (feature.web) feature.label() + "\n\n" + tr("The app can send what it gets to the internet.") else feature.label())
             .setPositiveButton(tr("Allow")) { _, _ -> done(true) }
             .setNegativeButton(tr("Deny")) { _, _ -> done(false) }
             .setOnCancelListener { done(false) }
@@ -114,22 +260,78 @@ class MiniAppDevice(private val activity: Activity, private val loaded: MiniAppR
         answer.invokeOnCancellation { dialog.dismiss() }
     }
 
-    /** Starts [feature]; the result ends it. */
-    private fun start(feature: MiniAppFeature, options: JSONObject): () -> Unit = when (feature) {
+    /** The code the user scans, or null when they close the scanner. */
+    private suspend fun scan(): String? {
+        if (scanned != null) return null // A second tap while the scanner opens.
+        return suspendCancellableCoroutine {
+            scanned = it
+            @Suppress("DEPRECATION")
+            activity.startActivityForResult(Intent(activity, MiniAppScanActivity::class.java), REQUEST_SCAN)
+        }
+    }
+
+    /** Starts [feature], which may [send] events; the result ends it. Null when it can't start. */
+    private fun start(feature: MiniAppFeature, options: JSONObject, send: (JSONObject) -> Unit): (() -> Unit)? = when (feature) {
         MiniAppFeature.BRIGHTNESS -> {
             // Never fully dark, which would look like the phone is off. NaN gives the least too.
             val level = options.optDouble("level", 1.0).let { if (it > MIN_BRIGHTNESS) minOf(it, 1.0) else MIN_BRIGHTNESS }
             setBrightness(level.toFloat());
             { setBrightness(BRIGHTNESS_OVERRIDE_NONE) }
         }
+        MiniAppFeature.LOCATION -> LocationFixProvider(activity).watch(precise = false, APPROXIMATE_EVERY_MS) { send(position(it, precise = false)) }
+        MiniAppFeature.PRECISE_LOCATION -> LocationFixProvider(activity).watch(precise = true, PRECISE_EVERY_MS) { send(position(it, precise = true)) }
+        MiniAppFeature.SCAN, MiniAppFeature.CAMERA, MiniAppFeature.MICROPHONE -> error("$feature isn't started here")
     }
 
     private fun setBrightness(level: Float) {
         activity.window.attributes = activity.window.attributes.apply { screenBrightness = level }
     }
 
-    private companion object {
-        const val ALLOW_DELAY_MS = 500L
-        const val MIN_BRIGHTNESS = 0.05
+    companion object {
+        const val REQUEST_PERMISSION = 3
+        const val REQUEST_SCAN = 4
+        private const val ALLOW_DELAY_MS = 500L
+        private const val MIN_BRIGHTNESS = 0.05
+        private const val MAX_WATCHES = 8
+        private const val PRECISE_EVERY_MS = 1_000L
+        private const val APPROXIMATE_EVERY_MS = 60_000L
+
+        /** How long a page has to turn its camera and microphone off after the app was left. */
+        private const val LET_GO_MS = 2_000L
+        private const val PERMISSION_DENIED = 1
+        private const val POSITION_UNAVAILABLE = 2
+
+        private val CAPTURE = mapOf(
+            PermissionRequest.RESOURCE_VIDEO_CAPTURE to MiniAppFeature.CAMERA,
+            PermissionRequest.RESOURCE_AUDIO_CAPTURE to MiniAppFeature.MICROPHONE,
+        )
+
+        /** Android's permissions for a feature. One of them is enough: Android's own question offers only the approximate location too. */
+        private val ANDROID = mapOf(
+            MiniAppFeature.CAMERA to listOf(Manifest.permission.CAMERA),
+            MiniAppFeature.MICROPHONE to listOf(Manifest.permission.RECORD_AUDIO),
+            MiniAppFeature.LOCATION to listOf(Manifest.permission.ACCESS_COARSE_LOCATION),
+            MiniAppFeature.PRECISE_LOCATION to listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
+        )
+
+        /** What `hermes.device` can't offer on this phone. */
+        fun lacking(activity: Activity): Set<MiniAppFeature> =
+            if (activity.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)) emptySet() else setOf(MiniAppFeature.SCAN)
+
+        /** [at] as the web's GeolocationPosition. Without [precise], as rough as the area Conduit shares with Hermes. */
+        internal fun position(at: Location, precise: Boolean): JSONObject {
+            fun place(degrees: Double) = if (precise) degrees else LocationPrecisionRules.rounded(degrees, 2)
+            fun detail(known: Boolean, value: Number): Any = if (precise && known) value else JSONObject.NULL
+            val accuracy = at.accuracy.toDouble()
+            val coords = JSONObject()
+                .put("latitude", place(at.latitude))
+                .put("longitude", place(at.longitude))
+                .put("accuracy", if (precise) accuracy else maxOf(accuracy, LocationPrecisionRules.AREA_MINIMUM_ACCURACY))
+                .put("altitude", detail(at.hasAltitude(), at.altitude))
+                .put("altitudeAccuracy", detail(at.hasVerticalAccuracy(), at.verticalAccuracyMeters))
+                .put("heading", detail(at.hasBearing(), at.bearing))
+                .put("speed", detail(at.hasSpeed(), at.speed))
+            return JSONObject().put("coords", coords).put("timestamp", at.time)
+        }
     }
 }

@@ -885,26 +885,49 @@ doesn't keep that id.
 
 `hermes.device` lets the page use the phone itself, in Conduit's own viewer.
 `hermes.device.features` lists what works here, and is empty on a WebView too
-old for it. So far there is `brightness`, which sets the
-screen's brightness (`level` from 0 to 1, never fully dark) while the app is
-open, for example to show a code at a till:
+old for it.
+
+- `scan` opens Conduit's own code scanner and gives the text of the barcode or
+  QR code, or `null` if the person closes it. The page never sees the camera
+  picture. It is missing on a phone without a camera.
+- `brightness` sets the screen's brightness (`level` from 0 to 1, never fully
+  dark) while the app is open, for example to show a code at a till.
 
 ```js
-if (window.hermes && hermes.device && hermes.device.features.includes('brightness')) {
+if (window.hermes && hermes.device && hermes.device.features.includes('scan')) {
+  const code = await hermes.device.scan() // '3017620422003'
   const stop = await hermes.device.brightness({ level: 1 })
   // later
   stop()
 }
 ```
 
-The first time an app calls a feature, Conduit asks whether to allow it for
-that app, and keeps the answer with the app. After **Deny** the call is
+The web's own live camera, microphone and location work in the viewer too:
+
+- `navigator.mediaDevices.getUserMedia`, with the camera and the microphone as
+  two separate permissions.
+- `navigator.geolocation`, with the approximate and the precise position as two
+  separate permissions. A page gets the approximate one (rounded to about
+  1 km), unless it sets `enableHighAccuracy`: then Conduit asks for the precise
+  one and, if that is refused, for the approximate one.
+
+They stop when the app is left. The location goes on when the person comes
+back. The page has to turn the camera and microphone off itself when it is
+hidden; Android can't take them from a page, so one that hasn't after two
+seconds is loaded again. A page should use `scan` rather than the web's
+`BarcodeDetector`, which old WebViews lack. Conduit removes it on phones
+without Google's WebView, where using it crashes the app.
+
+The first time an app uses one of these, Conduit asks whether to allow it for
+that app, and keeps the answer with the app. Android then asks for its own
+permission if Conduit doesn't have it yet. After **Deny** the call is
 refused with a readable error and the app keeps working; the switch in
 **Settings > What Hermes can see & do > Mini apps** changes it either way, and
 switching it off ends what is running. An update of the app keeps its answers;
 removing it, or saving it from another bot's chat, forgets them. As with
 `hermes.ask`, only the app's own top-level page can call it, and not while its
-dashboard is behind App Lock. Keeping the screen on and vibrating need no
+dashboard is behind App Lock. Pages and frames from elsewhere get no camera,
+microphone or location either. Keeping the screen on and vibrating need no
 bridge: a page can use `navigator.wakeLock` and `navigator.vibrate`, after
 checking that they are there (an old WebView has no `wakeLock`).
 

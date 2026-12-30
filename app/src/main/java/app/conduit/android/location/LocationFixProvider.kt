@@ -10,7 +10,9 @@ import android.location.Location
 import android.location.LocationManager
 import android.os.Build
 import android.os.CancellationSignal
+import android.os.Looper
 import androidx.core.content.ContextCompat
+import androidx.core.location.LocationListenerCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -78,12 +80,23 @@ class LocationFixProvider(private val context: Context) {
         }
     }
 
-    private fun bestProvider(manager: LocationManager): String? {
-        val precise = access() == Access.PRECISE
+    /** Gives [onFix] each new position, at most one every [everyMs], until the result is called; null when location is off or not allowed. */
+    @SuppressLint("MissingPermission")
+    fun watch(precise: Boolean, everyMs: Long, onFix: (Location) -> Unit): (() -> Unit)? {
+        if (access() == Access.NONE) return null
+        val manager = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return null
+        val provider = bestProvider(manager, precise && access() == Access.PRECISE) ?: return null
+        val listener = LocationListenerCompat { onFix(it) }
+        manager.requestLocationUpdates(provider, everyMs, 0f, listener, Looper.getMainLooper())
+        return { manager.removeUpdates(listener) }
+    }
+
+    private fun bestProvider(manager: LocationManager, precise: Boolean = access() == Access.PRECISE): String? {
         val candidates = buildList {
             if (Build.VERSION.SDK_INT >= 31) add(LocationManager.FUSED_PROVIDER)
             if (precise) add(LocationManager.GPS_PROVIDER)
             add(LocationManager.NETWORK_PROVIDER)
+            if (!precise && access() == Access.PRECISE) add(LocationManager.GPS_PROVIDER)
         }
         return candidates.firstOrNull { runCatching { manager.isProviderEnabled(it) }.getOrDefault(false) }
     }

@@ -301,6 +301,12 @@
             android:theme="@style/Theme.Conduit"
             android:windowSoftInputMode="adjustResize" />
 
+        <!-- The scanner a mini app opens with hermes.device.scan(). -->
+        <activity
+            android:name=".launch.MiniAppScanActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Conduit" />
+
         <!-- Health Connect's "see how this app uses your data" (Android 14 and newer): opens Settings > Health. -->
         <activity-alias
             android:name="ViewPermissionUsageActivity"
