@@ -883,6 +883,34 @@ question with photos may take up to three minutes, and is matched by the id
 Conduit sent the question with, or by its photos' file names on a Hermes that
 doesn't keep that id.
 
+`hermes.device` lets the page use the phone itself, in Conduit's own viewer.
+`hermes.device.features` lists what works here, and is empty on a WebView too
+old for it. So far there is `brightness`, which sets the
+screen's brightness (`level` from 0 to 1, never fully dark) while the app is
+open, for example to show a code at a till:
+
+```js
+if (window.hermes && hermes.device && hermes.device.features.includes('brightness')) {
+  const stop = await hermes.device.brightness({ level: 1 })
+  // later
+  stop()
+}
+```
+
+The first time an app calls a feature, Conduit asks whether to allow it for
+that app, and keeps the answer with the app. After **Deny** the call is
+refused with a readable error and the app keeps working; the switch in
+**Settings > What Hermes can see & do > Mini apps** changes it either way, and
+switching it off ends what is running. An update of the app keeps its answers;
+removing it, or saving it from another bot's chat, forgets them. As with
+`hermes.ask`, only the app's own top-level page can call it, and not while its
+dashboard is behind App Lock. Keeping the screen on and vibrating need no
+bridge: a page can use `navigator.wakeLock` and `navigator.vibrate`.
+
+An installed copy has no `hermes.device`: its address in Chrome doesn't prove
+that Conduit served the page (see the known limit below), so what the person
+allowed the app could reach another app on the phone.
+
 **Install app** makes the mini app a real Android app through Chrome.
 Conduit runs a small web server on the phone's loopback address only
 (`127.0.0.1`/`::1`, port 47417; the debug build uses 47418), and serves each
@@ -943,8 +971,9 @@ keep sensitive data belong in Conduit's own viewer, which has no such
 exposure.
 
 **Settings > What Hermes can see & do > Mini apps** lists every saved app with
-**Open**, **Install app**, today's agent calls and **Remove app**
-(a second tap within 5 s confirms).
+**Open**, **Install app**, today's agent calls, a switch for each phone
+feature the app has asked for, and **Remove app** (a second tap within 5 s
+confirms).
 
 ### QR pairing scanner
 

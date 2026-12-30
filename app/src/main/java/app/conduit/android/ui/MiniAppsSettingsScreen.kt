@@ -30,6 +30,7 @@ import app.conduit.android.ui.work.ACCESSIBILITY_FONT_SCALE_THRESHOLD
 import androidx.compose.ui.unit.dp
 import app.conduit.android.ConduitApp
 import app.conduit.android.data.AgentWidgetLogic
+import app.conduit.android.data.MiniAppFeature
 import app.conduit.android.data.MiniAppLogic
 import app.conduit.android.data.MiniAppRecord
 import app.conduit.android.data.MiniAppStore
@@ -46,6 +47,7 @@ import app.conduit.android.ui.theme.ConduitSettingsCard
 import app.conduit.android.ui.theme.ConduitSpacing
 import app.conduit.android.ui.theme.SettingsNoticeBanner
 import app.conduit.android.ui.theme.SettingsSubpageScaffold
+import app.conduit.android.ui.theme.SettingsToggleRow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -53,7 +55,7 @@ import kotlinx.coroutines.withContext
 /**
  * Settings › Mini apps: every agent-built mini app saved on this phone, with
  * Open, Install app (or Add to home screen on an App Lock dashboard) and Remove, so an app can be found again without
- * scrolling back to the chat that made it.
+ * scrolling back to the chat that made it, and a switch for each phone feature it has asked for.
  */
 @Composable
 fun MiniAppsSettingsScreen(onBack: () -> Unit) {
@@ -158,6 +160,28 @@ private fun MiniAppRow(
                         style = MaterialTheme.typography.bodySmall,
                         color = ConduitColors.TextSecondary,
                     )
+                }
+            }
+            val asked = MiniAppFeature.entries.filter { it.id in record.permissions }
+            if (asked.isNotEmpty()) {
+                Column {
+                    Text(
+                        text = tr("Permissions"),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ConduitColors.TextSecondary,
+                        modifier = Modifier.padding(horizontal = 14.dp), // As the rows below.
+                    )
+                    for (feature in asked) {
+                        SettingsToggleRow(
+                            title = feature.label(),
+                            checked = record.permissions[feature.id] == true,
+                            onCheckedChange = {
+                                if (!MiniAppStore.setPermission(context, record.id, record.instance, feature, it)) {
+                                    onNotice(tr("Couldn’t save that change. Try again.") to true)
+                                }
+                            },
+                        )
+                    }
                 }
             }
             val openButton: @Composable (Modifier) -> Unit = { modifier ->
