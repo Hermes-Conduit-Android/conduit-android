@@ -1,12 +1,16 @@
 package app.conduit.android.launch
 
+import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import app.conduit.android.R
 import app.conduit.android.data.MiniAppRecord
 import app.conduit.android.data.tr
@@ -33,8 +37,11 @@ object MiniAppNotify {
     /** The notification id for [tag]: the same tag replaces the same notification. */
     fun id(record: MiniAppRecord, tag: String): Int = "miniapp:${record.instance}:$tag".hashCode() and 0x7fffffff
 
-    /** Shows or replaces one notification; false when Android refused to post it. */
+    /** Shows or replaces one notification; false when Android hasn't allowed Conduit to post it. */
     fun show(context: Context, record: MiniAppRecord, tag: String, title: String, body: String, fullScreen: Boolean = false): Boolean {
+        val allowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        if (!allowed) return false
         ensureChannel(context, record)
         val open = PendingIntent.getActivity(
             context,
