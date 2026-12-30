@@ -2428,7 +2428,7 @@ class ChatViewModel(
             val bot = ChatWorkstreamsLogic.chatBotFor(_botRoster.value, activeProfile)
             // By its ids alone: anyone can title a chat "Bot Chat".
             if (ChatWorkstreamsLogic.isBotChat(null, bot, trackedSessionIds(), isWorkstream = false)) {
-                if (files.isNotEmpty()) {
+                if (_attachments.value.isNotEmpty()) {
                     return@launch refuse(tr("This bot chat never resets. Remove the attachments to compact it instead."))
                 }
                 if (_source.value.busy) return@launch refuse(tr("Wait for the reply to finish"))

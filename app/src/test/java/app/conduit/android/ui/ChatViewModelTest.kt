@@ -40,8 +40,10 @@ import app.conduit.android.proto.SlashExecResult
 import app.conduit.android.proto.StreamEvent
 import java.nio.file.Files
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
@@ -77,10 +79,13 @@ class ChatViewModelTest {
         HeldSends.clear()
         WaitingApprovalHandoff.clear()
         DiagLog.clear()
+        Compressions.clear()
+        Compressions.scope = CoroutineScope(SupervisorJob() + dispatcher)
     }
     @After fun tearDown() {
         DiagLog.clear()
         WaitingApprovalHandoff.clear()
+        Compressions.clear()
         Dispatchers.resetMain()
     }
 
@@ -1602,6 +1607,27 @@ class ChatViewModelTest {
 
         assertEquals(listOf(live), conn.compressCalls)
         assertTrue(conn.createSessionProfiles.isEmpty())
+    }
+
+    @Test
+    fun `a file added to a Bot Chat while the roster is read is refused, not left behind`() = runTest {
+        val conn = FakeConnection()
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        conn.botRosterGate = gate
+        conn.saved = Credentials("https://hermes.example", AuthMode.Token("tok"), profile = "helper")
+        conn.botRosterResult = botRosterWithCanonical(profile = "helper", canonicalId = stored)
+        val vm = ChatViewModel(conn, ids)
+        vm.onComposerChange("/new")
+        vm.sendComposer()
+        testScheduler.runCurrent()
+
+        vm.addAttachment(newChatAttachment)
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals("/new", vm.composer.value)
+        assertEquals(listOf(newChatAttachment), vm.attachments.value)
+        assertTrue(conn.compressCalls.isEmpty())
     }
 
     @Test
