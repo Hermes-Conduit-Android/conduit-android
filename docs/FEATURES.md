@@ -892,6 +892,26 @@ old for it.
   picture. It is missing on a phone without a camera.
 - `brightness` sets the screen's brightness (`level` from 0 to 1, never fully
   dark) while the app is open, for example to show a code at a till.
+- `notify` shows a notification (`title`, `body`, and `tag`, which `notify` and
+  `dismiss` use to replace or remove that one notification; a page may keep 12
+  showing). Each app has its own notification channel, named after the app, and
+  tapping a notification opens the app. `dismiss` with no tag removes all of
+  the app's notifications. `fullScreen: true` asks to show over the lock screen
+  as well, which is a permission of its own.
+- `remind` sets a reminder at a time (`at` in milliseconds, or `in` seconds
+  from now) with a `title` and `body`, and gives it an id (or takes `id`). Its
+  alarm survives a restart, and when it goes off the app's notification opens
+  the app. `cancelReminder` with that `id` cancels it. `exact: true` asks for an
+  exact alarm, which Android may need to be allowed in Settings first. An app
+  may set 10 reminders and a reminder can be at most a year ahead.
+- `refresh` asks for a background refresh every `minutes` (15 minutes to 24
+  hours; one per app). At each run Conduit opens a hidden copy of the page for
+  a few seconds: it runs its own script, which may notify, dismiss, remind or
+  cancel a reminder, and nothing else of the phone. `cancelRefresh` stops it.
+- `background` keeps the app's page working after the person leaves it, and
+  `foreground` shows an ongoing notification (`title`, `body`) for a task that
+  goes on in the background. Both keep a foreground service running until the
+  page calls the returned function, closes, or loses the permission.
 
 ```js
 if (window.hermes && hermes.device && hermes.device.features.includes('scan')) {
@@ -899,6 +919,9 @@ if (window.hermes && hermes.device && hermes.device.features.includes('scan')) {
   const stop = await hermes.device.brightness({ level: 1 })
   // later
   stop()
+}
+if (hermes.device.features.includes('remind')) {
+  await hermes.device.remind({ in: 600, title: 'Tea', body: 'Take the tea out' })
 }
 ```
 
@@ -920,10 +943,13 @@ without Google's WebView, where using it crashes the app.
 
 The first time an app uses one of these, Conduit asks whether to allow it for
 that app, and keeps the answer with the app. Android then asks for its own
-permission if Conduit doesn't have it yet. After **Deny** the call is
+permission if Conduit doesn't have it yet (notifications for `notify`,
+`remind`, `background` and `foreground`), or opens the Android settings page
+for the switch it needs (exact alarms, full-screen alerts). After **Deny** the call is
 refused with a readable error and the app keeps working; the switch in
 **Settings > What Hermes can see & do > Mini apps** changes it either way, and
-switching it off ends what is running. An update of the app keeps its answers;
+switching it off ends what is running, cancels the reminders and the refresh,
+and removes the notifications. An update of the app keeps its answers;
 removing it, or saving it from another bot's chat, forgets them. As with
 `hermes.ask`, only the app's own top-level page can call it, and not while its
 dashboard is behind App Lock. Pages and frames from elsewhere get no camera,
@@ -997,7 +1023,9 @@ exposure.
 **Settings > What Hermes can see & do > Mini apps** lists every saved app with
 **Open**, **Install app**, today's agent calls, a switch for each phone
 feature the app has asked for, and **Remove app** (a second tap within 5 s
-confirms).
+confirms). Its **Scheduled** section lists every reminder and background
+refresh with **Cancel**, and **Remove app** cancels them all, along with the
+app's notifications.
 
 ### QR pairing scanner
 

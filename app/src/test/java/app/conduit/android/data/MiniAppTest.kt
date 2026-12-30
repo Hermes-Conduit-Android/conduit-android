@@ -168,11 +168,67 @@ class MiniAppTest {
     @Test
     fun thePageLearnsWhatThisPhoneLacks() {
         val all = MiniAppParse.withBridge("<p>x</p>", "B")
-        assertTrue("f=['brightness','scan'],no=[];" in all)
+        assertTrue("f=['brightness','scan','notify','remind','refresh','background','foreground','fullScreen'],no=[]" in all)
         assertFalse("delete window.BarcodeDetector" in all)
         val less = MiniAppParse.withBridge("<p>x</p>", "B", lacking = setOf(MiniAppFeature.SCAN), barcodeDetector = false)
-        assertTrue("f=['brightness','scan'],no=['scan'];" in less)
+        assertTrue("f=['brightness','scan','notify','remind','refresh','background','foreground','fullScreen'],no=['scan']" in less)
         assertTrue("<script>delete window.BarcodeDetector;(function" in less)
+    }
+
+    @Test
+    fun eachCallIsOfferedOnThePermissionItNeeds() {
+        val page = MiniAppParse.withBridge("<p>x</p>", "B")
+        assertTrue(
+            "p=[['brightness','brightness'],['scan','scan'],['notify','notify'],['dismiss','notify'],['remind','remind']," +
+                "['cancelReminder','remind'],['refresh','refresh'],['cancelRefresh','refresh'],['background','background'],['foreground','foreground']];" in page,
+        )
+        assertEquals(MiniAppFeature.NOTIFY, MiniAppFeature.forApi("notify"))
+        assertEquals(MiniAppFeature.NOTIFY, MiniAppFeature.forApi("dismiss"))
+        assertEquals(MiniAppFeature.REMIND, MiniAppFeature.forApi("cancelReminder"))
+        assertEquals(MiniAppFeature.REFRESH, MiniAppFeature.forApi("cancelRefresh"))
+        // The web's own APIs and a permission with no call of its own have no `hermes.device` method.
+        assertNull(MiniAppFeature.forApi("camera"))
+        assertNull(MiniAppFeature.forApi("fullScreen"))
+        assertNull(MiniAppFeature.forApi("nonexistent"))
+        // The geolocation shim reaches the location features by these names.
+        assertEquals(MiniAppFeature.LOCATION, MiniAppFeature.forApi("location"))
+        assertEquals(MiniAppFeature.PRECISE_LOCATION, MiniAppFeature.forApi("preciseLocation"))
+    }
+
+    @Test
+    fun remindersRefreshAndNotificationTagsSurviveTheStore() {
+        val spec = MiniAppParse.parse(page)!!
+        val reminder = MiniAppReminder("tea", 1_800_000_000_000L, "Tea", "Take it out", exact = true, fullScreen = true)
+        val record = MiniAppRecord(
+            spec.id, spec, "dash", "ada", 42L, instance = "ab12cd34",
+            permissions = mapOf("remind" to true, "refresh" to true),
+            reminders = listOf(reminder), refreshMinutes = 30, notifications = listOf("steps", "reminder-tea"),
+        )
+        val decoded = MiniAppCodec.decode(MiniAppCodec.encode(record))!!
+        assertEquals(listOf(reminder), decoded.reminders)
+        assertEquals(30, decoded.refreshMinutes)
+        assertEquals(listOf("steps", "reminder-tea"), decoded.notifications)
+    }
+
+    @Test
+    fun aStoredRecordWithOddSchedulingIsReadSafely() {
+        fun decode(fields: String) = MiniAppCodec.decode("""{"id":"timer","html":"<p>x</p>","instance":"ab12cd34"$fields}""")!!
+        // An app saved before there were any.
+        val old = decode("")
+        assertTrue(old.reminders.isEmpty())
+        assertEquals(0, old.refreshMinutes)
+        assertTrue(old.notifications.isEmpty())
+        val junk = decode(""","reminders":"not a list","refreshMinutes":5,"notifications":["bad tag!",3]""")
+        assertTrue(junk.reminders.isEmpty())
+        assertEquals(0, junk.refreshMinutes)
+        assertTrue(junk.notifications.isEmpty())
+        val entries = decode(
+            ""","reminders":[1,{"id":"bad id","at":1},{"id":"x"},{"id":"ok","at":2000,"title":"T","body":"B"}],"refreshMinutes":99999""",
+        )
+        assertEquals(listOf(MiniAppReminder("ok", 2000, "T", "B")), entries.reminders)
+        assertEquals(0, entries.refreshMinutes)
+        val many = (1..20).joinToString(",") { """{"id":"r$it","at":${1000 + it}}""" }
+        assertEquals(MiniAppLimits.MAX_REMINDERS, decode(""","reminders":[$many]""").reminders.size)
     }
 
     @Test

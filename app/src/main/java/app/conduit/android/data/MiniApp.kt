@@ -4,9 +4,12 @@ import java.security.MessageDigest
 import java.util.Locale
 import java.util.UUID
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
@@ -54,20 +57,57 @@ data class MiniAppRecord(
     val instance: String = "",
     /** The user's answer for each [MiniAppFeature] the page has asked for, by its id. */
     val permissions: Map<String, Boolean> = emptyMap(),
+    /** Reminders the page set that haven't gone off yet, earliest first. */
+    val reminders: List<MiniAppReminder> = emptyList(),
+    /** Minutes between background page refreshes; 0 when none is scheduled. */
+    val refreshMinutes: Int = 0,
+    /** Notification tags the app has showing now. */
+    val notifications: List<String> = emptyList(),
 )
+
+/** A reminder a page set: when it goes off, and what its notification says. */
+data class MiniAppReminder(
+    val id: String,
+    /** Wall-clock time, millis since the epoch. */
+    val at: Long,
+    val title: String,
+    val body: String,
+    /** Asked for an exact alarm; Android may not allow it. */
+    val exact: Boolean = false,
+    /** Asked for a full-screen alert while the phone is locked. */
+    val fullScreen: Boolean = false,
+) {
+    companion object {
+        fun safeId(id: String): Boolean =
+            id.length in 1..MiniAppLimits.MAX_REMINDER_ID && id.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it == '-' || it == '_' }
+    }
+}
 
 /**
  * What a page can use of the phone in Conduit's own viewer once the user
- * allows it: as `hermes.device.<id>`, or through the web's own API ([web]),
- * which is getUserMedia or navigator.geolocation.
+ * allows it: as `hermes.device.<api name>`, or through the web's own API
+ * ([web]), which is getUserMedia or navigator.geolocation.
  */
-enum class MiniAppFeature(val id: String, val web: Boolean = false) {
+enum class MiniAppFeature(
+    val id: String,
+    val web: Boolean = false,
+    /** The names `hermes.device` offers for this permission; the web's own API needs none of its own. */
+    val api: List<String> = listOf(id),
+    /** Keeps going while the app isn't on screen; otherwise leaving pauses it. */
+    val keptWhenLeft: Boolean = false,
+) {
     BRIGHTNESS("brightness"),
     SCAN("scan"),
-    CAMERA("camera", web = true),
-    MICROPHONE("microphone", web = true),
+    CAMERA("camera", web = true, api = emptyList()),
+    MICROPHONE("microphone", web = true, api = emptyList()),
     LOCATION("location", web = true),
     PRECISE_LOCATION("preciseLocation", web = true),
+    NOTIFY("notify", api = listOf("notify", "dismiss")),
+    REMIND("remind", api = listOf("remind", "cancelReminder")),
+    REFRESH("refresh", api = listOf("refresh", "cancelRefresh")),
+    BACKGROUND("background", keptWhenLeft = true),
+    FOREGROUND("foreground", keptWhenLeft = true),
+    FULL_SCREEN("fullScreen", api = emptyList()),
     ;
 
     /** What the user allows, in the question and next to its switch in Settings. */
@@ -78,7 +118,36 @@ enum class MiniAppFeature(val id: String, val web: Boolean = false) {
         MICROPHONE -> tr("Use the microphone")
         LOCATION -> tr("See your approximate location")
         PRECISE_LOCATION -> tr("See your precise location")
+        NOTIFY -> tr("Show notifications")
+        REMIND -> tr("Set reminders")
+        REFRESH -> tr("Refresh in the background")
+        BACKGROUND -> tr("Keep running in the background")
+        FOREGROUND -> tr("Show an ongoing notification")
+        FULL_SCREEN -> tr("Show full-screen alerts")
     }
+
+    companion object {
+        /** The permission behind `hermes.device.<api>`, or null when there is no such call. */
+        fun forApi(api: String): MiniAppFeature? =
+            entries.firstOrNull { api in it.api }
+
+        /** Every `hermes.device` call with the permission it needs, in a fixed order. */
+        val METHODS: List<Pair<String, MiniAppFeature>> =
+            entries.filter { !it.web }.flatMap { f -> f.api.map { it to f } }
+    }
+}
+
+/** What a mini app may schedule or show, so one app can't fill the phone. */
+object MiniAppLimits {
+    const val MAX_REMINDERS = 10
+    const val MAX_NOTIFICATIONS = 12
+    const val MIN_REFRESH_MINUTES = 15
+    const val MAX_REFRESH_MINUTES = 24 * 60
+    const val MAX_TITLE = 100
+    const val MAX_BODY = 1_000
+    const val MAX_TAG = 40
+    const val MAX_REMINDER_ID = 32
+    const val MAX_REMINDER_AHEAD_MS = 366L * 24 * 60 * 60 * 1000
 }
 
 object MiniAppParse {
@@ -242,8 +311,8 @@ object MiniAppParse {
         p[0](m.stops?function(){delete w[m.id];b.postMessage(JSON.stringify({stop:m.id}));}:'value' in m?m.value:m.text);};}
         ${MiniAppPhotos.SCRIPT}
         function send(m,got,lost){return new Promise(function(res,rej){if(!b){rej(new Error("This phone's WebView is too old for this"));return;}m.id=String(++n);w[m.id]=[res,rej,got,lost];b.postMessage(JSON.stringify(m));});}
-        var d={},f=[${ids(MiniAppFeature.entries.filter { !it.web })}],no=[${ids(lacking)}];
-        f.forEach(function(k){d[k]=function(o){return send({device:k,options:o});};});d.features=Object.freeze(b?f.filter(function(k){return no.indexOf(k)<0;}):[]);
+        var d={},f=[${ids(MiniAppFeature.entries.filter { !it.web })}],no=[${ids(lacking)}],p=[${methods()}];
+        p.forEach(function(x){d[x[0]]=function(o){return send({device:x[0],options:o});};});d.features=Object.freeze(b?f.filter(function(k){return no.indexOf(k)<0;}):[]);
         $GEOLOCATION
         window.hermes=Object.freeze({device:Object.freeze(d),maxImages:${MiniAppPhotos.MAX_PHOTOS},ask:function(prompt,o){var m={prompt:String(prompt)};if(!o||o.images==null)return send(m);return photos(o).then(function(l){m.images=l;return send(m);});}});
         var at=0;function own(e){if(e&&e.type==='file')at=Date.now();}
@@ -254,6 +323,9 @@ object MiniAppParse {
     """.trimIndent().replace("\n", "")
 
     private fun ids(features: Collection<MiniAppFeature>) = features.joinToString(",") { "'${it.id}'" }
+
+    /** Each `hermes.device` call and the permission it needs, as JS pairs. */
+    private fun methods() = MiniAppFeature.METHODS.joinToString(",") { (api, feature) -> "['$api','${feature.id}']" }
 
     /**
      * The web's geolocation over the bridge. `enableHighAccuracy` asks for the
@@ -417,6 +489,20 @@ object MiniAppCodec {
         put("sessionTurns", record.sessionTurns)
         put("instance", record.instance)
         put("permissions", buildJsonObject { record.permissions.forEach { (feature, allowed) -> put(feature, allowed) } })
+        put("reminders", buildJsonArray {
+            record.reminders.forEach { r ->
+                add(buildJsonObject {
+                    put("id", r.id)
+                    put("at", r.at)
+                    put("title", r.title)
+                    put("body", r.body)
+                    put("exact", r.exact)
+                    put("fullScreen", r.fullScreen)
+                })
+            }
+        })
+        put("refreshMinutes", record.refreshMinutes)
+        put("notifications", buildJsonArray { record.notifications.forEach { add(JsonPrimitive(it)) } })
     }.toString()
 
     /** The stored page is parsed again, so a record can't hold anything a chat card couldn't. */
@@ -438,6 +524,40 @@ object MiniAppCodec {
             instance = string("instance").orEmpty(),
             permissions = (obj["permissions"] as? JsonObject).orEmpty()
                 .mapNotNull { (feature, answer) -> (answer as? JsonPrimitive)?.booleanOrNull?.let { feature to it } }.toMap(),
+            reminders = decodeReminders(obj["reminders"]),
+            refreshMinutes = string("refreshMinutes")?.toIntOrNull()
+                ?.takeIf { it in MiniAppLimits.MIN_REFRESH_MINUTES..MiniAppLimits.MAX_REFRESH_MINUTES } ?: 0,
+            notifications = decodeNotifications(obj["notifications"]),
         )
     }
+
+    private fun decodeReminders(element: JsonElement?): List<MiniAppReminder> =
+        (element as? JsonArray).orEmpty().mapNotNull { el ->
+            val r = el as? JsonObject ?: return@mapNotNull null
+            fun text(key: String) = (r[key] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
+            val id = text("id")?.takeIf(MiniAppReminder::safeId) ?: return@mapNotNull null
+            val at = (r["at"] as? JsonPrimitive)?.contentOrNull?.toLongOrNull()?.takeIf { it > 0 } ?: return@mapNotNull null
+            MiniAppReminder(
+                id = id,
+                at = at,
+                title = MiniAppParse.cut(text("title").orEmpty(), MiniAppLimits.MAX_TITLE),
+                body = MiniAppParse.cut(text("body").orEmpty(), MiniAppLimits.MAX_BODY),
+                exact = (r["exact"] as? JsonPrimitive)?.booleanOrNull == true,
+                fullScreen = (r["fullScreen"] as? JsonPrimitive)?.booleanOrNull == true,
+            )
+        }.distinctBy { it.id }.take(MiniAppLimits.MAX_REMINDERS)
+
+    private fun decodeNotifications(element: JsonElement?): List<String> =
+        (element as? JsonArray).orEmpty()
+            .mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.contentOrNull?.takeIf(MiniAppNotifyTags::valid) }
+            .distinct().take(MiniAppLimits.MAX_NOTIFICATIONS)
+}
+
+/** What a notification tag may be: short, and part of no other app's state. */
+internal object MiniAppNotifyTags {
+    fun valid(tag: String) = tag.length in 1..MiniAppLimits.MAX_TAG &&
+        tag.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it == '-' || it == '_' || it == '.' }
+
+    /** The tag a reminder's notification carries, so it can be found again. */
+    fun forReminder(reminderId: String) = "reminder-$reminderId"
 }

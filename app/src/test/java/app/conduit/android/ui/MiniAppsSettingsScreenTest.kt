@@ -13,13 +13,16 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import app.conduit.android.data.MiniAppFeature
 import app.conduit.android.data.MiniAppParse
+import app.conduit.android.data.MiniAppReminder
 import app.conduit.android.data.MiniAppStore
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import androidx.compose.ui.test.onFirst
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
@@ -55,5 +58,58 @@ class MiniAppsSettingsScreenTest {
         compose.waitUntil { runCatching { switch.assertIsOff() }.isSuccess }
         assertEquals(mapOf("brightness" to false), MiniAppStore.get(context, "card")!!.permissions)
         assertEquals(emptyMap<String, Boolean>(), MiniAppStore.get(context, "timer")!!.permissions)
+    }
+
+    /** What an app scheduled is listed, and Cancel takes it off the phone. */
+    @Test
+    fun scheduledRemindersAndRefreshesCanBeCancelled() {
+        val card = save("card")
+        MiniAppStore.setPermission(context, "card", card.instance, MiniAppFeature.REMIND, true)
+        MiniAppStore.setPermission(context, "card", card.instance, MiniAppFeature.REFRESH, true)
+        assertTrue(
+            MiniAppStore.putReminder(
+                context, "card", card.instance,
+                MiniAppReminder("tea", System.currentTimeMillis() + 600_000, "Tea", "Take it out"),
+            ) == MiniAppStore.Write.OK,
+        )
+        assertTrue(MiniAppStore.setRefresh(context, "card", card.instance, 90) == MiniAppStore.Write.OK)
+        compose.setContent { ConduitTheme { MiniAppsSettingsScreen(onBack = {}) } }
+        compose.waitUntil { compose.onAllNodesWithText("Scheduled").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Refreshes every 90 minutes"))
+
+        // The reminder goes first, then the refresh.
+        compose.onAllNodesWithText("Cancel").onFirst().performClick()
+        compose.waitUntil { MiniAppStore.get(context, "card")!!.reminders.isEmpty() }
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Refreshes every 90 minutes"))
+        compose.onAllNodesWithText("Cancel").onFirst().performClick()
+        compose.waitUntil { MiniAppStore.get(context, "card")!!.refreshMinutes == 0 }
+    }
+
+    /** Switching a permission off cancels what it scheduled. */
+    @Test
+    fun turningOffRemindersCancelsThem() {
+        val card = save("card")
+        MiniAppStore.setPermission(context, "card", card.instance, MiniAppFeature.REMIND, true)
+        assertTrue(
+            MiniAppStore.putReminder(
+                context, "card", card.instance,
+                MiniAppReminder("tea", System.currentTimeMillis() + 600_000, "Tea", "Take it out"),
+            ) == MiniAppStore.Write.OK,
+        )
+        compose.setContent { ConduitTheme { MiniAppsSettingsScreen(onBack = {}) } }
+        compose.waitUntil { compose.onAllNodesWithText("card").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Set reminders"))
+        val switch = compose.onNodeWithContentDescription("Toggle Set reminders")
+        switch.assertIsOn().performClick()
+        compose.waitUntil { runCatching { switch.assertIsOff() }.isSuccess }
+        assertEquals(emptyList<MiniAppReminder>(), MiniAppStore.get(context, "card")!!.reminders)
+    }
+
+    @Test
+    fun refreshTimesReadAsPeopleSayThem() {
+        assertEquals("Refreshes every 15 minutes", refreshEvery(15))
+        assertEquals("Refreshes every 30 minutes", refreshEvery(30))
+        assertEquals("Refreshes every hour", refreshEvery(60))
+        assertEquals("Refreshes every 24 hours", refreshEvery(24 * 60))
     }
 }

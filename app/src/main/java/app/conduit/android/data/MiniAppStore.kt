@@ -1,6 +1,7 @@
 package app.conduit.android.data
 
 import android.content.Context
+import app.conduit.android.launch.MiniAppScheduling
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -35,6 +36,9 @@ object MiniAppStore {
 
     /** Why [reserveCall] did or didn't reserve a call. */
     enum class Reservation { RESERVED, DAILY_LIMIT, GONE, NOT_SAVED }
+
+    /** Why a change to an app's reminders, refresh or notifications did or didn't happen. */
+    enum class Write { OK, LIMIT, GONE, FAILED }
 
     /** The record read last, by its file's path, time and size: a running app's calls check theirs every second or so. */
     private var lastRead: Pair<String, MiniAppRecord>? = null
@@ -165,7 +169,69 @@ object MiniAppStore {
     @Synchronized
     fun setPermission(context: Context, id: String, instance: String, feature: MiniAppFeature, allowed: Boolean): Boolean {
         val record = get(context, id)?.takeIf { it.instance == instance } ?: return false
-        return write(context, record.copy(permissions = record.permissions + (feature.id to allowed)))
+        if (!write(context, record.copy(permissions = record.permissions + (feature.id to allowed)))) return false
+        // Taking a permission back ends what it scheduled or left showing.
+        if (!allowed) MiniAppScheduling.revoked(context, get(context, id)?.takeIf { it.instance == instance } ?: record, feature)
+        return true
+    }
+
+    /** Adds [reminder], replacing one with the same id, while the app is under its cap. */
+    @Synchronized
+    fun putReminder(context: Context, id: String, instance: String, reminder: MiniAppReminder): Write {
+        val record = get(context, id)?.takeIf { it.instance == instance } ?: return Write.GONE
+        val known = record.reminders.any { it.id == reminder.id }
+        if (!known && record.reminders.size >= MiniAppLimits.MAX_REMINDERS) return Write.LIMIT
+        val reminders = (record.reminders.filter { it.id != reminder.id } + reminder).sortedBy { it.at }
+        return if (write(context, record.copy(reminders = reminders))) Write.OK else Write.FAILED
+    }
+
+    /** Removes and returns the reminder with [reminderId], or null when it isn't set or the write failed. */
+    @Synchronized
+    fun takeReminder(context: Context, id: String, instance: String, reminderId: String): MiniAppReminder? {
+        val record = get(context, id)?.takeIf { it.instance == instance } ?: return null
+        val reminder = record.reminders.firstOrNull { it.id == reminderId } ?: return null
+        return reminder.takeIf { write(context, record.copy(reminders = record.reminders - reminder)) }
+    }
+
+    /** Drops every reminder, for a permission taken back or an app that's going. */
+    @Synchronized
+    fun clearReminders(context: Context, id: String, instance: String): Boolean {
+        val record = get(context, id)?.takeIf { it.instance == instance } ?: return false
+        return record.reminders.isEmpty() || write(context, record.copy(reminders = emptyList()))
+    }
+
+    /** Minutes between background refreshes, or 0 for none. */
+    @Synchronized
+    fun setRefresh(context: Context, id: String, instance: String, minutes: Int): Write {
+        val record = get(context, id)?.takeIf { it.instance == instance } ?: return Write.GONE
+        return if (write(context, record.copy(refreshMinutes = minutes))) Write.OK else Write.FAILED
+    }
+
+    /**
+     * Records a notification the app is showing under [tag]. [capped] keeps
+     * the app under its limit; a reminder's own notification isn't counted.
+     */
+    @Synchronized
+    fun addNotification(context: Context, id: String, instance: String, tag: String, capped: Boolean = true): Write {
+        val record = get(context, id)?.takeIf { it.instance == instance } ?: return Write.GONE
+        if (tag in record.notifications) return Write.OK
+        if (capped && record.notifications.count { !it.startsWith(REMINDER_TAG_PREFIX) } >= MiniAppLimits.MAX_NOTIFICATIONS) return Write.LIMIT
+        return if (write(context, record.copy(notifications = record.notifications + tag))) Write.OK else Write.FAILED
+    }
+
+    /** The app's notification under [tag] is gone. */
+    @Synchronized
+    fun dropNotification(context: Context, id: String, instance: String, tag: String): Boolean {
+        val record = get(context, id)?.takeIf { it.instance == instance } ?: return false
+        if (tag !in record.notifications) return true
+        return write(context, record.copy(notifications = record.notifications - tag))
+    }
+
+    /** Forgets every notification tag, when the permission is taken back. */
+    @Synchronized
+    fun clearNotifications(context: Context, id: String, instance: String): Boolean {
+        val record = get(context, id)?.takeIf { it.instance == instance } ?: return false
+        return record.notifications.isEmpty() || write(context, record.copy(notifications = emptyList()))
     }
 
     /**
@@ -251,4 +317,6 @@ object MiniAppStore {
     private fun leftoverFile(context: Context) = File(File(context.applicationContext.filesDir, DIR), "leftovers.txt")
 
     private fun file(context: Context, id: String) = File(File(context.applicationContext.filesDir, DIR), "$id.json")
+
+    private const val REMINDER_TAG_PREFIX = "reminder-"
 }
