@@ -22,6 +22,7 @@ import kotlin.coroutines.resume
 import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.delay
@@ -61,6 +62,7 @@ class MiniAppDevice(private val activity: Activity, private val loaded: MiniAppR
     private var inFront = false
     private var androidAnswer: CancellableContinuation<Unit>? = null
     private var scanned: CancellableContinuation<String?>? = null
+    private var leaving: Job? = null
 
     /** One message from the page: `{id, device, options}` starts a feature, `{stop: id}` ends what that call started. */
     fun receive(message: JSONObject, reply: (JSONObject) -> Unit) {
@@ -72,12 +74,17 @@ class MiniAppDevice(private val activity: Activity, private val loaded: MiniAppR
             val refused = asking.withLock { refusal(feature) }
             if (refused != null) return@launch reply(failure(call, refused))
             val done = JSONObject().put("id", call).put("ok", true)
-            if (feature == MiniAppFeature.SCAN) return@launch reply(done.put("value", scan() ?: JSONObject.NULL))
-            // The oldest makes room, so a page can't pile them up.
-            end(running.filter { it.feature == feature }.dropLast(if (feature.web) MAX_WATCHES - 1 else 0))
+            if (feature == MiniAppFeature.SCAN) {
+                val code = scan()
+                return@launch reply(lost(feature)?.let { failure(call, it) } ?: done.put("value", code ?: JSONObject.NULL))
+            }
+            val same = running.filter { it.feature == feature }
+            if (!feature.web) end(same)
+            else if (same.size >= MAX_WATCHES) return@launch reply(failure(call, tr("Too many at once. Try again later."), POSITION_UNAVAILABLE))
             val new = Running(feature, call, reply) { start(feature, options) { reply(JSONObject().put("id", call).put("event", it)) } }
             running += new
-            if (resume(new)) reply(done.put("stops", true))
+            reply(done.put("stops", true))
+            resume(new)
         }
     }
 
@@ -87,6 +94,7 @@ class MiniAppDevice(private val activity: Activity, private val loaded: MiniAppR
         if (features.isEmpty() || features.size < request.resources.size) return request.deny()
         calls.launch {
             val refused = asking.withLock { features.firstNotNullOfOrNull { refusal(it) } ?: features.firstNotNullOfOrNull(::lost) }
+                ?: if (scanned != null) tr("Open the app, then try again") else null
             if (refused == null) {
                 capture.allow(features)
                 request.grant(request.resources)
@@ -100,6 +108,7 @@ class MiniAppDevice(private val activity: Activity, private val loaded: MiniAppR
 
     /** The app is on screen (again). */
     fun comeBack() {
+        leaving?.cancel()
         inFront = true
         capture.inFront = true
         stopRevoked()
@@ -112,9 +121,12 @@ class MiniAppDevice(private val activity: Activity, private val loaded: MiniAppR
         capture.inFront = false
         running.forEach(::pause)
         if (capture.allowed.isEmpty()) return
-        calls.launch {
-            delay(LET_GO_MS)
-            if (!inFront && capture.isOn()) reload()
+        leaving = calls.launch {
+            // Twice, for a camera that was only just opening.
+            repeat(2) {
+                delay(LET_GO_MS)
+                if (capture.isOn()) return@launch reload()
+            }
         }
     }
 
@@ -144,14 +156,17 @@ class MiniAppDevice(private val activity: Activity, private val loaded: MiniAppR
 
     /** The scanner closed, with the code it read. */
     fun onScanned(code: String?) {
+        capture.inFront = inFront
         scanned?.takeIf { it.isActive }?.resume(code)
         scanned = null
     }
 
-    private fun resume(one: Running): Boolean {
+    /** Starts [one], or tells the page why it can't now. It is tried again when the user comes back. */
+    private fun resume(one: Running) {
         if (one.stop == null) one.stop = one.start()
-        if (one.stop == null) fail(one, failure(one.call, tr("Location is turned off on this phone."), POSITION_UNAVAILABLE))
-        return one.stop != null
+        if (one.stop != null) return
+        val why = JSONObject().put("code", POSITION_UNAVAILABLE).put("message", tr("Location is turned off on this phone."))
+        one.reply(JSONObject().put("id", one.call).put("event", why))
     }
 
     private fun pause(one: Running) {
@@ -265,6 +280,7 @@ class MiniAppDevice(private val activity: Activity, private val loaded: MiniAppR
         if (scanned != null) return null // A second tap while the scanner opens.
         return suspendCancellableCoroutine {
             scanned = it
+            capture.inFront = false // The next camera to open is the scanner's.
             @Suppress("DEPRECATION")
             activity.startActivityForResult(Intent(activity, MiniAppScanActivity::class.java), REQUEST_SCAN)
         }

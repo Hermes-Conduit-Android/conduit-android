@@ -264,8 +264,8 @@ object MiniAppParse {
         function end(){over=true;clearTimeout(t);if(stop)stop();}
         function fail(c,s){if(over)return;if(once||c===1)end();if(bad)bad({code:c,message:s,PERMISSION_DENIED:1,POSITION_UNAVAILABLE:2,TIMEOUT:3});}
         function wait(){clearTimeout(t);if(o.timeout<Infinity)t=setTimeout(function(){fail(3,'Timeout expired');},Math.max(0,o.timeout));}
-        function go(k){send({device:k},function(p){if(over)return;once?end():wait();ok(p);},
-        function(e){k==='location'||e.code!==1||over?fail(e.code,e.message):go('location');})
+        function go(k){send({device:k},function(p){if(over)return;if(p.code){fail(p.code,p.message);return;}once?end():wait();ok(p);},
+        function(e){k==='location'||e.code!==1||over?fail(e.code,e.message):(clearTimeout(t),go('location'));})
         .then(function(s){stop=s;over?s():wait();});}
         go(o.enableHighAccuracy?'${MiniAppFeature.PRECISE_LOCATION.id}':'${MiniAppFeature.LOCATION.id}');return end;}
         var ps={},pn=0;

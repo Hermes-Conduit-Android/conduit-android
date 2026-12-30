@@ -757,7 +757,7 @@ class MiniAppActivityTest {
         val before = loads(view)
         ReflectionHelpers.callInstanceMethod<Unit>(this, "onStop")
         whileAway()
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(3))
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(5))
         return loads(view) !== before
     }
 
@@ -881,7 +881,51 @@ class MiniAppActivityTest {
         grantAndroid(Manifest.permission.CAMERA)
         activity.capture(VIDEO)
         waitUntil { granted.size == 1 }
-        assertTrue(activity.reloadsWhenLeft { activity.cameraWatcher.onCameraUnavailable("0") })
+        // It opens after the first look.
+        assertTrue(activity.reloadsWhenLeft { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(2_500)); activity.cameraWatcher.onCameraUnavailable("0") })
+    }
+
+    @Test
+    fun comingBackGivesAPageItsWholeTimeAgain() {
+        val activity = runningApp()
+        allow(MiniAppFeature.CAMERA)
+        grantAndroid(Manifest.permission.CAMERA)
+        activity.capture(VIDEO)
+        waitUntil { granted.size == 1 }
+        activity.cameraWatcher.onCameraUnavailable("0")
+        val view = webView(activity.window.decorView)!!
+        val before = loads(view)
+        ReflectionHelpers.callInstanceMethod<Unit>(activity, "onStop")
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1_500))
+        ReflectionHelpers.callInstanceMethod<Unit>(activity, "onStart")
+        ReflectionHelpers.callInstanceMethod<Unit>(activity, "onStop")
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1_500))
+        assertTrue(loads(view) === before)
+    }
+
+    @Test
+    fun theScannersCameraIsntThePages() {
+        shadowOf(context.packageManager).setSystemFeature(PackageManager.FEATURE_CAMERA_ANY, true)
+        val activity = runningApp()
+        allow(MiniAppFeature.CAMERA, MiniAppFeature.SCAN)
+        grantAndroid(Manifest.permission.CAMERA)
+        activity.capture(VIDEO)
+        waitUntil { granted.size == 1 }
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(5))
+        activity.page("""{"id":"1","device":"scan"}""")
+        shadowOf(Looper.getMainLooper()).idle()
+        val scanner = shadowOf(activity).nextStartedActivityForResult.intent
+        activity.cameraWatcher.onCameraUnavailable("0")
+        // The page gets none of its own meanwhile, since nobody could tell the two apart.
+        activity.capture(VIDEO)
+        waitUntil { granted.size == 2 }
+        assertEquals(emptyList<String>(), granted.last())
+        assertFalse(activity.reloadsWhenLeft())
+        // Taken back while the scanner is open: no code.
+        MiniAppStore.setPermission(context, "timer", saved.instance, MiniAppFeature.SCAN, false)
+        shadowOf(activity).receiveResult(scanner, Activity.RESULT_OK, Intent().putExtra(MiniAppScanActivity.EXTRA_CODE, "3017620422003"))
+        waitUntil { replies.size == 1 }
+        assertFalse(replies.single().getBoolean("ok"))
     }
 
     @Test
@@ -1012,10 +1056,11 @@ class MiniAppActivityTest {
         val activity = runningWithLocation(MiniAppFeature.PRECISE_LOCATION)
         for (id in 1..12) activity.page("""{"id":"$id","device":"preciseLocation"}""")
         waitUntil { replies.size == 12 }
+        assertEquals((9..12).map { """{"id":"$it","ok":false,"text":"Too many at once. Try again later.","code":2}""" }, replies.drop(8).map { "$it" })
         assertEquals(8, locations.getLocationUpdateListeners(LocationManager.FUSED_PROVIDER).size)
         replies.clear()
         moveTo(1.0, 1.0)
-        assertEquals((5..12).map { "$it" }, replies.map { it.getString("id") }.sortedBy { it.toInt() })
+        assertEquals((1..8).map { "$it" }, replies.map { it.getString("id") }.sortedBy { it.toInt() })
     }
 
     @Test
@@ -1024,8 +1069,14 @@ class MiniAppActivityTest {
         listOf(LocationManager.FUSED_PROVIDER, LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
             .forEach { locations.setProviderEnabled(it, false) }
         activity.page("""{"id":"1","device":"location"}""")
-        waitUntil { replies.size == 1 }
-        assertEquals("""{"id":"1","ok":false,"text":"Location is turned off on this phone.","code":2}""", replies.single().toString())
+        waitUntil { replies.size == 2 }
+        assertEquals("""{"id":"1","event":{"code":2,"message":"Location is turned off on this phone."}}""", replies.last().toString())
+        // Turned on meanwhile, it goes on when the user comes back.
+        ReflectionHelpers.callInstanceMethod<Unit>(activity, "onStop")
+        locations.setProviderEnabled(LocationManager.FUSED_PROVIDER, true)
+        ReflectionHelpers.callInstanceMethod<Unit>(activity, "onStart")
+        moveTo(51.507351, -0.127758)
+        assertEquals(51.51, replies.last().getJSONObject("event").getJSONObject("coords").getDouble("latitude"), 0.0)
     }
 
     @Test

@@ -25,7 +25,7 @@ internal class MiniAppCapture(activity: Activity) {
 
     private val watcher = object : CameraManager.AvailabilityCallback() {
         override fun onCameraUnavailable(cameraId: String) {
-            // Once the app is left, a camera that opens is another app's, unless the page was only just given one.
+            // Once the app is left, a camera that opens isn't the page's, unless it was only just given one.
             if (inFront || SystemClock.elapsedRealtime() - givenAt < OPENING_MS) openCameras += cameraId
         }
 
