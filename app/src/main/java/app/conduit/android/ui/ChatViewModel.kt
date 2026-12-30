@@ -609,6 +609,8 @@ class ChatViewModel(
     /** The bot roster @mentions resolve against, read when the chat opens. */
     @Volatile private var mentionRoster: List<app.conduit.android.proto.BotProfile> = emptyList()
     @Volatile private var liveRosterLoaded: Boolean = false
+    private var rosterRead: Job? = null
+    private var startingOver: Job? = null
     @Volatile private var liveModelCatalogLoaded: Boolean = false
 
     private data class PendingSessionModel(val provider: String, val model: String, val prevProvider: String, val prevModel: String, val prevKnown: Boolean, val dashboardId: String?)
@@ -1073,6 +1075,7 @@ class ChatViewModel(
             // A slash command runs as typed: the reply and any pending screenshot stay waiting.
             // As iOS, a submitted draft's staged files do not go with it.
             app.conduit.android.location.LocationHooks.messageSent?.invoke()
+            if (slash.name in START_OVER_COMMANDS) return startOver()
             _attachments.value.forEach { AttachmentStaging.delete(it) }
             _attachments.value = emptyList()
             runSlash(slash)
@@ -1100,7 +1103,7 @@ class ChatViewModel(
         ChatGuidance.middlewareAnnotation(text, dashboardIdProvider(), _source.value.messages) ?: text
 
     private fun loadMentionRoster() {
-        viewModelScope.launch {
+        rosterRead = viewModelScope.launch {
             try {
                 showRoster(connection.botRoster() ?: return@launch)
             } catch (e: CancellationException) {
@@ -1703,9 +1706,9 @@ class ChatViewModel(
      * Interrupt stops the turn and sends the words as a new one.
      */
     fun submitInMode(text: String, mode: BusyInputMode) {
-        if (_attachments.value.isEmpty()) {
-            Parse.parseSlashCommand(text)?.let { return runSlash(it) }
-        }
+        val slash = Parse.parseSlashCommand(text)
+        if (slash?.name in START_OVER_COMMANDS) return startOver()
+        if (slash != null && _attachments.value.isEmpty()) return runSlash(slash)
         when (mode) {
             BusyInputMode.Steer -> steer(text)
             BusyInputMode.Queue -> queue(text)
@@ -2400,6 +2403,52 @@ class ChatViewModel(
         }
         applyImmediate { it.copy(busy = true) }
         viewModelScope.launch { deliverHeld(batch, target) }
+    }
+
+    /**
+     * `/new`, `/reset` and `/clear` (iOS `executeSlashCommand`): a new chat,
+     * except in a Bot Chat. That is one continuous conversation, so it is
+     * compacted instead. The draft and its files stay if nothing was done.
+     */
+    private fun startOver() {
+        if (startingOver?.isActive == true) return
+        startingOver = viewModelScope.launch {
+            fun refuse(why: String) = applyImmediate { it.copy(error = why) }
+            if (connection.state.value != SocketState.Open) {
+                return@launch refuse(tr("Reconnect to Hermes to change this conversation."))
+            }
+            val draft = _composer.value
+            val files = _attachments.value
+            fun clearDraft() {
+                if (_composer.value == draft) setComposer("")
+            }
+            // Without the roster a Bot Chat looks like any other: read it again if that failed.
+            if (!liveRosterLoaded && rosterRead?.isActive != true) loadMentionRoster()
+            rosterRead?.join()
+            val bot = ChatWorkstreamsLogic.chatBotFor(_botRoster.value, activeProfile)
+            // By its ids alone: anyone can title a chat "Bot Chat".
+            if (ChatWorkstreamsLogic.isBotChat(null, bot, trackedSessionIds(), isWorkstream = false)) {
+                if (files.isNotEmpty()) {
+                    return@launch refuse(tr("This bot chat never resets. Remove the attachments to compact it instead."))
+                }
+                if (_source.value.busy) return@launch refuse(tr("Wait for the reply to finish"))
+                if (!canCompress || _loading.value) return@launch refuse(tr("This chat can't be compacted right now."))
+                clearDraft()
+                appendSlashNote(tr("Bot chats never reset, so this one is compacted instead: Hermes carries on from a summary with fresh context, and keeps its memory and skills. For a separate chat, start one in Chats."))
+                return@launch compressNow()
+            }
+            val created = try {
+                connection.createSession(activeProfile)
+            } catch (t: CancellationException) {
+                throw t
+            } catch (t: Throwable) {
+                return@launch refuse(dashboardErrorMessage(t))
+            }
+            files.forEach { AttachmentStaging.delete(it) }
+            _attachments.value -= files.toSet()
+            clearDraft()
+            _openChat.emit(created.stored.ifBlank { created.live.orEmpty() })
+        }
     }
 
     /** Run a slash command and apply its action (print, send, prefill, or alias; iOS `handleSlashResult`). */
@@ -4031,6 +4080,7 @@ class ChatViewModel(
         val APPROVAL_CHOICES = ChatReducer.APPROVAL_CHOICES
 
         private const val MAX_SLASH_ALIAS_DEPTH = 4
+        private val START_OVER_COMMANDS = setOf("new", "reset", "clear")
 
         /** `UNKNOWN_OPERATION`: Hermes no longer waits on that connect card (`tui_gateway/connector_refusals.py`). */
         private const val UNKNOWN_OPERATION_CODE = 4004

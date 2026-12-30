@@ -1256,6 +1256,11 @@ approvals, clarify cards, attachments, quote/react/copy, branch/retry/pin,
 and the context meter) is covered in the [README](../README.md) feature list
 and the [wire-protocol notes](protocol/plan2.md).
 
+`/new`, `/reset`, and `/clear` start a new chat with the same profile. A Bot
+Chat is one continuous conversation, so there they compact the same chat
+instead and say so. With attachments waiting in a Bot Chat, or when it can't
+be compacted yet, nothing happens and the draft stays.
+
 ### Tasks: Kanban boards and scheduled jobs
 
 The **Tasks** tab is split into **Kanban** and **Scheduled Jobs**.

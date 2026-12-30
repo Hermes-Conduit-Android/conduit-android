@@ -194,6 +194,7 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
     var profilesResult: List<String> = listOf("default")
     var botRosterResult: app.conduit.android.proto.BotRosterSnapshot? = null
     var botRosterError: Throwable? = null
+    var botRosterGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
     val botAvatars = mutableMapOf<String, ByteArray>()
     var sessionsError: Throwable? = null
     var sessionsCalls = 0
@@ -261,8 +262,11 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
         sessionsError?.let { throw it }
         return profileChatsResult[profile].orEmpty().take(limit)
     }
-    override suspend fun botRoster(): app.conduit.android.proto.BotRosterSnapshot? =
-        botRosterError?.let { throw it } ?: botRosterResult
+    override suspend fun botRoster(): app.conduit.android.proto.BotRosterSnapshot? {
+        botRosterGate?.await()
+        botRosterError?.let { throw it }
+        return botRosterResult
+    }
     override val botRosters = MutableSharedFlow<app.conduit.android.proto.BotRosterSnapshot>(extraBufferCapacity = 8)
     override suspend fun botAvatar(name: String): ByteArray? = botAvatars[name]
     override suspend fun modelDefaults(): app.conduit.android.data.ProfileModelDefaults? {
@@ -287,12 +291,17 @@ class FakeConnection(val signInError: Throwable? = null) : ConduitConnection {
     var createSessionError: Throwable? = null
     var createSessionResult: ChatIds = ChatIds(live = "live-new", stored = "stored-new")
     var createSessionGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+    val createSessionProfiles = mutableListOf<String?>()
 
-    override suspend fun createSession(): ChatIds {
+    override suspend fun createSession(): ChatIds = createSession(profile = null)
+
+    override suspend fun createSession(profile: String?): ChatIds {
+        createSessionProfiles += profile
         createSessionGate?.await()
         createSessionError?.let { throw it }
         return createSessionResult
     }
+
 
     override suspend fun resume(stored: String, profile: String?, expectedGeneration: Int?): Resumed {
         resumeCalls += stored
