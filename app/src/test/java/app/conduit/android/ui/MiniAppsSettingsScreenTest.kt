@@ -51,8 +51,9 @@ class MiniAppsSettingsScreenTest {
         compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(label))
         val switch = compose.onNodeWithContentDescription("Toggle $label")
         switch.assertIsOn().performClick()
-        compose.waitUntil { MiniAppStore.get(context, "card")!!.permissions["brightness"] == false }
-        switch.assertIsOff()
+        // The screen reads the saved apps again in the background.
+        compose.waitUntil { runCatching { switch.assertIsOff() }.isSuccess }
+        assertEquals(mapOf("brightness" to false), MiniAppStore.get(context, "card")!!.permissions)
         assertEquals(emptyMap<String, Boolean>(), MiniAppStore.get(context, "timer")!!.permissions)
     }
 }
