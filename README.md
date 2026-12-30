@@ -31,7 +31,7 @@ cloud and no account.
 - **Your server, your data.** Conduit connects to the Hermes dashboard you
   run. Your chats, files and history stay on your machine.
 - **A cast of bots.** Every Hermes profile becomes a bot with its own
-  portrait, personality and chats. Meet Atlas, Nova, Quill, Sage and
+  portrait, personality and chats. Meet Conduit-chan, Mira, Piko, Riri and
   Default in the screenshots below — switch in a tap, or put them in one
   group room.
 - **Pulse** brings things up as cards from your own chats: morning briefs,
