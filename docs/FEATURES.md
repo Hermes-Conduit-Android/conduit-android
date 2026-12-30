@@ -866,10 +866,12 @@ photo.onchange = async () => {
 </script>
 ```
 
-In Conduit's viewer a file input opens Android's photo picker, or the camera
-app when it has `capture` (Conduit asks for camera access the first time). It
-offers photos only, and only the app's own page can open it, not an iframe.
-Each photo is made smaller on the phone, to 2,048 pixels on its longest side,
+In Conduit's viewer a file input for images opens Android's photo picker; any
+other type, or several files at once, opens Android's file picker. With
+`capture` the camera app takes a photo or records a video (Conduit asks for
+camera access first, and for the microphone to record). Only the app's own
+page can open a file input, not an iframe. Each photo passed to the agent is
+made smaller on the phone, to 2,048 pixels on its longest side,
 and written out again as a JPEG, so its location and other details aren't
 sent. The page itself gets the original file, including any location in it;
 Hermes gets the copy without it. A photo that is still over 4 MB or that the
@@ -918,6 +920,27 @@ seconds is loaded again. A page should use `scan` rather than the web's
 `BarcodeDetector`, which old WebViews lack. Conduit removes it on phones
 without Google's WebView, where using it crashes the app.
 
+The clipboard, sharing and saving work in the viewer too:
+
+- `navigator.clipboard.readText()` and `writeText(text)` ask once per app to
+  use the clipboard. Reading only works just after a tap on the app, and only
+  while it is open on screen; writing needs no tap but the app must be open.
+- `navigator.share({ text, title, files })` opens Android's share sheet with
+  the text and files (`navigator.canShare` says it is there). Conduit copies
+  the page's files into its cache for the share and deletes them when the app
+  closes.
+- `hermes.files.save(blobOrFile, 'name.csv')`, or tapping
+  `<a download href="blob:...">`, saves through Android's **Save to** picker,
+  and so does an http(s) download link (fetched by Conduit). Files stream in
+  chunks, so a large file is not held in memory or refused. Sharing also asks
+  the user where files go, through the share sheet.
+- `hermes.shared()` gives `{ text, files }` the user shared to the app, or
+  `null`, and each file has `blob()`. It asks once per app whether it may
+  receive shares; after that the app is listed under **Mini app** in Android's
+  share sheet, and picking it opens the app with what was shared. Only files
+  with `content://` links are passed on, and an app on a locked dashboard is
+  not listed.
+
 The first time an app uses one of these, Conduit asks whether to allow it for
 that app, and keeps the answer with the app. Android then asks for its own
 permission if Conduit doesn't have it yet. After **Deny** the call is
@@ -933,7 +956,8 @@ checking that they are there (an old WebView has no `wakeLock`).
 
 An installed copy has no `hermes.device`: its address in Chrome doesn't prove
 that Conduit served the page (see the known limit below), so what the person
-allowed the app could reach another app on the phone.
+allowed the app could reach another app on the phone. Chrome's own file
+picker, downloads, share sheet and clipboard apply there.
 
 **Install app** makes the mini app a real Android app through Chrome.
 Conduit runs a small web server on the phone's loopback address only
