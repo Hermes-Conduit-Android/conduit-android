@@ -912,6 +912,15 @@ old for it.
   `foreground` shows an ongoing notification (`title`, `body`) for a task that
   goes on in the background. Both keep a foreground service running until the
   page calls the returned function, closes, or loses the permission.
+- `overlay` puts a small text (`text`) over other apps until the page calls
+  the returned function or closes, and it can be dragged around. Android asks
+  for Conduit to be allowed to draw over other apps the first time.
+- `notifications` lists what other apps are showing now (`app`, `package`,
+  `title`, `text`, `time`), up to 50. Android keeps this shut until notification
+  access is turned on for Conduit in Settings.
+- `dnd` reads Do Not Disturb and `dnd({ mode })` sets it: `all`, `priority`,
+  `alarms` or `none`. Android asks for Conduit to be allowed to change Do Not
+  Disturb the first time.
 
 ```js
 if (window.hermes && hermes.device && hermes.device.features.includes('scan')) {
@@ -945,7 +954,8 @@ The first time an app uses one of these, Conduit asks whether to allow it for
 that app, and keeps the answer with the app. Android then asks for its own
 permission if Conduit doesn't have it yet (notifications for `notify`,
 `remind`, `background` and `foreground`), or opens the Android settings page
-for the switch it needs (exact alarms, full-screen alerts). After **Deny** the call is
+for the switch it needs (exact alarms, full-screen alerts, drawing over other apps, reading
+notifications, Do Not Disturb). After **Deny** the call is
 refused with a readable error and the app keeps working; the switch in
 **Settings > What Hermes can see & do > Mini apps** changes it either way, and
 switching it off ends what is running, cancels the reminders and the refresh,

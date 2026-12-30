@@ -116,7 +116,8 @@ class MiniAppGuidanceTest {
         for (part in listOf(
             "hermes.device.notify", "hermes.device.dismiss", "hermes.device.remind", "hermes.device.cancelReminder",
             "hermes.device.refresh", "hermes.device.cancelRefresh", "hermes.device.background", "hermes.device.foreground",
-            "fullScreen: true", "exact: true", "'notify'", "'refresh'",
+            "hermes.device.overlay", "hermes.device.notifications", "hermes.device.dnd",
+            "fullScreen: true", "exact: true", "'notify'", "'refresh'", "'overlay'", "'dnd'",
         )) {
             assertTrue(part, part in guide)
         }
