@@ -2554,6 +2554,17 @@ call, and declining or missing is reported to the host so the chat's next
 turn hears about it. Conduit is **incoming-only**: it never places
 outgoing Telecom calls.
 
+An answered call opens with why Hermes rang: its reason, or how the job ended
+and what the chat's last reply said. A live voice says it in its own words;
+Classic reads it before it starts listening (Local Live uses Classic for these
+calls). A call about an approval or a question says what Hermes waits on and
+to answer it in the chat; it cannot take the answer by voice. While a call, or
+a voice conversation you started, is on, Conduit tells the host, which then
+does not ring over it. A host that does not take this at once is asked quickly
+up to 15 more times, then every 30 seconds. The host counts a ring as answered
+only within 60 seconds of placing it, so a very late answer can still be logged
+as missed.
+
 **Call a Bot** starts an in-app voice conversation with a chosen bot
 (without an outgoing Telecom call) from Assistant, automation apps, or
 `conduit://widget/v1/call?profile=<name>` (see "App shortcuts and

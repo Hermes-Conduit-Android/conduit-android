@@ -706,6 +706,7 @@
     <string name="l_2ecb584e4dda" formatted="false">"Browser sign-in was cancelled."</string>
     <string name="l_2edf5461af4b" formatted="false">"Hermes did not start GPT-Live on the ChatGPT subscription, so Conduit did not connect."</string>
     <string name="l_2ee5e844882e" formatted="false">"This Hermes has no helper model slots."</string>
+    <string name="l_2eefc5d171b5" formatted="false">"Hi, it's Hermes."</string>
     <string name="l_2f077421dd1f" formatted="false">"Live Page"</string>
     <string name="l_2f282dabaa38" formatted="false">"Facts every member should keep in mind"</string>
     <string name="l_2f2e89d6027c" formatted="false">"Update Hermes to browse and install skills from the hub."</string>
@@ -1557,6 +1558,7 @@
     <string name="l_6a6fee240369" formatted="false">"The host's answer couldn't be read. Update the Conduit plugin and try again."</string>
     <string name="l_6a72085653e4" formatted="false">"All"</string>
     <string name="l_6a76cd5e945e" formatted="false">"Every hour"</string>
+    <string name="l_6a7fdfe51ab8" formatted="false">"Hi, it's %s."</string>
     <string name="l_6a978bb57a60" formatted="false">"Your job ended."</string>
     <string name="l_6a97f0474c13" formatted="false">"Running %s…"</string>
     <string name="l_6a9f6c3fff95" formatted="false">"passed"</string>

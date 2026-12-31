@@ -104,6 +104,8 @@ import app.conduit.android.launch.PendingVoiceLaunch
 import app.conduit.android.launch.SharedPictureKind
 import app.conduit.android.data.trf
 import app.conduit.android.proto.ApprovalStatus
+import app.conduit.android.proto.HermesCallCopy
+import app.conduit.android.proto.HermesCallOpening
 import app.conduit.android.ui.theme.ClampedFontScale
 import app.conduit.android.ui.theme.ConduitBackdrop
 import app.conduit.android.ui.theme.ConduitColors
@@ -189,9 +191,18 @@ internal fun createVoiceCall(
     answeredCall: AnsweredCall? = null,
     onEnded: () -> Unit = {},
 ): VoiceCall {
-    val mode = app.voicePrefs.voiceMode
+    val mode = app.voicePrefs.voiceMode.forCall(answeredCall)
     val liveProvider = mode.liveProvider
     val chatPort = ChatVoicePort(viewModel)
+    // Made once for the call, from the chat it opened: a new controller keeps what was said of it.
+    val opening = answeredCall?.let { call ->
+        call.opening ?: HermesCallOpening(
+            kind = call.ring.call.kind,
+            title = call.ring.call.title ?: viewModel.title.value,
+            result = viewModel.state.value.let { HermesCallOpening.jobResult(call.ring.call.kind, it.messages, it.busy) },
+            reason = call.ring.call.reason,
+        ).also { call.opening = it }
+    }
     return if (mode == VoiceMode.LocalLive) {
         // Before the provider check: Local Live has no live provider (it runs its own session).
         LocalLiveConversationController(
@@ -220,6 +231,7 @@ internal fun createVoiceCall(
             personality = { app.geminiLiveTokens.personality(viewModel.activeProfile) },
             languageTag = { java.util.Locale.getDefault().toLanguageTag() },
             isCallFromHermes = answeredCall != null,
+            callOpening = opening,
             pendingPictureKind = pendingPictureKind,
             isAttended = { app.hasForegroundActivity() || answeredCall?.connection != null },
             onEnded = onEnded,
@@ -233,11 +245,14 @@ internal fun createVoiceCall(
             languageTag = { java.util.Locale.getDefault().toLanguageTag() },
             openRelay = { listener -> app.openGrokRelay(listener) },
             pendingPictureKind = pendingPictureKind,
+            callOpening = opening,
         )
     } else {
         VoiceConversationController(
             context = context.findActivity() ?: context,
             answeredCall = answeredCall != null,
+            callOpening = opening,
+            callerName = answeredCall?.ring?.botName ?: HermesCallCopy.DEFAULT_NAME,
             prefs = app.voicePrefs,
             backend = { app.voiceBackend },
             chat = ChatVoicePort(viewModel, classic = true),
@@ -245,6 +260,9 @@ internal fun createVoiceCall(
         )
     }
 }
+
+/** A call from Hermes is Classic's in Local Live, which has no model of its own to say why it rang (iOS). */
+private fun VoiceMode.forCall(answered: AnsweredCall?) = if (this == VoiceMode.LocalLive && answered != null) VoiceMode.Classic else this
 
 /**
  * Asks to open the voice conversation as soon as the next chat is on screen
@@ -386,7 +404,7 @@ fun VoiceConversationSheet(
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     val allowedProviders by app.voicePrefs.liveConsent.collectAsStateWithLifecycle()
     // The mode this call runs on: Hermes may change the setting while it goes on.
-    val voiceMode = remember(controller) { app.voicePrefs.voiceMode }
+    val voiceMode = remember(controller) { app.voicePrefs.voiceMode.forCall(answeredCall) }
     val consentNeeded = voiceMode.voiceGoesTo?.takeIf { it !in allowedProviders }
     LaunchedEffect(controller, consentNeeded) {
         if (consentNeeded != null) {
@@ -411,6 +429,16 @@ fun VoiceConversationSheet(
             app.wake.microphoneHeld = false
             VoiceLaunch.active = false
         }
+    }
+    // A conversation the user starts holds calls back too (iOS). An answered call has held them since its answer.
+    val active = controller.isActive
+    DisposableEffect(controller, active) {
+        val ownDashboard = viewModel.pictureOrigin() == app.connection.savedCredentials()?.baseUrl
+        // Not while the consent question or the permission prompt is open: no conversation yet.
+        val release = if (active && answeredCall == null && ownDashboard) {
+            app.callPresence.hold(app.pushService.signedInDashboardId(), viewModel.activeProfile)
+        } else null
+        onDispose { release?.invoke() }
     }
     // Keep phone awake during voice conversations (Settings > Voice > Calls).
     val view = LocalView.current
