@@ -202,6 +202,27 @@ class MiniAppControlsTest {
     }
 
     @Test
+    fun speechThatFinishesJustAsTheAppLeavesIsNotSpokenAgain() {
+        val activity = runningApp()
+        allow(MiniAppFeature.SPEAK)
+        activity.page("""{"id":"1","device":"speak","options":{"text":"hello"}}""")
+        waitUntil { replies.size == 1 }
+        val voice = ShadowTextToSpeech.getLastTextToSpeechInstance()
+        shadowOf(voice).onInitListener.onInit(TextToSpeech.SUCCESS)
+        val listener = shadowOf(voice).utteranceProgressListener!!
+        // The engine finishes on its own thread; the notice reaches the main thread only after the app has left.
+        val engine = Thread { listener.onDone("mini-app") }
+        engine.start()
+        engine.join()
+        ReflectionHelpers.callInstanceMethod<Unit>(activity, "onStop")
+        waitUntil { replies.size == 2 }
+        assertEquals("""{"id":"1","event":{"done":true}}""", replies[1].toString())
+        ReflectionHelpers.callInstanceMethod<Unit>(activity, "onStart")
+        shadowOf(Looper.getMainLooper()).idle()
+        assertSame(voice, ShadowTextToSpeech.getLastTextToSpeechInstance())
+    }
+
+    @Test
     fun aPhoneWithoutASpeechEngineSaysSoAsAnEvent() {
         val activity = runningApp()
         allow(MiniAppFeature.SPEAK)

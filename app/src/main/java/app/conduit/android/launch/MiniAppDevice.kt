@@ -177,7 +177,8 @@ class MiniAppDevice(
     fun leave() {
         inFront = false
         capture.inFront = false
-        running.forEach { if (!it.feature.keptWhenLeft) pause(it) }
+        // A paused stream can end itself (a sentence that just finished), which removes it from the list.
+        running.toList().forEach { if (!it.feature.keptWhenLeft) pause(it) }
         if (capture.allowed.isEmpty()) return
         leaving = calls.launch {
             // Twice, for a camera that was only just opening.

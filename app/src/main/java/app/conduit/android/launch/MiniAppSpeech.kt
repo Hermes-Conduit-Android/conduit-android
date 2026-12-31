@@ -11,6 +11,7 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import app.conduit.android.data.tr
 import app.conduit.android.voice.SpeechRecognizers
+import java.util.concurrent.atomic.AtomicReference
 import org.json.JSONObject
 
 /**
@@ -35,18 +36,27 @@ internal class MiniAppSpeech(private val activity: Activity) {
         val rate = number(options, "rate")
         val pitch = number(options, "pitch")
         var ended = false
+        var told = false
         var engine: TextToSpeech? = null
+        // How the engine finished on its own (empty = done, text = the error), set before the main thread hears of it.
+        val ownEnd = AtomicReference<String?>(null)
         fun release() {
             if (tts === engine) tts = null
             runCatching { engine?.stop() }
             runCatching { engine?.shutdown() }
         }
+        // Tells the page once how the utterance ended and lets the call leave the running list.
+        fun tell(error: String?) {
+            if (told) return
+            told = true
+            if (error != null) send(JSONObject().put("error", error)) else send(JSONObject().put("done", true))
+            finished()
+        }
         fun end(error: String? = null) {
             if (ended) return
             ended = true
             release()
-            if (error != null) send(JSONObject().put("error", error)) else send(JSONObject().put("done", true))
-            finished()
+            tell(error)
         }
         engine = TextToSpeech(activity) { status ->
             val mine = engine
@@ -64,11 +74,16 @@ internal class MiniAppSpeech(private val activity: Activity) {
                     started.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                         // These may arrive on another thread; the call's list of running streams is main-thread only.
                         override fun onStart(utteranceId: String?) = Unit
-                        override fun onDone(utteranceId: String?) = activity.runOnUiThread { end() }
-                        override fun onError(utteranceId: String?) =
-                            activity.runOnUiThread { end(tr("This phone couldn't say that")) }
-                        override fun onError(utteranceId: String?, errorCode: Int) =
-                            activity.runOnUiThread { end(tr("This phone couldn't say that")) }
+                        override fun onDone(utteranceId: String?) {
+                            ownEnd.set("")
+                            activity.runOnUiThread { end() }
+                        }
+                        override fun onError(utteranceId: String?) {
+                            val error = tr("This phone couldn't say that")
+                            ownEnd.set(error)
+                            activity.runOnUiThread { end(error) }
+                        }
+                        override fun onError(utteranceId: String?, errorCode: Int) = onError(utteranceId)
                     })
                     if (started.speak(text, TextToSpeech.QUEUE_FLUSH, null, UTTERANCE) != TextToSpeech.SUCCESS) {
                         end(tr("This phone couldn't say that"))
@@ -78,8 +93,13 @@ internal class MiniAppSpeech(private val activity: Activity) {
         }
         tts = engine
         return {
-            ended = true
-            release()
+            // Stopped for good (the page called stop(), or the permission was taken back). If the engine had
+            // already finished on its own, say so now: the app may leave before that notice reaches this thread.
+            if (!ended) {
+                ended = true
+                release()
+                ownEnd.get()?.let { tell(it.ifEmpty { null }) }
+            }
         }
     }
 
