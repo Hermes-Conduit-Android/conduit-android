@@ -784,7 +784,8 @@ when the action was **Last used**.
 Ask your agent for a small app (a timer, a tracker, a quiz) and it replies
 with one self-contained HTML page in a ```conduit-app fence. No setup on
 the Hermes side: when a message asks for an app (an app word such as
-*app*, *timer* or *tracker* plus a verb such as *make* or *build*), or
+*app*, *timer* or *tracker* plus a verb such as *make* or *build*; the name
+in a bot's tag doesn't count), or
 tweaks one in a chat that already has an app, Conduit appends a short guide
 to the format to that turn, listing the dashboard's saved apps so an edit
 reuses the right id. The guide stays in the transcript but is hidden from

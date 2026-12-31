@@ -154,6 +154,9 @@ object BotMentions {
         return if (at < 0) text else text.substring(0, at)
     }
 
+    /** [text] with only the `@` of each tag left: a bot's name says nothing about what the message asks for. */
+    fun withoutTagNames(text: String): String = mentionScan.replace(text, "@")
+
     /**
      * The composer middleware step: null means "send the text untouched" (no
      * roster, no plausible tag, or nothing resolved). Quoted lines are not

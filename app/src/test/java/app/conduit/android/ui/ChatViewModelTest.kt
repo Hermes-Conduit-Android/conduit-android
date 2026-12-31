@@ -654,6 +654,30 @@ class ChatViewModelTest {
     }
 
     @Test
+    fun `a tagged bot's name and title bring no guide, a request beside the tag does`() = runTest {
+        val roster = BotRosterSnapshot(
+            listOf(BotProfile(name = "sam", botTitle = "Study Tracker"), BotProfile(name = "kim", botTitle = "Make App")),
+        )
+        val ask = "@sam make me a timer app"
+        val ordinary = listOf("@sam good morning", "@kim good morning", "@study-tracker what do I need today?", "@make-app good morning")
+        for (route in listOf<ChatViewModel.(String) -> Unit>({ send(it) }, { sendNotificationReply(it) })) {
+            for (text in ordinary + ask) {
+                val conn = FakeConnection().apply { botRosterResult = roster }
+                val vm = ChatViewModel(conn, ids)
+                advanceUntilIdle()
+                vm.route(text)
+                advanceUntilIdle()
+
+                val sent = conn.sendCalls.single().second
+                val withoutGuide = app.conduit.android.data.ChatGuidance.strippingAnnotation(sent)
+                assertEquals(text, text == ask, withoutGuide != sent)
+                assertTrue(sent, withoutGuide.startsWith("$text\n\n[@mentions resolved"))
+                assertTrue(sent, withoutGuide.endsWith("say so.]"))
+            }
+        }
+    }
+
+    @Test
     fun `sending clears the composer and appends the user message immediately`() = runTest {
         val conn = FakeConnection()
         val vm = ChatViewModel(conn, ids)
