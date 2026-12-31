@@ -1,8 +1,10 @@
 package app.conduit.android.data
 
 import android.content.Context
+import android.net.wifi.WifiManager
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -109,6 +111,7 @@ object MiniAppStore {
         // so it's retired for cleanup before the replacement is written.
         val retiring = existing?.takeIf { !it.profile.equals(asks, ignoreCase = true) }?.let { Leftover(id, it.instance) }
         if (retiring != null && !setLeftover(context, retiring, pending = true)) return null
+        var replaced: MiniAppRecord? = null
         val record = existing?.let {
             if (it.profile.equals(asks, ignoreCase = true)) {
                 it.copy(spec = spec.copy(id = id))
@@ -116,6 +119,7 @@ object MiniAppStore {
                 // A new instance cuts off any page already running (and its in-flight call),
                 // the old profile's chat isn't continued, the folder is given up and the phone's features are asked for again.
                 if (it.folder.isNotEmpty()) releaseFolder(context, it.folder)
+                replaced = it
                 it.copy(
                     spec = spec.copy(id = id), profile = asks, instance = MiniAppParse.newInstance(),
                     sessionId = "", sessionTurns = 0, permissions = emptyMap(), folder = "", wifiSuggestions = emptyList(),
@@ -128,6 +132,7 @@ object MiniAppStore {
             )
         val committed = write(context, record)
         if (!committed && retiring != null) setLeftover(context, retiring, pending = false)
+        if (committed && replaced != null) releaseWifiSuggestions(context, replaced!!)
         return record.takeIf { committed }
     }
 
@@ -218,9 +223,30 @@ object MiniAppStore {
         val gone = file.delete()
         if (gone) {
             saved?.folder?.takeIf { it.isNotEmpty() }?.let { releaseFolder(context, it) }
+            saved?.let { releaseWifiSuggestions(context, it) }
             _revision.value++
         }
         return gone
+    }
+
+    /** Takes this app's Wi-Fi suggestions out of Android when its record is gone; names another app also owns stay. */
+    private fun releaseWifiSuggestions(context: Context, record: MiniAppRecord) {
+        if (record.wifiSuggestions.isEmpty() || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        val sep = '\u0001'
+        fun ssid(key: String): String = key.substringBeforeLast(sep)
+        val others = runCatching { list(context) }
+            .getOrDefault(emptyList())
+            .filter { it.id != record.id && it.instance != record.instance }
+            .flatMap { it.wifiSuggestions }
+            .map(::ssid)
+            .toSet()
+        val names = record.wifiSuggestions.map(::ssid).toSet() - others
+        if (names.isEmpty()) return
+        runCatching {
+            val manager = context.applicationContext.getSystemService(WifiManager::class.java) ?: return
+            val stored = manager.networkSuggestions.orEmpty().filter { it.ssid in names }
+            if (stored.isNotEmpty()) manager.removeNetworkSuggestions(stored)
+        }
     }
 
     /** An app removed from the store whose shortcut or web storage may still need clearing. */

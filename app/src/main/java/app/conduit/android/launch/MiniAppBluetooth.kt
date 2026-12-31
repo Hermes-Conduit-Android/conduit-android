@@ -101,6 +101,7 @@ internal class MiniAppBluetooth(
         var write: CompletableDeferred<Int>? = null
         var subscribed: CompletableDeferred<Int>? = null
         var notify: ((ByteArray) -> Unit)? = null
+        var failed: ((String) -> Unit)? = null
         var readTicket = 0
         var writeTicket = 0
         var subscribedTicket = 0
@@ -116,6 +117,9 @@ internal class MiniAppBluetooth(
         @Synchronized fun tookRead() = readTickets.removeFirstOrNull()
         @Synchronized fun tookWrite() = writeTickets.removeFirstOrNull()
         @Synchronized fun tookDescriptor() = descriptorTickets.removeFirstOrNull()
+        @Synchronized fun dropRead(ticket: Int) { readTickets.remove(ticket) }
+        @Synchronized fun dropWrite(ticket: Int) { writeTickets.remove(ticket) }
+        @Synchronized fun dropDescriptor(ticket: Int) { descriptorTickets.remove(ticket) }
 
         fun fail(message: String) {
             val refusal = MiniAppRefusal(message)
@@ -123,6 +127,8 @@ internal class MiniAppBluetooth(
             read?.completeExceptionally(refusal)
             write?.completeExceptionally(refusal)
             subscribed?.completeExceptionally(refusal)
+            // A stream already listening learns that the connection dropped.
+            failed?.let { notifyError -> failed = null; notifyError(message) }
         }
 
         fun callback() = object : BluetoothGattCallback() {
@@ -381,6 +387,7 @@ internal class MiniAppBluetooth(
         if (session === target) session = null
         target.alive = false
         target.notify = null
+        target.failed = null
         runCatching { target.gatt?.disconnect() }
         runCatching { target.gatt?.close() }
         target.fail(tr("The Bluetooth device disconnected."))
@@ -423,15 +430,20 @@ internal class MiniAppBluetooth(
         val gatt = session.gatt ?: throw MiniAppRefusal(tr("The Bluetooth device disconnected."))
         val answer = CompletableDeferred<ByteArray>()
         session.read = answer
-        session.readTicket = session.nextRead()
+        val ticket = session.nextRead()
+        session.readTicket = ticket
         try {
             val started = try {
                 @Suppress("DEPRECATION")
                 gatt.readCharacteristic(characteristic)
             } catch (_: SecurityException) {
+                session.dropRead(ticket)
                 throw MiniAppRefusal(permissionRefused)
             }
-            if (!started) throw MiniAppRefusal(tr("The Bluetooth device didn't give that."))
+            if (!started) {
+                session.dropRead(ticket)
+                throw MiniAppRefusal(tr("The Bluetooth device didn't give that."))
+            }
             withTimeoutOrNull(OP_TIMEOUT_MS) { answer.await() } ?: throw MiniAppRefusal(tr("The Bluetooth device didn't answer."))
         } finally {
             if (session.read === answer) session.read = null
@@ -443,7 +455,8 @@ internal class MiniAppBluetooth(
         if (bytes.size > MAX_WRITE) throw MiniAppRefusal(tr("That is too much to send at once."))
         val answer = CompletableDeferred<Int>()
         session.write = answer
-        session.writeTicket = session.nextWrite()
+        val writing = session.nextWrite()
+        session.writeTicket = writing
         try {
             val started = try {
                 if (Build.VERSION.SDK_INT >= 33) {
@@ -458,9 +471,13 @@ internal class MiniAppBluetooth(
                     }
                 }
             } catch (_: SecurityException) {
+                session.dropWrite(writing)
                 throw MiniAppRefusal(permissionRefused)
             }
-            if (!started) throw MiniAppRefusal(tr("The Bluetooth device didn't take that."))
+            if (!started) {
+                session.dropWrite(writing)
+                throw MiniAppRefusal(tr("The Bluetooth device didn't take that."))
+            }
             // Android keeps the connection busy until onCharacteristicWrite, with or without a response.
             withTimeoutOrNull(OP_TIMEOUT_MS) { answer.await() } ?: throw MiniAppRefusal(tr("The Bluetooth device didn't answer."))
         } finally {
@@ -486,17 +503,23 @@ internal class MiniAppBluetooth(
                 val target = gatt.getService(serviceUuid)?.getCharacteristic(characteristicUuid)
                     ?: throw MiniAppRefusal(tr("That device doesn't have that characteristic."))
                 opened.notify = { bytes -> if (!closed.get()) emit(send) { it.put("data", MiniAppNet.encode(bytes, encoding)) } }
+                opened.failed = { message -> if (!closed.get()) emit(send) { it.put("error", message) } }
                 gattOps.withLock {
                     val answer = CompletableDeferred<Int>()
                     opened.subscribed = answer
-                    opened.subscribedTicket = opened.nextDescriptor()
+                    val subscribing = opened.nextDescriptor()
+                    opened.subscribedTicket = subscribing
                     try {
                         val started = try {
                             if (!gatt.setCharacteristicNotification(target, true)) false else enableNotifications(gatt, target)
                         } catch (_: SecurityException) {
+                            opened.dropDescriptor(subscribing)
                             throw MiniAppRefusal(permissionRefused)
                         }
-                        if (!started) throw MiniAppRefusal(tr("The Bluetooth device didn't allow that."))
+                        if (!started) {
+                            opened.dropDescriptor(subscribing)
+                            throw MiniAppRefusal(tr("The Bluetooth device didn't allow that."))
+                        }
                         withTimeoutOrNull(OP_TIMEOUT_MS) { answer.await() } ?: throw MiniAppRefusal(tr("The Bluetooth device didn't answer."))
                     } finally {
                         if (opened.subscribed === answer) opened.subscribed = null

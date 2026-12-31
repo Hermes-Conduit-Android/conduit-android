@@ -395,7 +395,7 @@ object MiniAppParse {
         if(b){b.onmessage=function(e){var m;try{m=JSON.parse(e.data);}catch(x){return;}var p=w[m.id];if(!p)return;
         if(m.event){p[2](m.event);return;}
         if(!m.ok){var x=new Error(m.text);x.code=m.code;if(p[2]&&p[4]&&!p[3]){p[2]({error:m.text});return;}if(!p[2])delete w[m.id];(p[3]||p[1])(x);return;}
-        if(m.stops&&p[2]){p[4]=1;p[0](function(){delete w[m.id];b.postMessage(JSON.stringify({stop:m.id}));});return;}
+        if(m.stops){if(p[2])p[4]=1;p[0](function(){delete w[m.id];b.postMessage(JSON.stringify({stop:m.id}));});return;}
         if(!p[2])delete w[m.id];
         p[0]('value' in m?m.value:m.text);};}
         ${MiniAppPhotos.SCRIPT}

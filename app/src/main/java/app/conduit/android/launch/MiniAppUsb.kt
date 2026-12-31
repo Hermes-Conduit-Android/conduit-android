@@ -51,7 +51,8 @@ internal class MiniAppUsb(private val activity: Activity) {
     private val pendingUsb = mutableListOf<() -> Unit>()
     private val pendingMidi = mutableListOf<(String) -> Unit>()
     private var midiGeneration = 0
-    private var stopReason: String? = null
+    private var usbStopReason: String? = null
+    private var midiStopReason: String? = null
     private val midi = mutableMapOf<Int, OpenedMidi>()
     private val midiListeners = mutableListOf<() -> Unit>()
 
@@ -70,7 +71,8 @@ internal class MiniAppUsb(private val activity: Activity) {
             "bulk" -> bulk(options)
             "close" -> {
                 val id = options.optString("id")
-                opened.remove(id)?.let { runCatching { it.connection.close() } }
+                val closed = synchronized(this) { opened.remove(id) }
+                closed?.let { runCatching { it.connection.close() } }
                 JSONObject().put("closed", true)
             }
             else -> throw MiniAppRefusal(tr("Ask to list, open, control, bulk or close USB devices."))
@@ -127,16 +129,22 @@ internal class MiniAppUsb(private val activity: Activity) {
     }
 
     private suspend fun openDevice(options: JSONObject): JSONObject {
-        stopReason = null
+        usbStopReason = null
         val manager = manager()
         val device = device(options) ?: throw MiniAppRefusal(tr("That USB device isn't connected."))
-        opened[address(device)]?.let { return JSONObject().put("id", address(device)).put("interfaces", interfaces(device)) }
+        synchronized(this) { opened[address(device)] }?.let { return JSONObject().put("id", address(device)).put("interfaces", interfaces(device)) }
         if (!manager.hasPermission(device)) {
             val granted = withTimeoutOrNull(PERMISSION_TIMEOUT_MS) { requestPermission(manager, device) } ?: false
-            if (!granted) throw MiniAppRefusal(stopReason ?: tr("You didn't allow that USB device."))
+            if (!granted) throw MiniAppRefusal(usbStopReason ?: tr("You didn't allow that USB device."))
         }
         val connection = manager.openDevice(device) ?: throw MiniAppRefusal(tr("The phone didn't open that USB device."))
-        opened[address(device)] = OpenedUsb(device, connection)
+        synchronized(this) { opened[address(device)] = OpenedUsb(device, connection) }
+        usbStopReason?.let { reason ->
+            // The app left while Android was opening it: don't keep it open.
+            synchronized(this) { opened.remove(address(device)) }
+            runCatching { connection.close() }
+            throw MiniAppRefusal(reason)
+        }
         return JSONObject().put("id", address(device)).put("interfaces", interfaces(device))
     }
 
@@ -164,6 +172,11 @@ internal class MiniAppUsb(private val activity: Activity) {
             }
         }
         ContextCompat.registerReceiver(activity, receiver, IntentFilter(action), ContextCompat.RECEIVER_NOT_EXPORTED)
+        if (ended) {
+            // Stopped between setting up and registering: unregister and don't ask.
+            runCatching { activity.unregisterReceiver(receiver) }
+            return@suspendCancellableCoroutine
+        }
         val pending = PendingIntent.getBroadcast(
             activity,
             0,
@@ -181,7 +194,7 @@ internal class MiniAppUsb(private val activity: Activity) {
         val value = number(options, "value", 0..0xFFFF)
         val index = if (options.has("index")) number(options, "index", 0..0xFFFF) else 0
         val encoding = MiniAppNet.encodingOf(options)
-        val timeout = options.optInt("timeoutMs", 1000).coerceIn(0, 10_000)
+        val timeout = options.optInt("timeoutMs", 1000).coerceIn(1, 10_000)
         if (requestType and UsbConstants.USB_DIR_IN != 0) {
             val length = number(options, "length", 1..MAX_TRANSFER)
             val buffer = ByteArray(length)
@@ -207,7 +220,7 @@ internal class MiniAppUsb(private val activity: Activity) {
     private fun bulk(options: JSONObject): JSONObject {
         val open = opened(options)
         val encoding = MiniAppNet.encodingOf(options)
-        val timeout = options.optInt("timeoutMs", 1000).coerceIn(0, 10_000)
+        val timeout = options.optInt("timeoutMs", 1000).coerceIn(1, 10_000)
         val endpointAddress = number(options, "endpoint", 0..255)
         val writeEndpoint = endpoint(open.device, endpointAddress)
         val readAddress = if (options.has("readEndpoint")) number(options, "readEndpoint", 0..255) else null
@@ -248,7 +261,7 @@ internal class MiniAppUsb(private val activity: Activity) {
     private fun opened(options: JSONObject): OpenedUsb {
         val id = options.optString("id")
         if (id.isEmpty()) throw MiniAppRefusal(tr("Open the USB device first."))
-        return opened[id] ?: throw MiniAppRefusal(tr("Open the USB device first."))
+        return synchronized(this) { opened[id] } ?: throw MiniAppRefusal(tr("Open the USB device first."))
     }
 
     private fun device(options: JSONObject): UsbDevice? {
@@ -300,7 +313,8 @@ internal class MiniAppUsb(private val activity: Activity) {
         "send" -> send(options)
         "close" -> {
             val id = id(options)
-            midi.remove(id)?.let { close(it) }
+            val closed = synchronized(this) { midi.remove(id) }
+            closed?.let { close(it) }
             JSONObject().put("closed", true)
         }
         else -> throw MiniAppRefusal(tr("Ask to list, send or close MIDI devices."))
@@ -316,9 +330,16 @@ internal class MiniAppUsb(private val activity: Activity) {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         var port: MidiOutputPort? = null
         var receiver: MidiReceiver? = null
+        val generation = midiGeneration
         scope.launch {
             try {
-                val device = open(manager, info).device
+                val openedDevice = open(manager, info)
+                if (closed.get() || generation != midiGeneration) {
+                    synchronized(this@MiniAppUsb) { midi.remove(info.id, openedDevice) }
+                    close(openedDevice)
+                    return@launch
+                }
+                val device = openedDevice.device
                 val receiverFor = object : MidiReceiver() {
                     override fun onSend(msg: ByteArray, offset: Int, count: Int, timestamp: Long) {
                         if (closed.get()) return
@@ -345,7 +366,7 @@ internal class MiniAppUsb(private val activity: Activity) {
                 runCatching { port?.close() }
             }
         }
-        midiListeners += stop
+        synchronized(this) { midiListeners += stop }
         return stop
     }
 
@@ -377,20 +398,24 @@ internal class MiniAppUsb(private val activity: Activity) {
         .put("outputs", info.inputPortCount)
 
     private suspend fun open(manager: MidiManager, info: MidiDeviceInfo): OpenedMidi {
-        midi[info.id]?.let { return it }
-        stopReason = null
+        synchronized(this) { midi[info.id] }?.let { return it }
+        midiStopReason = null
         val generation = midiGeneration
         val device = suspendCancellableCoroutine<MidiDevice> { result ->
             var done = false
             lateinit var cancel: (String) -> Unit
             fun finish(opened: MidiDevice?, reason: String?) {
-                if (done) return
+                if (done) {
+                    // A handle that arrives after cancellation or stop is closed here.
+                    opened?.let { runCatching { it.close() } }
+                    return
+                }
                 done = true
                 synchronized(this@MiniAppUsb) { pendingMidi -= cancel }
                 if (!result.isActive || generation != midiGeneration) {
                     // The app left or lost MIDI while Android was opening it: close what arrived.
                     opened?.let { runCatching { it.close() } }
-                    if (result.isActive) result.resumeWithException(MiniAppRefusal(stopReason ?: tr("Open the app, then try again")))
+                    if (result.isActive) result.resumeWithException(MiniAppRefusal(midiStopReason ?: tr("Open the app, then try again")))
                     return
                 }
                 if (opened == null) result.resumeWithException(MiniAppRefusal(reason ?: tr("The phone didn't open that MIDI device.")))
@@ -398,11 +423,15 @@ internal class MiniAppUsb(private val activity: Activity) {
             }
             cancel = { reason -> finish(null, reason) }
             synchronized(this@MiniAppUsb) { pendingMidi += cancel }
-            result.invokeOnCancellation { finish(null, stopReason) }
+            result.invokeOnCancellation { finish(null, midiStopReason) }
             runCatching { manager.openDevice(info, { opened -> finish(opened, null) }, main) }.onFailure { finish(null, null) }
         }
+        if (generation != midiGeneration) {
+            runCatching { device.close() }
+            throw MiniAppRefusal(midiStopReason ?: tr("Open the app, then try again"))
+        }
         val opened = OpenedMidi(info, device)
-        midi[info.id] = opened
+        synchronized(this) { midi[info.id] = opened }
         return opened
     }
 
@@ -437,23 +466,24 @@ internal class MiniAppUsb(private val activity: Activity) {
 
     /** Ends USB permission questions and closes the USB devices this page opened. */
     fun stopUsb() {
-        stopReason = tr("Open the app, then try again")
+        usbStopReason = tr("Open the app, then try again")
         val waiting = synchronized(this) { pendingUsb.toList().also { pendingUsb.clear() } }
         waiting.forEach { runCatching { it() } }
-        opened.values.forEach { runCatching { it.connection.close() } }
-        opened.clear()
+        val closing = synchronized(this) { opened.values.toList().also { opened.clear() } }
+        closing.forEach { runCatching { it.connection.close() } }
     }
 
     /** Stops every MIDI listener and pending open, and closes the MIDI devices this page opened. */
     fun stopMidi() {
-        stopReason = tr("Open the app, then try again")
+        midiStopReason = tr("Open the app, then try again")
         midiGeneration++
+        val away = tr("Open the app, then try again")
         val waiting = synchronized(this) { pendingMidi.toList().also { pendingMidi.clear() } }
-        waiting.forEach { runCatching { it(tr("Open the app, then try again")) } }
-        midiListeners.toList().forEach { listener -> runCatching { listener() } }
-        midiListeners.clear()
-        midi.values.forEach(::close)
-        midi.clear()
+        waiting.forEach { runCatching { it(away) } }
+        val listeners = synchronized(this) { midiListeners.toList().also { midiListeners.clear() } }
+        listeners.forEach { listener -> runCatching { listener() } }
+        val closing = synchronized(this) { midi.values.toList().also { midi.clear() } }
+        closing.forEach(::close)
     }
 
     /** Closes everything this page opened. */

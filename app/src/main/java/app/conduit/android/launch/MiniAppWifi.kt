@@ -372,9 +372,10 @@ internal class MiniAppWifi(
             val status = runCatching { manager.addNetworkSuggestions(listOf(suggestion)) }
                 .getOrElse { throw MiniAppRefusal(suggestionFailed) }
             if (status != WifiManager.STATUS_NETWORK_SUGGESTIONS_SUCCESS) throw MiniAppRefusal(suggestionFailure(status))
+            val already = mineKey in mine
             if (!saveSuggested((mine + mineKey).distinct())) {
-                // Android took it: take it back so what the app lists is what Android holds.
-                runCatching { manager.removeNetworkSuggestions(listOf(suggestion)) }
+                // A new addition is taken back from Android; an update of one this app already owned stays as it was.
+                if (!already) runCatching { manager.removeNetworkSuggestions(listOf(suggestion)) }
                 throw MiniAppRefusal(tr("Couldn't save that suggestion. Try again."))
             }
             return JSONObject().put("added", true)
@@ -397,6 +398,10 @@ internal class MiniAppWifi(
                 saveSuggested((mine - mineKeys).distinct())
                 throw MiniAppRefusal(tr("This app hasn't suggested that network."))
             }
+            // Android's list doesn't say whose a suggestion is: more entries than this app's keys means another app's is mixed in.
+            if (stored.size > mineKeys.size) {
+                throw MiniAppRefusal(tr("Another mini app also suggested that network, so it can't be removed here."))
+            }
             val status = runCatching { manager.removeNetworkSuggestions(stored) }
                 .getOrElse { throw MiniAppRefusal(suggestionFailed) }
             if (status != WifiManager.STATUS_NETWORK_SUGGESTIONS_SUCCESS) throw MiniAppRefusal(suggestionFailure(status))
@@ -408,15 +413,26 @@ internal class MiniAppWifi(
     @RequiresApi(Build.VERSION_CODES.R)
     private fun suggestList(manager: WifiManager): JSONObject {
         val items = JSONArray()
-        val names = suggested().map(::ssidOf).toSet()
-        val known = runCatching { manager.networkSuggestions }.getOrNull().orEmpty().filter { it.ssid.orEmpty() in names }
-        known.forEach { items.put(JSONObject().put("ssid", it.ssid.orEmpty()).put("secured", it.passphrase != null)) }
+        val mine = suggested()
+        val keysBySsid = mine.groupBy(::ssidOf).mapValues { it.value.size }
+        val known = runCatching { manager.networkSuggestions }.getOrNull().orEmpty()
+            .filter { it.ssid.orEmpty() in keysBySsid }
+            .groupBy { it.ssid.orEmpty() }
+        // Show a name only when every stored entry for it belongs to this app.
+        known.forEach { (ssid, stored) ->
+            if (stored.size <= (keysBySsid[ssid] ?: 0)) {
+                stored.forEach { items.put(JSONObject().put("ssid", ssid).put("secured", it.passphrase != null)) }
+            }
+        }
         return JSONObject().put("items", items)
     }
 
     private fun key(ssid: String, security: String): String = ssid + SEP + security
 
-    private fun ssidOf(key: String): String = key.substringBefore(SEP)
+    private fun ssidOf(key: String): String {
+        val at = key.lastIndexOf(SEP)
+        return if (at < 0) key else key.substring(0, at)
+    }
 
     private fun securityOf(options: JSONObject): String = when {
         options.optString("passphrase").isEmpty() -> OPEN
