@@ -169,11 +169,12 @@ class MiniAppControlsTest {
         val activity = runningApp()
         allow(MiniAppFeature.SPEAK)
         activity.page("""{"id":"1","device":"speak","options":{"text":"  "}}""")
-        waitUntil { replies.size == 1 }
-        refused(replies.single(), "There's nothing to say")
-        activity.page("""{"id":"2","device":"speak","options":{"text":"${"a".repeat(TextToSpeech.getMaxSpeechInputLength() + 1)}"}}""")
         waitUntil { replies.size == 2 }
-        refused(replies.last(), "That's too long to say at once")
+        assertEquals("""{"id":"1","ok":true,"stops":true}""", replies.first().toString())
+        assertEquals("There's nothing to say", event(replies.last()).getString("error"))
+        activity.page("""{"id":"2","device":"speak","options":{"text":"${"a".repeat(TextToSpeech.getMaxSpeechInputLength() + 1)}"}}""")
+        waitUntil { replies.size == 4 }
+        assertEquals("That's too long to say at once", event(replies.last()).getString("error"))
         assertNull(ShadowTextToSpeech.getLastTextToSpeechInstance())
     }
 
@@ -216,7 +217,8 @@ class MiniAppControlsTest {
         shadowOf(voice).onInitListener.onInit(TextToSpeech.SUCCESS)
         shadowOf(Looper.getMainLooper()).idle()
         MiniAppStore.setPermission(context, "timer", saved.instance, MiniAppFeature.SPEAK, false)
-        waitUntil { replies.size == 2 }
+        repeat(300) { shadowOf(Looper.getMainLooper()).idle(); if (replies.size >= 2) return@repeat; Thread.sleep(10) }
+        assertEquals(replies.toString(), 2, replies.size)
         refused(replies.last(), "This app isn't allowed to do that. You can allow it in Settings > Mini apps.")
         assertTrue(shadowOf(voice).isStopped || shadowOf(voice).isShutdown)
     }
@@ -227,7 +229,7 @@ class MiniAppControlsTest {
         val old = saved
         allow(MiniAppFeature.SPEAK, MiniAppFeature.LISTEN)
         assertTrue(MiniAppActivity.remove(context, saved))
-        activity.page("""{"id":"1","device":"speak","options":{"text":"hi"}}""", from = MiniAppParse.origin(old.id, old.instance))
+        activity.receive(old, """{"id":"1","device":"speak","options":{"text":"hi"}}""", Uri.parse(MiniAppParse.origin(old.id, old.instance)), true) { replies += it }
         waitUntil { replies.size == 1 }
         refused(replies.single(), "This app was removed")
     }
@@ -307,7 +309,8 @@ class MiniAppControlsTest {
         shadowOf(context.packageManager).setSystemFeature(PackageManager.FEATURE_MICROPHONE, true)
         replies.clear()
         activity.page("""{"id":"2","device":"listen"}""")
-        waitUntil { replies.size == 1 }
+        repeat(300) { shadowOf(Looper.getMainLooper()).idle(); if (replies.isNotEmpty()) return@repeat; Thread.sleep(10) }
+        assertEquals(replies.toString(), 1, replies.size)
         refused(replies.last(), "This phone can't turn speech into text")
         assertTrue(MiniAppFeature.LISTEN in MiniAppDevice.lacking(activity))
         offerRecognizer()
@@ -322,17 +325,17 @@ class MiniAppControlsTest {
         val activity = runningApp()
         allow(MiniAppFeature.CONFIRM)
         activity.page("""{"id":"1","device":"confirm"}""")
-        waitUntil { shadowOf(activity).nextStartedActivityForResult != null }
-        val prompt = shadowOf(activity).nextStartedActivityForResult.intent
-        assertEquals("Timer", prompt.getStringExtra("android.app.extra.TITLE"))
-        shadowOf(activity).receiveResult(prompt, Activity.RESULT_OK, null)
+        var prompt: Intent? = null
+        waitUntil { prompt = shadowOf(activity).nextStartedActivityForResult?.intent; prompt != null }
+        assertEquals("Timer", prompt!!.getStringExtra("android.app.extra.TITLE"))
+        shadowOf(activity).receiveResult(prompt!!, Activity.RESULT_OK, null)
         waitUntil { replies.size == 1 }
         assertEquals("""{"id":"1","ok":true,"value":true}""", replies.single().toString())
 
         activity.page("""{"id":"2","device":"confirm"}""")
-        waitUntil { shadowOf(activity).nextStartedActivityForResult != null }
-        val cancelled = shadowOf(activity).nextStartedActivityForResult.intent
-        shadowOf(activity).receiveResult(cancelled, Activity.RESULT_CANCELED, null)
+        var second: Intent? = null
+        waitUntil { second = shadowOf(activity).nextStartedActivityForResult?.intent; second != null }
+        shadowOf(activity).receiveResult(second!!, Activity.RESULT_CANCELED, null)
         waitUntil { replies.size == 2 }
         assertEquals("""{"id":"2","ok":true,"value":false}""", replies.last().toString())
     }
@@ -361,14 +364,15 @@ class MiniAppControlsTest {
         activity.page("""{"id":"2","device":"rotate","options":{"mode":"portrait"}}""")
         waitUntil { replies.size == 2 }
         assertEquals(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, activity.requestedOrientation)
-        // Taking it back frees the screen again.
+        activity.page("""{"id":"3","device":"rotate","options":{"mode":"sideways"}}""")
+        waitUntil { replies.size == 5 }
+        assertEquals("Rotation can be portrait, landscape or auto", event(replies[4]).getString("error"))
+        assertEquals(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, activity.requestedOrientation)
+        // Taking it back stops what it started and frees the screen.
         MiniAppStore.setPermission(context, "timer", saved.instance, MiniAppFeature.ROTATE, false)
         waitUntil { activity.requestedOrientation == android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
-
-        replies.clear()
-        activity.page("""{"id":"3","device":"rotate","options":{"mode":"sideways"}}""")
-        waitUntil { replies.size == 2 }
-        assertEquals("Rotation can be portrait, landscape or auto", event(replies.last()).getString("error"))
+        waitUntil { replies.size == 6 }
+        refused(replies.last(), "This app isn't allowed to do that. You can allow it in Settings > Mini apps.")
     }
 
     @Test
