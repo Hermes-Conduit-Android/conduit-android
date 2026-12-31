@@ -984,6 +984,14 @@ too, each asked for by name:
 - `hermes.device.print({ name })` opens Android's print dialog for the page.
   `hermes.device.pip({ aspect })` shows the app in a small floating window
   over other apps (Android 8 and newer; the phone's settings can turn it off).
+- `hermes.device.phone()` gives what the phone is: `manufacturer`, `model`,
+  `android` (version), `sdk`, `language` and `languages`, `storage` (`total`
+  and `free` in bytes) and `thermal` (`none`, `light`, `moderate`, `severe`,
+  `critical`, `emergency`, `shutdown`, or null before Android 10).
+  `hermes.device.screenTimeout()` gives `{ ms }`, and
+  `hermes.device.screenTimeout({ ms })` sets the screen timeout (15 seconds to
+  30 minutes). Setting it needs `WRITE_SETTINGS` and the **Modify system
+  settings** switch in Settings; without it the call opens that screen.
 
 `element.requestFullscreen()` fills the screen with a video or any other
 element after a tap on the app; Back, or the page's `document.exitFullscreen()`,
