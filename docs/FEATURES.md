@@ -784,7 +784,8 @@ when the action was **Last used**.
 Ask your agent for a small app (a timer, a tracker, a quiz) and it replies
 with one self-contained HTML page in a ```conduit-app fence. No setup on
 the Hermes side: when a message asks for an app (an app word such as
-*app*, *timer* or *tracker* plus a verb such as *make* or *build*), or
+*app*, *timer* or *tracker* plus a verb such as *make* or *build*; the name
+in a bot's tag doesn't count), or
 tweaks one in a chat that already has an app, Conduit appends a short guide
 to the format to that turn, listing the dashboard's saved apps so an edit
 reuses the right id. The guide stays in the transcript but is hidden from
@@ -985,7 +986,8 @@ images it loaded) cached, so an installed app opens even when Conduit isn't
 running; while Conduit is running it loads the latest version, and
 `hermes.ask` works. A new version of the app, or of the worker itself,
 reloads an open copy once, so it never stays on stale HTML. If Conduit is
-busy or answers with a server error, the cached page opens instead. Offline,
+busy, answers with a server error or can't read the saved app, the cached
+page opens instead and the app keeps its data. Offline,
 the cached copy opens for 14 days after Conduit
 last served it, then asks for Conduit. Removing the app makes the server
 answer `410 Gone` the next time the installed copy opens with Conduit
@@ -1242,6 +1244,17 @@ app, MCP server, plugin or skill.
 - A card that suggests apps lists them, but browsing the app directory isn't on
   Android yet.
 
+### Background review (**Settings > Models & providers > Helper models**)
+
+Besides its model, **Background review** has an **Automatic review** switch,
+how many of your messages pass between memory reviews, and how many tool steps
+between skill reviews (0 turns that one off). With the switch off, Hermes
+reviews a chat only when you ask with `/refine`. All three are saved in the
+profile's config on your Hermes host.
+
+A helper model that runs on an endpoint of its own names that host. Picking a
+model from another provider moves it off.
+
 ### In-chat model and reasoning picker
 
 Picking a model or reasoning effort inside a chat switches only that session
@@ -1339,13 +1352,21 @@ text only, as on iOS.
 
 Typing `@` at the start of a draft (or after whitespace) suggests bots by
 tag or name; picking one inserts `@tag` followed by a space. The same rule
-drives both the chat composer and the group-room composer. A draft that
-starts with `/` (leading whitespace aside) suggests Hermes slash commands
+drives both the chat composer and the group-room composer. The sent message
+also carries a note telling the agent which bot each tag means; the note
+stays in the transcript but is hidden from the user's bubble, and from
+copy, quote and edit, so editing a tagged message resends one note. A
+draft that starts with `/` (leading whitespace aside) suggests Hermes slash commands
 as you type the command name, then completes the first argument word (for
 example `/fast ul`). Full slash-command handling (steer and queue,
 approvals, clarify cards, attachments, quote/react/copy, branch/retry/pin,
 and the context meter) is covered in the [README](../README.md) feature list
 and the [wire-protocol notes](protocol/plan2.md).
+
+`/new`, `/reset`, and `/clear` start a new chat with the same profile. A Bot
+Chat is one continuous conversation, so there they compact the same chat
+instead and say so. With attachments waiting in a Bot Chat, or when it can't
+be compacted yet, nothing happens and the draft stays.
 
 ### Tasks: Kanban boards and scheduled jobs
 
@@ -2155,7 +2176,9 @@ chat uses the same choice):
   voice (a deliberate Read Aloud tap tries Hermes again); the speech
   server falls back directly to the phone's voice (and
   is cancelled when its transcript doesn't read back the reply), without
-  replaying anything already heard. Quiet sockets use 10-second WebSocket
+  replaying anything already heard. While Hermes can't be
+  reached, it is asked again for about 15 seconds first. The Read Aloud player
+  says when the phone's voice takes over from either service. Quiet sockets use 10-second WebSocket
   pings and a 20-second post-finish idle window (60 seconds after audio
   starts on Hermes).
   Classic calls you start in Conduit use the loudspeaker unless a wired,
@@ -2591,6 +2614,17 @@ chat and starts its voice conversation; closing the voice screen ends the
 call, and declining or missing is reported to the host so the chat's next
 turn hears about it. Conduit is **incoming-only**: it never places
 outgoing Telecom calls.
+
+An answered call opens with why Hermes rang: its reason, or how the job ended
+and what the chat's last reply said. A live voice says it in its own words;
+Classic reads it before it starts listening (Local Live uses Classic for these
+calls). A call about an approval or a question says what Hermes waits on and
+to answer it in the chat; it cannot take the answer by voice. While a call, or
+a voice conversation you started, is on, Conduit tells the host, which then
+does not ring over it. A host that does not take this at once is asked quickly
+up to 15 more times, then every 30 seconds. The host counts a ring as answered
+only within 60 seconds of placing it, so a very late answer can still be logged
+as missed.
 
 **Call a Bot** starts an in-app voice conversation with a chosen bot
 (without an outgoing Telecom call) from Assistant, automation apps, or

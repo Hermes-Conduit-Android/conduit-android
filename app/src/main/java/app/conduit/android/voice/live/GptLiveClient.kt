@@ -71,18 +71,23 @@ class GptLiveClient(
         return availability(response, billing)
     }
 
-    /** [history] seeds the conversation, and [voice] overrides the host's configured one. */
+    /**
+     * [history] seeds the conversation, and [voice] overrides the host's configured one. [callOpening] marks a call
+     * Hermes placed: the host then doesn't tell the model to wait for the user.
+     */
     suspend fun createSession(
         offer: String,
         billing: GptLiveBilling,
         history: List<JsonObject>,
         voice: String?,
         briefing: String,
+        callOpening: Boolean = false,
     ): GptLiveSessionAnswer {
         val body = buildJsonObject {
             put("sdp", offer)
             put("billing", billing.key)
             put("briefing", briefing)
+            if (callOpening) put("call_opening", true)
             if (history.isNotEmpty()) put("history", JsonArray(history))
             if (!voice.isNullOrEmpty()) put("voice", voice)
         }

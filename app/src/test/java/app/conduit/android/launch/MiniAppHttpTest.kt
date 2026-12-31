@@ -4,6 +4,7 @@ import app.conduit.android.data.AgentWidgetParse
 import app.conduit.android.data.MiniAppParse
 import app.conduit.android.data.MiniAppPhotos
 import app.conduit.android.data.MiniAppRecord
+import app.conduit.android.data.MiniAppStore.Slot
 import app.conduit.android.data.MiniAppWeb
 import java.io.File
 import java.net.Socket
@@ -26,6 +27,7 @@ class MiniAppHttpTest {
         "dash", "ada", 0L, instance = inst,
     )
     private var saved: MiniAppRecord? = record
+    private var unreadable = false
     private var insideOnly = false
     private val asked = mutableListOf<String>()
     private val photos = java.util.concurrent.CopyOnWriteArrayList<List<String>>()
@@ -39,7 +41,7 @@ class MiniAppHttpTest {
         java.net.ServerSocket(0).use { port = it.localPort }
         val routes = MiniAppRoutes(
             port = port,
-            lookup = { id -> saved?.takeIf { it.id == id } },
+            lookup = { id -> if (unreadable) Slot.Unreadable else saved?.takeIf { it.id == id }?.let(Slot::Saved) ?: Slot.Missing },
             fallbackColor = { 0xFF336699.toInt() },
             icon = { _, size, maskable -> "png:$size:$maskable".toByteArray() },
             insideOnly = { insideOnly },
@@ -128,6 +130,26 @@ class MiniAppHttpTest {
         val api = ask("hi")
         assertEquals(410, api.status)
         assertFalse(Json.parseToJsonElement(api.body).jsonObject["ok"]!!.jsonPrimitive.content.toBoolean())
+    }
+
+    @Test
+    fun anUnreadableAppIsntTreatedAsRemoved() {
+        unreadable = true
+        for (path in listOf("/", "/manifest.webmanifest", "/sw.js", "/icon-192.png")) {
+            val file = get(path)
+            assertEquals(503, file.status)
+            assertEquals("Conduit can't read this app right now. Try again.", file.body)
+        }
+        for (path in listOf("/api/ask", "/api/ask-photos")) {
+            val api = ask("hi", path = path)
+            assertEquals(503, api.status)
+            val json = Json.parseToJsonElement(api.body).jsonObject
+            assertEquals("false", json["ok"]!!.jsonPrimitive.content)
+            assertEquals("Conduit can't read this app right now. Try again.", json["text"]!!.jsonPrimitive.content)
+        }
+        assertTrue(asked.isEmpty())
+        unreadable = false
+        assertEquals(200, get("/").status)
     }
 
     @Test
@@ -314,7 +336,7 @@ class MiniAppHttpTest {
         val png = System.getenv("MINIAPP_PNG")?.let(::File)?.takeIf { it.isFile }?.readBytes()
         val routes = MiniAppRoutes(
             port = fixed,
-            lookup = { id -> record.takeIf { it.id == id && !removedFlag.exists() } },
+            lookup = { id -> if (id == record.id && !removedFlag.exists()) Slot.Saved(record) else Slot.Missing },
             fallbackColor = { 0xFF336699.toInt() },
             icon = { _, _, _ -> png ?: ByteArray(0) },
             insideOnly = { lockedFlag.exists() },
