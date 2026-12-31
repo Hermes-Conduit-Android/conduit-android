@@ -96,6 +96,17 @@ class PageShortcutUiTest {
         assertTrue(closed)
     }
 
+    @Test fun `a page whose dashboard moved on closes itself without drawing anything`() {
+        var closed = false
+        composeRule.setContent {
+            PageShortcut(link, load = { PageShortcutLoad.Stale }, onClose = { closed = true })
+        }
+        composeRule.waitForIdle()
+        assertTrue(closed)
+        composeRule.onAllNodesWithText("Habit tracker").assertCountEquals(0)
+        composeRule.onAllNodesWithText("Done").assertCountEquals(0)
+    }
+
     @Test fun `Add to home screen pins the shortcut's own page`() {
         var closed = false
         composeRule.setContent {
