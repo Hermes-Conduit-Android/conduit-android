@@ -810,6 +810,15 @@ class MiniAppActivityTest {
     }
 
     @Test
+    fun webMidiSysexIsItsOwnQuestion() {
+        val activity = runningApp()
+        allow(MiniAppFeature.MIDI)
+        activity.capture(PermissionRequest.RESOURCE_MIDI_SYSEX)
+        waitUntil { granted.size == 1 }
+        assertEquals(listOf(PermissionRequest.RESOURCE_MIDI_SYSEX), granted.single())
+    }
+
+    @Test
     fun otherPagesAndIframesGetNoCamera() {
         val activity = runningApp()
         allow(MiniAppFeature.CAMERA)

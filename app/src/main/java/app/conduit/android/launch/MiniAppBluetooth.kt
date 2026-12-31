@@ -1,5 +1,6 @@
 package app.conduit.android.launch
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
@@ -56,6 +57,10 @@ import org.json.JSONObject
  * permissions are asked for after Conduit's question (location and the
  * install permissions before Android 12).
  */
+// Every call here is reached only after MiniAppDevice asked the user and then
+// Android for the permission (BLUETOOTH_SCAN/_CONNECT/_ADVERTISE, or location
+// before Android 12); a permission taken back mid-call becomes a refusal.
+@SuppressLint("MissingPermission")
 internal class MiniAppBluetooth(
     private val activity: Activity,
     private val appTitle: String,

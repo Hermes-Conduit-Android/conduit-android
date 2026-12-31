@@ -97,7 +97,7 @@ internal class MiniAppDevice(
     fun receive(message: JSONObject, reply: (JSONObject) -> Unit) {
         val call = message.optString("id")
         if (message.has("stop")) return end(running.filter { it.call == message.optString("stop") })
-        val feature = MiniAppFeature.entries.firstOrNull { it.id == message.optString("device") && it.callable && !it.web } ?: return
+        val feature = MiniAppFeature.entries.firstOrNull { it.id == message.optString("device") && it.callable && it !in CAPTURE.values } ?: return
         val options = message.optJSONObject("options") ?: JSONObject()
         calls.launch {
             val refused = asking.withLock { refusal(feature) }
@@ -129,10 +129,15 @@ internal class MiniAppDevice(
         }
     }
 
-    /** The page's `getUserMedia`. WebView takes one answer for everything it asks for at once. */
+    /**
+     * The page's `getUserMedia`, and Web MIDI's SysEx request, which asks on its
+     * own. WebView takes one answer for everything it asks for at once, so a
+     * request that mixes MIDI with anything else is refused.
+     */
     fun receive(request: PermissionRequest) {
-        val features = request.resources.mapNotNull(CAPTURE::get)
-        if (features.isEmpty() || features.size < request.resources.size) return request.deny()
+        val midi = request.resources.size == 1 && request.resources[0] == PermissionRequest.RESOURCE_MIDI_SYSEX
+        val features = if (midi) listOf(MiniAppFeature.MIDI) else request.resources.mapNotNull(CAPTURE::get)
+        if (features.isEmpty() || (!midi && features.size < request.resources.size)) return request.deny()
         calls.launch {
             val refused = asking.withLock { features.firstNotNullOfOrNull { refusal(it) } ?: features.firstNotNullOfOrNull(::lost) }
                 ?: if (scanned != null) tr("Open the app, then try again") else null
@@ -740,7 +745,6 @@ internal class MiniAppDevice(
         private val CAPTURE = mapOf(
             PermissionRequest.RESOURCE_VIDEO_CAPTURE to MiniAppFeature.CAMERA,
             PermissionRequest.RESOURCE_AUDIO_CAPTURE to MiniAppFeature.MICROPHONE,
-            PermissionRequest.RESOURCE_MIDI_SYSEX to MiniAppFeature.MIDI,
         )
 
         /** Android 11+ lets the user give an app all files in Settings; replaceable in tests. */
