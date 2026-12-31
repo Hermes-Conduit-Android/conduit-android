@@ -100,7 +100,6 @@ internal class MiniAppWifi(
         }
     }
 
-    @RequiresApi(Build.VERSION_CODES.R)
     suspend fun wifiSuggest(options: JSONObject): JSONObject = withContext(Dispatchers.Default) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
             throw MiniAppRefusal(tr("Suggesting Wi-Fi networks needs Android 11 or newer."))
