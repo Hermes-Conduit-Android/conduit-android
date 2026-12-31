@@ -113,6 +113,16 @@ enum class MiniAppFeature(
     OVERLAY("overlay", keptWhenLeft = true),
     READ_NOTIFICATIONS("readNotifications", api = listOf("notifications"), sharesData = true),
     DND("dnd"),
+    SPEAK("speak"),
+    LISTEN("listen", sharesData = true),
+    CONFIRM("confirm"),
+    ROTATE("rotate"),
+    VOLUME("volume"),
+    BATTERY("battery"),
+    TORCH("torch"),
+    OPEN("open"),
+    PRINT("print"),
+    PIP("pip"),
     ;
 
     /** What the user allows, in the question and next to its switch in Settings. */
@@ -132,6 +142,16 @@ enum class MiniAppFeature(
         OVERLAY -> tr("Draw over other apps")
         READ_NOTIFICATIONS -> tr("Read notifications from other apps")
         DND -> tr("Change Do Not Disturb")
+        SPEAK -> tr("Read text aloud")
+        LISTEN -> tr("Turn your speech into text")
+        CONFIRM -> tr("Confirm it's you with your screen lock")
+        ROTATE -> tr("Lock the screen's rotation")
+        VOLUME -> tr("Change the volume")
+        BATTERY -> tr("See the battery's state")
+        TORCH -> tr("Turn the flashlight on")
+        OPEN -> tr("Open links and Settings screens")
+        PRINT -> tr("Print the page")
+        PIP -> tr("Show in a small window")
     }
 
     companion object {
@@ -322,7 +342,7 @@ object MiniAppParse {
         ${MiniAppPhotos.SCRIPT}
         function send(m,got,lost){return new Promise(function(res,rej){if(!b){rej(new Error("This phone's WebView is too old for this"));return;}m.id=String(++n);w[m.id]=[res,rej,got,lost];b.postMessage(JSON.stringify(m));});}
         var d={},f=[${ids(MiniAppFeature.entries.filter { !it.web })}],no=[${ids(lacking)}],p=[${methods()}];
-        p.forEach(function(x){d[x[0]]=function(o){return send({device:x[0],options:o});};});d.features=Object.freeze(b?f.filter(function(k){return no.indexOf(k)<0;}):[]);
+        p.forEach(function(x){d[x[0]]=function(o,g){return send({device:x[0],options:o},g);};});d.features=Object.freeze(b?f.filter(function(k){return no.indexOf(k)<0;}):[]);
         $GEOLOCATION
         window.hermes=Object.freeze({device:Object.freeze(d),maxImages:${MiniAppPhotos.MAX_PHOTOS},ask:function(prompt,o){var m={prompt:String(prompt)};if(!o||o.images==null)return send(m);return photos(o).then(function(l){m.images=l;return send(m);});}});
         var at=0;function own(e){if(e&&e.type==='file')at=Date.now();}

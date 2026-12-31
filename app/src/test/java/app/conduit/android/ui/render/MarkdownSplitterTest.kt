@@ -7,20 +7,22 @@ import kotlin.system.measureTimeMillis
 
 class MarkdownSplitterTest {
     @Test
-    fun inlineMath() {
-        val segs = splitMarkdown("a \$x\$ b")
-        assertTrue(segs.any { it is MathSegment })
+    fun inlineFormulaStaysInItsLine() {
+        assertEquals(listOf<MarkdownSegment>(TextSegment("a \$x\$ b")), splitMarkdown("a \$x\$ b"))
     }
 
     @Test
-    fun inlineMathParensAndFormula() {
-        val segs = splitMarkdown("Energy is \$E = mc^2\$ and \\(a + b\\).")
-        val math = segs.filterIsInstance<MathSegment>()
-        assertEquals(2, math.size)
-        assertEquals("E = mc^2", math[0].latex)
-        assertEquals(false, math[0].display)
-        assertEquals("a + b", math[1].latex)
-        assertEquals(false, math[1].display)
+    fun inlineFormulaDoesNotBreakItsQuoteOrList() {
+        val quote = "> Before \$x\$ after\n> second"
+        assertEquals(listOf<MarkdownSegment>(TextSegment(quote)), splitMarkdown(quote))
+        val list = "- item with \$x\$ inside\n- second item"
+        assertEquals(listOf<MarkdownSegment>(TextSegment(list)), splitMarkdown(list))
+    }
+
+    @Test
+    fun inlineParensAndFormulaStaySource() {
+        val line = "Energy is \$E = mc^2\$ and \\(a + b\\)."
+        assertEquals(listOf<MarkdownSegment>(TextSegment(line)), splitMarkdown(line))
     }
 
     @Test
@@ -250,9 +252,8 @@ class MarkdownSplitterTest {
         """.trimIndent()
         val segs = splitMarkdown(input)
         assertTrue(segs.none { it is HtmlSegment })
-        val mathSegs = segs.filterIsInstance<MathSegment>()
-        assertEquals(1, mathSegs.size)
-        assertEquals("x^2 + y^2 = z^2", mathSegs[0].latex)
+        assertTrue("Inline formula stays source text: $segs", segs.none { it is MathSegment })
+        assertTrue(segs.filterIsInstance<TextSegment>().any { "Formula: \$x^2 + y^2 = z^2\$" in it.text })
     }
 
     @Test

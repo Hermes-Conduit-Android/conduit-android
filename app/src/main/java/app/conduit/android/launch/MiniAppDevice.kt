@@ -3,6 +3,8 @@ package app.conduit.android.launch
 import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.KeyguardManager
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -12,6 +14,7 @@ import android.os.Build
 import android.provider.Settings
 import android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
 import android.webkit.PermissionRequest
+import android.webkit.WebView
 import android.widget.Toast
 import app.conduit.android.ConduitApp
 import app.conduit.android.data.MiniAppFeature
@@ -51,7 +54,13 @@ import org.json.JSONObject
  * pause a live camera or microphone, so a page that keeps one on after the
  * user left is loaded again ([reload]).
  */
-class MiniAppDevice(private val activity: Activity, private val loaded: MiniAppRecord, private val reload: () -> Unit) {
+class MiniAppDevice(
+    private val activity: Activity,
+    private val loaded: MiniAppRecord,
+    private val reload: () -> Unit,
+    /** The page on screen, for printing it. */
+    private val page: () -> WebView? = { null },
+) {
     /** What one call of the page started. [start] gives what stops it, or null when the phone can't do it now. */
     private class Running(
         val feature: MiniAppFeature,
@@ -70,9 +79,12 @@ class MiniAppDevice(private val activity: Activity, private val loaded: MiniAppR
     private val running = mutableListOf<Running>()
     private val capture = MiniAppCapture(activity)
     private val overlay = MiniAppOverlay(activity)
+    private val speech by lazy { MiniAppSpeech(activity) }
+    private val controls by lazy { MiniAppControls(activity, loaded.spec.title, page) }
     private var inFront = false
     private var androidAnswer: CancellableContinuation<Unit>? = null
     private var scanned: CancellableContinuation<String?>? = null
+    private var confirmAnswer: CancellableContinuation<Boolean>? = null
     private var leaving: Job? = null
 
     init {
@@ -102,10 +114,24 @@ class MiniAppDevice(private val activity: Activity, private val loaded: MiniAppR
                     else JSONObject().put("id", call).put("ok", false).put("text", result.text),
                 )
             }
+            if (feature in ONCE) {
+                val value = try {
+                    once(feature, options)
+                } catch (e: MiniAppRefusal) {
+                    return@launch reply(failure(call, e.message.orEmpty()))
+                }
+                return@launch reply(lost(feature)?.let { failure(call, it) } ?: done.put("value", value ?: JSONObject.NULL))
+            }
             val same = running.filter { it.feature == feature }
             if (!feature.web) end(same)
             else if (same.size >= MAX_WATCHES) return@launch reply(failure(call, tr("Too many at once. Try again later."), POSITION_UNAVAILABLE))
-            val new = Running(feature, call, reply) { start(feature, options) { reply(JSONObject().put("id", call).put("event", it)) } }
+            val new = Running(feature, call, reply) {
+                start(
+                    feature,
+                    options,
+                    { reply(JSONObject().put("id", call).put("event", it)) },
+                ) { running.removeAll { it.call == call } }
+            }
             if (feature in KEEPS_ALIVE) {
                 // Start it before saying yes, so a refusal to run is an error the page can show.
                 val began = new.start()
@@ -151,7 +177,8 @@ class MiniAppDevice(private val activity: Activity, private val loaded: MiniAppR
     fun leave() {
         inFront = false
         capture.inFront = false
-        running.forEach { if (!it.feature.keptWhenLeft) pause(it) }
+        // A paused stream can end itself (a sentence that just finished), which removes it from the list.
+        running.toList().forEach { if (!it.feature.keptWhenLeft) pause(it) }
         if (capture.allowed.isEmpty()) return
         leaving = calls.launch {
             // Twice, for a camera that was only just opening.
@@ -165,8 +192,10 @@ class MiniAppDevice(private val activity: Activity, private val loaded: MiniAppR
     /** The page loads again: nothing it asked for or started goes on. */
     fun reset() {
         calls.coroutineContext.cancelChildren()
+        confirmAnswer = null
         end(running.toList())
         capture.reset()
+        speech.release()
     }
 
     fun close() {
@@ -177,6 +206,7 @@ class MiniAppDevice(private val activity: Activity, private val loaded: MiniAppR
     /** Ends what the user no longer allows. */
     fun stopRevoked() {
         for (one in running.toList()) lost(one.feature)?.let { fail(one, failure(one.call, it)) }
+        if (activity.isInPictureInPictureMode && answer(MiniAppFeature.PIP) == false) activity.finish()
         if (capture.allowed.any { lost(it) != null } && capture.isOn()) reload()
     }
 
@@ -184,6 +214,12 @@ class MiniAppDevice(private val activity: Activity, private val loaded: MiniAppR
     fun onPermissions() {
         androidAnswer?.takeIf { it.isActive }?.resume(Unit)
         androidAnswer = null
+    }
+
+    /** Android's screen-lock prompt closed: true when the user confirmed it was them. */
+    fun onConfirmed(resultCode: Int) {
+        confirmAnswer?.takeIf { it.isActive }?.resume(resultCode == Activity.RESULT_OK)
+        confirmAnswer = null
     }
 
     /** The scanner closed, with the code it read. */
@@ -196,7 +232,15 @@ class MiniAppDevice(private val activity: Activity, private val loaded: MiniAppR
 
     /** Starts [one], or tells the page why it can't now. It is tried again when the user comes back. */
     private fun resume(one: Running) {
-        if (one.stop == null) one.stop = one.start()
+        if (one.stop == null) {
+            one.stop = try {
+                one.start()
+            } catch (e: MiniAppRefusal) {
+                // The page gets the reason as an event: the call already resolved with its stop function.
+                fail(one, JSONObject().put("id", one.call).put("event", JSONObject().put("error", e.message.orEmpty())))
+                return
+            }
+        }
         if (one.stop != null) return
         val why = JSONObject().put("code", POSITION_UNAVAILABLE).put("message", tr("Location is turned off on this phone."))
         one.reply(JSONObject().put("id", one.call).put("event", why))
@@ -244,7 +288,7 @@ class MiniAppDevice(private val activity: Activity, private val loaded: MiniAppR
         while (true) {
             if (!inFront) return tr("Open the app, then try again")
             unusable()?.let { return it }
-            if (feature in lacking(activity)) return tr("This phone has no camera")
+            if (feature in lacking(activity)) return missing(activity, feature)
             when (answer(feature)) {
                 false -> return notAllowed()
                 null -> {
@@ -302,7 +346,8 @@ class MiniAppDevice(private val activity: Activity, private val loaded: MiniAppR
 
     private fun androidRefused(feature: MiniAppFeature) = when (feature) {
         MiniAppFeature.CAMERA -> tr("Conduit needs camera access for this. You can allow it in Settings.")
-        MiniAppFeature.MICROPHONE -> tr("Conduit needs microphone access for this. You can allow it in Settings.")
+        MiniAppFeature.MICROPHONE, MiniAppFeature.LISTEN ->
+            tr("Conduit needs microphone access for this. You can allow it in Settings.")
         MiniAppFeature.NOTIFY, MiniAppFeature.REMIND, MiniAppFeature.BACKGROUND, MiniAppFeature.FOREGROUND ->
             tr("Conduit needs notification access for this. You can allow it in Settings.")
         else -> tr("Conduit needs location access for this. You can allow it in Settings.")
@@ -355,7 +400,12 @@ class MiniAppDevice(private val activity: Activity, private val loaded: MiniAppR
     }
 
     /** Starts [feature], which may [send] events; the result ends it. Null when it can't start. */
-    private fun start(feature: MiniAppFeature, options: JSONObject, send: (JSONObject) -> Unit): (() -> Unit)? = when (feature) {
+    private fun start(
+        feature: MiniAppFeature,
+        options: JSONObject,
+        send: (JSONObject) -> Unit,
+        finished: () -> Unit,
+    ): (() -> Unit)? = when (feature) {
         MiniAppFeature.BRIGHTNESS -> {
             // Never fully dark, which would look like the phone is off. NaN gives the least too.
             val level = options.optDouble("level", 1.0).let { if (it > MIN_BRIGHTNESS) minOf(it, 1.0) else MIN_BRIGHTNESS }
@@ -371,9 +421,15 @@ class MiniAppDevice(private val activity: Activity, private val loaded: MiniAppR
             keepGoing(MiniAppFeature.FOREGROUND, title, body)
         }
         MiniAppFeature.OVERLAY -> showOverlay(options)
+        MiniAppFeature.SPEAK -> speech.speak(options, send, finished)
+        MiniAppFeature.LISTEN -> speech.listen(options, send, finished)
+        MiniAppFeature.ROTATE -> controls.rotate(options)
+        MiniAppFeature.TORCH -> controls.torch()
         MiniAppFeature.SCAN, MiniAppFeature.CAMERA, MiniAppFeature.MICROPHONE, MiniAppFeature.NOTIFY,
         MiniAppFeature.REMIND, MiniAppFeature.REFRESH, MiniAppFeature.FULL_SCREEN,
         MiniAppFeature.READ_NOTIFICATIONS, MiniAppFeature.DND,
+        MiniAppFeature.CONFIRM, MiniAppFeature.VOLUME, MiniAppFeature.BATTERY, MiniAppFeature.OPEN,
+        MiniAppFeature.PRINT, MiniAppFeature.PIP,
         -> error("$feature isn't started here")
     }
 
@@ -390,6 +446,37 @@ class MiniAppDevice(private val activity: Activity, private val loaded: MiniAppR
         return { overlay.remove() }
     }
 
+    /** What a feature in [ONCE] gives back: a code, a yes or no, or what the phone said. */
+    private suspend fun once(feature: MiniAppFeature, options: JSONObject): Any? = when (feature) {
+        MiniAppFeature.CONFIRM -> confirmIdentity()
+        MiniAppFeature.VOLUME -> controls.volume(options)
+        MiniAppFeature.BATTERY -> controls.battery()
+        MiniAppFeature.OPEN -> controls.open(options)
+        MiniAppFeature.PRINT -> controls.print(options)
+        MiniAppFeature.PIP -> controls.pip(options)
+        else -> null
+    }
+
+    /** Asks for the phone's screen lock (fingerprint, face, PIN or pattern) and gives only the yes or no. */
+    @Suppress("DEPRECATION")
+    private suspend fun confirmIdentity(): Boolean {
+        val keyguard = activity.getSystemService(KeyguardManager::class.java)
+        if (keyguard == null || !keyguard.isDeviceSecure) throw MiniAppRefusal(tr("Set a screen lock on this phone first"))
+        if (confirmAnswer != null) throw MiniAppRefusal(tr("Already asking"))
+        val prompt = keyguard.createConfirmDeviceCredentialIntent(loaded.spec.title.take(MiniAppParse.MAX_TITLE), null)
+            ?: throw MiniAppRefusal(tr("Set a screen lock on this phone first"))
+        return suspendCancellableCoroutine { answer ->
+            confirmAnswer = answer
+            try {
+                @Suppress("DEPRECATION")
+                activity.startActivityForResult(prompt, REQUEST_CONFIRM)
+            } catch (_: ActivityNotFoundException) {
+                confirmAnswer = null
+                if (answer.isActive) answer.resume(false)
+            }
+        }
+    }
+
     private fun setBrightness(level: Float) {
         activity.window.attributes = activity.window.attributes.apply { screenBrightness = level }
     }
@@ -397,6 +484,7 @@ class MiniAppDevice(private val activity: Activity, private val loaded: MiniAppR
     companion object {
         const val REQUEST_PERMISSION = 3
         const val REQUEST_SCAN = 4
+        const val REQUEST_CONFIRM = 8
         private const val ALLOW_DELAY_MS = 500L
         private const val MIN_BRIGHTNESS = 0.05
         private const val MAX_WATCHES = 8
@@ -422,6 +510,12 @@ class MiniAppDevice(private val activity: Activity, private val loaded: MiniAppR
             MiniAppFeature.READ_NOTIFICATIONS, MiniAppFeature.DND,
         )
 
+        /** One-off calls the open app makes itself, which need its activity rather than a background context. */
+        private val ONCE = setOf(
+            MiniAppFeature.CONFIRM, MiniAppFeature.VOLUME, MiniAppFeature.BATTERY,
+            MiniAppFeature.OPEN, MiniAppFeature.PRINT, MiniAppFeature.PIP,
+        )
+
         /** Notifications that may ask for a full-screen alert as well. */
         private val TAKES_FULL_SCREEN = setOf(MiniAppFeature.NOTIFY, MiniAppFeature.REMIND)
 
@@ -429,6 +523,7 @@ class MiniAppDevice(private val activity: Activity, private val loaded: MiniAppR
         private val ANDROID = mapOf(
             MiniAppFeature.CAMERA to listOf(Manifest.permission.CAMERA),
             MiniAppFeature.MICROPHONE to listOf(Manifest.permission.RECORD_AUDIO),
+            MiniAppFeature.LISTEN to listOf(Manifest.permission.RECORD_AUDIO),
             MiniAppFeature.LOCATION to listOf(Manifest.permission.ACCESS_COARSE_LOCATION),
             MiniAppFeature.PRECISE_LOCATION to listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
             MiniAppFeature.NOTIFY to listOf(Manifest.permission.POST_NOTIFICATIONS),
@@ -471,8 +566,27 @@ class MiniAppDevice(private val activity: Activity, private val loaded: MiniAppR
         }
 
         /** What `hermes.device` can't offer on this phone. */
-        fun lacking(activity: Activity): Set<MiniAppFeature> =
-            if (activity.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)) emptySet() else setOf(MiniAppFeature.SCAN)
+        fun lacking(activity: Activity): Set<MiniAppFeature> = buildSet {
+            val manager = activity.packageManager
+            if (!manager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)) add(MiniAppFeature.SCAN)
+            if (!manager.hasSystemFeature(PackageManager.FEATURE_CAMERA_FLASH)) add(MiniAppFeature.TORCH)
+            if (!manager.hasSystemFeature(PackageManager.FEATURE_MICROPHONE) || !MiniAppSpeech.available(activity)) {
+                add(MiniAppFeature.LISTEN)
+            }
+            val keyguard = activity.getSystemService(KeyguardManager::class.java)
+            if (keyguard == null || !keyguard.isDeviceSecure) add(MiniAppFeature.CONFIRM)
+        }
+
+        /** Why this phone can't do [feature], or null when it can. */
+        internal fun missing(activity: Activity, feature: MiniAppFeature): String? = when (feature) {
+            MiniAppFeature.SCAN -> tr("This phone has no camera")
+            MiniAppFeature.TORCH -> tr("This phone has no flashlight")
+            MiniAppFeature.LISTEN ->
+                if (!activity.packageManager.hasSystemFeature(PackageManager.FEATURE_MICROPHONE)) tr("This phone has no microphone")
+                else tr("This phone can't turn speech into text")
+            MiniAppFeature.CONFIRM -> tr("Set a screen lock on this phone first")
+            else -> null
+        }
 
         /** [at] as the web's GeolocationPosition. Without [precise], as rough as the area Conduit shares with Hermes. */
         internal fun position(at: Location, precise: Boolean): JSONObject {

@@ -90,4 +90,35 @@ class MarkdownPlainTextTest {
         assertEquals("See the docs and bold text", SpokenText.plainMarkdown(md))
         assertEquals("See the docs and bold text", SpokenText.forDevice(md))
     }
+
+    @Test
+    fun `forCopy and forSpeech keep an inline formula as written`() {
+        val formula = "Before \$x * y\$ after and \\(a_b + c\\)"
+        assertEquals(formula, MarkdownPlainText.forCopy(formula))
+        assertEquals(formula, MarkdownPlainText.forSpeech(formula))
+        assertEquals("a formula \$x**y\$ stays", MarkdownPlainText.forCopy("a formula \$x**y\$ stays"))
+        assertEquals("Use \\(u_v*w\\) here", MarkdownPlainText.forCopy("Use \\(u_v*w\\) here"))
+        // Money and shell variables are ordinary prose, and marks around them still strip.
+        assertEquals("bold \$50 and \$100", MarkdownPlainText.forCopy("**bold** \$50 and \$100"))
+        assertEquals("costs \$HOME and \$5/day", MarkdownPlainText.forCopy("costs \$HOME and \$5/day"))
+    }
+
+    @Test
+    fun `forCopy and forSpeech keep formulas safe from link and code cleanup`() {
+        val prose = "[label \$x](https://example.com) and y\$"
+        assertEquals("label \$x and y\$", MarkdownPlainText.forSpeech(prose))
+        assertEquals("label \$x (https://example.com) and y\$", MarkdownPlainText.forCopy(prose))
+        assertEquals("see \$x\$ (https://e.test)", MarkdownPlainText.forCopy("[see \$x\$](https://e.test)"))
+        assertEquals("https://e.test/\$x\$", MarkdownPlainText.forCopy("[https://e.test/\$x\$](https://e.test/\$x\$)"))
+        assertEquals("Write \\( and \\) around it", MarkdownPlainText.forCopy("Write `\\(` and `\\)` around it"))
+        val literal = "keep \uE0000\uE001 and \$x\$"
+        assertEquals(literal, MarkdownPlainText.forCopy(literal))
+        assertEquals("cost \$x and link worth \$y\$", MarkdownPlainText.forSpeech("cost \$x and [link](https://e.test) worth \$y\$"))
+        assertEquals("formula \$E[X](t)\$ stays", MarkdownPlainText.forCopy("formula \$E[X](t)\$ stays"))
+        assertEquals("formula \$E[X](t)\$ stays", MarkdownPlainText.forSpeech("formula \$E[X](t)\$ stays"))
+        val empty = "\\(\\) **bold** \\(x\\)"
+        assertEquals("\\(\\) bold \\(x\\)", MarkdownPlainText.forCopy(empty))
+        val urlTick = "[link](https://e.test/`) and \$a*b\$ then `code`"
+        assertEquals("link (https://e.test/`) and \$a*b\$ then code", MarkdownPlainText.forCopy(urlTick))
+    }
 }

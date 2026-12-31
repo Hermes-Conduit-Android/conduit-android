@@ -2,7 +2,6 @@ package app.conduit.android.launch
 
 import android.Manifest
 import android.annotation.SuppressLint
-import android.app.Activity
 import android.app.ActivityManager
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -13,6 +12,10 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
 import android.os.Message
+import android.os.SystemClock
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
 import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.ValueCallback
@@ -22,11 +25,15 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.net.toUri
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import app.conduit.android.ConduitApp
@@ -67,8 +74,10 @@ import org.json.JSONObject
  *
  * The page's own file inputs open the photo picker or the camera
  * ([choosePhotos]); an iframe's don't.
+ *
+ * `element.requestFullscreen()` fills the screen with a video or other view after a tap; Back leaves it.
  */
-class MiniAppActivity : Activity() {
+class MiniAppActivity : ComponentActivity() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var webView: WebView? = null
     private var device: MiniAppDevice? = null
@@ -79,6 +88,19 @@ class MiniAppActivity : Activity() {
     /** The page's open file input. It stays dead until this gets an answer, a cancelled one included. */
     private var fileInput: ValueCallback<Array<Uri>>? = null
     private var cameraShot: File? = null
+
+    /** When the user last touched the page; full screen needs a recent tap. */
+    private var lastTap = -TAP_MS
+
+    /** The app's page container; a video or other element in full screen takes it over until it ends. */
+    private var root: FrameLayout? = null
+    private var fullscreenView: View? = null
+    private var fullscreenBack: WebChromeClient.CustomViewCallback? = null
+
+    /** Back leaves full screen while it is shown; otherwise the system's Back closes the app as usual. */
+    private val backFromFullscreen = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() = hideFullscreen()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -105,14 +127,17 @@ class MiniAppActivity : Activity() {
         loaded = record
         @Suppress("DEPRECATION")
         setTaskDescription(ActivityManager.TaskDescription(record.spec.title, icon(record), iconColor(record)))
-        device = MiniAppDevice(this, record) { webView?.let { loadApp(it, record) } }
+        device = MiniAppDevice(this, record, { webView?.let { loadApp(it, record) } }, page = { webView })
         val view = buildWebView(record)
         webView = view
-        setContentView(FrameLayout(this).apply {
+        val container = FrameLayout(this).apply {
             fitsSystemWindows = true
             setBackgroundColor(Color.BLACK)
             addView(view)
-        })
+        }
+        root = container
+        setContentView(container)
+        onBackPressedDispatcher.addCallback(this, backFromFullscreen)
         // Removed or replaced while running (from the card or Settings): close or reload.
         scope.launch {
             MiniAppStore.revision.drop(1).collect {
@@ -156,6 +181,7 @@ class MiniAppActivity : Activity() {
         scope.cancel()
         device?.close()
         device = null // A message already on its way finds nothing.
+        hideFullscreen()
         answerFileInput(emptyList())
         webView?.apply {
             stopLoading()
@@ -163,6 +189,42 @@ class MiniAppActivity : Activity() {
         }
         webView = null
         super.onDestroy()
+    }
+
+    /** Touches reach the page through this activity, so full screen follows the user's tap. */
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.actionMasked == MotionEvent.ACTION_UP) lastTap = SystemClock.elapsedRealtime()
+        return super.dispatchTouchEvent(ev)
+    }
+
+    private fun tapped() = SystemClock.elapsedRealtime() - lastTap <= TAP_MS
+
+    /** The page's element asked to fill the screen with a video or other view, after a tap. */
+    private fun showFullscreen(view: View, callback: WebChromeClient.CustomViewCallback) {
+        val container = root
+        if (container == null || fullscreenView != null || !tapped()) return callback.onCustomViewHidden()
+        fullscreenView = view
+        fullscreenBack = callback
+        backFromFullscreen.isEnabled = true
+        webView?.visibility = View.INVISIBLE
+        container.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        WindowInsetsControllerCompat(window, view).apply {
+            hide(WindowInsetsCompat.Type.systemBars())
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
+    }
+
+    /** The page left full screen, or the app closed while it was in it. */
+    private fun hideFullscreen() {
+        val view = fullscreenView ?: return
+        val back = fullscreenBack
+        fullscreenView = null
+        fullscreenBack = null
+        backFromFullscreen.isEnabled = false
+        root?.removeView(view)
+        webView?.visibility = View.VISIBLE
+        WindowInsetsControllerCompat(window, root ?: window.decorView).show(WindowInsetsCompat.Type.systemBars())
+        back?.onCustomViewHidden()
     }
 
     /**
@@ -222,7 +284,7 @@ class MiniAppActivity : Activity() {
         fileInput = null
     }
 
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == MiniAppDevice.REQUEST_PERMISSION) device?.onPermissions()
         if (requestCode != REQUEST_CAMERA || fileInput == null) return
@@ -240,6 +302,7 @@ class MiniAppActivity : Activity() {
                 answerFileInput(listOfNotNull(shot?.let { AttachmentStaging.contentUri(this, it) }))
             }
             MiniAppDevice.REQUEST_SCAN -> device?.onScanned(data?.getStringExtra(MiniAppScanActivity.EXTRA_CODE))
+            MiniAppDevice.REQUEST_CONFIRM -> device?.onConfirmed(resultCode)
         }
     }
 
@@ -304,6 +367,11 @@ class MiniAppActivity : Activity() {
                 }
                 return true
             }
+
+            /** `element.requestFullscreen()`: a video or other view fills the screen until the page or Back ends it. */
+            override fun onShowCustomView(view: View, callback: CustomViewCallback) = showFullscreen(view, callback)
+
+            override fun onHideCustomView() = hideFullscreen()
         }
         webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
@@ -372,6 +440,7 @@ class MiniAppActivity : Activity() {
         private val GOOGLE_WEBVIEWS = setOf("com.google.android.webview", "com.android.chrome")
         private const val REQUEST_PICK = 1
         private const val REQUEST_CAMERA = 2
+        private const val TAP_MS = 30_000L
         private val PICK_ONE = ActivityResultContracts.PickVisualMedia()
         private val PICK_SEVERAL = ActivityResultContracts.PickMultipleVisualMedia(MiniAppPhotos.MAX_PHOTOS)
 
