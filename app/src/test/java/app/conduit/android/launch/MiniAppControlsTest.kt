@@ -33,6 +33,7 @@ import app.conduit.android.data.InMemoryRegistryStorage
 import app.conduit.android.data.MiniAppFeature
 import app.conduit.android.data.MiniAppParse
 import app.conduit.android.data.MiniAppStore
+import app.conduit.android.voice.SpeechRecognizers
 import java.io.File
 import org.json.JSONObject
 import org.junit.After
@@ -87,7 +88,7 @@ class MiniAppControlsTest {
     @After
     fun cleanUp() {
         if (::realPrint.isInitialized) MiniAppPrint.start = realPrint
-        MiniAppSpeech.available = { SpeechRecognizer.isRecognitionAvailable(it) }
+        MiniAppSpeech.available = { SpeechRecognizers.hasOtherService(it) }
     }
 
     private fun runningApp(): MiniAppActivity {
@@ -362,7 +363,7 @@ class MiniAppControlsTest {
         refused(replies.last(), "This phone can't turn speech into text")
         assertTrue(MiniAppFeature.LISTEN in MiniAppDevice.lacking(activity))
         offerRecognizer()
-        MiniAppSpeech.available = { SpeechRecognizer.isRecognitionAvailable(it) }
+        MiniAppSpeech.available = { SpeechRecognizers.hasOtherService(it) }
         assertFalse(MiniAppFeature.LISTEN in MiniAppDevice.lacking(activity))
     }
 

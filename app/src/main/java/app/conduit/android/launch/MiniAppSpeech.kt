@@ -1,6 +1,7 @@
 package app.conduit.android.launch
 
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.speech.RecognitionListener
@@ -9,6 +10,7 @@ import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import app.conduit.android.data.tr
+import app.conduit.android.voice.SpeechRecognizers
 import org.json.JSONObject
 
 /**
@@ -167,7 +169,7 @@ internal class MiniAppSpeech(private val activity: Activity) {
     companion object {
         /** Whether this phone has a speech recognition service; replaceable in tests. */
         @Volatile
-        internal var available: (android.content.Context) -> Boolean = { SpeechRecognizer.isRecognitionAvailable(it) }
+        internal var available: (Context) -> Boolean = { SpeechRecognizers.hasOtherService(it) }
 
         private const val UTTERANCE = "mini-app"
         private const val MIN_RATE = 0.5
