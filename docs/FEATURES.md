@@ -984,6 +984,13 @@ too, each asked for by name:
 - `hermes.device.print({ name })` opens Android's print dialog for the page.
   `hermes.device.pip({ aspect })` shows the app in a small floating window
   over other apps (Android 8 and newer; the phone's settings can turn it off).
+- `hermes.device.secure()` keeps the app out of screenshots, screen recordings
+  and the Recents picture (Android's `FLAG_SECURE`) until stopped, the page
+  reloads or the app closes. `hermes.device.display()` gives the screen's
+  `width`, `height`, `density`, `refreshRate`, `hdr`, `hdrTypes` (`dolbyVision`,
+  `hdr10`, `hlg`, `hdr10Plus`), `wideColorGamut` and current `colorMode`;
+  `{ colorMode: 'standard' | 'wide' | 'hdr' }` asks the window for that colour
+  mode. Neither needs a permission, and only the app's own view is affected.
 
 `element.requestFullscreen()` fills the screen with a video or any other
 element after a tap on the app; Back, or the page's `document.exitFullscreen()`,

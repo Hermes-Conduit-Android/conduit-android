@@ -425,6 +425,7 @@ class MiniAppDevice(
         MiniAppFeature.LISTEN -> speech.listen(options, send, finished)
         MiniAppFeature.ROTATE -> controls.rotate(options)
         MiniAppFeature.TORCH -> controls.torch()
+        MiniAppFeature.SECURE -> controls.secure()
         MiniAppFeature.SCAN, MiniAppFeature.CAMERA, MiniAppFeature.MICROPHONE, MiniAppFeature.NOTIFY,
         MiniAppFeature.REMIND, MiniAppFeature.REFRESH, MiniAppFeature.FULL_SCREEN,
         MiniAppFeature.READ_NOTIFICATIONS, MiniAppFeature.DND,
@@ -454,6 +455,7 @@ class MiniAppDevice(
         MiniAppFeature.OPEN -> controls.open(options)
         MiniAppFeature.PRINT -> controls.print(options)
         MiniAppFeature.PIP -> controls.pip(options)
+        MiniAppFeature.DISPLAY -> controls.display(options)
         else -> null
     }
 
@@ -514,6 +516,7 @@ class MiniAppDevice(
         private val ONCE = setOf(
             MiniAppFeature.CONFIRM, MiniAppFeature.VOLUME, MiniAppFeature.BATTERY,
             MiniAppFeature.OPEN, MiniAppFeature.PRINT, MiniAppFeature.PIP,
+            MiniAppFeature.DISPLAY,
         )
 
         /** Notifications that may ask for a full-screen alert as well. */

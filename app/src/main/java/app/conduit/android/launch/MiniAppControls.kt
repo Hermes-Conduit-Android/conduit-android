@@ -15,8 +15,11 @@ import android.print.PrintAttributes
 import android.print.PrintManager
 import android.provider.Settings
 import android.util.Rational
+import android.view.Display
+import android.view.WindowManager
 import android.webkit.WebView
 import app.conduit.android.data.tr
+import org.json.JSONArray
 import org.json.JSONObject
 
 /** Why the phone can't do what the page asked, in words the page shows as they are. */
@@ -141,6 +144,57 @@ internal class MiniAppControls(
         val shown = runCatching { activity.enterPictureInPictureMode(params.build()) }.getOrDefault(false)
         if (!shown) throw MiniAppRefusal(tr("This phone can't show the app in a small window"))
         return true
+    }
+
+    /** Keeps the app out of screenshots, screen recordings and the Recents picture (Android's `FLAG_SECURE`) until stopped. */
+    fun secure(): () -> Unit {
+        val window = activity.window
+        window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
+        return { window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
+    }
+
+    /**
+     * The screen's size, refresh rate and colour: whether it shows HDR, which HDR formats and wide colour.
+     * [options] `colorMode` ('standard', 'wide' or 'hdr') asks the window for that colour mode first.
+     */
+    @Suppress("DEPRECATION")
+    fun display(options: JSONObject): JSONObject {
+        val window = activity.window
+        val mode = options.optString("colorMode").lowercase()
+        if (mode.isNotEmpty()) {
+            window.colorMode = when (mode) {
+                "standard" -> ActivityInfo.COLOR_MODE_DEFAULT
+                "wide" -> ActivityInfo.COLOR_MODE_WIDE_COLOR_GAMUT
+                "hdr" -> ActivityInfo.COLOR_MODE_HDR
+                else -> throw MiniAppRefusal(tr("The colour mode can be standard, wide or hdr"))
+            }
+        }
+        val metrics = activity.resources.displayMetrics
+        val display = activity.windowManager.defaultDisplay
+        val hdrTypes = JSONArray().apply {
+            display.hdrCapabilities?.supportedHdrTypes?.forEach { put(hdrType(it)) }
+        }
+        return JSONObject()
+            .put("width", metrics.widthPixels)
+            .put("height", metrics.heightPixels)
+            .put("density", metrics.density.toDouble())
+            .put("refreshRate", display.mode.refreshRate.toDouble())
+            .put("hdr", display.isHdr)
+            .put("hdrTypes", hdrTypes)
+            .put("wideColorGamut", display.isWideColorGamut)
+            .put("colorMode", when (window.colorMode) {
+                ActivityInfo.COLOR_MODE_WIDE_COLOR_GAMUT -> "wide"
+                ActivityInfo.COLOR_MODE_HDR -> "hdr"
+                else -> "standard"
+            })
+    }
+
+    private fun hdrType(type: Int): String = when (type) {
+        Display.HdrCapabilities.HDR_TYPE_DOLBY_VISION -> "dolbyVision"
+        Display.HdrCapabilities.HDR_TYPE_HDR10 -> "hdr10"
+        Display.HdrCapabilities.HDR_TYPE_HLG -> "hlg"
+        Display.HdrCapabilities.HDR_TYPE_HDR10_PLUS -> "hdr10Plus"
+        else -> "unknown"
     }
 
     private fun view(raw: String): Intent {
