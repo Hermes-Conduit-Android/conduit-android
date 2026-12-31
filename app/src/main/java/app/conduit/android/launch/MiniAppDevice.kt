@@ -454,6 +454,7 @@ class MiniAppDevice(
         MiniAppFeature.OPEN -> controls.open(options)
         MiniAppFeature.PRINT -> controls.print(options)
         MiniAppFeature.PIP -> controls.pip(options)
+        MiniAppFeature.USAGE -> MiniAppUsage(activity).read(options)
         else -> null
     }
 
@@ -514,6 +515,7 @@ class MiniAppDevice(
         private val ONCE = setOf(
             MiniAppFeature.CONFIRM, MiniAppFeature.VOLUME, MiniAppFeature.BATTERY,
             MiniAppFeature.OPEN, MiniAppFeature.PRINT, MiniAppFeature.PIP,
+            MiniAppFeature.USAGE,
         )
 
         /** Notifications that may ask for a full-screen alert as well. */
@@ -561,6 +563,11 @@ class MiniAppDevice(
                 allowed = { context -> MiniAppAccess.dndAllowed(context) },
                 why = { tr("Allow Conduit to change Do Not Disturb in Settings, then try again.") },
                 open = { Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS) },
+            )
+            MiniAppFeature.USAGE -> Special(
+                allowed = { context -> MiniAppAccess.usageStats(context) },
+                why = { tr("Allow Conduit to see how apps are used in Settings, then try again.") },
+                open = { Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS) },
             )
             else -> null
         }
