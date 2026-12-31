@@ -199,6 +199,7 @@ class MiniAppDevice(
     /** Ends what the user no longer allows. */
     fun stopRevoked() {
         for (one in running.toList()) lost(one.feature)?.let { fail(one, failure(one.call, it)) }
+        if (activity.isInPictureInPictureMode && answer(MiniAppFeature.PIP) == false) activity.finish()
         if (capture.allowed.any { lost(it) != null } && capture.isOn()) reload()
     }
 

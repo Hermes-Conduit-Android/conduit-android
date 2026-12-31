@@ -500,13 +500,15 @@ class MiniAppControlsTest {
     }
 
     @Test
-    fun pipShowsTheAppInASmallWindow() {
+    fun pipShowsTheAppInASmallWindowAndClosesItWhenTakenBack() {
         val activity = runningApp()
         allow(MiniAppFeature.PIP)
         activity.page("""{"id":"1","device":"pip","options":{"aspect":1.777}}""")
         waitUntil { replies.size == 1 }
         assertEquals("""{"id":"1","ok":true,"value":true}""", replies.single().toString())
         assertTrue(activity.isInPictureInPictureMode)
+        MiniAppStore.setPermission(context, "timer", saved.instance, MiniAppFeature.PIP, false)
+        waitUntil { activity.isFinishing }
     }
 
     // ---- full screen for a video or other view

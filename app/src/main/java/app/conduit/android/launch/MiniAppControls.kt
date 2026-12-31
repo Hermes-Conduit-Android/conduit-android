@@ -187,6 +187,7 @@ internal class MiniAppControls(
         BatteryManager.BATTERY_PLUGGED_AC -> "ac"
         BatteryManager.BATTERY_PLUGGED_USB -> "usb"
         BatteryManager.BATTERY_PLUGGED_WIRELESS -> "wireless"
+        BatteryManager.BATTERY_PLUGGED_DOCK -> "dock"
         else -> "none"
     }
 
@@ -214,9 +215,7 @@ internal object MiniAppPrint {
     var start: (Activity, WebView, String) -> Boolean = { activity, view, name ->
         val adapter = view.createPrintDocumentAdapter(name)
         val manager = activity.getSystemService(PrintManager::class.java)
-        if (manager == null) false else {
-            manager.print(name, adapter, PrintAttributes.Builder().build())
-            true
-        }
+        // Android answers null when it couldn't make the job or open its dialog.
+        manager != null && manager.print(name, adapter, PrintAttributes.Builder().build()) != null
     }
 }
