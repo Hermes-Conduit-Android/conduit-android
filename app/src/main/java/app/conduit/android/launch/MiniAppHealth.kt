@@ -144,6 +144,9 @@ internal class MiniAppHealth(
         return answer
     }
 
+    /** Asks Health Connect for [permissions] outside a read; Android 16 needs this for the heart-rate sensor. */
+    suspend fun askReading(permissions: Set<String>): Set<String> = backend.ask(permissions)
+
     /**
      * `healthWrite({ records: [...] })`: adds the records Health Connect allows and lists
      * the record types it didn't in `refused`. A write needs the app on screen, its

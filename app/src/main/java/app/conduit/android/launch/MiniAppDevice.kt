@@ -223,6 +223,7 @@ internal class MiniAppDevice(
 
     private fun end(some: List<Running>) {
         some.forEach(::pause)
+        some.forEach { sensors.ended(it.feature) }
         running -= some.toSet()
     }
 
@@ -259,7 +260,8 @@ internal class MiniAppDevice(
                     val needed = androidNeeded(feature) ?: return null
                     if (askedAndroid || needed.all(::granted)) return if (needed.any(::granted)) null else androidRefused(feature)
                     askedAndroid = true
-                    askAndroid(needed)
+                    // Android 16's heart-rate sensor permission is asked for in Health Connect, like its reads.
+                    if (feature == MiniAppFeature.HEART_RATE && Build.VERSION.SDK_INT >= 36) health.askReading(needed.toSet()) else askAndroid(needed)
                 }
             }
         }
@@ -305,7 +307,11 @@ internal class MiniAppDevice(
         MiniAppFeature.MEDIA -> tr("Conduit needs access to your photos, video and music for this. You can allow it in Settings.")
         MiniAppFeature.ALL_FILES -> tr("Conduit needs access to your files for this. You can allow it in Settings.")
         MiniAppFeature.STEPS, MiniAppFeature.ACTIVITY -> tr("Conduit needs activity recognition for this. You can allow it in Settings.")
-        MiniAppFeature.HEART_RATE -> tr("Conduit needs body sensors access for this. You can allow it in Settings.")
+        MiniAppFeature.HEART_RATE -> if (Build.VERSION.SDK_INT >= 36) {
+            tr("Conduit needs permission to read your heart rate. You can allow it in Health Connect.")
+        } else {
+            tr("Conduit needs body sensors access for this. You can allow it in Settings.")
+        }
         else -> tr("Conduit needs location access for this. You can allow it in Settings.")
     }
 
@@ -503,7 +509,12 @@ internal class MiniAppDevice(
             MiniAppFeature.STEPS, MiniAppFeature.ACTIVITY ->
                 // Android 10 and newer ask before a step counter or activity recognition; before that there is nothing to ask.
                 if (Build.VERSION.SDK_INT >= 29) listOf(Manifest.permission.ACTIVITY_RECOGNITION) else null
-            MiniAppFeature.HEART_RATE -> listOf(Manifest.permission.BODY_SENSORS)
+            // Android 16 moves the heart-rate sensor under Health Connect's READ_HEART_RATE.
+            MiniAppFeature.HEART_RATE -> if (Build.VERSION.SDK_INT >= 36) {
+                listOf(androidx.health.connect.client.permission.HealthPermission.getReadPermission(androidx.health.connect.client.records.HeartRateRecord::class))
+            } else {
+                listOf(Manifest.permission.BODY_SENSORS)
+            }
             MiniAppFeature.MEDIA -> if (Build.VERSION.SDK_INT >= 33) {
                 listOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO, Manifest.permission.READ_MEDIA_AUDIO)
             } else {
