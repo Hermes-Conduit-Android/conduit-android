@@ -1,5 +1,6 @@
 package app.conduit.android.launch
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -38,6 +39,9 @@ import org.json.JSONObject
  * The user allows each for the app first; Android then asks for its own
  * nearby-devices (or, before Android 13, location) permission.
  */
+// Every call here is reached only after MiniAppDevice asked the user and then
+// Android for NEARBY_WIFI_DEVICES (or location before Android 13).
+@SuppressLint("MissingPermission")
 internal class MiniAppWifi(private val activity: Activity) {
     private val main = Handler(Looper.getMainLooper())
 

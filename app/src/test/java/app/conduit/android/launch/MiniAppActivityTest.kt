@@ -1115,7 +1115,13 @@ class MiniAppActivityTest {
     @Test
     fun aPhoneWithoutACameraSaysSo() {
         shadowOf(context.packageManager).setSystemFeature(PackageManager.FEATURE_CAMERA_ANY, false)
-        shadowOf(context.packageManager).setSystemFeature(PackageManager.FEATURE_TELEPHONY, true)
+        for (present in listOf(
+            PackageManager.FEATURE_TELEPHONY, PackageManager.FEATURE_WIFI, PackageManager.FEATURE_WIFI_DIRECT,
+            PackageManager.FEATURE_CONSUMER_IR, PackageManager.FEATURE_BLUETOOTH, PackageManager.FEATURE_NFC,
+            PackageManager.FEATURE_USB_HOST,
+        )) {
+            shadowOf(context.packageManager).setSystemFeature(present, true)
+        }
         val activity = runningApp()
         assertTrue("no=['scan']" in loads(webView(activity.window.decorView)!!).data)
         activity.page("""{"id":"1","device":"scan"}""")

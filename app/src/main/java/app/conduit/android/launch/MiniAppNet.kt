@@ -4,6 +4,7 @@ import android.app.Activity
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.net.wifi.WifiManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import app.conduit.android.data.tr
@@ -221,7 +222,8 @@ internal class MiniAppNet(private val activity: Activity) {
 
                 override fun onServiceResolved(serviceInfo: NsdServiceInfo) {
                     val addresses = JSONArray()
-                    val all = serviceInfo.hostAddresses.ifEmpty { listOfNotNull(serviceInfo.host) }
+                    @Suppress("DEPRECATION")
+                    val all = if (Build.VERSION.SDK_INT >= 34) serviceInfo.hostAddresses else listOfNotNull(serviceInfo.host)
                     all.forEach { addresses.put(it.hostAddress.orEmpty()) }
                     items[key(serviceInfo)] = JSONObject()
                         .put("name", serviceInfo.serviceName.orEmpty())
