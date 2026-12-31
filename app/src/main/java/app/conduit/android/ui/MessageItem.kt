@@ -922,7 +922,8 @@ private fun AssistantMessage(
             listDashboardId = listDashboardId,
         )
     }
-    val proseForDisplay = preparedReply.prose
+    // Normalised so the cut and the text after it count the same line breaks.
+    val proseForDisplay = remember(preparedReply) { ChatLongReplies.normalisedLines(preparedReply.prose) }
     val workLinks = preparedReply.links
     val collapses = ChatLongReplies.shouldCollapse(
         proseForDisplay,
