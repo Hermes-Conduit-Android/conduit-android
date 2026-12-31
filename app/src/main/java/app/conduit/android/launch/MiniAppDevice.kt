@@ -79,7 +79,15 @@ internal class MiniAppDevice(
     private val running = mutableListOf<Running>()
     private val capture = MiniAppCapture(activity)
     private val net by lazy { MiniAppNet(activity) }
-    private val wifi by lazy { MiniAppWifi(activity) }
+    private val wifi by lazy {
+        MiniAppWifi(
+            activity,
+            suggested = {
+                MiniAppStore.get(activity, loaded.id)?.takeIf { it.instance == loaded.instance }?.wifiSuggestions.orEmpty()
+            },
+            saveSuggested = { names -> MiniAppStore.setWifiSuggestions(activity, loaded.id, loaded.instance, names) },
+        )
+    }
     private val infrared by lazy { MiniAppInfrared(activity) }
     private var inFront = false
     private var androidAnswer: CancellableContinuation<Unit>? = null
@@ -147,6 +155,7 @@ internal class MiniAppDevice(
         leaving?.cancel()
         inFront = true
         capture.inFront = true
+        net.resume()
         stopRevoked()
         running.toList().forEach(::resume)
     }
@@ -156,7 +165,9 @@ internal class MiniAppDevice(
         inFront = false
         capture.inFront = false
         running.forEach(::pause)
-        net.cancelPending()
+        val away = tr("Open the app, then try again")
+        net.cancelPending(away, blockNew = true)
+        wifi.cancelPending(away)
         if (capture.allowed.isEmpty()) return
         leaving = calls.launch {
             // Twice, for a camera that was only just opening.
@@ -174,7 +185,8 @@ internal class MiniAppDevice(
         contactAnswer = null
         end(running.toList())
         capture.reset()
-        net.cancelPending()
+        net.cancelPending(tr("Open the app, then try again"))
+        wifi.cancelPending(tr("Open the app, then try again"))
     }
 
     fun close() {
@@ -186,7 +198,8 @@ internal class MiniAppDevice(
     /** Ends what the user no longer allows. */
     fun stopRevoked() {
         for (one in running.toList()) lost(one.feature)?.let { fail(one, failure(one.call, it)) }
-        if (lost(MiniAppFeature.LOCAL_NETWORK) != null) net.cancelPending()
+        lost(MiniAppFeature.LOCAL_NETWORK)?.let { net.cancelPending(it) }
+        (lost(MiniAppFeature.WIFI_DIRECT) ?: lost(MiniAppFeature.WIFI))?.let { wifi.cancelPending(it) }
         if (capture.allowed.any { lost(it) != null } && capture.isOn()) reload()
     }
 
@@ -723,15 +736,26 @@ internal class MiniAppDevice(
             MiniAppFeature.CALL_LOG_ADD, MiniAppFeature.CALL_LOG_DELETE -> Required(listOf(Manifest.permission.WRITE_CALL_LOG))
             MiniAppFeature.ACCOUNTS -> Required(listOf(Manifest.permission.GET_ACCOUNTS))
             // Listing Wi-Fi networks still needs location on Android 13 and newer, with nearby devices access.
+            // Android 12 and newer wants coarse location asked alongside fine, or the dialog never shows.
             MiniAppFeature.WIFI ->
                 if (Build.VERSION.SDK_INT >= 33) {
-                    Required(listOf(Manifest.permission.NEARBY_WIFI_DEVICES, Manifest.permission.ACCESS_FINE_LOCATION), all = true)
+                    Required(
+                        listOf(
+                            Manifest.permission.NEARBY_WIFI_DEVICES,
+                            Manifest.permission.ACCESS_FINE_LOCATION,
+                            Manifest.permission.ACCESS_COARSE_LOCATION,
+                        ),
+                        all = true,
+                    )
                 } else {
-                    Required(listOf(Manifest.permission.ACCESS_FINE_LOCATION))
+                    Required(listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), all = true)
                 }
             MiniAppFeature.WIFI_DIRECT ->
-                if (Build.VERSION.SDK_INT >= 33) Required(listOf(Manifest.permission.NEARBY_WIFI_DEVICES))
-                else Required(listOf(Manifest.permission.ACCESS_FINE_LOCATION))
+                if (Build.VERSION.SDK_INT >= 33) {
+                    Required(listOf(Manifest.permission.NEARBY_WIFI_DEVICES))
+                } else {
+                    Required(listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), all = true)
+                }
             else -> null
         }
 

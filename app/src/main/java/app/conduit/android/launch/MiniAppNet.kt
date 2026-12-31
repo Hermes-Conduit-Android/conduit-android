@@ -27,6 +27,7 @@ import java.net.UnknownHostException
 import java.util.Base64
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -58,15 +59,34 @@ internal class MiniAppNet(private val activity: Activity) {
 
     /** Sockets of one-off calls still running, and lookups still waiting: closed when the app leaves or loses the yes. */
     private val pendingSockets = mutableSetOf<AutoCloseable>()
-    private val lookups = mutableSetOf<Pair<NsdManager, NsdManager.DiscoveryListener>>()
+    private val lookups = mutableSetOf<(String) -> Unit>()
 
-    suspend fun localNetwork(options: JSONObject): JSONObject = when (options.optString("op")) {
-        "addresses" -> withContext(Dispatchers.IO) { addresses() }
-        "tcp" -> withContext(Dispatchers.IO) { tcp(options) }
-        "udp" -> withContext(Dispatchers.IO) { udp(options) }
-        "devices" -> devices(options)
-        "reply" -> withContext(Dispatchers.IO) { reply(options) }
-        else -> throw MiniAppRefusal(tr("Ask for addresses, tcp, udp, devices or reply."))
+    /** False from leaving or losing the yes until the app is back: no new socket opens meanwhile. */
+    private var open = true
+
+    /** Why open sockets were closed, told to the waiting call, or null. */
+    private var closedFor: String? = null
+
+    /** Calls still inside [localNetwork]; at most [MAX_IN_FLIGHT] at once. */
+    private var inFlight = 0
+
+    suspend fun localNetwork(options: JSONObject): JSONObject {
+        synchronized(this) {
+            if (inFlight >= MAX_IN_FLIGHT) throw MiniAppRefusal(tr("Too many network calls at once. Wait for one to finish."))
+            inFlight++
+        }
+        try {
+            return when (options.optString("op")) {
+                "addresses" -> withContext(Dispatchers.IO) { addresses() }
+                "tcp" -> withContext(Dispatchers.IO) { tcp(options) }
+                "udp" -> withContext(Dispatchers.IO) { udp(options) }
+                "devices" -> devices(options)
+                "reply" -> withContext(Dispatchers.IO) { reply(options) }
+                else -> throw MiniAppRefusal(tr("Ask for addresses, tcp, udp, devices or reply."))
+            }
+        } finally {
+            synchronized(this) { inFlight-- }
+        }
     }
 
     /** Starts listening, sending events to the page. The result closes the listener and its connections. */
@@ -82,19 +102,41 @@ internal class MiniAppNet(private val activity: Activity) {
             connections.values.forEach { runCatching { it.close() } }
             connections.clear()
         }
-        cancelPending()
+        cancelPending(tr("Open the app, then try again"))
     }
 
-    /** Ends the calls and lookups still waiting: leaving the app or losing the yes stops them at once. */
-    fun cancelPending() {
-        val sockets: List<AutoCloseable>
-        val waiting: List<Pair<NsdManager, NsdManager.DiscoveryListener>>
+    /** The app is on screen again: calls may open sockets and look up devices once more. */
+    fun resume() {
         synchronized(this) {
+            open = true
+            closedFor = null
+        }
+    }
+
+    /**
+     * Ends the calls and lookups still waiting: leaving the app or losing the
+     * yes stops them at once. With [blockNew], sockets stay closed until
+     * [resume] (the app left, not only the permission taken back).
+     */
+    fun cancelPending(reason: String, blockNew: Boolean = false) {
+        val sockets: List<AutoCloseable>
+        val waiting: List<(String) -> Unit>
+        synchronized(this) {
+            if (blockNew) open = false
+            closedFor = reason
             sockets = pendingSockets.toList()
             waiting = lookups.toList()
         }
         sockets.forEach { runCatching { it.close() } }
-        waiting.forEach { (nsd, listener) -> runCatching { nsd.stopServiceDiscovery(listener) } }
+        waiting.forEach { cancel -> main.post { cancel(reason) } }
+    }
+
+    /** Adds [socket] to the ones [cancelPending] closes, or says no when the app has left. */
+    private fun register(socket: AutoCloseable): Boolean = synchronized(this) {
+        if (!open) return false
+        pendingSockets += socket
+        closedFor = null
+        true
     }
 
     private fun addresses(): JSONObject {
@@ -122,7 +164,10 @@ internal class MiniAppNet(private val activity: Activity) {
         val limit = options.optInt("maxBytes", MAX_BYTES).coerceIn(1, MAX_BYTES)
         val received = ByteArrayOutputStream()
         val socket = Socket()
-        synchronized(this) { pendingSockets += socket }
+        if (!register(socket)) {
+            runCatching { socket.close() }
+            throw MiniAppRefusal(closedFor ?: tr("Open the app, then try again"))
+        }
         try {
             socket.use { open ->
                 open.connect(InetSocketAddress(host, port), timeout)
@@ -150,7 +195,7 @@ internal class MiniAppNet(private val activity: Activity) {
         } catch (_: SocketTimeoutException) {
             throw MiniAppRefusal(tr("Nothing answered on that address. Check the device is switched on and on the same Wi-Fi."))
         } catch (_: IOException) {
-            throw MiniAppRefusal(tr("That connection failed. Check the address and the device."))
+            throw MiniAppRefusal(closedFor ?: tr("That connection failed. Check the address and the device."))
         } finally {
             synchronized(this) { pendingSockets -= socket }
         }
@@ -169,7 +214,10 @@ internal class MiniAppNet(private val activity: Activity) {
         val items = JSONArray()
         var total = 0
         val socket = DatagramSocket()
-        synchronized(this) { pendingSockets += socket }
+        if (!register(socket)) {
+            runCatching { socket.close() }
+            throw MiniAppRefusal(closedFor ?: tr("Open the app, then try again"))
+        }
         try {
             socket.use { send ->
                 send.broadcast = true
@@ -201,7 +249,7 @@ internal class MiniAppNet(private val activity: Activity) {
         } catch (_: UnknownHostException) {
             throw MiniAppRefusal(tr("That address isn't on this network."))
         } catch (_: IOException) {
-            throw MiniAppRefusal(tr("Couldn't send that. Check the device is switched on and on the same Wi-Fi."))
+            throw MiniAppRefusal(closedFor ?: tr("Couldn't send that. Check the device is switched on and on the same Wi-Fi."))
         } finally {
             synchronized(this) { pendingSockets -= socket }
         }
@@ -218,6 +266,12 @@ internal class MiniAppNet(private val activity: Activity) {
         return discover(nsd, type, timeout)
     }
 
+    /**
+     * One DNS-SD lookup. NsdManager calls back on its own thread and the
+     * timeout runs on the main one, so every read and write of the lookup's
+     * state happens on the main thread. Cancelling finishes the call with
+     * [reason] and stops discovery.
+     */
     private suspend fun discover(nsd: NsdManager, type: String, timeout: Int): JSONObject = suspendCancellableCoroutine { answer ->
         val items = LinkedHashMap<String, JSONObject>()
         val waiting = ArrayDeque<NsdServiceInfo>()
@@ -225,35 +279,37 @@ internal class MiniAppNet(private val activity: Activity) {
         var started = false
         var ended = false
         lateinit var listener: NsdManager.DiscoveryListener
+        lateinit var timeoutRunnable: Runnable
+        var cancelLookup: ((String) -> Unit)? = null
 
         fun key(service: NsdServiceInfo) = service.serviceType.orEmpty() + "/" + service.serviceName.orEmpty()
 
-        lateinit var timeoutRunnable: Runnable
-        fun finish() {
-            if (ended) return
-            ended = true
-            if (started) {
-                synchronized(this@MiniAppNet) { lookups -= nsd to listener }
-                runCatching { nsd.stopServiceDiscovery(listener) }
-            }
-            main.removeCallbacks(timeoutRunnable)
-            if (answer.isActive) answer.resume(JSONObject().put("items", JSONArray(items.values.toList())))
+        fun onMain(block: () -> Unit) {
+            main.post { if (!ended) block() }
         }
 
-        timeoutRunnable = Runnable { finish() }
+        fun finish(problem: String?) {
+            if (ended) return
+            ended = true
+            if (started) runCatching { nsd.stopServiceDiscovery(listener) }
+            cancelLookup?.let { cancel -> synchronized(this@MiniAppNet) { lookups -= cancel } }
+            main.removeCallbacks(timeoutRunnable)
+            if (!answer.isActive) return
+            if (problem != null) answer.resumeWithException(MiniAppRefusal(problem))
+            else answer.resume(JSONObject().put("items", JSONArray(items.values.toList())))
+        }
 
         fun resolveNext() {
             if (ended || resolving != null) return
             val service = waiting.removeFirstOrNull() ?: return
             resolving = service
             val resolveListener = object : NsdManager.ResolveListener {
-                override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
-                    // One lookup is out at a time; the callback's info is a copy, not the object asked about.
+                override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) = onMain {
                     resolving = null
                     resolveNext()
                 }
 
-                override fun onServiceResolved(serviceInfo: NsdServiceInfo) {
+                override fun onServiceResolved(serviceInfo: NsdServiceInfo) = onMain {
                     val addresses = JSONArray()
                     @Suppress("DEPRECATION")
                     val all = if (Build.VERSION.SDK_INT >= 34) serviceInfo.hostAddresses else listOfNotNull(serviceInfo.host)
@@ -278,32 +334,30 @@ internal class MiniAppNet(private val activity: Activity) {
         listener = object : NsdManager.DiscoveryListener {
             override fun onDiscoveryStarted(serviceType: String) = Unit
 
-            override fun onServiceFound(service: NsdServiceInfo) {
-                if (ended) return
-                if (items.containsKey(key(service)) || waiting.any { key(it) == key(service) }) return
-                if (waiting.size + items.size >= MAX_SERVICES) return
+            override fun onServiceFound(service: NsdServiceInfo) = onMain {
+                if (items.containsKey(key(service)) || waiting.any { key(it) == key(service) }) return@onMain
+                if (waiting.size + items.size >= MAX_SERVICES) return@onMain
                 waiting.add(service)
                 resolveNext()
             }
 
-            override fun onServiceLost(service: NsdServiceInfo) {
-                items.remove(key(service))
-            }
+            override fun onServiceLost(service: NsdServiceInfo) = onMain { items.remove(key(service)) }
 
-            override fun onDiscoveryStopped(serviceType: String) = Unit
+            override fun onDiscoveryStopped(serviceType: String) = onMain { finish(null) }
 
-            override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) = finish()
+            override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) = onMain { finish(null) }
 
             override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) = Unit
         }
 
-        synchronized(this) { lookups += nsd to listener }
-        answer.invokeOnCancellation { finish() }
+        timeoutRunnable = Runnable { finish(null) }
+        val cancel: (String) -> Unit = { reason -> finish(reason) }
+        cancelLookup = cancel
+        synchronized(this) { lookups += cancel }
+        answer.invokeOnCancellation { main.post { finish(null) } }
         started = runCatching { nsd.discoverServices(type, NsdManager.PROTOCOL_DNS_SD, listener) }.isSuccess
         if (!started) {
-            ended = true
-            synchronized(this) { lookups -= nsd to listener }
-            if (answer.isActive) answer.resume(JSONObject().put("items", JSONArray()))
+            finish(null)
             return@suspendCancellableCoroutine
         }
         main.postDelayed(timeoutRunnable, timeout.toLong())
@@ -373,6 +427,8 @@ internal class MiniAppNet(private val activity: Activity) {
                 if (!closed.get()) emit(send) { it.put("error", tr("Couldn't listen on that port. Another app may be using it.")) }
             } finally {
                 runCatching { multicast?.release() }
+                // Also closes a socket bound after the stop call ran.
+                runCatching { socket?.close() }
             }
         }
         return {
@@ -424,6 +480,9 @@ internal class MiniAppNet(private val activity: Activity) {
                 }
             } catch (_: IOException) {
                 if (!closed.get()) emit(send) { it.put("error", tr("Couldn't listen on that port. Another app may be using it.")) }
+            } finally {
+                // Also closes a server bound after the stop call ran.
+                runCatching { server?.close() }
             }
         }
         return {
@@ -486,6 +545,7 @@ internal class MiniAppNet(private val activity: Activity) {
         private const val MAX_CONNECTIONS = 8
         private const val MAX_SERVICES = 20
         private const val MAX_REPLIES = 64
+        private const val MAX_IN_FLIGHT = 20
         private val SERVICE_TYPE = Regex("""^_[A-Za-z0-9-]{1,32}\._(tcp|udp)\.?$""")
 
         /** The encoding a call asked for: text unless it says base64. */

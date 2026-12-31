@@ -1012,7 +1012,7 @@ asked for by name:
   on your network**, whose question says the app can then reach devices at
   home. Data is text, or base64 when the page asks. Stopping, leaving the app
   or taking the permission back closes the app's channels and ends a call
-  still waiting.
+  still waiting; at most 20 network calls run at once.
 - `hermes.device.wifi({ op: 'state' | 'scan' })` gives the Wi-Fi network the
   phone is on and the networks it last saw, with their names, signal and
   security. `hermes.device.wifiDirect({ op: 'state' | 'peers' | 'group' |
@@ -1023,8 +1023,9 @@ asked for by name:
   (location on Android 12 and older).
 - `hermes.device.wifiSuggest({ op: 'add' | 'remove' | 'list', ssid, passphrase,
   open, wpa3 })` suggests networks Android may join when you are near them
-  (Android 11 and newer). Android's Wi-Fi settings show whether Conduit may
-  suggest networks.
+  (Android 11 and newer). A suggestion belongs to the app that added it;
+  another mini app can't list or remove it. Android's Wi-Fi settings show
+  whether Conduit may suggest networks.
 - `hermes.device.ir({ op: 'send' | 'carriers', carrierHz, pattern })` sends an
   infrared signal (an on/off pattern in milliseconds, starting and ending with
   on, under two seconds in all) and lists the frequencies the emitter

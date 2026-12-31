@@ -23,6 +23,9 @@ object MiniAppStore {
     /** How many derived ids [idFor] tries before giving up on a contested id. */
     private const val MAX_ID_HOPS = 4
 
+    /** The most Wi-Fi network names one app's record keeps (Android allows fewer suggestions than this). */
+    private const val MAX_WIFI_SUGGESTIONS = 100
+
     private val _revision = MutableStateFlow(0L)
 
     /** Bumps on every change, so chat cards, Settings and running apps can re-read. */
@@ -116,7 +119,7 @@ object MiniAppStore {
                 if (it.folder.isNotEmpty()) releaseFolder(context, it.folder)
                 it.copy(
                     spec = spec.copy(id = id), profile = asks, instance = MiniAppParse.newInstance(),
-                    sessionId = "", sessionTurns = 0, permissions = emptyMap(), folder = "",
+                    sessionId = "", sessionTurns = 0, permissions = emptyMap(), folder = "", wifiSuggestions = emptyList(),
                 )
             }
         }
@@ -169,6 +172,13 @@ object MiniAppStore {
     fun setPermission(context: Context, id: String, instance: String, feature: MiniAppFeature, allowed: Boolean): Boolean {
         val record = get(context, id)?.takeIf { it.instance == instance } ?: return false
         return write(context, record.copy(permissions = record.permissions + (feature.id to allowed)))
+    }
+
+    /** Remembers which Wi-Fi networks this app suggested, so another mini app can't list or remove them. */
+    @Synchronized
+    fun setWifiSuggestions(context: Context, id: String, instance: String, suggestions: List<String>): Boolean {
+        val record = get(context, id)?.takeIf { it.instance == instance } ?: return false
+        return write(context, record.copy(wifiSuggestions = suggestions.distinct().take(MAX_WIFI_SUGGESTIONS)))
     }
 
     /** Saves the folder the user picked for the app (a document tree URI, or empty to forget it). */

@@ -44,8 +44,30 @@ import org.json.JSONObject
 // Android for nearby devices (NEARBY_WIFI_DEVICES on Android 13 and newer) and
 // location.
 @SuppressLint("MissingPermission")
-internal class MiniAppWifi(private val activity: Activity) {
+internal class MiniAppWifi(
+    private val activity: Activity,
+    /** The network names this mini app suggested: Android keeps Conduit's suggestions as one list, so Conduit keeps each app's own. */
+    private val suggested: () -> List<String> = { emptyList() },
+    private val saveSuggested: (List<String>) -> Unit = {},
+) {
     private val main = Handler(Looper.getMainLooper())
+
+    /** How to end the Wi-Fi Direct call now waiting, while the app is on screen. */
+    private var pendingCancel: ((String) -> Unit)? = null
+
+    /** Ends a Wi-Fi Direct call still waiting, telling the page [reason]. */
+    fun cancelPending(reason: String) {
+        val cancel = synchronized(this) { pendingCancel.also { pendingCancel = null } }
+        cancel?.invoke(reason)
+    }
+
+    private fun hold(cancel: (String) -> Unit) {
+        synchronized(this) { pendingCancel = cancel }
+    }
+
+    private fun release(cancel: (String) -> Unit) {
+        synchronized(this) { if (pendingCancel === cancel) pendingCancel = null }
+    }
 
     suspend fun wifi(options: JSONObject): JSONObject = withContext(Dispatchers.Default) {
         val manager = wifiManager() ?: throw MiniAppRefusal(tr("This phone has no Wi-Fi."))
@@ -136,25 +158,37 @@ internal class MiniAppWifi(private val activity: Activity) {
     private suspend fun peers(manager: WifiP2pManager, channel: WifiP2pManager.Channel): List<WifiP2pDevice> =
         suspendCancellableCoroutine { answer ->
             var ended = false
-            fun finish(list: WifiP2pDeviceList?) {
+            lateinit var cancel: (String) -> Unit
+            fun finish(problem: String?, list: WifiP2pDeviceList?) {
                 if (ended) return
                 ended = true
-                if (answer.isActive) answer.resume(list?.deviceList?.toList().orEmpty())
+                release(cancel)
+                if (!answer.isActive) return
+                if (problem != null) answer.resumeWithException(MiniAppRefusal(problem))
+                else answer.resume(list?.deviceList?.toList().orEmpty())
             }
-            runCatching { manager.requestPeers(channel) { finish(it) } }.onFailure { finish(null) }
-            main.postDelayed({ finish(null) }, WAIT_MS)
+            cancel = { reason -> finish(reason, null) }
+            hold(cancel)
+            runCatching { manager.requestPeers(channel) { finish(null, it) } }.onFailure { finish(null, null) }
+            main.postDelayed({ finish(null, null) }, WAIT_MS)
         }
 
     private suspend fun group(manager: WifiP2pManager, channel: WifiP2pManager.Channel): WifiP2pGroup? =
         suspendCancellableCoroutine { answer ->
             var ended = false
-            fun finish(info: WifiP2pGroup?) {
+            lateinit var cancel: (String) -> Unit
+            fun finish(problem: String?, info: WifiP2pGroup?) {
                 if (ended) return
                 ended = true
-                if (answer.isActive) answer.resume(info)
+                release(cancel)
+                if (!answer.isActive) return
+                if (problem != null) answer.resumeWithException(MiniAppRefusal(problem))
+                else answer.resume(info)
             }
-            runCatching { manager.requestGroupInfo(channel) { finish(it) } }.onFailure { finish(null) }
-            main.postDelayed({ finish(null) }, WAIT_MS)
+            cancel = { reason -> finish(reason, null) }
+            hold(cancel)
+            runCatching { manager.requestGroupInfo(channel) { finish(null, it) } }.onFailure { finish(null, null) }
+            main.postDelayed({ finish(null, null) }, WAIT_MS)
         }
 
     private suspend fun discover(manager: WifiP2pManager, channel: WifiP2pManager.Channel, timeoutMs: Int): JSONObject =
@@ -163,10 +197,12 @@ internal class MiniAppWifi(private val activity: Activity) {
             lateinit var wait: Runnable
             var ended = false
             lateinit var receiver: BroadcastReceiver
+            lateinit var cancel: (String) -> Unit
 
             fun finish(problem: String?) {
                 if (ended) return
                 ended = true
+                release(cancel)
                 main.removeCallbacks(wait)
                 runCatching { activity.unregisterReceiver(receiver) }
                 runCatching { manager.stopPeerDiscovery(channel, null) }
@@ -176,6 +212,8 @@ internal class MiniAppWifi(private val activity: Activity) {
             }
 
             wait = Runnable { finish(null) }
+            cancel = { reason -> finish(reason) }
+            hold(cancel)
 
             receiver = object : BroadcastReceiver() {
                 override fun onReceive(context: Context, intent: Intent) {
@@ -205,6 +243,7 @@ internal class MiniAppWifi(private val activity: Activity) {
             }.isSuccess
             if (!registered) {
                 ended = true
+                release(cancel)
                 answer.resume(JSONObject().put("items", JSONArray()))
                 return@suspendCancellableCoroutine
             }
@@ -237,18 +276,24 @@ internal class MiniAppWifi(private val activity: Activity) {
     private suspend fun action(manager: WifiP2pManager, block: (WifiP2pManager.ActionListener) -> Unit) {
         val reason = suspendCancellableCoroutine<Int?> { answer ->
             var ended = false
-            fun finish(value: Int?) {
+            lateinit var cancel: (String) -> Unit
+            fun finish(problem: String?, value: Int?) {
                 if (ended) return
                 ended = true
-                if (answer.isActive) answer.resume(value)
+                release(cancel)
+                if (!answer.isActive) return
+                if (problem != null) answer.resumeWithException(MiniAppRefusal(problem))
+                else answer.resume(value)
             }
+            cancel = { text -> finish(text, WifiP2pManager.ERROR) }
+            hold(cancel)
             runCatching {
                 block(object : WifiP2pManager.ActionListener {
-                    override fun onSuccess() = finish(null)
-                    override fun onFailure(reason: Int) = finish(reason)
+                    override fun onSuccess() = finish(null, null)
+                    override fun onFailure(reason: Int) = finish(null, reason)
                 })
-            }.onFailure { finish(WifiP2pManager.ERROR) }
-            main.postDelayed({ finish(WifiP2pManager.ERROR) }, WAIT_MS)
+            }.onFailure { finish(null, WifiP2pManager.ERROR) }
+            main.postDelayed({ finish(null, WifiP2pManager.ERROR) }, WAIT_MS)
         }
         if (reason != null) throw MiniAppRefusal(directFailure(reason))
     }
@@ -284,7 +329,10 @@ internal class MiniAppWifi(private val activity: Activity) {
         val suggestion = suggestion(options)
         val status = runCatching { manager.addNetworkSuggestions(listOf(suggestion)) }
             .getOrElse { throw MiniAppRefusal(suggestionFailed) }
-        if (status == WifiManager.STATUS_NETWORK_SUGGESTIONS_SUCCESS) return JSONObject().put("added", true)
+        if (status == WifiManager.STATUS_NETWORK_SUGGESTIONS_SUCCESS) {
+            saveSuggested((suggested() + suggestion.ssid.orEmpty()).distinct())
+            return JSONObject().put("added", true)
+        }
         throw MiniAppRefusal(suggestionFailure(status))
     }
 
@@ -292,19 +340,29 @@ internal class MiniAppWifi(private val activity: Activity) {
     private fun suggestRemove(manager: WifiManager, options: JSONObject): JSONObject {
         val ssid = options.optString("ssid")
         if (ssid.isEmpty()) throw MiniAppRefusal(tr("Give the network's name."))
+        // Only what this mini app suggested: Android's list belongs to Conduit as a whole.
+        val mine = suggested()
+        if (ssid !in mine) throw MiniAppRefusal(tr("This app hasn't suggested that network."))
         // Android matches a suggestion by its whole detail (security too), so remove the one it has stored.
         val stored = runCatching { manager.networkSuggestions }.getOrNull().orEmpty().firstOrNull { it.ssid == ssid }
-            ?: throw MiniAppRefusal(tr("This app hasn't suggested that network."))
+        if (stored == null) {
+            saveSuggested(mine - ssid)
+            throw MiniAppRefusal(tr("This app hasn't suggested that network."))
+        }
         val status = runCatching { manager.removeNetworkSuggestions(listOf(stored)) }
             .getOrElse { throw MiniAppRefusal(suggestionFailed) }
-        if (status == WifiManager.STATUS_NETWORK_SUGGESTIONS_SUCCESS) return JSONObject().put("removed", true)
+        if (status == WifiManager.STATUS_NETWORK_SUGGESTIONS_SUCCESS) {
+            saveSuggested(mine - ssid)
+            return JSONObject().put("removed", true)
+        }
         throw MiniAppRefusal(suggestionFailure(status))
     }
 
     @RequiresApi(Build.VERSION_CODES.R)
     private fun suggestList(manager: WifiManager): JSONObject {
         val items = JSONArray()
-        val known = runCatching { manager.networkSuggestions }.getOrNull().orEmpty()
+        val mine = suggested().toSet()
+        val known = runCatching { manager.networkSuggestions }.getOrNull().orEmpty().filter { it.ssid in mine }
         known.forEach { items.put(JSONObject().put("ssid", it.ssid.orEmpty()).put("secured", it.passphrase != null)) }
         return JSONObject().put("items", items)
     }
