@@ -180,6 +180,13 @@ internal suspend fun loadPageShortcut(
             canRetry = true,
         )
     }
+    // A switch during the wait moved the app elsewhere; retrying switches back to this page's dashboard.
+    if (link.dashboard != activeDashboard()) {
+        return PageShortcutLoad.Failed(
+            tr("Couldn't reach this page's dashboard. Check this device's network connection, then try again."),
+            canRetry = true,
+        )
+    }
     val api = connection.pagesApi(link.profile)
         ?: return PageShortcutLoad.Failed(tr("Sign in to this page's dashboard again, then try again."), canRetry = true)
     return try {

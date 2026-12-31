@@ -636,7 +636,14 @@ fun AppNav(
             val signedIn = app.dashboardRegistry.entry(link.dashboard)?.credentials() != null
             if (shortcutLeftItsDashboard(readOn, app.dashboardRegistry.activeId(), signedIn)) PageLinkBus.consume(request)
         }
-        key(request) {
+        // Another dashboard's page behind App Lock: the lock screen comes first, then the tap still opens it.
+        val target = app.dashboardRegistry.entry(link.dashboard)?.credentials()
+        val waitingForUnlock = link.dashboard != app.dashboardRegistry.activeId() && target != null &&
+            app.appLock.needsUnlock(target)
+        LaunchedEffect(waitingForUnlock, target) {
+            if (waitingForUnlock) app.appLock.lockIfNeeded(target)
+        }
+        if (!waitingForUnlock) key(request) {
             PageShortcut(
                 link = link,
                 load = {

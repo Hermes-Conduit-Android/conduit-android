@@ -180,6 +180,23 @@ class PageShortcutLoadTest {
         assertTrue(result.toString(), result is PageShortcutLoad.Ready)
     }
 
+    @Test fun `a switch during the capability wait does not read another dashboard's page`() {
+        var active = dashboard
+        val result = load(
+            active = { active },
+            conn = connection(capabilities = NotifierPluginCapabilities()) { base ->
+                active = "other-dashboard"
+                base.pluginCapabilities.value = NotifierPluginCapabilities(
+                    state = NotifierPluginCapabilities.State.Reported("0.300.0", setOf("pages", "dashboard-profiles")),
+                )
+            },
+        )
+        val failed = failure(result)
+        assertEquals("Couldn't reach this page's dashboard. Check this device's network connection, then try again.", failed.message)
+        assertTrue(failed.canRetry)
+        assertEquals(0, server.requestCount)
+    }
+
     @Test fun `a shortcut closes once its dashboard is no longer the one on screen`() {
         assertFalse(shortcutLeftItsDashboard(readOn = null, active = "other", dashboardSignedIn = true))
         assertFalse(shortcutLeftItsDashboard(readOn = dashboard, active = dashboard, dashboardSignedIn = true))
