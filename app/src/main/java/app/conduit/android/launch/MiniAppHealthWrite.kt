@@ -164,12 +164,13 @@ internal object MiniAppHealthWrite {
         }
         fun samples(key: String): JSONArray = json.optJSONArray(key)?.takeIf { it.length() > 0 }
             ?: throw PhoneException(however("$key"))
-        fun sampleTime(sample: JSONObject): Instant {
-            val text = (sample.opt("time") as? String)?.trim().orEmpty()
-            val millis = MiniAppHealth.parseTime(text, endOfDay = false, zone)?.takeIf { text.isNotEmpty() }
-                ?: throw PhoneException(tr("Each sample needs a time, like 2026-12-30T08:00:00Z"))
-            return Instant.ofEpochMilli(millis)
+        fun parsed(text: String): Instant? {
+            val trimmed = text.trim()
+            if (trimmed.isEmpty()) return null
+            return MiniAppHealth.parseTime(trimmed, endOfDay = false, zone)?.let(Instant::ofEpochMilli)
         }
+        fun sampleTime(sample: JSONObject): Instant = parsed(sample.optString("time"))
+            ?: throw PhoneException(tr("Each sample needs a time, like 2026-12-30T08:00:00Z"))
         fun sampleRange(): Pair<Instant, Instant> {
             val start = time("start", "start time")
             val end = time("end", "end time")
@@ -280,7 +281,7 @@ internal object MiniAppHealthWrite {
             }
             "intermenstrual_bleeding" -> instant { t, o -> IntermenstrualBleedingRecord(t, o, meta) }
             "mindfulness" -> edge { s, so, e, eo ->
-                val kind = when (text("type")?.lowercase()) {
+                val kind = when (text("session")?.lowercase()) {
                     "meditation" -> MindfulnessSessionRecord.MINDFULNESS_SESSION_TYPE_MEDITATION
                     "breathing" -> MindfulnessSessionRecord.MINDFULNESS_SESSION_TYPE_BREATHING
                     "music" -> MindfulnessSessionRecord.MINDFULNESS_SESSION_TYPE_MUSIC
@@ -307,7 +308,10 @@ internal object MiniAppHealthWrite {
                         "awake in bed" -> SleepSessionRecord.STAGE_TYPE_AWAKE_IN_BED
                         else -> SleepSessionRecord.STAGE_TYPE_UNKNOWN
                     }
-                    SleepSessionRecord.Stage(sampleTime(one), sampleTime(JSONObject().put("time", one.optString("end"))), kind)
+                    val from = parsed(one.optString("start"))
+                    val to = parsed(one.optString("end"))
+                    if (from == null || to == null) throw PhoneException(tr("Each sleep stage needs a start and an end, like 2026-12-30T23:00:00Z"))
+                    SleepSessionRecord.Stage(from, to, kind)
                 }
                 SleepSessionRecord(s, so, e, eo, meta, text("title"), text("notes"), stages)
             }

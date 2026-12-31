@@ -218,7 +218,7 @@ class MiniAppHealthWriteTest {
         "ovulation_test" to """{"type":"ovulation_test","result":"positive","time":"$time"}""",
         "sexual_activity" to """{"type":"sexual_activity","protection":"protected","time":"$time"}""",
         "intermenstrual_bleeding" to """{"type":"intermenstrual_bleeding","time":"$time"}""",
-        "mindfulness" to """{"type":"mindfulness","type":"meditation","title":"Evening","start":"$time","end":"$end"}""",
+        "mindfulness" to """{"type":"mindfulness","session":"meditation","title":"Evening","start":"$time","end":"$end"}""",
         "planned_exercise" to """{"type":"planned_exercise","activity":"running","title":"Morning run","start":"$time","end":"$end"}""",
         "sleep" to """{"type":"sleep","stages":[{"stage":"deep","start":"$time","end":"$end"}],"start":"$time","end":"$end"}""",
         "workouts" to """{"type":"workouts","activity":"running","start":"$time","end":"$end"}""",
