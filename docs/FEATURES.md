@@ -1989,8 +1989,11 @@ ellipsis; the message's own Copy has it whole.
 Two kinds of content render in a sandboxed WebView instead, using only bundled
 assets:
 
-- **Math and diagrams.** KaTeX 0.19.1 draws `$…$`, `$$…$$`, `\(…\)`, and
-  `\[…\]`; Mermaid 12.4.0 draws diagrams. Both run in the shared
+- **Math and diagrams.** KaTeX 0.19.1 draws display formulas: `$$…$$`,
+  `\[…\]` on lines of their own, and math code fences; Mermaid 12.4.0 draws
+  diagrams. An inline formula (`$…$` or `\(…\)`) in a sentence, list item or
+  quote is drawn as written in the line, and Copy keeps it as written; money
+  and shell variables (`$50`, `$HOME`) are never formulas. Both run in the shared
   `WebRender` host: JavaScript on only for these bundled renderers, network
   loads blocked, no file or content access, no DOM storage, no popups,
   windows, or zoom, third-party cookies off. Bundled assets load through

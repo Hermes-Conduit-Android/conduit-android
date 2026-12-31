@@ -22,6 +22,7 @@ object MarkdownPlainText {
     )
     private val drawnLine = Regex("""(?m)^[ \t]*::(?:page|preview|conduit-board)\{.*\}[ \t]*$""")
     private val blankRuns = Regex("\n{3,}")
+    private val mathSlot = Regex("\uE000(\\d+)\uE001")
 
     /** Plain text for speech: Markdown marks, link URLs and the lines that draw a page are dropped. */
     fun forSpeech(text: String): String = strip(text, keepLinkUrls = false)
@@ -92,7 +93,9 @@ object MarkdownPlainText {
     }
 
     private fun stripProse(text: String, keepLinkUrls: Boolean): String {
-        var t = if (keepLinkUrls) text else drawnLine.replace(text, "")
+        val math = ArrayList<String>()
+        var t = keepMath(text, math)
+        t = if (keepLinkUrls) t else drawnLine.replace(t, "")
         t = quote.replace(t, "")
         t = heading.replace(t, "")
         t = bullet.replace(t, "")
@@ -107,6 +110,32 @@ object MarkdownPlainText {
                 else -> "$label ($url)"
             }
         }
-        return t.split('\n').joinToString("\n") { it.trim() }
+        t = t.split('\n').joinToString("\n") { it.trim() }
+        return if (math.isEmpty()) t else mathSlot.replace(t) { m ->
+            math.getOrNull(m.groupValues[1].toInt()) ?: m.value
+        }
+    }
+
+    /**
+     * Swaps each inline formula's source for a reserved token, so the Markdown
+     * marks stripped below (`*`, `**`, `~~`, links) never change a formula that
+     * is copied or spoken as written. [math] receives the sources in order.
+     */
+    private fun keepMath(text: String, math: MutableList<String>): String {
+        if ('$' !in text && "\\(" !in text && "\\[" !in text) return text
+        val out = StringBuilder(text.length)
+        var i = 0
+        while (i < text.length) {
+            val end = InlineMath.matchEnd(text, i)
+            if (end > i) {
+                out.append('\uE000').append(math.size).append('\uE001')
+                math.add(text.substring(i, end))
+                i = end
+            } else {
+                out.append(text[i])
+                i++
+            }
+        }
+        return out.toString()
     }
 }

@@ -271,7 +271,7 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
 - **`ui/render/`**. Markdown parsing for native Compose rendering: `MarkdownDocumentParser` (blocks) and `MarkdownSplitter` are
   Java-only (`java.util.Locale`, no Compose types), while `InlineMarkdownParser` and `CodeHighlighter` import
   `androidx.compose.ui.*` types (`Color`, `AnnotatedString`, `SpanStyle`). Only the parser/splitter are free of Compose types;
-  `MarkdownContent.kt` (in `ui/`) assembles the blocks and hands math/diagram segments to the bundled WebView renderers.
+  `MarkdownContent.kt` (in `ui/`) assembles the blocks and hands display math and diagram segments to the bundled WebView renderers.
   `LongText` holds the page sizes of long code, thoughts, tool results and tables, and splits code into one `Text` per 100 lines:
   laying out a single coloured `Text` takes time that grows with the square of its length.
 - **`ui/theme/`**. Visual tokens/appearance: `ConduitColors` (dark default, light values), `AppearanceSettings` (persisted
@@ -713,9 +713,10 @@ plus the translucent `AssistantActivity` (`ACTION_ASSIST`/`ACTION_VOICE_COMMAND`
   is the source of truth for card kinds (board, callout, composed, contact, diff, info, map/place/places, media, review, status, …).
   Adding a kind means a `RichCard` subtype in `proto/Cards*`, a branch here, and a view in `ui/cards/`.
 - **Markdown / math / diagrams**: `ui/render/` parses blocks (`MarkdownDocumentParser`, `MarkdownSplitter`, Java-only) and inline
-  spans (`InlineMarkdownParser`, `CodeHighlighter`, Compose types); `ui/MarkdownContent.kt` renders them, loading bundled KaTeX
-  (`app/src/main/assets/katex/`) for math and Mermaid (`app/src/main/assets/mermaid/`) for diagrams through the sandboxed
-  `ui/WebRender.kt` host. Versions and licenses for all bundled assets are in
+  spans (`InlineMarkdownParser`, `CodeHighlighter`, Compose types); `ui/MarkdownContent.kt` renders them. `data/InlineMath.kt` finds
+  inline formulas (`$…$`, `\(…\)`) so they stay in their line and are drawn as written; display math (`$$…$$`, `\[…\]` on a line of
+  its own, math fences) and Mermaid diagrams go to bundled KaTeX (`app/src/main/assets/katex/`) and Mermaid
+  (`app/src/main/assets/mermaid/`) through the sandboxed `ui/WebRender.kt` host. Versions and licenses for all bundled assets are in
   [`app/src/main/assets/THIRD_PARTY.md`](../app/src/main/assets/THIRD_PARTY.md).
 - **`::preview` sandboxing**: Hermes' `::preview{file="…"}` HTML pages render in `ui/HTMLPreviewBlock.kt` (with document assembly in
   `data/HtmlPreviewDocument.kt`) inside the same locked-down WebView. JavaScript runs (charts need it), but file/content access,

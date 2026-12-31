@@ -230,4 +230,23 @@ class MarkdownDocumentParserTest {
         assertEquals(1, blocks.size)
         assertEquals(MarkdownBlock.Image("Diagram", "https://example.com/a.png"), blocks[0])
     }
+
+    @Test
+    fun aQuoteWithAnInlineFormulaIsOneQuote() {
+        val blocks = MarkdownDocumentParser.parse("> Before \$x\$ after\n> second")
+        assertEquals(1, blocks.size)
+        val quote = blocks[0] as MarkdownBlock.BlockQuote
+        assertEquals("Before \$x\$ after\nsecond", quote.rawText)
+        assertEquals("Before \$x\$ after\nsecond", quote.wholeText)
+        assertEquals(1, quote.blocks.size)
+        assertEquals(MarkdownBlock.Paragraph("Before \$x\$ after\nsecond"), quote.blocks[0])
+    }
+
+    @Test
+    fun aListItemWithAnInlineFormulaStaysOneItem() {
+        val blocks = MarkdownDocumentParser.parse("- item with \$x\$ inside\n- second item")
+        assertEquals(1, blocks.size)
+        val items = (blocks[0] as MarkdownBlock.ListBlock).items
+        assertEquals(listOf("item with \$x\$ inside", "second item"), items.map { it.text })
+    }
 }

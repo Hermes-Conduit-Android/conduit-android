@@ -14,6 +14,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 import app.conduit.android.data.BotWorkLinks
+import app.conduit.android.data.InlineMath
 import app.conduit.android.data.isWebLink
 import app.conduit.android.launch.ConduitBotLink
 import app.conduit.android.launch.ConduitSessionLink
@@ -69,6 +70,7 @@ data class InlineMarkdownPalette(
  * strikethrough, inline code, links, autolinks, backslash escapes, HTML entities,
  * and inline HTML tags (`<u>`, `<ins>`, `<b>`, `<strong>`, `<i>`, `<em>`, `<s>`,
  * `<del>`, `<strike>`, `<mark>`, `<code>`, `<kbd>`, `<sup>`, `<sub>`, `<br>`, `<a>`).
+ * An inline formula (`$…$`, `\(…\)`) is kept as its source, drawn in the line.
  *
  * Hand-scanned without backtracking regexes so arbitrarily long or malformed streaming
  * inputs never stack-overflow or stall.
@@ -140,6 +142,14 @@ object InlineMarkdownParser {
         var i = start
         while (i < end) {
             val ch = s[i]
+
+            // 0. Inline formula: draw its source as written, so `\(`, `*`, `_` and links inside stay literal.
+            val mathEnd = InlineMath.matchEnd(s, i, end)
+            if (mathEnd > i) {
+                append(s, i, mathEnd)
+                i = mathEnd
+                continue
+            }
 
             // 1. Backslash escape
             if (ch == '\\' && i + 1 < end && s[i + 1] in ESCAPABLE_CHARS) {
@@ -375,6 +385,12 @@ object InlineMarkdownParser {
         var j = start
         while (j + dLen <= end) {
             val ch = s[j]
+            // A marker inside an inline formula is not a delimiter.
+            val mathEnd = InlineMath.matchEnd(s, j, end)
+            if (mathEnd > j) {
+                j = mathEnd
+                continue
+            }
             if (ch == '\\' && j + 1 < end) {
                 j += 2
                 continue

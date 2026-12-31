@@ -90,4 +90,16 @@ class MarkdownPlainTextTest {
         assertEquals("See the docs and bold text", SpokenText.plainMarkdown(md))
         assertEquals("See the docs and bold text", SpokenText.forDevice(md))
     }
+
+    @Test
+    fun `forCopy and forSpeech keep an inline formula as written`() {
+        val formula = "Before \$x * y\$ after and \\(a_b + c\\)"
+        assertEquals(formula, MarkdownPlainText.forCopy(formula))
+        assertEquals(formula, MarkdownPlainText.forSpeech(formula))
+        assertEquals("a formula \$x**y\$ stays", MarkdownPlainText.forCopy("a formula \$x**y\$ stays"))
+        assertEquals("Use \\(u_v*w\\) here", MarkdownPlainText.forCopy("Use \\(u_v*w\\) here"))
+        // Money and shell variables are ordinary prose, and marks around them still strip.
+        assertEquals("bold \$50 and \$100", MarkdownPlainText.forCopy("**bold** \$50 and \$100"))
+        assertEquals("costs \$HOME and \$5/day", MarkdownPlainText.forCopy("costs \$HOME and \$5/day"))
+    }
 }
