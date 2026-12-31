@@ -6,4 +6,5 @@
     <string name="widget_agent_label">Agent widget</string>
     <string name="widget_agent_description">A widget your agent built in chat: live content and buttons on your home screen.</string>
     <string name="tile_ask_screen_label">Ask about screen</string>
+    <string name="mini_app_share_label">Mini app</string>
 </resources>

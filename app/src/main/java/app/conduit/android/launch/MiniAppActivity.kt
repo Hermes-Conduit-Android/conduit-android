@@ -15,6 +15,10 @@ import android.graphics.Paint
 import android.net.Uri
 import android.os.Bundle
 import android.os.Message
+import android.os.SystemClock
+import android.provider.MediaStore
+import android.view.MotionEvent
+import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -44,6 +48,7 @@ import app.conduit.android.data.MiniAppStore
 import app.conduit.android.data.tr
 import app.conduit.android.ui.theme.ConduitColors
 import java.io.File
+import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -67,7 +72,8 @@ import org.json.JSONObject
  * loaded: once the app is removed or replaced, the running page loses its
  * access, and the runner closes.
  *
- * `hermes.device` uses the same listener ([MiniAppDevice]).
+ * `hermes.device` and `navigator.geolocation` use the same listener, and
+ * `getUserMedia` asks through [WebChromeClient] ([MiniAppDevice]).
  *
  * The page's own file inputs open the photo picker or the camera
  * ([choosePhotos]); an iframe's don't.
@@ -83,6 +89,26 @@ class MiniAppActivity : Activity() {
     /** The page's open file input. It stays dead until this gets an answer, a cancelled one included. */
     private var fileInput: ValueCallback<Array<Uri>>? = null
     private var cameraShot: File? = null
+    private var videoShot: File? = null
+
+    /** True while the open file input is asking for a video recording. */
+    private var recordingVideo = false
+
+    /** Saving, sharing and what was shared to this app, for the page's bridge calls. */
+    private var files: MiniAppFiles? = null
+
+    /** Health Connect's permission screen, for `hermes.device.healthRead`. */
+    private var healthBackend: MiniAppHealth.Backend? = null
+
+    /** True while the app is off screen, so `devicemotion` and `deviceorientation` stay quiet. */
+    private var motionPaused = false
+
+    /** When the user last touched the page; reading the clipboard needs a recent tap. */
+    private var lastTap = -TAP_MS
+
+    /** What another app shared to this app when it was opened. */
+    private var sharedText: String? = null
+    private var sharedUris: List<Uri> = emptyList()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -103,9 +129,20 @@ class MiniAppActivity : Activity() {
             return
         }
         loaded = record
+        readShare(intent)
+        files = MiniAppFiles(this, record) { device?.filesBlocked() }
+        val health = newHealthBackend(this)
+        healthBackend = health
         @Suppress("DEPRECATION")
         setTaskDescription(ActivityManager.TaskDescription(record.spec.title, icon(record), iconColor(record)))
-        device = MiniAppDevice(this, record)
+        device = MiniAppDevice(
+            this, record,
+            reload = { webView?.let { loadApp(it, record) } },
+            tapped = { SystemClock.elapsedRealtime() - lastTap <= TAP_MS },
+            sharedIn = { files?.sharedPayload(sharedText, sharedUris) },
+            files = { files },
+            healthBackend = { health },
+        )
         val view = buildWebView(record)
         webView = view
         setContentView(FrameLayout(this).apply {
@@ -122,9 +159,28 @@ class MiniAppActivity : Activity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        motionPaused = false
+        pauseMotion(false)
+        device?.comeBack()
+    }
+
     override fun onResume() {
         super.onResume()
         checkStillCurrent()
+    }
+
+    override fun onStop() {
+        motionPaused = true
+        pauseMotion(true)
+        device?.leave()
+        super.onStop()
+    }
+
+    /** Stops the page's `devicemotion` and `deviceorientation` listeners while the app isn't shown. */
+    private fun pauseMotion(paused: Boolean) {
+        webView?.evaluateJavascript("window.${MiniAppParse.PAUSE_MOTION}&&window.${MiniAppParse.PAUSE_MOTION}($paused)", null)
     }
 
     /**
@@ -140,8 +196,10 @@ class MiniAppActivity : Activity() {
 
     override fun onDestroy() {
         scope.cancel()
-        device?.reset()
+        device?.close()
         device = null // A message already on its way finds nothing.
+        files?.close()
+        files = null
         answerFileInput(emptyList())
         webView?.apply {
             stopLoading()
@@ -152,79 +210,168 @@ class MiniAppActivity : Activity() {
     }
 
     /**
-     * The page's `<input type="file">`: photos only, from Android's photo
-     * picker, or from the camera app when the input has `capture`.
+     * The page's `<input type="file">`: Android's photo picker for images, the
+     * file picker for anything else (any type, several at once), or the camera
+     * app when the input has `capture` (a photo or a video).
      */
-    private fun choosePhotos(input: ValueCallback<Array<Uri>>, params: WebChromeClient.FileChooserParams) {
+    private fun chooseFiles(input: ValueCallback<Array<Uri>>, params: WebChromeClient.FileChooserParams) {
         if (fileInput != null) return input.onReceiveValue(null)
         fileInput = input
+        val types = acceptedTypes(params.acceptTypes)
+        val multiple = params.mode == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE
         when {
-            !params.isCaptureEnabled -> {
-                val photos = PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                startForPhotos(REQUEST_PICK, tr("Couldn't open your photos.")) {
-                    if (params.mode == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE) {
-                        PICK_SEVERAL.createIntent(this, photos)
-                    } else {
-                        PICK_ONE.createIntent(this, photos)
-                    }
-                }
-            }
-            // Android refuses the camera app to an app that declares CAMERA without holding it.
-            checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED -> takePhoto()
-            else -> requestPermissions(arrayOf(Manifest.permission.CAMERA), REQUEST_CAMERA)
+            params.isCaptureEnabled && onlyKind(types, "image") -> takePhoto()
+            params.isCaptureEnabled && onlyKind(types, "video") -> takeVideo()
+            !params.isCaptureEnabled && onlyKind(types, "image") -> choosePhotos(multiple)
+            else -> chooseDocuments(types, multiple)
         }
     }
 
+    /** The MIME types an input accepts, or an empty list for any file. */
+    private fun acceptedTypes(raw: Array<String>?): List<String> =
+        raw.orEmpty().map { it.trim().lowercase(Locale.ROOT) }.filter { it != "*/*" && MIME_TYPE.matches(it) }.distinct()
+
+    private fun onlyKind(types: List<String>, kind: String) = types.isNotEmpty() && types.all { it.startsWith("$kind/") }
+
+    private fun choosePhotos(multiple: Boolean) {
+        val photos = PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+        startForPicker(REQUEST_PICK, tr("Couldn't open your photos.")) {
+            if (multiple) PICK_SEVERAL.createIntent(this, photos) else PICK_ONE.createIntent(this, photos)
+        }
+    }
+
+    private fun chooseDocuments(types: List<String>, multiple: Boolean) {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+            if (types.isNotEmpty()) putExtra(Intent.EXTRA_MIME_TYPES, types.toTypedArray())
+            if (multiple) putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+        }
+        startForPicker(REQUEST_PICK, tr("Couldn't open your files.")) { intent }
+    }
+
     private fun takePhoto() {
+        // Android refuses the camera app to an app that declares CAMERA without holding it.
+        recordingVideo = false
+        if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.CAMERA), REQUEST_CAMERA)
+            return
+        }
         val shot = AttachmentStaging.cameraFile(this)
         val uri = AttachmentStaging.contentUri(this, shot)
         cameraShot = shot
-        startForPhotos(REQUEST_CAMERA, tr("No camera app is available.")) {
+        startForPicker(REQUEST_CAMERA, tr("No camera app is available.")) {
             AttachmentStaging.grantCameraWrite(this, uri)
             ActivityResultContracts.TakePicture().createIntent(this, uri)
         }
     }
 
-    private fun startForPhotos(request: Int, unavailable: String, intent: () -> Intent) {
+    private fun takeVideo() {
+        // The camera app records, so Android also checks that Conduit may use the microphone it declares.
+        recordingVideo = true
+        val missing = listOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
+            .filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        if (missing.isNotEmpty()) {
+            requestPermissions(missing.toTypedArray(), REQUEST_CAMERA)
+            return
+        }
+        recordVideo()
+    }
+
+    private fun recordVideo() {
+        val shot = AttachmentStaging.cameraVideoFile(this)
+        val uri = AttachmentStaging.contentUri(this, shot)
+        videoShot = shot
+        startForPicker(REQUEST_CAMERA, tr("No camera app is available.")) {
+            AttachmentStaging.grantCameraWrite(this, uri, MediaStore.ACTION_VIDEO_CAPTURE)
+            Intent(MediaStore.ACTION_VIDEO_CAPTURE).putExtra(MediaStore.EXTRA_OUTPUT, uri)
+        }
+    }
+
+    private fun startForPicker(request: Int, unavailable: String, intent: () -> Intent) {
         try {
             @Suppress("DEPRECATION")
             startActivityForResult(intent(), request)
         } catch (_: ActivityNotFoundException) {
-            refusePhotos(unavailable)
+            refusePicker(unavailable)
         } catch (_: SecurityException) {
-            refusePhotos(unavailable)
+            refusePicker(unavailable)
         }
     }
 
-    private fun refusePhotos(reason: String) {
+    private fun refusePicker(reason: String) {
         Toast.makeText(this, reason, Toast.LENGTH_LONG).show()
         answerFileInput(emptyList())
     }
 
-    private fun answerFileInput(photos: List<Uri>) {
-        if (photos.isEmpty()) cameraShot?.delete()
+    private fun answerFileInput(files: List<Uri>) {
+        if (files.isEmpty()) {
+            cameraShot?.delete()
+            videoShot?.delete()
+        }
         cameraShot = null
-        fileInput?.onReceiveValue(photos.toTypedArray().takeIf { it.isNotEmpty() })
+        videoShot = null
+        fileInput?.onReceiveValue(files.toTypedArray().takeIf { it.isNotEmpty() })
         fileInput = null
+    }
+
+    private fun pickedUris(data: Intent?): List<Uri> {
+        val clip = data?.clipData
+        val many = clip?.let { c -> (0 until c.itemCount).mapNotNull { c.getItemAt(it).uri } }.orEmpty()
+        return many.ifEmpty { listOfNotNull(data?.data) }
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == MiniAppDevice.REQUEST_PERMISSION) device?.onPermissions()
         if (requestCode != REQUEST_CAMERA || fileInput == null) return
-        if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) takePhoto()
-        else refusePhotos(tr("Taking a photo or video needs camera access. You can allow it in Settings."))
+        if (grantResults.isNotEmpty() && grantResults.all { it == PackageManager.PERMISSION_GRANTED }) {
+            if (recordingVideo) recordVideo() else takePhoto()
+        } else {
+            refusePicker(
+                if (recordingVideo) tr("Recording a video needs camera and microphone access. You can allow them in Settings.")
+                else tr("Taking a photo or video needs camera access. You can allow it in Settings."),
+            )
+        }
     }
 
     @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         when (requestCode) {
-            REQUEST_PICK -> answerFileInput(PICK_SEVERAL.parseResult(resultCode, data))
+            REQUEST_PICK -> answerFileInput(if (resultCode == RESULT_OK) pickedUris(data) else emptyList())
             REQUEST_CAMERA -> {
-                val shot = cameraShot?.takeIf { resultCode == RESULT_OK && it.length() > 0 }
+                val shot = (if (recordingVideo) videoShot else cameraShot)?.takeIf { resultCode == RESULT_OK && it.length() > 0 }
                 answerFileInput(listOfNotNull(shot?.let { AttachmentStaging.contentUri(this, it) }))
             }
+            MiniAppFiles.REQUEST_SAVE -> files?.onSaveResult(resultCode, data)
+            MiniAppDevice.REQUEST_SCAN -> device?.onScanned(data?.getStringExtra(MiniAppScanActivity.EXTRA_CODE))
+            MiniAppDevice.REQUEST_FOLDER -> device?.onFolderPicked(if (resultCode == RESULT_OK) data?.data else null)
+            HealthConnectBackend.REQUEST_HEALTH -> healthBackend?.onScreenClosed()
         }
+    }
+
+    /** Touches reach the page through this activity, so a clipboard read right after one is the user's doing. */
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.actionMasked == MotionEvent.ACTION_UP) lastTap = SystemClock.elapsedRealtime()
+        return super.dispatchTouchEvent(ev)
+    }
+
+    /** What another app shared to this app when it was opened from the share sheet, if anything. */
+    private fun readShare(intent: Intent?) {
+        sharedText = intent?.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.takeIf { it.isNotEmpty() }
+        val uris = ArrayList<Uri>()
+        if (intent != null) {
+            @Suppress("DEPRECATION")
+            if (intent.action == Intent.ACTION_SEND_MULTIPLE) {
+                intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)?.let { uris += it }
+            } else {
+                intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)?.let { uris += it }
+            }
+            intent.clipData?.let { clip -> for (i in 0 until clip.itemCount) clip.getItemAt(i).uri?.let { uris += it } }
+        }
+        // Only files this app may read: never a file:// path, and never Conduit's own FileProvider, whose cache is private.
+        sharedUris = uris.filter { it.scheme == "content" && it.authority?.substringAfterLast('@') != "$packageName.fileprovider" }.distinct()
     }
 
     /** True when the app's dashboard needs an unlock first; raises the lock so Conduit asks. */
@@ -256,6 +403,10 @@ class MiniAppActivity : Activity() {
         settings.javaScriptCanOpenWindowsAutomatically = false
         settings.setSupportMultipleWindows(false)
         settings.mediaPlaybackRequiresUserGesture = true
+        // http(s) links save through Android's picker; blob: and data: links are saved by the page's own script, since WebView can't read them here.
+        setDownloadListener { url, _, contentDisposition, mimeType, _ ->
+            files?.onDownload(url, contentDisposition, mimeType)
+        }
         val origin = MiniAppParse.origin(record.id, record.instance)
         if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
             WebViewCompat.addWebMessageListener(this, BRIDGE, setOf(origin)) { _, message, sourceOrigin, isMainFrame, reply ->
@@ -265,6 +416,15 @@ class MiniAppActivity : Activity() {
         webChromeClient = object : WebChromeClient() {
             override fun onCreateWindow(view: WebView?, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message?) = false
 
+            /**
+             * Android gives the asking frame's origin. A frame with the app's own
+             * can already do all the page can, since it reaches into the page.
+             */
+            override fun onPermissionRequest(request: PermissionRequest) {
+                val device = device.takeIf { isOwn(record, request.origin) } ?: return request.deny()
+                device.receive(request)
+            }
+
             override fun onShowFileChooser(
                 view: WebView,
                 input: ValueCallback<Array<Uri>>,
@@ -272,7 +432,7 @@ class MiniAppActivity : Activity() {
             ): Boolean {
                 // Android doesn't say which frame asked, so the app's own page is asked whether it did.
                 view.evaluateJavascript("window.${MiniAppParse.PICKED}&&${MiniAppParse.PICKED}()") { own ->
-                    if (own == "true" && !isFinishing && !isDestroyed) choosePhotos(input, params) else input.onReceiveValue(null)
+                    if (own == "true" && !isFinishing && !isDestroyed) chooseFiles(input, params) else input.onReceiveValue(null)
                 }
                 return true
             }
@@ -292,6 +452,7 @@ class MiniAppActivity : Activity() {
              * own is stopped and the app reloaded.
              */
             override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+                files?.reset()
                 device?.reset()
                 val target = url?.toUri() ?: return
                 val web = target.scheme.equals("http", ignoreCase = true) || target.scheme.equals("https", ignoreCase = true)
@@ -306,14 +467,23 @@ class MiniAppActivity : Activity() {
                 finishAndRemoveTask()
                 return true
             }
+
+            override fun onPageFinished(view: WebView, url: String?) {
+                // A page that loaded while the app was off screen starts with its motion listeners on.
+                if (motionPaused) pauseMotion(true)
+            }
         }
         loadApp(this, record)
     }
 
     /** One message to the bridge. Only this app's own top-level page may ask; never an iframe, never another page. */
     internal fun receive(record: MiniAppRecord, data: String, from: Uri, isMainFrame: Boolean, reply: (JSONObject) -> Unit) {
-        if (!isMainFrame || from.toString().trimEnd('/') != MiniAppParse.origin(record.id, record.instance)) return
+        if (!isMainFrame || !isOwn(record, from)) return
         val request = runCatching { JSONObject(data) }.getOrNull() ?: return
+        if (request.has("file")) {
+            files?.receive(request, reply)
+            return
+        }
         if (request.has("device") || request.has("stop")) {
             device?.receive(request, reply)
             return
@@ -327,18 +497,30 @@ class MiniAppActivity : Activity() {
         }
     }
 
+    private fun isOwn(record: MiniAppRecord, origin: Uri) =
+        origin.toString().trimEnd('/') == MiniAppParse.origin(record.id, record.instance)
+
     private fun loadApp(view: WebView, record: MiniAppRecord) {
-        val html = MiniAppParse.withBridge(record.spec.html, BRIDGE)
+        // Any other WebView, such as the one of an Android without Google's apps, crashes Conduit when a page uses BarcodeDetector.
+        val google = WebViewCompat.getCurrentWebViewPackage(this)?.packageName in GOOGLE_WEBVIEWS
+        val html = MiniAppParse.withBridge(record.spec.html, BRIDGE, MiniAppDevice.lacking(this), barcodeDetector = google)
         view.loadDataWithBaseURL(MiniAppParse.origin(record.id, record.instance) + "/", html, "text/html", "UTF-8", null)
     }
 
     companion object {
         const val BRIDGE = "ConduitMiniApp"
+
+        /** Reads Health Connect for this app; replaceable in tests. */
+        @Volatile
+        internal var newHealthBackend: (Activity) -> MiniAppHealth.Backend = { HealthConnectBackend(it) }
         private const val HOST = "mini-app"
         private const val SHORTCUT_PREFIX = "mini-app:"
         private const val ICON_PX = 216
+        private val GOOGLE_WEBVIEWS = setOf("com.google.android.webview", "com.android.chrome")
         private const val REQUEST_PICK = 1
         private const val REQUEST_CAMERA = 2
+        private const val TAP_MS = 30_000L
+        private val MIME_TYPE = Regex("[a-z0-9.+\\-]+/[a-z0-9.+*\\-]+")
         private val PICK_ONE = ActivityResultContracts.PickVisualMedia()
         private val PICK_SEVERAL = ActivityResultContracts.PickMultipleVisualMedia(MiniAppPhotos.MAX_PHOTOS)
 

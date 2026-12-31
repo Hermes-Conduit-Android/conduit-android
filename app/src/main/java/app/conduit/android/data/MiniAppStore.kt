@@ -1,6 +1,8 @@
 package app.conduit.android.data
 
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -110,10 +112,11 @@ object MiniAppStore {
                 it.copy(spec = spec.copy(id = id))
             } else {
                 // A new instance cuts off any page already running (and its in-flight call),
-                // the old profile's chat isn't continued, and the phone's features are asked for again.
+                // the old profile's chat isn't continued, the folder is given up and the phone's features are asked for again.
+                if (it.folder.isNotEmpty()) releaseFolder(context, it.folder)
                 it.copy(
                     spec = spec.copy(id = id), profile = asks, instance = MiniAppParse.newInstance(),
-                    sessionId = "", sessionTurns = 0, permissions = emptyMap(),
+                    sessionId = "", sessionTurns = 0, permissions = emptyMap(), folder = "",
                 )
             }
         }
@@ -168,6 +171,24 @@ object MiniAppStore {
         return write(context, record.copy(permissions = record.permissions + (feature.id to allowed)))
     }
 
+    /** Saves the folder the user picked for the app (a document tree URI, or empty to forget it). */
+    @Synchronized
+    fun setFolder(context: Context, id: String, instance: String, folder: String): Boolean {
+        val record = get(context, id)?.takeIf { it.instance == instance } ?: return false
+        if (record.folder.isNotEmpty() && record.folder != folder) releaseFolder(context, record.folder)
+        return write(context, record.copy(folder = folder))
+    }
+
+    /** Gives up the app's persisted access to a folder. */
+    private fun releaseFolder(context: Context, folder: String) {
+        runCatching {
+            context.contentResolver.releasePersistableUriPermission(
+                Uri.parse(folder),
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+            )
+        }
+    }
+
     /**
      * Deletes the app's record, leaving it alone when a different [instance]
      * has replaced it since. True when it's gone (or was already, or was replaced).
@@ -177,10 +198,14 @@ object MiniAppStore {
         if (!MiniAppParse.isSafeId(id)) return false
         val file = file(context, id)
         if (!file.exists()) return true
-        val replaced = instance != null && (slot(context, id) as? Slot.Saved)?.record?.instance?.let { it != instance } == true
+        val saved = (slot(context, id) as? Slot.Saved)?.record
+        val replaced = instance != null && saved?.instance?.let { it != instance } == true
         if (replaced) return true
         val gone = file.delete()
-        if (gone) _revision.value++
+        if (gone) {
+            saved?.folder?.takeIf { it.isNotEmpty() }?.let { releaseFolder(context, it) }
+            _revision.value++
+        }
         return gone
     }
 
