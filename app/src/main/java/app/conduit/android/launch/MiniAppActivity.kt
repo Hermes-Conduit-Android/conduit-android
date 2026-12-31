@@ -124,7 +124,7 @@ class MiniAppActivity : Activity() {
         }
         loaded = record
         readShare(intent)
-        files = MiniAppFiles(this) { device?.filesBlocked() }
+        files = MiniAppFiles(this, record) { device?.filesBlocked() }
         @Suppress("DEPRECATION")
         setTaskDescription(ActivityManager.TaskDescription(record.spec.title, icon(record), iconColor(record)))
         device = MiniAppDevice(
@@ -132,6 +132,7 @@ class MiniAppActivity : Activity() {
             reload = { webView?.let { loadApp(it, record) } },
             tapped = { SystemClock.elapsedRealtime() - lastTap <= TAP_MS },
             sharedIn = { files?.sharedPayload(sharedText, sharedUris) },
+            files = { files },
         )
         val view = buildWebView(record)
         webView = view
@@ -327,6 +328,7 @@ class MiniAppActivity : Activity() {
             }
             MiniAppFiles.REQUEST_SAVE -> files?.onSaveResult(resultCode, data)
             MiniAppDevice.REQUEST_SCAN -> device?.onScanned(data?.getStringExtra(MiniAppScanActivity.EXTRA_CODE))
+            MiniAppDevice.REQUEST_FOLDER -> device?.onFolderPicked(if (resultCode == RESULT_OK) data?.data else null)
         }
     }
 

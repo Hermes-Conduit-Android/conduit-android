@@ -1,18 +1,31 @@
 package app.conduit.android.launch
 
+import android.Manifest
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.ClipData
+import android.content.ContentUris
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.database.Cursor
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.provider.DocumentsContract
+import android.provider.MediaStore
 import android.provider.OpenableColumns
 import app.conduit.android.data.AttachmentStaging
+import app.conduit.android.data.MiniAppFeature
 import app.conduit.android.data.MiniAppFilesScript
+import app.conduit.android.data.MiniAppRecord
+import app.conduit.android.data.MiniAppStore
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
 import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -36,7 +49,7 @@ import org.json.JSONObject
  * has a permission of its own; the app must be open on screen, still saved as
  * the instance the page loaded, and its dashboard not behind App Lock.
  */
-internal class MiniAppFiles(private val activity: Activity, private val blocked: () -> String?) {
+internal class MiniAppFiles(private val activity: Activity, private val loaded: MiniAppRecord, private val blocked: () -> String?) {
     /** A file the page is writing: into the user's chosen document, or a staged copy for sharing. */
     private class Sink(val name: String, val type: String, val output: OutputStream, val staged: File?) {
         var written = 0L
@@ -75,6 +88,10 @@ internal class MiniAppFiles(private val activity: Activity, private val blocked:
             "share" -> share(call, message, reply)
             "read" -> read(call, message, reply)
             "closeRead" -> closeRead(call, message, reply)
+            "openFile" -> openFile(call, message, reply)
+            "openWrite" -> openWrite(call, message, reply)
+            "list" -> list(call, message, reply)
+            "remove" -> remove(call, message, reply)
         }
     }
 
@@ -324,6 +341,338 @@ internal class MiniAppFiles(private val activity: Activity, private val blocked:
         sources.remove(token)?.let { runCatching { it.input.close() } }
     }
 
+    // ---- Photos, video and music; a folder the user picked; all files ----
+
+    private val resolver get() = activity.contentResolver
+
+    /** The user's stored answer for [feature] on this instance, or null. */
+    private fun allowed(feature: MiniAppFeature): Boolean? =
+        MiniAppStore.get(activity, loaded.id)?.takeIf { it.instance == loaded.instance }?.permissions?.get(feature.id)
+
+    private fun notAllowed() = tr("This app isn't allowed to do that. You can allow it in Settings > Mini apps.")
+
+    private fun granted(permission: String) = activity.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+
+    private fun mediaGranted(): Boolean =
+        if (Build.VERSION.SDK_INT >= 33) {
+            listOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO, Manifest.permission.READ_MEDIA_AUDIO).any(::granted)
+        } else {
+            granted(Manifest.permission.READ_EXTERNAL_STORAGE)
+        }
+
+    /**
+     * Why files of [kind] may not be used now, or null. Each kind has its own
+     * yes, and Android's own grant is checked again here, so turning either off
+     * stops it at once.
+     */
+    private fun kindBlocked(kind: String): String? = when (kind) {
+        "folder" -> if (allowed(MiniAppFeature.FOLDER) == true) null else notAllowed()
+        "all" -> when {
+            allowed(MiniAppFeature.ALL_FILES) != true -> notAllowed()
+            Build.VERSION.SDK_INT >= 30 && !MiniAppDevice.allFilesAllowed() ->
+                tr("Turn on all files access for Conduit in Settings, then try again")
+            Build.VERSION.SDK_INT == 29 -> tr("Android 10 doesn't let an app use all your files. Choose a folder instead.")
+            Build.VERSION.SDK_INT < 30 && !granted(Manifest.permission.WRITE_EXTERNAL_STORAGE) ->
+                tr("Conduit needs access to your files for this. You can allow it in Settings.")
+            else -> null
+        }
+        "media" -> when {
+            allowed(MiniAppFeature.MEDIA) != true -> notAllowed()
+            mediaGranted() -> null
+            else -> tr("Conduit needs access to your photos, video and music for this. You can allow it in Settings.")
+        }
+        else -> tr("That kind of file can't be opened here")
+    }
+
+    /** Photos, video or music the app may see, newest first, capped. */
+    fun mediaItems(kind: String): JSONArray {
+        val out = JSONArray()
+        val want = kind.takeIf { it == "images" || it == "video" || it == "audio" } ?: "all"
+        if (want == "images" || want == "all") queryMedia(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, "images", out, MAX_MEDIA)
+        if (want == "video" || want == "all") queryMedia(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, "video", out, MAX_MEDIA)
+        if (want == "audio" || want == "all") queryMedia(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, "audio", out, MAX_MEDIA)
+        return out
+    }
+
+    private fun queryMedia(uri: Uri, prefix: String, out: JSONArray, limit: Int) {
+        val cursor = runCatching {
+            resolver.query(uri, MEDIA_COLUMNS, null, null, "${MediaStore.MediaColumns.DATE_ADDED} DESC")
+        }.getOrNull() ?: return
+        collectMedia(cursor, prefix, out, limit)
+    }
+
+    private fun mediaUri(ref: String): Uri? {
+        val (prefix, id) = ref.split(':', limit = 2).takeIf { it.size == 2 } ?: return null
+        val base = when (prefix) {
+            "images" -> MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+            "video" -> MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+            "audio" -> MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+            else -> return null
+        }
+        return id.toLongOrNull()?.let { ContentUris.withAppendedId(base, it) }
+    }
+
+    private fun openFile(call: String, message: JSONObject, reply: (JSONObject) -> Unit) {
+        val kind = message.optString("kind")
+        kindBlocked(kind)?.let { return decline(call, reply, it) }
+        if (sources.size >= MAX_SOURCES) return decline(call, reply, tr("Too many files are open. Try again."))
+        val ref = message.optString("ref")
+        val value: JSONObject? = when (kind) {
+            "media" -> mediaUri(ref)?.let { uri -> openSource(uri)?.let(::register) }
+            "folder" -> folderOpen(ref)
+            "all" -> allOpen(ref)
+            else -> null
+        }
+        if (value == null) decline(call, reply, tr("That file is no longer there."))
+        else reply(JSONObject().put("id", call).put("ok", true).put("value", value))
+    }
+
+    private fun openWrite(call: String, message: JSONObject, reply: (JSONObject) -> Unit) {
+        val kind = message.optString("kind")
+        kindBlocked(kind)?.let { return decline(call, reply, it) }
+        var parts = pathParts(message.optString("ref")) ?: return decline(call, reply, tr("That path isn't allowed"))
+        if (parts.isEmpty()) parts = listOf(fileName(message.optString("name")))
+        val name = parts.last()
+        val type = typeFor(message.optString("type"), name)
+        val output: OutputStream? = when (kind) {
+            "all" -> allWrite(parts)
+            "folder" -> folderWrite(parts, type)
+            else -> null
+        }
+        if (output == null) return decline(call, reply, tr("That file couldn't be saved. Try another place."))
+        val token = newToken()
+        sinks[token] = Sink(name, type, output, staged = null)
+        reply(JSONObject().put("id", call).put("ok", true).put("value", JSONObject().put("token", token).put("name", name)))
+    }
+
+    private fun list(call: String, message: JSONObject, reply: (JSONObject) -> Unit) {
+        val kind = message.optString("kind")
+        kindBlocked(kind)?.let { return decline(call, reply, it) }
+        val parts = pathParts(message.optString("path")) ?: return decline(call, reply, tr("That path isn't allowed"))
+        val items = when (kind) {
+            "all" -> allList(parts)
+            "folder" -> folderList(parts)
+            else -> null
+        }
+        if (items == null) decline(call, reply, tr("That folder isn't there."))
+        else reply(JSONObject().put("id", call).put("ok", true).put("value", JSONObject().put("items", items)))
+    }
+
+    private fun remove(call: String, message: JSONObject, reply: (JSONObject) -> Unit) {
+        val kind = message.optString("kind")
+        kindBlocked(kind)?.let { return decline(call, reply, it) }
+        val parts = pathParts(message.optString("ref"))?.takeIf { it.isNotEmpty() }
+            ?: return decline(call, reply, tr("That path isn't allowed"))
+        val done = when (kind) {
+            "all" -> resolve(parts)?.takeIf { it.exists() }?.delete() == true
+            "folder" -> folderRemove(parts)
+            else -> false
+        }
+        if (done) reply(JSONObject().put("id", call).put("ok", true))
+        else decline(call, reply, tr("That file couldn't be deleted."))
+    }
+
+    /** A relative path as segments, or null for anything that climbs out of the folder. */
+    private fun pathParts(raw: String): List<String>? =
+        raw.split('/').map { it.trim() }.filter { it.isNotEmpty() }
+            .takeIf { parts -> parts.none { it == "." || it == ".." || it.any(Char::isISOControl) } }
+
+    // All files: shared storage through java.io, once Android 11+ allows it.
+
+    private fun allRoot(): File? {
+        val root = sharedRoot ?: Environment.getExternalStorageDirectory() ?: return null
+        return root
+    }
+
+    private fun resolve(parts: List<String>): File? {
+        val root = allRoot() ?: return null
+        var file = root
+        for (part in parts) file = File(file, part)
+        val base = runCatching { root.canonicalPath }.getOrNull() ?: return null
+        val full = runCatching { file.canonicalPath }.getOrNull() ?: return null
+        return if (full == base || full.startsWith(base + File.separator)) File(full) else null
+    }
+
+    private fun allList(parts: List<String>): JSONArray? {
+        val dir = resolve(parts) ?: return null
+        if (!dir.isDirectory) return null
+        val children = dir.listFiles() ?: return null
+        val out = JSONArray()
+        children.sortedWith(compareBy<File>({ !it.isDirectory }, { it.name.lowercase(Locale.ROOT) })).take(MAX_LIST).forEach { f ->
+            val isDir = f.isDirectory
+            out.put(
+                JSONObject().put("name", f.name).put("dir", isDir).put("size", if (isDir) 0L else f.length())
+                    .put("type", if (isDir) DocumentsContract.Document.MIME_TYPE_DIR else typeFor(null, f.name)),
+            )
+        }
+        return out
+    }
+
+    private fun allOpen(ref: String): JSONObject? {
+        val parts = pathParts(ref)?.takeIf { it.isNotEmpty() } ?: return null
+        val file = resolve(parts) ?: return null
+        if (!file.isFile) return null
+        val input = runCatching { FileInputStream(file) }.getOrNull() ?: return null
+        return register(Source("r" + newToken(), input, fileName(file.name), typeFor(null, file.name), file.length()))
+    }
+
+    private fun allWrite(parts: List<String>): OutputStream? {
+        return try {
+            val file = resolve(parts) ?: return null
+            if (file.isDirectory) return null
+            file.parentFile?.mkdirs()
+            FileOutputStream(file)
+        } catch (_: IOException) {
+            null
+        } catch (_: SecurityException) {
+            null
+        }
+    }
+
+    // A folder the user picked: Android's document tree through DocumentsContract.
+
+    private fun tree(): Uri? =
+        MiniAppStore.get(activity, loaded.id)?.takeIf { it.instance == loaded.instance }?.folder?.takeIf { it.isNotEmpty() }?.let(Uri::parse)
+
+    /** The display name of a picked folder, or null when its grant is gone. */
+    fun folderName(tree: Uri): String? = try {
+        val doc = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
+        var name: String? = null
+        resolver.query(doc, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) name = c.getString(0)
+        }
+        name ?: "Folder"
+    } catch (_: SecurityException) {
+        null
+    } catch (_: Exception) {
+        "Folder"
+    }
+
+    private class Doc(val id: String, val name: String, val mime: String, val size: Long) {
+        val dir: Boolean get() = mime == DocumentsContract.Document.MIME_TYPE_DIR
+    }
+
+    private fun children(tree: Uri, parentDoc: String): List<Doc>? {
+        return try {
+            val out = ArrayList<Doc>()
+            val columns = arrayOf(
+                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                DocumentsContract.Document.COLUMN_MIME_TYPE,
+                DocumentsContract.Document.COLUMN_SIZE,
+            )
+            val cursor = resolver.query(DocumentsContract.buildChildDocumentsUriUsingTree(tree, parentDoc), columns, null, null, null)
+            if (cursor == null) return null
+            cursor.use { c ->
+                while (c.moveToNext()) {
+                    out += Doc(c.getString(0) ?: continue, c.getString(1) ?: "", c.getString(2) ?: "", if (c.isNull(3)) 0L else c.getLong(3))
+                }
+            }
+            out.sortedWith(compareBy<Doc>({ !it.dir }, { it.name.lowercase(Locale.ROOT) }))
+        } catch (_: SecurityException) {
+            forgetFolder()
+            null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun docAt(tree: Uri, parts: List<String>): Doc? {
+        var id = DocumentsContract.getTreeDocumentId(tree)
+        var current: Doc? = null
+        for (part in parts) {
+            val found = children(tree, id)?.firstOrNull { it.name == part } ?: return null
+            id = found.id
+            current = found
+        }
+        if (current != null) return current
+        // The root itself: find out whether it is a folder the user can write into.
+        var mime = DocumentsContract.Document.MIME_TYPE_DIR
+        var size = 0L
+        runCatching {
+            resolver.query(
+                DocumentsContract.buildDocumentUriUsingTree(tree, id),
+                arrayOf(DocumentsContract.Document.COLUMN_MIME_TYPE, DocumentsContract.Document.COLUMN_SIZE),
+                null, null, null,
+            )?.use { c ->
+                if (c.moveToFirst()) {
+                    c.getString(0)?.let { mime = it }
+                    if (!c.isNull(1)) size = c.getLong(1)
+                }
+            }
+        }
+        return Doc(id, "Folder", mime, size)
+    }
+
+    private fun folderList(parts: List<String>): JSONArray? {
+        val tree = tree() ?: return null
+        val doc = docAt(tree, parts) ?: return null
+        if (!doc.dir) return null
+        val children = children(tree, doc.id) ?: return null
+        val out = JSONArray()
+        children.take(MAX_LIST).forEach { d ->
+            out.put(JSONObject().put("name", d.name).put("dir", d.dir).put("size", d.size).put("type", d.mime))
+        }
+        return out
+    }
+
+    private fun folderOpen(ref: String): JSONObject? {
+        val tree = tree() ?: return null
+        val parts = pathParts(ref)?.takeIf { it.isNotEmpty() } ?: return null
+        val doc = docAt(tree, parts) ?: return null
+        if (doc.dir) return null
+        return openSource(DocumentsContract.buildDocumentUriUsingTree(tree, doc.id))?.let(::register)
+    }
+
+    private fun folderWrite(parts: List<String>, type: String): OutputStream? {
+        val tree = tree() ?: return null
+        return try {
+            val parent = docAt(tree, parts.dropLast(1)) ?: return null
+            if (!parent.dir) return null
+            val name = parts.last()
+            val existing = children(tree, parent.id)?.firstOrNull { it.name == name }
+            val uri = if (existing != null) {
+                if (existing.dir) return null
+                DocumentsContract.buildDocumentUriUsingTree(tree, existing.id)
+            } else {
+                DocumentsContract.createDocument(
+                    resolver,
+                    DocumentsContract.buildDocumentUriUsingTree(tree, parent.id),
+                    type,
+                    name,
+                ) ?: return null
+            }
+            resolver.openOutputStream(uri, "w")
+        } catch (_: SecurityException) {
+            forgetFolder()
+            null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun folderRemove(parts: List<String>): Boolean {
+        val tree = tree() ?: return false
+        return try {
+            val doc = docAt(tree, parts) ?: return false
+            DocumentsContract.deleteDocument(resolver, DocumentsContract.buildDocumentUriUsingTree(tree, doc.id))
+        } catch (_: SecurityException) {
+            forgetFolder()
+            false
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun forgetFolder() {
+        runCatching { MiniAppStore.setFolder(activity, loaded.id, loaded.instance, "") }
+    }
+
+    private fun register(source: Source): JSONObject {
+        sources[source.token] = source
+        return JSONObject().put("token", source.token).put("name", source.name).put("type", source.type).put("size", source.size)
+    }
+
     private fun openSource(uri: Uri): Source? {
         if (uri.scheme != "content") return null
         val resolver = activity.contentResolver
@@ -415,11 +764,40 @@ internal class MiniAppFiles(private val activity: Activity, private val blocked:
         const val REQUEST_SAVE = 5
         private const val MAX_SOURCES = 8
         const val MAX_NAME = 120
+        private const val MAX_MEDIA = 600
+        private const val MAX_LIST = 500
         const val MAX_CHUNK_TEXT = (MiniAppFilesScript.CHUNK_BYTES / 3 + 1) * 4
         const val CHUNK = MiniAppFilesScript.CHUNK_BYTES
         const val COPY_BUFFER = 64 * 1024
         const val STAGE_DIR = "mini-app-files"
         val MIME_TYPE = Regex("[a-z0-9.+\\-]+/[a-z0-9.+*\\-]+")
         val FILENAME = Regex("""filename\*?=(?:UTF-8'')?("([^"]*)"|([^;]*))""", RegexOption.IGNORE_CASE)
+        private val MEDIA_COLUMNS = arrayOf(
+            MediaStore.MediaColumns._ID,
+            MediaStore.MediaColumns.DISPLAY_NAME,
+            MediaStore.MediaColumns.MIME_TYPE,
+            MediaStore.MediaColumns.SIZE,
+            MediaStore.MediaColumns.DATE_ADDED,
+        )
+
+        /** Where "all files" starts: shared storage. Replaceable in tests. */
+        @Volatile
+        internal var sharedRoot: File? = null
+
+        /** Reads media rows, newest first, into [out] with ids prefixed by their collection. */
+        internal fun collectMedia(cursor: Cursor, prefix: String, out: JSONArray, limit: Int): Int {
+            var added = 0
+            cursor.use {
+                while (added < limit && it.moveToNext()) {
+                    val name = it.getString(1) ?: continue
+                    out.put(
+                        JSONObject().put("id", "$prefix:${it.getLong(0)}").put("name", name)
+                            .put("type", it.getString(2) ?: "").put("size", it.getLong(3)).put("date", it.getLong(4)),
+                    )
+                    added++
+                }
+            }
+            return added
+        }
     }
 }

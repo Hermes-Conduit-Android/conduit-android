@@ -3,11 +3,16 @@ package app.conduit.android.launch
 import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.location.Location
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.Settings
 import android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
 import android.webkit.PermissionRequest
 import android.widget.Toast
@@ -32,6 +37,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -46,7 +52,7 @@ import org.json.JSONObject
  * microphone, so a page that keeps one on after the user left is loaded again
  * ([reload]).
  */
-class MiniAppDevice(
+internal class MiniAppDevice(
     private val activity: Activity,
     private val loaded: MiniAppRecord,
     private val reload: () -> Unit,
@@ -54,6 +60,8 @@ class MiniAppDevice(
     private val tapped: () -> Boolean = { false },
     /** What was shared to this app, or null; built on the first ask and kept for the page. */
     private val sharedIn: () -> JSONObject? = { null },
+    /** The open app's files: media lists, the chosen folder and all files. */
+    private val files: () -> MiniAppFiles? = { null },
 ) {
     /** What one call of the page started. [start] gives what stops it, or null when the phone can't do it now. */
     private class Running(
@@ -65,6 +73,9 @@ class MiniAppDevice(
         var stop: (() -> Unit)? = null
     }
 
+    /** A one-off feature that failed in a way the page should read as its Error. */
+    private class PhoneException(message: String) : Exception(message)
+
     private val calls = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val asking = Mutex()
     private val running = mutableListOf<Running>()
@@ -72,6 +83,7 @@ class MiniAppDevice(
     private var inFront = false
     private var androidAnswer: CancellableContinuation<Unit>? = null
     private var scanned: CancellableContinuation<String?>? = null
+    private var folderAnswer: CancellableContinuation<String?>? = null
     private var leaving: Job? = null
 
     /** One message from the page: `{id, device, options}` starts a feature, `{stop: id}` ends what that call started. */
@@ -88,7 +100,11 @@ class MiniAppDevice(
                 // A page can't read the clipboard whenever it likes, only just after the user touched it.
                 val why = if (feature == MiniAppFeature.CLIPBOARD_READ && !tapped()) tr("Tap the app, then try again") else null
                 if (why != null) return@launch reply(failure(call, why))
-                val value = once(feature, options)
+                val value = try {
+                    once(feature, options)
+                } catch (e: PhoneException) {
+                    return@launch reply(failure(call, e.message.orEmpty()))
+                }
                 return@launch reply(lost(feature)?.let { failure(call, it) } ?: done.put("value", value ?: JSONObject.NULL))
             }
             val same = running.filter { it.feature == feature }
@@ -146,6 +162,7 @@ class MiniAppDevice(
     /** The page loads again: nothing it asked for or started goes on. */
     fun reset() {
         calls.coroutineContext.cancelChildren()
+        folderAnswer = null
         end(running.toList())
         capture.reset()
     }
@@ -216,6 +233,7 @@ class MiniAppDevice(
             if (!inFront) return tr("Open the app, then try again")
             unusable()?.let { return it }
             if (feature in lacking(activity)) return tr("This phone has no camera")
+            if (feature == MiniAppFeature.ALL_FILES) allFilesRefusal()?.let { return it }
             when (answer(feature)) {
                 false -> return notAllowed()
                 null -> {
@@ -224,7 +242,7 @@ class MiniAppDevice(
                     if (!saved) return tr("Couldn’t save that change. Try again.")
                 }
                 true -> {
-                    val needed = ANDROID[feature] ?: return null
+                    val needed = androidNeeded(feature) ?: return null
                     if (askedAndroid || needed.all(::granted)) return if (needed.any(::granted)) null else androidRefused(feature)
                     askedAndroid = true
                     askAndroid(needed)
@@ -256,6 +274,8 @@ class MiniAppDevice(
     private fun androidRefused(feature: MiniAppFeature) = when (feature) {
         MiniAppFeature.CAMERA -> tr("Conduit needs camera access for this. You can allow it in Settings.")
         MiniAppFeature.MICROPHONE -> tr("Conduit needs microphone access for this. You can allow it in Settings.")
+        MiniAppFeature.MEDIA -> tr("Conduit needs access to your photos, video and music for this. You can allow it in Settings.")
+        MiniAppFeature.ALL_FILES -> tr("Conduit needs access to your files for this. You can allow it in Settings.")
         else -> tr("Conduit needs location access for this. You can allow it in Settings.")
     }
 
@@ -301,7 +321,76 @@ class MiniAppDevice(
             null
         }
         MiniAppFeature.SHARE_IN -> sharedIn()
+        MiniAppFeature.MEDIA -> JSONObject().put("items", files()?.mediaItems(options.optString("kind")) ?: JSONArray())
+        MiniAppFeature.FOLDER -> folder()
+        MiniAppFeature.ALL_FILES -> null
         else -> null
+    }
+
+    /** Why all files can't be used now, or null. Android 11+ needs the special access; Android 10 allows neither ordinary way. */
+    private fun allFilesRefusal(): String? = when {
+        Build.VERSION.SDK_INT >= 30 -> if (allFilesAllowed()) null else {
+            runCatching {
+                activity.startActivity(
+                    Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + activity.packageName)),
+                )
+            }.onFailure {
+                runCatching { activity.startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) }
+            }
+            tr("Turn on all files access for Conduit in Settings, then try again")
+        }
+        Build.VERSION.SDK_INT == 29 -> tr("Android 10 doesn't let an app use all your files. Choose a folder instead.")
+        else -> null
+    }
+
+    /** The folder the user picked, asking for one when there isn't one yet. */
+    private suspend fun folder(): JSONObject {
+        val saved = MiniAppStore.get(activity, loaded.id)?.takeIf { it.instance == loaded.instance }?.folder.orEmpty()
+        if (saved.isNotEmpty()) {
+            val uri = Uri.parse(saved)
+            val name = files()?.folderName(uri)
+            if (name != null) return JSONObject().put("name", name)
+            // The pick is no longer readable: forget it and ask for a folder again.
+            MiniAppStore.setFolder(activity, loaded.id, loaded.instance, "")
+        }
+        pickFolder()?.let { throw PhoneException(it) }
+        val picked = MiniAppStore.get(activity, loaded.id)?.takeIf { it.instance == loaded.instance }?.folder.orEmpty()
+        if (picked.isEmpty()) throw PhoneException(tr("Couldn't keep that folder. Try again."))
+        return JSONObject().put("name", files()?.folderName(Uri.parse(picked)).orEmpty())
+    }
+
+    /** Opens Android's folder picker and keeps the grant; null on success or the reason the page is told. */
+    private suspend fun pickFolder(): String? {
+        if (folderAnswer != null) return tr("The folder picker is already open")
+        return suspendCancellableCoroutine { answer ->
+            folderAnswer = answer
+            try {
+                @Suppress("DEPRECATION")
+                activity.startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), REQUEST_FOLDER)
+            } catch (_: ActivityNotFoundException) {
+                folderAnswer = null
+                if (answer.isActive) answer.resume(tr("No app can choose folders."))
+            }
+        }
+    }
+
+    /** Android's folder picker closed: [uri] is the tree the user chose, or null when they cancelled. */
+    fun onFolderPicked(uri: Uri?) {
+        val answer = folderAnswer
+        folderAnswer = null
+        val problem = when {
+            uri == null -> tr("No folder chosen")
+            else -> {
+                val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                val kept = runCatching {
+                    activity.contentResolver.takePersistableUriPermission(uri, flags)
+                    MiniAppStore.setFolder(activity, loaded.id, loaded.instance, uri.toString())
+                }.getOrDefault(false)
+                // Some file managers hand back a folder they can only read.
+                if (kept) null else tr("Couldn't keep that folder. Try again.")
+            }
+        }
+        answer?.takeIf { it.isActive }?.resume(problem)
     }
 
     /** What the clipboard holds as text, or null when it holds nothing Conduit can read. */
@@ -334,7 +423,8 @@ class MiniAppDevice(
         MiniAppFeature.LOCATION -> LocationFixProvider(activity).watch(precise = false, APPROXIMATE_EVERY_MS) { send(position(it, precise = false)) }
         MiniAppFeature.PRECISE_LOCATION -> LocationFixProvider(activity).watch(precise = true, PRECISE_EVERY_MS) { send(position(it, precise = true)) }
         MiniAppFeature.SCAN, MiniAppFeature.CAMERA, MiniAppFeature.MICROPHONE,
-        MiniAppFeature.CLIPBOARD_READ, MiniAppFeature.CLIPBOARD_WRITE, MiniAppFeature.SHARE_IN -> error("$feature isn't started here")
+        MiniAppFeature.CLIPBOARD_READ, MiniAppFeature.CLIPBOARD_WRITE, MiniAppFeature.SHARE_IN,
+        MiniAppFeature.MEDIA, MiniAppFeature.FOLDER, MiniAppFeature.ALL_FILES -> error("$feature isn't started here")
     }
 
     private fun setBrightness(level: Float) {
@@ -344,6 +434,7 @@ class MiniAppDevice(
     companion object {
         const val REQUEST_PERMISSION = 3
         const val REQUEST_SCAN = 4
+        const val REQUEST_FOLDER = 6
         private const val ALLOW_DELAY_MS = 500L
         private const val MIN_BRIGHTNESS = 0.05
         private const val MAX_WATCHES = 8
@@ -360,13 +451,31 @@ class MiniAppDevice(
             PermissionRequest.RESOURCE_AUDIO_CAPTURE to MiniAppFeature.MICROPHONE,
         )
 
-        /** Android's permissions for a feature. One of them is enough: Android's own question offers only the approximate location too. */
-        private val ANDROID = mapOf(
-            MiniAppFeature.CAMERA to listOf(Manifest.permission.CAMERA),
-            MiniAppFeature.MICROPHONE to listOf(Manifest.permission.RECORD_AUDIO),
-            MiniAppFeature.LOCATION to listOf(Manifest.permission.ACCESS_COARSE_LOCATION),
-            MiniAppFeature.PRECISE_LOCATION to listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
-        )
+        /** Android 11+ lets the user give an app all files in Settings; replaceable in tests. */
+        @Volatile
+        internal var allFilesAllowed: () -> Boolean = {
+            Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager()
+        }
+
+        /**
+         * Android's permissions for a feature. One of them is enough: Android's
+         * own question offers only the approximate location too. The media ones
+         * are separate on Android 13 and newer; before that one storage permission covers them.
+         */
+        private fun androidNeeded(feature: MiniAppFeature): List<String>? = when (feature) {
+            MiniAppFeature.CAMERA -> listOf(Manifest.permission.CAMERA)
+            MiniAppFeature.MICROPHONE -> listOf(Manifest.permission.RECORD_AUDIO)
+            MiniAppFeature.LOCATION -> listOf(Manifest.permission.ACCESS_COARSE_LOCATION)
+            MiniAppFeature.PRECISE_LOCATION -> listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+            MiniAppFeature.MEDIA -> if (Build.VERSION.SDK_INT >= 33) {
+                listOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO, Manifest.permission.READ_MEDIA_AUDIO)
+            } else {
+                listOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+            }
+            // Below Android 11 (which uses the special access instead) one storage permission is all files.
+            MiniAppFeature.ALL_FILES -> if (Build.VERSION.SDK_INT < 30) listOf(Manifest.permission.WRITE_EXTERNAL_STORAGE) else null
+            else -> null
+        }
 
         /** What `hermes.device` can't offer on this phone. */
         fun lacking(activity: Activity): Set<MiniAppFeature> =

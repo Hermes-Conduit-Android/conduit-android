@@ -168,10 +168,10 @@ class MiniAppTest {
     @Test
     fun thePageLearnsWhatThisPhoneLacks() {
         val all = MiniAppParse.withBridge("<p>x</p>", "B")
-        assertTrue("f=['brightness','scan','clipboardRead','clipboardWrite','shareIn'],no=[];" in all)
+        assertTrue("f=['brightness','scan','clipboardRead','clipboardWrite','shareIn','media','folder','allFiles'],no=[];" in all)
         assertFalse("delete window.BarcodeDetector" in all)
         val less = MiniAppParse.withBridge("<p>x</p>", "B", lacking = setOf(MiniAppFeature.SCAN), barcodeDetector = false)
-        assertTrue("f=['brightness','scan','clipboardRead','clipboardWrite','shareIn'],no=['scan'];" in less)
+        assertTrue("f=['brightness','scan','clipboardRead','clipboardWrite','shareIn','media','folder','allFiles'],no=['scan'];" in less)
         assertTrue("<script>delete window.BarcodeDetector;(function" in less)
     }
 
@@ -179,12 +179,14 @@ class MiniAppTest {
     fun theBridgeCarriesFilesSharingAndTheClipboard() {
         val bridged = MiniAppParse.withBridge("<p>x</p>", "B")
         // The page's shims: saving, sharing, what was shared in, and the clipboard.
-        assertTrue("files:Object.freeze({save:saveFile})" in bridged)
+        assertTrue("files:Object.freeze({save:saveFile,folder:folderOpen,media:mediaOpen,allFiles:allOpen})" in bridged)
         assertTrue("shared:sharedIn" in bridged)
         assertTrue("navigator.share" in bridged)
         assertTrue("navigator.clipboard" in bridged)
         assertTrue("installShare();installClipboard();watchDownloads();" in bridged)
         assertTrue("HTMLAnchorElement.prototype.click" in bridged)
+        for (name in listOf("folderOpen", "mediaOpen", "allOpen")) assertTrue("$name is in the bridge", name in bridged)
+        assertTrue("hermes.files.folder" in bridged || "folder:folderOpen" in bridged)
         // A page on a WebView too old for the bridge must still parse the script: no optional chaining.
         assertFalse("?." in bridged)
         assertFalse("??" in bridged)

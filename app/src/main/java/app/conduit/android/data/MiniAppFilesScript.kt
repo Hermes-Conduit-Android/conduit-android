@@ -59,6 +59,23 @@ object MiniAppFilesScript {
         if(saveLink(t))e.preventDefault();},true);
         try{var oldClick=HTMLAnchorElement.prototype.click;HTMLAnchorElement.prototype.click=function(){
         if(this.hasAttribute&&this.hasAttribute('download')&&!this.isConnected){if(saveLink(this))return;}return oldClick.apply(this,arguments);};}catch(e){}}
+        function openRead(kind,ref){return send({file:'openFile',kind:kind,ref:String(ref==null?'':ref)}).then(function(v){
+        if(!v||!v.token)throw new Error('That file is no longer there');return pullFile(v.token,v.type||'');});}
+        function writeFile(kind,ref,data,name,type){var b=typeof data==='string'?new Blob([data],{type:type||'text/plain'}):data;
+        name=name||(b&&b.name)||'file';
+        return send({file:'openWrite',kind:kind,ref:String(ref),name:name,type:type||(b&&b.type)||''}).then(function(t){var token=t&&t.token,off=0;
+        function step(){if(off>=b.size)return Promise.resolve();var part=b.slice(off,off+$CHUNK_BYTES);
+        return b64part(part).then(function(d){return send({file:'write',token:token,offset:off,data:d});}).then(function(){off+=part.size;return step();});}
+        return step().then(function(){return send({file:'close',token:token});},function(e){send({file:'abort',token:token}).then(function(){},function(){});throw e;});});}
+        function treeApi(kind){return {
+        list:function(p){return send({file:'list',kind:kind,path:String(p==null?'':p)}).then(function(v){return (v&&v.items)||[];});},
+        read:function(p){return openRead(kind,p);},
+        write:function(p,d,n,t){return writeFile(kind,p,d,n,t);},
+        remove:function(p){return send({file:'remove',kind:kind,ref:String(p)}).then(function(){return true;});}};}
+        function folderOpen(){return send({device:'folder'}).then(function(v){var a=treeApi('folder');a.name=(v&&v.name)||'';return a;});}
+        function mediaOpen(kind){return send({device:'media',options:{kind:kind||'all'}}).then(function(v){var list=(v&&v.items)||[];
+        list.forEach(function(e){e.blob=function(){return openRead('media',e.id);};});return list;});}
+        function allOpen(){return send({device:'allFiles'}).then(function(){return treeApi('all');});}
         if(b){installShare();installClipboard();watchDownloads();}
     """.trimIndent().replace("\n", "")
 }

@@ -940,6 +940,17 @@ The clipboard, sharing and saving work in the viewer too:
   share sheet, and picking it opens the app with what was shared. Only files
   with `content://` links are passed on, and an app on a locked dashboard is
   not listed.
+- Wider access, each asked for by name: `hermes.files.media('images' | 'video' |
+  'audio')` lists your photos, video or music (newest first, capped) with
+  `blob()` on each entry; `hermes.files.folder()` asks you to pick a folder in
+  Android's folder picker and keeps read and write access to it (`list`,
+  `read`, `write`, `remove`); `hermes.files.allFiles()` gives `list`, `read`,
+  `write` and `remove` over shared storage once you turn on all files access
+  for Conduit in Android's Settings (Android 11 and newer; Android 10 has no
+  all-files access, and below 11 it is one storage permission). Each is its own
+  yes in the prompt, and Android's own permission is asked for after it.
+  Turning the Android permission off in Settings, or the switch off here, stops
+  it at once.
 
 The first time an app uses one of these, Conduit asks whether to allow it for
 that app, and keeps the answer with the app. Android then asks for its own

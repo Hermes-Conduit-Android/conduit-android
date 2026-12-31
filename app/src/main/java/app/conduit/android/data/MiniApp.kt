@@ -54,6 +54,8 @@ data class MiniAppRecord(
     val instance: String = "",
     /** The user's answer for each [MiniAppFeature] the page has asked for, by its id. */
     val permissions: Map<String, Boolean> = emptyMap(),
+    /** The folder the user picked for the app (a document tree URI), or empty. */
+    val folder: String = "",
 )
 
 /**
@@ -75,6 +77,9 @@ enum class MiniAppFeature(val id: String, val web: Boolean = false, val oneOff: 
     CLIPBOARD_READ("clipboardRead", oneOff = true, sensitive = true),
     CLIPBOARD_WRITE("clipboardWrite", oneOff = true),
     SHARE_IN("shareIn", oneOff = true, sensitive = true),
+    MEDIA("media", oneOff = true, sensitive = true),
+    FOLDER("folder", oneOff = true, sensitive = true),
+    ALL_FILES("allFiles", oneOff = true, sensitive = true),
     ;
 
     /** What the user allows, in the question and next to its switch in Settings. */
@@ -88,6 +93,9 @@ enum class MiniAppFeature(val id: String, val web: Boolean = false, val oneOff: 
         CLIPBOARD_READ -> tr("Read your clipboard")
         CLIPBOARD_WRITE -> tr("Write to your clipboard")
         SHARE_IN -> tr("Receive things you share")
+        MEDIA -> tr("See all your photos, videos and music")
+        FOLDER -> tr("Use a folder you choose")
+        ALL_FILES -> tr("Use all files on this phone")
     }
 }
 
@@ -259,7 +267,7 @@ object MiniAppParse {
         var d={},f=[${ids(MiniAppFeature.entries.filter { !it.web })}],no=[${ids(lacking)}];
         f.forEach(function(k){d[k]=function(o){return send({device:k,options:o});};});d.features=Object.freeze(b?f.filter(function(k){return no.indexOf(k)<0;}):[]);
         $GEOLOCATION
-        window.hermes=Object.freeze({device:Object.freeze(d),files:Object.freeze({save:saveFile}),shared:sharedIn,maxImages:${MiniAppPhotos.MAX_PHOTOS},ask:function(prompt,o){var m={prompt:String(prompt)};if(!o||o.images==null)return send(m);return photos(o).then(function(l){m.images=l;return send(m);});}});
+        window.hermes=Object.freeze({device:Object.freeze(d),files:Object.freeze({save:saveFile,folder:folderOpen,media:mediaOpen,allFiles:allOpen}),shared:sharedIn,maxImages:${MiniAppPhotos.MAX_PHOTOS},ask:function(prompt,o){var m={prompt:String(prompt)};if(!o||o.images==null)return send(m);return photos(o).then(function(l){m.images=l;return send(m);});}});
         var at=0;function own(e){if(e&&e.type==='file')at=Date.now();}
         addEventListener('click',function(e){own(e.composedPath()[0]);},true);
         [[HTMLElement,'click'],[HTMLInputElement,'showPicker']].forEach(function(k){var p=k[0].prototype,f=p[k[1]];if(f)p[k[1]]=function(){own(this);return f.apply(this,arguments);};});
@@ -432,6 +440,7 @@ object MiniAppCodec {
         put("sessionTurns", record.sessionTurns)
         put("instance", record.instance)
         put("permissions", buildJsonObject { record.permissions.forEach { (feature, allowed) -> put(feature, allowed) } })
+        put("folder", record.folder)
     }.toString()
 
     /** The stored page is parsed again, so a record can't hold anything a chat card couldn't. */
@@ -453,6 +462,7 @@ object MiniAppCodec {
             instance = string("instance").orEmpty(),
             permissions = (obj["permissions"] as? JsonObject).orEmpty()
                 .mapNotNull { (feature, answer) -> (answer as? JsonPrimitive)?.booleanOrNull?.let { feature to it } }.toMap(),
+            folder = string("folder").orEmpty(),
         )
     }
 }
