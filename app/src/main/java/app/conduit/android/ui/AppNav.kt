@@ -647,7 +647,7 @@ fun AppNav(
             PageShortcut(
                 link = link,
                 load = {
-                    val result = loadPageShortcut(
+                    loadPageShortcut(
                         link = link,
                         dashboard = app.dashboardRegistry.entry(link.dashboard),
                         activeDashboard = app.dashboardRegistry::activeId,
@@ -658,9 +658,9 @@ fun AppNav(
                         },
                         connection = connection,
                         foreground = { if (connection.state.value != SocketState.Open) app.connection.foregrounded() },
+                        // Once its dashboard is the one on screen, a later switch elsewhere closes the page.
+                        onActive = { readOn = link.dashboard },
                     )
-                    if (result is PageShortcutLoad.Ready) readOn = link.dashboard
-                    result
                 },
                 onClose = { PageLinkBus.consume(request) },
             )

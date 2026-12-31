@@ -134,6 +134,8 @@ private fun pageFailure(error: Throwable): String =
 internal sealed interface PageShortcutLoad {
     data class Ready(val api: PagesApi, val page: OpenPage) : PageShortcutLoad
     data class Failed(val message: String, val canRetry: Boolean) : PageShortcutLoad
+    /** The app moved to another dashboard while this page was being read: close, don't show it there. */
+    data object Stale : PageShortcutLoad
 }
 
 /**
@@ -150,6 +152,8 @@ internal suspend fun loadPageShortcut(
     switchDashboard: suspend (Credentials) -> Unit,
     connection: ConduitConnection,
     foreground: () -> Unit,
+    /** Called once this page's dashboard is the active one, before waiting on it. */
+    onActive: () -> Unit = {},
 ): PageShortcutLoad {
     if (dashboard == null) {
         return PageShortcutLoad.Failed(
@@ -163,6 +167,7 @@ internal suspend fun loadPageShortcut(
         if (hasCall) return PageShortcutLoad.Failed(tr("Finish the call before opening this page."), canRetry = false)
         switchDashboard(target)
     }
+    onActive()
     foreground()
     if (!awaitLinkedDashboard(connection) { link.dashboard == activeDashboard() }) {
         return PageShortcutLoad.Failed(
@@ -190,7 +195,10 @@ internal suspend fun loadPageShortcut(
     val api = connection.pagesApi(link.profile)
         ?: return PageShortcutLoad.Failed(tr("Sign in to this page's dashboard again, then try again."), canRetry = true)
     return try {
-        PageShortcutLoad.Ready(api, api.open(link.page))
+        val page = api.open(link.page)
+        // Another dashboard took over while the page was being read: don't show it there.
+        if (link.dashboard != activeDashboard()) return PageShortcutLoad.Stale
+        PageShortcutLoad.Ready(api, page)
     } catch (e: CancellationException) {
         throw e
     } catch (t: Throwable) {
@@ -322,9 +330,13 @@ internal fun PageShortcut(link: PageLink, load: suspend () -> PageShortcutLoad, 
     LaunchedEffect(link, attempt) {
         loaded = null
         page = null
-        val result = load()
-        loaded = result
-        if (result is PageShortcutLoad.Ready) page = result.page
+        when (val result = load()) {
+            PageShortcutLoad.Stale -> onClose()
+            else -> {
+                loaded = result
+                if (result is PageShortcutLoad.Ready) page = result.page
+            }
+        }
     }
     val ready = loaded as? PageShortcutLoad.Ready
     val shown = page

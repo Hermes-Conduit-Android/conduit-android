@@ -12,7 +12,9 @@ import app.conduit.android.net.DashboardHttp
 import app.conduit.android.net.SocketState
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.RecordedRequest
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -73,8 +75,9 @@ class PageShortcutLoadTest {
         onSwitch: suspend (Credentials) -> Unit = {},
         conn: ConduitConnection = connection(),
         foreground: () -> Unit = {},
+        onActive: () -> Unit = {},
     ): PageShortcutLoad = runBlocking {
-        loadPageShortcut(link, dashboardEntry, active, hasCall, onSwitch, conn, foreground)
+        loadPageShortcut(link, dashboardEntry, active, hasCall, onSwitch, conn, foreground, onActive)
     }
 
     private fun failure(result: PageShortcutLoad): PageShortcutLoad.Failed = result as PageShortcutLoad.Failed
@@ -195,6 +198,38 @@ class PageShortcutLoadTest {
         assertEquals("Couldn't reach this page's dashboard. Check this device's network connection, then try again.", failed.message)
         assertTrue(failed.canRetry)
         assertEquals(0, server.requestCount)
+    }
+
+    @Test fun `the page's dashboard is active before it waits on it`() {
+        var active = "other-dashboard"
+        val events = mutableListOf<String>()
+        server.enqueue(MockResponse().setBody("""{"page":$meta}"""))
+        server.enqueue(MockResponse().setBody("<h1>There</h1>"))
+        val result = load(
+            active = { active },
+            onSwitch = { active = dashboard },
+            onActive = { events += "active=$active" },
+        )
+        assertTrue(result.toString(), result is PageShortcutLoad.Ready)
+        assertEquals(listOf("active=$dashboard"), events)
+    }
+
+    @Test fun `a dashboard switch while the page is being read closes instead of showing it`() {
+        var active = dashboard
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    path.endsWith("/html") -> {
+                        active = "other-dashboard"
+                        MockResponse().setBody("<h1>There</h1>")
+                    }
+                    else -> MockResponse().setBody("""{"page":$meta}""")
+                }
+            }
+        }
+        val result = load(active = { active })
+        assertEquals(PageShortcutLoad.Stale, result)
     }
 
     @Test fun `a shortcut closes once its dashboard is no longer the one on screen`() {
