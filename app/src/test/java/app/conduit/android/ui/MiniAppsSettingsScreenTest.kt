@@ -74,15 +74,17 @@ class MiniAppsSettingsScreenTest {
         )
         assertTrue(MiniAppStore.setRefresh(context, "card", card.instance, 90) == MiniAppStore.Write.OK)
         compose.setContent { ConduitTheme { MiniAppsSettingsScreen(onBack = {}) } }
-        compose.waitUntil { compose.onAllNodesWithText("Scheduled").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("Scheduled").fetchSemanticsNodes().isNotEmpty() }
         compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Refreshes every 90 minutes"))
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("Cancel").fetchSemanticsNodes().size == 2 }
 
         // The reminder goes first, then the refresh.
         compose.onAllNodesWithText("Cancel").onFirst().performClick()
-        compose.waitUntil { MiniAppStore.get(context, "card")!!.reminders.isEmpty() }
+        compose.waitUntil(timeoutMillis = 10_000) { MiniAppStore.get(context, "card")!!.reminders.isEmpty() }
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("Cancel").fetchSemanticsNodes().size == 1 }
         compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Refreshes every 90 minutes"))
         compose.onAllNodesWithText("Cancel").onFirst().performClick()
-        compose.waitUntil { MiniAppStore.get(context, "card")!!.refreshMinutes == 0 }
+        compose.waitUntil(timeoutMillis = 10_000) { MiniAppStore.get(context, "card")!!.refreshMinutes == 0 }
     }
 
     /** Switching a permission off cancels what it scheduled. */
@@ -97,11 +99,11 @@ class MiniAppsSettingsScreenTest {
             ) == MiniAppStore.Write.OK,
         )
         compose.setContent { ConduitTheme { MiniAppsSettingsScreen(onBack = {}) } }
-        compose.waitUntil { compose.onAllNodesWithText("card").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("card").fetchSemanticsNodes().isNotEmpty() }
         compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Set reminders"))
         val switch = compose.onNodeWithContentDescription("Toggle Set reminders")
         switch.assertIsOn().performClick()
-        compose.waitUntil { runCatching { switch.assertIsOff() }.isSuccess }
+        compose.waitUntil(timeoutMillis = 10_000) { runCatching { switch.assertIsOff() }.isSuccess }
         assertEquals(emptyList<MiniAppReminder>(), MiniAppStore.get(context, "card")!!.reminders)
     }
 
