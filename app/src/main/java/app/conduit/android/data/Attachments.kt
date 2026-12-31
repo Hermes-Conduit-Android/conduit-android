@@ -831,12 +831,6 @@ object AttachmentStaging {
         return File(folder, "photo-" + System.currentTimeMillis() + ".jpg")
     }
 
-    /** A destination for a video the camera app records (a mini app's file input with capture on video). */
-    fun cameraVideoFile(context: Context): File {
-        val folder = File(context.cacheDir, CAMERA_DIR).apply { mkdirs() }
-        return File(folder, "video-" + System.currentTimeMillis() + ".mp4")
-    }
-
     fun contentUri(context: Context, file: File): Uri =
         FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file)
 
@@ -845,8 +839,8 @@ object AttachmentStaging {
      * the FileProvider URI in `EXTRA_OUTPUT`, and a private cache file is
      * readable only with this grant.
      */
-    fun grantCameraWrite(context: Context, uri: Uri, action: String = android.provider.MediaStore.ACTION_IMAGE_CAPTURE) {
-        val intent = android.content.Intent(action)
+    fun grantCameraWrite(context: Context, uri: Uri) {
+        val intent = android.content.Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE)
         val flags = android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
             android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
         context.packageManager.queryIntentActivities(intent, 0).forEach { resolved ->
