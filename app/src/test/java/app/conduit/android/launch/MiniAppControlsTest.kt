@@ -38,6 +38,7 @@ import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -225,7 +226,7 @@ class MiniAppControlsTest {
     }
 
     @Test
-    fun takingSpeakBackStopsItAndAWrongOriginOrIframeGetsNothing() {
+    fun wrongOriginsGetNothingAndATakenBackSpeakStaysEnded() {
         val activity = runningApp()
         allow(MiniAppFeature.SPEAK)
         activity.page("""{"id":"1","device":"speak","options":{"text":"hello"}}""", top = false)
@@ -236,11 +237,18 @@ class MiniAppControlsTest {
         waitUntil { replies.size == 1 }
         val voice = ShadowTextToSpeech.getLastTextToSpeechInstance()
         shadowOf(voice).onInitListener.onInit(TextToSpeech.SUCCESS)
-        shadowOf(Looper.getMainLooper()).idle()
+        waitUntil { replies.size == 2 }
+        assertEquals("""{"id":"2","event":{"done":true}}""", replies[1].toString())
+        // Taking the permission back afterwards leaves the finished call alone and silences nothing again.
         MiniAppStore.setPermission(context, "timer", saved.instance, MiniAppFeature.SPEAK, false)
-        waitUntil { replies.size == 3 }
-        refused(replies.last(), "This app isn't allowed to do that. You can allow it in Settings > Mini apps.")
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(2, replies.size)
         assertTrue(shadowOf(voice).isStopped || shadowOf(voice).isShutdown)
+        // Allowed again, the next call gets a fresh engine.
+        allow(MiniAppFeature.SPEAK)
+        activity.page("""{"id":"3","device":"speak","options":{"text":"again"}}""")
+        waitUntil { replies.size == 3 }
+        assertNotSame(voice, ShadowTextToSpeech.getLastTextToSpeechInstance())
     }
 
     @Test
