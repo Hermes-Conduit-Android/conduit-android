@@ -515,7 +515,7 @@ class PagesUiTest {
     @Test fun `add to home screen pins the open page and its name follows a rename`() {
         allowPinning(true)
         answers["GET "] = MockResponse().setBody("""{"pages":[$meta]}""")
-        answers["GET /habit-1a2b3c"] = MockResponse().setBody("""{"page":${meta.dropLast(1)},"versions":[{"n":2,"created_at":2,"size":9}]}""")
+        answers["GET /habit-1a2b3c"] = MockResponse().setBody("""{"page":${meta.dropLast(1)},"versions":[{"n":2,"created_at":2,"size":9}]}}""")
         answers["GET /habit-1a2b3c/html?v=2"] = MockResponse().setBody("<h1>Hi</h1>")
         val stores = profiledStore()
         composeRule.setContent { PagesScreen(stores, onBack = {}, dashboard = dashboard) }
@@ -546,7 +546,7 @@ class PagesUiTest {
     @Test fun `a launcher that can't pin gets a plain sentence`() {
         allowPinning(false)
         answers["GET "] = MockResponse().setBody("""{"pages":[$meta]}""")
-        answers["GET /habit-1a2b3c"] = MockResponse().setBody("""{"page":${meta.dropLast(1)},"versions":[{"n":2,"created_at":2,"size":9}]}""")
+        answers["GET /habit-1a2b3c"] = MockResponse().setBody("""{"page":${meta.dropLast(1)},"versions":[{"n":2,"created_at":2,"size":9}]}}""")
         answers["GET /habit-1a2b3c/html?v=2"] = MockResponse().setBody("<h1>Hi</h1>")
         val stores = profiledStore()
         composeRule.setContent { PagesScreen(stores, onBack = {}, dashboard = dashboard) }
