@@ -929,7 +929,7 @@ if (window.hermes && hermes.device && hermes.device.features.includes('scan')) {
   // later
   stop()
 }
-if (hermes.device.features.includes('remind')) {
+if (window.hermes && hermes.device && hermes.device.features.includes('remind')) {
   await hermes.device.remind({ in: 600, title: 'Tea', body: 'Take the tea out' })
 }
 ```

@@ -115,9 +115,11 @@ object MiniAppStore {
             } else {
                 // A new instance cuts off any page already running (and its in-flight call),
                 // the old profile's chat isn't continued, and the phone's features are asked for again.
+                // What the old instance scheduled belonged to it, so the new one starts with none of it.
                 it.copy(
                     spec = spec.copy(id = id), profile = asks, instance = MiniAppParse.newInstance(),
                     sessionId = "", sessionTurns = 0, permissions = emptyMap(),
+                    reminders = emptyList(), refreshMinutes = 0, notifications = emptyList(),
                 )
             }
         }
@@ -185,11 +187,15 @@ object MiniAppStore {
         return if (write(context, record.copy(reminders = reminders))) Write.OK else Write.FAILED
     }
 
-    /** Removes and returns the reminder with [reminderId], or null when it isn't set or the write failed. */
+    /**
+     * Removes and returns the reminder with [reminderId], or null when it isn't set or the write failed.
+     * With [at], only a reminder still set for that time is taken: an alarm that went off before the
+     * same id was set again leaves the newer reminder alone.
+     */
     @Synchronized
-    fun takeReminder(context: Context, id: String, instance: String, reminderId: String): MiniAppReminder? {
+    fun takeReminder(context: Context, id: String, instance: String, reminderId: String, at: Long? = null): MiniAppReminder? {
         val record = get(context, id)?.takeIf { it.instance == instance } ?: return null
-        val reminder = record.reminders.firstOrNull { it.id == reminderId } ?: return null
+        val reminder = record.reminders.firstOrNull { it.id == reminderId && (at == null || it.at == at) } ?: return null
         return reminder.takeIf { write(context, record.copy(reminders = record.reminders - reminder)) }
     }
 
@@ -215,7 +221,7 @@ object MiniAppStore {
     fun addNotification(context: Context, id: String, instance: String, tag: String, capped: Boolean = true): Write {
         val record = get(context, id)?.takeIf { it.instance == instance } ?: return Write.GONE
         if (tag in record.notifications) return Write.OK
-        if (capped && record.notifications.count { !it.startsWith(REMINDER_TAG_PREFIX) } >= MiniAppLimits.MAX_NOTIFICATIONS) return Write.LIMIT
+        if (capped && record.notifications.count { !MiniAppNotifyTags.isReminder(it) } >= MiniAppLimits.MAX_NOTIFICATIONS) return Write.LIMIT
         return if (write(context, record.copy(notifications = record.notifications + tag))) Write.OK else Write.FAILED
     }
 
@@ -225,6 +231,15 @@ object MiniAppStore {
         val record = get(context, id)?.takeIf { it.instance == instance } ?: return false
         if (tag !in record.notifications) return true
         return write(context, record.copy(notifications = record.notifications - tag))
+    }
+
+    /** Forgets [tags], when their notifications went away or the permission they belonged to was taken back. */
+    @Synchronized
+    fun dropNotifications(context: Context, id: String, instance: String, tags: Collection<String>): Boolean {
+        val record = get(context, id)?.takeIf { it.instance == instance } ?: return false
+        val kept = record.notifications.filterNot { it in tags }
+        if (kept.size == record.notifications.size) return true
+        return write(context, record.copy(notifications = kept))
     }
 
     /** Forgets every notification tag, when the permission is taken back. */
@@ -318,5 +333,4 @@ object MiniAppStore {
 
     private fun file(context: Context, id: String) = File(File(context.applicationContext.filesDir, DIR), "$id.json")
 
-    private const val REMINDER_TAG_PREFIX = "reminder-"
 }

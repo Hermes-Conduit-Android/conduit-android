@@ -50,11 +50,12 @@ object MiniAppActions {
 
     private fun notify(context: Context, record: MiniAppRecord, options: JSONObject): Result {
         val tag = options.optString("tag").ifEmpty { "default" }
-        if (!MiniAppNotifyTags.valid(tag)) return failed(tr("That notification name isn't allowed"))
+        if (!MiniAppNotifyTags.valid(tag) || MiniAppNotifyTags.isReminder(tag)) return failed(tr("That notification name isn't allowed"))
         val title = MiniAppParse.cut(options.optString("title").trim(), MiniAppLimits.MAX_TITLE).ifEmpty { record.spec.title }
         val body = MiniAppParse.cut(options.optString("body").trim(), MiniAppLimits.MAX_BODY)
         if (body.isEmpty() && title == record.spec.title) return failed(tr("Add a title or some text"))
         val fullScreen = options.optBoolean("fullScreen") && record.permissions[MiniAppFeature.FULL_SCREEN.id] == true
+        forgetGone(context, record)
         return when (MiniAppStore.addNotification(context, record.id, record.instance, tag)) {
             MiniAppStore.Write.OK -> {
                 if (MiniAppNotify.show(context, record, tag, title, body, fullScreen = fullScreen)) {
@@ -73,12 +74,21 @@ object MiniAppActions {
     private fun dismiss(context: Context, record: MiniAppRecord, options: JSONObject): Result {
         val tag = options.optString("tag")
         if (tag.isEmpty()) {
-            record.notifications.forEach { MiniAppNotify.dismiss(context, record, it) }
+            forgetGone(context, record)
+            val fresh = MiniAppStore.get(context, record.id)?.takeIf { it.instance == record.instance } ?: record
+            fresh.notifications.forEach { MiniAppNotify.dismiss(context, record, it) }
             return if (MiniAppStore.clearNotifications(context, record.id, record.instance)) done() else failed(tr("Couldn't save that. Try again."))
         }
         if (!MiniAppNotifyTags.valid(tag)) return failed(tr("That notification name isn't allowed"))
         MiniAppNotify.dismiss(context, record, tag)
         return if (MiniAppStore.dropNotification(context, record.id, record.instance, tag)) done() else failed(tr("Couldn't save that. Try again."))
+    }
+
+    /** A notification the user tapped or swiped away is no longer showing, so it stops counting toward the app's limit. */
+    private fun forgetGone(context: Context, record: MiniAppRecord) {
+        val shown = MiniAppNotify.listed(context, record) ?: return
+        val gone = record.notifications.filterNot { it in shown }.toSet()
+        if (gone.isNotEmpty()) MiniAppStore.dropNotifications(context, record.id, record.instance, gone)
     }
 
     private fun remind(context: Context, record: MiniAppRecord, options: JSONObject): Result {
@@ -103,6 +113,8 @@ object MiniAppActions {
         val id = given.ifEmpty { "r" + UUID.randomUUID().toString().replace("-", "").take(8) }
         val fullScreen = options.optBoolean("fullScreen") && record.permissions[MiniAppFeature.FULL_SCREEN.id] == true
         val reminder = MiniAppReminder(id, at, title, body, exact = exact, fullScreen = fullScreen)
+        // Setting the same name again for another time replaces the alarm it had.
+        record.reminders.firstOrNull { it.id == id }?.let { MiniAppReminders.cancel(context, record.id, record.instance, it.id, it.at) }
         return when (MiniAppStore.putReminder(context, record.id, record.instance, reminder)) {
             MiniAppStore.Write.OK -> {
                 MiniAppReminders.schedule(context, record, reminder)
@@ -118,7 +130,7 @@ object MiniAppActions {
         val id = options.optString("id")
         if (id.isEmpty()) return failed(tr("Say which reminder to cancel"))
         val taken = MiniAppStore.takeReminder(context, record.id, record.instance, id) ?: return failed(tr("That reminder isn't set"))
-        MiniAppReminders.cancel(context, record.id, record.instance, taken.id)
+        MiniAppReminders.cancel(context, record.id, record.instance, taken.id, taken.at)
         return done()
     }
 

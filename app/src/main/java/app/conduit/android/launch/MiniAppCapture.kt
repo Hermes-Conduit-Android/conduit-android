@@ -23,10 +23,19 @@ internal class MiniAppCapture(activity: Activity) {
     val allowed = mutableSetOf<MiniAppFeature>()
     var inFront = false
 
+    /** True while Conduit's own scanner is open: its camera isn't the page's. */
+    var scanning = false
+
+    /** Called when a camera opens, so the app can check its permissions again once it is on. */
+    var opened: (() -> Unit)? = null
+
     private val watcher = object : CameraManager.AvailabilityCallback() {
         override fun onCameraUnavailable(cameraId: String) {
             // Once the app is left, a camera that opens isn't the page's, unless it was only just given one.
-            if (inFront || SystemClock.elapsedRealtime() - givenAt < OPENING_MS) openCameras += cameraId
+            if (!scanning && (inFront || SystemClock.elapsedRealtime() - givenAt < OPENING_MS)) {
+                openCameras += cameraId
+                opened?.invoke()
+            }
         }
 
         override fun onCameraAvailable(cameraId: String) {

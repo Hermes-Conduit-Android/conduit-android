@@ -206,12 +206,28 @@ class MiniAppTest {
         val record = MiniAppRecord(
             spec.id, spec, "dash", "ada", 42L, instance = "ab12cd34",
             permissions = mapOf("remind" to true, "refresh" to true),
-            reminders = listOf(reminder), refreshMinutes = 30, notifications = listOf("steps", "reminder-tea"),
+            reminders = listOf(reminder), refreshMinutes = 30, notifications = listOf("steps", "r-tea"),
         )
         val decoded = MiniAppCodec.decode(MiniAppCodec.encode(record))!!
         assertEquals(listOf(reminder), decoded.reminders)
         assertEquals(30, decoded.refreshMinutes)
-        assertEquals(listOf("steps", "reminder-tea"), decoded.notifications)
+        assertEquals(listOf("steps", "r-tea"), decoded.notifications)
+    }
+
+    @Test
+    fun reminderNotificationsKeepTheirSlotBeyondTheOrdinaryLimit() {
+        // Twelve ordinary notifications and a reminder's own, plus the longest reminder name there is.
+        val long = "a".repeat(MiniAppLimits.MAX_REMINDER_ID)
+        assertTrue(MiniAppNotifyTags.forReminder(long).length <= MiniAppLimits.MAX_TAG)
+        val tags = (0 until MiniAppLimits.MAX_NOTIFICATIONS).map { "t$it" } +
+            MiniAppNotifyTags.forReminder(long) + MiniAppNotifyTags.forReminder("tea")
+        val list = tags.joinToString(",") { "\"$it\"" }
+        val decoded = MiniAppCodec.decode("""{"id":"timer","html":"<p>x</p>","instance":"ab12cd34","notifications":[$list]}""")!!
+        assertEquals(MiniAppLimits.MAX_NOTIFICATIONS + 2, decoded.notifications.size)
+        assertEquals(
+            setOf(MiniAppNotifyTags.forReminder(long), "r-tea"),
+            decoded.notifications.drop(MiniAppLimits.MAX_NOTIFICATIONS).toSet(),
+        )
     }
 
     @Test
