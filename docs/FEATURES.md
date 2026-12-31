@@ -2970,18 +2970,21 @@ now, and where to allow it:
   settings on Android 11 and newer. Health data opens **Settings > Health**.
 - **Special access** — show over other apps, calls from Hermes, alarms and
   reminders, read notifications, change Do Not Disturb, install updates, and run
-  in the background. Each opens its screen in Android's settings.
+  in the background. Each opens its screen in Android's settings (run in the
+  background opens Android's battery optimisation list).
 - **From a computer** — a permission only a computer with adb can grant shows
-  its exact command in a copyable, selectable box. No such permission is
-  declared today, so the group stays hidden until one is.
+  its exact command in a copyable, selectable box, and says the phone cannot
+  check it where that is so. No row of that kind exists today, so the group
+  stays hidden until one is added.
 
 Each row shows its state in plain words (**Allowed**, **Allowed all the time**,
-**Only while the app is open**, **Not allowed**, or **Can't be checked on this
-phone**) and refreshes whenever the page is shown again. Install-time
-permissions with no switch to flip, such as network access and vibration, are
-left out, as is anything the app does not declare (for example nearby devices or
-files). Strings for this page are Android-only English until iOS has matching
-text. Typing `adb` in Settings search also finds this page.
+**Only while the app is open**, or **Not allowed**; a permission only a computer
+can grant reads **Can't be checked on this phone** when the phone cannot tell)
+and refreshes whenever the page is shown again. Install-time permissions with no
+switch to flip, such as network access and vibration, are left out, as is
+anything the app does not declare (for example nearby devices or files).
+Strings for this page are Android-only English until iOS has matching text.
+Typing `adb` in Settings search also finds this page.
 
 ## In-App Updates
 

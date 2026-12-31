@@ -103,14 +103,16 @@ class PermissionsModelTest {
         assertEquals("Only while the app is open", PermissionCatalog.stateText(PermissionState.FOREGROUND_ONLY))
         // Android 11 and newer only offer "all the time" on this app's own settings page.
         assertEquals(PermissionPrompt.Open(PermissionAccessScreen.APP_SETTINGS), PermissionCatalog.promptFor(allTime, whileOpen, PermissionState.FOREGROUND_ONLY))
-        // Android 10 still asks in a dialog.
+        // Android 10 still asks in a dialog, but only once location while using is on.
         val askable = row(PermissionCatalog.LOCATION_ALL_TIME, sdk = Build.VERSION_CODES.Q)
         assertEquals(
             PermissionPrompt.Ask(listOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION)),
             PermissionCatalog.promptFor(askable, whileOpen, PermissionState.FOREGROUND_ONLY),
         )
-
-        assertEquals(PermissionState.NOT_ALLOWED, PermissionCatalog.stateOf(allTime, PermissionSnapshot()))
+        val none = PermissionSnapshot()
+        assertEquals(PermissionState.NOT_ALLOWED, PermissionCatalog.stateOf(allTime, none))
+        assertEquals(PermissionPrompt.Open(PermissionAccessScreen.APP_SETTINGS), PermissionCatalog.promptFor(allTime, none, PermissionState.NOT_ALLOWED))
+        assertEquals(PermissionPrompt.Open(PermissionAccessScreen.APP_SETTINGS), PermissionCatalog.promptFor(askable, none, PermissionState.NOT_ALLOWED))
     }
 
     @Test
@@ -159,11 +161,13 @@ class PermissionsModelTest {
     }
 
     @Test
-    fun `health goes to its settings page and reads allowed once granted`() {
+    fun `health goes to its settings page and keeps its button once allowed`() {
         val health = row(PermissionCatalog.HEALTH)
-        assertEquals(PermissionState.NOT_ALLOWED, PermissionCatalog.stateOf(health, PermissionSnapshot(healthAllowed = null)))
+        assertEquals(PermissionState.NOT_ALLOWED, PermissionCatalog.stateOf(health, PermissionSnapshot()))
         assertEquals(PermissionState.ALLOWED, PermissionCatalog.stateOf(health, PermissionSnapshot(healthAllowed = true)))
         assertEquals(PermissionPrompt.Health, PermissionCatalog.promptFor(health, PermissionSnapshot(), PermissionState.NOT_ALLOWED))
+        // Groups are picked on Health's own page, so it stays reachable after some are allowed.
+        assertEquals(PermissionPrompt.Health, PermissionCatalog.promptFor(health, PermissionSnapshot(healthAllowed = true), PermissionState.ALLOWED))
     }
 
     @Test

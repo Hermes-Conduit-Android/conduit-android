@@ -375,6 +375,7 @@ fun SessionsScreen(
     var openSettingsPage by rememberSaveable { mutableStateOf<ProfileSettingsPage?>(null) }
     var openNotifications by rememberSaveable { mutableStateOf(false) }
     var openInfoPage by rememberSaveable { mutableStateOf<String?>(null) }
+    var healthBackToPermissions by rememberSaveable { mutableStateOf(false) }
     var openVoice by rememberSaveable { mutableStateOf(false) }
     var openGroups by rememberSaveable { mutableStateOf(false) }
     var openWorkspace by rememberSaveable { mutableStateOf(false) }
@@ -1022,8 +1023,13 @@ fun SessionsScreen(
                     )
                 }
                 openInfoPage == "health" -> {
-                    BackHandler { openInfoPage = null }
-                    HealthSettingsScreen(onBack = { openInfoPage = null })
+                    // Opened from Permissions, Health's Back returns there.
+                    val leaveHealth = {
+                        openInfoPage = if (healthBackToPermissions) "permissions" else null
+                        healthBackToPermissions = false
+                    }
+                    BackHandler(onBack = leaveHealth)
+                    HealthSettingsScreen(onBack = leaveHealth)
                 }
                 openInfoPage == "permissions" -> {
                     BackHandler { openInfoPage = null }
@@ -1031,6 +1037,7 @@ fun SessionsScreen(
                         onBack = { openInfoPage = null },
                         onOpenHealth = {
                             setSettingsLanding(null, emptyList())
+                            healthBackToPermissions = true
                             openInfoPage = "health"
                         },
                     )

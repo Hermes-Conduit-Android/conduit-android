@@ -59,6 +59,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationManagerCompat
@@ -73,6 +75,7 @@ import app.conduit.android.data.PermissionRule
 import app.conduit.android.data.PermissionSnapshot
 import app.conduit.android.data.PermissionState
 import app.conduit.android.data.tr
+import app.conduit.android.data.trf
 import app.conduit.android.health.HealthConnectSource
 import app.conduit.android.health.HealthController
 import app.conduit.android.launch.MiniAppAccess
@@ -85,6 +88,8 @@ import app.conduit.android.ui.theme.ConduitSettingsCard
 import app.conduit.android.ui.theme.ConduitSpacing
 import app.conduit.android.ui.theme.SettingsStatusPill
 import app.conduit.android.ui.theme.SettingsSubpageScaffold
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** What Settings > Permissions reads from the phone, and what it remembers about asking it. */
 internal interface PermissionProbe {
@@ -100,15 +105,17 @@ internal fun rememberAndroidPermissionProbe(): PermissionProbe {
     return remember(context) { AndroidPermissionProbe(context) }
 }
 
-private class AndroidPermissionProbe(context: Context) : PermissionProbe {
+internal class AndroidPermissionProbe(context: Context) : PermissionProbe {
     private val app = context.applicationContext
     private val activity: Activity? = context.findActivity()
     private val prefs = app.getSharedPreferences("permission_prompts", Context.MODE_PRIVATE)
 
-    override suspend fun snapshot(): PermissionSnapshot {
+    override suspend fun snapshot(): PermissionSnapshot = withContext(Dispatchers.IO) {
         val names = PermissionCatalog.permissionNames(PermissionCatalog.rows(Build.VERSION.SDK_INT))
         val granted = names.filter { ContextCompat.checkSelfPermission(app, it) == PackageManager.PERMISSION_GRANTED }.toSet()
-        val asked = prefs.getStringSet(KEY_ASKED, emptySet()).orEmpty()
+        val stored = prefs.getStringSet(KEY_ASKED, emptySet()).orEmpty()
+        val asked = stored - granted
+        if (asked.size != stored.size) prefs.edit().putStringSet(KEY_ASKED, asked).apply()
         val wontAsk = names.filter { permission ->
             val askable = activity?.let { ActivityCompat.shouldShowRequestPermissionRationale(it, permission) }
             permission !in granted && permission in asked && askable == false
@@ -125,7 +132,7 @@ private class AndroidPermissionProbe(context: Context) : PermissionProbe {
             PermissionAccessScreen.BATTERY to (app.getSystemService(PowerManager::class.java)?.isIgnoringBatteryOptimizations(app.packageName) == true),
         )
         val healthAllowed = HealthController.readGrantedPermissions(app)?.let(HealthConnectSource::hasAnyCategoryReadPermission) ?: false
-        return PermissionSnapshot(granted, wontAsk, access, notificationsOn, healthAllowed)
+        PermissionSnapshot(granted, wontAsk, access, notificationsOn, healthAllowed)
     }
 
     override fun rememberAsked(permissions: Collection<String>) {
@@ -154,9 +161,10 @@ internal fun PermissionsSettingsScreen(
     var revision by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(revision) { snapshot = probe.snapshot() }
-    // Android's own prompt and settings screens sit over this page; the list never keeps an old state.
+    // Android's own prompt and settings screens sit over this page, so a return reads the states again.
+    var resumed by remember { mutableStateOf(false) }
     LifecycleResumeEffect(probe) {
-        revision++
+        if (resumed) revision++ else resumed = true
         onPauseOrDispose { }
     }
 
@@ -256,18 +264,18 @@ internal fun PermissionRowItem(
                     verticalArrangement = Arrangement.spacedBy(ConduitSpacing.SM),
                 ) {
                     SettingsStatusPill(label = PermissionCatalog.stateText(state), color = stateTint(state))
-                    val action: Pair<String, () -> Unit>? = when (prompt) {
-                        is PermissionPrompt.Ask -> tr("Allow") to { onAsk(prompt.permissions) }
-                        is PermissionPrompt.Open -> tr("Open phone settings") to { onOpenAccess(prompt.screen) }
-                        PermissionPrompt.Health -> tr("Open Health settings") to onOpenHealth
+                    val action: Triple<String, String, () -> Unit>? = when (prompt) {
+                        is PermissionPrompt.Ask -> Triple(tr("Allow"), trf("Allow %s", row.title)) { onAsk(prompt.permissions) }
+                        is PermissionPrompt.Open -> Triple(tr("Open phone settings"), trf("Open phone settings for %s", row.title)) { onOpenAccess(prompt.screen) }
+                        PermissionPrompt.Health -> Triple(tr("Open Health settings"), trf("Open Health settings for %s", row.title), onOpenHealth)
                         null -> null
                     }
-                    action?.let { (label, onClick) ->
+                    action?.let { (label, spoken, onClick) ->
                         ConduitAccentButton(
                             label = label,
                             onClick = onClick,
                             style = AccentButtonStyle.TONAL,
-                            modifier = Modifier.heightIn(min = 44.dp),
+                            modifier = Modifier.heightIn(min = 44.dp).semantics { contentDescription = spoken },
                         )
                     }
                 }

@@ -65,8 +65,7 @@ data class PermissionSnapshot(
     val wontAsk: Set<String> = emptySet(),
     val access: Map<PermissionAccessScreen, Boolean> = emptyMap(),
     val notificationsOn: Boolean = true,
-    /** Null until Health Connect has answered. */
-    val healthAllowed: Boolean? = null,
+    val healthAllowed: Boolean = false,
 )
 
 /**
@@ -148,7 +147,7 @@ object PermissionCatalog {
             else -> PermissionState.NOT_ALLOWED
         }
         is PermissionRule.Access -> if (snapshot.access[rule.screen] == true) PermissionState.ALLOWED else PermissionState.NOT_ALLOWED
-        PermissionRule.Health -> if (snapshot.healthAllowed == true) PermissionState.ALLOWED else PermissionState.NOT_ALLOWED
+        PermissionRule.Health -> if (snapshot.healthAllowed) PermissionState.ALLOWED else PermissionState.NOT_ALLOWED
         is PermissionRule.FromComputer -> when {
             rule.checkPermission == null -> PermissionState.NOT_CHECKABLE
             rule.checkPermission in snapshot.granted -> PermissionState.ALLOWED
@@ -156,7 +155,10 @@ object PermissionCatalog {
         }
     }
 
-    /** How a person turns [row] on from here, or null when it already is on or only a computer can. */
+    /**
+     * How a person turns [row] on from here, or null when it already is on or only a computer can
+     * turn it on. Health keeps its button once allowed because its groups are picked on its page.
+     */
     fun promptFor(row: PermissionRow, snapshot: PermissionSnapshot, state: PermissionState): PermissionPrompt? = when (val rule = row.rule) {
         is PermissionRule.Ask -> when (state) {
             PermissionState.ALLOWED -> null
@@ -165,7 +167,9 @@ object PermissionCatalog {
         }
         is PermissionRule.LocationAllTime -> when (state) {
             PermissionState.ALLOWED_ALL_TIME -> null
-            else -> if (rule.canAsk) PermissionPrompt.Ask(listOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION)) else PermissionPrompt.Open(PermissionAccessScreen.APP_SETTINGS)
+            // Android only asks for "all the time" on Android 10, and only once while-using location is on.
+            PermissionState.FOREGROUND_ONLY -> if (rule.canAsk) PermissionPrompt.Ask(listOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION)) else PermissionPrompt.Open(PermissionAccessScreen.APP_SETTINGS)
+            else -> PermissionPrompt.Open(PermissionAccessScreen.APP_SETTINGS)
         }
         PermissionRule.Notifications -> when {
             state == PermissionState.ALLOWED -> null
