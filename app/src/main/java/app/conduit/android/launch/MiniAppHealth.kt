@@ -48,6 +48,8 @@ internal class MiniAppHealth(
     private val inFront: () -> Boolean,
     /** Conduit's own question for an extra yes a read needs, or the reason it can't now. */
     private val gate: suspend (MiniAppFeature) -> String?,
+    /** Whether a yes still stands when the answer is ready to go back, or why not; asks nothing. */
+    private val lateRefusal: (MiniAppFeature) -> String? = { null },
     private val now: () -> Long = System::currentTimeMillis,
 ) {
     /** Data types a page can ask for: every metric Conduit reads, plus sleep and workouts. */
@@ -116,11 +118,11 @@ internal class MiniAppHealth(
         val results = JSONObject()
         for (type in allowed) {
             when (type) {
-                SLEEP -> results.put(SLEEP, JSONObject().put("nights", nights(backend.sleep(from, to), zone, format)))
-                WORKOUTS -> results.put(WORKOUTS, workouts(backend.workouts(from, to), format))
+                SLEEP -> results.put(SLEEP, JSONObject().put("nights", nights(fromHealthConnect { backend.sleep(from, to) }, zone, format)))
+                WORKOUTS -> results.put(WORKOUTS, workouts(fromHealthConnect { backend.workouts(from, to) }, format))
                 else -> {
                     val metric = HealthMetric.entries.first { it.wire == type }
-                    val buckets = backend.buckets(metric, grain, from, to, zone)
+                    val buckets = fromHealthConnect { backend.buckets(metric, grain, from, to, zone) }
                     results.put(
                         type,
                         JSONObject().put("unit", metric.unit).put("grain", grain.wire).put("buckets", buckets(buckets, format)),
@@ -128,6 +130,10 @@ internal class MiniAppHealth(
                 }
             }
         }
+        // The app may have left the screen, or a yes been taken back, while Health Connect was reading.
+        lateRefusal(MiniAppFeature.HEALTH_READ)?.let { throw PhoneException(it) }
+        if (history) lateRefusal(MiniAppFeature.HEALTH_HISTORY)?.let { throw PhoneException(it) }
+        if (background || !inFront()) lateRefusal(MiniAppFeature.HEALTH_BACKGROUND)?.let { throw PhoneException(it) }
         val answer = JSONObject()
             .put("zone", zone.id)
             .put("from", format.string(from))
@@ -160,8 +166,28 @@ internal class MiniAppHealth(
         val allowed = built.filter { MiniAppHealthWrite.permission(it.first) in have }
         val refused = built.map { it.first }.distinct().filter { MiniAppHealthWrite.permission(it) !in have }
         if (allowed.isEmpty()) throw PhoneException(tr("Health Connect didn't allow any of that. You can change it in Health Connect."))
+        // The app may have left the screen, or the yes been taken back, while Health Connect's screen was open.
+        lateRefusal(MiniAppFeature.HEALTH_WRITE)?.let { throw PhoneException(it) }
+        if (!inFront()) throw PhoneException(tr("Open the app, then try again"))
         val written = backend.insert(allowed.map { it.second })
         return JSONObject().put("written", written).put("refused", JSONArray(refused))
+    }
+
+    /**
+     * A Health Connect read: a permission taken back mid-read ([SecurityException]) or a
+     * service that stopped ([Exception]) becomes a sentence the page can show. Cancellation
+     * passes through.
+     */
+    private suspend fun <T> fromHealthConnect(get: suspend () -> T): T = try {
+        get()
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: PhoneException) {
+        throw e
+    } catch (e: SecurityException) {
+        throw PhoneException(tr("Health Connect didn't allow that any more. You can change it in Health Connect."))
+    } catch (e: Exception) {
+        throw PhoneException(tr("Health Connect couldn't read that just now. Try again."))
     }
 
     private fun buckets(buckets: List<HealthBucket>, format: HealthDateFormat): JSONArray = JSONArray().apply {

@@ -87,7 +87,10 @@ internal class MiniAppDevice(
     private val capture = MiniAppCapture(activity)
     private val sensors = MiniAppSensors(activity)
     private val health: MiniAppHealth by lazy {
-        MiniAppHealth(activity, healthBackend(), { inFront }, { feature -> asking.withLock { refusal(feature) } })
+        MiniAppHealth(
+            activity, healthBackend(), { inFront }, { feature -> asking.withLock { refusal(feature) } },
+            lateRefusal = ::lateRefusal,
+        )
     }
     private var inFront = false
     private var androidAnswer: CancellableContinuation<Unit>? = null
@@ -100,6 +103,8 @@ internal class MiniAppDevice(
         val call = message.optString("id")
         if (message.has("stop")) return end(running.filter { it.call == message.optString("stop") })
         val feature = MiniAppFeature.entries.firstOrNull { it.id == message.optString("device") && it !in CAPTURE.values } ?: return
+        // The extra health yeses are asked for by healthRead, never by a page on their own.
+        if (feature.askedWithRead) return
         val options = message.optJSONObject("options") ?: JSONObject()
         calls.launch {
             val refused = asking.withLock { refusal(feature) }
@@ -265,6 +270,17 @@ internal class MiniAppDevice(
 
     /** Why the page may no longer use a [feature] it was allowed, or null. */
     private fun lost(feature: MiniAppFeature): String? = unusable() ?: if (answer(feature) == true) null else notAllowed()
+
+    /**
+     * Why a yes [feature] no longer stands for a call that already started, or null.
+     * Asks nothing: a read Health Connect answered after the app left the screen or
+     * the user took a yes back must not be handed over.
+     */
+    private fun lateRefusal(feature: MiniAppFeature): String? {
+        unusable()?.let { return it }
+        if (answer(feature) == true) return null
+        return if (feature == MiniAppFeature.HEALTH_BACKGROUND && !inFront) tr("Open the app, then try again") else notAllowed()
+    }
 
     /** Why the app may use nothing at all now, or null. */
     private fun unusable(): String? {

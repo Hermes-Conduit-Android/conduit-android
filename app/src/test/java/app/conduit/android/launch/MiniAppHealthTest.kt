@@ -412,4 +412,81 @@ class MiniAppHealthTest {
         assertEquals(1, backend.screenClosed)
         assertTrue(replies.single().getBoolean("ok"))
     }
+
+    @Test
+    fun aReadThatFinishedAfterTheAppLeftTheScreenIsNotHandedOver() {
+        backend.holdAsk = true
+        val activity = runningApp()
+        activity.page(read(listOf("steps")))
+        answer(AlertDialog.BUTTON_POSITIVE)
+        waitUntil { backend.asked.isNotEmpty() }
+        ReflectionHelpers.callInstanceMethod<Unit>(activity, "onStop")
+        backend.onScreenClosed()
+        waitUntil { replies.size == 1 }
+        assertFalse(replies.single().getBoolean("ok"))
+        assertEquals("Open the app, then try again", replies.single().getString("text"))
+    }
+
+    @Test
+    fun aReadWhoseYesWasTakenBackWhileItWaitedSaysSo() {
+        backend.holdAsk = true
+        val activity = runningApp()
+        activity.page(read(listOf("steps")))
+        answer(AlertDialog.BUTTON_POSITIVE)
+        waitUntil { backend.asked.isNotEmpty() }
+        assertTrue(MiniAppStore.setPermission(context, "timer", saved.instance, MiniAppFeature.HEALTH_READ, false))
+        backend.onScreenClosed()
+        waitUntil { replies.size == 1 }
+        assertFalse(replies.single().getBoolean("ok"))
+        assertEquals("This app isn't allowed to do that. You can allow it in Settings > Mini apps.", replies.single().getString("text"))
+        // And the older-data yes taken back the same way stops the answer too.
+        replies.clear()
+        assertTrue(MiniAppStore.setPermission(context, "timer", saved.instance, MiniAppFeature.HEALTH_READ, true))
+        activity.page(read(listOf("steps"), from = day(60), to = day(0)))
+        answer(AlertDialog.BUTTON_POSITIVE) // health history
+        waitUntil { backend.asked.size == 2 }
+        assertTrue(MiniAppStore.setPermission(context, "timer", saved.instance, MiniAppFeature.HEALTH_HISTORY, false))
+        backend.onScreenClosed()
+        waitUntil { replies.size == 1 }
+        assertFalse(replies.single().getBoolean("ok"))
+        assertEquals("This app isn't allowed to do that. You can allow it in Settings > Mini apps.", replies.single().getString("text"))
+    }
+
+    @Test
+    fun theExtraHealthYesesCannotBeCalledOnTheirOwn() {
+        val activity = runningApp()
+        allow(MiniAppFeature.HEALTH_READ, MiniAppFeature.HEALTH_HISTORY, MiniAppFeature.HEALTH_BACKGROUND)
+        activity.page("""{"id":"1","device":"healthBackground"}""")
+        activity.page("""{"id":"2","device":"healthHistory"}""")
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(replies.isEmpty())
+        // A health read still goes through afterwards.
+        activity.page(read(listOf("steps")))
+        waitUntil { replies.size == 1 }
+        assertTrue(replies.single().getBoolean("ok"))
+    }
+
+    @Test
+    fun aHealthConnectReadThatFailsSaysWhyThePageSeesNothing() {
+        backend.granted += stepsPermission
+        val activity = runningApp()
+        allow(MiniAppFeature.HEALTH_READ)
+        backend.onBuckets = { _, _, _, _ -> throw SecurityException("revoked") }
+        activity.page(read(listOf("steps")))
+        waitUntil { replies.size == 1 }
+        assertFalse(replies.single().getBoolean("ok"))
+        assertEquals("Health Connect didn't allow that any more. You can change it in Health Connect.", replies.single().getString("text"))
+        replies.clear()
+        backend.onBuckets = { _, _, _, _ -> throw IllegalStateException("service died") }
+        activity.page(read(listOf("steps")))
+        waitUntil { replies.size == 1 }
+        assertFalse(replies.single().getBoolean("ok"))
+        assertEquals("Health Connect couldn't read that just now. Try again.", replies.single().getString("text"))
+        replies.clear()
+        backend.onSleep = { _, _ -> throw SecurityException("revoked") }
+        backend.granted += HealthPermission.getReadPermission(androidx.health.connect.client.records.SleepSessionRecord::class)
+        activity.page(read(listOf("sleep")))
+        waitUntil { replies.size == 1 }
+        assertEquals("Health Connect didn't allow that any more. You can change it in Health Connect.", replies.single().getString("text"))
+    }
 }

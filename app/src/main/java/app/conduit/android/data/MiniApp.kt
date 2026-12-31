@@ -122,7 +122,10 @@ enum class MiniAppFeature(val id: String, val web: Boolean = false, val oneOff: 
      * Whether `hermes.device.<id>` is a call. The web's own APIs need none of
      * its own, and the extra health yeses are asked for by [HEALTH_READ].
      */
-    val callable: Boolean get() = !web && this != HEALTH_HISTORY && this != HEALTH_BACKGROUND
+    val callable: Boolean get() = !web && !askedWithRead
+
+    /** Asked for by [HEALTH_READ] as an extra yes, never a call a page makes on its own. */
+    val askedWithRead: Boolean get() = this == HEALTH_HISTORY || this == HEALTH_BACKGROUND
 }
 
 object MiniAppParse {
