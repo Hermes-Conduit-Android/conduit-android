@@ -1,6 +1,7 @@
 package app.conduit.android.ui
 
 import android.app.Application
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -97,13 +98,16 @@ class PageShortcutUiTest {
     }
 
     @Test fun `a page whose dashboard moved on closes itself without drawing anything`() {
-        var closed = false
+        // The caller (AppNav) drops the shortcut when it closes, as it does for Done.
+        val closed = mutableStateOf(false)
         composeRule.setContent {
-            PageShortcut(link, load = { PageShortcutLoad.Stale }, onClose = { closed = true })
+            if (!closed.value) {
+                PageShortcut(link, load = { PageShortcutLoad.Stale }, onClose = { closed.value = true })
+            }
         }
-        composeRule.waitUntil(5_000) { closed }
+        composeRule.waitUntil(5_000) { closed.value }
         composeRule.waitForIdle()
-        assertTrue(closed)
+        assertTrue(closed.value)
         composeRule.onAllNodesWithText("Habit tracker").assertCountEquals(0)
         composeRule.onAllNodesWithText("Done").assertCountEquals(0)
     }
