@@ -299,12 +299,13 @@
         <!-- An agent-built mini app (conduit://mini-app/<id>), full screen. Each app gets its own
              task in Recents; home-screen icons are pinned shortcuts, which the launcher starts
              as Conduit, so the activity needn't be exported. Turning the phone (to take a photo, say)
-             mustn't start the page over. -->
+             mustn't start the page over. It can ask to sit in a small window over other apps. -->
         <activity
             android:name=".launch.MiniAppActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout"
             android:exported="false"
             android:documentLaunchMode="intoExisting"
+            android:supportsPictureInPicture="true"
             android:theme="@style/Theme.Conduit"
             android:windowSoftInputMode="adjustResize" />
 

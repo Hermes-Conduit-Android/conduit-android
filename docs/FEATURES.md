@@ -951,6 +951,44 @@ seconds is loaded again. A page should use `scan` rather than the web's
 `BarcodeDetector`, which old WebViews lack. Conduit removes it on phones
 without Google's WebView, where using it crashes the app.
 
+Speech, sound, the screen and the phone's own controls work in the viewer
+too, each asked for by name:
+
+- `hermes.device.speak({ text, rate, pitch }, onEvent)` reads text aloud (up to
+  Android's limit of 4,000 characters; rate and pitch from 0.5 to 2) and sends
+  `{ done }` when it finishes, or `{ error }`; stopping the returned function
+  silences it. `hermes.device.listen({ language, partial }, onEvent)` turns
+  speech into text: `{ partial }` while the person speaks, `{ text }` for each
+  finished sentence, and `{ error }` if it fails or hears nothing. It goes on
+  listening until the returned function is called, and asks Android for
+  microphone access. It is missing on a phone without a microphone or without
+  a speech service.
+- `hermes.device.confirm()` shows the phone's own screen-lock prompt
+  (fingerprint, face, PIN, pattern or password) and gives `true` or `false`
+  only, so a private page can gate itself. The prompt shows the app's title
+  and nothing the page wrote. A phone without a screen lock says to set one
+  first.
+- `hermes.device.rotate({ mode: 'portrait' | 'landscape' | 'auto' })` locks the
+  screen's rotation until stopped. `hermes.device.torch()` turns the flashlight
+  on until stopped, and is missing on a phone without a flash.
+- `hermes.device.volume({ op: 'get' })` gives the media volume (`level` from 0
+  to 1, `step` and `steps`), and `{ op: 'set', level }` changes it.
+  `hermes.device.battery()` gives the level, whether it is charging, what it
+  is plugged into, the temperature in degrees, the health and the battery
+  technology.
+- `hermes.device.open({ uri })` opens a web link, phone number, email, text or
+  place, and `{ page }` opens Android's Settings: `top`, `wifi`, `bluetooth`,
+  `nfc`, `location`, `display`, `sound`, `battery`, `storage`, `data`, `apps`,
+  `notifications`, `accessibility`, `usage`, `keyboard` or `allFiles`. Any
+  other link scheme or page name is refused.
+- `hermes.device.print({ name })` opens Android's print dialog for the page.
+  `hermes.device.pip({ aspect })` shows the app in a small floating window
+  over other apps (Android 8 and newer; the phone's settings can turn it off).
+
+`element.requestFullscreen()` fills the screen with a video or any other
+element after a tap on the app; Back, or the page's `document.exitFullscreen()`,
+returns to the page and brings the system bars back.
+
 The first time an app uses one of these, Conduit asks whether to allow it for
 that app, and keeps the answer with the app. Android then asks for its own
 permission if Conduit doesn't have it yet (notifications for `notify`,

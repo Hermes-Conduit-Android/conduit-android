@@ -168,7 +168,7 @@ class MiniAppTest {
     @Test
     fun thePageLearnsWhatThisPhoneLacks() {
         val all = MiniAppParse.withBridge("<p>x</p>", "B")
-        val features = "['brightness','scan','notify','remind','refresh','background','foreground','fullScreen','overlay','readNotifications','dnd']"
+        val features = "['brightness','scan','notify','remind','refresh','background','foreground','fullScreen','overlay','readNotifications','dnd','speak','listen','confirm','rotate','volume','battery','torch','open','print','pip']"
         assertTrue("f=$features,no=[]" in all)
         assertFalse("delete window.BarcodeDetector" in all)
         val less = MiniAppParse.withBridge("<p>x</p>", "B", lacking = setOf(MiniAppFeature.SCAN), barcodeDetector = false)
@@ -182,7 +182,9 @@ class MiniAppTest {
         assertTrue(
             "p=[['brightness','brightness'],['scan','scan'],['notify','notify'],['dismiss','notify'],['remind','remind']," +
                 "['cancelReminder','remind'],['refresh','refresh'],['cancelRefresh','refresh'],['background','background'],['foreground','foreground']," +
-                "['overlay','overlay'],['notifications','readNotifications'],['dnd','dnd']];" in page,
+                "['overlay','overlay'],['notifications','readNotifications'],['dnd','dnd']," +
+                "['speak','speak'],['listen','listen'],['confirm','confirm'],['rotate','rotate'],['volume','volume']," +
+                "['battery','battery'],['torch','torch'],['open','open'],['print','print'],['pip','pip']];" in page,
         )
         assertEquals(MiniAppFeature.NOTIFY, MiniAppFeature.forApi("notify"))
         assertEquals(MiniAppFeature.NOTIFY, MiniAppFeature.forApi("dismiss"))
