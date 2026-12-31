@@ -44,10 +44,10 @@ class PageShortcutsTest {
         assertEquals("Habit tracker", shortcut.shortLabel.toString())
         assertEquals("Habit tracker", shortcut.longLabel.toString())
         val intent = shortcut.intent
-        assertEquals(Intent.ACTION_VIEW, intent.action)
-        assertEquals(MainActivity::class.java.name, intent.component?.className)
-        assertEquals(link.url, intent.dataString)
-        assertEquals(link, PageLink.parse(intent.dataString))
+        assertEquals(Intent.ACTION_VIEW, intent?.action)
+        assertEquals(MainActivity::class.java.name, intent?.component?.className)
+        assertEquals(link.url, intent?.dataString)
+        assertEquals(link, PageLink.parse(intent?.dataString))
         // The shortcut carries the drawn icon before the launcher stores it.
         assertNotNull(PageShortcuts.shortcut(context, link, "Habit tracker").icon)
     }

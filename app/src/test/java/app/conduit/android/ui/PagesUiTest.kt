@@ -527,7 +527,7 @@ class PagesUiTest {
         val pinned = pinnedShortcuts().single()
         assertEquals("live-page:$dashboard:ada:habit-1a2b3c", pinned.id)
         assertEquals("Habit tracker", pinned.shortLabel.toString())
-        assertEquals("conduit://page/habit-1a2b3c?dashboard=$dashboard&profile=ada", pinned.intent.dataString)
+        assertEquals("conduit://page/habit-1a2b3c?dashboard=$dashboard&profile=ada", pinned.intent?.dataString)
         assertEquals("Finish placing it on your home screen.", ShadowToast.getTextOfLatestToast())
 
         // The page is renamed on the host; reading it again redraws the icon already on the home screen.
