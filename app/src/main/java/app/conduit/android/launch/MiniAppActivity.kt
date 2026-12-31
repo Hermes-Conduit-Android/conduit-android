@@ -124,7 +124,7 @@ class MiniAppActivity : Activity() {
         }
         loaded = record
         readShare(intent)
-        files = MiniAppFiles(this) { device?.filesBlocked() }
+        files = MiniAppFiles(this, record) { device?.filesBlocked() }
         @Suppress("DEPRECATION")
         setTaskDescription(ActivityManager.TaskDescription(record.spec.title, icon(record), iconColor(record)))
         device = MiniAppDevice(

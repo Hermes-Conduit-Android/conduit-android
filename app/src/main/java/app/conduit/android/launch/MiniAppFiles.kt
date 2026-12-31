@@ -10,6 +10,7 @@ import android.os.Looper
 import android.provider.OpenableColumns
 import app.conduit.android.data.AttachmentStaging
 import app.conduit.android.data.MiniAppFilesScript
+import app.conduit.android.data.MiniAppRecord
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
 import java.io.File
@@ -36,7 +37,7 @@ import org.json.JSONObject
  * has a permission of its own; the app must be open on screen, still saved as
  * the instance the page loaded, and its dashboard not behind App Lock.
  */
-internal class MiniAppFiles(private val activity: Activity, private val blocked: () -> String?) {
+internal class MiniAppFiles(private val activity: Activity, private val loaded: MiniAppRecord, private val blocked: () -> String?) {
     /** A file the page is writing: into the user's chosen document, or a staged copy for sharing. */
     private class Sink(val name: String, val type: String, val output: OutputStream, val staged: File?) {
         var written = 0L
