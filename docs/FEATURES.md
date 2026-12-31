@@ -979,6 +979,19 @@ Sensors and Health Connect work in the viewer too:
   background permission). Health Connect's own rules for declaring the
   health data types, and for a mini app reading them, are the same as
   Conduit's own health sharing.
+- `hermes.device.healthWrite({ records })` adds records to Health Connect,
+  each record type only after the user allows the app to add records and
+  Health Connect allows that type; it gives `{ written, refused }`. Every
+  record type Health Connect takes from an app is supported (steps,
+  distance, energy, floors, elevation, wheelchair pushes, hydration,
+  nutrition, heart rate, speed, power, resting heart rate, heart-rate
+  variability, oxygen saturation, respiratory rate, blood pressure, body and
+  basal and skin temperature, weight, body fat, height, lean body mass, body
+  water mass, bone mass, VO2 max, blood glucose, basal metabolic rate,
+  period, flow, cervical mucus, ovulation test, sexual activity,
+  intermenstrual bleeding, mindfulness, planned exercise, sleep stages and
+  exercise sessions), in the same units Conduit reads them. Settings >
+  Health's own sharing stays read-only.
 
 The first time an app uses one of these, Conduit asks whether to allow it for
 that app, and keeps the answer with the app. Android then asks for its own

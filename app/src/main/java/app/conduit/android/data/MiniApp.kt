@@ -90,6 +90,7 @@ enum class MiniAppFeature(val id: String, val web: Boolean = false, val oneOff: 
     HEALTH_HISTORY("healthHistory", sensitive = true),
     /** Reading Health Connect data while the app isn't on screen, asked for by [HEALTH_READ]. */
     HEALTH_BACKGROUND("healthBackground", sensitive = true),
+    HEALTH_WRITE("healthWrite", oneOff = true),
     ;
 
     /** What the user allows, in the question and next to its switch in Settings. */
@@ -114,6 +115,7 @@ enum class MiniAppFeature(val id: String, val web: Boolean = false, val oneOff: 
         HEALTH_READ -> tr("Read your health data")
         HEALTH_HISTORY -> tr("Read health data from more than 30 days ago")
         HEALTH_BACKGROUND -> tr("Read your health data while the app isn't on screen")
+        HEALTH_WRITE -> tr("Add records to Health Connect")
     }
 
     /**

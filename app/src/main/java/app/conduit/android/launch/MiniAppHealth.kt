@@ -6,6 +6,7 @@ import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.PermissionController
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.ExerciseSessionRecord
+import androidx.health.connect.client.records.Record
 import androidx.health.connect.client.records.SleepSessionRecord
 import app.conduit.android.data.MiniAppFeature
 import app.conduit.android.data.tr
@@ -61,6 +62,9 @@ internal class MiniAppHealth(
         suspend fun buckets(metric: HealthMetric, grain: HealthGrain, fromMillis: Long, toMillis: Long, zone: ZoneId): List<HealthBucket>
         suspend fun sleep(fromMillis: Long, toMillis: Long): List<HealthSleepSegment>
         suspend fun workouts(fromMillis: Long, toMillis: Long): List<HealthEvent>
+
+        /** Adds [records] to Health Connect and gives how many it took. Throws [PhoneException] when Health Connect turns them down. */
+        suspend fun insert(records: List<Record>): Int
 
         /** Health Connect's permission screen closed. */
         fun onScreenClosed() {}
@@ -134,6 +138,32 @@ internal class MiniAppHealth(
         return answer
     }
 
+    /**
+     * `healthWrite({ records: [...] })`: adds the records Health Connect allows and lists
+     * the record types it didn't in `refused`. A write needs the app on screen, its
+     * own yes ([MiniAppFeature.HEALTH_WRITE]) and Health Connect's permission per
+     * record type. Throws [PhoneException] with a sentence the page can show.
+     */
+    suspend fun write(options: JSONObject): JSONObject {
+        val list = options.optJSONArray("records") ?: throw PhoneException(tr("Send the records as an array in records"))
+        if (list.length() > MAX_RECORDS) throw PhoneException(trf("Add up to %s records at a time", MAX_RECORDS))
+        val zone = ZoneId.systemDefault()
+        val built = List(list.length()) { i ->
+            val one = list.optJSONObject(i) ?: throw PhoneException(tr("Each record is an object with a type"))
+            val type = (one.opt("type") as? String)?.trim().orEmpty()
+            type to MiniAppHealthWrite.record(one, zone)
+        }
+        if (built.isEmpty()) return JSONObject().put("written", 0).put("refused", JSONArray())
+        val wanted = built.mapTo(LinkedHashSet()) { MiniAppHealthWrite.permission(it.first) }
+        var have = backend.granted()
+        if (wanted.any { it !in have }) have = backend.ask(wanted - have)
+        val allowed = built.filter { MiniAppHealthWrite.permission(it.first) in have }
+        val refused = built.map { it.first }.distinct().filter { MiniAppHealthWrite.permission(it) !in have }
+        if (allowed.isEmpty()) throw PhoneException(tr("Health Connect didn't allow any of that. You can change it in Health Connect."))
+        val written = backend.insert(allowed.map { it.second })
+        return JSONObject().put("written", written).put("refused", JSONArray(refused))
+    }
+
     private fun buckets(buckets: List<HealthBucket>, format: HealthDateFormat): JSONArray = JSONArray().apply {
         for (b in buckets) {
             val out = JSONObject().put("start", format.string(b.startMillis)).put("end", format.string(b.endMillis))
@@ -171,17 +201,17 @@ internal class MiniAppHealth(
         }
     }
 
-    /** A date (`YYYY-MM-DD`, the whole local day) or a time with an offset or `Z`; null when it isn't one. */
-    internal fun parseTime(text: String, endOfDay: Boolean, zone: ZoneId): Long? {
-        if (DATE.matches(text)) {
-            val day = runCatching { LocalDate.parse(text) }.getOrNull() ?: return null
-            return (if (endOfDay) day.plusDays(1) else day).atStartOfDay(zone).toInstant().toEpochMilli()
-        }
-        return runCatching { OffsetDateTime.parse(text).toInstant() }.getOrNull()?.toEpochMilli()
-            ?: runCatching { Instant.parse(text).toEpochMilli() }.getOrNull()
-    }
-
     companion object {
+        /** A date (`YYYY-MM-DD`, the whole local day) or a time with an offset or `Z`; null when it isn't one. */
+        internal fun parseTime(text: String, endOfDay: Boolean, zone: ZoneId): Long? {
+            if (DATE.matches(text)) {
+                val day = runCatching { LocalDate.parse(text) }.getOrNull() ?: return null
+                return (if (endOfDay) day.plusDays(1) else day).atStartOfDay(zone).toInstant().toEpochMilli()
+            }
+            return runCatching { OffsetDateTime.parse(text).toInstant() }.getOrNull()?.toEpochMilli()
+                ?: runCatching { Instant.parse(text).toEpochMilli() }.getOrNull()
+        }
+
         const val SLEEP = "sleep"
         const val WORKOUTS = "workouts"
         private val DATE = Regex("""\d{4}-\d{2}-\d{2}""")
@@ -193,6 +223,9 @@ internal class MiniAppHealth(
 
         /** The most a read may give back: larger answers go as a shorter range. */
         private const val MAX_ANSWER_CHARS = 1_000_000
+
+        /** The most one write may add at a time. */
+        const val MAX_RECORDS = 100
 
         /** Health Connect's read permission for one of [MiniAppHealth.types]. */
         internal fun permission(type: String): String = when (type) {
@@ -247,6 +280,18 @@ internal class HealthConnectBackend(private val activity: Activity) : MiniAppHea
 
     override suspend fun workouts(fromMillis: Long, toMillis: Long): List<HealthEvent> =
         withContext(Dispatchers.IO) { source.workouts(fromMillis, toMillis) }
+
+    override suspend fun insert(records: List<Record>): Int = withContext(Dispatchers.IO) {
+        try {
+            client.insertRecords(records).recordIdsList.size
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: SecurityException) {
+            throw PhoneException(tr("Health Connect didn't allow those records. You can change it in Health Connect."))
+        } catch (e: Exception) {
+            throw PhoneException(tr("Health Connect didn't take those records. Check the times and values."))
+        }
+    }
 
     companion object {
         const val REQUEST_HEALTH = 7

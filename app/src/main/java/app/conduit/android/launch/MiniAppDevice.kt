@@ -261,7 +261,7 @@ internal class MiniAppDevice(
     }
 
     /** Health reads may go on off screen, but only with the user's separate yes. */
-    private fun offScreen(feature: MiniAppFeature) = feature in HEALTH && answer(MiniAppFeature.HEALTH_BACKGROUND) == true
+    private fun offScreen(feature: MiniAppFeature) = feature in HEALTH_READS && answer(MiniAppFeature.HEALTH_BACKGROUND) == true
 
     /** Why the page may no longer use a [feature] it was allowed, or null. */
     private fun lost(feature: MiniAppFeature): String? = unusable() ?: if (answer(feature) == true) null else notAllowed()
@@ -339,6 +339,7 @@ internal class MiniAppDevice(
         MiniAppFeature.FOLDER -> folder()
         MiniAppFeature.ALL_FILES -> null
         MiniAppFeature.HEALTH_READ -> health.read(options)
+        MiniAppFeature.HEALTH_WRITE -> health.write(options)
         else -> null
     }
 
@@ -441,7 +442,7 @@ internal class MiniAppDevice(
         MiniAppFeature.SCAN, MiniAppFeature.CAMERA, MiniAppFeature.MICROPHONE,
         MiniAppFeature.CLIPBOARD_READ, MiniAppFeature.CLIPBOARD_WRITE, MiniAppFeature.SHARE_IN,
         MiniAppFeature.MEDIA, MiniAppFeature.FOLDER, MiniAppFeature.ALL_FILES,
-        MiniAppFeature.HEALTH_READ, MiniAppFeature.HEALTH_HISTORY, MiniAppFeature.HEALTH_BACKGROUND -> error("$feature isn't started here")
+        MiniAppFeature.HEALTH_READ, MiniAppFeature.HEALTH_HISTORY, MiniAppFeature.HEALTH_BACKGROUND, MiniAppFeature.HEALTH_WRITE -> error("$feature isn't started here")
     }
 
     private fun setBrightness(level: Float) {
@@ -498,7 +499,10 @@ internal class MiniAppDevice(
         }
 
         /** Health Connect's own yeses for one app: reading, older history and reading off screen. */
-        internal val HEALTH = setOf(MiniAppFeature.HEALTH_READ, MiniAppFeature.HEALTH_HISTORY, MiniAppFeature.HEALTH_BACKGROUND)
+        internal val HEALTH_READS = setOf(MiniAppFeature.HEALTH_READ, MiniAppFeature.HEALTH_HISTORY, MiniAppFeature.HEALTH_BACKGROUND)
+
+        /** Every feature that needs Health Connect, so a phone without it is offered none of them. */
+        internal val HEALTH_ALL = HEALTH_READS + MiniAppFeature.HEALTH_WRITE
 
         /** True when Health Connect can be read on this phone; replaceable in tests. */
         @Volatile
@@ -511,13 +515,13 @@ internal class MiniAppDevice(
         fun lacking(activity: Activity): Set<MiniAppFeature> = buildSet {
             if (!activity.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)) add(MiniAppFeature.SCAN)
             addAll(MiniAppSensors.lacking(activity))
-            if (!healthReady(activity)) addAll(HEALTH)
+            if (!healthReady(activity)) addAll(HEALTH_ALL)
         }
 
         /** Why this phone can't do [feature] at all, or null when it can. */
         internal fun missing(context: Context, feature: MiniAppFeature): String? = when (feature) {
             MiniAppFeature.SCAN -> if (context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)) null else tr("This phone has no camera")
-            in HEALTH -> when {
+            in HEALTH_ALL -> when {
                 healthReady(context) -> null
                 runCatching { HealthController.readAvailability(context) }.getOrNull() == HealthAvailability.NEEDS_INSTALL_OR_UPDATE ->
                     tr("Health Connect needs an update. Update it, then try again.")

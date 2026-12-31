@@ -75,8 +75,21 @@ list at Health Connect → ViewPermissionUsageActivity, which opens
 Conduit.
 
 Mini apps (pages agents write, run in Conduit's own viewer) can also read
-Health Connect after a per-app yes and Health Connect's own per-type grant,
-for reading only. `WRITE_*` permissions are not requested.
+Health Connect after a per-app yes and Health Connect's own per-type grant.
+
+### Health Connect write (`android.permission.health.WRITE_*`, 38 permissions)
+
+**Use:** a mini app the user allows in Settings > Mini apps can add records
+to Health Connect, for the record types the user then allows in Health
+Connect's own screen. Every record type Health Connect takes from an app has
+its own `WRITE_*` permission here (activity, body measurements, vitals,
+nutrition, hydration, sleep, exercise, cycle, mindfulness and planned
+exercise); `WRITE_EXERCISE_ROUTE` and `WRITE_MEDICAL_DATA` are not requested,
+as Conduit neither attaches GPS routes to sessions nor writes medical
+(FHIR) records. Settings > Health's own sharing stays read-only. Write
+these data types in the Play Console Health apps declaration with the
+"app functionality" purpose, and state that Conduit asks per app and Health
+Connect asks per type.
 
 ### Activity recognition and body sensors (`ACTIVITY_RECOGNITION`, `BODY_SENSORS`)
 

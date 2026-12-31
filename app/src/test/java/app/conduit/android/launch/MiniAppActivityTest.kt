@@ -1107,7 +1107,7 @@ class MiniAppActivityTest {
     fun aPhoneWithoutACameraSaysSo() {
         shadowOf(context.packageManager).setSystemFeature(PackageManager.FEATURE_CAMERA_ANY, false)
         val activity = runningApp()
-        assertTrue("no=['scan','steps','light','pressure','heartRate','activity','healthRead']" in loads(webView(activity.window.decorView)!!).data)
+        assertTrue("no=['scan','steps','light','pressure','heartRate','activity','healthRead','healthWrite']" in loads(webView(activity.window.decorView)!!).data)
         activity.page("""{"id":"1","device":"scan"}""")
         waitUntil { replies.size == 1 }
         assertEquals("This phone has no camera", replies.single().getString("text"))

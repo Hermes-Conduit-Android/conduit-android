@@ -85,6 +85,7 @@ class MiniAppHealthTest {
 
         override suspend fun sleep(fromMillis: Long, toMillis: Long) = onSleep(fromMillis, toMillis)
         override suspend fun workouts(fromMillis: Long, toMillis: Long) = onWorkouts(fromMillis, toMillis)
+        override suspend fun insert(records: List<androidx.health.connect.client.records.Record>): Int = records.size
         override fun onScreenClosed() {
             screenClosed++
             waiting?.takeIf { it.isActive }?.resume(Unit)
