@@ -394,9 +394,10 @@ object MiniAppParse {
         (function(){var n=0,w={};var b=window.$bridgeName;
         if(b){b.onmessage=function(e){var m;try{m=JSON.parse(e.data);}catch(x){return;}var p=w[m.id];if(!p)return;
         if(m.event){p[2](m.event);return;}
-        if(!m.ok||!p[2])delete w[m.id];
-        if(!m.ok){var x=new Error(m.text);x.code=m.code;(p[3]||p[1])(x);return;}
-        p[0](m.stops?function(){delete w[m.id];b.postMessage(JSON.stringify({stop:m.id}));}:'value' in m?m.value:m.text);};}
+        if(!m.ok){var x=new Error(m.text);x.code=m.code;if(p[2]&&p[4]&&!p[3]){p[2]({error:m.text});return;}if(!p[2])delete w[m.id];(p[3]||p[1])(x);return;}
+        if(m.stops&&p[2]){p[4]=1;p[0](function(){delete w[m.id];b.postMessage(JSON.stringify({stop:m.id}));});return;}
+        if(!p[2])delete w[m.id];
+        p[0]('value' in m?m.value:m.text);};}
         ${MiniAppPhotos.SCRIPT}
         function send(m,got,lost){return new Promise(function(res,rej){if(!b){rej(new Error("This phone's WebView is too old for this"));return;}m.id=String(++n);w[m.id]=[res,rej,got,lost];b.postMessage(JSON.stringify(m));});}
         var d={},f=[${ids(MiniAppFeature.entries.filter { !it.web && it.callable })}],no=[${ids(lacking)}];

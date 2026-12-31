@@ -323,7 +323,7 @@ class MiniAppBluetoothTest {
         val activity = runningApp()
         allow(MiniAppFeature.BLUETOOTH_ADVERTISE)
         grantAndroid(Manifest.permission.BLUETOOTH_ADVERTISE)
-        activity.page("""{"id":"1","device":"bluetoothAdvertise","options":{"name":"Timer"}}""")
+        activity.page("""{"id":"1","device":"bluetoothAdvertise","options":{"name":true}}""")
         waitUntil { replies.size == 2 }
         ok(replies.first())
         assertTrue(replies.first().getBoolean("stops"))

@@ -31,6 +31,7 @@ import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -387,6 +388,16 @@ class MiniAppNetTest {
         activity.page("""{"id":"1","device":"localNetwork","options":{"op":"udp","host":"127.0.0.1","port":9,"data":"%","encoding":"base64"}}""")
         waitUntil { replies.size == 1 }
         refused(replies.single(), "That isn't base64 data.")
+
+        // TCP too: no connection is made when the data can't be decoded.
+        val listener = java.net.ServerSocket(0)
+        cleanup += { runCatching { listener.close() } }
+        replies.clear()
+        activity.page("""{"id":"2","device":"localNetwork","options":{"op":"tcp","host":"127.0.0.1","port":${listener.localPort},"data":"%","encoding":"base64","timeoutMs":2000}}""")
+        waitUntil { replies.size == 1 }
+        refused(replies.single(), "That isn't base64 data.")
+        listener.soTimeout = 300
+        assertFalse("no connection for bad data", runCatching { listener.accept() }.isSuccess)
     }
 
     @Test

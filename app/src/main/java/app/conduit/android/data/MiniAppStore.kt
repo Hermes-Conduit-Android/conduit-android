@@ -24,7 +24,6 @@ object MiniAppStore {
     private const val MAX_ID_HOPS = 4
 
     /** The most Wi-Fi network names one app's record keeps (Android allows fewer suggestions than this). */
-    private const val MAX_WIFI_SUGGESTIONS = 100
 
     private val _revision = MutableStateFlow(0L)
 
@@ -178,8 +177,13 @@ object MiniAppStore {
     @Synchronized
     fun setWifiSuggestions(context: Context, id: String, instance: String, suggestions: List<String>): Boolean {
         val record = get(context, id)?.takeIf { it.instance == instance } ?: return false
-        return write(context, record.copy(wifiSuggestions = suggestions.distinct().take(MAX_WIFI_SUGGESTIONS)))
+        return write(context, record.copy(wifiSuggestions = suggestions.distinct()))
     }
+
+    /** The other mini app that already suggested [key], or null. Keys are a network's name and security together. */
+    @Synchronized
+    fun wifiSuggestionOwner(context: Context, key: String, exceptId: String): String? =
+        list(context).firstOrNull { it.id != exceptId && key in it.wifiSuggestions }?.id
 
     /** Saves the folder the user picked for the app (a document tree URI, or empty to forget it). */
     @Synchronized

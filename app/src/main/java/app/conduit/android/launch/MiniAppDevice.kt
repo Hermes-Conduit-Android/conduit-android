@@ -86,7 +86,8 @@ internal class MiniAppDevice(
         suggested = {
             MiniAppStore.get(activity, loaded.id)?.takeIf { it.instance == loaded.instance }?.wifiSuggestions.orEmpty()
         },
-        saveSuggested = { names -> MiniAppStore.setWifiSuggestions(activity, loaded.id, loaded.instance, names) },
+        saveSuggested = { keys -> MiniAppStore.setWifiSuggestions(activity, loaded.id, loaded.instance, keys) },
+        otherSuggestion = { key -> MiniAppStore.wifiSuggestionOwner(activity, key, loaded.id) != null },
     ).also { wifiRef = it }
     private val infrared by lazy { MiniAppInfrared(activity) }
     private var bluetoothRef: MiniAppBluetooth? = null
@@ -97,6 +98,8 @@ internal class MiniAppDevice(
     private val nfc get() = nfcRef ?: MiniAppNfc(activity).also { nfcRef = it }
     private var usbRef: MiniAppUsb? = null
     private val usb get() = usbRef ?: MiniAppUsb(activity).also { usbRef = it }
+    /** Features the user allowed since this app opened; only these need blocking when taken back. */
+    private val everAllowed = mutableSetOf<MiniAppFeature>()
     private var inFront = false
     private var androidAnswer: CancellableContinuation<Unit>? = null
     private var scanned: CancellableContinuation<String?>? = null
@@ -169,6 +172,7 @@ internal class MiniAppDevice(
         inFront = true
         capture.inFront = true
         net.resume()
+        wifi.resume()
         stopRevoked()
         // NFC emulation restarts in onResumed: it needs a resumed Activity.
         running.filter { it.feature != MiniAppFeature.NFC_EMULATE }.forEach(::resume)
@@ -186,7 +190,7 @@ internal class MiniAppDevice(
         running.forEach(::pause)
         val away = tr("Open the app, then try again")
         net.cancelPending(away, blockNew = true)
-        wifi.cancelPending(away)
+        wifi.cancelPending(away, blockNew = true)
         bluetoothRef?.leave()
         usbRef?.stop()
         if (capture.allowed.isEmpty()) return
@@ -218,23 +222,25 @@ internal class MiniAppDevice(
         reset()
         capture.close()
         netRef?.close()
+        wifiRef?.close()
     }
 
     /** Ends what the user no longer allows. */
     fun stopRevoked() {
         for (one in running.toList()) lost(one.feature)?.let { fail(one, failure(one.call, it)) }
-        lost(MiniAppFeature.LOCAL_NETWORK)?.let { netRef?.cancelPending(it) }
-        (lost(MiniAppFeature.WIFI_DIRECT) ?: lost(MiniAppFeature.WIFI))?.let { wifiRef?.cancelPending(it) }
-        if (lost(MiniAppFeature.BLUETOOTH_CONNECT) != null || lost(MiniAppFeature.BLUETOOTH_NOTIFY) != null ||
-            lost(MiniAppFeature.BLUETOOTH_SCAN) != null || lost(MiniAppFeature.BLUETOOTH_ADVERTISE) != null
-        ) {
+        lost(MiniAppFeature.LOCAL_NETWORK)?.let {
+            if (MiniAppFeature.LOCAL_NETWORK in everAllowed) netRef?.cancelPending(it, blockNew = true)
+        }
+        lost(MiniAppFeature.WIFI_DIRECT)?.let {
+            if (MiniAppFeature.WIFI_DIRECT in everAllowed) wifiRef?.cancelPending(it, blockNew = true)
+        }
+        if (lost(MiniAppFeature.BLUETOOTH_CONNECT) != null || lost(MiniAppFeature.BLUETOOTH_NOTIFY) != null) {
             bluetoothRef?.leave()
         }
-        if (lost(MiniAppFeature.USB) != null || lost(MiniAppFeature.MIDI) != null || lost(MiniAppFeature.MIDI_LISTEN) != null) {
-            usbRef?.stop()
-        }
-        // A camera or microphone still on, or a page that was granted Web MIDI (which can't be closed for it), loads again.
-        if (capture.allowed.any { lost(it) != null } && (capture.isOn() || MiniAppFeature.MIDI in capture.allowed)) reload()
+        if (lost(MiniAppFeature.USB) != null) usbRef?.stopUsb()
+        if (lost(MiniAppFeature.MIDI) != null || lost(MiniAppFeature.MIDI_LISTEN) != null) usbRef?.stopMidi()
+        // A camera or microphone the page holds a grant for reloads the page, so a stream that is still opening can't go on.
+        if (capture.allowed.any { lost(it) != null }) reload()
     }
 
     /** Why the page may not save, share or read files now, or null. Saving and sharing ask the user where, so they need no yes of their own. */
@@ -300,7 +306,6 @@ internal class MiniAppDevice(
             if (!inFront) return tr("Open the app, then try again")
             unusable()?.let { return it }
             missing(activity, feature)?.let { return it }
-            if (feature == MiniAppFeature.ALL_FILES) allFilesRefusal()?.let { return it }
             when (answer(feature)) {
                 false -> return notAllowed()
                 null -> {
@@ -310,6 +315,8 @@ internal class MiniAppDevice(
                     if (!saved) return tr("Couldn’t save that change. Try again.")
                 }
                 true -> {
+                    everAllowed += MiniAppFeature.canonical(feature)
+                    if (feature == MiniAppFeature.ALL_FILES) allFilesRefusal()?.let { return it }
                     val needed = androidNeeded(MiniAppFeature.canonical(feature)) ?: return null
                     val held = if (needed.all) needed.permissions.all(::granted) else needed.permissions.any(::granted)
                     if (askedAndroid || held) return if (held) null else androidRefused(MiniAppFeature.canonical(feature))
@@ -388,7 +395,7 @@ internal class MiniAppDevice(
         runCatching {
             activity.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + activity.packageName)))
         }
-        return tr("Allow restricted settings for Conduit in Settings, then try again.")
+        return tr("Turn on access for Conduit in Settings. If Android says it's restricted, allow restricted settings for Conduit first.")
     }
 
     private fun granted(permission: String) = activity.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED

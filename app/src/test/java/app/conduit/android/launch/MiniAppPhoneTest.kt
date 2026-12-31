@@ -205,7 +205,7 @@ class MiniAppPhoneTest {
         assertEquals(listOf(Manifest.permission.READ_SMS), asked.requestedPermissions.toList())
         activity.onRequestPermissionsResult(MiniAppDevice.REQUEST_PERMISSION, asked.requestedPermissions, intArrayOf(PackageManager.PERMISSION_DENIED))
         waitUntil { replies.size == 1 }
-        refused(replies.single(), "Allow restricted settings for Conduit in Settings, then try again.")
+        refused(replies.single(), "Turn on access for Conduit in Settings. If Android says it's restricted, allow restricted settings for Conduit first.")
         assertEquals(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, shadowOf(activity).nextStartedActivity.action)
 
         // Once Android allows it, the list comes through.

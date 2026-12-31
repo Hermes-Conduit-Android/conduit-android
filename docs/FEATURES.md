@@ -1024,9 +1024,12 @@ asked for by name:
   (location on Android 12 and older).
 - `hermes.device.wifiSuggest({ op: 'add' | 'remove' | 'list', ssid, passphrase,
   open, wpa3 })` suggests networks Android may join when you are near them
-  (Android 11 and newer). A suggestion belongs to the app that added it;
-  another mini app can't list or remove it. Android's Wi-Fi settings show
-  whether Conduit may suggest networks.
+  (Android 11 and newer). A suggestion belongs to the app that added it: the
+  app's list is kept by network name and security, another mini app can't
+  remove it, and an identical suggestion from another app is refused. Listing
+  and removing use the network name, because Android doesn't say which security
+  a stored suggestion uses. Android's Wi-Fi settings show whether Conduit may
+  suggest networks.
 - `hermes.device.ir({ op: 'send' | 'carriers', carrierHz, pattern })` sends an
   infrared signal (an on/off pattern in milliseconds, starting and ending with
   on, under two seconds in all) and lists the frequencies the emitter
@@ -1043,9 +1046,10 @@ name:
   once a second per device. `const stop = await
   hermes.device.bluetoothNotify({ service, characteristic, encoding },
   onEvent)` keeps a connection open and sends `{ data }` for each update.
-  `const stop = await hermes.device.bluetoothAdvertise({ name, services },
-  onEvent)` makes the phone visible to other Bluetooth devices as the app
-  names it.
+  `const stop = await hermes.device.bluetoothAdvertise({ name: true, services },
+  onEvent)` makes the phone visible to other Bluetooth devices. Apps can't
+  choose the advertised name: `name: true` includes the phone's own Bluetooth
+  name, and any other value is refused.
 - `hermes.device.bluetoothConnect({ op, … })` works with one device the user
   picks: `{ op: 'pick' }` shows a list and keeps the one chosen; `{ op: 'pick',
   id }` asks about that device; and every other call refuses a device that
