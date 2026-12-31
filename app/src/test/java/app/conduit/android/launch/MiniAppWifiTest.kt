@@ -24,7 +24,9 @@ import app.conduit.android.data.MiniAppStore
 import java.io.File
 import java.net.InetAddress
 import java.time.Duration
+import org.json.JSONArray
 import org.json.JSONObject
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -154,13 +156,20 @@ class MiniAppWifiTest {
         answer(AlertDialog.BUTTON_POSITIVE)
         waitUntil { shadowOf(activity).lastRequestedPermission != null }
         val asked = shadowOf(activity).lastRequestedPermission
-        assertEquals(listOf(Manifest.permission.NEARBY_WIFI_DEVICES), asked.requestedPermissions.toList())
-        activity.onRequestPermissionsResult(MiniAppDevice.REQUEST_PERMISSION, asked.requestedPermissions, intArrayOf(PackageManager.PERMISSION_DENIED))
+        assertEquals(
+            listOf(Manifest.permission.NEARBY_WIFI_DEVICES, Manifest.permission.ACCESS_FINE_LOCATION),
+            asked.requestedPermissions.toList(),
+        )
+        activity.onRequestPermissionsResult(
+            MiniAppDevice.REQUEST_PERMISSION,
+            asked.requestedPermissions,
+            intArrayOf(PackageManager.PERMISSION_DENIED, PackageManager.PERMISSION_DENIED),
+        )
         waitUntil { replies.size == 1 }
-        refused(replies.single(), "Conduit needs nearby devices access for this. You can allow it in Settings.")
+        refused(replies.single(), "Conduit needs nearby devices and location access for this. You can allow it in Settings.")
         assertEquals(mapOf("wifi" to true), saved.permissions)
 
-        grantAndroid(Manifest.permission.NEARBY_WIFI_DEVICES)
+        grantAndroid(Manifest.permission.NEARBY_WIFI_DEVICES, Manifest.permission.ACCESS_FINE_LOCATION)
         replies.clear()
         activity.page("""{"id":"2","device":"wifi","options":{"op":"scan"}}""")
         waitUntil { replies.size == 1 }
@@ -286,6 +295,11 @@ class MiniAppWifiTest {
         refused(replies.single(), "A Wi-Fi password is 8 to 63 characters.")
 
         replies.clear()
+        activity.page("""{"id":"31","device":"wifiSuggest","options":{"op":"add","ssid":"Home","passphrase":"pässword"}}""")
+        waitUntil { replies.size == 1 }
+        refused(replies.single(), "A Wi-Fi password is 8 to 63 plain letters and numbers.")
+
+        replies.clear()
         activity.page("""{"id":"4","device":"wifiSuggest","options":{"op":"add","ssid":"Home"}}""")
         waitUntil { replies.size == 1 }
         refused(replies.single(), "Give the network's password, or say it is open.")
@@ -301,6 +315,15 @@ class MiniAppWifiTest {
         waitUntil { replies.size == 1 }
         ok(replies.single())
         assertTrue(replies.single().getJSONObject("value").getBoolean("removed"))
+    }
+
+    @Test
+    fun wifiSuggestRemovesOnlyWhatItSuggested() {
+        val activity = runningApp()
+        allow(MiniAppFeature.WIFI_SUGGEST)
+        activity.page("""{"id":"1","device":"wifiSuggest","options":{"op":"remove","ssid":"Home"}}""")
+        waitUntil { replies.size == 1 }
+        refused(replies.single(), "This app hasn't suggested that network.")
     }
 
     @Config(sdk = [28])
@@ -319,7 +342,7 @@ class MiniAppWifiTest {
     @Test
     fun infraredChecksTheSignalBeforeSending() {
         val activity = runningApp()
-        activity.page("""{"id":"1","device":"ir","options":{"carrierHz":38000,"pattern":[9000,4500,560]}}""")
+        activity.page("""{"id":"1","device":"ir","options":{"carrierHz":38000,"pattern":[900,450,560]}}""")
         waitUntil { question != null }
         val message = shadowOf(question).message.toString()
         assertTrue(message, message.startsWith("Send infrared signals"))
@@ -340,10 +363,29 @@ class MiniAppWifiTest {
         refused(replies.single(), "Give the pattern as on and off times in milliseconds, starting and ending with on.")
 
         replies.clear()
-        activity.page("""{"id":"4","device":"ir","options":{"op":"carriers"}}""")
+        activity.page("""{"id":"4","device":"ir","options":{"carrierHz":38000,"pattern":[1500,600,500]}}""")
+        waitUntil { replies.size == 1 }
+        refused(replies.single(), "Keep the whole pattern under 2 seconds.")
+
+        replies.clear()
+        activity.page("""{"id":"5","device":"ir","options":{"op":"carriers"}}""")
         waitUntil { replies.size == 1 }
         ok(replies.single())
         assertEquals(0, replies.single().getJSONObject("value").getJSONArray("items").length())
+    }
+
+    @Test
+    fun infraredPatternIsMillisecondsTurnedIntoMicroseconds() {
+        assertArrayEquals(
+            intArrayOf(900_000, 450_000, 560_000),
+            MiniAppInfrared.micros(JSONArray("[900,450,560]")),
+        )
+        val tooLong = runCatching { MiniAppInfrared.micros(JSONArray("[1500,600,500]")) }.exceptionOrNull() as MiniAppRefusal
+        assertEquals("Keep the whole pattern under 2 seconds.", tooLong.message)
+        val even = runCatching { MiniAppInfrared.micros(JSONArray("[900,450]")) }.exceptionOrNull() as MiniAppRefusal
+        assertEquals("Give the pattern as on and off times in milliseconds, starting and ending with on.", even.message)
+        val huge = runCatching { MiniAppInfrared.micros(JSONArray("[2000]")) }.exceptionOrNull() as MiniAppRefusal
+        assertEquals("Give the pattern as on and off times in milliseconds, starting and ending with on.", huge.message)
     }
 
     @Test
@@ -363,7 +405,7 @@ class MiniAppWifiTest {
     fun wrongOriginIframeAndARemovedAppGetNothing() {
         val activity = runningApp()
         allow(MiniAppFeature.WIFI)
-        grantAndroid(Manifest.permission.NEARBY_WIFI_DEVICES)
+        grantAndroid(Manifest.permission.NEARBY_WIFI_DEVICES, Manifest.permission.ACCESS_FINE_LOCATION)
         val call = """{"id":"1","device":"wifi","options":{"op":"state"}}"""
         activity.page(call, top = false)
         activity.page(call, from = "https://example.com")

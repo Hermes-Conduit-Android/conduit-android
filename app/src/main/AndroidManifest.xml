@@ -82,7 +82,7 @@
     <!-- Mini apps: list the accounts on this phone, once the user allows it. -->
     <uses-permission android:name="android.permission.GET_ACCOUNTS" />
 
-    <!-- Mini apps: reach devices at home or work (sockets, discovery) and see and join Wi-Fi networks, once you allow it for that app in Settings > Mini apps. ACCESS_WIFI_STATE, CHANGE_WIFI_STATE and CHANGE_WIFI_MULTICAST_STATE are granted at install; NEARBY_WIFI_DEVICES (Android 13 and newer; location before that) is asked for after Conduit's question. -->
+    <!-- Mini apps: reach devices at home or work (sockets, discovery) and see and join Wi-Fi networks, once you allow it for that app in Settings > Mini apps. ACCESS_WIFI_STATE, CHANGE_WIFI_STATE and CHANGE_WIFI_MULTICAST_STATE are granted at install; NEARBY_WIFI_DEVICES (Android 13 and newer, for Wi-Fi Direct and the Wi-Fi settings) and location (always: Android still needs it to list nearby networks) are asked for after Conduit's question. -->
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />

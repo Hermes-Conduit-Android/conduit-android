@@ -56,6 +56,10 @@ internal class MiniAppNet(private val activity: Activity) {
     private val connections = mutableMapOf<String, Socket>()
     private var nextConnection = 1
 
+    /** Sockets of one-off calls still running, and lookups still waiting: closed when the app leaves or loses the yes. */
+    private val pendingSockets = mutableSetOf<AutoCloseable>()
+    private val lookups = mutableSetOf<Pair<NsdManager, NsdManager.DiscoveryListener>>()
+
     suspend fun localNetwork(options: JSONObject): JSONObject = when (options.optString("op")) {
         "addresses" -> withContext(Dispatchers.IO) { addresses() }
         "tcp" -> withContext(Dispatchers.IO) { tcp(options) }
@@ -78,6 +82,19 @@ internal class MiniAppNet(private val activity: Activity) {
             connections.values.forEach { runCatching { it.close() } }
             connections.clear()
         }
+        cancelPending()
+    }
+
+    /** Ends the calls and lookups still waiting: leaving the app or losing the yes stops them at once. */
+    fun cancelPending() {
+        val sockets: List<AutoCloseable>
+        val waiting: List<Pair<NsdManager, NsdManager.DiscoveryListener>>
+        synchronized(this) {
+            sockets = pendingSockets.toList()
+            waiting = lookups.toList()
+        }
+        sockets.forEach { runCatching { it.close() } }
+        waiting.forEach { (nsd, listener) -> runCatching { nsd.stopServiceDiscovery(listener) } }
     }
 
     private fun addresses(): JSONObject {
@@ -104,15 +121,17 @@ internal class MiniAppNet(private val activity: Activity) {
         val timeout = options.optInt("timeoutMs", 3000).coerceIn(100, 15_000)
         val limit = options.optInt("maxBytes", MAX_BYTES).coerceIn(1, MAX_BYTES)
         val received = ByteArrayOutputStream()
+        val socket = Socket()
+        synchronized(this) { pendingSockets += socket }
         try {
-            Socket().use { socket ->
-                socket.connect(InetSocketAddress(host, port), timeout)
+            socket.use { open ->
+                open.connect(InetSocketAddress(host, port), timeout)
                 socket.soTimeout = timeout
                 if (options.has("data")) {
-                    socket.getOutputStream().write(decode(options.optString("data"), encoding))
-                    socket.getOutputStream().flush()
+                    open.getOutputStream().write(decode(options.optString("data"), encoding))
+                    open.getOutputStream().flush()
                 }
-                val input = socket.getInputStream()
+                val input = open.getInputStream()
                 val buffer = ByteArray(16 * 1024)
                 while (received.size() < limit) {
                     val read = try {
@@ -132,6 +151,8 @@ internal class MiniAppNet(private val activity: Activity) {
             throw MiniAppRefusal(tr("Nothing answered on that address. Check the device is switched on and on the same Wi-Fi."))
         } catch (_: IOException) {
             throw MiniAppRefusal(tr("That connection failed. Check the address and the device."))
+        } finally {
+            synchronized(this) { pendingSockets -= socket }
         }
         return JSONObject().put("data", encode(received.toByteArray(), encoding))
     }
@@ -146,28 +167,34 @@ internal class MiniAppNet(private val activity: Activity) {
         if (data.isEmpty()) throw MiniAppRefusal(tr("Give something to send."))
         if (data.size > MAX_DATAGRAM) throw MiniAppRefusal(tr("That is too big to send in one go."))
         val items = JSONArray()
+        var total = 0
+        val socket = DatagramSocket()
+        synchronized(this) { pendingSockets += socket }
         try {
-            DatagramSocket().use { socket ->
-                socket.broadcast = true
+            socket.use { send ->
+                send.broadcast = true
                 val address = InetAddress.getByName(host)
-                socket.send(DatagramPacket(data, data.size, address, port))
+                send.send(DatagramPacket(data, data.size, address, port))
                 val deadline = System.currentTimeMillis() + timeout
                 val buffer = ByteArray(MAX_DATAGRAM)
-                while (true) {
+                while (items.length() < MAX_REPLIES && total < MAX_BYTES) {
                     val left = deadline - System.currentTimeMillis()
                     if (left <= 0) break
-                    socket.soTimeout = left.toInt().coerceAtLeast(1)
+                    send.soTimeout = left.toInt().coerceAtLeast(1)
                     val packet = DatagramPacket(buffer, buffer.size)
                     try {
-                        socket.receive(packet)
+                        send.receive(packet)
                     } catch (_: SocketTimeoutException) {
                         break
                     }
+                    val payload = packet.data.copyOf(packet.length)
+                    if (items.length() > 0 && total + payload.size > MAX_BYTES) break
+                    total += payload.size
                     items.put(
                         JSONObject()
                             .put("from", packet.address.hostAddress.orEmpty())
                             .put("port", packet.port)
-                            .put("data", encode(packet.data.copyOf(packet.length), encoding)),
+                            .put("data", encode(payload, encoding)),
                     )
                 }
             }
@@ -175,6 +202,8 @@ internal class MiniAppNet(private val activity: Activity) {
             throw MiniAppRefusal(tr("That address isn't on this network."))
         } catch (_: IOException) {
             throw MiniAppRefusal(tr("Couldn't send that. Check the device is switched on and on the same Wi-Fi."))
+        } finally {
+            synchronized(this) { pendingSockets -= socket }
         }
         return JSONObject().put("items", items)
     }
@@ -203,7 +232,10 @@ internal class MiniAppNet(private val activity: Activity) {
         fun finish() {
             if (ended) return
             ended = true
-            if (started) runCatching { nsd.stopServiceDiscovery(listener) }
+            if (started) {
+                synchronized(this@MiniAppNet) { lookups -= nsd to listener }
+                runCatching { nsd.stopServiceDiscovery(listener) }
+            }
             main.removeCallbacks(timeoutRunnable)
             if (answer.isActive) answer.resume(JSONObject().put("items", JSONArray(items.values.toList())))
         }
@@ -216,7 +248,8 @@ internal class MiniAppNet(private val activity: Activity) {
             resolving = service
             val resolveListener = object : NsdManager.ResolveListener {
                 override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
-                    if (resolving === serviceInfo) resolving = null
+                    // One lookup is out at a time; the callback's info is a copy, not the object asked about.
+                    resolving = null
                     resolveNext()
                 }
 
@@ -231,7 +264,7 @@ internal class MiniAppNet(private val activity: Activity) {
                         .put("host", serviceInfo.host?.hostAddress ?: JSONObject.NULL)
                         .put("addresses", addresses)
                         .put("port", serviceInfo.port)
-                    if (resolving === serviceInfo) resolving = null
+                    resolving = null
                     resolveNext()
                 }
             }
@@ -264,10 +297,12 @@ internal class MiniAppNet(private val activity: Activity) {
             override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) = Unit
         }
 
+        synchronized(this) { lookups += nsd to listener }
         answer.invokeOnCancellation { finish() }
         started = runCatching { nsd.discoverServices(type, NsdManager.PROTOCOL_DNS_SD, listener) }.isSuccess
         if (!started) {
             ended = true
+            synchronized(this) { lookups -= nsd to listener }
             if (answer.isActive) answer.resume(JSONObject().put("items", JSONArray()))
             return@suspendCancellableCoroutine
         }
@@ -450,6 +485,7 @@ internal class MiniAppNet(private val activity: Activity) {
         private const val MAX_DATAGRAM = 65_000
         private const val MAX_CONNECTIONS = 8
         private const val MAX_SERVICES = 20
+        private const val MAX_REPLIES = 64
         private val SERVICE_TYPE = Regex("""^_[A-Za-z0-9-]{1,32}\._(tcp|udp)\.?$""")
 
         /** The encoding a call asked for: text unless it says base64. */
@@ -463,6 +499,14 @@ internal class MiniAppNet(private val activity: Activity) {
             if (encoding == BASE64) Base64.getEncoder().encodeToString(bytes) else String(bytes, Charsets.UTF_8)
 
         internal fun decode(text: String, encoding: String): ByteArray =
-            if (encoding == BASE64) Base64.getDecoder().decode(text) else text.toByteArray(Charsets.UTF_8)
+            if (encoding == BASE64) {
+                try {
+                    Base64.getDecoder().decode(text)
+                } catch (_: IllegalArgumentException) {
+                    throw MiniAppRefusal(tr("That isn't base64 data."))
+                }
+            } else {
+                text.toByteArray(Charsets.UTF_8)
+            }
     }
 }

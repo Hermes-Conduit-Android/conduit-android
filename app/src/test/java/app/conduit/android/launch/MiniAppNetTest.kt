@@ -375,6 +375,70 @@ class MiniAppNetTest {
         assertEquals("AAEC/w==", MiniAppNet.encode(bytes, MiniAppNet.BASE64))
         assertArrayEquals(bytes, MiniAppNet.decode("AAEC/w==", MiniAppNet.BASE64))
         assertEquals("hi", MiniAppNet.encode("hi".toByteArray(), MiniAppNet.TEXT))
+        assertEquals("a", String(MiniAppNet.decode("YQ==", MiniAppNet.BASE64)))
+        val bad = runCatching { MiniAppNet.decode("%", MiniAppNet.BASE64) }.exceptionOrNull() as MiniAppRefusal
+        assertEquals("That isn't base64 data.", bad.message)
+    }
+
+    @Test
+    fun malformedBase64IsRefusedBeforeAnySocketOpens() {
+        val activity = runningApp()
+        allow(MiniAppFeature.LOCAL_NETWORK)
+        activity.page("""{"id":"1","device":"localNetwork","options":{"op":"udp","host":"127.0.0.1","port":9,"data":"%","encoding":"base64"}}""")
+        waitUntil { replies.size == 1 }
+        refused(replies.single(), "That isn't base64 data.")
+    }
+
+    @Test
+    fun localNetworkUdpStopsAfterSixtyFourReplies() {
+        val peer = DatagramSocket(0, InetAddress.getByName("127.0.0.1"))
+        cleanup += { peer.close() }
+        Thread {
+            runCatching {
+                peer.soTimeout = 5000
+                val packet = DatagramPacket(ByteArray(64), 64)
+                peer.receive(packet)
+                val back = ByteArray(100) { 7 }
+                repeat(120) {
+                    peer.send(DatagramPacket(back, back.size, packet.address, packet.port))
+                    Thread.sleep(2)
+                }
+            }
+        }.start()
+        val activity = runningApp()
+        allow(MiniAppFeature.LOCAL_NETWORK)
+        activity.page("""{"id":"1","device":"localNetwork","options":{"op":"udp","host":"127.0.0.1","port":${peer.localPort},"data":"hi","timeoutMs":5000}}""")
+        waitUntil { replies.size == 1 }
+        ok(replies.single())
+        val items = replies.single().getJSONObject("value").getJSONArray("items")
+        assertTrue(items.length() in 1..64)
+    }
+
+    @Test
+    fun leavingClosesAnInFlightTcpCall() {
+        val server = ServerSocket(0, 5, InetAddress.getByName("127.0.0.1"))
+        cleanup += { server.close() }
+        val accepted = CountDownLatch(1)
+        Thread {
+            runCatching { server.accept().use { accepted.countDown(); Thread.sleep(9000) } }
+        }.start()
+        val activity = runningApp()
+        allow(MiniAppFeature.LOCAL_NETWORK)
+        activity.page("""{"id":"1","device":"localNetwork","options":{"op":"tcp","host":"127.0.0.1","port":${server.localPort},"data":"ping","timeoutMs":8000}}""")
+        val connecting = System.currentTimeMillis() + 5_000
+        while (accepted.count > 0L && System.currentTimeMillis() < connecting) {
+            shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(10)
+        }
+        assertEquals(0L, accepted.count)
+        ReflectionHelpers.callInstanceMethod<Unit>(activity, "onStop")
+        val deadline = System.currentTimeMillis() + 2_000
+        while (replies.isEmpty() && System.currentTimeMillis() < deadline) {
+            shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(10)
+        }
+        assertEquals(1, replies.size)
+        refused(replies.single(), "That connection failed. Check the address and the device.")
     }
 
     @Test

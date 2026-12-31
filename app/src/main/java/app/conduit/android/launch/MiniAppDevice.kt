@@ -156,6 +156,7 @@ internal class MiniAppDevice(
         inFront = false
         capture.inFront = false
         running.forEach(::pause)
+        net.cancelPending()
         if (capture.allowed.isEmpty()) return
         leaving = calls.launch {
             // Twice, for a camera that was only just opening.
@@ -173,6 +174,7 @@ internal class MiniAppDevice(
         contactAnswer = null
         end(running.toList())
         capture.reset()
+        net.cancelPending()
     }
 
     fun close() {
@@ -184,6 +186,7 @@ internal class MiniAppDevice(
     /** Ends what the user no longer allows. */
     fun stopRevoked() {
         for (one in running.toList()) lost(one.feature)?.let { fail(one, failure(one.call, it)) }
+        if (lost(MiniAppFeature.LOCAL_NETWORK) != null) net.cancelPending()
         if (capture.allowed.any { lost(it) != null } && capture.isOn()) reload()
     }
 
@@ -307,7 +310,10 @@ internal class MiniAppDevice(
             tr("Conduit needs phone access for this. You can allow it in Settings.")
         MiniAppFeature.PHONE -> tr("Conduit needs phone state access for this. You can allow it in Settings.")
         MiniAppFeature.ACCOUNTS -> tr("Conduit needs access to accounts for this. You can allow it in Settings.")
-        MiniAppFeature.WIFI, MiniAppFeature.WIFI_DIRECT ->
+        MiniAppFeature.WIFI ->
+            if (Build.VERSION.SDK_INT >= 33) tr("Conduit needs nearby devices and location access for this. You can allow it in Settings.")
+            else tr("Conduit needs location access for this. You can allow it in Settings.")
+        MiniAppFeature.WIFI_DIRECT ->
             if (Build.VERSION.SDK_INT >= 33) tr("Conduit needs nearby devices access for this. You can allow it in Settings.")
             else tr("Conduit needs location access for this. You can allow it in Settings.")
         MiniAppFeature.WIFI_SUGGEST -> tr("Conduit needs permission for Wi-Fi suggestions. Turn them on for Conduit in your phone's Wi-Fi settings.")
@@ -389,9 +395,9 @@ internal class MiniAppDevice(
         MiniAppFeature.CONTACTS_DELETE -> tr("Delete one of your contacts")
         MiniAppFeature.CALENDAR_DELETE -> tr("Delete one of your calendar events")
         MiniAppFeature.CALL_LOG_DELETE -> tr("Delete one of your calls from the call log")
-        // The whole text, so what the user allows is what is sent.
-        MiniAppFeature.SMS_SEND -> trf("Send a text to %s:\n%s", options.optString("to").take(40), options.optString("text"))
-        MiniAppFeature.CALL_PLACE -> trf("Call %s", options.optString("number").take(40))
+        // The whole text, so what the user allows is what is sent; the number as the handler trims it, never hidden behind spaces.
+        MiniAppFeature.SMS_SEND -> trf("Send a text to %s:\n%s", options.optString("to").trim().take(80), options.optString("text"))
+        MiniAppFeature.CALL_PLACE -> trf("Call %s", options.optString("number").trim().take(80))
         else -> feature.label()
     }
 
@@ -716,7 +722,14 @@ internal class MiniAppDevice(
             MiniAppFeature.CALL_LOG -> Required(listOf(Manifest.permission.READ_CALL_LOG))
             MiniAppFeature.CALL_LOG_ADD, MiniAppFeature.CALL_LOG_DELETE -> Required(listOf(Manifest.permission.WRITE_CALL_LOG))
             MiniAppFeature.ACCOUNTS -> Required(listOf(Manifest.permission.GET_ACCOUNTS))
-            MiniAppFeature.WIFI, MiniAppFeature.WIFI_DIRECT ->
+            // Listing Wi-Fi networks still needs location on Android 13 and newer, with nearby devices access.
+            MiniAppFeature.WIFI ->
+                if (Build.VERSION.SDK_INT >= 33) {
+                    Required(listOf(Manifest.permission.NEARBY_WIFI_DEVICES, Manifest.permission.ACCESS_FINE_LOCATION), all = true)
+                } else {
+                    Required(listOf(Manifest.permission.ACCESS_FINE_LOCATION))
+                }
+            MiniAppFeature.WIFI_DIRECT ->
                 if (Build.VERSION.SDK_INT >= 33) Required(listOf(Manifest.permission.NEARBY_WIFI_DEVICES))
                 else Required(listOf(Manifest.permission.ACCESS_FINE_LOCATION))
             else -> null

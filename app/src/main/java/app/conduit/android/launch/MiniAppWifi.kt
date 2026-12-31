@@ -37,10 +37,12 @@ import org.json.JSONObject
  * `wifiSuggest`: the network the phone is on and the ones it last saw, Wi-Fi
  * Direct peers and groups, and networks the app suggests the phone may join.
  * The user allows each for the app first; Android then asks for its own
- * nearby-devices (or, before Android 13, location) permission.
+ * nearby-devices permission (Android 13 and newer), and location, which
+ * listing networks still needs.
  */
 // Every call here is reached only after MiniAppDevice asked the user and then
-// Android for NEARBY_WIFI_DEVICES (or location before Android 13).
+// Android for nearby devices (NEARBY_WIFI_DEVICES on Android 13 and newer) and
+// location.
 @SuppressLint("MissingPermission")
 internal class MiniAppWifi(private val activity: Activity) {
     private val main = Handler(Looper.getMainLooper())
@@ -258,18 +260,22 @@ internal class MiniAppWifi(private val activity: Activity) {
         val ssid = options.optString("ssid")
         if (ssid.isEmpty() || ssid.length > MAX_SSID) throw MiniAppRefusal(tr("Give the network's name."))
         val passphrase = options.optString("passphrase")
-        val builder = WifiNetworkSuggestion.Builder().setSsid(ssid)
-        when {
-            passphrase.isEmpty() && !options.optBoolean("open") -> throw MiniAppRefusal(tr("Give the network's password, or say it is open."))
-            passphrase.isEmpty() -> Unit
-            passphrase.length !in 8..63 -> throw MiniAppRefusal(tr("A Wi-Fi password is 8 to 63 characters."))
-            options.optBoolean("wpa3") -> builder.setWpa3Passphrase(passphrase)
-            else -> builder.setWpa2Passphrase(passphrase)
+        if (passphrase.isEmpty() && !options.optBoolean("open")) {
+            throw MiniAppRefusal(tr("Give the network's password, or say it is open."))
+        }
+        if (passphrase.isNotEmpty() && passphrase.length !in 8..63) {
+            throw MiniAppRefusal(tr("A Wi-Fi password is 8 to 63 characters."))
         }
         return try {
+            val builder = WifiNetworkSuggestion.Builder().setSsid(ssid)
+            when {
+                passphrase.isEmpty() -> Unit
+                options.optBoolean("wpa3") -> builder.setWpa3Passphrase(passphrase)
+                else -> builder.setWpa2Passphrase(passphrase)
+            }
             builder.build()
         } catch (_: IllegalArgumentException) {
-            throw MiniAppRefusal(tr("The phone didn't accept that network's details."))
+            throw MiniAppRefusal(tr("A Wi-Fi password is 8 to 63 plain letters and numbers."))
         }
     }
 
@@ -286,7 +292,10 @@ internal class MiniAppWifi(private val activity: Activity) {
     private fun suggestRemove(manager: WifiManager, options: JSONObject): JSONObject {
         val ssid = options.optString("ssid")
         if (ssid.isEmpty()) throw MiniAppRefusal(tr("Give the network's name."))
-        val status = runCatching { manager.removeNetworkSuggestions(listOf(WifiNetworkSuggestion.Builder().setSsid(ssid).build())) }
+        // Android matches a suggestion by its whole detail (security too), so remove the one it has stored.
+        val stored = runCatching { manager.networkSuggestions }.getOrNull().orEmpty().firstOrNull { it.ssid == ssid }
+            ?: throw MiniAppRefusal(tr("This app hasn't suggested that network."))
+        val status = runCatching { manager.removeNetworkSuggestions(listOf(stored)) }
             .getOrElse { throw MiniAppRefusal(suggestionFailed) }
         if (status == WifiManager.STATUS_NETWORK_SUGGESTIONS_SUCCESS) return JSONObject().put("removed", true)
         throw MiniAppRefusal(suggestionFailure(status))
