@@ -1,5 +1,6 @@
 package app.conduit.android.launch
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
@@ -86,7 +87,12 @@ internal class MiniAppSensors(private val activity: Activity) {
         return { manager.unregisterListener(listener) }
     }
 
-    /** What the person is doing, from Google Play services' activity recognition. */
+    /**
+     * What the person is doing, from Google Play services' activity recognition.
+     * The caller asked for the Conduit yes and Android's ACTIVITY_RECOGNITION
+     * permission before starting this ([MiniAppDevice]).
+     */
+    @SuppressLint("MissingPermission")
     private fun activityUpdates(send: (JSONObject) -> Unit): (() -> Unit)? {
         if (!playServices(activity)) return null
         val intent = Intent(ACTION_ACTIVITY).setPackage(activity.packageName)
@@ -96,7 +102,7 @@ internal class MiniAppSensors(private val activity: Activity) {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
                 val result = runCatching { ActivityRecognitionResult.extractResult(intent) }.getOrNull() ?: return
-                val now = result.mostProbableActivity ?: return
+                val now = result.mostProbableActivity
                 send(JSONObject().put("activity", activityName(now.type)).put("confidence", now.confidence))
             }
         }
