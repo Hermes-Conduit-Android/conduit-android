@@ -866,10 +866,12 @@ photo.onchange = async () => {
 </script>
 ```
 
-In Conduit's viewer a file input opens Android's photo picker, or the camera
-app when it has `capture` (Conduit asks for camera access the first time). It
-offers photos only, and only the app's own page can open it, not an iframe.
-Each photo is made smaller on the phone, to 2,048 pixels on its longest side,
+In Conduit's viewer a file input for images opens Android's photo picker; any
+other type, or several files at once, opens Android's file picker. With
+`capture` the camera app takes a photo or records a video (Conduit asks for
+camera access first, and for the microphone to record). Only the app's own
+page can open a file input, not an iframe. Each photo passed to the agent is
+made smaller on the phone, to 2,048 pixels on its longest side,
 and written out again as a JPEG, so its location and other details aren't
 sent. The page itself gets the original file, including any location in it;
 Hermes gets the copy without it. A photo that is still over 4 MB or that the
@@ -885,32 +887,129 @@ doesn't keep that id.
 
 `hermes.device` lets the page use the phone itself, in Conduit's own viewer.
 `hermes.device.features` lists what works here, and is empty on a WebView too
-old for it. So far there is `brightness`, which sets the
-screen's brightness (`level` from 0 to 1, never fully dark) while the app is
-open, for example to show a code at a till:
+old for it.
+
+- `scan` opens Conduit's own code scanner and gives the text of the barcode or
+  QR code, or `null` if the person closes it. The page never sees the camera
+  picture. It is missing on a phone without a camera.
+- `brightness` sets the screen's brightness (`level` from 0 to 1, never fully
+  dark) while the app is open, for example to show a code at a till.
 
 ```js
-if (window.hermes && hermes.device && hermes.device.features.includes('brightness')) {
+if (window.hermes && hermes.device && hermes.device.features.includes('scan')) {
+  const code = await hermes.device.scan() // '3017620422003'
   const stop = await hermes.device.brightness({ level: 1 })
   // later
   stop()
 }
 ```
 
-The first time an app calls a feature, Conduit asks whether to allow it for
-that app, and keeps the answer with the app. After **Deny** the call is
+The web's own live camera, microphone and location work in the viewer too:
+
+- `navigator.mediaDevices.getUserMedia`, with the camera and the microphone as
+  two separate permissions.
+- `navigator.geolocation`, with the approximate and the precise position as two
+  separate permissions. A page gets the approximate one (rounded to about
+  1 km), unless it sets `enableHighAccuracy`: then Conduit asks for the precise
+  one and, if that is refused, for the approximate one.
+
+They stop when the app is left. The location goes on when the person comes
+back. The page has to turn the camera and microphone off itself when it is
+hidden; Android can't take them from a page, so one that hasn't after two
+seconds is loaded again. A page should use `scan` rather than the web's
+`BarcodeDetector`, which old WebViews lack. Conduit removes it on phones
+without Google's WebView, where using it crashes the app.
+
+The clipboard, sharing and saving work in the viewer too:
+
+- `navigator.clipboard.readText()` and `writeText(text)` ask once per app to
+  use the clipboard. Reading only works just after a tap on the app, and only
+  while it is open on screen; writing needs no tap but the app must be open.
+- `navigator.share({ text, title, files })` opens Android's share sheet with
+  the text and files (`navigator.canShare` says it is there). Conduit copies
+  the page's files into its cache for the share and deletes them when the app
+  closes.
+- `hermes.files.save(blobOrFile, 'name.csv')`, or tapping
+  `<a download href="blob:...">`, saves through Android's **Save to** picker,
+  and so does an http(s) download link (fetched by Conduit). Files stream in
+  chunks, so a large file is not held in memory or refused. Sharing also asks
+  the user where files go, through the share sheet.
+- `hermes.shared()` gives `{ text, files }` the user shared to the app, or
+  `null`, and each file has `blob()`. It asks once per app whether it may
+  receive shares; after that the app is listed under **Mini app** in Android's
+  share sheet, and picking it opens the app with what was shared. Only files
+  with `content://` links are passed on, and an app on a locked dashboard is
+  not listed.
+- Wider access, each asked for by name: `hermes.files.media('images' | 'video' |
+  'audio')` lists your photos, video or music (newest first, capped) with
+  `blob()` on each entry; `hermes.files.folder()` asks you to pick a folder in
+  Android's folder picker and keeps read and write access to it (`list`,
+  `read`, `write`, `remove`); `hermes.files.allFiles()` gives `list`, `read`,
+  `write` and `remove` over shared storage once you turn on all files access
+  for Conduit in Android's Settings (Android 11 and newer; Android 10 has no
+  all-files access, and below 11 it is one storage permission). Each is its own
+  yes in the prompt, and Android's own permission is asked for after it.
+  Turning the Android permission off in Settings, or the switch off here, stops
+  it at once.
+
+Sensors and Health Connect work in the viewer too:
+
+- `hermes.device.steps(callback)`, `light`, `pressure`, `heartRate` and
+  `activity` stream events until the page stops them or the app leaves the
+  screen: `{ steps }` since the call started, `{ lux }`, `{ hPa }`, `{ bpm }`,
+  and `{ activity, confidence }` (still, walking, running, on foot, on
+  bicycle, in vehicle, tilting, unknown). Each is its own yes; the step
+  counter and activity recognition ask Android's activity-recognition
+  permission, and the heart-rate sensor asks for body sensors. Activity
+  recognition comes from Google Play services. A phone without the sensor
+  says so, and `hermes.device.features` leaves it out.
+- The accelerometer, gyroscope and compass are the web's own `devicemotion`
+  and `deviceorientation` events, with no permission. The viewer stops
+  calling the page's listeners while the app isn't on screen, and lets them
+  run again when it returns.
+- `hermes.device.healthRead({ types, from, to, grain, background })` reads
+  Health Connect through the same code, units and limits as Conduit's own
+  health sharing: every metric it keeps (steps, `body_mass` for weight and
+  the rest, listed in the agent guide) as day or hour buckets, plus `sleep`
+  nights and `workouts`. A read asks the user once for the app, then Health
+  Connect asks for each data type; only what Health Connect allows is read,
+  and the rest are listed as `refused`. Data from more than 30 days ago is a
+  second yes (Health Connect's history permission), and reading while the
+  app isn't on screen is a third (`background: true`, Health Connect's
+  background permission). Health Connect's own rules for declaring the
+  health data types, and for a mini app reading them, are the same as
+  Conduit's own health sharing.
+- `hermes.device.healthWrite({ records })` adds records to Health Connect,
+  each record type only after the user allows the app to add records and
+  Health Connect allows that type; it gives `{ written, refused }`. Every
+  record type Health Connect takes from an app is supported (steps,
+  distance, energy, floors, elevation, wheelchair pushes, hydration,
+  nutrition, heart rate, speed, power, resting heart rate, heart-rate
+  variability, oxygen saturation, respiratory rate, blood pressure, body and
+  basal and skin temperature, weight, body fat, height, lean body mass, body
+  water mass, bone mass, VO2 max, blood glucose, basal metabolic rate,
+  period, flow, cervical mucus, ovulation test, sexual activity,
+  intermenstrual bleeding, mindfulness, planned exercise, sleep stages and
+  exercise sessions), in the same units Conduit reads them. Settings >
+  Health's own sharing stays read-only.
+
+The first time an app uses one of these, Conduit asks whether to allow it for
+that app, and keeps the answer with the app. Android then asks for its own
+permission if Conduit doesn't have it yet. After **Deny** the call is
 refused with a readable error and the app keeps working; the switch in
 **Settings > What Hermes can see & do > Mini apps** changes it either way, and
 switching it off ends what is running. An update of the app keeps its answers;
 removing it, or saving it from another bot's chat, forgets them. As with
 `hermes.ask`, only the app's own top-level page can call it, and not while its
-dashboard is behind App Lock. Keeping the screen on and vibrating need no
+dashboard is behind App Lock. Pages and frames from elsewhere get no camera,
+microphone or location either. Keeping the screen on and vibrating need no
 bridge: a page can use `navigator.wakeLock` and `navigator.vibrate`, after
 checking that they are there (an old WebView has no `wakeLock`).
 
 An installed copy has no `hermes.device`: its address in Chrome doesn't prove
 that Conduit served the page (see the known limit below), so what the person
-allowed the app could reach another app on the phone.
+allowed the app could reach another app on the phone. Chrome's own file
+picker, downloads, share sheet and clipboard apply there.
 
 **Install app** makes the mini app a real Android app through Chrome.
 Conduit runs a small web server on the phone's loopback address only

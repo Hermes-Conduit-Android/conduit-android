@@ -1,8 +1,22 @@
 package app.conduit.android.launch
 
+import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.location.Location
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.Settings
 import android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+import android.webkit.PermissionRequest
+import android.widget.Toast
 import app.conduit.android.ConduitApp
 import app.conduit.android.data.MiniAppFeature
 import app.conduit.android.data.MiniAppRecord
@@ -10,83 +24,304 @@ import app.conduit.android.data.MiniAppStore
 import app.conduit.android.data.MiniAppStore.Slot
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
+import app.conduit.android.health.HealthAvailability
+import app.conduit.android.health.HealthController
+import app.conduit.android.location.LocationFixProvider
+import app.conduit.android.location.LocationPrecisionRules
 import kotlin.coroutines.resume
+import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * `hermes.device` for one open mini app: what its page may use of the phone,
- * one [MiniAppFeature] at a time, each only after the user allowed it for this
- * app. The answer is kept with the app ([MiniAppRecord.permissions]). What
- * goes on, like a brighter screen, ends when the page stops it or loads again,
- * when the app closes, or when the user takes the permission back.
+ * What the page of one open mini app may use of the phone, one
+ * [MiniAppFeature] at a time, each only after the user allowed it for this
+ * app: `hermes.device`, `navigator.geolocation`, `getUserMedia`, the clipboard
+ * and shares. The answer is kept with the app ([MiniAppRecord.permissions]).
+ *
+ * What goes on, like a brighter screen, ends when the page stops it or loads
+ * again, when the app closes, or when the user takes the permission back. It
+ * pauses while the app isn't on screen. WebView can't pause a live camera or
+ * microphone, so a page that keeps one on after the user left is loaded again
+ * ([reload]).
  */
-class MiniAppDevice(private val activity: Activity, private val loaded: MiniAppRecord) {
-    private class Running(val call: String, val stop: () -> Unit)
+/** A feature that failed in a way the page should read as its Error. */
+internal class PhoneException(message: String) : Exception(message)
+
+internal class MiniAppDevice(
+    private val activity: Activity,
+    private val loaded: MiniAppRecord,
+    private val reload: () -> Unit,
+    /** True when the user touched this app's page only just now; reading the clipboard needs that. */
+    private val tapped: () -> Boolean = { false },
+    /** What was shared to this app, or null; built on the first ask and kept for the page. */
+    private val sharedIn: () -> JSONObject? = { null },
+    /** The open app's files: media lists, the chosen folder and all files. */
+    private val files: () -> MiniAppFiles? = { null },
+    /** What reads Health Connect for this app; replaceable in tests. */
+    private val healthBackend: () -> MiniAppHealth.Backend = { HealthConnectBackend(activity) },
+) {
+    /** What one call of the page started. [start] gives what stops it, or null when the phone can't do it now. */
+    private class Running(
+        val feature: MiniAppFeature,
+        val call: String,
+        val reply: (JSONObject) -> Unit,
+        val start: () -> (() -> Unit)?,
+    ) {
+        var stop: (() -> Unit)? = null
+    }
 
     private val calls = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val asking = Mutex()
-
-    /** One per feature: starting it again replaces the last one, so a page can't pile them up. */
-    private val running = mutableMapOf<MiniAppFeature, Running>()
+    private val running = mutableListOf<Running>()
+    private val capture = MiniAppCapture(activity)
+    private val sensors = MiniAppSensors(activity)
+    private val health: MiniAppHealth by lazy {
+        MiniAppHealth(
+            activity, healthBackend(), { inFront }, { feature -> asking.withLock { refusal(feature) } },
+            lateRefusal = ::lateRefusal,
+        )
+    }
+    private var inFront = false
+    private var androidAnswer: CancellableContinuation<Unit>? = null
+    private var scanned: CancellableContinuation<String?>? = null
+    private var folderAnswer: CancellableContinuation<String?>? = null
+    private var leaving: Job? = null
 
     /** One message from the page: `{id, device, options}` starts a feature, `{stop: id}` ends what that call started. */
     fun receive(message: JSONObject, reply: (JSONObject) -> Unit) {
         val call = message.optString("id")
-        if (message.has("stop")) return stop(running.keys.filter { running[it]?.call == message.optString("stop") })
-        val feature = MiniAppFeature.entries.firstOrNull { it.id == message.optString("device") } ?: return
+        if (message.has("stop")) return end(running.filter { it.call == message.optString("stop") })
+        val feature = MiniAppFeature.entries.firstOrNull { it.id == message.optString("device") && it !in CAPTURE.values } ?: return
+        // The extra health yeses are asked for by healthRead, never by a page on their own.
+        if (feature.askedWithRead) return
+        val options = message.optJSONObject("options") ?: JSONObject()
         calls.launch {
             val refused = asking.withLock { refusal(feature) }
-            if (refused == null) {
-                stop(listOf(feature))
-                running[feature] = Running(call, start(feature, message.optJSONObject("options") ?: JSONObject()))
+            if (refused != null) return@launch reply(failure(call, refused))
+            val done = JSONObject().put("id", call).put("ok", true)
+            if (feature.oneOff) {
+                // A page can't read the clipboard whenever it likes, only just after the user touched it.
+                val why = if (feature == MiniAppFeature.CLIPBOARD_READ && !tapped()) tr("Tap the app, then try again") else null
+                if (why != null) return@launch reply(failure(call, why))
+                val value = try {
+                    once(feature, options)
+                } catch (e: PhoneException) {
+                    return@launch reply(failure(call, e.message.orEmpty()))
+                }
+                // A write Health Connect already took is reported even if the app left or a yes was taken back while it ran.
+                val late = if (feature == MiniAppFeature.HEALTH_WRITE) null else lost(feature)
+                return@launch reply(late?.let { failure(call, it) } ?: done.put("value", value ?: JSONObject.NULL))
             }
-            reply(JSONObject().put("id", call).put("ok", refused == null).put("text", refused).put("stops", true))
+            val same = running.filter { it.feature == feature }
+            if (!feature.web) end(same)
+            else if (same.size >= MAX_WATCHES) return@launch reply(failure(call, tr("Too many at once. Try again later."), POSITION_UNAVAILABLE))
+            val new = Running(feature, call, reply) { start(feature, options) { reply(JSONObject().put("id", call).put("event", it)) } }
+            running += new
+            reply(done.put("stops", true))
+            resume(new)
         }
     }
 
-    /** The page loads again, or the app closes: nothing it asked for or started goes on. */
+    /** The page's `getUserMedia`. WebView takes one answer for everything it asks for at once. */
+    fun receive(request: PermissionRequest) {
+        val features = request.resources.mapNotNull(CAPTURE::get)
+        if (features.isEmpty() || features.size < request.resources.size) return request.deny()
+        calls.launch {
+            val refused = asking.withLock { features.firstNotNullOfOrNull { refusal(it) } ?: features.firstNotNullOfOrNull(::lost) }
+                ?: if (scanned != null) tr("Open the app, then try again") else null
+            if (refused == null) {
+                capture.allow(features)
+                request.grant(request.resources)
+            } else {
+                // The page only learns that it was refused, not why.
+                request.deny()
+                if (inFront) Toast.makeText(activity, refused, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    /** The app is on screen (again). */
+    fun comeBack() {
+        leaving?.cancel()
+        inFront = true
+        capture.inFront = true
+        stopRevoked()
+        running.toList().forEach(::resume)
+    }
+
+    /** The app isn't on screen any more. */
+    fun leave() {
+        inFront = false
+        capture.inFront = false
+        running.forEach(::pause)
+        if (capture.allowed.isEmpty()) return
+        leaving = calls.launch {
+            // Twice, for a camera that was only just opening.
+            repeat(2) {
+                delay(LET_GO_MS)
+                if (capture.isOn()) return@launch reload()
+            }
+        }
+    }
+
+    /** The page loads again: nothing it asked for or started goes on. */
     fun reset() {
         calls.coroutineContext.cancelChildren()
-        stop(running.keys.toList())
+        folderAnswer = null
+        end(running.toList())
+        capture.reset()
+    }
+
+    fun close() {
+        reset()
+        capture.close()
     }
 
     /** Ends what the user no longer allows. */
     fun stopRevoked() {
-        val allowed = MiniAppStore.get(activity, loaded.id)?.permissions.orEmpty()
-        stop(running.keys.filter { allowed[it.id] != true })
+        for (one in running.toList()) lost(one.feature)?.let { fail(one, failure(one.call, it)) }
+        if (capture.allowed.any { lost(it) != null } && capture.isOn()) reload()
     }
 
-    private fun stop(features: List<MiniAppFeature>) = features.forEach { running.remove(it)?.stop?.invoke() }
+    /** Why the page may not save, share or read files now, or null. Saving and sharing ask the user where, so they need no yes of their own. */
+    fun filesBlocked(): String? = if (!inFront) tr("Open the app, then try again") else unusable()
+
+    /** Android's own permission question was answered. */
+    fun onPermissions() {
+        androidAnswer?.takeIf { it.isActive }?.resume(Unit)
+        androidAnswer = null
+    }
+
+    /** The scanner closed, with the code it read. */
+    fun onScanned(code: String?) {
+        capture.inFront = inFront
+        scanned?.takeIf { it.isActive }?.resume(code)
+        scanned = null
+    }
+
+    /** Starts [one], or tells the page why it can't now. It is tried again when the user comes back. */
+    private fun resume(one: Running) {
+        if (one.stop == null) one.stop = one.start()
+        if (one.stop != null) return
+        val why = JSONObject().put("code", POSITION_UNAVAILABLE).put("message", tr("Location is turned off on this phone."))
+        one.reply(JSONObject().put("id", one.call).put("event", why))
+    }
+
+    private fun pause(one: Running) {
+        one.stop?.invoke()
+        one.stop = null
+    }
+
+    private fun end(some: List<Running>) {
+        some.forEach(::pause)
+        some.forEach { sensors.ended(it.feature) }
+        running -= some.toSet()
+    }
+
+    private fun fail(one: Running, why: JSONObject) {
+        end(listOf(one))
+        one.reply(why)
+    }
+
+    /** [code] as in the web's GeolocationPositionError. */
+    private fun failure(call: String, text: String, code: Int = PERMISSION_DENIED) =
+        JSONObject().put("id", call).put("ok", false).put("text", text).put("code", code)
 
     /**
      * Why the app may not use [feature] now, or null. Asks the user the first
-     * time, then checks everything again. All on the main thread, so nothing
-     * changes between the last check and the start.
+     * time, then Android if Conduit itself needs its permission, and checks
+     * everything again after each. All on the main thread, so nothing changes
+     * between the last check and the start.
      */
     private suspend fun refusal(feature: MiniAppFeature): String? {
+        var askedAndroid = false
         while (true) {
-            val slot = MiniAppStore.slot(activity, loaded.id)
-            if (slot == Slot.Unreadable) return tr("Conduit can't read this app right now. Try again.")
-            val record = (slot as? Slot.Saved)?.record?.takeIf { it.instance == loaded.instance } ?: return tr("This app was removed")
-            if (MiniAppAsk.locked(activity.application as ConduitApp, record)) return tr("Open Conduit and unlock it, then try again")
-            when (record.permissions[feature.id]) {
-                true -> return null
-                false -> return tr("This app isn't allowed to do that. You can allow it in Settings > Mini apps.")
+            if (!inFront && !offScreen(feature)) return tr("Open the app, then try again")
+            unusable()?.let { return it }
+            missing(activity, feature)?.let { return it }
+            if (feature == MiniAppFeature.ALL_FILES) allFilesRefusal()?.let { return it }
+            when (answer(feature)) {
+                false -> return notAllowed()
                 null -> {
-                    val allowed = ask(feature, record.spec.title)
-                    val saved = MiniAppStore.setPermission(activity, record.id, record.instance, feature, allowed)
+                    val allowed = ask(feature, loaded.spec.title)
+                    val saved = MiniAppStore.setPermission(activity, loaded.id, loaded.instance, feature, allowed)
                     if (!saved) return tr("Couldn’t save that change. Try again.")
+                }
+                true -> {
+                    val needed = androidNeeded(feature) ?: return null
+                    if (askedAndroid || needed.all(::granted)) return if (needed.any(::granted)) null else androidRefused(feature)
+                    askedAndroid = true
+                    // Android 16's heart-rate sensor permission is asked for in Health Connect, like its reads.
+                    if (feature == MiniAppFeature.HEART_RATE && Build.VERSION.SDK_INT >= 36) health.askReading(needed.toSet()) else askAndroid(needed)
                 }
             }
         }
+    }
+
+    /** Health reads may go on off screen, but only with the user's separate yes. */
+    private fun offScreen(feature: MiniAppFeature) = feature in HEALTH_READS && answer(MiniAppFeature.HEALTH_BACKGROUND) == true
+
+    /** Why the page may no longer use a [feature] it was allowed, or null. */
+    private fun lost(feature: MiniAppFeature): String? = unusable() ?: if (answer(feature) == true) null else notAllowed()
+
+    /**
+     * Why a yes [feature] no longer stands for a call that already started, or null.
+     * Asks nothing: a read Health Connect answered after the app left the screen or
+     * the user took a yes back must not be handed over.
+     */
+    private fun lateRefusal(feature: MiniAppFeature): String? {
+        unusable()?.let { return it }
+        if (answer(feature) == true) return null
+        return if (feature == MiniAppFeature.HEALTH_BACKGROUND && !inFront) tr("Open the app, then try again") else notAllowed()
+    }
+
+    /** Why the app may use nothing at all now, or null. */
+    private fun unusable(): String? {
+        val slot = MiniAppStore.slot(activity, loaded.id)
+        if (slot == Slot.Unreadable) return tr("Conduit can't read this app right now. Try again.")
+        val record = (slot as? Slot.Saved)?.record?.takeIf { it.instance == loaded.instance } ?: return tr("This app was removed")
+        return if (MiniAppAsk.locked(activity.application as ConduitApp, record)) tr("Open Conduit and unlock it, then try again") else null
+    }
+
+    /** The user's answer for [feature], null before there is one. Who may see the precise position isn't asked about the approximate one. */
+    private fun answer(feature: MiniAppFeature): Boolean? {
+        val permissions = MiniAppStore.get(activity, loaded.id)?.permissions.orEmpty()
+        val precise = feature == MiniAppFeature.LOCATION && permissions[MiniAppFeature.PRECISE_LOCATION.id] == true
+        return permissions[feature.id] ?: if (precise) true else null
+    }
+
+    private fun notAllowed() = tr("This app isn't allowed to do that. You can allow it in Settings > Mini apps.")
+
+    private fun androidRefused(feature: MiniAppFeature) = when (feature) {
+        MiniAppFeature.CAMERA -> tr("Conduit needs camera access for this. You can allow it in Settings.")
+        MiniAppFeature.MICROPHONE -> tr("Conduit needs microphone access for this. You can allow it in Settings.")
+        MiniAppFeature.MEDIA -> tr("Conduit needs access to your photos, video and music for this. You can allow it in Settings.")
+        MiniAppFeature.ALL_FILES -> tr("Conduit needs access to your files for this. You can allow it in Settings.")
+        MiniAppFeature.STEPS, MiniAppFeature.ACTIVITY -> tr("Conduit needs activity recognition for this. You can allow it in Settings.")
+        MiniAppFeature.HEART_RATE -> if (Build.VERSION.SDK_INT >= 36) {
+            tr("Conduit needs permission to read your heart rate. You can allow it in Health Connect.")
+        } else {
+            tr("Conduit needs body sensors access for this. You can allow it in Settings.")
+        }
+        else -> tr("Conduit needs location access for this. You can allow it in Settings.")
+    }
+
+    private fun granted(permission: String) = activity.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+
+    private suspend fun askAndroid(permissions: List<String>) = suspendCancellableCoroutine { answer ->
+        androidAnswer = answer
+        activity.requestPermissions(permissions.toTypedArray(), REQUEST_PERMISSION)
     }
 
     private suspend fun ask(feature: MiniAppFeature, title: String): Boolean = suspendCancellableCoroutine { answer ->
@@ -96,7 +331,7 @@ class MiniAppDevice(private val activity: Activity, private val loaded: MiniAppR
         }
         val dialog = AlertDialog.Builder(activity)
             .setTitle(trf("Allow “%s” to do this?", title))
-            .setMessage(feature.label())
+            .setMessage(if (feature.sensitive) feature.label() + "\n\n" + tr("The app can send what it gets to the internet.") else feature.label())
             .setPositiveButton(tr("Allow")) { _, _ -> done(true) }
             .setNegativeButton(tr("Deny")) { _, _ -> done(false) }
             .setOnCancelListener { done(false) }
@@ -114,22 +349,230 @@ class MiniAppDevice(private val activity: Activity, private val loaded: MiniAppR
         answer.invokeOnCancellation { dialog.dismiss() }
     }
 
-    /** Starts [feature]; the result ends it. */
-    private fun start(feature: MiniAppFeature, options: JSONObject): () -> Unit = when (feature) {
+    /** What a [MiniAppFeature.oneOff] feature gives back: a code, what was copied, or what was shared in. */
+    private suspend fun once(feature: MiniAppFeature, options: JSONObject): Any? = when (feature) {
+        MiniAppFeature.SCAN -> scan()
+        MiniAppFeature.CLIPBOARD_READ -> clipboard()?.toString().orEmpty()
+        MiniAppFeature.CLIPBOARD_WRITE -> {
+            val text = options.optString("text")
+            activity.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("", text))
+            null
+        }
+        MiniAppFeature.SHARE_IN -> sharedIn()
+        MiniAppFeature.MEDIA -> JSONObject().put("items", files()?.mediaItems(options.optString("kind")) ?: JSONArray())
+        MiniAppFeature.FOLDER -> folder()
+        MiniAppFeature.ALL_FILES -> null
+        MiniAppFeature.HEALTH_READ -> health.read(options)
+        MiniAppFeature.HEALTH_WRITE -> health.write(options)
+        else -> null
+    }
+
+    /** Why all files can't be used now, or null. Android 11+ needs the special access; Android 10 allows neither ordinary way. */
+    private fun allFilesRefusal(): String? = when {
+        Build.VERSION.SDK_INT >= 30 -> if (allFilesAllowed()) null else {
+            runCatching {
+                activity.startActivity(
+                    Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + activity.packageName)),
+                )
+            }.onFailure {
+                runCatching { activity.startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) }
+            }
+            tr("Turn on all files access for Conduit in Settings, then try again")
+        }
+        Build.VERSION.SDK_INT == 29 -> tr("Android 10 doesn't let an app use all your files. Choose a folder instead.")
+        else -> null
+    }
+
+    /** The folder the user picked, asking for one when there isn't one yet. */
+    private suspend fun folder(): JSONObject {
+        val saved = MiniAppStore.get(activity, loaded.id)?.takeIf { it.instance == loaded.instance }?.folder.orEmpty()
+        if (saved.isNotEmpty()) {
+            val uri = Uri.parse(saved)
+            val name = files()?.folderName(uri)
+            if (name != null) return JSONObject().put("name", name)
+            // The pick is no longer readable: forget it and ask for a folder again.
+            MiniAppStore.setFolder(activity, loaded.id, loaded.instance, "")
+        }
+        pickFolder()?.let { throw PhoneException(it) }
+        val picked = MiniAppStore.get(activity, loaded.id)?.takeIf { it.instance == loaded.instance }?.folder.orEmpty()
+        if (picked.isEmpty()) throw PhoneException(tr("Couldn't keep that folder. Try again."))
+        return JSONObject().put("name", files()?.folderName(Uri.parse(picked)).orEmpty())
+    }
+
+    /** Opens Android's folder picker and keeps the grant; null on success or the reason the page is told. */
+    private suspend fun pickFolder(): String? {
+        if (folderAnswer != null) return tr("The folder picker is already open")
+        return suspendCancellableCoroutine { answer ->
+            folderAnswer = answer
+            try {
+                @Suppress("DEPRECATION")
+                activity.startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), REQUEST_FOLDER)
+            } catch (_: ActivityNotFoundException) {
+                folderAnswer = null
+                if (answer.isActive) answer.resume(tr("No app can choose folders."))
+            }
+        }
+    }
+
+    /** Android's folder picker closed: [uri] is the tree the user chose, or null when they cancelled. */
+    fun onFolderPicked(uri: Uri?) {
+        val answer = folderAnswer
+        folderAnswer = null
+        val problem = when {
+            uri == null -> tr("No folder chosen")
+            else -> {
+                val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                val kept = runCatching {
+                    activity.contentResolver.takePersistableUriPermission(uri, flags)
+                    MiniAppStore.setFolder(activity, loaded.id, loaded.instance, uri.toString())
+                }.getOrDefault(false)
+                // Some file managers hand back a folder they can only read.
+                if (kept) null else tr("Couldn't keep that folder. Try again.")
+            }
+        }
+        answer?.takeIf { it.isActive }?.resume(problem)
+    }
+
+    /** What the clipboard holds as text, or null when it holds nothing Conduit can read. */
+    private fun clipboard(): CharSequence? {
+        val manager = activity.getSystemService(ClipboardManager::class.java) ?: return null
+        val clip = manager.primaryClip ?: return null
+        if (clip.itemCount == 0) return null
+        return runCatching { clip.getItemAt(0).coerceToText(activity) }.getOrNull()
+    }
+
+    /** The code the user scans, or null when they close the scanner. */
+    private suspend fun scan(): String? {
+        if (scanned != null) return null // A second tap while the scanner opens.
+        return suspendCancellableCoroutine {
+            scanned = it
+            capture.inFront = false // The next camera to open is the scanner's.
+            @Suppress("DEPRECATION")
+            activity.startActivityForResult(Intent(activity, MiniAppScanActivity::class.java), REQUEST_SCAN)
+        }
+    }
+
+    /** Starts [feature], which may [send] events; the result ends it. Null when it can't start. */
+    private fun start(feature: MiniAppFeature, options: JSONObject, send: (JSONObject) -> Unit): (() -> Unit)? = when (feature) {
         MiniAppFeature.BRIGHTNESS -> {
             // Never fully dark, which would look like the phone is off. NaN gives the least too.
             val level = options.optDouble("level", 1.0).let { if (it > MIN_BRIGHTNESS) minOf(it, 1.0) else MIN_BRIGHTNESS }
             setBrightness(level.toFloat());
             { setBrightness(BRIGHTNESS_OVERRIDE_NONE) }
         }
+        MiniAppFeature.LOCATION -> LocationFixProvider(activity).watch(precise = false, APPROXIMATE_EVERY_MS) { send(position(it, precise = false)) }
+        MiniAppFeature.PRECISE_LOCATION -> LocationFixProvider(activity).watch(precise = true, PRECISE_EVERY_MS) { send(position(it, precise = true)) }
+        MiniAppFeature.STEPS, MiniAppFeature.LIGHT, MiniAppFeature.PRESSURE, MiniAppFeature.HEART_RATE, MiniAppFeature.ACTIVITY -> sensors.start(feature, send)
+        MiniAppFeature.SCAN, MiniAppFeature.CAMERA, MiniAppFeature.MICROPHONE,
+        MiniAppFeature.CLIPBOARD_READ, MiniAppFeature.CLIPBOARD_WRITE, MiniAppFeature.SHARE_IN,
+        MiniAppFeature.MEDIA, MiniAppFeature.FOLDER, MiniAppFeature.ALL_FILES,
+        MiniAppFeature.HEALTH_READ, MiniAppFeature.HEALTH_HISTORY, MiniAppFeature.HEALTH_BACKGROUND, MiniAppFeature.HEALTH_WRITE -> error("$feature isn't started here")
     }
 
     private fun setBrightness(level: Float) {
         activity.window.attributes = activity.window.attributes.apply { screenBrightness = level }
     }
 
-    private companion object {
-        const val ALLOW_DELAY_MS = 500L
-        const val MIN_BRIGHTNESS = 0.05
+    companion object {
+        const val REQUEST_PERMISSION = 3
+        const val REQUEST_SCAN = 4
+        const val REQUEST_FOLDER = 6
+        private const val ALLOW_DELAY_MS = 500L
+        private const val MIN_BRIGHTNESS = 0.05
+        private const val MAX_WATCHES = 8
+        private const val PRECISE_EVERY_MS = 1_000L
+        private const val APPROXIMATE_EVERY_MS = 60_000L
+
+        /** How long a page has to turn its camera and microphone off after the app was left. */
+        private const val LET_GO_MS = 2_000L
+        private const val PERMISSION_DENIED = 1
+        private const val POSITION_UNAVAILABLE = 2
+
+        private val CAPTURE = mapOf(
+            PermissionRequest.RESOURCE_VIDEO_CAPTURE to MiniAppFeature.CAMERA,
+            PermissionRequest.RESOURCE_AUDIO_CAPTURE to MiniAppFeature.MICROPHONE,
+        )
+
+        /** Android 11+ lets the user give an app all files in Settings; replaceable in tests. */
+        @Volatile
+        internal var allFilesAllowed: () -> Boolean = {
+            Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager()
+        }
+
+        /** Android's permissions for a feature. One of them is enough: Android's
+         * own question offers only the approximate location too. The media ones
+         * are separate on Android 13 and newer; before that one storage permission covers them.
+         */
+        private fun androidNeeded(feature: MiniAppFeature): List<String>? = when (feature) {
+            MiniAppFeature.CAMERA -> listOf(Manifest.permission.CAMERA)
+            MiniAppFeature.MICROPHONE -> listOf(Manifest.permission.RECORD_AUDIO)
+            MiniAppFeature.LOCATION -> listOf(Manifest.permission.ACCESS_COARSE_LOCATION)
+            MiniAppFeature.PRECISE_LOCATION -> listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+            MiniAppFeature.STEPS, MiniAppFeature.ACTIVITY ->
+                // Android 10 and newer ask before a step counter or activity recognition; before that there is nothing to ask.
+                if (Build.VERSION.SDK_INT >= 29) listOf(Manifest.permission.ACTIVITY_RECOGNITION) else null
+            // Android 16 moves the heart-rate sensor under Health Connect's READ_HEART_RATE.
+            MiniAppFeature.HEART_RATE -> if (Build.VERSION.SDK_INT >= 36) {
+                listOf(androidx.health.connect.client.permission.HealthPermission.getReadPermission(androidx.health.connect.client.records.HeartRateRecord::class))
+            } else {
+                listOf(Manifest.permission.BODY_SENSORS)
+            }
+            MiniAppFeature.MEDIA -> if (Build.VERSION.SDK_INT >= 33) {
+                listOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO, Manifest.permission.READ_MEDIA_AUDIO)
+            } else {
+                listOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+            }
+            // Below Android 11 (which uses the special access instead) one storage permission is all files.
+            MiniAppFeature.ALL_FILES -> if (Build.VERSION.SDK_INT < 30) listOf(Manifest.permission.WRITE_EXTERNAL_STORAGE) else null
+            else -> null
+        }
+
+        /** Health Connect's own yeses for one app: reading, older history and reading off screen. */
+        internal val HEALTH_READS = setOf(MiniAppFeature.HEALTH_READ, MiniAppFeature.HEALTH_HISTORY, MiniAppFeature.HEALTH_BACKGROUND)
+
+        /** Every feature that needs Health Connect, so a phone without it is offered none of them. */
+        internal val HEALTH_ALL = HEALTH_READS + MiniAppFeature.HEALTH_WRITE
+
+        /** True when Health Connect can be read on this phone; replaceable in tests. */
+        @Volatile
+        internal var healthReady: (Context) -> Boolean = ::healthAvailable
+
+        internal fun healthAvailable(context: Context): Boolean =
+            runCatching { HealthController.readAvailability(context) == HealthAvailability.AVAILABLE }.getOrDefault(false)
+
+        /** What `hermes.device` can't offer on this phone. */
+        fun lacking(activity: Activity): Set<MiniAppFeature> = buildSet {
+            if (!activity.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)) add(MiniAppFeature.SCAN)
+            addAll(MiniAppSensors.lacking(activity))
+            if (!healthReady(activity)) addAll(HEALTH_ALL)
+        }
+
+        /** Why this phone can't do [feature] at all, or null when it can. */
+        internal fun missing(context: Context, feature: MiniAppFeature): String? = when (feature) {
+            MiniAppFeature.SCAN -> if (context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)) null else tr("This phone has no camera")
+            in HEALTH_ALL -> when {
+                healthReady(context) -> null
+                runCatching { HealthController.readAvailability(context) }.getOrNull() == HealthAvailability.NEEDS_INSTALL_OR_UPDATE ->
+                    tr("Health Connect needs an update. Update it, then try again.")
+                else -> tr("This phone has no Health Connect")
+            }
+            else -> MiniAppSensors.missing(context, feature)
+        }
+
+        /** [at] as the web's GeolocationPosition. Without [precise], as rough as the area Conduit shares with Hermes. */
+        internal fun position(at: Location, precise: Boolean): JSONObject {
+            fun place(degrees: Double) = if (precise) degrees else LocationPrecisionRules.rounded(degrees, 2)
+            fun detail(known: Boolean, value: Number): Any = if (precise && known) value else JSONObject.NULL
+            val accuracy = at.accuracy.toDouble()
+            val coords = JSONObject()
+                .put("latitude", place(at.latitude))
+                .put("longitude", place(at.longitude))
+                .put("accuracy", if (precise) accuracy else maxOf(accuracy, LocationPrecisionRules.AREA_MINIMUM_ACCURACY))
+                .put("altitude", detail(at.hasAltitude(), at.altitude))
+                .put("altitudeAccuracy", detail(at.hasVerticalAccuracy(), at.verticalAccuracyMeters))
+                .put("heading", detail(at.hasBearing(), at.bearing))
+                .put("speed", detail(at.hasSpeed(), at.speed))
+            return JSONObject().put("coords", coords).put("timestamp", at.time)
+        }
     }
 }

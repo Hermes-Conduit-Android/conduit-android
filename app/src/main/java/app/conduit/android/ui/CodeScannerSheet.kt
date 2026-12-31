@@ -50,7 +50,7 @@ import java.util.concurrent.atomic.AtomicReference
 
 private enum class CameraAccess { Checking, Allowed, Denied, Unsupported }
 
-/** QR code scanner sheet (iOS `DashboardCodeScannerSheet`): rounded preview with pinch-to-zoom, tap-to-focus, Settings prompt on denial, floating unreadable pill, and optional Ask Hermes prompt. */
+/** Code scanner sheet, for QR codes unless [formats] says otherwise (iOS `DashboardCodeScannerSheet`): rounded preview with pinch-to-zoom, tap-to-focus, Settings prompt on denial, floating unreadable pill, and optional Ask Hermes prompt. */
 @Composable
 fun CodeScannerSheet(
     onCode: (String) -> Boolean,
@@ -60,6 +60,7 @@ fun CodeScannerSheet(
     unreadableText: String = tr("That code isn't a dashboard address."),
     unsupportedText: String = tr("This device can't scan codes. Type or paste the address instead."),
     asksHermesForCode: Boolean = false,
+    formats: Int = Barcode.FORMAT_QR_CODE,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -102,6 +103,7 @@ fun CodeScannerSheet(
                 CameraAccess.Allowed -> ScannerPreview(
                     lifecycleOwner = lifecycleOwner,
                     description = "$title. $hint",
+                    formats = formats,
                     lastRead = lastRead,
                     onCode = { currentOnCode(it) },
                     onUnreadable = { showsUnreadable = true; unreadableCount += 1 },
@@ -139,6 +141,7 @@ fun CodeScannerSheet(
 private fun ScannerPreview(
     lifecycleOwner: LifecycleOwner,
     description: String,
+    formats: Int,
     lastRead: AtomicReference<String?>,
     onCode: (String) -> Boolean,
     onUnreadable: () -> Unit,
@@ -147,7 +150,7 @@ private fun ScannerPreview(
     val handled = remember { AtomicBoolean(false) }
     val disposed = remember { AtomicBoolean(false) }
     val executor = remember { Executors.newSingleThreadExecutor() }
-    val scanner = remember { BarcodeScanning.getClient(BarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build()) }
+    val scanner = remember { BarcodeScanning.getClient(BarcodeScannerOptions.Builder().setBarcodeFormats(formats).build()) }
     val boundProvider = remember { AtomicReference<ProcessCameraProvider?>(null) }
     DisposableEffect(Unit) {
         onDispose { disposed.set(true); boundProvider.getAndSet(null)?.unbindAll(); executor.shutdown(); scanner.close() }

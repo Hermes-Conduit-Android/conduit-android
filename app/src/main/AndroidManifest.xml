@@ -30,11 +30,28 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- A Classic or GPT-Live call plays through the loudspeaker or a headset instead of the earpiece, unless you choose the earpiece in Classic. Granted at install. -->
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+
+    <!-- Mini apps: the step counter and what you are doing (walking, still, in a vehicle), only after you turn it on for that app. -->
+    <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
+    <!-- Mini apps: heart-rate readings from a chest strap or watch, only after you turn it on for that app. -->
+    <uses-permission android:name="android.permission.BODY_SENSORS" />
+    <uses-feature android:name="android.hardware.sensor.heartrate" android:required="false" />
     <!-- QR pairing codes on the sign-in screen (images never leave the device) and the
          composer's and mini apps' camera capture: Android denies ACTION_IMAGE_CAPTURE to an app that
          declares CAMERA without holding it, so the capture launch asks for it on first denial. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
+
+    <!-- Mini apps: an app gets these only after you allow it that feature in Settings > Mini apps.
+         All your photos, video and music, and Android 11+ all files (you turn on "all files access" for
+         Conduit in Settings); below Android 11 all files is one storage permission. A folder you pick
+         needs no permission. -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:ignore="ScopedStorage" />
 
     <!-- Settings > Calendar & phone: read and write events in Android's CalendarProvider, only after you turn it on. -->
     <uses-permission android:name="android.permission.READ_CALENDAR" />
@@ -80,6 +97,50 @@
     <uses-permission android:name="android.permission.health.READ_HEALTH_DATA_HISTORY" />
     <uses-permission android:name="android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND" />
 
+    <!-- Mini apps: a page can add records to Health Connect, each record type only after you allow
+         that app to add records in Settings > Mini apps and allow the type in Health Connect's own
+         screen. Google's Health Connect rules ask for every type the app can write here and in the
+         Play Health apps declaration, and Conduit asks Health Connect for a type only when a page
+         writes it. Settings > Health's own sharing stays read-only. -->
+    <uses-permission android:name="android.permission.health.WRITE_ACTIVE_CALORIES_BURNED" />
+    <uses-permission android:name="android.permission.health.WRITE_BASAL_BODY_TEMPERATURE" />
+    <uses-permission android:name="android.permission.health.WRITE_BASAL_METABOLIC_RATE" />
+    <uses-permission android:name="android.permission.health.WRITE_BLOOD_GLUCOSE" />
+    <uses-permission android:name="android.permission.health.WRITE_BLOOD_PRESSURE" />
+    <uses-permission android:name="android.permission.health.WRITE_BODY_FAT" />
+    <uses-permission android:name="android.permission.health.WRITE_BODY_TEMPERATURE" />
+    <uses-permission android:name="android.permission.health.WRITE_BODY_WATER_MASS" />
+    <uses-permission android:name="android.permission.health.WRITE_BONE_MASS" />
+    <uses-permission android:name="android.permission.health.WRITE_CERVICAL_MUCUS" />
+    <uses-permission android:name="android.permission.health.WRITE_DISTANCE" />
+    <uses-permission android:name="android.permission.health.WRITE_ELEVATION_GAINED" />
+    <uses-permission android:name="android.permission.health.WRITE_EXERCISE" />
+    <uses-permission android:name="android.permission.health.WRITE_FLOORS_CLIMBED" />
+    <uses-permission android:name="android.permission.health.WRITE_HEART_RATE" />
+    <uses-permission android:name="android.permission.health.WRITE_HEART_RATE_VARIABILITY" />
+    <uses-permission android:name="android.permission.health.WRITE_HEIGHT" />
+    <uses-permission android:name="android.permission.health.WRITE_HYDRATION" />
+    <uses-permission android:name="android.permission.health.WRITE_INTERMENSTRUAL_BLEEDING" />
+    <uses-permission android:name="android.permission.health.WRITE_LEAN_BODY_MASS" />
+    <uses-permission android:name="android.permission.health.WRITE_MENSTRUATION" />
+    <uses-permission android:name="android.permission.health.WRITE_MINDFULNESS" />
+    <uses-permission android:name="android.permission.health.WRITE_NUTRITION" />
+    <uses-permission android:name="android.permission.health.WRITE_OVULATION_TEST" />
+    <uses-permission android:name="android.permission.health.WRITE_OXYGEN_SATURATION" />
+    <uses-permission android:name="android.permission.health.WRITE_PLANNED_EXERCISE" />
+    <uses-permission android:name="android.permission.health.WRITE_POWER" />
+    <uses-permission android:name="android.permission.health.WRITE_RESPIRATORY_RATE" />
+    <uses-permission android:name="android.permission.health.WRITE_RESTING_HEART_RATE" />
+    <uses-permission android:name="android.permission.health.WRITE_SEXUAL_ACTIVITY" />
+    <uses-permission android:name="android.permission.health.WRITE_SKIN_TEMPERATURE" />
+    <uses-permission android:name="android.permission.health.WRITE_SLEEP" />
+    <uses-permission android:name="android.permission.health.WRITE_SPEED" />
+    <uses-permission android:name="android.permission.health.WRITE_STEPS" />
+    <uses-permission android:name="android.permission.health.WRITE_TOTAL_CALORIES_BURNED" />
+    <uses-permission android:name="android.permission.health.WRITE_VO2_MAX" />
+    <uses-permission android:name="android.permission.health.WRITE_WEIGHT" />
+    <uses-permission android:name="android.permission.health.WRITE_WHEELCHAIR_PUSHES" />
+
     <!-- The composer's Camera item: the system camera app, where there is one. -->
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <queries>
@@ -87,6 +148,10 @@
         <package android:name="com.google.android.apps.healthdata" />
         <intent>
             <action android:name="android.media.action.IMAGE_CAPTURE" />
+        </intent>
+        <!-- Recording a video for a mini app's file input (ACTION_VIDEO_CAPTURE), to grant the camera app the file to write. -->
+        <intent>
+            <action android:name="android.media.action.VIDEO_CAPTURE" />
         </intent>
         <!-- Dictation: the phone's speech recognition service (needed to see it on Android 11+). -->
         <intent>
@@ -178,6 +243,33 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
             <!-- The share sheet: text, links, pictures and files go into a new chat's composer. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/*" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="video/*" />
+                <data android:mimeType="application/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="video/*" />
+                <data android:mimeType="application/*" />
+                <data android:mimeType="text/*" />
+            </intent-filter>
+        </activity>
+
+        <!-- A share sent to a mini app: lists the saved apps that asked to receive
+             shares, and opens the one picked with what was shared. -->
+        <activity
+            android:name=".launch.MiniAppShareActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:label="@string/mini_app_share_label"
+            android:theme="@style/Theme.Conduit.Translucent">
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -300,6 +392,12 @@
             android:documentLaunchMode="intoExisting"
             android:theme="@style/Theme.Conduit"
             android:windowSoftInputMode="adjustResize" />
+
+        <!-- The scanner a mini app opens with hermes.device.scan(). -->
+        <activity
+            android:name=".launch.MiniAppScanActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Conduit" />
 
         <!-- Health Connect's "see how this app uses your data" (Android 14 and newer): opens Settings > Health. -->
         <activity-alias
