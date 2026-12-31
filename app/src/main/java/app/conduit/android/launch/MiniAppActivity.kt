@@ -90,9 +90,13 @@ class MiniAppActivity : Activity() {
         super.onCreate(savedInstanceState)
         val uri = intent?.data
         val wanted = parseInstance(uri)
-        val record = MiniAppStore.get(this, parseLink(uri).orEmpty())?.takeIf { wanted == null || it.instance == wanted }
+        val slot = parseLink(uri)?.let { MiniAppStore.slot(this, it) }
+        val record = (slot as? MiniAppStore.Slot.Saved)?.record?.takeIf { wanted == null || it.instance == wanted }
         if (record == null) {
-            Toast.makeText(this, tr("This app was removed"), Toast.LENGTH_LONG).show()
+            val reason =
+                if (slot == MiniAppStore.Slot.Unreadable) tr("Conduit can't read this app right now. Try again.")
+                else tr("This app was removed")
+            Toast.makeText(this, reason, Toast.LENGTH_LONG).show()
             finishAndRemoveTask()
             return
         }
@@ -142,12 +146,16 @@ class MiniAppActivity : Activity() {
     /**
      * The icon or card opened this app again while its task was alive
      * (`documentLaunchMode="intoExisting"`): reload, since the page may have
-     * been updated or removed meanwhile.
+     * been updated or removed meanwhile. While its file can't be read, the
+     * page stays as it is unless App Lock is on: a reload would only close it.
      */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        recreate()
+        val keep = loaded?.let {
+            MiniAppStore.slot(this, it.id) == MiniAppStore.Slot.Unreadable && !MiniAppAsk.locked(application as ConduitApp, it)
+        }
+        if (keep != true) recreate()
     }
 
     override fun onDestroy() {
@@ -254,7 +262,10 @@ class MiniAppActivity : Activity() {
     /** Closes the runner if its app was removed or replaced, and reloads it if its page changed. */
     private fun checkStillCurrent() {
         val shown = loaded ?: return
-        val now = MiniAppStore.get(this, shown.id)
+        val slot = MiniAppStore.slot(this, shown.id)
+        // It may still be saved, so what the person is doing in it stays open.
+        if (slot == MiniAppStore.Slot.Unreadable) return
+        val now = (slot as? MiniAppStore.Slot.Saved)?.record
         when {
             now == null || now.instance != shown.instance -> finishAndRemoveTask()
             now.spec.html != shown.spec.html -> recreate()

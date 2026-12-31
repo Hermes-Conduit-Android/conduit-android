@@ -20,6 +20,7 @@ object GptLiveInstructions {
         answerLength: LiveAnswerLength,
         languageName: String?,
         pendingPictureKind: SharedPictureKind? = null,
+        callBlock: String = "",
     ): String {
         val rules = """
 [Conduit voice app rules. You are the voice of the user's Hermes agent, speaking with them through the Conduit Android app. This is speech, not text: talk naturally, in full spoken sentences.
@@ -30,7 +31,7 @@ Never approve, deny, or answer anything on Hermes' behalf yourself. If Hermes ne
 Only say you'll do, check or look into something in a turn where you delegate it: saying so starts nothing, only the delegation does.
 When the user says goodbye to you, even at the end of a longer sentence (not a goodbye to someone or something else), or asks to end, hang up or close the call, say a short goodbye, then delegate "End call:": Conduit closes the call. Never say the marker aloud.]
 """.trim()
-        return rules + personaBlock(personality) + pictureBlock(pendingPictureKind) + GeminiLiveInstructions.languageRule(languageName)
+        return rules + personaBlock(personality) + pictureBlock(pendingPictureKind) + callBlock + GeminiLiveInstructions.languageRule(languageName)
     }
 
     private fun personaBlock(personality: String?): String {

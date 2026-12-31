@@ -20,6 +20,20 @@ import org.robolectric.shadows.ShadowMediaPlayer
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
 class ReplySpeakerTest {
+    @Test fun `the phone only stands in for a remote voice`() {
+        val speaker = ReplySpeaker(RuntimeEnvironment.getApplication()) { null }
+        try {
+            for (output in VoiceSpeechOutput.entries) {
+                speaker.beginStream(output, rate = 1f) {}
+                assertEquals(output.takeUnless { it == VoiceSpeechOutput.OnDevice }, speaker.fallbackFor)
+                speaker.stop()
+                assertEquals(null, speaker.fallbackFor)
+            }
+        } finally {
+            speaker.shutdown()
+        }
+    }
+
     @Test fun `beginStream keeps the live stream open across appended chunks`() {
         val app = RuntimeEnvironment.getApplication()
         var outcome: Outcome? = null

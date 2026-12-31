@@ -129,6 +129,17 @@ class ChatDeviceSettingsTest {
     }
 
     @Test
+    fun `a collapsed reply with CRLF line endings cuts on a line break`() {
+        val text = (1..40).joinToString("\r\n") { "line $it" }
+        val shown = ChatLongReplies.firstLines(text, 15)
+        assertEquals(15, ChatLongReplies.lineCount(shown))
+        assertFalse(shown.contains('\r'))
+        assertEquals(15, shown.lines().size)
+        assertEquals("line 1", shown.lines().first())
+        assertEquals("line 15", shown.lines().last())
+    }
+
+    @Test
     fun `line counting treats a trailing newline as the end of the last line`() {
         assertEquals(0, ChatLongReplies.lineCount(""))
         assertEquals(1, ChatLongReplies.lineCount("one line"))
