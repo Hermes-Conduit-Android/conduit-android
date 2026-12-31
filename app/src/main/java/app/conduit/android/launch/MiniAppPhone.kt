@@ -129,7 +129,11 @@ internal class MiniAppPhone(private val activity: Activity) {
         try {
             when (action) {
                 ANSWER -> telecom.acceptRingingCall()
-                END -> if (!telecom.endCall()) throw MiniAppRefusal(tr("There's no call to end."))
+                END -> {
+                    // endCall arrived in Android 9 (API 28); older versions have no way to end a call.
+                    if (Build.VERSION.SDK_INT < 28) throw MiniAppRefusal(tr("Ending a call needs Android 9 or newer."))
+                    if (!telecom.endCall()) throw MiniAppRefusal(tr("There's no call to end."))
+                }
                 else -> throw MiniAppRefusal(tr("Say whether to answer or end the call."))
             }
         } catch (_: SecurityException) {

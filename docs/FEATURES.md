@@ -983,7 +983,8 @@ page gets is what the phone has, and an allowed app can send it on:
   allow**. Receiving texts works only once Android lets Conduit have them (see
   below).
 - `hermes.device.callPlace({ number })` places a call, asking every time until
-  **Always allow**; `callAnswer` answers or ends the current call;
+  **Always allow**; `callAnswer` answers or ends the current call (ending needs
+  Android 9 or newer);
   `phone` gives the call state, SIM state, network and the phone's own number.
 - `hermes.device.callLog()` lists the call log; `callLogAdd` adds an entry and
   `callLogDelete` removes one, asking every time until **Always allow**.

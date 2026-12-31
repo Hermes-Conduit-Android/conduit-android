@@ -361,6 +361,16 @@ class MiniAppPhoneTest {
         refused(replies.single(), "Say whether to answer or end the call.")
     }
 
+    @Test @Config(sdk = [26])
+    fun endingACallIsRefusedBeforeAndroid9() {
+        val activity = runningApp()
+        allow(MiniAppFeature.CALL_ANSWER)
+        grantAndroid(Manifest.permission.ANSWER_PHONE_CALLS)
+        activity.page("""{"id":"1","device":"callAnswer","options":{"action":"end"}}""")
+        waitUntil { replies.size == 1 }
+        refused(replies.single(), "Ending a call needs Android 9 or newer.")
+    }
+
     @Test
     fun phoneGivesStateNetworkAndNumber() {
         val activity = runningApp()
