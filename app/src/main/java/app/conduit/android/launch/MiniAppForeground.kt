@@ -72,6 +72,7 @@ object MiniAppForeground {
         val intent = Intent(context, MiniAppForegroundService::class.java)
             .putExtra(MiniAppForegroundService.EXTRA_ID, shown.id)
             .putExtra(MiniAppForegroundService.EXTRA_INSTANCE, shown.instance)
+            .putExtra(MiniAppForegroundService.EXTRA_FEATURE, shown.feature.id)
             .putExtra(MiniAppForegroundService.EXTRA_TITLE, shown.title)
             .putExtra(MiniAppForegroundService.EXTRA_BODY, shown.body)
         ContextCompat.startForegroundService(context, intent)
@@ -144,11 +145,19 @@ class MiniAppForegroundService : Service() {
         }
         // Android 8+ ends the process when a service started for the foreground is stopped
         // before it has promoted itself, so every path promotes first and stops after.
+        val feature = intent?.getStringExtra(EXTRA_FEATURE)?.let { id -> MiniAppFeature.entries.firstOrNull { it.id == id } }
+        val location = feature == MiniAppFeature.BACKGROUND_LOCATION
         val entered = runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                startForeground(NOTIFICATION_ID, builder.build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-            } else {
-                startForeground(NOTIFICATION_ID, builder.build())
+            when {
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE -> startForeground(
+                    NOTIFICATION_ID,
+                    builder.build(),
+                    if (location) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
+                )
+                // A location foreground service on Android 10 to 13 needs its type too.
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && location ->
+                    startForeground(NOTIFICATION_ID, builder.build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
+                else -> startForeground(NOTIFICATION_ID, builder.build())
             }
         }.isSuccess
         if (!entered || !MiniAppForeground.promoted(live)) {
@@ -177,6 +186,7 @@ class MiniAppForegroundService : Service() {
     companion object {
         const val EXTRA_ID = "app.conduit.android.miniapp.FGS_ID"
         const val EXTRA_INSTANCE = "app.conduit.android.miniapp.FGS_INSTANCE"
+        const val EXTRA_FEATURE = "app.conduit.android.miniapp.FGS_FEATURE"
         const val EXTRA_TITLE = "app.conduit.android.miniapp.FGS_TITLE"
         const val EXTRA_BODY = "app.conduit.android.miniapp.FGS_BODY"
         const val NOTIFICATION_ID = 47121

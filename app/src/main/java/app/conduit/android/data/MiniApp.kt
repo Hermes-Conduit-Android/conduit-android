@@ -97,6 +97,8 @@ enum class MiniAppFeature(
     val keptWhenLeft: Boolean = false,
     /** What the page reads or does here it could send to the internet. */
     val sharesData: Boolean = false,
+    /** Several calls of this feature may run at once (up to the page's limit); otherwise a new call ends the last. */
+    val multiple: Boolean = false,
 ) {
     BRIGHTNESS("brightness"),
     SCAN("scan"),
@@ -104,6 +106,9 @@ enum class MiniAppFeature(
     MICROPHONE("microphone", web = true, api = emptyList()),
     LOCATION("location", web = true),
     PRECISE_LOCATION("preciseLocation", web = true),
+    BACKGROUND_LOCATION("backgroundLocation", keptWhenLeft = true),
+    GEOFENCE("geofence", keptWhenLeft = true, multiple = true),
+    RAW_GNSS("rawGnss", api = listOf("gnss", "nmea")),
     NOTIFY("notify", api = listOf("notify", "dismiss")),
     REMIND("remind", api = listOf("remind", "cancelReminder")),
     REFRESH("refresh", api = listOf("refresh", "cancelRefresh")),
@@ -133,6 +138,9 @@ enum class MiniAppFeature(
         MICROPHONE -> tr("Use the microphone")
         LOCATION -> tr("See your approximate location")
         PRECISE_LOCATION -> tr("See your precise location")
+        BACKGROUND_LOCATION -> tr("See your location while the app is in the background")
+        GEOFENCE -> tr("Be told when you arrive at or leave a place")
+        RAW_GNSS -> tr("Read raw satellite data from the phone")
         NOTIFY -> tr("Show notifications")
         REMIND -> tr("Set reminders")
         REFRESH -> tr("Refresh in the background")
@@ -178,6 +186,9 @@ object MiniAppLimits {
     const val MAX_REMINDER_ID = 32
     const val MAX_REMINDER_AHEAD_MS = 366L * 24 * 60 * 60 * 1000
     const val MAX_NOTIFICATIONS_READ = 50
+    /** A watched place's smallest and largest circle, in metres. */
+    const val MIN_GEOFENCE_RADIUS = 50
+    const val MAX_GEOFENCE_RADIUS = 5_000
 }
 
 object MiniAppParse {

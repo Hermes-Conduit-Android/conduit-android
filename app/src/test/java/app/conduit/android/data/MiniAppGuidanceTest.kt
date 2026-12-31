@@ -117,7 +117,9 @@ class MiniAppGuidanceTest {
             "hermes.device.notify", "hermes.device.dismiss", "hermes.device.remind", "hermes.device.cancelReminder",
             "hermes.device.refresh", "hermes.device.cancelRefresh", "hermes.device.background", "hermes.device.foreground",
             "hermes.device.overlay", "hermes.device.notifications", "hermes.device.dnd",
+            "hermes.device.gnss", "hermes.device.nmea", "hermes.device.backgroundLocation", "hermes.device.geofence",
             "fullScreen: true", "exact: true", "'notify'", "'refresh'", "'overlay'", "'dnd'",
+            "'rawGnss'", "'backgroundLocation'", "'geofence'",
         )) {
             assertTrue(part, part in guide)
         }

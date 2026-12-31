@@ -32,8 +32,10 @@ object MiniAppScheduling {
                 MiniAppRefresh.cancel(context, record.instance)
                 MiniAppStore.setRefresh(context, record.id, record.instance, 0)
             }
-            MiniAppFeature.BACKGROUND, MiniAppFeature.FOREGROUND ->
+            MiniAppFeature.BACKGROUND, MiniAppFeature.FOREGROUND, MiniAppFeature.BACKGROUND_LOCATION ->
                 MiniAppForeground.stop(context, record, feature)
+            MiniAppFeature.GEOFENCE ->
+                MiniAppGeofences.forget(context, record.id, record.instance)
             else -> Unit
         }
     }
@@ -49,6 +51,7 @@ object MiniAppScheduling {
     fun forget(context: Context, id: String, instance: String) {
         MiniAppRefresh.cancel(context, instance)
         MiniAppForeground.stopForApp(context, id, instance)
+        MiniAppGeofences.forget(context, id, instance)
         MiniAppNotify.forget(context, instance)
     }
 }
