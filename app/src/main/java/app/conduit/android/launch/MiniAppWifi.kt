@@ -46,27 +46,61 @@ import org.json.JSONObject
 @SuppressLint("MissingPermission")
 internal class MiniAppWifi(
     private val activity: Activity,
-    /** The network names this mini app suggested: Android keeps Conduit's suggestions as one list, so Conduit keeps each app's own. */
+    /** The networks this mini app suggested (name and security together): Android keeps Conduit's suggestions as one list, so Conduit keeps each app's own. */
     private val suggested: () -> List<String> = { emptyList() },
-    private val saveSuggested: (List<String>) -> Unit = {},
+    /** Saves the app's suggestions; false when the store couldn't write. */
+    private val saveSuggested: (List<String>) -> Boolean = { true },
+    /** Whether another mini app already suggested this network and security. */
+    private val otherSuggestion: (String) -> Boolean = { false },
 ) {
     private val main = Handler(Looper.getMainLooper())
+    private val suggestLock = Any()
+    private var p2p: WifiP2pManager.Channel? = null
 
-    /** How to end the Wi-Fi Direct call now waiting, while the app is on screen. */
-    private var pendingCancel: ((String) -> Unit)? = null
+    /** How to end each Wi-Fi Direct call still waiting, while the app is on screen. */
+    private var pending: List<(String) -> Unit> = emptyList()
 
-    /** Ends a Wi-Fi Direct call still waiting, telling the page [reason]. */
-    fun cancelPending(reason: String) {
-        val cancel = synchronized(this) { pendingCancel.also { pendingCancel = null } }
-        cancel?.invoke(reason)
+    /** Why Wi-Fi Direct calls are refused now: the app left or lost the permission; null when they may run. */
+    private var blocked: String? = null
+
+    /** The app is back on screen: Wi-Fi Direct calls may run again. */
+    fun resume() {
+        synchronized(this) { blocked = null }
+    }
+
+    /** Ends every Wi-Fi Direct call still waiting, telling the page [reason]; with [blockNew], later ones are refused too until [resume]. */
+    fun cancelPending(reason: String, blockNew: Boolean = false) {
+        val waiting = synchronized(this) {
+            if (blockNew) blocked = reason
+            pending.also { pending = emptyList() }
+        }
+        waiting.forEach { it(reason) }
     }
 
     private fun hold(cancel: (String) -> Unit) {
-        synchronized(this) { pendingCancel = cancel }
+        synchronized(this) { pending = pending + cancel }
     }
 
     private fun release(cancel: (String) -> Unit) {
-        synchronized(this) { if (pendingCancel === cancel) pendingCancel = null }
+        synchronized(this) { pending = pending.filter { it !== cancel } }
+    }
+
+    /** One Wi-Fi Direct channel for this page; closing it ends its Wi-Fi Direct use. */
+    private fun channelFor(manager: WifiP2pManager): WifiP2pManager.Channel {
+        p2p?.let { return it }
+        val fresh = runCatching { manager.initialize(activity.applicationContext, Looper.getMainLooper(), null) }.getOrNull()
+        if (fresh == null) {
+            // initialize returns null when the service refuses; don't keep it.
+            throw MiniAppRefusal(tr("This phone can't use Wi-Fi Direct."))
+        }
+        p2p = fresh
+        return fresh
+    }
+
+    /** The page is gone: closes this page's Wi-Fi Direct channel. */
+    fun close() {
+        val channel = synchronized(this) { p2p.also { p2p = null } }
+        if (channel != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) runCatching { channel.close() }
     }
 
     suspend fun wifi(options: JSONObject): JSONObject = withContext(Dispatchers.Default) {
@@ -79,13 +113,13 @@ internal class MiniAppWifi(
     }
 
     suspend fun wifiDirect(options: JSONObject): JSONObject = withContext(Dispatchers.Main) {
+        synchronized(this@MiniAppWifi) { blocked }?.let { throw MiniAppRefusal(it) }
         val op = options.optString("op").ifEmpty { "peers" }
         if (op == "state") return@withContext JSONObject().put("enabled", wifiManager()?.isWifiEnabled ?: false)
         val address = if (op == "connect") address(options) else null
         val manager = runCatching { activity.applicationContext.getSystemService(WifiP2pManager::class.java) }.getOrNull()
             ?: throw MiniAppRefusal(tr("This phone can't use Wi-Fi Direct."))
-        val channel = runCatching { manager.initialize(activity.applicationContext, Looper.getMainLooper(), null) }.getOrNull()
-            ?: throw MiniAppRefusal(tr("This phone can't use Wi-Fi Direct."))
+        val channel = channelFor(manager)
         when (op) {
             "peers" -> JSONObject().put("items", JSONArray(peers(manager, channel).map(::peer)))
             "group" -> groupJson(group(manager, channel))
@@ -326,44 +360,68 @@ internal class MiniAppWifi(
     @RequiresApi(Build.VERSION_CODES.R)
     private fun suggestAdd(manager: WifiManager, options: JSONObject): JSONObject {
         val suggestion = suggestion(options)
-        val status = runCatching { manager.addNetworkSuggestions(listOf(suggestion)) }
-            .getOrElse { throw MiniAppRefusal(suggestionFailed) }
-        if (status == WifiManager.STATUS_NETWORK_SUGGESTIONS_SUCCESS) {
-            saveSuggested((suggested() + suggestion.ssid.orEmpty()).distinct())
+        val ssid = suggestion.ssid.orEmpty()
+        val mineKey = key(ssid, securityOf(options))
+        val cap = runCatching { manager.maxNumberOfNetworkSuggestionsPerApp }.getOrDefault(100)
+        synchronized(suggestLock) {
+            val mine = suggested()
+            if (otherSuggestion(mineKey)) throw MiniAppRefusal(tr("Another mini app already suggested that network."))
+            if (mineKey !in mine && mine.size >= cap) {
+                throw MiniAppRefusal(tr("This app has suggested as many networks as the phone allows."))
+            }
+            val status = runCatching { manager.addNetworkSuggestions(listOf(suggestion)) }
+                .getOrElse { throw MiniAppRefusal(suggestionFailed) }
+            if (status != WifiManager.STATUS_NETWORK_SUGGESTIONS_SUCCESS) throw MiniAppRefusal(suggestionFailure(status))
+            if (!saveSuggested((mine + mineKey).distinct())) {
+                // Android took it: take it back so what the app lists is what Android holds.
+                runCatching { manager.removeNetworkSuggestions(listOf(suggestion)) }
+                throw MiniAppRefusal(tr("Couldn't save that suggestion. Try again."))
+            }
             return JSONObject().put("added", true)
         }
-        throw MiniAppRefusal(suggestionFailure(status))
     }
 
     @RequiresApi(Build.VERSION_CODES.R)
     private fun suggestRemove(manager: WifiManager, options: JSONObject): JSONObject {
         val ssid = options.optString("ssid")
         if (ssid.isEmpty()) throw MiniAppRefusal(tr("Give the network's name."))
-        // Only what this mini app suggested: Android's list belongs to Conduit as a whole.
-        val mine = suggested()
-        if (ssid !in mine) throw MiniAppRefusal(tr("This app hasn't suggested that network."))
-        // Android matches a suggestion by its whole detail (security too), so remove the one it has stored.
-        val stored = runCatching { manager.networkSuggestions }.getOrNull().orEmpty().firstOrNull { it.ssid == ssid }
-        if (stored == null) {
-            saveSuggested(mine - ssid)
-            throw MiniAppRefusal(tr("This app hasn't suggested that network."))
-        }
-        val status = runCatching { manager.removeNetworkSuggestions(listOf(stored)) }
-            .getOrElse { throw MiniAppRefusal(suggestionFailed) }
-        if (status == WifiManager.STATUS_NETWORK_SUGGESTIONS_SUCCESS) {
-            saveSuggested(mine - ssid)
+        synchronized(suggestLock) {
+            // Only what this mini app suggested, by network and security: Android's list belongs to Conduit as a whole.
+            val mine = suggested()
+            val mineKeys = mine.filter { ssidOf(it) == ssid }.toSet()
+            if (mineKeys.isEmpty()) throw MiniAppRefusal(tr("This app hasn't suggested that network."))
+            // Android's stored list doesn't say which security a suggestion uses, so match its name.
+            val stored = runCatching { manager.networkSuggestions }.getOrNull().orEmpty()
+                .filter { it.ssid.orEmpty() == ssid }
+            if (stored.isEmpty()) {
+                saveSuggested((mine - mineKeys).distinct())
+                throw MiniAppRefusal(tr("This app hasn't suggested that network."))
+            }
+            val status = runCatching { manager.removeNetworkSuggestions(stored) }
+                .getOrElse { throw MiniAppRefusal(suggestionFailed) }
+            if (status != WifiManager.STATUS_NETWORK_SUGGESTIONS_SUCCESS) throw MiniAppRefusal(suggestionFailure(status))
+            if (!saveSuggested((mine - mineKeys).distinct())) throw MiniAppRefusal(tr("Couldn't save that change. Try again."))
             return JSONObject().put("removed", true)
         }
-        throw MiniAppRefusal(suggestionFailure(status))
     }
 
     @RequiresApi(Build.VERSION_CODES.R)
     private fun suggestList(manager: WifiManager): JSONObject {
         val items = JSONArray()
-        val mine = suggested().toSet()
-        val known = runCatching { manager.networkSuggestions }.getOrNull().orEmpty().filter { it.ssid in mine }
+        val names = suggested().map(::ssidOf).toSet()
+        val known = runCatching { manager.networkSuggestions }.getOrNull().orEmpty().filter { it.ssid.orEmpty() in names }
         known.forEach { items.put(JSONObject().put("ssid", it.ssid.orEmpty()).put("secured", it.passphrase != null)) }
         return JSONObject().put("items", items)
+    }
+
+    private fun key(ssid: String, security: String): String = ssid + SEP + security
+
+    private fun ssidOf(key: String): String = key.substringBefore(SEP)
+
+    private fun securityOf(options: JSONObject): String = when {
+        options.optString("passphrase").isEmpty() -> OPEN
+        options.optBoolean("wpa3") -> WPA3
+        else -> WPA2
     }
 
     @RequiresApi(Build.VERSION_CODES.R)
@@ -391,6 +449,10 @@ internal class MiniAppWifi(
         const val STATE = "state"
         const val MAX_NETWORKS = 50
         const val MAX_SSID = 32
+        private const val OPEN = "open"
+        private const val WPA2 = "wpa2"
+        private const val WPA3 = "wpa3"
+        private const val SEP = "\u0001"
         private const val WAIT_MS = 5000L
         private const val INVALID_NETWORK = -1
         private const val PLACEHOLDER_BSSID = "02:00:00:00:00:00"

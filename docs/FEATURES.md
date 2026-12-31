@@ -983,7 +983,8 @@ page gets is what the phone has, and an allowed app can send it on:
   allow**. Receiving texts works only once Android lets Conduit have them (see
   below).
 - `hermes.device.callPlace({ number })` places a call, asking every time until
-  **Always allow**; `callAnswer` answers or ends the current call;
+  **Always allow**; `callAnswer` answers or ends the current call (ending needs
+  Android 9 or newer);
   `phone` gives the call state, SIM state, network and the phone's own number.
 - `hermes.device.callLog()` lists the call log; `callLogAdd` adds an entry and
   `callLogDelete` removes one, asking every time until **Always allow**.
@@ -1023,9 +1024,12 @@ asked for by name:
   (location on Android 12 and older).
 - `hermes.device.wifiSuggest({ op: 'add' | 'remove' | 'list', ssid, passphrase,
   open, wpa3 })` suggests networks Android may join when you are near them
-  (Android 11 and newer). A suggestion belongs to the app that added it;
-  another mini app can't list or remove it. Android's Wi-Fi settings show
-  whether Conduit may suggest networks.
+  (Android 11 and newer). A suggestion belongs to the app that added it: the
+  app's list is kept by network name and security, another mini app can't
+  remove it, and an identical suggestion from another app is refused. Listing
+  and removing use the network name, because Android doesn't say which security
+  a stored suggestion uses. Android's Wi-Fi settings show whether Conduit may
+  suggest networks.
 - `hermes.device.ir({ op: 'send' | 'carriers', carrierHz, pattern })` sends an
   infrared signal (an on/off pattern in milliseconds, starting and ending with
   on, under two seconds in all) and lists the frequencies the emitter

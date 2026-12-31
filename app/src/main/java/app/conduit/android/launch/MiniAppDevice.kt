@@ -78,16 +78,19 @@ internal class MiniAppDevice(
     private val asking = Mutex()
     private val running = mutableListOf<Running>()
     private val capture = MiniAppCapture(activity)
-    private val net by lazy { MiniAppNet(activity) }
-    private val wifi by lazy {
-        MiniAppWifi(
-            activity,
-            suggested = {
-                MiniAppStore.get(activity, loaded.id)?.takeIf { it.instance == loaded.instance }?.wifiSuggestions.orEmpty()
-            },
-            saveSuggested = { names -> MiniAppStore.setWifiSuggestions(activity, loaded.id, loaded.instance, names) },
-        )
-    }
+    private var netRef: MiniAppNet? = null
+    private val net get() = netRef ?: MiniAppNet(activity).also { netRef = it }
+    private var wifiRef: MiniAppWifi? = null
+    private val wifi get() = wifiRef ?: MiniAppWifi(
+        activity,
+        suggested = {
+            MiniAppStore.get(activity, loaded.id)?.takeIf { it.instance == loaded.instance }?.wifiSuggestions.orEmpty()
+        },
+        saveSuggested = { keys -> MiniAppStore.setWifiSuggestions(activity, loaded.id, loaded.instance, keys) },
+        otherSuggestion = { key -> MiniAppStore.wifiSuggestionOwner(activity, key, loaded.id) != null },
+    ).also { wifiRef = it }
+    /** Features the user allowed since this app opened; only these need blocking when taken back. */
+    private val everAllowed = mutableSetOf<MiniAppFeature>()
     private val infrared by lazy { MiniAppInfrared(activity) }
     private var inFront = false
     private var androidAnswer: CancellableContinuation<Unit>? = null
@@ -156,6 +159,7 @@ internal class MiniAppDevice(
         inFront = true
         capture.inFront = true
         net.resume()
+        wifi.resume()
         stopRevoked()
         running.toList().forEach(::resume)
     }
@@ -167,7 +171,7 @@ internal class MiniAppDevice(
         running.forEach(::pause)
         val away = tr("Open the app, then try again")
         net.cancelPending(away, blockNew = true)
-        wifi.cancelPending(away)
+        wifi.cancelPending(away, blockNew = true)
         if (capture.allowed.isEmpty()) return
         leaving = calls.launch {
             // Twice, for a camera that was only just opening.
@@ -192,15 +196,21 @@ internal class MiniAppDevice(
     fun close() {
         reset()
         capture.close()
-        net.close()
+        netRef?.close()
+        wifiRef?.close()
     }
 
     /** Ends what the user no longer allows. */
     fun stopRevoked() {
         for (one in running.toList()) lost(one.feature)?.let { fail(one, failure(one.call, it)) }
-        lost(MiniAppFeature.LOCAL_NETWORK)?.let { net.cancelPending(it) }
-        (lost(MiniAppFeature.WIFI_DIRECT) ?: lost(MiniAppFeature.WIFI))?.let { wifi.cancelPending(it) }
-        if (capture.allowed.any { lost(it) != null } && capture.isOn()) reload()
+        lost(MiniAppFeature.LOCAL_NETWORK)?.let {
+            if (MiniAppFeature.LOCAL_NETWORK in everAllowed) netRef?.cancelPending(it, blockNew = true)
+        }
+        lost(MiniAppFeature.WIFI_DIRECT)?.let {
+            if (MiniAppFeature.WIFI_DIRECT in everAllowed) wifiRef?.cancelPending(it, blockNew = true)
+        }
+        // A camera or microphone the page holds a grant for reloads the page, so a stream that is still opening can't go on.
+        if (capture.allowed.any { lost(it) != null }) reload()
     }
 
     /** Why the page may not save, share or read files now, or null. Saving and sharing ask the user where, so they need no yes of their own. */
@@ -266,7 +276,6 @@ internal class MiniAppDevice(
             if (!inFront) return tr("Open the app, then try again")
             unusable()?.let { return it }
             missing(activity, feature)?.let { return it }
-            if (feature == MiniAppFeature.ALL_FILES) allFilesRefusal()?.let { return it }
             when (answer(feature)) {
                 false -> return notAllowed()
                 null -> {
@@ -276,6 +285,8 @@ internal class MiniAppDevice(
                     if (!saved) return tr("Couldn’t save that change. Try again.")
                 }
                 true -> {
+                    everAllowed += MiniAppFeature.canonical(feature)
+                    if (feature == MiniAppFeature.ALL_FILES) allFilesRefusal()?.let { return it }
                     val needed = androidNeeded(MiniAppFeature.canonical(feature)) ?: return null
                     val held = if (needed.all) needed.permissions.all(::granted) else needed.permissions.any(::granted)
                     if (askedAndroid || held) return if (held) null else androidRefused(MiniAppFeature.canonical(feature))
@@ -348,7 +359,7 @@ internal class MiniAppDevice(
         runCatching {
             activity.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + activity.packageName)))
         }
-        return tr("Allow restricted settings for Conduit in Settings, then try again.")
+        return tr("Turn on access for Conduit in Settings. If Android says it's restricted, allow restricted settings for Conduit first.")
     }
 
     private fun granted(permission: String) = activity.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED

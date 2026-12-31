@@ -162,6 +162,8 @@ internal class MiniAppNet(private val activity: Activity) {
         val encoding = encoding(options)
         val timeout = options.optInt("timeoutMs", 3000).coerceIn(100, 15_000)
         val limit = options.optInt("maxBytes", MAX_BYTES).coerceIn(1, MAX_BYTES)
+        // Decoded before anything opens, so bad data never reaches the network.
+        val payload = if (options.has("data")) decode(options.optString("data"), encoding) else null
         val received = ByteArrayOutputStream()
         val socket = Socket()
         if (!register(socket)) {
@@ -172,8 +174,8 @@ internal class MiniAppNet(private val activity: Activity) {
             socket.use { open ->
                 open.connect(InetSocketAddress(host, port), timeout)
                 socket.soTimeout = timeout
-                if (options.has("data")) {
-                    open.getOutputStream().write(decode(options.optString("data"), encoding))
+                if (payload != null) {
+                    open.getOutputStream().write(payload)
                     open.getOutputStream().flush()
                 }
                 val input = open.getInputStream()

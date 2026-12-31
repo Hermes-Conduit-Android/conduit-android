@@ -205,7 +205,7 @@ class MiniAppPhoneTest {
         assertEquals(listOf(Manifest.permission.READ_SMS), asked.requestedPermissions.toList())
         activity.onRequestPermissionsResult(MiniAppDevice.REQUEST_PERMISSION, asked.requestedPermissions, intArrayOf(PackageManager.PERMISSION_DENIED))
         waitUntil { replies.size == 1 }
-        refused(replies.single(), "Allow restricted settings for Conduit in Settings, then try again.")
+        refused(replies.single(), "Turn on access for Conduit in Settings. If Android says it's restricted, allow restricted settings for Conduit first.")
         assertEquals(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, shadowOf(activity).nextStartedActivity.action)
 
         // Once Android allows it, the list comes through.
@@ -359,6 +359,16 @@ class MiniAppPhoneTest {
         activity.page("""{"id":"2","device":"callAnswer","options":{"action":"later"}}""")
         waitUntil { replies.size == 1 }
         refused(replies.single(), "Say whether to answer or end the call.")
+    }
+
+    @Test @Config(sdk = [26])
+    fun endingACallIsRefusedBeforeAndroid9() {
+        val activity = runningApp()
+        allow(MiniAppFeature.CALL_ANSWER)
+        grantAndroid(Manifest.permission.ANSWER_PHONE_CALLS)
+        activity.page("""{"id":"1","device":"callAnswer","options":{"action":"end"}}""")
+        waitUntil { replies.size == 1 }
+        refused(replies.single(), "Ending a call needs Android 9 or newer.")
     }
 
     @Test
