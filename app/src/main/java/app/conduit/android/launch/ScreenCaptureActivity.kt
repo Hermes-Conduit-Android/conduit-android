@@ -26,6 +26,7 @@ import app.conduit.android.data.AttachmentStaging
 import app.conduit.android.data.ChatDeviceSettings
 import app.conduit.android.data.CopyOutcome
 import app.conduit.android.data.StageResult
+import app.conduit.android.data.PhonePermissionCopy
 import app.conduit.android.data.tr
 import app.conduit.android.ui.AppLanguageController
 import kotlinx.coroutines.Dispatchers
@@ -189,6 +190,7 @@ class ScreenCaptureActivity : ComponentActivity() {
                 finishNoAnimation()
             }
         } else {
+            Toast.makeText(applicationContext, PhonePermissionCopy.screenCapture(), Toast.LENGTH_LONG).show()
             finishNoAnimation()
         }
     }

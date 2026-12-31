@@ -1,6 +1,7 @@
 package app.conduit.android.ui
 
 import app.conduit.android.data.tr
+import app.conduit.android.data.PhonePermissionCopy
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
@@ -183,7 +184,7 @@ fun rememberComposerDictation(
 }
 
 private val MICROPHONE_DENIED: String
-    get() = tr("Dictation needs microphone access. You can allow it in Settings.")
+    get() = PhonePermissionCopy.dictation()
 
 private fun hasMicrophone(context: Context): Boolean =
     ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED

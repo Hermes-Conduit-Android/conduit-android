@@ -74,6 +74,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.conduit.android.ConduitApp
 import app.conduit.android.data.NotifierPluginCapabilities
+import app.conduit.android.data.PhonePermissionCopy
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
 import app.conduit.android.phone.PhoneCalendarAccess
@@ -180,14 +181,22 @@ fun PhoneSettingsScreen(
     }
     val requestReadContacts = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         controller.refreshUiState()
-        if (granted && prefs.isOn && prefs.contacts) controller.syncNow()
+        if (!granted) {
+            permissionError = PhonePermissionCopy.contacts()
+        } else {
+            permissionError = null
+            if (prefs.isOn && prefs.contacts) controller.syncNow()
+        }
     }
     val requestWriteContacts = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         controller.refreshUiState()
         if (controller.contactsSource.access.canWrite) {
+            permissionError = null
             val next = draft.copy(contacts = true, contactsEdit = true)
             draft = next
             if (prefs.isOn) controller.updatePreferences(next)
+        } else {
+            permissionError = PhonePermissionCopy.contacts()
         }
     }
 
@@ -195,7 +204,7 @@ fun PhoneSettingsScreen(
         val target = pendingApply ?: return@rememberLauncherForActivityResult
         pendingApply = null
         if (target.calendar != PhoneCalendarAccess.OFF && !PhoneSettingsText.permissionsFor(target.calendar).all { grants[it] == true }) {
-            permissionError = tr("Conduit doesn't have access to your calendar. Allow it in Android Settings.")
+            permissionError = PhonePermissionCopy.calendar()
             if (prefs.isOn) draft = prefs
             return@rememberLauncherForActivityResult
         }

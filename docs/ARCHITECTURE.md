@@ -212,7 +212,11 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
   host allowlist, honors ETags, and verifies SHA-256 before `ApkInstaller` runs. `ConduitApp` only triggers `onAppOpened()` and allows
   automatic install prompts (`canPromptForUpdates()`) while `MainActivity` is open and unlocked without `AssistantActivity` overlaid.
 - **Chat format guides.** `ChatGuidance` chooses the widget or mini app
-  guide from the user's own words and the latest matching assistant reply.
+  guide from the user's own words and the latest matching assistant reply,
+  and otherwise the phone access guide (`PhoneAccessGuidance`) when the turn
+  asks the phone to do something; its grant state comes from Android's
+  permission checks and the location, health and phone-sync controllers
+  (`ConduitApp.phoneAccessSnapshot`).
   `ChatViewModel` sends and stores the annotated turn. `MessageItem` strips
   the guide for display, copy, quote and edit. The widget settings page
   sends its spec and the same widget guide directly with a change request.

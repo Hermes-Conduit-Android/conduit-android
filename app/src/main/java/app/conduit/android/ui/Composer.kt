@@ -130,6 +130,7 @@ import app.conduit.android.data.ComposerAction
 import app.conduit.android.data.ComposerSendChoice
 import app.conduit.android.data.DiagLog
 import app.conduit.android.data.PastedText
+import app.conduit.android.data.PhonePermissionCopy
 import app.conduit.android.data.StageResult
 import app.conduit.android.data.attachmentSizeClass
 import app.conduit.android.data.composerSendChoices
@@ -862,7 +863,7 @@ private fun rememberAttachmentPickers(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
         val reportDenied = {
-            onAttachmentFailed(tr("Taking a photo or video needs camera access. You can allow it in Settings."))
+            onAttachmentFailed(PhonePermissionCopy.camera())
         }
         if (granted) startCamera(onDenied = reportDenied) else reportDenied()
     }

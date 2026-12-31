@@ -2924,6 +2924,31 @@ for it alone. It shows waiting events, the latest 50 events per page with
 page never opens a chat and lists only the current dashboard and profile's
 inbox.
 
+## What agents know about the phone
+
+When a message asks the phone to do something (where you are, a calendar, a
+reminder, alarm or timer, your contacts, the battery or Focus, a shortcut,
+a screen question, notifications, health), Conduit adds a short hidden
+note to that turn for the agent: what the phone can do and what you have
+allowed right now, from Android's own permission state and the switches in
+**Settings > Location**, **Settings > Health** and **Settings > Calendar &
+phone**. It never appears in your bubble, and it is left off turns that
+already carry a mini app or widget note. The note also gives the phone's
+ceiling: Conduit cannot tap other apps, read another app's screen or files,
+or close other apps, and a screen question reads only the screenshot you
+share with Ask Hermes About Screen. If you ask for something that is off,
+the agent is told to say plainly which permission is off and where to turn
+it on instead of claiming it was done.
+
+When a phone feature is refused for want of a permission, its message names
+the permission and where to allow it: voice and dictation say microphone, a
+photo or code scanner says camera, notifications say notifications, and
+contacts, calendar and location say their own; each points at **Settings >
+Permissions** (**Settings > Health** for Health Connect). **Settings >
+Location**, **Health** and **Calendar & phone** show their own notices while
+sharing is on, and a screen capture you cancel says it needs your permission
+in the prompt.
+
 ## Settings home and indexed search
 
 Settings home uses iOS's six-group layout with a pinned **Search settings** bar

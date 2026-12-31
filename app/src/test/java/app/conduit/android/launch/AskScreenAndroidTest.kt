@@ -335,6 +335,21 @@ class AskScreenAndroidTest {
     }
 
     @Test
+    fun aRefusedScreenCaptureSaysItNeedsPermission() {
+        ScreenCaptureActivity.signedInOverride = true
+        val activity = Robolectric.buildActivity(ScreenCaptureActivity::class.java, AskScreenIntent.captureIntent(app))
+            .create().start().get()
+        val asked = shadowOf(activity).nextStartedActivityForResult?.intent
+        assertNotNull("The screen capture prompt must open", asked)
+        shadowOf(activity).receiveResult(asked!!, Activity.RESULT_CANCELED, null)
+        assertEquals(
+            "Screen capture needs your permission. Tap Start now in the prompt to let Conduit see the screen.",
+            ShadowToast.getTextOfLatestToast(),
+        )
+        assertTrue("A refused screen capture finishes the activity", activity.isFinishing)
+    }
+
+    @Test
     fun screenCaptureActivityDoesNotReLaunchConsentOnRecreation() {
         ScreenCaptureActivity.signedInOverride = true
         val saved = Bundle().apply { putBoolean("consent_launched", true) }

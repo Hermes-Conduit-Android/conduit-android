@@ -6,6 +6,7 @@ import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -98,6 +99,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.conduit.android.ConduitApp
 import app.conduit.android.calls.AnsweredCall
 import app.conduit.android.data.Attachment
+import app.conduit.android.data.PhonePermissionCopy
 import app.conduit.android.data.tr
 import app.conduit.android.launch.PendingScreenshot
 import app.conduit.android.launch.PendingVoiceLaunch
@@ -393,7 +395,12 @@ fun VoiceConversationSheet(
     }
     val moveScreenshotToNewChat: (() -> Unit)? = onMoveScreenshotToNewChat?.let { move -> { controller.close(); move() } }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted && answeredCall?.isLive != false) controller.start() else latestClose.value()
+        if (granted && answeredCall?.isLive != false) {
+            controller.start()
+        } else {
+            if (!granted) Toast.makeText(context, PhonePermissionCopy.voice(), Toast.LENGTH_LONG).show()
+            latestClose.value()
+        }
     }
     LaunchedEffect(controller, answeredCall) {
         if (answeredCall != null) {
@@ -602,7 +609,7 @@ internal fun CameraDeniedDialog(onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(tr("The photo wasn't added")) },
-        text = { Text(tr("Taking a photo or video needs camera access. You can allow it in Settings.")) },
+        text = { Text(PhonePermissionCopy.camera()) },
         confirmButton = {
             TextButton(
                 onClick = {
