@@ -4,7 +4,6 @@ import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ShortcutManager
-import androidx.core.content.pm.ShortcutManagerCompat
 import app.conduit.android.MainActivity
 import app.conduit.android.data.MiniAppParse
 import app.conduit.android.data.MiniAppStore
@@ -19,10 +18,12 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /** A Live Page's home-screen icon: its name, its link, and how it is pinned and renamed. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class PageShortcutsTest {
     private val context: Context get() = RuntimeEnvironment.getApplication()
     private val dashboard = "5e3e8b6c-2a1f-4a36-9c0a-8a52f1b1d5c2"
@@ -33,7 +34,8 @@ class PageShortcutsTest {
         shadowOf(manager).setIsRequestPinShortcutSupported(true)
     }
 
-    private fun pinned() = ShortcutManagerCompat.getShortcuts(context, ShortcutManagerCompat.FLAG_MATCH_PINNED)
+    /** The framework list, as the launcher sees it; updates keep the entry here with or without its flags. */
+    private fun pinned() = manager.pinnedShortcuts
 
     @Test fun `a pinned icon is named after the page and opens its link in Conduit`() {
         assertTrue(PageShortcuts.pin(context, link, "Habit tracker"))
@@ -46,8 +48,8 @@ class PageShortcutsTest {
         assertEquals(MainActivity::class.java.name, intent.component?.className)
         assertEquals(link.url, intent.dataString)
         assertEquals(link, PageLink.parse(intent.dataString))
-        val icon = shortcut.icon ?: throw AssertionError("no icon")
-        assertNotNull(icon)
+        // The shortcut carries the drawn icon before the launcher stores it.
+        assertNotNull(PageShortcuts.shortcut(context, link, "Habit tracker").icon)
     }
 
     @Test fun `the same page on two profiles pins two icons`() {

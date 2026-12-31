@@ -26,7 +26,6 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.core.app.ActivityOptionsCompat
-import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.content.FileProvider
 import androidx.test.core.app.ApplicationProvider
 import app.conduit.android.data.ArtifactFile
@@ -504,10 +503,9 @@ class PagesUiTest {
 
     private val dashboard = "5e3e8b6c-2a1f-4a36-9c0a-8a52f1b1d5c2"
 
-    private fun pinnedShortcuts() = ShortcutManagerCompat.getShortcuts(
-        ApplicationProvider.getApplicationContext(),
-        ShortcutManagerCompat.FLAG_MATCH_PINNED,
-    )
+    /** The framework list, as the launcher sees it; updates keep the entry here with or without its flags. */
+    private fun pinnedShortcuts() =
+        ApplicationProvider.getApplicationContext<Application>().getSystemService(ShortcutManager::class.java).pinnedShortcuts
 
     private fun allowPinning(allow: Boolean) {
         val manager = ApplicationProvider.getApplicationContext<Application>().getSystemService(ShortcutManager::class.java)
@@ -519,7 +517,8 @@ class PagesUiTest {
         answers["GET "] = MockResponse().setBody("""{"pages":[$meta]}""")
         answers["GET /habit-1a2b3c"] = MockResponse().setBody("""{"page":${meta.dropLast(1)},"versions":[{"n":2,"created_at":2,"size":9}]}""")
         answers["GET /habit-1a2b3c/html?v=2"] = MockResponse().setBody("<h1>Hi</h1>")
-        composeRule.setContent { PagesScreen(profiledStore(), onBack = {}, dashboard = dashboard) }
+        val stores = profiledStore()
+        composeRule.setContent { PagesScreen(stores, onBack = {}, dashboard = dashboard) }
         waitFor("Habit tracker")
         composeRule.onNodeWithText("Habit tracker").performClick()
         waitFor("Done")
@@ -549,7 +548,8 @@ class PagesUiTest {
         answers["GET "] = MockResponse().setBody("""{"pages":[$meta]}""")
         answers["GET /habit-1a2b3c"] = MockResponse().setBody("""{"page":${meta.dropLast(1)},"versions":[{"n":2,"created_at":2,"size":9}]}""")
         answers["GET /habit-1a2b3c/html?v=2"] = MockResponse().setBody("<h1>Hi</h1>")
-        composeRule.setContent { PagesScreen(profiledStore(), onBack = {}, dashboard = dashboard) }
+        val stores = profiledStore()
+        composeRule.setContent { PagesScreen(stores, onBack = {}, dashboard = dashboard) }
         waitFor("Habit tracker")
         composeRule.onNodeWithText("Habit tracker").performClick()
         waitFor("Done")
