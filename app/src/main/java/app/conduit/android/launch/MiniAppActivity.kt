@@ -158,6 +158,8 @@ class MiniAppActivity : Activity() {
     override fun onResume() {
         super.onResume()
         checkStillCurrent()
+        // NFC emulation needs a resumed Activity, so it starts after onStart, here.
+        device?.onResumed()
     }
 
     override fun onStop() {

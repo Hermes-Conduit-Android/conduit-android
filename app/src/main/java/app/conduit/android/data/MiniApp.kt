@@ -4,9 +4,11 @@ import java.security.MessageDigest
 import java.util.Locale
 import java.util.UUID
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
@@ -56,6 +58,8 @@ data class MiniAppRecord(
     val permissions: Map<String, Boolean> = emptyMap(),
     /** The folder the user picked for the app (a document tree URI), or empty. */
     val folder: String = "",
+    /** Wi-Fi network names this app suggested through `wifiSuggest`, so its list and removal stay its own. */
+    val wifiSuggestions: List<String> = emptyList(),
 )
 
 /**
@@ -572,6 +576,7 @@ object MiniAppCodec {
         put("instance", record.instance)
         put("permissions", buildJsonObject { record.permissions.forEach { (feature, allowed) -> put(feature, allowed) } })
         put("folder", record.folder)
+        put("wifiSuggestions", buildJsonArray { record.wifiSuggestions.forEach { add(JsonPrimitive(it)) } })
     }.toString()
 
     /** The stored page is parsed again, so a record can't hold anything a chat card couldn't. */
@@ -594,6 +599,7 @@ object MiniAppCodec {
             permissions = (obj["permissions"] as? JsonObject).orEmpty()
                 .mapNotNull { (feature, answer) -> (answer as? JsonPrimitive)?.booleanOrNull?.let { feature to it } }.toMap(),
             folder = string("folder").orEmpty(),
+            wifiSuggestions = (obj["wifiSuggestions"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty(),
         )
     }
 }

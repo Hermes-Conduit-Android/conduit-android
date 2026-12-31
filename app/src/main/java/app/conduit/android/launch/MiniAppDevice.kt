@@ -78,14 +78,25 @@ internal class MiniAppDevice(
     private val asking = Mutex()
     private val running = mutableListOf<Running>()
     private val capture = MiniAppCapture(activity)
-    private val net by lazy { MiniAppNet(activity) }
-    private val wifi by lazy { MiniAppWifi(activity) }
+    private var netRef: MiniAppNet? = null
+    private val net get() = netRef ?: MiniAppNet(activity).also { netRef = it }
+    private var wifiRef: MiniAppWifi? = null
+    private val wifi get() = wifiRef ?: MiniAppWifi(
+        activity,
+        suggested = {
+            MiniAppStore.get(activity, loaded.id)?.takeIf { it.instance == loaded.instance }?.wifiSuggestions.orEmpty()
+        },
+        saveSuggested = { names -> MiniAppStore.setWifiSuggestions(activity, loaded.id, loaded.instance, names) },
+    ).also { wifiRef = it }
     private val infrared by lazy { MiniAppInfrared(activity) }
-    private val bluetooth by lazy {
-        MiniAppBluetooth(activity, loaded.spec.title) { title, message, names -> chooseDevice(title, message, names) }
-    }
-    private val nfc by lazy { MiniAppNfc(activity) }
-    private val usb by lazy { MiniAppUsb(activity) }
+    private var bluetoothRef: MiniAppBluetooth? = null
+    private val bluetooth get() = bluetoothRef ?: MiniAppBluetooth(activity, loaded.spec.title) { title, message, names ->
+        chooseDevice(title, message, names)
+    }.also { bluetoothRef = it }
+    private var nfcRef: MiniAppNfc? = null
+    private val nfc get() = nfcRef ?: MiniAppNfc(activity).also { nfcRef = it }
+    private var usbRef: MiniAppUsb? = null
+    private val usb get() = usbRef ?: MiniAppUsb(activity).also { usbRef = it }
     private var inFront = false
     private var androidAnswer: CancellableContinuation<Unit>? = null
     private var scanned: CancellableContinuation<String?>? = null
@@ -157,8 +168,15 @@ internal class MiniAppDevice(
         leaving?.cancel()
         inFront = true
         capture.inFront = true
+        net.resume()
         stopRevoked()
-        running.toList().forEach(::resume)
+        // NFC emulation restarts in onResumed: it needs a resumed Activity.
+        running.filter { it.feature != MiniAppFeature.NFC_EMULATE }.forEach(::resume)
+    }
+
+    /** The Activity is resumed: what needed a resumed window starts now. */
+    fun onResumed() {
+        running.filter { it.feature == MiniAppFeature.NFC_EMULATE }.toList().forEach(::resume)
     }
 
     /** The app isn't on screen any more. */
@@ -166,7 +184,11 @@ internal class MiniAppDevice(
         inFront = false
         capture.inFront = false
         running.forEach(::pause)
-        net.cancelPending()
+        val away = tr("Open the app, then try again")
+        net.cancelPending(away, blockNew = true)
+        wifi.cancelPending(away)
+        bluetoothRef?.leave()
+        usbRef?.stop()
         if (capture.allowed.isEmpty()) return
         leaving = calls.launch {
             // Twice, for a camera that was only just opening.
@@ -184,22 +206,33 @@ internal class MiniAppDevice(
         contactAnswer = null
         end(running.toList())
         capture.reset()
-        net.cancelPending()
-        bluetooth.close()
-        nfc.close()
-        usb.stop()
+        val away = tr("Open the app, then try again")
+        netRef?.cancelPending(away)
+        wifiRef?.cancelPending(away)
+        bluetoothRef?.close()
+        nfcRef?.close()
+        usbRef?.stop()
     }
 
     fun close() {
         reset()
         capture.close()
-        net.close()
+        netRef?.close()
     }
 
     /** Ends what the user no longer allows. */
     fun stopRevoked() {
         for (one in running.toList()) lost(one.feature)?.let { fail(one, failure(one.call, it)) }
-        if (lost(MiniAppFeature.LOCAL_NETWORK) != null) net.cancelPending()
+        lost(MiniAppFeature.LOCAL_NETWORK)?.let { netRef?.cancelPending(it) }
+        (lost(MiniAppFeature.WIFI_DIRECT) ?: lost(MiniAppFeature.WIFI))?.let { wifiRef?.cancelPending(it) }
+        if (lost(MiniAppFeature.BLUETOOTH_CONNECT) != null || lost(MiniAppFeature.BLUETOOTH_NOTIFY) != null ||
+            lost(MiniAppFeature.BLUETOOTH_SCAN) != null || lost(MiniAppFeature.BLUETOOTH_ADVERTISE) != null
+        ) {
+            bluetoothRef?.leave()
+        }
+        if (lost(MiniAppFeature.USB) != null || lost(MiniAppFeature.MIDI) != null || lost(MiniAppFeature.MIDI_LISTEN) != null) {
+            usbRef?.stop()
+        }
         // A camera or microphone still on, or a page that was granted Web MIDI (which can't be closed for it), loads again.
         if (capture.allowed.any { lost(it) != null } && (capture.isOn() || MiniAppFeature.MIDI in capture.allowed)) reload()
     }
@@ -799,15 +832,26 @@ internal class MiniAppDevice(
             MiniAppFeature.CALL_LOG_ADD, MiniAppFeature.CALL_LOG_DELETE -> Required(listOf(Manifest.permission.WRITE_CALL_LOG))
             MiniAppFeature.ACCOUNTS -> Required(listOf(Manifest.permission.GET_ACCOUNTS))
             // Listing Wi-Fi networks still needs location on Android 13 and newer, with nearby devices access.
+            // Android 12 and newer wants coarse location asked alongside fine, or the dialog never shows.
             MiniAppFeature.WIFI ->
                 if (Build.VERSION.SDK_INT >= 33) {
-                    Required(listOf(Manifest.permission.NEARBY_WIFI_DEVICES, Manifest.permission.ACCESS_FINE_LOCATION), all = true)
+                    Required(
+                        listOf(
+                            Manifest.permission.NEARBY_WIFI_DEVICES,
+                            Manifest.permission.ACCESS_FINE_LOCATION,
+                            Manifest.permission.ACCESS_COARSE_LOCATION,
+                        ),
+                        all = true,
+                    )
                 } else {
-                    Required(listOf(Manifest.permission.ACCESS_FINE_LOCATION))
+                    Required(listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), all = true)
                 }
             MiniAppFeature.WIFI_DIRECT ->
-                if (Build.VERSION.SDK_INT >= 33) Required(listOf(Manifest.permission.NEARBY_WIFI_DEVICES))
-                else Required(listOf(Manifest.permission.ACCESS_FINE_LOCATION))
+                if (Build.VERSION.SDK_INT >= 33) {
+                    Required(listOf(Manifest.permission.NEARBY_WIFI_DEVICES))
+                } else {
+                    Required(listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), all = true)
+                }
             MiniAppFeature.BLUETOOTH_SCAN ->
                 if (Build.VERSION.SDK_INT >= 31) {
                     Required(listOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT), all = true)

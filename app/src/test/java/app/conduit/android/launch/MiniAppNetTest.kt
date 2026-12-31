@@ -438,7 +438,7 @@ class MiniAppNetTest {
             Thread.sleep(10)
         }
         assertEquals(1, replies.size)
-        refused(replies.single(), "That connection failed. Check the address and the device.")
+        refused(replies.single(), "Open the app, then try again")
     }
 
     @Test

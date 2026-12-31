@@ -428,9 +428,8 @@ internal class MiniAppBluetooth(
                 throw MiniAppRefusal(permissionRefused)
             }
             if (!started) throw MiniAppRefusal(tr("The Bluetooth device didn't take that."))
-            if (withResponse) {
-                withTimeoutOrNull(OP_TIMEOUT_MS) { answer.await() } ?: throw MiniAppRefusal(tr("The Bluetooth device didn't answer."))
-            }
+            // Android keeps the connection busy until onCharacteristicWrite, with or without a response.
+            withTimeoutOrNull(OP_TIMEOUT_MS) { answer.await() } ?: throw MiniAppRefusal(tr("The Bluetooth device didn't answer."))
         } finally {
             if (session.write === answer) session.write = null
         }
@@ -579,6 +578,7 @@ internal class MiniAppBluetooth(
         val worker = Executors.newSingleThreadExecutor { runnable ->
             Thread(runnable, "conduit-rfcomm").apply { isDaemon = true }
         }
+        val collected = ByteArrayOutputStream()
         try {
             val exchange = worker.submit<JSONObject> {
                 try {
@@ -588,25 +588,32 @@ internal class MiniAppBluetooth(
                             link.outputStream.write(MiniAppNet.decode(options.optString("data"), encoding))
                             link.outputStream.flush()
                         }
-                        val received = ByteArrayOutputStream()
                         val buffer = ByteArray(8192)
-                        while (received.size() < MiniAppNet.MAX_BYTES) {
-                            val read = link.inputStream.read(buffer, 0, minOf(buffer.size, MiniAppNet.MAX_BYTES - received.size()))
+                        while (collected.size() < MiniAppNet.MAX_BYTES) {
+                            val read = try {
+                                link.inputStream.read(buffer, 0, minOf(buffer.size, MiniAppNet.MAX_BYTES - collected.size()))
+                            } catch (_: IOException) {
+                                break // Closed or reset: keep what already arrived.
+                            }
                             if (read < 0) break
-                            received.write(buffer, 0, read)
+                            collected.write(buffer, 0, read)
                         }
-                        JSONObject().put("data", MiniAppNet.encode(received.toByteArray(), encoding))
                     }
                 } catch (_: IOException) {
-                    throw MiniAppRefusal(tr("Couldn't connect to that Bluetooth device."))
+                    // Before any data, the connection failed; with data, keep what arrived.
+                    if (collected.size() == 0) throw MiniAppRefusal(tr("Couldn't connect to that Bluetooth device."))
                 } catch (_: SecurityException) {
                     throw MiniAppRefusal(permissionRefused)
                 }
+                JSONObject().put("data", MiniAppNet.encode(collected.toByteArray(), encoding))
             }
             try {
                 runInterruptible { exchange.get(timeout.toLong(), TimeUnit.MILLISECONDS) }
             } catch (_: TimeoutException) {
+                // The device kept the connection open: stop waiting, then keep whatever arrived.
                 runCatching { socket.close() }
+                val arrived = runCatching { exchange.get(1, TimeUnit.SECONDS) }.getOrNull()
+                if (arrived != null && collected.size() > 0) return@withContext arrived
                 exchange.cancel(true)
                 throw MiniAppRefusal(tr("The Bluetooth device didn't answer."))
             } catch (e: ExecutionException) {
@@ -671,6 +678,11 @@ internal class MiniAppBluetooth(
     }
 
     // ---- Helpers
+
+    /** The app isn't on screen: closes the connection, keeping the picked device for when it is back. */
+    fun leave() {
+        closeSession()
+    }
 
     /** The page is gone: closes the connection and forgets the picked device. */
     fun close() {
