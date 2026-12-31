@@ -17,6 +17,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <!-- A tap on the assistant's bubble listens over other apps (BubbleMicrophoneService). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <!-- A mini app the user allowed keeps a task running while it isn't on screen (MiniAppForegroundService). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <!-- The assistant's floating bubble: off until it is turned on and allowed in Android's settings. -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <!-- Restores Direct Connection notifications after device reboot or app update. -->
@@ -306,6 +308,27 @@
             android:name=".launch.MiniAppScanActivity"
             android:exported="false"
             android:theme="@style/Theme.Conduit" />
+
+        <!-- A reminder a mini app set, when its alarm goes off. Not exported. -->
+        <receiver
+            android:name=".launch.MiniAppReminderReceiver"
+            android:exported="false" />
+
+        <!-- The small periodic refresh a mini app asked for: wakes a hidden copy of its page. -->
+        <service
+            android:name=".launch.MiniAppRefreshJobService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <!-- Keeps a mini app the user allowed running while it isn't on screen, with its own ongoing notification. -->
+        <service
+            android:name=".launch.MiniAppForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Keeps a mini app running while it is not on screen." />
+        </service>
 
         <!-- Health Connect's "see how this app uses your data" (Android 14 and newer): opens Settings > Health. -->
         <activity-alias

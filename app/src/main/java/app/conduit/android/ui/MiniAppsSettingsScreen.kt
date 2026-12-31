@@ -26,11 +26,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import app.conduit.android.ui.work.ACCESSIBILITY_FONT_SCALE_THRESHOLD
 import androidx.compose.ui.unit.dp
 import app.conduit.android.ConduitApp
 import app.conduit.android.data.AgentWidgetLogic
 import app.conduit.android.data.MiniAppFeature
+import app.conduit.android.data.MiniAppParse
 import app.conduit.android.data.MiniAppLogic
 import app.conduit.android.data.MiniAppRecord
 import app.conduit.android.data.MiniAppStore
@@ -38,6 +41,8 @@ import app.conduit.android.data.tr
 import app.conduit.android.data.trf
 import app.conduit.android.launch.MiniAppActivity
 import app.conduit.android.launch.MiniAppAsk
+import app.conduit.android.launch.MiniAppRefresh
+import app.conduit.android.launch.MiniAppReminders
 import app.conduit.android.launch.MiniAppServer
 import app.conduit.android.ui.theme.AccentButtonStyle
 import app.conduit.android.ui.theme.ConduitAccentButton
@@ -51,6 +56,8 @@ import app.conduit.android.ui.theme.SettingsToggleRow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import java.text.DateFormat
+import java.util.Date
 
 /**
  * Settings › Mini apps: every agent-built mini app saved on this phone, with
@@ -102,6 +109,46 @@ fun MiniAppsSettingsScreen(onBack: () -> Unit) {
                 }
             }
         } else {
+            val reminders = apps.flatMap { record -> record.reminders.map { record to it } }.sortedBy { it.second.at }
+            val refreshing = apps.filter { it.refreshMinutes > 0 }
+            if (reminders.isNotEmpty() || refreshing.isNotEmpty()) {
+                item(key = "scheduled-header") { ConduitSectionHeader(title = tr("Scheduled"), horizontalPadding = 0.dp) }
+                for ((record, reminder) in reminders) {
+                    item(key = "reminder-${record.instance}-${reminder.id}") {
+                        val what = MiniAppParse.cut(reminder.title.ifEmpty { reminder.body }, WHO_WIDTH)
+                        ScheduledRow(
+                            title = record.spec.title,
+                            detail = if (what.isEmpty()) {
+                                trf("Reminder · %s", reminderTime(reminder.at))
+                            } else {
+                                trf("Reminder · %s · %s", reminderTime(reminder.at), what)
+                            },
+                            onCancel = {
+                                val taken = MiniAppStore.takeReminder(context, record.id, record.instance, reminder.id)
+                                if (taken == null) {
+                                    notice = tr("Couldn't cancel that reminder. Try again.") to true
+                                } else {
+                                    MiniAppReminders.cancel(context, record.id, record.instance, taken.id, taken.at)
+                                }
+                            },
+                        )
+                    }
+                }
+                for (record in refreshing) {
+                    item(key = "refresh-${record.instance}") {
+                        ScheduledRow(
+                            title = record.spec.title,
+                            detail = refreshEvery(record.refreshMinutes),
+                            onCancel = {
+                                MiniAppRefresh.cancel(context, record.instance)
+                                if (MiniAppStore.setRefresh(context, record.id, record.instance, 0) != MiniAppStore.Write.OK) {
+                                    notice = tr("Couldn't cancel that refresh. Try again.") to true
+                                }
+                            },
+                        )
+                    }
+                }
+            }
             item(key = "header") { ConduitSectionHeader(title = tr("On this phone"), horizontalPadding = 0.dp) }
             for (record in apps) {
                 item(key = "app-${record.id}") {
@@ -246,3 +293,39 @@ private fun MiniAppRow(
 }
 
 private const val TODAY_POLL_MS = 60_000L
+
+/** When a reminder goes off, in the phone's own way of writing times. */
+/** How much of a reminder's own words a Scheduled row shows. */
+private const val WHO_WIDTH = 60
+
+internal fun reminderTime(at: Long): String =
+    DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(at))
+
+/** How often a background refresh runs, in whole hours where it can be. */
+internal fun refreshEvery(minutes: Int): String = when {
+    minutes == 60 -> tr("Refreshes every hour")
+    minutes % 60 == 0 -> trf("Refreshes every %d hours", minutes / 60)
+    else -> trf("Refreshes every %d minutes", minutes)
+}
+
+@Composable
+private fun ScheduledRow(title: String, detail: String, onCancel: () -> Unit) {
+    ConduitSettingsCard(modifier = Modifier.fillMaxWidth().padding(bottom = ConduitSpacing.SM)) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth().padding(start = ConduitSpacing.ScreenHorizontal, end = ConduitSpacing.SM, top = ConduitSpacing.SM, bottom = ConduitSpacing.SM),
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(text = title, style = MaterialTheme.typography.titleSmall, color = ConduitColors.TextPrimary)
+                Text(text = detail, style = MaterialTheme.typography.bodySmall, color = ConduitColors.TextSecondary)
+            }
+            Spacer(Modifier.width(ConduitSpacing.SM))
+            ConduitAccentButton(
+                label = tr("Cancel"),
+                style = AccentButtonStyle.TONAL,
+                modifier = Modifier.semantics { contentDescription = trf("Cancel %s", detail) },
+                onClick = onCancel,
+            )
+        }
+    }
+}

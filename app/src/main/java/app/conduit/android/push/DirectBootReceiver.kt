@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import app.conduit.android.ConduitApp
+import app.conduit.android.launch.MiniAppReminders
 
 /**
  * Restores Direct Connection notifications and Conduit-owned alarms after device reboot,
@@ -16,6 +17,7 @@ class DirectBootReceiver : BroadcastReceiver() {
         if (action !in ALLOWED_ACTIONS) return
         val app = context.applicationContext as? ConduitApp ?: return
         app.phoneSyncController.alarmSource.rescheduleAll()
+        MiniAppReminders.rescheduleAll(context)
         if (action !in BOOT_ACTIONS) return
         app.syncOutboxSchedule()
         app.syncHealthSchedule()

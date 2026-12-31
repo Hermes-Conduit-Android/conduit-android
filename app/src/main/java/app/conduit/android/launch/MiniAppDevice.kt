@@ -3,14 +3,20 @@ package app.conduit.android.launch
 import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.location.Location
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
 import android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
 import android.webkit.PermissionRequest
 import android.widget.Toast
 import app.conduit.android.ConduitApp
 import app.conduit.android.data.MiniAppFeature
+import app.conduit.android.data.MiniAppLimits
+import app.conduit.android.data.MiniAppParse
 import app.conduit.android.data.MiniAppRecord
 import app.conduit.android.data.MiniAppStore
 import app.conduit.android.data.MiniAppStore.Slot
@@ -40,9 +46,10 @@ import org.json.JSONObject
  *
  * What goes on, like a brighter screen, ends when the page stops it or loads
  * again, when the app closes, or when the user takes the permission back. It
- * pauses while the app isn't on screen. WebView can't pause a live camera or
- * microphone, so a page that keeps one on after the user left is loaded again
- * ([reload]).
+ * pauses while the app isn't on screen, unless the feature keeps going there
+ * (a background task, an ongoing notification, an overlay). WebView can't
+ * pause a live camera or microphone, so a page that keeps one on after the
+ * user left is loaded again ([reload]).
  */
 class MiniAppDevice(private val activity: Activity, private val loaded: MiniAppRecord, private val reload: () -> Unit) {
     /** What one call of the page started. [start] gives what stops it, or null when the phone can't do it now. */
@@ -55,6 +62,9 @@ class MiniAppDevice(private val activity: Activity, private val loaded: MiniAppR
         var stop: (() -> Unit)? = null
     }
 
+    /** A switch in Android's own settings that [feature] needs before it may act. */
+    private class Special(val allowed: (Context) -> Boolean, val why: () -> String, val open: (Context) -> Intent)
+
     private val calls = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val asking = Mutex()
     private val running = mutableListOf<Running>()
@@ -64,24 +74,45 @@ class MiniAppDevice(private val activity: Activity, private val loaded: MiniAppR
     private var scanned: CancellableContinuation<String?>? = null
     private var leaving: Job? = null
 
+    init {
+        // A camera can open after the permission was taken back; checking again closes that gap.
+        capture.opened = { stopRevoked() }
+    }
+
     /** One message from the page: `{id, device, options}` starts a feature, `{stop: id}` ends what that call started. */
     fun receive(message: JSONObject, reply: (JSONObject) -> Unit) {
         val call = message.optString("id")
         if (message.has("stop")) return end(running.filter { it.call == message.optString("stop") })
-        val feature = MiniAppFeature.entries.firstOrNull { it.id == message.optString("device") && it !in CAPTURE.values } ?: return
+        val api = message.optString("device")
+        val feature = MiniAppFeature.forApi(api) ?: return
         val options = message.optJSONObject("options") ?: JSONObject()
         calls.launch {
-            val refused = asking.withLock { refusal(feature) }
+            val refused = asking.withLock { refusal(feature, options) }
             if (refused != null) return@launch reply(failure(call, refused))
             val done = JSONObject().put("id", call).put("ok", true)
             if (feature == MiniAppFeature.SCAN) {
                 val code = scan()
                 return@launch reply(lost(feature)?.let { failure(call, it) } ?: done.put("value", code ?: JSONObject.NULL))
             }
+            if (feature in ONE_OFF) {
+                val result = MiniAppActions.run(activity, loaded, api, options)
+                return@launch reply(
+                    if (result.ok) done.put("value", result.value ?: JSONObject.NULL)
+                    else JSONObject().put("id", call).put("ok", false).put("text", result.text),
+                )
+            }
             val same = running.filter { it.feature == feature }
             if (!feature.web) end(same)
             else if (same.size >= MAX_WATCHES) return@launch reply(failure(call, tr("Too many at once. Try again later."), POSITION_UNAVAILABLE))
             val new = Running(feature, call, reply) { start(feature, options) { reply(JSONObject().put("id", call).put("event", it)) } }
+            if (feature in KEEPS_ALIVE) {
+                // Start it before saying yes, so a refusal to run is an error the page can show.
+                val began = new.start()
+                if (began == null) return@launch reply(failure(call, tr("Couldn't keep the task running. Try again.")))
+                new.stop = began
+                running += new
+                return@launch reply(done.put("stops", true))
+            }
             running += new
             reply(done.put("stops", true))
             resume(new)
@@ -119,7 +150,7 @@ class MiniAppDevice(private val activity: Activity, private val loaded: MiniAppR
     fun leave() {
         inFront = false
         capture.inFront = false
-        running.forEach(::pause)
+        running.forEach { if (!it.feature.keptWhenLeft) pause(it) }
         if (capture.allowed.isEmpty()) return
         leaving = calls.launch {
             // Twice, for a camera that was only just opening.
@@ -156,6 +187,7 @@ class MiniAppDevice(private val activity: Activity, private val loaded: MiniAppR
 
     /** The scanner closed, with the code it read. */
     fun onScanned(code: String?) {
+        capture.scanning = false
         capture.inFront = inFront
         scanned?.takeIf { it.isActive }?.resume(code)
         scanned = null
@@ -188,11 +220,23 @@ class MiniAppDevice(private val activity: Activity, private val loaded: MiniAppR
     private fun failure(call: String, text: String, code: Int = PERMISSION_DENIED) =
         JSONObject().put("id", call).put("ok", false).put("text", text).put("code", code)
 
+    /** Why the app may not use [feature] with these [options] now, or null. */
+    private suspend fun refusal(feature: MiniAppFeature, options: JSONObject): String? {
+        refusal(feature)?.let { return it }
+        if (feature in TAKES_FULL_SCREEN && options.optBoolean("fullScreen")) {
+            refusal(MiniAppFeature.FULL_SCREEN)?.let { return it }
+        }
+        if (feature == MiniAppFeature.REMIND && options.optBoolean("exact")) {
+            exactRefusal()?.let { return it }
+        }
+        return null
+    }
+
     /**
      * Why the app may not use [feature] now, or null. Asks the user the first
-     * time, then Android if Conduit itself needs its permission, and checks
-     * everything again after each. All on the main thread, so nothing changes
-     * between the last check and the start.
+     * time, then Android if Conduit itself needs its permission or a switch in
+     * its settings, and checks everything again after each. All on the main
+     * thread, so nothing changes between the last check and the start.
      */
     private suspend fun refusal(feature: MiniAppFeature): String? {
         var askedAndroid = false
@@ -208,13 +252,31 @@ class MiniAppDevice(private val activity: Activity, private val loaded: MiniAppR
                     if (!saved) return tr("Couldn’t save that change. Try again.")
                 }
                 true -> {
-                    val needed = ANDROID[feature] ?: return null
-                    if (askedAndroid || needed.all(::granted)) return if (needed.any(::granted)) null else androidRefused(feature)
-                    askedAndroid = true
-                    askAndroid(needed)
+                    val needed = ANDROID[feature]
+                    if (needed != null) {
+                        if (askedAndroid || needed.all(::granted)) return if (needed.any(::granted)) null else androidRefused(feature)
+                        askedAndroid = true
+                        askAndroid(needed)
+                        continue
+                    }
+                    val special = special(feature) ?: return null
+                    if (special.allowed(activity)) return null
+                    runCatching { activity.startActivity(special.open(activity)) }
+                    return special.why()
                 }
             }
         }
+    }
+
+    /** Why the app may not set exact alarms now, or null. Opens Android's screen for it once. */
+    private fun exactRefusal(): String? {
+        if (MiniAppAccess.exactAlarms(activity)) return null
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                activity.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${activity.packageName}")))
+            }
+        }
+        return tr("Allow Conduit to set alarms and reminders in Settings, then try again.")
     }
 
     /** Why the app may no longer use a [feature] it was allowed, or null. */
@@ -240,10 +302,14 @@ class MiniAppDevice(private val activity: Activity, private val loaded: MiniAppR
     private fun androidRefused(feature: MiniAppFeature) = when (feature) {
         MiniAppFeature.CAMERA -> tr("Conduit needs camera access for this. You can allow it in Settings.")
         MiniAppFeature.MICROPHONE -> tr("Conduit needs microphone access for this. You can allow it in Settings.")
+        MiniAppFeature.NOTIFY, MiniAppFeature.REMIND, MiniAppFeature.BACKGROUND, MiniAppFeature.FOREGROUND ->
+            tr("Conduit needs notification access for this. You can allow it in Settings.")
         else -> tr("Conduit needs location access for this. You can allow it in Settings.")
     }
 
-    private fun granted(permission: String) = activity.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+    private fun granted(permission: String): Boolean =
+        (permission == Manifest.permission.POST_NOTIFICATIONS && Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) ||
+            activity.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
 
     private suspend fun askAndroid(permissions: List<String>) = suspendCancellableCoroutine { answer ->
         androidAnswer = answer
@@ -280,6 +346,7 @@ class MiniAppDevice(private val activity: Activity, private val loaded: MiniAppR
         if (scanned != null) return null // A second tap while the scanner opens.
         return suspendCancellableCoroutine {
             scanned = it
+            capture.scanning = true
             capture.inFront = false // The next camera to open is the scanner's.
             @Suppress("DEPRECATION")
             activity.startActivityForResult(Intent(activity, MiniAppScanActivity::class.java), REQUEST_SCAN)
@@ -296,7 +363,21 @@ class MiniAppDevice(private val activity: Activity, private val loaded: MiniAppR
         }
         MiniAppFeature.LOCATION -> LocationFixProvider(activity).watch(precise = false, APPROXIMATE_EVERY_MS) { send(position(it, precise = false)) }
         MiniAppFeature.PRECISE_LOCATION -> LocationFixProvider(activity).watch(precise = true, PRECISE_EVERY_MS) { send(position(it, precise = true)) }
-        MiniAppFeature.SCAN, MiniAppFeature.CAMERA, MiniAppFeature.MICROPHONE -> error("$feature isn't started here")
+        MiniAppFeature.BACKGROUND -> keepGoing(MiniAppFeature.BACKGROUND, loaded.spec.title, tr("Running in the background"))
+        MiniAppFeature.FOREGROUND -> {
+            val title = MiniAppParse.cut(options.optString("title").trim(), MiniAppLimits.MAX_TITLE).ifEmpty { loaded.spec.title }
+            val body = MiniAppParse.cut(options.optString("body").trim(), MiniAppLimits.MAX_BODY).ifEmpty { tr("Running") }
+            keepGoing(MiniAppFeature.FOREGROUND, title, body)
+        }
+        MiniAppFeature.SCAN, MiniAppFeature.CAMERA, MiniAppFeature.MICROPHONE,
+        MiniAppFeature.NOTIFY, MiniAppFeature.REMIND, MiniAppFeature.REFRESH, MiniAppFeature.FULL_SCREEN,
+        -> error("$feature isn't started here")
+    }
+
+    /** An ongoing notification that keeps the app alive after it leaves the screen; stopping removes it. */
+    private fun keepGoing(feature: MiniAppFeature, title: String, body: String): (() -> Unit)? {
+        if (!MiniAppForeground.show(activity, loaded, feature, title, body)) return null
+        return { MiniAppForeground.stop(activity, loaded, feature) }
     }
 
     private fun setBrightness(level: Float) {
@@ -322,13 +403,42 @@ class MiniAppDevice(private val activity: Activity, private val loaded: MiniAppR
             PermissionRequest.RESOURCE_AUDIO_CAPTURE to MiniAppFeature.MICROPHONE,
         )
 
+        /** Features kept alive by a foreground service, which starts before the page is told yes. */
+        private val KEEPS_ALIVE = setOf(MiniAppFeature.BACKGROUND, MiniAppFeature.FOREGROUND)
+
+        /** Features whose call is done in one go rather than started and stopped (MiniAppActions). */
+        private val ONE_OFF = setOf(MiniAppFeature.NOTIFY, MiniAppFeature.REMIND, MiniAppFeature.REFRESH)
+
+        /** Notifications that may ask for a full-screen alert as well. */
+        private val TAKES_FULL_SCREEN = setOf(MiniAppFeature.NOTIFY, MiniAppFeature.REMIND)
+
         /** Android's permissions for a feature. One of them is enough: Android's own question offers only the approximate location too. */
         private val ANDROID = mapOf(
             MiniAppFeature.CAMERA to listOf(Manifest.permission.CAMERA),
             MiniAppFeature.MICROPHONE to listOf(Manifest.permission.RECORD_AUDIO),
             MiniAppFeature.LOCATION to listOf(Manifest.permission.ACCESS_COARSE_LOCATION),
             MiniAppFeature.PRECISE_LOCATION to listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
+            MiniAppFeature.NOTIFY to listOf(Manifest.permission.POST_NOTIFICATIONS),
+            MiniAppFeature.REMIND to listOf(Manifest.permission.POST_NOTIFICATIONS),
+            MiniAppFeature.BACKGROUND to listOf(Manifest.permission.POST_NOTIFICATIONS),
+            MiniAppFeature.FOREGROUND to listOf(Manifest.permission.POST_NOTIFICATIONS),
         )
+
+        /** A feature's switch in Android's own settings, when it has one. */
+        private fun special(feature: MiniAppFeature): Special? = when (feature) {
+            MiniAppFeature.FULL_SCREEN -> Special(
+                allowed = { context -> MiniAppAccess.fullScreen(context) },
+                why = { tr("Allow Conduit to show full-screen alerts in Settings, then try again.") },
+                open = { context ->
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                        Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:${context.packageName}"))
+                    } else {
+                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
+                    }
+                },
+            )
+            else -> null
+        }
 
         /** What `hermes.device` can't offer on this phone. */
         fun lacking(activity: Activity): Set<MiniAppFeature> =
