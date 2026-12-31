@@ -371,16 +371,17 @@ class MiniAppControlsTest {
         activity.page("""{"id":"2","device":"rotate","options":{"mode":"portrait"}}""")
         waitUntil { replies.size == 2 }
         assertEquals(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, activity.requestedOrientation)
-        activity.page("""{"id":"3","device":"rotate","options":{"mode":"sideways"}}""")
-        waitUntil { replies.size == 4 }
-        assertEquals("Rotation can be portrait, landscape or auto", event(replies[3]).getString("error"))
-        // The call that replaced it is over, so the screen is free again.
-        assertEquals(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED, activity.requestedOrientation)
         // Taking it back stops what it started and frees the screen.
         MiniAppStore.setPermission(context, "timer", saved.instance, MiniAppFeature.ROTATE, false)
         waitUntil { activity.requestedOrientation == android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
-        waitUntil { replies.size == 5 }
+        waitUntil { replies.size == 3 }
         refused(replies.last(), "This app isn't allowed to do that. You can allow it in Settings > Mini apps.")
+        // Allowed again, a mode it can't do says so as an event and leaves the screen free.
+        allow(MiniAppFeature.ROTATE)
+        activity.page("""{"id":"3","device":"rotate","options":{"mode":"sideways"}}""")
+        waitUntil { replies.size == 5 }
+        assertEquals("Rotation can be portrait, landscape or auto", event(replies[4]).getString("error"))
+        assertEquals(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED, activity.requestedOrientation)
     }
 
     @Test
