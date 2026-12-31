@@ -1,5 +1,6 @@
 package app.conduit.android.data
 
+import app.conduit.android.net.DashboardHttpException
 import app.conduit.android.push.DashboardRequest
 import app.conduit.android.voice.FallbackSpeechStream
 import app.conduit.android.voice.HermesLiveTranscription
@@ -11,6 +12,9 @@ import app.conduit.android.voice.SpeechSocket
 import app.conduit.android.voice.VoiceSpeechOutput
 import app.conduit.android.voice.VoiceSpeechStream
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -305,6 +309,22 @@ class HermesVoiceApi(
         return speakTo(text, originProfile)
     }
 
+    /** Asks an unreachable Hermes again for a while. A request that got through may take as long as it needs. */
+    private suspend fun onceReachable(speak: suspend () -> ByteArray): ByteArray = coroutineScope {
+        val patience = launch { delay(UNREACHABLE_PATIENCE_MS) }
+        var audio: ByteArray? = null
+        while (audio == null) {
+            try {
+                audio = speak()
+            } catch (e: DashboardHttpException) {
+                if (e.status != 0 || patience.isCompleted) throw e
+                delay(UNREACHABLE_RETRY_MS)
+            }
+        }
+        patience.cancel()
+        audio
+    }
+
     private suspend fun speakTo(text: String, targetProfile: String): ByteArray {
         val response = withTimeoutOrNull(HermesSpeech.SPEAK_TIMEOUT_MS) {
             request.request(
@@ -343,7 +363,7 @@ class HermesVoiceApi(
         onDiscardPendingAudio: () -> Boolean = { false },
     ): VoiceSpeechStream {
         val boundSpeak: suspend (String) -> ByteArray = {
-            speakFor(it, originProfile, originDashboard, originDestination)
+            onceReachable { speakFor(it, originProfile, originDashboard, originDestination) }
         }
         val open = openSocket ?: return OneShotSpeechStream(boundSpeak, onEncodedAudio)
         val gate = FrameGate<HermesSpeechStream>()
@@ -418,5 +438,7 @@ class HermesVoiceApi(
 
     companion object {
         const val AUDIO_SOCKET_PING_MS = 10_000L
+        private const val UNREACHABLE_PATIENCE_MS = 15_000L
+        private const val UNREACHABLE_RETRY_MS = 1_000L
     }
 }

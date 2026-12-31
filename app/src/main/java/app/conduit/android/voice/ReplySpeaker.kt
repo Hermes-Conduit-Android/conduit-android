@@ -82,6 +82,9 @@ class ReplySpeaker(
     private var letters = 0
     @Volatile private var expectedMs = 0L
     private var output = VoiceSpeechOutput.OnDevice
+    /** The voice chosen, while this phone's reads in its place. */
+    val fallbackFor: VoiceSpeechOutput?
+        get() = output.takeIf { it != VoiceSpeechOutput.OnDevice && deviceStream != null }
     /** Read, as the same reply, once the words being read have ended. */
     private var afterwards = ""
 
