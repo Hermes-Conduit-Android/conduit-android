@@ -957,19 +957,21 @@ name:
 
 - `hermes.device.contactsPick()` opens Android's own contact picker and gives
   the contact picked (name, phones, emails, birthday), or `null`, and needs no
-  contacts permission. `hermes.device.contacts()` lists them all.
-  `hermes.device.contactsWrite` adds or changes one; `hermes.device.contactsDelete`
+  contacts permission. `hermes.device.contacts()` lists them, up to 500.
+  `hermes.device.contactsWrite({ action, id, … })` adds one (`action: 'add'`) or
+  changes the one `id` names (`'update'`); `hermes.device.contactsDelete`
   deletes one, asking every time until the person taps **Always allow** for that
   app.
 - `hermes.device.calendar({ from, to })` lists the calendars and their events in
   a range of up to a year. `hermes.device.calendarWrite` adds or changes an
-  event, and `hermes.device.calendarDelete` deletes one, asking every time until
-  **Always allow** is chosen. A repeating event is changed or deleted once or
-  from then on. Contacts and calendar follow the same rules as in Settings >
+  event (changing it to another time takes `at`, where it is now, and `start`,
+  the new time), and `hermes.device.calendarDelete` deletes one, asking every
+  time until **Always allow** is chosen. A repeating event is changed or
+  deleted once or from then on. Contacts and calendar follow the same rules as in Settings >
   Calendar & phone: Android's permission is asked for after Conduit's question,
   and adding to or changing a calendar needs write access to it.
-- `hermes.device.email({ to, subject, body })` opens the phone's mail app on a
-  new draft, which the person sends there.
+- `hermes.device.email({ to, cc, bcc, subject, body })` opens the phone's mail
+  app on a new draft, which the person sends there.
 
 Choosing **Always allow** in one of those questions adds its own switch, such as
 **Delete contacts without asking**, to the app in Settings > Mini apps.

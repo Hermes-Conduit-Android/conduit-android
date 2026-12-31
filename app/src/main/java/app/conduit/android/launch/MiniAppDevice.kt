@@ -99,8 +99,12 @@ internal class MiniAppDevice(
                 // A page can't read the clipboard whenever it likes, only just after the user touched it.
                 val why = if (feature == MiniAppFeature.CLIPBOARD_READ && !tapped()) tr("Tap the app, then try again") else null
                 if (why != null) return@launch reply(failure(call, why))
-                if (asksEachTime(feature) && !confirm(feature, options)) return@launch reply(failure(call, tr("Cancelled")))
                 val value = try {
+                    if (asksEachTime(feature)) {
+                        if (!confirm(feature, options)) return@launch reply(failure(call, tr("Cancelled")))
+                        // The app may have been left, locked or had this taken back while the question was open.
+                        if (!inFront || lost(feature) != null) return@launch reply(failure(call, tr("Open the app, then try again")))
+                    }
                     once(feature, options)
                 } catch (e: MiniAppRefusal) {
                     return@launch reply(failure(call, e.message.orEmpty()))
@@ -329,8 +333,10 @@ internal class MiniAppDevice(
             if (always != null) builder.setNeutralButton(tr("Always allow")) { _, _ -> done(AlertDialog.BUTTON_NEUTRAL) }
             builder.create()
         }
-        if (which == AlertDialog.BUTTON_NEUTRAL && always != null) {
-            MiniAppStore.setPermission(activity, loaded.id, loaded.instance, always, true)
+        if (which == AlertDialog.BUTTON_NEUTRAL && always != null &&
+            !MiniAppStore.setPermission(activity, loaded.id, loaded.instance, always, true)
+        ) {
+            throw MiniAppRefusal(tr("Couldn’t save that change. Try again."))
         }
         return which != AlertDialog.BUTTON_NEGATIVE
     }
@@ -389,17 +395,22 @@ internal class MiniAppDevice(
         MiniAppFeature.FOLDER -> folder()
         MiniAppFeature.ALL_FILES -> null
         MiniAppFeature.CONTACTS_PICK -> pickContact()
-        MiniAppFeature.CONTACTS -> personal().contacts()
-        MiniAppFeature.CONTACTS_WRITE -> personal().contactWrite(options)
-        MiniAppFeature.CONTACTS_DELETE -> personal().contactDelete(options)
-        MiniAppFeature.CALENDAR -> personal().calendar(options)
-        MiniAppFeature.CALENDAR_WRITE -> personal().calendarWrite(options)
-        MiniAppFeature.CALENDAR_DELETE -> personal().calendarDelete(options)
+        MiniAppFeature.CONTACTS -> personal(feature).contacts()
+        MiniAppFeature.CONTACTS_WRITE -> personal(feature).contactWrite(options)
+        MiniAppFeature.CONTACTS_DELETE -> personal(feature).contactDelete(options)
+        MiniAppFeature.CALENDAR -> personal(feature).calendar(options)
+        MiniAppFeature.CALENDAR_WRITE -> personal(feature).calendarWrite(options)
+        MiniAppFeature.CALENDAR_DELETE -> personal(feature).calendarDelete(options)
         MiniAppFeature.EMAIL -> compose(options)
         else -> null
     }
 
-    private fun personal() = MiniAppPersonal(activity)
+    /** Contacts and calendar for [feature]: every change first checks the app is still open and still allowed. */
+    private fun personal(feature: MiniAppFeature) = MiniAppPersonal(activity).also { personal ->
+        personal.guard = {
+            if (!inFront || lost(feature) != null) throw MiniAppRefusal(tr("Open the app, then try again"))
+        }
+    }
 
     /** Why all files can't be used now, or null. Android 11+ needs the special access; Android 10 allows neither ordinary way. */
     private fun allFilesRefusal(): String? = when {
@@ -527,7 +538,7 @@ internal class MiniAppDevice(
         }
         if (missing) throw MiniAppRefusal(tr("No app can pick contacts."))
         if (uri == null) return null
-        return personal().picked(uri) ?: throw MiniAppRefusal(tr("Couldn't read that contact."))
+        return personal(MiniAppFeature.CONTACTS_PICK).picked(uri) ?: throw MiniAppRefusal(tr("Couldn't read that contact."))
     }
 
     /** Android's contact picker closed: [uri] is the contact the user picked, or null when they cancelled. */

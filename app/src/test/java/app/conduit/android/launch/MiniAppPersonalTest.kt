@@ -433,6 +433,58 @@ class MiniAppPersonalTest {
     }
 
     @Test
+    fun contactsWriteHonorsAnExplicitAction() {
+        val activity = runningApp()
+        allow(MiniAppFeature.CONTACTS_WRITE)
+        grantAndroid(Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS)
+
+        activity.page("""{"id":"1","device":"contactsWrite","options":{"action":"add","given_name":"Alan","family_name":"Turing"}}""")
+        waitUntil { replies.size == 1 }
+        ok(replies.single())
+        val id = replies.single().getJSONObject("value").getString("id")
+        assertEquals(1, contacts.count())
+
+        // A change with no id names no one.
+        replies.clear()
+        activity.page("""{"id":"2","device":"contactsWrite","options":{"action":"update","given_name":"Alan M."}}""")
+        waitUntil { replies.size == 1 }
+        assertFalse(replies.single().getBoolean("ok"))
+        assertEquals("Which contact?", replies.single().getString("text"))
+        assertEquals(1, contacts.count())
+        assertEquals("Alan Turing", contacts.nameOf(1L))
+
+        // An add stays an add, even with an id sent along.
+        replies.clear()
+        activity.page("""{"id":"3","device":"contactsWrite","options":{"action":"add","id":"$id","given_name":"Ada","family_name":"Lovelace"}}""")
+        waitUntil { replies.size == 1 }
+        ok(replies.single())
+        assertEquals(2, contacts.count())
+        assertEquals("Alan Turing", contacts.nameOf(1L))
+    }
+
+    @Test
+    fun deletingAContactAfterItsPermissionIsTakenBackChangesNothing() {
+        val activity = runningApp()
+        allow(MiniAppFeature.CONTACTS_WRITE, MiniAppFeature.CONTACTS_DELETE)
+        grantAndroid(Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS)
+        activity.page("""{"id":"1","device":"contactsWrite","options":{"action":"add","given_name":"Alan"}}""")
+        waitUntil { replies.size == 1 }
+        val id = replies.single().getJSONObject("value").getString("id")
+
+        replies.clear()
+        activity.page("""{"id":"2","device":"contactsDelete","options":{"id":"$id"}}""")
+        waitUntil { question != null }
+        revoke(MiniAppFeature.CONTACTS_DELETE)
+        questionInFront(true)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
+        question!!.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+        waitUntil { replies.size == 1 }
+        assertFalse(replies.single().getBoolean("ok"))
+        assertEquals(1, contacts.count())
+        assertEquals("Alan", contacts.nameOf(1L))
+    }
+
+    @Test
     fun contactsWriteNeedsBothAndroidPermissions() {
         val activity = runningApp()
         allow(MiniAppFeature.CONTACTS_WRITE)
@@ -516,6 +568,13 @@ class MiniAppPersonalTest {
         waitUntil { replies.size == 1 }
         ok(replies.single())
         assertEquals("Dentist appointment", calendar.events[dentist]?.get(Events.TITLE))
+
+        // Move it three months on: `at` is where it is now, `start` is the new time.
+        replies.clear()
+        activity.page("""{"id":"7","device":"calendarWrite","options":{"action":"update","id":"$eventId","at":"$start","start":"2027-04-15T10:00:00Z","end":"2027-04-15T11:00:00Z","title":"Dentist appointment"}}""")
+        waitUntil { replies.size == 1 }
+        ok(replies.single())
+        assertEquals(app.conduit.android.phone.PhoneDates.parse("2027-04-15T10:00:00Z"), calendar.events[dentist]?.get(Events.DTSTART))
 
         // Delete the added event: asks first, and Cancel keeps it.
         replies.clear()
