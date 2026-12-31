@@ -1,5 +1,6 @@
 package app.conduit.android.ui.render
 
+import app.conduit.android.data.ChatLongReplies
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -141,6 +142,15 @@ class MarkdownDocumentParserTest {
         assertEquals("b", (quote.blocks.last() as MarkdownBlock.BlockQuote).wholeText)
         val inner = cutQuote("> > b", "> > c\n> d").blocks.last() as MarkdownBlock.BlockQuote
         assertEquals("b\nc", inner.wholeText)
+    }
+
+    @Test
+    fun aCrlfReplyCutByACollapsedReplyKeepsItsWholeQuote() {
+        val raw = (1..40).joinToString("\r\n") { "> line $it" }
+        val shown = ChatLongReplies.firstLines(raw, 15)
+        val cutOff = ChatLongReplies.normalisedLines(raw).substring(shown.length).removePrefix("\n")
+        val quote = cutQuote(shown, cutOff)
+        assertEquals((1..40).joinToString("\n") { "line $it" }, quote.wholeText)
     }
 
     @Test

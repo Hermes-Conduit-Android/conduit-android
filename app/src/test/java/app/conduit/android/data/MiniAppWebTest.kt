@@ -44,6 +44,8 @@ class MiniAppWebTest {
         assertTrue(page.contains("<meta name=\"theme-color\" content=\"#336699\">"))
         assertTrue(page.contains("window.hermes=Object.freeze"))
         assertTrue(page.contains("/api/ask"))
+        // A 503 with words of its own (an app that can't be read) shows those; a busy server's plain text doesn't parse.
+        assertTrue(page.contains("return r.json().catch(function(){throw new Error(r.status===503?'Conduit is busy. Try again.':"))
         assertTrue(page.contains("navigator.serviceWorker.register('/sw.js',{updateViaCache:'none'})"))
         assertTrue(page.endsWith("<body>x</body></html>"))
     }

@@ -53,6 +53,9 @@ class ReadAloudController(
         private set
     var isPaused by mutableStateOf(false)
         private set
+    /** The voice chosen, while this phone's reads in its place. */
+    var fallbackFor: VoiceSpeechOutput? by mutableStateOf(null)
+        private set
     var nowReading: NowReading? by mutableStateOf(null)
         private set
     var speed: ReadAloudSpeed by mutableStateOf(prefs.readAloudSpeed)
@@ -107,6 +110,7 @@ class ReadAloudController(
             is State.Playing -> if (isPaused) ReplyState.Paused else ReplyState.Playing
             else -> ReplyState.None
         }
+        fallbackFor = if (now.isHeld) speaker.fallbackFor else null
         progress = if (now.isHeld) speaker.progress ?: before else null
         replies?.report(this, tr("Read Aloud"), now, progress)
     }

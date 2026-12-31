@@ -13,6 +13,7 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
 import android.os.Message
+import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -61,12 +62,16 @@ import org.json.JSONObject
  * loaded: once the app is removed or replaced, the running page loses its
  * access, and the runner closes.
  *
+ * `hermes.device` and `navigator.geolocation` use the same listener, and
+ * `getUserMedia` asks through [WebChromeClient] ([MiniAppDevice]).
+ *
  * The page's own file inputs open the photo picker or the camera
  * ([choosePhotos]); an iframe's don't.
  */
 class MiniAppActivity : Activity() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var webView: WebView? = null
+    private var device: MiniAppDevice? = null
 
     /** The app as this page loaded it; calls only go through while the store still holds this instance. */
     private var loaded: MiniAppRecord? = null
@@ -79,9 +84,13 @@ class MiniAppActivity : Activity() {
         super.onCreate(savedInstanceState)
         val uri = intent?.data
         val wanted = parseInstance(uri)
-        val record = MiniAppStore.get(this, parseLink(uri).orEmpty())?.takeIf { wanted == null || it.instance == wanted }
+        val slot = parseLink(uri)?.let { MiniAppStore.slot(this, it) }
+        val record = (slot as? MiniAppStore.Slot.Saved)?.record?.takeIf { wanted == null || it.instance == wanted }
         if (record == null) {
-            Toast.makeText(this, tr("This app was removed"), Toast.LENGTH_LONG).show()
+            val reason =
+                if (slot == MiniAppStore.Slot.Unreadable) tr("Conduit can't read this app right now. Try again.")
+                else tr("This app was removed")
+            Toast.makeText(this, reason, Toast.LENGTH_LONG).show()
             finishAndRemoveTask()
             return
         }
@@ -96,6 +105,7 @@ class MiniAppActivity : Activity() {
         loaded = record
         @Suppress("DEPRECATION")
         setTaskDescription(ActivityManager.TaskDescription(record.spec.title, icon(record), iconColor(record)))
+        device = MiniAppDevice(this, record) { webView?.let { loadApp(it, record) } }
         val view = buildWebView(record)
         webView = view
         setContentView(FrameLayout(this).apply {
@@ -105,8 +115,16 @@ class MiniAppActivity : Activity() {
         })
         // Removed or replaced while running (from the card or Settings): close or reload.
         scope.launch {
-            MiniAppStore.revision.drop(1).collect { checkStillCurrent() }
+            MiniAppStore.revision.drop(1).collect {
+                checkStillCurrent()
+                device?.stopRevoked()
+            }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        device?.comeBack()
     }
 
     override fun onResume() {
@@ -114,19 +132,30 @@ class MiniAppActivity : Activity() {
         checkStillCurrent()
     }
 
+    override fun onStop() {
+        device?.leave()
+        super.onStop()
+    }
+
     /**
      * The icon or card opened this app again while its task was alive
      * (`documentLaunchMode="intoExisting"`): reload, since the page may have
-     * been updated or removed meanwhile.
+     * been updated or removed meanwhile. While its file can't be read, the
+     * page stays as it is unless App Lock is on: a reload would only close it.
      */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        recreate()
+        val keep = loaded?.let {
+            MiniAppStore.slot(this, it.id) == MiniAppStore.Slot.Unreadable && !MiniAppAsk.locked(application as ConduitApp, it)
+        }
+        if (keep != true) recreate()
     }
 
     override fun onDestroy() {
         scope.cancel()
+        device?.close()
+        device = null // A message already on its way finds nothing.
         answerFileInput(emptyList())
         webView?.apply {
             stopLoading()
@@ -195,6 +224,7 @@ class MiniAppActivity : Activity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == MiniAppDevice.REQUEST_PERMISSION) device?.onPermissions()
         if (requestCode != REQUEST_CAMERA || fileInput == null) return
         if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) takePhoto()
         else refusePhotos(tr("Taking a photo or video needs camera access. You can allow it in Settings."))
@@ -209,6 +239,7 @@ class MiniAppActivity : Activity() {
                 val shot = cameraShot?.takeIf { resultCode == RESULT_OK && it.length() > 0 }
                 answerFileInput(listOfNotNull(shot?.let { AttachmentStaging.contentUri(this, it) }))
             }
+            MiniAppDevice.REQUEST_SCAN -> device?.onScanned(data?.getStringExtra(MiniAppScanActivity.EXTRA_CODE))
         }
     }
 
@@ -225,7 +256,10 @@ class MiniAppActivity : Activity() {
     /** Closes the runner if its app was removed or replaced, and reloads it if its page changed. */
     private fun checkStillCurrent() {
         val shown = loaded ?: return
-        val now = MiniAppStore.get(this, shown.id)
+        val slot = MiniAppStore.slot(this, shown.id)
+        // It may still be saved, so what the person is doing in it stays open.
+        if (slot == MiniAppStore.Slot.Unreadable) return
+        val now = (slot as? MiniAppStore.Slot.Saved)?.record
         when {
             now == null || now.instance != shown.instance -> finishAndRemoveTask()
             now.spec.html != shown.spec.html -> recreate()
@@ -244,22 +278,20 @@ class MiniAppActivity : Activity() {
         val origin = MiniAppParse.origin(record.id, record.instance)
         if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
             WebViewCompat.addWebMessageListener(this, BRIDGE, setOf(origin)) { _, message, sourceOrigin, isMainFrame, reply ->
-                // Only this app's own top-level page may ask; never an iframe, never another page.
-                if (!isMainFrame || sourceOrigin.toString().trimEnd('/') != origin) return@addWebMessageListener
-                val request = runCatching { JSONObject(message.data.orEmpty()) }.getOrNull() ?: return@addWebMessageListener
-                val callId = request.optString("id")
-                val prompt = request.optString("prompt")
-                // An image that isn't text stays in the list, so the question is refused and not sent without it.
-                val images = request.optJSONArray("images")?.let { list -> List(list.length()) { list.optString(it) } }.orEmpty()
-                scope.launch {
-                    val (ok, text) = MiniAppAsk.answer(application as ConduitApp, record, prompt, images)
-                    val out = JSONObject().put("id", callId).put("ok", ok).put("text", text)
-                    runCatching { reply.postMessage(out.toString()) }
-                }
+                receive(record, message.data.orEmpty(), sourceOrigin, isMainFrame) { runCatching { reply.postMessage(it.toString()) } }
             }
         }
         webChromeClient = object : WebChromeClient() {
             override fun onCreateWindow(view: WebView?, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message?) = false
+
+            /**
+             * Android gives the asking frame's origin. A frame with the app's own
+             * can already do all the page can, since it reaches into the page.
+             */
+            override fun onPermissionRequest(request: PermissionRequest) {
+                val device = device.takeIf { isOwn(record, request.origin) } ?: return request.deny()
+                device.receive(request)
+            }
 
             override fun onShowFileChooser(
                 view: WebView,
@@ -288,6 +320,7 @@ class MiniAppActivity : Activity() {
              * own is stopped and the app reloaded.
              */
             override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+                device?.reset()
                 val target = url?.toUri() ?: return
                 val web = target.scheme.equals("http", ignoreCase = true) || target.scheme.equals("https", ignoreCase = true)
                 // Other schemes (data:, about:) get an opaque origin, which the bridge never answers.
@@ -305,8 +338,30 @@ class MiniAppActivity : Activity() {
         loadApp(this, record)
     }
 
+    /** One message to the bridge. Only this app's own top-level page may ask; never an iframe, never another page. */
+    internal fun receive(record: MiniAppRecord, data: String, from: Uri, isMainFrame: Boolean, reply: (JSONObject) -> Unit) {
+        if (!isMainFrame || !isOwn(record, from)) return
+        val request = runCatching { JSONObject(data) }.getOrNull() ?: return
+        if (request.has("device") || request.has("stop")) {
+            device?.receive(request, reply)
+            return
+        }
+        val prompt = request.optString("prompt")
+        // An image that isn't text stays in the list, so the question is refused and not sent without it.
+        val images = request.optJSONArray("images")?.let { list -> List(list.length()) { list.optString(it) } }.orEmpty()
+        scope.launch {
+            val (ok, text) = MiniAppAsk.answer(application as ConduitApp, record, prompt, images)
+            reply(JSONObject().put("id", request.optString("id")).put("ok", ok).put("text", text))
+        }
+    }
+
+    private fun isOwn(record: MiniAppRecord, origin: Uri) =
+        origin.toString().trimEnd('/') == MiniAppParse.origin(record.id, record.instance)
+
     private fun loadApp(view: WebView, record: MiniAppRecord) {
-        val html = MiniAppParse.withBridge(record.spec.html, BRIDGE)
+        // Any other WebView, such as the one of an Android without Google's apps, crashes Conduit when a page uses BarcodeDetector.
+        val google = WebViewCompat.getCurrentWebViewPackage(this)?.packageName in GOOGLE_WEBVIEWS
+        val html = MiniAppParse.withBridge(record.spec.html, BRIDGE, MiniAppDevice.lacking(this), barcodeDetector = google)
         view.loadDataWithBaseURL(MiniAppParse.origin(record.id, record.instance) + "/", html, "text/html", "UTF-8", null)
     }
 
@@ -314,6 +369,7 @@ class MiniAppActivity : Activity() {
         const val BRIDGE = "ConduitMiniApp"
         private const val HOST = "mini-app"
         private const val SHORTCUT_PREFIX = "mini-app:"
+        private val GOOGLE_WEBVIEWS = setOf("com.google.android.webview", "com.android.chrome")
         private const val REQUEST_PICK = 1
         private const val REQUEST_CAMERA = 2
         private val PICK_ONE = ActivityResultContracts.PickVisualMedia()

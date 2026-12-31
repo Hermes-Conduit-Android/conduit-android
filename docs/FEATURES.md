@@ -784,7 +784,8 @@ when the action was **Last used**.
 Ask your agent for a small app (a timer, a tracker, a quiz) and it replies
 with one self-contained HTML page in a ```conduit-app fence. No setup on
 the Hermes side: when a message asks for an app (an app word such as
-*app*, *timer* or *tracker* plus a verb such as *make* or *build*), or
+*app*, *timer* or *tracker* plus a verb such as *make* or *build*; the name
+in a bot's tag doesn't count), or
 tweaks one in a chat that already has an app, Conduit appends a short guide
 to the format to that turn, listing the dashboard's saved apps so an edit
 reuses the right id. The guide stays in the transcript but is hidden from
@@ -883,6 +884,94 @@ question with photos may take up to three minutes, and is matched by the id
 Conduit sent the question with, or by its photos' file names on a Hermes that
 doesn't keep that id.
 
+`hermes.device` lets the page use the phone itself, in Conduit's own viewer.
+`hermes.device.features` lists what works here, and is empty on a WebView too
+old for it.
+
+- `scan` opens Conduit's own code scanner and gives the text of the barcode or
+  QR code, or `null` if the person closes it. The page never sees the camera
+  picture. It is missing on a phone without a camera.
+- `brightness` sets the screen's brightness (`level` from 0 to 1, never fully
+  dark) while the app is open, for example to show a code at a till.
+- `notify` shows a notification (`title`, `body`, and `tag`, which `notify` and
+  `dismiss` use to replace or remove that one notification; a page may keep 12
+  showing). Each app has its own notification channel, named after the app, and
+  tapping a notification opens the app. `dismiss` with no tag removes all of
+  the app's notifications. `fullScreen: true` asks to show over the lock screen
+  as well, which is a permission of its own.
+- `remind` sets a reminder at a time (`at` in milliseconds, or `in` seconds
+  from now) with a `title` and `body`, and gives it an id (or takes `id`). Its
+  alarm survives a restart, and when it goes off the app's notification opens
+  the app. `cancelReminder` with that `id` cancels it. `exact: true` asks for an
+  exact alarm, which Android may need to be allowed in Settings first. An app
+  may set 10 reminders and a reminder can be at most a year ahead.
+- `refresh` asks for a background refresh every `minutes` (15 minutes to 24
+  hours; one per app). At each run Conduit opens a hidden copy of the page for
+  a few seconds: it runs its own script, which may notify, dismiss, remind or
+  cancel a reminder, and nothing else of the phone. `cancelRefresh` stops it.
+- `background` keeps the app's page working after the person leaves it, and
+  `foreground` shows an ongoing notification (`title`, `body`) for a task that
+  goes on in the background. Both keep a foreground service running until the
+  page calls the returned function, closes, or loses the permission.
+- `overlay` puts a small text (`text`) over other apps until the page calls
+  the returned function or closes, and it can be dragged around. Android asks
+  for Conduit to be allowed to draw over other apps the first time.
+- `notifications` lists what other apps are showing now (`app`, `package`,
+  `title`, `text`, `time`), up to 50. Android keeps this shut until notification
+  access is turned on for Conduit in Settings.
+- `dnd` reads Do Not Disturb and `dnd({ mode })` sets it: `all`, `priority`,
+  `alarms` or `none`. Android asks for Conduit to be allowed to change Do Not
+  Disturb the first time.
+
+```js
+if (window.hermes && hermes.device && hermes.device.features.includes('scan')) {
+  const code = await hermes.device.scan() // '3017620422003'
+  const stop = await hermes.device.brightness({ level: 1 })
+  // later
+  stop()
+}
+if (window.hermes && hermes.device && hermes.device.features.includes('remind')) {
+  await hermes.device.remind({ in: 600, title: 'Tea', body: 'Take the tea out' })
+}
+```
+
+The web's own live camera, microphone and location work in the viewer too:
+
+- `navigator.mediaDevices.getUserMedia`, with the camera and the microphone as
+  two separate permissions.
+- `navigator.geolocation`, with the approximate and the precise position as two
+  separate permissions. A page gets the approximate one (rounded to about
+  1 km), unless it sets `enableHighAccuracy`: then Conduit asks for the precise
+  one and, if that is refused, for the approximate one.
+
+They stop when the app is left. The location goes on when the person comes
+back. The page has to turn the camera and microphone off itself when it is
+hidden; Android can't take them from a page, so one that hasn't after two
+seconds is loaded again. A page should use `scan` rather than the web's
+`BarcodeDetector`, which old WebViews lack. Conduit removes it on phones
+without Google's WebView, where using it crashes the app.
+
+The first time an app uses one of these, Conduit asks whether to allow it for
+that app, and keeps the answer with the app. Android then asks for its own
+permission if Conduit doesn't have it yet (notifications for `notify`,
+`remind`, `background` and `foreground`), or opens the Android settings page
+for the switch it needs (exact alarms, full-screen alerts, drawing over other apps, reading
+notifications, Do Not Disturb). After **Deny** the call is
+refused with a readable error and the app keeps working; the switch in
+**Settings > What Hermes can see & do > Mini apps** changes it either way, and
+switching it off ends what is running, cancels the reminders and the refresh,
+and removes the notifications. An update of the app keeps its answers;
+removing it, or saving it from another bot's chat, forgets them. As with
+`hermes.ask`, only the app's own top-level page can call it, and not while its
+dashboard is behind App Lock. Pages and frames from elsewhere get no camera,
+microphone or location either. Keeping the screen on and vibrating need no
+bridge: a page can use `navigator.wakeLock` and `navigator.vibrate`, after
+checking that they are there (an old WebView has no `wakeLock`).
+
+An installed copy has no `hermes.device`: its address in Chrome doesn't prove
+that Conduit served the page (see the known limit below), so what the person
+allowed the app could reach another app on the phone.
+
 **Install app** makes the mini app a real Android app through Chrome.
 Conduit runs a small web server on the phone's loopback address only
 (`127.0.0.1`/`::1`, port 47417; the debug build uses 47418), and serves each
@@ -897,7 +986,8 @@ images it loaded) cached, so an installed app opens even when Conduit isn't
 running; while Conduit is running it loads the latest version, and
 `hermes.ask` works. A new version of the app, or of the worker itself,
 reloads an open copy once, so it never stays on stale HTML. If Conduit is
-busy or answers with a server error, the cached page opens instead. Offline,
+busy, answers with a server error or can't read the saved app, the cached
+page opens instead and the app keeps its data. Offline,
 the cached copy opens for 14 days after Conduit
 last served it, then asks for Conduit. Removing the app makes the server
 answer `410 Gone` the next time the installed copy opens with Conduit
@@ -943,8 +1033,11 @@ keep sensitive data belong in Conduit's own viewer, which has no such
 exposure.
 
 **Settings > What Hermes can see & do > Mini apps** lists every saved app with
-**Open**, **Install app**, today's agent calls and **Remove app**
-(a second tap within 5 s confirms).
+**Open**, **Install app**, today's agent calls, a switch for each phone
+feature the app has asked for, and **Remove app** (a second tap within 5 s
+confirms). Its **Scheduled** section lists every reminder and background
+refresh with **Cancel**, and **Remove app** cancels them all, along with the
+app's notifications.
 
 ### QR pairing scanner
 
@@ -1151,6 +1244,17 @@ app, MCP server, plugin or skill.
 - A card that suggests apps lists them, but browsing the app directory isn't on
   Android yet.
 
+### Background review (**Settings > Models & providers > Helper models**)
+
+Besides its model, **Background review** has an **Automatic review** switch,
+how many of your messages pass between memory reviews, and how many tool steps
+between skill reviews (0 turns that one off). With the switch off, Hermes
+reviews a chat only when you ask with `/refine`. All three are saved in the
+profile's config on your Hermes host.
+
+A helper model that runs on an endpoint of its own names that host. Picking a
+model from another provider moves it off.
+
 ### In-chat model and reasoning picker
 
 Picking a model or reasoning effort inside a chat switches only that session
@@ -1248,13 +1352,21 @@ text only, as on iOS.
 
 Typing `@` at the start of a draft (or after whitespace) suggests bots by
 tag or name; picking one inserts `@tag` followed by a space. The same rule
-drives both the chat composer and the group-room composer. A draft that
-starts with `/` (leading whitespace aside) suggests Hermes slash commands
+drives both the chat composer and the group-room composer. The sent message
+also carries a note telling the agent which bot each tag means; the note
+stays in the transcript but is hidden from the user's bubble, and from
+copy, quote and edit, so editing a tagged message resends one note. A
+draft that starts with `/` (leading whitespace aside) suggests Hermes slash commands
 as you type the command name, then completes the first argument word (for
 example `/fast ul`). Full slash-command handling (steer and queue,
 approvals, clarify cards, attachments, quote/react/copy, branch/retry/pin,
 and the context meter) is covered in the [README](../README.md) feature list
 and the [wire-protocol notes](protocol/plan2.md).
+
+`/new`, `/reset`, and `/clear` start a new chat with the same profile. A Bot
+Chat is one continuous conversation, so there they compact the same chat
+instead and say so. With attachments waiting in a Bot Chat, or when it can't
+be compacted yet, nothing happens and the draft stays.
 
 ### Tasks: Kanban boards and scheduled jobs
 
@@ -2071,7 +2183,9 @@ chat uses the same choice):
   voice (a deliberate Read Aloud tap tries Hermes again); the speech
   server falls back directly to the phone's voice (and
   is cancelled when its transcript doesn't read back the reply), without
-  replaying anything already heard. Quiet sockets use 10-second WebSocket
+  replaying anything already heard. While Hermes can't be
+  reached, it is asked again for about 15 seconds first. The Read Aloud player
+  says when the phone's voice takes over from either service. Quiet sockets use 10-second WebSocket
   pings and a 20-second post-finish idle window (60 seconds after audio
   starts on Hermes).
   Classic calls you start in Conduit use the loudspeaker unless a wired,
@@ -2507,6 +2621,17 @@ chat and starts its voice conversation; closing the voice screen ends the
 call, and declining or missing is reported to the host so the chat's next
 turn hears about it. Conduit is **incoming-only**: it never places
 outgoing Telecom calls.
+
+An answered call opens with why Hermes rang: its reason, or how the job ended
+and what the chat's last reply said. A live voice says it in its own words;
+Classic reads it before it starts listening (Local Live uses Classic for these
+calls). A call about an approval or a question says what Hermes waits on and
+to answer it in the chat; it cannot take the answer by voice. While a call, or
+a voice conversation you started, is on, Conduit tells the host, which then
+does not ring over it. A host that does not take this at once is asked quickly
+up to 15 more times, then every 30 seconds. The host counts a ring as answered
+only within 60 seconds of placing it, so a very late answer can still be logged
+as missed.
 
 **Call a Bot** starts an in-app voice conversation with a chosen bot
 (without an outgoing Telecom call) from Assistant, automation apps, or

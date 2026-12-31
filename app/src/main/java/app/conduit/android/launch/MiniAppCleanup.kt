@@ -56,10 +56,13 @@ object MiniAppCleanup {
         val leftover = Leftover(id, instance)
         // Record the obligation first, so a crash after the delete still gets cleaned up.
         if (!MiniAppStore.setLeftover(context, leftover, pending = true)) return false
+        val saved = MiniAppStore.get(context, id)?.takeIf { it.instance == instance }
         if (!MiniAppStore.delete(context, id, instance)) {
             MiniAppStore.setLeftover(context, leftover, pending = false)
             return false
         }
+        // Reminders, the refresh, notifications and an ongoing task end with the app.
+        saved?.let { MiniAppScheduling.forget(context, it) }
         clean(context, leftover, onCleaned)
         return true
     }
@@ -97,6 +100,7 @@ object MiniAppCleanup {
             }
         }
         // The icon belongs to the id. If the same id was saved again since, the new app owns it: leave it.
+        MiniAppScheduling.forget(app, leftover.id, leftover.instance)
         val shortcutDone = saved != null || disableShortcut(app, leftover.id)
         if (saved == null) {
             // A successor saved and pinned while the icon was being disabled keeps its icon.

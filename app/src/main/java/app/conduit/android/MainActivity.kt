@@ -53,6 +53,7 @@ import app.conduit.android.ui.LegacyWebViewCookies
 import app.conduit.android.ui.theme.BackdropIdleTracker
 import app.conduit.android.ui.UpdateInstallPermissionDialog
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 class MainActivity : FragmentActivity() {
@@ -242,7 +243,17 @@ class MainActivity : FragmentActivity() {
             if (!valid) call.close()
             else if (connection != null && !connection.answer(launch = false)) return
             else if (!ConduitCallManager.openVoice(call)) call.close()
-            else incomingCall = call
+            else {
+                incomingCall = call
+                // A call the phone wouldn't take has no connection to hold its presence.
+                if (connection == null) {
+                    val release = app.callPresence.hold(call.ring)
+                    app.appScope.launch {
+                        call.closed.first { it }
+                        release()
+                    }
+                }
+            }
             return
         }
         val dataUri = intent.data?.toString()

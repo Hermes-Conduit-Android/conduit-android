@@ -47,7 +47,7 @@ object MiniAppServer {
         val port = port(app)
         val routes = MiniAppRoutes(
             port = port,
-            lookup = { MiniAppStore.get(app, it) },
+            lookup = { MiniAppStore.slot(app, it) },
             fallbackColor = { ConduitColors.Accent.toArgb() },
             icon = { record, size, _ -> png(MiniAppActivity.icon(record, size)) },
             insideOnly = { MiniAppAsk.guardedByAppLock(app, it) || MiniAppAsk.locked(app, it) },
