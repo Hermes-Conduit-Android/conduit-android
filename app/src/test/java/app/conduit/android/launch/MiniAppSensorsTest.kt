@@ -1,6 +1,7 @@
 package app.conduit.android.launch
 
 import android.Manifest
+import android.content.pm.PackageManager
 import android.app.Activity
 import android.app.Application
 import android.content.Context
@@ -85,7 +86,13 @@ class MiniAppSensorsTest {
     private fun allow(vararg features: MiniAppFeature) =
         features.forEach { assertTrue(MiniAppStore.setPermission(context, "timer", saved.instance, it, true)) }
 
-    private fun addSensor(type: Int) = shadowOf(manager).addSensor(ShadowSensor.newInstance(type))
+    private fun addSensor(type: Int) {
+        shadowOf(manager).addSensor(ShadowSensor.newInstance(type))
+        if (type == Sensor.TYPE_HEART_RATE) haveHeartRateHardware()
+    }
+
+    /** The heart-rate hardware the phone reports; the sensor itself only shows once its permission is granted. */
+    private fun haveHeartRateHardware() = shadowOf(context.packageManager).setSystemFeature(PackageManager.FEATURE_SENSOR_HEART_RATE, true)
 
     private var answered: org.robolectric.shadows.ShadowActivity.PermissionsRequest? = null
 
@@ -212,6 +219,32 @@ class MiniAppSensorsTest {
         waitUntil { replies.size == 4 }
         assertEquals(0, replies[2].getJSONObject("event").getInt("steps"))
         assertEquals(12, replies[3].getJSONObject("event").getInt("steps"))
+    }
+
+    @Test
+    fun theStepsCountRunsFromTheStartOfTheCallAcrossAPause() {
+        addSensor(Sensor.TYPE_STEP_COUNTER)
+        val activity = runningApp()
+        allow(MiniAppFeature.STEPS)
+        shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(Manifest.permission.ACTIVITY_RECOGNITION)
+        activity.page("""{"id":"1","device":"steps"}""")
+        waitUntil { replies.size == 1 }
+        shadowOf(manager).listeners.single().onSensorChanged(event(4000f, Sensor.TYPE_STEP_COUNTER))
+        shadowOf(manager).listeners.single().onSensorChanged(event(4012f, Sensor.TYPE_STEP_COUNTER))
+        waitUntil { replies.size == 3 }
+        ReflectionHelpers.callInstanceMethod<Unit>(activity, "onStop")
+        assertTrue(shadowOf(manager).listeners.isEmpty())
+        ReflectionHelpers.callInstanceMethod<Unit>(activity, "onStart")
+        shadowOf(manager).listeners.single().onSensorChanged(event(4020f, Sensor.TYPE_STEP_COUNTER))
+        waitUntil { replies.size == 4 }
+        assertEquals(20, replies[3].getJSONObject("event").getInt("steps"))
+        // A new call starts its own count.
+        activity.page("""{"stop":"1"}""")
+        activity.page("""{"id":"2","device":"steps"}""")
+        waitUntil { replies.size == 5 }
+        shadowOf(manager).listeners.single().onSensorChanged(event(4100f, Sensor.TYPE_STEP_COUNTER))
+        waitUntil { replies.size == 6 }
+        assertEquals(0, replies[5].getJSONObject("event").getInt("steps"))
     }
 
     @Test

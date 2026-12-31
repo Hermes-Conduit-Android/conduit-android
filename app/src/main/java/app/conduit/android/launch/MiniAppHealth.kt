@@ -140,6 +140,9 @@ internal class MiniAppHealth(
         return answer
     }
 
+    /** Asks Health Connect for [permissions] outside a read; Android 16 needs this for the heart-rate sensor. */
+    suspend fun askReading(permissions: Set<String>): Set<String> = backend.ask(permissions)
+
     /**
      * A Health Connect read: a permission taken back mid-read ([SecurityException]) or a
      * service that stopped ([Exception]) becomes a sentence the page can show. Cancellation

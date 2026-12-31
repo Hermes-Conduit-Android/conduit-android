@@ -7,6 +7,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
@@ -33,6 +34,17 @@ import org.json.JSONObject
  * visibilitychange ([MiniAppActivity] pauses them while the app isn't shown).
  */
 internal class MiniAppSensors(private val activity: Activity) {
+    /** The step counter's first reading and the detector's running total, kept across a pause so a count runs from the call's start. */
+    private var stepsBase = Float.NaN
+    private var stepsCounted = 0f
+
+    /** The page ended this feature's call: its count starts again with the next one. */
+    fun ended(feature: MiniAppFeature) {
+        if (feature == MiniAppFeature.STEPS) {
+            stepsBase = Float.NaN
+            stepsCounted = 0f
+        }
+    }
 
     /** Starts [feature], sending each reading to [send]; null when this phone can't do it now. */
     fun start(feature: MiniAppFeature, send: (JSONObject) -> Unit): (() -> Unit)? = when (feature) {
@@ -67,17 +79,15 @@ internal class MiniAppSensors(private val activity: Activity) {
         val counter = manager.getDefaultSensor(Sensor.TYPE_STEP_COUNTER)
         val detector = if (counter == null) manager.getDefaultSensor(Sensor.TYPE_STEP_DETECTOR) else null
         val sensor = counter ?: detector ?: return null
-        var base = Float.NaN
-        var counted = 0f
         val listener = object : SensorEventListener {
             override fun onSensorChanged(event: SensorEvent) {
                 val value = event.values.firstOrNull() ?: return
                 if (counter != null) {
-                    if (base.isNaN()) base = value
-                    send(JSONObject().put("steps", (value - base).coerceAtLeast(0f).toInt()))
+                    if (stepsBase.isNaN()) stepsBase = value
+                    send(JSONObject().put("steps", (value - stepsBase).coerceAtLeast(0f).toInt()))
                 } else {
-                    counted += value.coerceAtLeast(1f)
-                    send(JSONObject().put("steps", counted.toInt()))
+                    stepsCounted += value.coerceAtLeast(1f)
+                    send(JSONObject().put("steps", stepsCounted.toInt()))
                 }
             }
 
@@ -95,9 +105,12 @@ internal class MiniAppSensors(private val activity: Activity) {
     @SuppressLint("MissingPermission")
     private fun activityUpdates(send: (JSONObject) -> Unit): (() -> Unit)? {
         if (!playServices(activity)) return null
-        val intent = Intent(ACTION_ACTIVITY).setPackage(activity.packageName)
+        // Each viewer has its own identity: two open mini apps must not stop each other's updates.
+        val id = nextActivityId.getAndIncrement()
+        val action = "$ACTION_ACTIVITY$id"
+        val intent = Intent(action).setPackage(activity.packageName)
         val pending = runCatching {
-            PendingIntent.getBroadcast(activity, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
+            PendingIntent.getBroadcast(activity, id, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
         }.getOrNull() ?: return null
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
@@ -106,7 +119,7 @@ internal class MiniAppSensors(private val activity: Activity) {
                 send(JSONObject().put("activity", activityName(now.type)).put("confidence", now.confidence))
             }
         }
-        ContextCompat.registerReceiver(activity, receiver, IntentFilter(ACTION_ACTIVITY), ContextCompat.RECEIVER_NOT_EXPORTED)
+        ContextCompat.registerReceiver(activity, receiver, IntentFilter(action), ContextCompat.RECEIVER_NOT_EXPORTED)
         val task = runCatching { ActivityRecognition.getClient(activity).requestActivityUpdates(UPDATE_MS, pending) }.getOrNull()
         if (task == null) {
             runCatching { activity.unregisterReceiver(receiver) }
@@ -119,7 +132,8 @@ internal class MiniAppSensors(private val activity: Activity) {
     }
 
     companion object {
-        private const val ACTION_ACTIVITY = "app.conduit.android.MINI_APP_ACTIVITY"
+        private const val ACTION_ACTIVITY = "app.conduit.android.MINI_APP_ACTIVITY_"
+        private val nextActivityId = java.util.concurrent.atomic.AtomicInteger(0)
 
         /** How often Play services says what the person is doing (it may say less often). */
         private const val UPDATE_MS = 30_000L
@@ -139,7 +153,8 @@ internal class MiniAppSensors(private val activity: Activity) {
             if (sensor(context, Sensor.TYPE_STEP_COUNTER) == null && sensor(context, Sensor.TYPE_STEP_DETECTOR) == null) add(MiniAppFeature.STEPS)
             if (sensor(context, Sensor.TYPE_LIGHT) == null) add(MiniAppFeature.LIGHT)
             if (sensor(context, Sensor.TYPE_PRESSURE) == null) add(MiniAppFeature.PRESSURE)
-            if (sensor(context, Sensor.TYPE_HEART_RATE) == null) add(MiniAppFeature.HEART_RATE)
+            // The sensor itself is hidden until the permission is granted, so the hardware is what says yes or no.
+            if (!context.packageManager.hasSystemFeature(PackageManager.FEATURE_SENSOR_HEART_RATE)) add(MiniAppFeature.HEART_RATE)
             if (!playServices(context)) add(MiniAppFeature.ACTIVITY)
         }
 
