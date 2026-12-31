@@ -575,6 +575,28 @@ class MiniAppControlsTest {
         waitUntil { activity.isFinishing }
     }
 
+    @Test
+    fun castListsOutputsAndOpensAndroidsCastScreen() {
+        val activity = runningApp()
+        // Not allowed yet: asks, and Deny leaves the cast screen shut.
+        activity.page("""{"id":"0","device":"cast"}""")
+        waitUntil { question() != null }
+        assertEquals("Find cast devices and open casting\n\nThe app can send what it gets to the internet.", shadowOf(question()).message)
+        answer(AlertDialog.BUTTON_NEGATIVE)
+        waitUntil { replies.size == 1 }
+        refused(replies.single(), "This app isn't allowed to do that. You can allow it in Settings > Mini apps.")
+        assertNull(shadowOf(activity).nextStartedActivity)
+
+        allow(MiniAppFeature.CAST)
+        activity.page("""{"id":"1","device":"cast"}""")
+        waitUntil { replies.size == 2 }
+        ok(replies.last())
+        val value = replies.last().getJSONObject("value")
+        assertTrue(value.has("displays"))
+        assertEquals(Settings.ACTION_CAST_SETTINGS, shadowOf(activity).nextStartedActivity?.action)
+        assertNull(shadowOf(activity).nextStartedActivity)
+    }
+
     // ---- full screen for a video or other view
 
     @Test

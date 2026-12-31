@@ -81,6 +81,7 @@ class MiniAppDevice(
     private val overlay = MiniAppOverlay(activity)
     private val speech by lazy { MiniAppSpeech(activity) }
     private val controls by lazy { MiniAppControls(activity, loaded.spec.title, page) }
+    private val player by lazy { MiniAppPlayer(activity, loaded) }
     private var inFront = false
     private var androidAnswer: CancellableContinuation<Unit>? = null
     private var scanned: CancellableContinuation<String?>? = null
@@ -103,6 +104,7 @@ class MiniAppDevice(
             val refused = asking.withLock { refusal(feature, options) }
             if (refused != null) return@launch reply(failure(call, refused))
             val done = JSONObject().put("id", call).put("ok", true)
+            if (feature == MiniAppFeature.PLAYER) playerReply(call, options, done)?.let { return@launch reply(it) }
             if (feature == MiniAppFeature.SCAN) {
                 val code = scan()
                 return@launch reply(lost(feature)?.let { failure(call, it) } ?: done.put("value", code ?: JSONObject.NULL))
@@ -144,6 +146,26 @@ class MiniAppDevice(
             reply(done.put("stops", true))
             resume(new)
         }
+    }
+
+    /**
+     * The page's `player`: the first call starts the lock-screen controls and
+     * hears the controls the user presses; a later call only changes what they
+     * show, and `state: 'stopped'` ends them.
+     */
+    private fun playerReply(call: String, options: JSONObject, done: JSONObject): JSONObject? {
+        val running = running.firstOrNull { it.feature == MiniAppFeature.PLAYER }
+        if (options.optString("state") == "stopped") {
+            if (running != null) end(listOf(running))
+            return done.put("value", JSONObject.NULL)
+        }
+        if (running == null) return null // The first call starts them, like any other feature.
+        val why = try {
+            player.update(options)
+        } catch (e: MiniAppRefusal) {
+            e.message.orEmpty()
+        }
+        return if (why != null) failure(call, why) else done.put("value", JSONObject.NULL)
     }
 
     /** The page's `getUserMedia`. WebView takes one answer for everything it asks for at once. */
@@ -423,13 +445,14 @@ class MiniAppDevice(
         MiniAppFeature.OVERLAY -> showOverlay(options)
         MiniAppFeature.SPEAK -> speech.speak(options, send, finished)
         MiniAppFeature.LISTEN -> speech.listen(options, send, finished)
+        MiniAppFeature.PLAYER -> player.start(options, send)
         MiniAppFeature.ROTATE -> controls.rotate(options)
         MiniAppFeature.TORCH -> controls.torch()
         MiniAppFeature.SCAN, MiniAppFeature.CAMERA, MiniAppFeature.MICROPHONE, MiniAppFeature.NOTIFY,
         MiniAppFeature.REMIND, MiniAppFeature.REFRESH, MiniAppFeature.FULL_SCREEN,
         MiniAppFeature.READ_NOTIFICATIONS, MiniAppFeature.DND,
         MiniAppFeature.CONFIRM, MiniAppFeature.VOLUME, MiniAppFeature.BATTERY, MiniAppFeature.OPEN,
-        MiniAppFeature.PRINT, MiniAppFeature.PIP,
+        MiniAppFeature.PRINT, MiniAppFeature.PIP, MiniAppFeature.CAST, MiniAppFeature.MEDIA,
         -> error("$feature isn't started here")
     }
 
@@ -454,6 +477,7 @@ class MiniAppDevice(
         MiniAppFeature.OPEN -> controls.open(options)
         MiniAppFeature.PRINT -> controls.print(options)
         MiniAppFeature.PIP -> controls.pip(options)
+        MiniAppFeature.CAST -> controls.cast()
         else -> null
     }
 
@@ -507,13 +531,13 @@ class MiniAppDevice(
         /** Features whose call is done in one go rather than started and stopped (MiniAppActions). */
         private val ONE_OFF = setOf(
             MiniAppFeature.NOTIFY, MiniAppFeature.REMIND, MiniAppFeature.REFRESH,
-            MiniAppFeature.READ_NOTIFICATIONS, MiniAppFeature.DND,
+            MiniAppFeature.READ_NOTIFICATIONS, MiniAppFeature.DND, MiniAppFeature.MEDIA,
         )
 
         /** One-off calls the open app makes itself, which need its activity rather than a background context. */
         private val ONCE = setOf(
             MiniAppFeature.CONFIRM, MiniAppFeature.VOLUME, MiniAppFeature.BATTERY,
-            MiniAppFeature.OPEN, MiniAppFeature.PRINT, MiniAppFeature.PIP,
+            MiniAppFeature.OPEN, MiniAppFeature.PRINT, MiniAppFeature.PIP, MiniAppFeature.CAST,
         )
 
         /** Notifications that may ask for a full-screen alert as well. */
@@ -552,7 +576,7 @@ class MiniAppDevice(
                     Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))
                 },
             )
-            MiniAppFeature.READ_NOTIFICATIONS -> Special(
+            MiniAppFeature.READ_NOTIFICATIONS, MiniAppFeature.MEDIA -> Special(
                 allowed = { context -> MiniAppAccess.listenerEnabled(context) },
                 why = { tr("Allow Conduit to read notifications in Settings, then try again.") },
                 open = { Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS) },

@@ -34,6 +34,7 @@ object MiniAppScheduling {
             }
             MiniAppFeature.BACKGROUND, MiniAppFeature.FOREGROUND ->
                 MiniAppForeground.stop(context, record, feature)
+            MiniAppFeature.PLAYER -> MiniAppPlayback.stop(context, record.id, record.instance)
             else -> Unit
         }
     }
@@ -49,6 +50,7 @@ object MiniAppScheduling {
     fun forget(context: Context, id: String, instance: String) {
         MiniAppRefresh.cancel(context, instance)
         MiniAppForeground.stopForApp(context, id, instance)
+        MiniAppPlayback.stopForApp(context, id, instance)
         MiniAppNotify.forget(context, instance)
     }
 }

@@ -43,6 +43,7 @@ object MiniAppActions {
             "refresh" -> refresh(context, current, options)
             "cancelRefresh" -> cancelRefresh(context, current)
             "notifications" -> otherNotifications(context)
+            "media" -> otherMedia(context, options)
             "dnd" -> dnd(context, options)
             else -> failed(tr("This version of Conduit doesn't have that"))
         }
@@ -175,6 +176,44 @@ object MiniAppActions {
         return done(list)
     }
 
+    /**
+     * What other apps are playing, and their controls: `op` is play, pause,
+     * next, previous or seek (`position` in seconds), on `app`'s session (the
+     * package name; the first one when left out). Without `op` it only reads.
+     */
+    private fun otherMedia(context: Context, options: JSONObject): Result {
+        if (!MiniAppAccess.listenerEnabled(context)) {
+            return failed(tr("Allow Conduit to read notifications in Settings, then try again."))
+        }
+        val op = options.optString("op").lowercase()
+        if (op.isNotEmpty()) {
+            if (op !in MEDIA_OPS) return failed(tr("Media can be play, pause, next, previous or seek"))
+            val seconds = options.optDouble("position", Double.NaN)
+            if (op == "seek" && (seconds.isNaN() || seconds < 0)) return failed(tr("Say where to seek to, in seconds"))
+            val positionMs = if (seconds.isNaN() || seconds < 0) null else (seconds * 1000).toLong()
+            val app = options.optString("app").trim().ifEmpty { null }
+            if (!MiniAppOtherMedia.control(context, app, op, positionMs)) {
+                return failed(tr("No other app's music can be controlled right now"))
+            }
+        }
+        val active = MiniAppOtherMedia.active(context)
+            ?: return failed(tr("Allow Conduit to read notifications in Settings, then try again."))
+        val list = JSONArray()
+        active.take(MiniAppLimits.MAX_MEDIA_SESSIONS).forEach { one ->
+            list.put(
+                JSONObject()
+                    .put("app", one.app)
+                    .put("package", one.packageName)
+                    .put("title", one.title)
+                    .put("artist", one.artist)
+                    .put("playing", one.playing)
+                    .put("position", one.positionMs / 1000.0)
+                    .put("duration", one.durationMs / 1000.0),
+            )
+        }
+        return done(list)
+    }
+
     /** Reads Do Not Disturb, or sets it to `mode`: all, priority, alarms or none. */
     private fun dnd(context: Context, options: JSONObject): Result {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return failed(tr("Couldn't change Do Not Disturb. Try again."))
@@ -204,4 +243,6 @@ object MiniAppActions {
             failed(tr("Couldn't save that. Try again."))
         }
     }
+
+    private val MEDIA_OPS = setOf("play", "pause", "next", "previous", "seek")
 }
