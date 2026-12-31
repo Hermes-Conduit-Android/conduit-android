@@ -168,10 +168,11 @@ class MiniAppTest {
     @Test
     fun thePageLearnsWhatThisPhoneLacks() {
         val all = MiniAppParse.withBridge("<p>x</p>", "B")
-        assertTrue("f=['brightness','scan','notify','remind','refresh','background','foreground','fullScreen'],no=[]" in all)
+        val features = "['brightness','scan','notify','remind','refresh','background','foreground','fullScreen','overlay','readNotifications','dnd']"
+        assertTrue("f=$features,no=[]" in all)
         assertFalse("delete window.BarcodeDetector" in all)
         val less = MiniAppParse.withBridge("<p>x</p>", "B", lacking = setOf(MiniAppFeature.SCAN), barcodeDetector = false)
-        assertTrue("f=['brightness','scan','notify','remind','refresh','background','foreground','fullScreen'],no=['scan']" in less)
+        assertTrue("f=$features,no=['scan']" in less)
         assertTrue("<script>delete window.BarcodeDetector;(function" in less)
     }
 
@@ -180,7 +181,8 @@ class MiniAppTest {
         val page = MiniAppParse.withBridge("<p>x</p>", "B")
         assertTrue(
             "p=[['brightness','brightness'],['scan','scan'],['notify','notify'],['dismiss','notify'],['remind','remind']," +
-                "['cancelReminder','remind'],['refresh','refresh'],['cancelRefresh','refresh'],['background','background'],['foreground','foreground']];" in page,
+                "['cancelReminder','remind'],['refresh','refresh'],['cancelRefresh','refresh'],['background','background'],['foreground','foreground']," +
+                "['overlay','overlay'],['notifications','readNotifications'],['dnd','dnd']];" in page,
         )
         assertEquals(MiniAppFeature.NOTIFY, MiniAppFeature.forApi("notify"))
         assertEquals(MiniAppFeature.NOTIFY, MiniAppFeature.forApi("dismiss"))
@@ -191,6 +193,8 @@ class MiniAppTest {
         assertNull(MiniAppFeature.forApi("fullScreen"))
         assertNull(MiniAppFeature.forApi("nonexistent"))
         // The geolocation shim reaches the location features by these names.
+        assertEquals(MiniAppFeature.READ_NOTIFICATIONS, MiniAppFeature.forApi("notifications"))
+        assertEquals(MiniAppFeature.DND, MiniAppFeature.forApi("dnd"))
         assertEquals(MiniAppFeature.LOCATION, MiniAppFeature.forApi("location"))
         assertEquals(MiniAppFeature.PRECISE_LOCATION, MiniAppFeature.forApi("preciseLocation"))
     }

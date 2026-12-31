@@ -19,6 +19,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <!-- A mini app the user allowed keeps a task running while it isn't on screen (MiniAppForegroundService). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- A mini app the user allowed can change Do Not Disturb, after the user turns it on in Settings. -->
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
     <!-- The assistant's floating bubble: off until it is turned on and allowed in Android's settings. -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <!-- Restores Direct Connection notifications after device reboot or app update. -->
@@ -328,6 +330,16 @@
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Keeps a mini app running while it is not on screen." />
+        </service>
+
+        <!-- Lets a mini app the user allowed read the notifications other apps show; off until the user turns notification access on in Settings. -->
+        <service
+            android:name=".launch.MiniAppNotificationListener"
+            android:exported="false"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
         </service>
 
         <!-- Health Connect's "see how this app uses your data" (Android 14 and newer): opens Settings > Health. -->

@@ -1,5 +1,6 @@
 package app.conduit.android.launch
 
+import android.app.NotificationManager
 import android.content.Context
 import app.conduit.android.data.MiniAppFeature
 import app.conduit.android.data.MiniAppLimits
@@ -11,6 +12,7 @@ import app.conduit.android.data.MiniAppStore
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
 import java.util.UUID
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -40,6 +42,8 @@ object MiniAppActions {
             "cancelReminder" -> cancelReminder(context, current, options)
             "refresh" -> refresh(context, current, options)
             "cancelRefresh" -> cancelRefresh(context, current)
+            "notifications" -> otherNotifications(context)
+            "dnd" -> dnd(context, options)
             else -> failed(tr("This version of Conduit doesn't have that"))
         }
     }
@@ -149,6 +153,47 @@ object MiniAppActions {
             return failed(tr("Couldn't schedule that. Try again."))
         }
         return done(minutes)
+    }
+
+    /** What other apps are showing, as the listener sees it now. */
+    private fun otherNotifications(context: Context): Result {
+        if (!MiniAppAccess.listenerEnabled(context)) {
+            return failed(tr("Allow Conduit to read notifications in Settings, then try again."))
+        }
+        val shown = MiniAppNotificationListener.visible() ?: return failed(tr("Notifications aren't ready. Try again."))
+        val list = JSONArray()
+        shown.take(MiniAppLimits.MAX_NOTIFICATIONS_READ).forEach { one ->
+            list.put(
+                JSONObject()
+                    .put("app", one.app)
+                    .put("package", one.packageName)
+                    .put("title", one.title)
+                    .put("text", one.text)
+                    .put("time", one.time),
+            )
+        }
+        return done(list)
+    }
+
+    /** Reads Do Not Disturb, or sets it to `mode`: all, priority, alarms or none. */
+    private fun dnd(context: Context, options: JSONObject): Result {
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return failed(tr("Couldn't change Do Not Disturb. Try again."))
+        if (!MiniAppAccess.dndAllowed(context)) {
+            return failed(tr("Allow Conduit to change Do Not Disturb in Settings, then try again."))
+        }
+        val mode = options.optString("mode").lowercase()
+        if (mode.isEmpty()) return done(MiniAppAccess.dndMode(manager.currentInterruptionFilter))
+        val filter = when (mode) {
+            "all" -> NotificationManager.INTERRUPTION_FILTER_ALL
+            "priority" -> NotificationManager.INTERRUPTION_FILTER_PRIORITY
+            "alarms" -> NotificationManager.INTERRUPTION_FILTER_ALARMS
+            "none" -> NotificationManager.INTERRUPTION_FILTER_NONE
+            else -> return failed(tr("Choose all, priority, alarms or none"))
+        }
+        if (runCatching { manager.setInterruptionFilter(filter) }.isFailure) {
+            return failed(tr("Couldn't change Do Not Disturb. Try again."))
+        }
+        return done(MiniAppAccess.dndMode(manager.currentInterruptionFilter))
     }
 
     private fun cancelRefresh(context: Context, record: MiniAppRecord): Result {

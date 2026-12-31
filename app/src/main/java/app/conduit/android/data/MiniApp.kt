@@ -95,6 +95,8 @@ enum class MiniAppFeature(
     val api: List<String> = listOf(id),
     /** Keeps going while the app isn't on screen; otherwise leaving pauses it. */
     val keptWhenLeft: Boolean = false,
+    /** What the page reads or does here it could send to the internet. */
+    val sharesData: Boolean = false,
 ) {
     BRIGHTNESS("brightness"),
     SCAN("scan"),
@@ -108,6 +110,9 @@ enum class MiniAppFeature(
     BACKGROUND("background", keptWhenLeft = true),
     FOREGROUND("foreground", keptWhenLeft = true),
     FULL_SCREEN("fullScreen", api = emptyList()),
+    OVERLAY("overlay", keptWhenLeft = true),
+    READ_NOTIFICATIONS("readNotifications", api = listOf("notifications"), sharesData = true),
+    DND("dnd"),
     ;
 
     /** What the user allows, in the question and next to its switch in Settings. */
@@ -124,6 +129,9 @@ enum class MiniAppFeature(
         BACKGROUND -> tr("Keep running in the background")
         FOREGROUND -> tr("Show an ongoing notification")
         FULL_SCREEN -> tr("Show full-screen alerts")
+        OVERLAY -> tr("Draw over other apps")
+        READ_NOTIFICATIONS -> tr("Read notifications from other apps")
+        DND -> tr("Change Do Not Disturb")
     }
 
     companion object {
@@ -145,9 +153,11 @@ object MiniAppLimits {
     const val MAX_REFRESH_MINUTES = 24 * 60
     const val MAX_TITLE = 100
     const val MAX_BODY = 1_000
+    const val MAX_OVERLAY = 200
     const val MAX_TAG = 40
     const val MAX_REMINDER_ID = 32
     const val MAX_REMINDER_AHEAD_MS = 366L * 24 * 60 * 60 * 1000
+    const val MAX_NOTIFICATIONS_READ = 50
 }
 
 object MiniAppParse {

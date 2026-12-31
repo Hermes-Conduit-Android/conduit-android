@@ -69,6 +69,7 @@ class MiniAppDevice(private val activity: Activity, private val loaded: MiniAppR
     private val asking = Mutex()
     private val running = mutableListOf<Running>()
     private val capture = MiniAppCapture(activity)
+    private val overlay = MiniAppOverlay(activity)
     private var inFront = false
     private var androidAnswer: CancellableContinuation<Unit>? = null
     private var scanned: CancellableContinuation<String?>? = null
@@ -323,7 +324,7 @@ class MiniAppDevice(private val activity: Activity, private val loaded: MiniAppR
         }
         val dialog = AlertDialog.Builder(activity)
             .setTitle(trf("Allow “%s” to do this?", title))
-            .setMessage(if (feature.web) feature.label() + "\n\n" + tr("The app can send what it gets to the internet.") else feature.label())
+            .setMessage(if (feature.web || feature.sharesData) feature.label() + "\n\n" + tr("The app can send what it gets to the internet.") else feature.label())
             .setPositiveButton(tr("Allow")) { _, _ -> done(true) }
             .setNegativeButton(tr("Deny")) { _, _ -> done(false) }
             .setOnCancelListener { done(false) }
@@ -369,8 +370,10 @@ class MiniAppDevice(private val activity: Activity, private val loaded: MiniAppR
             val body = MiniAppParse.cut(options.optString("body").trim(), MiniAppLimits.MAX_BODY).ifEmpty { tr("Running") }
             keepGoing(MiniAppFeature.FOREGROUND, title, body)
         }
-        MiniAppFeature.SCAN, MiniAppFeature.CAMERA, MiniAppFeature.MICROPHONE,
-        MiniAppFeature.NOTIFY, MiniAppFeature.REMIND, MiniAppFeature.REFRESH, MiniAppFeature.FULL_SCREEN,
+        MiniAppFeature.OVERLAY -> showOverlay(options)
+        MiniAppFeature.SCAN, MiniAppFeature.CAMERA, MiniAppFeature.MICROPHONE, MiniAppFeature.NOTIFY,
+        MiniAppFeature.REMIND, MiniAppFeature.REFRESH, MiniAppFeature.FULL_SCREEN,
+        MiniAppFeature.READ_NOTIFICATIONS, MiniAppFeature.DND,
         -> error("$feature isn't started here")
     }
 
@@ -378,6 +381,13 @@ class MiniAppDevice(private val activity: Activity, private val loaded: MiniAppR
     private fun keepGoing(feature: MiniAppFeature, title: String, body: String): (() -> Unit)? {
         if (!MiniAppForeground.show(activity, loaded, feature, title, body)) return null
         return { MiniAppForeground.stop(activity, loaded, feature) }
+    }
+
+    /** A text chip over other apps; stopping takes it away. */
+    private fun showOverlay(options: JSONObject): () -> Unit {
+        val text = MiniAppParse.cut(options.optString("text").trim(), MiniAppLimits.MAX_OVERLAY).ifEmpty { loaded.spec.title }
+        overlay.show(text)
+        return { overlay.remove() }
     }
 
     private fun setBrightness(level: Float) {
@@ -407,7 +417,10 @@ class MiniAppDevice(private val activity: Activity, private val loaded: MiniAppR
         private val KEEPS_ALIVE = setOf(MiniAppFeature.BACKGROUND, MiniAppFeature.FOREGROUND)
 
         /** Features whose call is done in one go rather than started and stopped (MiniAppActions). */
-        private val ONE_OFF = setOf(MiniAppFeature.NOTIFY, MiniAppFeature.REMIND, MiniAppFeature.REFRESH)
+        private val ONE_OFF = setOf(
+            MiniAppFeature.NOTIFY, MiniAppFeature.REMIND, MiniAppFeature.REFRESH,
+            MiniAppFeature.READ_NOTIFICATIONS, MiniAppFeature.DND,
+        )
 
         /** Notifications that may ask for a full-screen alert as well. */
         private val TAKES_FULL_SCREEN = setOf(MiniAppFeature.NOTIFY, MiniAppFeature.REMIND)
@@ -436,6 +449,23 @@ class MiniAppDevice(private val activity: Activity, private val loaded: MiniAppR
                         Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
                     }
                 },
+            )
+            MiniAppFeature.OVERLAY -> Special(
+                allowed = { context -> MiniAppOverlay.allowed(context) },
+                why = { tr("Allow Conduit to draw over other apps in Settings, then try again.") },
+                open = { context ->
+                    Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))
+                },
+            )
+            MiniAppFeature.READ_NOTIFICATIONS -> Special(
+                allowed = { context -> MiniAppAccess.listenerEnabled(context) },
+                why = { tr("Allow Conduit to read notifications in Settings, then try again.") },
+                open = { Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS) },
+            )
+            MiniAppFeature.DND -> Special(
+                allowed = { context -> MiniAppAccess.dndAllowed(context) },
+                why = { tr("Allow Conduit to change Do Not Disturb in Settings, then try again.") },
+                open = { Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS) },
             )
             else -> null
         }
