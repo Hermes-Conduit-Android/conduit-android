@@ -85,6 +85,7 @@ class MiniAppControlsTest {
     @After
     fun cleanUp() {
         if (::realPrint.isInitialized) MiniAppPrint.start = realPrint
+        MiniAppSpeech.available = { SpeechRecognizer.isRecognitionAvailable(it) }
     }
 
     private fun runningApp(): MiniAppActivity {
@@ -305,6 +306,7 @@ class MiniAppControlsTest {
 
     @Test
     fun aPhoneWithNoMicrophoneOrSpeechServiceSaysWhatsMissing() {
+        MiniAppSpeech.available = { false }
         val activity = runningApp()
         allow(MiniAppFeature.LISTEN)
         activity.page("""{"id":"1","device":"listen"}""")
@@ -318,6 +320,7 @@ class MiniAppControlsTest {
         refused(replies.last(), "This phone can't turn speech into text")
         assertTrue(MiniAppFeature.LISTEN in MiniAppDevice.lacking(activity))
         offerRecognizer()
+        MiniAppSpeech.available = { SpeechRecognizer.isRecognitionAvailable(it) }
         assertFalse(MiniAppFeature.LISTEN in MiniAppDevice.lacking(activity))
     }
 
@@ -371,7 +374,8 @@ class MiniAppControlsTest {
         activity.page("""{"id":"3","device":"rotate","options":{"mode":"sideways"}}""")
         waitUntil { replies.size == 4 }
         assertEquals("Rotation can be portrait, landscape or auto", event(replies[3]).getString("error"))
-        assertEquals(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, activity.requestedOrientation)
+        // The call that replaced it is over, so the screen is free again.
+        assertEquals(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED, activity.requestedOrientation)
         // Taking it back stops what it started and frees the screen.
         MiniAppStore.setPermission(context, "timer", saved.instance, MiniAppFeature.ROTATE, false)
         waitUntil { activity.requestedOrientation == android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }

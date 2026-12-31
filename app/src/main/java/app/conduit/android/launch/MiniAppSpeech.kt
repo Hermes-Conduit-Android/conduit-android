@@ -84,7 +84,7 @@ internal class MiniAppSpeech(private val activity: Activity) {
      */
     fun listen(options: JSONObject, send: (JSONObject) -> Unit): () -> Unit {
         if (recognizer != null) throw MiniAppRefusal(tr("Already listening"))
-        if (!SpeechRecognizer.isRecognitionAvailable(activity)) throw MiniAppRefusal(tr("This phone can't turn speech into text"))
+        if (!available(activity)) throw MiniAppRefusal(tr("This phone can't turn speech into text"))
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, options.optBoolean("partial", true))
@@ -161,10 +161,14 @@ internal class MiniAppSpeech(private val activity: Activity) {
         else -> tr("Speech recognition didn't work. Try again.")
     }
 
-    private companion object {
-        const val UTTERANCE = "mini-app"
-        const val MIN_RATE = 0.5
-        const val MAX_RATE = 2.0
-        val LANGUAGE = Regex("[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*")
+    companion object {
+        /** Whether this phone has a speech recognition service; replaceable in tests. */
+        @Volatile
+        internal var available: (android.content.Context) -> Boolean = { SpeechRecognizer.isRecognitionAvailable(it) }
+
+        private const val UTTERANCE = "mini-app"
+        private const val MIN_RATE = 0.5
+        private const val MAX_RATE = 2.0
+        private val LANGUAGE = Regex("[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*")
     }
 }

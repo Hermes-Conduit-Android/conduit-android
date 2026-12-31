@@ -15,7 +15,6 @@ import android.os.Build
 import android.os.Environment
 import android.provider.ContactsContract
 import android.provider.Settings
-import android.speech.SpeechRecognizer
 import android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
 import android.webkit.PermissionRequest
 import android.webkit.WebView
@@ -957,7 +956,7 @@ internal class MiniAppDevice(
             val manager = activity.packageManager
             if (!manager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)) add(MiniAppFeature.SCAN)
             if (!manager.hasSystemFeature(PackageManager.FEATURE_CAMERA_FLASH)) add(MiniAppFeature.TORCH)
-            if (!manager.hasSystemFeature(PackageManager.FEATURE_MICROPHONE) || !SpeechRecognizer.isRecognitionAvailable(activity)) {
+            if (!manager.hasSystemFeature(PackageManager.FEATURE_MICROPHONE) || !MiniAppSpeech.available(activity)) {
                 add(MiniAppFeature.LISTEN)
             }
             val keyguard = activity.getSystemService(KeyguardManager::class.java)
