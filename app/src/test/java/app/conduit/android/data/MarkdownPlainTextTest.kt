@@ -114,5 +114,11 @@ class MarkdownPlainTextTest {
         val literal = "keep \uE0000\uE001 and \$x\$"
         assertEquals(literal, MarkdownPlainText.forCopy(literal))
         assertEquals("cost \$x and link worth \$y\$", MarkdownPlainText.forSpeech("cost \$x and [link](https://e.test) worth \$y\$"))
+        assertEquals("formula \$E[X](t)\$ stays", MarkdownPlainText.forCopy("formula \$E[X](t)\$ stays"))
+        assertEquals("formula \$E[X](t)\$ stays", MarkdownPlainText.forSpeech("formula \$E[X](t)\$ stays"))
+        val empty = "\\\\(\\\\) **bold** \\\\(x\\\\)"
+        assertEquals("\\\\(\\\\) bold \\\\(x\\\\)", MarkdownPlainText.forCopy(empty))
+        val urlTick = "[link](https://e.test/`) and \$a*b\$ then `code`"
+        assertEquals("link (https://e.test/`) and \$a*b\$ then code", MarkdownPlainText.forCopy(urlTick))
     }
 }

@@ -23,10 +23,10 @@ object InlineMath {
                 '[' -> ']'
                 else -> return -1
             }
-            // Find `\)` or `\]` on this line, past at least one character of formula.
+            // Find `\)` or `\]` on this line. An empty first delimiter (`\(\)`, `\[\]`) is not math.
             var j = start + 2
             while (j + 1 < limit && s[j] != '\n') {
-                if (j > start + 2 && s[j] == '\\' && s[j + 1] == closing) return j + 2
+                if (s[j] == '\\' && s[j + 1] == closing) return if (j > start + 2) j + 2 else -1
                 j++
             }
             return -1

@@ -133,29 +133,21 @@ object MarkdownPlainText {
      */
     private fun keepMath(text: String, math: MutableList<String>, sentinel: Char): String {
         if ('$' !in text && "\\(" !in text && "\\[" !in text) return text
-        val links = markdownLink.findAll(text).iterator()
-        var link: MatchResult? = if (links.hasNext()) links.next() else null
+        val links = markdownLink.findAll(text).toList()
+        var nextLink = 0
         val out = StringBuilder(text.length)
         var i = 0
         while (i < text.length) {
-            while (link != null && link.range.last < i) link = if (links.hasNext()) links.next() else null
-            if (text[i] == '`') {
-                val end = codeSpanEnd(text, i)
-                if (end > i) {
-                    out.append(text, i, end)
-                    i = end
-                    continue
-                }
-                var run = 0
-                while (i + run < text.length && text[i + run] == '`') run++
-                out.append(text, i, i + run)
-                i += run
-                continue
-            }
-            val current = link
+            while (nextLink < links.size && links[nextLink].range.last < i) nextLink++
+            val current = links.getOrNull(nextLink)
             if (current != null && i in current.range) {
                 val label = current.groups[1]?.range
                 if (label != null && i in label) {
+                    val spanEnd = appendCodeSpan(text, i, out)
+                    if (spanEnd > i) {
+                        i = spanEnd
+                        continue
+                    }
                     val end = InlineMath.matchEnd(text, i, label.last + 1)
                     if (end > i) {
                         appendMath(out, text.substring(i, end), math, sentinel)
@@ -167,8 +159,13 @@ object MarkdownPlainText {
                 i++
                 continue
             }
-            val end = InlineMath.matchEnd(text, i, current?.range?.first ?: text.length)
-            if (end > i) {
+            val spanEnd = appendCodeSpan(text, i, out)
+            if (spanEnd > i) {
+                i = spanEnd
+                continue
+            }
+            val end = InlineMath.matchEnd(text, i)
+            if (end > i && !endsInsideLink(links, nextLink, end)) {
                 appendMath(out, text.substring(i, end), math, sentinel)
                 i = end
             } else {
@@ -177,6 +174,30 @@ object MarkdownPlainText {
             }
         }
         return out.toString()
+    }
+
+    /** True when [end] lands inside a link starting at or after [fromLink], before that link ends. */
+    private fun endsInsideLink(links: List<MatchResult>, fromLink: Int, end: Int): Boolean {
+        var k = fromLink
+        while (k < links.size && links[k].range.first < end) {
+            if (links[k].range.last >= end) return true
+            k++
+        }
+        return false
+    }
+
+    /** Copies a complete inline code span at [i] as written; returns the new index, or [i] when none. */
+    private fun appendCodeSpan(text: String, i: Int, out: StringBuilder): Int {
+        if (text[i] != '`') return i
+        val end = codeSpanEnd(text, i)
+        if (end > i) {
+            out.append(text, i, end)
+            return end
+        }
+        var run = 0
+        while (i + run < text.length && text[i + run] == '`') run++
+        out.append(text, i, i + run)
+        return i + run
     }
 
     private fun appendMath(out: StringBuilder, source: String, math: MutableList<String>, sentinel: Char) {
