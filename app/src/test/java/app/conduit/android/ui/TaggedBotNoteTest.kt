@@ -80,4 +80,12 @@ class TaggedBotNoteTest {
         val again = BotMentions.middlewareAnnotation(edited.single(), listOf(BotProfile(name = "sam", botTitle = "Study Tracker")), null)
         assertEquals(sent, again)
     }
+
+    @Test fun textThatOnlyLooksLikeANoteStaysAsTyped() {
+        val typed = "Explain this format:\n\n[@mentions resolved from the Bot Mode roster — the user is referring to: example only]"
+        show(typed)
+        compose.onNodeWithText("example only", substring = true).assertIsDisplayed()
+        menu("Edit and resend")
+        assertEquals(listOf(typed), edited)
+    }
 }
