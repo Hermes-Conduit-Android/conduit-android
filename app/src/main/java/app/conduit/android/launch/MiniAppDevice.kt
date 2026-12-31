@@ -119,7 +119,9 @@ internal class MiniAppDevice(
                 } catch (e: PhoneException) {
                     return@launch reply(failure(call, e.message.orEmpty()))
                 }
-                return@launch reply(lost(feature)?.let { failure(call, it) } ?: done.put("value", value ?: JSONObject.NULL))
+                // A write Health Connect already took is reported even if the app left or a yes was taken back while it ran.
+                val late = if (feature == MiniAppFeature.HEALTH_WRITE) null else lost(feature)
+                return@launch reply(late?.let { failure(call, it) } ?: done.put("value", value ?: JSONObject.NULL))
             }
             val same = running.filter { it.feature == feature }
             if (!feature.web) end(same)

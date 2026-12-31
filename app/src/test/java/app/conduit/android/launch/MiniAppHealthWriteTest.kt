@@ -20,6 +20,7 @@ import androidx.health.connect.client.records.BodyTemperatureRecord
 import androidx.health.connect.client.records.BodyWaterMassRecord
 import androidx.health.connect.client.records.BoneMassRecord
 import androidx.health.connect.client.records.CervicalMucusRecord
+import androidx.health.connect.client.records.CyclingPedalingCadenceRecord
 import androidx.health.connect.client.records.DistanceRecord
 import androidx.health.connect.client.records.ElevationGainedRecord
 import androidx.health.connect.client.records.ExerciseSessionRecord
@@ -45,6 +46,7 @@ import androidx.health.connect.client.records.SexualActivityRecord
 import androidx.health.connect.client.records.SkinTemperatureRecord
 import androidx.health.connect.client.records.SleepSessionRecord
 import androidx.health.connect.client.records.SpeedRecord
+import androidx.health.connect.client.records.StepsCadenceRecord
 import androidx.health.connect.client.records.StepsRecord
 import androidx.health.connect.client.records.TotalCaloriesBurnedRecord
 import androidx.health.connect.client.records.Vo2MaxRecord
@@ -97,6 +99,7 @@ class MiniAppHealthWriteTest {
         val asked = mutableListOf<Set<String>>()
         val inserted = mutableListOf<Record>()
         var failInsert = false
+        var beforeInsert: () -> Unit = {}
 
         override suspend fun granted(): Set<String> = granted.toSet()
 
@@ -108,6 +111,7 @@ class MiniAppHealthWriteTest {
 
         override suspend fun insert(records: List<Record>): Int {
             if (failInsert) throw PhoneException("Health Connect didn't take those records. Check the times and values.")
+            beforeInsert()
             inserted += records
             return records.size
         }
@@ -195,6 +199,8 @@ class MiniAppHealthWriteTest {
         "heart_rate" to """{"type":"heart_rate","samples":[{"time":"$time","bpm":72}],"start":"$time","end":"$time"}""",
         "speed" to """{"type":"speed","samples":[{"time":"$time","mps":3.2}],"start":"$time","end":"$time"}""",
         "power" to """{"type":"power","samples":[{"time":"$time","watts":180}],"start":"$time","end":"$time"}""",
+        "steps_cadence" to """{"type":"steps_cadence","samples":[{"time":"$time","rate":110}],"start":"$time","end":"$time"}""",
+        "cycling_cadence" to """{"type":"cycling_cadence","samples":[{"time":"$time","rpm":85}],"start":"$time","end":"$time"}""",
         "resting_heart_rate" to """{"type":"resting_heart_rate","bpm":58,"time":"$time"}""",
         "heart_rate_variability_rmssd" to """{"type":"heart_rate_variability_rmssd","ms":42,"time":"$time"}""",
         "oxygen_saturation" to """{"type":"oxygen_saturation","percent":98,"time":"$time"}""",
@@ -234,7 +240,8 @@ class MiniAppHealthWriteTest {
             "floors_climbed" to FloorsClimbedRecord::class, "elevation_gained" to ElevationGainedRecord::class,
             "wheelchair_pushes" to WheelchairPushesRecord::class, "dietary_water" to HydrationRecord::class,
             "nutrition" to NutritionRecord::class, "heart_rate" to HeartRateRecord::class, "speed" to SpeedRecord::class,
-            "power" to PowerRecord::class, "resting_heart_rate" to RestingHeartRateRecord::class,
+            "power" to PowerRecord::class, "steps_cadence" to StepsCadenceRecord::class, "cycling_cadence" to CyclingPedalingCadenceRecord::class,
+            "resting_heart_rate" to RestingHeartRateRecord::class,
             "heart_rate_variability_rmssd" to HeartRateVariabilityRmssdRecord::class,
             "oxygen_saturation" to OxygenSaturationRecord::class, "respiratory_rate" to RespiratoryRateRecord::class,
             "blood_pressure" to BloodPressureRecord::class, "body_temperature" to BodyTemperatureRecord::class,
@@ -331,6 +338,57 @@ class MiniAppHealthWriteTest {
             assertEquals(call, message, replies.single().getString("text"))
         }
         assertTrue(backend.inserted.isEmpty())
+    }
+
+    @Test
+    fun valuesHealthConnectWouldRefuseAreRefusedWithASentence() {
+        backend.granted += HealthPermission.getWritePermission(StepsRecord::class)
+        val activity = runningApp()
+        allow(MiniAppFeature.HEALTH_WRITE)
+        // A fraction isn't silently cut down to a whole step count.
+        activity.page(write("""{"type":"steps","count":120.9,"start":"$time","end":"$end"}"""))
+        waitUntil { replies.size == 1 }
+        assertFalse(replies.single().getBoolean("ok"))
+        assertEquals("A “steps” record needs a whole number for count", replies.single().getString("text"))
+        // An unrecognised word isn't turned into some other answer.
+        backend.granted += HealthPermission.getWritePermission(MenstruationFlowRecord::class)
+        replies.clear()
+        activity.page(write("""{"type":"menstruation_flow","flow":"lots","time":"$time"}"""))
+        waitUntil { replies.size == 1 }
+        assertEquals("A “menstruation_flow” record needs flow to be one of: light, medium, heavy, unknown", replies.single().getString("text"))
+        // A record Health Connect's own constructor refuses (a zero-length span) is a sentence, not a crash.
+        replies.clear()
+        activity.page(write("""{"type":"steps","count":10,"start":"$time","end":"$time"}"""))
+        waitUntil { replies.size == 1 }
+        assertFalse(replies.single().getBoolean("ok"))
+        assertEquals("Health Connect didn't take those records. Check the times and values.", replies.single().getString("text"))
+        // And an unknown workout or sleep stage is named.
+        replies.clear()
+        backend.granted += HealthPermission.getWritePermission(ExerciseSessionRecord::class)
+        activity.page(write("""{"type":"workouts","activity":"juggling","start":"$time","end":"$end"}"""))
+        waitUntil { replies.size == 1 }
+        assertEquals("Use running, walking, cycling, swimming, hiking, yoga or other for activity, not “juggling”", replies.single().getString("text"))
+        assertTrue(backend.inserted.isEmpty())
+    }
+
+    @Test
+    fun aWriteHealthConnectTookIsReportedEvenIfTheAppLeavesOrTheYesGoes() {
+        backend.granted += HealthPermission.getWritePermission(WeightRecord::class)
+        val activity = runningApp()
+        allow(MiniAppFeature.HEALTH_WRITE)
+        backend.beforeInsert = {
+            assertTrue(MiniAppStore.setPermission(context, "timer", saved.instance, MiniAppFeature.HEALTH_WRITE, false))
+        }
+        activity.page(write(payloads.getValue("body_mass")))
+        waitUntil { replies.size == 1 }
+        assertTrue(replies.single().getBoolean("ok"))
+        assertEquals(1, replies.single().getJSONObject("value").getInt("written"))
+        // The next write is refused because the yes is gone.
+        backend.beforeInsert = {}
+        activity.page(write(payloads.getValue("body_mass")))
+        waitUntil { replies.size == 2 }
+        assertFalse(replies.last().getBoolean("ok"))
+        assertEquals(1, backend.inserted.size)
     }
 
     @Test

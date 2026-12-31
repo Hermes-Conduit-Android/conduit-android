@@ -157,10 +157,17 @@ internal class MiniAppHealth(
         val list = options.optJSONArray("records") ?: throw PhoneException(tr("Send the records as an array in records"))
         if (list.length() > MAX_RECORDS) throw PhoneException(trf("Add up to %s records at a time", MAX_RECORDS))
         val zone = ZoneId.systemDefault()
-        val built = List(list.length()) { i ->
-            val one = list.optJSONObject(i) ?: throw PhoneException(tr("Each record is an object with a type"))
-            val type = (one.opt("type") as? String)?.trim().orEmpty()
-            type to MiniAppHealthWrite.record(one, zone)
+        val built = try {
+            List(list.length()) { i ->
+                val one = list.optJSONObject(i) ?: throw PhoneException(tr("Each record is an object with a type"))
+                val type = (one.opt("type") as? String)?.trim().orEmpty()
+                type to MiniAppHealthWrite.record(one, zone)
+            }
+        } catch (e: PhoneException) {
+            throw e
+        } catch (e: Exception) {
+            // Health Connect's own record constructors refuse values out of their range.
+            throw PhoneException(tr("Health Connect didn't take those records. Check the times and values."))
         }
         if (built.isEmpty()) return JSONObject().put("written", 0).put("refused", JSONArray())
         val wanted = built.mapTo(LinkedHashSet()) { MiniAppHealthWrite.permission(it.first) }

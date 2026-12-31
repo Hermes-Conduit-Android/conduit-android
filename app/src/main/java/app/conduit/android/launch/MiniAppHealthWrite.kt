@@ -14,6 +14,7 @@ import androidx.health.connect.client.records.BodyTemperatureRecord
 import androidx.health.connect.client.records.BodyWaterMassRecord
 import androidx.health.connect.client.records.BoneMassRecord
 import androidx.health.connect.client.records.CervicalMucusRecord
+import androidx.health.connect.client.records.CyclingPedalingCadenceRecord
 import androidx.health.connect.client.records.DistanceRecord
 import androidx.health.connect.client.records.ElevationGainedRecord
 import androidx.health.connect.client.records.ExerciseSessionRecord
@@ -39,6 +40,7 @@ import androidx.health.connect.client.records.SexualActivityRecord
 import androidx.health.connect.client.records.SkinTemperatureRecord
 import androidx.health.connect.client.records.SleepSessionRecord
 import androidx.health.connect.client.records.SpeedRecord
+import androidx.health.connect.client.records.StepsCadenceRecord
 import androidx.health.connect.client.records.StepsRecord
 import androidx.health.connect.client.records.TotalCaloriesBurnedRecord
 import androidx.health.connect.client.records.Vo2MaxRecord
@@ -94,6 +96,8 @@ internal object MiniAppHealthWrite {
         "heart_rate" to HeartRateRecord::class,
         "speed" to SpeedRecord::class,
         "power" to PowerRecord::class,
+        "steps_cadence" to StepsCadenceRecord::class,
+        "cycling_cadence" to CyclingPedalingCadenceRecord::class,
         "resting_heart_rate" to RestingHeartRateRecord::class,
         "heart_rate_variability_rmssd" to HeartRateVariabilityRmssdRecord::class,
         "oxygen_saturation" to OxygenSaturationRecord::class,
@@ -145,6 +149,20 @@ internal object MiniAppHealthWrite {
         fun however(label: String): String = trf("A “%s” record needs %s", type, label)
         fun number(key: String, label: String): Double = (json.opt(key) as? Number)?.toDouble()
             ?: throw PhoneException(however(label))
+        /** A count or a whole reading: no fractions, and inside Long's range. */
+        fun whole(key: String, label: String): Long {
+            val value = number(key, label)
+            if (!value.isFinite() || value != Math.floor(value) || value < -9.0e18 || value > 9.0e18) {
+                throw PhoneException(trf("A “%s” record needs a whole number for %s", type, label))
+            }
+            return value.toLong()
+        }
+        /** One of [allowed] when [key] is given, or null when it isn't; an unknown word is refused rather than guessed. */
+        fun choice(key: String, vararg allowed: Pair<String, Int>): Int? {
+            val word = (json.opt(key) as? String)?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return null
+            return allowed.firstOrNull { it.first == word }?.second
+                ?: throw PhoneException(trf("A “%s” record needs %s to be one of: %s", type, key, allowed.joinToString(", ") { it.first }))
+        }
         fun maybe(key: String): Double? = (json.opt(key) as? Number)?.toDouble()
         fun text(key: String): String? = (json.opt(key) as? String)?.takeIf { it.isNotBlank() }
         fun offset(at: Instant): ZoneOffset = at.atZone(zone).offset
@@ -178,19 +196,21 @@ internal object MiniAppHealthWrite {
         }
 
         return when (type) {
-            "steps" -> edge { s, so, e, eo -> StepsRecord(s, so, e, eo, number("count", "count").toLong(), meta) }
+            "steps" -> edge { s, so, e, eo -> StepsRecord(s, so, e, eo, whole("count", "count"), meta) }
             "distance_walking_running" -> edge { s, so, e, eo -> DistanceRecord(s, so, e, eo, Length.meters(number("m", "metres")), meta) }
             "active_energy" -> edge { s, so, e, eo -> ActiveCaloriesBurnedRecord(s, so, e, eo, Energy.kilocalories(number("kcal", "kcal")), meta) }
             "total_energy" -> edge { s, so, e, eo -> TotalCaloriesBurnedRecord(s, so, e, eo, Energy.kilocalories(number("kcal", "kcal")), meta) }
-            "floors_climbed" -> edge { s, so, e, eo -> FloorsClimbedRecord(s, so, e, eo, number("count", "count"), meta) }
+            "floors_climbed" -> edge { s, so, e, eo -> FloorsClimbedRecord(s, so, e, eo, whole("count", "count").toDouble(), meta) }
             "elevation_gained" -> edge { s, so, e, eo -> ElevationGainedRecord(s, so, e, eo, Length.meters(number("m", "metres")), meta) }
-            "wheelchair_pushes" -> edge { s, so, e, eo -> WheelchairPushesRecord(s, so, e, eo, number("count", "count").toLong(), meta) }
+            "wheelchair_pushes" -> edge { s, so, e, eo -> WheelchairPushesRecord(s, so, e, eo, whole("count", "count"), meta) }
             "dietary_water" -> edge { s, so, e, eo -> HydrationRecord(s, so, e, eo, Volume.milliliters(number("mL", "millilitres")), meta) }
             "heart_rate" -> {
                 val list = samples("samples")
                 val samples = List(list.length()) { i ->
                     val one = list.getJSONObject(i)
-                    HeartRateRecord.Sample(sampleTime(one), (one.opt("bpm") as? Number)?.toLong() ?: throw PhoneException(tr("Each heart-rate sample needs bpm")))
+                    val bpm = (one.opt("bpm") as? Number)?.toDouble() ?: throw PhoneException(tr("Each heart-rate sample needs bpm"))
+                    if (!bpm.isFinite() || bpm != Math.floor(bpm) || bpm < -9.0e18 || bpm > 9.0e18) throw PhoneException(tr("Each heart-rate sample needs a whole number for bpm"))
+                    HeartRateRecord.Sample(sampleTime(one), bpm.toLong())
                 }
                 val (start, end) = sampleRange()
                 HeartRateRecord(start, offset(start), end, offset(end), samples, meta)
@@ -204,6 +224,24 @@ internal object MiniAppHealthWrite {
                 val (start, end) = sampleRange()
                 SpeedRecord(start, offset(start), end, offset(end), samples, meta)
             }
+            "steps_cadence" -> {
+                val list = samples("samples")
+                val samples = List(list.length()) { i ->
+                    val one = list.getJSONObject(i)
+                    StepsCadenceRecord.Sample(sampleTime(one), (one.opt("rate") as? Number)?.toDouble() ?: throw PhoneException(tr("Each cadence sample needs rate")))
+                }
+                val (start, end) = sampleRange()
+                StepsCadenceRecord(start, offset(start), end, offset(end), samples, meta)
+            }
+            "cycling_cadence" -> {
+                val list = samples("samples")
+                val samples = List(list.length()) { i ->
+                    val one = list.getJSONObject(i)
+                    CyclingPedalingCadenceRecord.Sample(sampleTime(one), (one.opt("rpm") as? Number)?.toDouble() ?: throw PhoneException(tr("Each cadence sample needs rpm")))
+                }
+                val (start, end) = sampleRange()
+                CyclingPedalingCadenceRecord(start, offset(start), end, offset(end), samples, meta)
+            }
             "power" -> {
                 val list = samples("samples")
                 val samples = List(list.length()) { i ->
@@ -213,7 +251,7 @@ internal object MiniAppHealthWrite {
                 val (start, end) = sampleRange()
                 PowerRecord(start, offset(start), end, offset(end), samples, meta)
             }
-            "resting_heart_rate" -> instant { t, o -> RestingHeartRateRecord(t, o, number("bpm", "bpm").toLong(), meta) }
+            "resting_heart_rate" -> instant { t, o -> RestingHeartRateRecord(t, o, whole("bpm", "bpm"), meta) }
             "heart_rate_variability_rmssd" -> instant { t, o -> HeartRateVariabilityRmssdRecord(t, o, number("ms", "milliseconds"), meta) }
             "oxygen_saturation" -> instant { t, o -> OxygenSaturationRecord(t, o, Percentage(number("percent", "percent")), meta) }
             "respiratory_rate" -> instant { t, o -> RespiratoryRateRecord(t, o, number("rate", "rate"), meta) }
@@ -236,59 +274,65 @@ internal object MiniAppHealthWrite {
             "basal_metabolic_rate" -> instant { t, o -> BasalMetabolicRateRecord(t, o, Power.watts(number("watts", "watts")), meta) }
             "menstruation_period" -> edge { s, so, e, eo -> MenstruationPeriodRecord(s, so, e, eo, meta) }
             "menstruation_flow" -> instant { t, o ->
-                val flow = when (text("flow")?.lowercase()) {
-                    "light" -> MenstruationFlowRecord.FLOW_LIGHT
-                    "medium" -> MenstruationFlowRecord.FLOW_MEDIUM
-                    "heavy" -> MenstruationFlowRecord.FLOW_HEAVY
-                    else -> MenstruationFlowRecord.FLOW_UNKNOWN
-                }
+                val flow = choice(
+                    "flow",
+                    "light" to MenstruationFlowRecord.FLOW_LIGHT,
+                    "medium" to MenstruationFlowRecord.FLOW_MEDIUM,
+                    "heavy" to MenstruationFlowRecord.FLOW_HEAVY,
+                    "unknown" to MenstruationFlowRecord.FLOW_UNKNOWN,
+                ) ?: MenstruationFlowRecord.FLOW_UNKNOWN
                 MenstruationFlowRecord(t, o, meta, flow)
             }
             "cervical_mucus" -> instant { t, o ->
-                val appearance = when (text("appearance")?.lowercase()) {
-                    "dry" -> CervicalMucusRecord.APPEARANCE_DRY
-                    "sticky" -> CervicalMucusRecord.APPEARANCE_STICKY
-                    "creamy" -> CervicalMucusRecord.APPEARANCE_CREAMY
-                    "watery" -> CervicalMucusRecord.APPEARANCE_WATERY
-                    "egg white" -> CervicalMucusRecord.APPEARANCE_EGG_WHITE
-                    "unusual" -> CervicalMucusRecord.APPEARANCE_UNUSUAL
-                    else -> CervicalMucusRecord.APPEARANCE_UNKNOWN
-                }
-                val sensation = when (text("sensation")?.lowercase()) {
-                    "light" -> CervicalMucusRecord.SENSATION_LIGHT
-                    "medium" -> CervicalMucusRecord.SENSATION_MEDIUM
-                    "heavy" -> CervicalMucusRecord.SENSATION_HEAVY
-                    else -> CervicalMucusRecord.SENSATION_UNKNOWN
-                }
+                val appearance = choice(
+                    "appearance",
+                    "dry" to CervicalMucusRecord.APPEARANCE_DRY,
+                    "sticky" to CervicalMucusRecord.APPEARANCE_STICKY,
+                    "creamy" to CervicalMucusRecord.APPEARANCE_CREAMY,
+                    "watery" to CervicalMucusRecord.APPEARANCE_WATERY,
+                    "egg white" to CervicalMucusRecord.APPEARANCE_EGG_WHITE,
+                    "unusual" to CervicalMucusRecord.APPEARANCE_UNUSUAL,
+                    "unknown" to CervicalMucusRecord.APPEARANCE_UNKNOWN,
+                ) ?: CervicalMucusRecord.APPEARANCE_UNKNOWN
+                val sensation = choice(
+                    "sensation",
+                    "light" to CervicalMucusRecord.SENSATION_LIGHT,
+                    "medium" to CervicalMucusRecord.SENSATION_MEDIUM,
+                    "heavy" to CervicalMucusRecord.SENSATION_HEAVY,
+                    "unknown" to CervicalMucusRecord.SENSATION_UNKNOWN,
+                ) ?: CervicalMucusRecord.SENSATION_UNKNOWN
                 CervicalMucusRecord(t, o, meta, appearance, sensation)
             }
             "ovulation_test" -> instant { t, o ->
-                val result = when (text("result")?.lowercase()) {
-                    "positive" -> OvulationTestRecord.RESULT_POSITIVE
-                    "high" -> OvulationTestRecord.RESULT_HIGH
-                    "negative" -> OvulationTestRecord.RESULT_NEGATIVE
-                    else -> OvulationTestRecord.RESULT_INCONCLUSIVE
-                }
+                val result = choice(
+                    "result",
+                    "positive" to OvulationTestRecord.RESULT_POSITIVE,
+                    "high" to OvulationTestRecord.RESULT_HIGH,
+                    "negative" to OvulationTestRecord.RESULT_NEGATIVE,
+                    "inconclusive" to OvulationTestRecord.RESULT_INCONCLUSIVE,
+                ) ?: OvulationTestRecord.RESULT_INCONCLUSIVE
                 OvulationTestRecord(t, o, result, meta)
             }
             "sexual_activity" -> instant { t, o ->
-                val protection = when (text("protection")?.lowercase()) {
-                    "protected" -> SexualActivityRecord.PROTECTION_USED_PROTECTED
-                    "unprotected" -> SexualActivityRecord.PROTECTION_USED_UNPROTECTED
-                    else -> SexualActivityRecord.PROTECTION_USED_UNKNOWN
-                }
+                val protection = choice(
+                    "protection",
+                    "protected" to SexualActivityRecord.PROTECTION_USED_PROTECTED,
+                    "unprotected" to SexualActivityRecord.PROTECTION_USED_UNPROTECTED,
+                    "unknown" to SexualActivityRecord.PROTECTION_USED_UNKNOWN,
+                ) ?: SexualActivityRecord.PROTECTION_USED_UNKNOWN
                 SexualActivityRecord(t, o, meta, protection)
             }
             "intermenstrual_bleeding" -> instant { t, o -> IntermenstrualBleedingRecord(t, o, meta) }
             "mindfulness" -> edge { s, so, e, eo ->
-                val kind = when (text("session")?.lowercase()) {
-                    "meditation" -> MindfulnessSessionRecord.MINDFULNESS_SESSION_TYPE_MEDITATION
-                    "breathing" -> MindfulnessSessionRecord.MINDFULNESS_SESSION_TYPE_BREATHING
-                    "music" -> MindfulnessSessionRecord.MINDFULNESS_SESSION_TYPE_MUSIC
-                    "movement" -> MindfulnessSessionRecord.MINDFULNESS_SESSION_TYPE_MOVEMENT
-                    "unguided" -> MindfulnessSessionRecord.MINDFULNESS_SESSION_TYPE_UNGUIDED
-                    else -> MindfulnessSessionRecord.MINDFULNESS_SESSION_TYPE_UNKNOWN
-                }
+                val kind = choice(
+                    "session",
+                    "meditation" to MindfulnessSessionRecord.MINDFULNESS_SESSION_TYPE_MEDITATION,
+                    "breathing" to MindfulnessSessionRecord.MINDFULNESS_SESSION_TYPE_BREATHING,
+                    "music" to MindfulnessSessionRecord.MINDFULNESS_SESSION_TYPE_MUSIC,
+                    "movement" to MindfulnessSessionRecord.MINDFULNESS_SESSION_TYPE_MOVEMENT,
+                    "unguided" to MindfulnessSessionRecord.MINDFULNESS_SESSION_TYPE_UNGUIDED,
+                    "unknown" to MindfulnessSessionRecord.MINDFULNESS_SESSION_TYPE_UNKNOWN,
+                ) ?: MindfulnessSessionRecord.MINDFULNESS_SESSION_TYPE_UNKNOWN
                 MindfulnessSessionRecord(s, so, e, eo, meta, kind, text("title"), text("notes"))
             }
             "planned_exercise" -> edge { s, so, e, eo ->
@@ -306,7 +350,8 @@ internal object MiniAppHealthWrite {
                         "deep" -> SleepSessionRecord.STAGE_TYPE_DEEP
                         "rem" -> SleepSessionRecord.STAGE_TYPE_REM
                         "awake in bed" -> SleepSessionRecord.STAGE_TYPE_AWAKE_IN_BED
-                        else -> SleepSessionRecord.STAGE_TYPE_UNKNOWN
+                        "unknown" -> SleepSessionRecord.STAGE_TYPE_UNKNOWN
+                        else -> throw PhoneException(tr("Use awake, sleeping, out of bed, light, deep, rem or awake in bed for stage"))
                     }
                     val from = parsed(one.optString("start"))
                     val to = parsed(one.optString("end"))
@@ -348,7 +393,8 @@ internal object MiniAppHealthWrite {
         "swimming" -> ExerciseSessionRecord.EXERCISE_TYPE_SWIMMING_POOL
         "hiking" -> ExerciseSessionRecord.EXERCISE_TYPE_HIKING
         "yoga" -> ExerciseSessionRecord.EXERCISE_TYPE_YOGA
-        else -> ExerciseSessionRecord.EXERCISE_TYPE_OTHER_WORKOUT
+        "other" -> ExerciseSessionRecord.EXERCISE_TYPE_OTHER_WORKOUT
+        else -> throw PhoneException(trf("Use running, walking, cycling, swimming, hiking, yoga or other for activity, not “%s”", activity))
     }
 
     /** The read name for a workout's sport, as [app.conduit.android.health.HealthConnectSource.activityName] gives it. */
