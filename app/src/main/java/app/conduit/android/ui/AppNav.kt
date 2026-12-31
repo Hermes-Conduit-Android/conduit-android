@@ -610,8 +610,8 @@ fun AppNav(
                 pages,
                 request.page,
                 currentRoute?.id,
-                ::close,
                 home = request.record(app)?.let { PageLink.create(request.page, it.dashboardId, it.profile) },
+                onClose = ::close,
             )
         }
     }

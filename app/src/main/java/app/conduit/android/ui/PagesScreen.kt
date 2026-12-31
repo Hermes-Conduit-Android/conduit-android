@@ -260,7 +260,7 @@ internal fun ConduitPageBlock(id: String, version: Int?, modifier: Modifier = Mo
 
 /** The normal screen stays underneath while a widget opens a page. */
 @Composable
-internal fun WidgetPage(api: PagesApi, id: String, routeId: String?, onClose: () -> Unit, home: PageLink? = null) {
+internal fun WidgetPage(api: PagesApi, id: String, routeId: String?, home: PageLink? = null, onClose: () -> Unit) {
     val context = LocalContext.current
     var page by remember(api, id) { mutableStateOf<OpenPage?>(null) }
     val openedOn = remember(api, id) { routeId }
