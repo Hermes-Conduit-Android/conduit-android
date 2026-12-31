@@ -819,6 +819,21 @@ class MiniAppActivityTest {
     }
 
     @Test
+    fun webMidiRevokedLoadsThePageAgain() {
+        val activity = runningApp()
+        allow(MiniAppFeature.MIDI)
+        activity.capture(PermissionRequest.RESOURCE_MIDI_SYSEX)
+        waitUntil { granted.size == 1 }
+        val view = webView(activity.window.decorView)!!
+        val before = loads(view)
+        ReflectionHelpers.callInstanceMethod<Unit>(activity, "onStop")
+        assertTrue(MiniAppStore.setPermission(context, "timer", saved.instance, MiniAppFeature.MIDI, false))
+        ReflectionHelpers.callInstanceMethod<Unit>(activity, "onStart")
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(200))
+        assertTrue(loads(view) !== before)
+    }
+
+    @Test
     fun otherPagesAndIframesGetNoCamera() {
         val activity = runningApp()
         allow(MiniAppFeature.CAMERA)

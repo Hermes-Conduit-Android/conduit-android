@@ -82,7 +82,7 @@
     <!-- Mini apps: list the accounts on this phone, once the user allows it. -->
     <uses-permission android:name="android.permission.GET_ACCOUNTS" />
 
-    <!-- Mini apps: reach devices at home or work (sockets, discovery) and see and join Wi-Fi networks, once you allow it for that app in Settings > Mini apps. ACCESS_WIFI_STATE, CHANGE_WIFI_STATE and CHANGE_WIFI_MULTICAST_STATE are granted at install; NEARBY_WIFI_DEVICES (Android 13 and newer; location before that) is asked for after Conduit's question. -->
+    <!-- Mini apps: reach devices at home or work (sockets, discovery) and see and join Wi-Fi networks, once you allow it for that app in Settings > Mini apps. ACCESS_WIFI_STATE, CHANGE_WIFI_STATE and CHANGE_WIFI_MULTICAST_STATE are granted at install; NEARBY_WIFI_DEVICES (Android 13 and newer, for Wi-Fi Direct and the Wi-Fi settings) and location (always: Android still needs it to list nearby networks) are asked for after Conduit's question. -->
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
@@ -93,8 +93,8 @@
     <uses-permission android:name="android.permission.TRANSMIT_IR" />
     <uses-feature android:name="android.hardware.consumerir" android:required="false" />
 
-    <!-- Mini apps: look for, connect to and be seen by Bluetooth devices, once you allow each for that app in Settings > Mini apps. BLUETOOTH_SCAN, BLUETOOTH_CONNECT and BLUETOOTH_ADVERTISE are asked for after Conduit's question on Android 12 and newer; before that BLUETOOTH and BLUETOOTH_ADMIN are granted at install and looking for devices uses location (held above). -->
-    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" />
+    <!-- Mini apps: look for, connect to and be seen by Bluetooth devices, once you allow each for that app in Settings > Mini apps. BLUETOOTH_SCAN, BLUETOOTH_CONNECT and BLUETOOTH_ADVERTISE are asked for after Conduit's question on Android 12 and newer; before that BLUETOOTH and BLUETOOTH_ADMIN are granted at install and looking for devices uses location (held above). BLUETOOTH_SCAN is declared neverForLocation, so Conduit doesn't ask for location there and Android leaves out some beacons. -->
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />

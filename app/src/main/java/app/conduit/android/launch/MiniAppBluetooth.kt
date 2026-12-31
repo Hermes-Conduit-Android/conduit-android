@@ -33,7 +33,12 @@ import app.conduit.android.data.trf
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.util.UUID
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -41,7 +46,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
@@ -77,9 +85,14 @@ internal class MiniAppBluetooth(
 
     private var session: Session? = null
 
+    /** One GATT read, write or subscription at a time: Android answers them one by one. */
+    private val gattOps = Mutex()
+
     /** One GATT connection and what it is waiting for. */
     private class Session(val device: BluetoothDevice) {
         val ready = CompletableDeferred<Session>()
+        @Volatile
+        var alive = true
         var gatt: BluetoothGatt? = null
         var read: CompletableDeferred<ByteArray>? = null
         var write: CompletableDeferred<Int>? = null
@@ -101,7 +114,9 @@ internal class MiniAppBluetooth(
                         fail(tr("Couldn't read the device's services."))
                     }
                 } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
+                    alive = false
                     fail(tr("The Bluetooth device disconnected."))
+                    runCatching { gatt.close() }
                 }
             }
 
@@ -293,7 +308,9 @@ internal class MiniAppBluetooth(
     }
 
     private suspend fun openSession(): Session {
-        session?.let { if (it.ready.isCompleted && it.ready.getCompletedOrNull() != null) return it }
+        val existing = session
+        if (existing != null && existing.alive) return awaitSession(existing)
+        if (existing != null) dropSession(existing)
         val device = pickedOrRefuse(null)
         if (device.type == BluetoothDevice.DEVICE_TYPE_CLASSIC) throw MiniAppRefusal(tr("That device doesn't use Bluetooth Low Energy."))
         val fresh = Session(device)
@@ -306,32 +323,42 @@ internal class MiniAppBluetooth(
         } ?: throw MiniAppRefusal(tr("Couldn't connect to that Bluetooth device."))
         fresh.gatt = gatt
         session = fresh
+        return awaitSession(fresh)
+    }
+
+    /** Waits for [target] to be ready; callers asking at the same time share the one connection. */
+    private suspend fun awaitSession(target: Session): Session {
         val ready = try {
-            withTimeoutOrNull(CONNECT_TIMEOUT_MS) { fresh.ready.await() }
+            withTimeoutOrNull(CONNECT_TIMEOUT_MS) { target.ready.await() }
         } catch (e: MiniAppRefusal) {
-            closeSession()
+            dropSession(target)
             throw e
         }
         if (ready == null) {
-            closeSession()
+            dropSession(target)
             throw MiniAppRefusal(tr("The Bluetooth device didn't answer."))
         }
-        return fresh
+        if (!target.alive) {
+            dropSession(target)
+            throw MiniAppRefusal(tr("The Bluetooth device disconnected."))
+        }
+        return target
     }
 
-    private fun CompletableDeferred<Session>.getCompletedOrNull(): Session? = if (isCompleted && !isCancelled) {
-        runCatching { getCompleted() }.getOrNull()
-    } else {
-        null
+    /** Closes [target] and forgets it when it is this page's connection. */
+    private fun dropSession(target: Session) {
+        if (session === target) session = null
+        target.alive = false
+        target.notify = null
+        runCatching { target.gatt?.disconnect() }
+        runCatching { target.gatt?.close() }
+        target.fail(tr("The Bluetooth device disconnected."))
     }
 
     private fun closeSession() {
         val current = session ?: return
         session = null
-        current.notify = null
-        runCatching { current.gatt?.disconnect() }
-        runCatching { current.gatt?.close() }
-        current.fail(tr("The Bluetooth device disconnected."))
+        dropSession(current)
     }
 
     private fun describe(gatt: BluetoothGatt): JSONObject {
@@ -361,7 +388,7 @@ internal class MiniAppBluetooth(
             ?: throw MiniAppRefusal(tr("That device doesn't have that characteristic."))
     }
 
-    private suspend fun read(session: Session, characteristic: BluetoothGattCharacteristic): ByteArray {
+    private suspend fun read(session: Session, characteristic: BluetoothGattCharacteristic): ByteArray = gattOps.withLock {
         val gatt = session.gatt ?: throw MiniAppRefusal(tr("The Bluetooth device disconnected."))
         val answer = CompletableDeferred<ByteArray>()
         session.read = answer
@@ -373,15 +400,13 @@ internal class MiniAppBluetooth(
                 throw MiniAppRefusal(permissionRefused)
             }
             if (!started) throw MiniAppRefusal(tr("The Bluetooth device didn't give that."))
-            return withTimeoutOrNull(OP_TIMEOUT_MS) { answer.await() } ?: throw MiniAppRefusal(tr("The Bluetooth device didn't answer."))
-        } catch (e: MiniAppRefusal) {
-            throw e
+            withTimeoutOrNull(OP_TIMEOUT_MS) { answer.await() } ?: throw MiniAppRefusal(tr("The Bluetooth device didn't answer."))
         } finally {
-            session.read = null
+            if (session.read === answer) session.read = null
         }
     }
 
-    private suspend fun write(session: Session, characteristic: BluetoothGattCharacteristic, bytes: ByteArray, withResponse: Boolean) {
+    private suspend fun write(session: Session, characteristic: BluetoothGattCharacteristic, bytes: ByteArray, withResponse: Boolean): Unit = gattOps.withLock {
         val gatt = session.gatt ?: throw MiniAppRefusal(tr("The Bluetooth device disconnected."))
         if (bytes.size > MAX_WRITE) throw MiniAppRefusal(tr("That is too much to send at once."))
         val answer = CompletableDeferred<Int>()
@@ -407,7 +432,7 @@ internal class MiniAppBluetooth(
                 withTimeoutOrNull(OP_TIMEOUT_MS) { answer.await() } ?: throw MiniAppRefusal(tr("The Bluetooth device didn't answer."))
             }
         } finally {
-            session.write = null
+            if (session.write === answer) session.write = null
         }
     }
 
@@ -429,16 +454,21 @@ internal class MiniAppBluetooth(
                 val target = gatt.getService(serviceUuid)?.getCharacteristic(characteristicUuid)
                     ?: throw MiniAppRefusal(tr("That device doesn't have that characteristic."))
                 opened.notify = { bytes -> if (!closed.get()) emit(send) { it.put("data", MiniAppNet.encode(bytes, encoding)) } }
-                val answer = CompletableDeferred<Int>()
-                opened.subscribed = answer
-                val started = try {
-                    if (!gatt.setCharacteristicNotification(target, true)) false else enableNotifications(gatt, target)
-                } catch (_: SecurityException) {
-                    throw MiniAppRefusal(permissionRefused)
+                gattOps.withLock {
+                    val answer = CompletableDeferred<Int>()
+                    opened.subscribed = answer
+                    try {
+                        val started = try {
+                            if (!gatt.setCharacteristicNotification(target, true)) false else enableNotifications(gatt, target)
+                        } catch (_: SecurityException) {
+                            throw MiniAppRefusal(permissionRefused)
+                        }
+                        if (!started) throw MiniAppRefusal(tr("The Bluetooth device didn't allow that."))
+                        withTimeoutOrNull(OP_TIMEOUT_MS) { answer.await() } ?: throw MiniAppRefusal(tr("The Bluetooth device didn't answer."))
+                    } finally {
+                        if (opened.subscribed === answer) opened.subscribed = null
+                    }
                 }
-                if (!started) throw MiniAppRefusal(tr("The Bluetooth device didn't allow that."))
-                withTimeoutOrNull(OP_TIMEOUT_MS) { answer.await() } ?: throw MiniAppRefusal(tr("The Bluetooth device didn't answer."))
-                opened.subscribed = null
                 emit(send) { it.put("listening", true) }
             } catch (e: MiniAppRefusal) {
                 if (!closed.get()) emit(send) { it.put("error", e.message.orEmpty()) }
@@ -460,12 +490,19 @@ internal class MiniAppBluetooth(
 
     private fun enableNotifications(gatt: BluetoothGatt, target: BluetoothGattCharacteristic): Boolean {
         val descriptor = target.getDescriptor(CCCD) ?: throw MiniAppRefusal(tr("That device can't send updates for that."))
+        val flags = target.properties
+        // A characteristic that only indicates is not allowed the notify bit.
+        val value = if (flags and BluetoothGattCharacteristic.PROPERTY_INDICATE != 0 && flags and BluetoothGattCharacteristic.PROPERTY_NOTIFY == 0) {
+            BluetoothGattDescriptor.ENABLE_INDICATION_VALUE
+        } else {
+            BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+        }
         return if (Build.VERSION.SDK_INT >= 33) {
-            gatt.writeDescriptor(descriptor, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE) == BluetoothStatusCodes.SUCCESS
+            gatt.writeDescriptor(descriptor, value) == BluetoothStatusCodes.SUCCESS
         } else {
             @Suppress("DEPRECATION")
             run {
-                descriptor.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+                descriptor.value = value
                 gatt.writeDescriptor(descriptor)
             }
         }
@@ -477,7 +514,7 @@ internal class MiniAppBluetooth(
         if (runCatching { device.bondState }.getOrDefault(BluetoothDevice.BOND_NONE) == BluetoothDevice.BOND_BONDED) {
             return JSONObject().put("id", device.address).put("bonded", true)
         }
-        val answer = suspendCancellableCoroutine<Boolean> { result ->
+        val answer = withTimeoutOrNull(PAIR_TIMEOUT_MS) { suspendCancellableCoroutine<Boolean> { result ->
             var ended = false
             lateinit var receiver: BroadcastReceiver
             fun finish(bonded: Boolean) {
@@ -499,8 +536,9 @@ internal class MiniAppBluetooth(
                 }
             }
             val filter = IntentFilter(BluetoothDevice.ACTION_BOND_STATE_CHANGED)
+            // The Bluetooth stack's broadcast comes from outside this app; the action and address are checked above.
             val registered = runCatching {
-                ContextCompat.registerReceiver(activity, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+                ContextCompat.registerReceiver(activity, receiver, filter, ContextCompat.RECEIVER_EXPORTED)
             }.isSuccess
             if (!registered) {
                 ended = true
@@ -516,16 +554,21 @@ internal class MiniAppBluetooth(
                 return@suspendCancellableCoroutine
             }
             result.invokeOnCancellation { finish(false) }
-        }
+        } } ?: false
         if (!answer) throw MiniAppRefusal(tr("The phone didn't pair with that device."))
         return JSONObject().put("id", device.address).put("bonded", true)
     }
 
-    /** Sends data over a classic (RFCOMM) socket to the picked device and reads what comes back. */
+    /**
+     * Sends data over a classic (RFCOMM) socket to the picked device and reads
+     * what comes back until the device closes the connection, or for
+     * [timeoutMs] (3 s by default): the socket is closed then.
+     */
     private suspend fun classic(options: JSONObject): JSONObject = withContext(Dispatchers.IO) {
         val device = pickedOrRefuse(null)
         val service = options.optString("uuid").takeIf { it.isNotEmpty() }?.let { uuid(it) } ?: SPP
         val encoding = MiniAppNet.encodingOf(options)
+        val timeout = options.optInt("timeoutMs", 3000).coerceIn(100, 15_000)
         val socket = try {
             device.createRfcommSocketToServiceRecord(service)
         } catch (_: IOException) {
@@ -533,26 +576,50 @@ internal class MiniAppBluetooth(
         } catch (_: SecurityException) {
             throw MiniAppRefusal(permissionRefused)
         }
+        val worker = Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "conduit-rfcomm").apply { isDaemon = true }
+        }
         try {
-            socket.use { link ->
-                link.connect()
-                if (options.has("data")) {
-                    link.outputStream.write(MiniAppNet.decode(options.optString("data"), encoding))
-                    link.outputStream.flush()
+            val exchange = worker.submit<JSONObject> {
+                try {
+                    socket.use { link ->
+                        link.connect()
+                        if (options.has("data")) {
+                            link.outputStream.write(MiniAppNet.decode(options.optString("data"), encoding))
+                            link.outputStream.flush()
+                        }
+                        val received = ByteArrayOutputStream()
+                        val buffer = ByteArray(8192)
+                        while (received.size() < MiniAppNet.MAX_BYTES) {
+                            val read = link.inputStream.read(buffer, 0, minOf(buffer.size, MiniAppNet.MAX_BYTES - received.size()))
+                            if (read < 0) break
+                            received.write(buffer, 0, read)
+                        }
+                        JSONObject().put("data", MiniAppNet.encode(received.toByteArray(), encoding))
+                    }
+                } catch (_: IOException) {
+                    throw MiniAppRefusal(tr("Couldn't connect to that Bluetooth device."))
+                } catch (_: SecurityException) {
+                    throw MiniAppRefusal(permissionRefused)
                 }
-                val received = ByteArrayOutputStream()
-                val buffer = ByteArray(8192)
-                while (received.size() < MiniAppNet.MAX_BYTES) {
-                    val read = link.inputStream.read(buffer, 0, minOf(buffer.size, MiniAppNet.MAX_BYTES - received.size()))
-                    if (read < 0) break
-                    received.write(buffer, 0, read)
-                }
-                JSONObject().put("data", MiniAppNet.encode(received.toByteArray(), encoding))
             }
-        } catch (_: IOException) {
-            throw MiniAppRefusal(tr("Couldn't connect to that Bluetooth device."))
-        } catch (_: SecurityException) {
-            throw MiniAppRefusal(permissionRefused)
+            try {
+                runInterruptible { exchange.get(timeout.toLong(), TimeUnit.MILLISECONDS) }
+            } catch (_: TimeoutException) {
+                runCatching { socket.close() }
+                exchange.cancel(true)
+                throw MiniAppRefusal(tr("The Bluetooth device didn't answer."))
+            } catch (e: ExecutionException) {
+                val cause = e.cause
+                if (cause is MiniAppRefusal) throw cause
+                if (cause is CancellationException) throw cause
+                throw MiniAppRefusal(tr("Couldn't connect to that Bluetooth device."))
+            } catch (e: CancellationException) {
+                runCatching { socket.close() }
+                throw e
+            }
+        } finally {
+            worker.shutdownNow()
         }
     }
 
@@ -635,6 +702,7 @@ internal class MiniAppBluetooth(
         private const val REPORT_EVERY_MS = 1000L
         private const val CONNECT_TIMEOUT_MS = 10_000L
         private const val OP_TIMEOUT_MS = 10_000L
+        private const val PAIR_TIMEOUT_MS = 30_000L
         private const val MAX_WRITE = 512
         private const val MAX_SERVICES = 8
         private val ADDRESS = Regex("^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$")

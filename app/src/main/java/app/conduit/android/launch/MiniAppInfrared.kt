@@ -40,17 +40,7 @@ internal class MiniAppInfrared(private val activity: Activity) {
         if (carrier !in MIN_CARRIER..MAX_CARRIER) {
             throw MiniAppRefusal(tr("Give an infrared frequency in hertz, such as 38000."))
         }
-        val given = options.optJSONArray("pattern")
-        if (given == null || given.length() !in 1..MAX_STEPS || given.length() % 2 == 0) {
-            throw MiniAppRefusal(tr("Give the pattern as on and off times in milliseconds, starting and ending with on."))
-        }
-        val pattern = IntArray(given.length()) { index ->
-            val value = given.optInt(index, -1)
-            if (value < 0 || value > MAX_STEP_MS) {
-                throw MiniAppRefusal(tr("Give the pattern as on and off times in milliseconds, starting and ending with on."))
-            }
-            value
-        }
+        val pattern = micros(options.optJSONArray("pattern"))
         val manager = manager()
         try {
             manager.transmit(carrier, pattern)
@@ -66,6 +56,26 @@ internal class MiniAppInfrared(private val activity: Activity) {
         private const val MIN_CARRIER = 20_000
         private const val MAX_CARRIER = 60_000
         private const val MAX_STEPS = 1000
-        private const val MAX_STEP_MS = 60_000
+        private const val MAX_TOTAL_MS = 2000
+
+        /**
+         * The pattern pages give in milliseconds, as the microseconds Android
+         * sends: on and off, starting and ending with on, and under two seconds
+         * in all (Android drops longer signals).
+         */
+        internal fun micros(given: JSONArray?): IntArray {
+            val bad = tr("Give the pattern as on and off times in milliseconds, starting and ending with on.")
+            if (given == null || given.length() !in 1..MAX_STEPS || given.length() % 2 == 0) throw MiniAppRefusal(bad)
+            val pattern = IntArray(given.length())
+            var total = 0L
+            for (index in 0 until given.length()) {
+                val ms = given.optLong(index, -1)
+                if (ms < 0 || ms >= MAX_TOTAL_MS) throw MiniAppRefusal(bad)
+                total += ms
+                if (total >= MAX_TOTAL_MS) throw MiniAppRefusal(tr("Keep the whole pattern under 2 seconds."))
+                pattern[index] = (ms * 1000).toInt()
+            }
+            return pattern
+        }
     }
 }
