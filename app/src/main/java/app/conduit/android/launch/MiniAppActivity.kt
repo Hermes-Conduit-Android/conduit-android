@@ -284,7 +284,7 @@ class MiniAppActivity : ComponentActivity() {
         fileInput = null
     }
 
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == MiniAppDevice.REQUEST_PERMISSION) device?.onPermissions()
         if (requestCode != REQUEST_CAMERA || fileInput == null) return
