@@ -12,8 +12,10 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -22,25 +24,32 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.conduit.android.data.BackgroundReview
 import app.conduit.android.data.HelperModelSaveResult
 import app.conduit.android.data.HelperModelSetting
 import app.conduit.android.data.HelperModelSlot
 import app.conduit.android.data.ProfileFallbackChain
 import app.conduit.android.data.ProfileFallbackModel
+import app.conduit.android.data.ProfileSettingValue
 import app.conduit.android.data.ProviderInfo
 import app.conduit.android.data.ReasoningLevel
 import app.conduit.android.data.tr
+import app.conduit.android.data.trf
 import app.conduit.android.net.dashboardErrorMessage
 import app.conduit.android.ui.theme.ConduitBackdrop
 import app.conduit.android.ui.theme.ConduitColors
 import app.conduit.android.ui.theme.ConduitSpacing
 import app.conduit.android.ui.theme.ConduitTopBar
+import app.conduit.android.ui.theme.SettingsToggleRow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -261,8 +270,7 @@ private const val INHERIT_REASONING = "inherit"
  * the side jobs Hermes runs on a model of their own (image reading, compaction,
  * titles, review, voice replies, plugin slots), each defaulting to the chat's
  * model. A pick saves the whole slot (`POST /api/model/set`, scope auxiliary).
- * Not built: Background review's on/off switch and intervals, the slot's own
- * endpoint field.
+ * Background review also says when it runs ([BackgroundReviewSettings]).
  */
 @Composable
 fun HelperModelsSection(connection: ConduitConnection) {
@@ -434,7 +442,7 @@ private fun HelperSlotCard(
         }
         if (expanded) {
             if (slot.caption.isNotEmpty()) Footnote(slot.caption)
-            val followTitle = slot.followsTitle?.let { app.conduit.android.data.trf("Same as %s", it) } ?: tr("Same as chats")
+            val followTitle = slot.followsTitle?.let { trf("Same as %s", it) } ?: tr("Same as chats")
             val selection = if (setting.followsChats) SAME_AS_CHATS else setting.provider
             MenuRow(
                 label = tr("Provider"),
@@ -444,10 +452,10 @@ private fun HelperSlotCard(
                 onPick = { picked ->
                     if (picked == selection) return@MenuRow
                     if (picked == SAME_AS_CHATS) {
-                        save(setting.copy(provider = "auto", model = ""))
+                        save(setting.withModel("auto", ""))
                     } else {
                         val first = providers.firstOrNull { it.name == picked }?.models?.firstOrNull()?.id.orEmpty()
-                        save(setting.copy(provider = picked, model = first))
+                        save(setting.withModel(picked, first))
                     }
                 },
             )
@@ -474,6 +482,115 @@ private fun HelperSlotCard(
                 ActionButton(tr("Use It Anyway"), ConduitColors.Accent, enabled = !busy) { save(pending, confirmed = true) }
             }
             message?.let { Text(it, color = ConduitColors.Attention, fontSize = 13.sp, lineHeight = 17.sp) }
+            setting.endpointHost?.let {
+                Footnote(trf("Runs on your endpoint at %s. A model from another provider moves it off.", it))
+            }
+            if (slot.id == BackgroundReview.TASK) BackgroundReviewSettings(connection)
+        }
+    }
+}
+
+/**
+ * Background review's on/off switch and how often it runs (iOS
+ * `HelperModelSwitchSection`). One save at a time, and nothing can be edited
+ * while one runs, so no answer lands over a newer change.
+ */
+@Composable
+private fun BackgroundReviewSettings(connection: ConduitConnection) {
+    val scope = rememberCoroutineScope()
+    var values by remember { mutableStateOf<Map<String, ProfileSettingValue>?>(null) }
+    var failed by remember { mutableStateOf(false) }
+    var reload by remember { mutableStateOf(0) }
+    var saving by remember { mutableStateOf(false) }
+    var saveFailed by remember { mutableStateOf(false) }
+
+    LaunchedEffect(reload) {
+        failed = false
+        try {
+            values = connection.profileSettings(BackgroundReview.keys)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            failed = true
+        }
+    }
+
+    Text(tr("Automatic review"), color = ConduitColors.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+    val current = values
+    if (current == null) {
+        if (failed) {
+            Footnote(tr("Couldn't read this profile's settings."))
+            ActionButton(tr("Try Again"), ConduitColors.Accent) { reload += 1 }
+        } else {
+            CircularProgressIndicator(color = ConduitColors.Accent, strokeWidth = 2.dp, modifier = Modifier.padding(4.dp))
+        }
+        return
+    }
+
+    fun save(key: String, value: ProfileSettingValue) {
+        saving = true
+        saveFailed = false
+        scope.launch {
+            try {
+                if (connection.setProfileSetting(key, value)) values = current + (key to value) else saveFailed = true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                saveFailed = true
+            } finally {
+                saving = false
+            }
+        }
+    }
+
+    val on = BackgroundReview.isOn(current)
+    SettingsToggleRow(
+        title = tr("On"),
+        subtitle = tr("Runs when the memory or skill interval below is reached. Off, Hermes reviews a chat only when you ask with /refine."),
+        checked = on,
+        enabled = !saving,
+        onCheckedChange = { save(BackgroundReview.ENABLED, ProfileSettingValue.Bool(it)) },
+    )
+    if (saveFailed) Text(tr("Couldn’t save that change. Try again."), color = ConduitColors.Attention, fontSize = 13.sp)
+    listOf(
+        Triple(
+            BackgroundReview.MEMORY_INTERVAL,
+            tr("Messages between memory reviews"),
+            tr("How many of your messages before Hermes looks for what to remember about you. 0 turns memory review off."),
+        ),
+        Triple(
+            BackgroundReview.SKILL_INTERVAL,
+            tr("Tool steps between skill reviews"),
+            tr("How many tool-using steps before Hermes looks for a skill to create or improve. 0 turns skill review off."),
+        ),
+    ).forEach { (key, title, caption) ->
+        ReviewInterval(title, caption, BackgroundReview.interval(current, key), on, saving) {
+            save(key, ProfileSettingValue.Number(it.toDouble()))
+        }
+    }
+}
+
+/** One interval and its Save. What was typed stays after a failed save. */
+@Composable
+private fun ReviewInterval(title: String, caption: String, saved: Int, on: Boolean, saving: Boolean, onSave: (Int) -> Unit) {
+    var draft by rememberSaveable(saved) { mutableStateOf(saved.toString()) }
+    val number = BackgroundReview.parseInterval(draft)
+    Column(modifier = Modifier.alpha(if (on) 1f else 0.5f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(
+            value = draft,
+            onValueChange = { draft = it },
+            label = { Text(title) },
+            enabled = on && !saving,
+            isError = number == null,
+            singleLine = true,
+            shape = RoundedCornerShape(14.dp),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (number == null) Text(tr("Enter a whole number, 0 or more."), color = ConduitColors.Destructive, fontSize = 13.sp)
+        Footnote(caption)
+        ActionButton(tr("Save"), ConduitColors.Accent, enabled = on && !saving && number != null && number != saved) {
+            number?.let(onSave)
         }
     }
 }

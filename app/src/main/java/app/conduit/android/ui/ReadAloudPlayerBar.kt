@@ -39,6 +39,7 @@ import app.conduit.android.voice.ReadAloudController
 import app.conduit.android.voice.ReadAloudSpeed
 import app.conduit.android.voice.ReplyProgress
 import app.conduit.android.voice.ReplySkip
+import app.conduit.android.voice.VoiceSpeechOutput
 import kotlinx.coroutines.delay
 
 /**
@@ -77,11 +78,13 @@ fun ReadAloudPlayerBar(controller: ReadAloudController, modifier: Modifier = Mod
                             failed != null -> failed.message
                             controller.state is ReadAloudController.State.Preparing -> tr("Preparing…")
                             controller.isPaused -> tr("Paused")
+                            controller.fallbackFor == VoiceSpeechOutput.Hermes -> tr("Hermes couldn't read this. Using this phone's voice.")
+                            controller.fallbackFor == VoiceSpeechOutput.SpeechServer -> tr("The speech server couldn't read this. Using this phone's voice.")
                             else -> tr("Reading aloud")
                         },
                         color = ConduitColors.TextSecondary,
                         fontSize = 12.sp,
-                        maxLines = if (failed != null) 3 else 1,
+                        maxLines = if (failed != null) 3 else 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }

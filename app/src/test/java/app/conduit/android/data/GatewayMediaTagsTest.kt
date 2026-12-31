@@ -121,6 +121,17 @@ class GatewayMediaTagsTest {
     }
 
     @Test
+    fun namingFilesGivesNoPathOrAddress() {
+        for ((line, name) in mapOf(
+            "MEDIA:/tmp/a#1.pdf" to "a#1.pdf",
+            "MEDIA:</tmp/report.pdf>" to "report.pdf",
+            "MEDIA:https://example.com/x/image.png?sig=secret#top" to "image.png",
+        )) assertEquals(line, "(a file in the chat: $name)", GatewayMediaTags.namingFiles(line))
+        for (line in listOf("> MEDIA:/a.pdf", "MEDIA: Coverage in WSJ/FT today")) assertEquals(line, GatewayMediaTags.namingFiles(line))
+        assertEquals("MEDIA:</tmp/report.pdf>", GatewayMediaTags.removingTags("MEDIA:</tmp/report.pdf>"))
+    }
+
+    @Test
     fun withoutFilesOnlyAPictureOrVideoAloneOnItsLineChanges() {
         val kept = "MEDIA:/a.pdf\nsee MEDIA:/a.png here\n![x](MEDIA:/a.pdf)\n[[as_document]]"
         assertEquals(kept, GatewayMediaTags.asMarkdown(kept, files = false))

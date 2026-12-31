@@ -59,6 +59,7 @@ object GeminiLiveInstructions {
         search: LiveSearch = LiveSearch.Google,
         hasPendingScreenshot: Boolean = false,
         pendingPictureKind: SharedPictureKind? = if (hasPendingScreenshot) SharedPictureKind.SCREENSHOT else null,
+        callBlock: String = "",
     ): String {
         val lookups = when (search) {
             LiveSearch.Google -> "For weather, news, sports, prices, and other quick facts from the web, use Google Search and answer directly."
@@ -75,7 +76,7 @@ Do not comment on how the work is progressing unless the user asks. When Hermes'
 Never approve, deny, or answer anything on Hermes' behalf yourself; if Hermes needs the user's OK or any other input, tell the user to open the chat in Conduit.
 When the user says goodbye to you, or asks to end, hang up or close the call, say a short goodbye, then call end_conversation.
 """.trimIndent()
-        return base + pendingPictureBlock(pendingPictureKind) + personalityBlock(personality) + speechRule(personality) + languageRule(languageName)
+        return base + pendingPictureBlock(pendingPictureKind) + personalityBlock(personality) + speechRule(personality) + callBlock + languageRule(languageName)
     }
 
     /** Tells the live model a screenshot/photo is waiting on the attached chat so it delegates via `ask_thread`. */

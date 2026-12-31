@@ -138,11 +138,14 @@ object MiniAppStore {
      * Counts one agent call against today's cap before it is sent.
      * [Reservation.RESERVED] only when the app is still [instance] (not removed
      * or replaced since the page loaded), it's under the cap, and the new
-     * count was written; otherwise which of those failed.
+     * count was written; otherwise which of those failed. A record that can't
+     * be read can't be counted either: [Reservation.NOT_SAVED].
      */
     @Synchronized
     fun reserveCall(context: Context, id: String, instance: String, today: String = AgentWidgetLogic.today()): Reservation {
-        val record = get(context, id)?.takeIf { it.instance == instance } ?: return Reservation.GONE
+        val slot = slot(context, id)
+        if (slot == Slot.Unreadable) return Reservation.NOT_SAVED
+        val record = (slot as? Slot.Saved)?.record?.takeIf { it.instance == instance } ?: return Reservation.GONE
         if (!MiniAppLogic.canCall(record, today)) return Reservation.DAILY_LIMIT
         return if (write(context, MiniAppLogic.recordCall(record, today))) Reservation.RESERVED else Reservation.NOT_SAVED
     }
