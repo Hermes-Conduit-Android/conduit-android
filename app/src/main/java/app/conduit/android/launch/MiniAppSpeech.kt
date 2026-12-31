@@ -62,10 +62,13 @@ internal class MiniAppSpeech(private val activity: Activity) {
                     started.setSpeechRate(rate)
                     started.setPitch(pitch)
                     started.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                        // These may arrive on another thread; the call's list of running streams is main-thread only.
                         override fun onStart(utteranceId: String?) = Unit
-                        override fun onDone(utteranceId: String?) = end()
-                        override fun onError(utteranceId: String?) = end(tr("This phone couldn't say that"))
-                        override fun onError(utteranceId: String?, errorCode: Int) = end(tr("This phone couldn't say that"))
+                        override fun onDone(utteranceId: String?) = activity.runOnUiThread { end() }
+                        override fun onError(utteranceId: String?) =
+                            activity.runOnUiThread { end(tr("This phone couldn't say that")) }
+                        override fun onError(utteranceId: String?, errorCode: Int) =
+                            activity.runOnUiThread { end(tr("This phone couldn't say that")) }
                     })
                     if (started.speak(text, TextToSpeech.QUEUE_FLUSH, null, UTTERANCE) != TextToSpeech.SUCCESS) {
                         end(tr("This phone couldn't say that"))
