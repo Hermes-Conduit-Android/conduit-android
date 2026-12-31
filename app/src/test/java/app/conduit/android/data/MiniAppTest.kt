@@ -168,10 +168,10 @@ class MiniAppTest {
     @Test
     fun thePageLearnsWhatThisPhoneLacks() {
         val all = MiniAppParse.withBridge("<p>x</p>", "B")
-        assertTrue("f=['brightness','scan','clipboardRead','clipboardWrite','shareIn','media','folder','allFiles','contactsPick','contacts','contactsWrite','contactsDelete','calendar','calendarWrite','calendarDelete','email'],no=[];" in all)
+        assertTrue("f=['brightness','scan','clipboardRead','clipboardWrite','shareIn','media','folder','allFiles','contactsPick','contacts','contactsWrite','contactsDelete','calendar','calendarWrite','calendarDelete','email','sms','smsWatch','smsSend','callPlace','callAnswer','phone','callLog','callLogAdd','callLogDelete','accounts'],no=[];" in all)
         assertFalse("delete window.BarcodeDetector" in all)
         val less = MiniAppParse.withBridge("<p>x</p>", "B", lacking = setOf(MiniAppFeature.SCAN), barcodeDetector = false)
-        assertTrue("f=['brightness','scan','clipboardRead','clipboardWrite','shareIn','media','folder','allFiles','contactsPick','contacts','contactsWrite','contactsDelete','calendar','calendarWrite','calendarDelete','email'],no=['scan'];" in less)
+        assertTrue("f=['brightness','scan','clipboardRead','clipboardWrite','shareIn','media','folder','allFiles','contactsPick','contacts','contactsWrite','contactsDelete','calendar','calendarWrite','calendarDelete','email','sms','smsWatch','smsSend','callPlace','callAnswer','phone','callLog','callLogAdd','callLogDelete','accounts'],no=['scan'];" in less)
         assertTrue("<script>delete window.BarcodeDetector;(function" in less)
     }
 

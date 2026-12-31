@@ -971,6 +971,25 @@ name:
 - `hermes.device.email({ to, subject, body })` opens the phone's mail app on a
   new draft, which the person sends there.
 
+Texts, calls, the call log and the accounts on the phone work in the viewer
+too, each asked for by name:
+
+- `hermes.device.sms({ limit })` lists texts; `smsWatch` gives the page texts
+  that arrive while it is open on screen; `smsSend` sends one. Sending asks
+  every time until the person taps **Always allow**.
+- `hermes.device.callPlace({ number })` places a call, asking every time until
+  **Always allow**; `callAnswer` answers or ends the current call;
+  `phone` gives the call state, SIM state, network and the phone's own number.
+- `hermes.device.callLog()` lists the call log, `callLogAdd` adds an entry and
+  `callLogDelete` removes one, asking every time until **Always allow**.
+- `hermes.device.accounts()` lists the accounts Android shows Conduit.
+- Picture messages need Conduit to be the default Messages app, so they are
+  refused with that reason. Android 10 and newer only gives texts and the call
+  log to apps from a store: a sideloaded Conduit needs **Allow restricted
+  settings** (Android 13 and newer, in Settings > Apps > Conduit); Android 10
+  to 12 has no such switch. On a phone without a phone service (a tablet)
+  these are missing from `hermes.device.features`.
+
 Choosing **Always allow** in one of those questions adds its own switch, such as
 **Delete contacts without asking**, to the app in Settings > Mini apps.
 

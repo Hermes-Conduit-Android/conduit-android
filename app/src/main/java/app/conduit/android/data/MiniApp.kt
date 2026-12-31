@@ -99,6 +99,19 @@ enum class MiniAppFeature(
     CALENDAR_DELETE("calendarDelete", oneOff = true, sensitive = true),
     CALENDAR_DELETE_ALWAYS("calendarDeleteAlways", sensitive = true, callable = false),
     EMAIL("email", oneOff = true),
+    SMS("sms", oneOff = true, sensitive = true),
+    SMS_WATCH("smsWatch", sensitive = true),
+    SMS_SEND("smsSend", oneOff = true, sensitive = true),
+    SMS_SEND_ALWAYS("smsSendAlways", sensitive = true, callable = false),
+    CALL_PLACE("callPlace", oneOff = true, sensitive = true),
+    CALL_PLACE_ALWAYS("callPlaceAlways", sensitive = true, callable = false),
+    CALL_ANSWER("callAnswer", oneOff = true, sensitive = true),
+    PHONE("phone", oneOff = true, sensitive = true),
+    CALL_LOG("callLog", oneOff = true, sensitive = true),
+    CALL_LOG_ADD("callLogAdd", oneOff = true, sensitive = true),
+    CALL_LOG_DELETE("callLogDelete", oneOff = true, sensitive = true),
+    CALL_LOG_DELETE_ALWAYS("callLogDeleteAlways", sensitive = true, callable = false),
+    ACCOUNTS("accounts", oneOff = true, sensitive = true),
     ;
 
     /** What the user allows, in the question and next to its switch in Settings. */
@@ -125,11 +138,26 @@ enum class MiniAppFeature(
         CALENDAR_DELETE -> tr("Delete calendar events")
         CALENDAR_DELETE_ALWAYS -> tr("Delete calendar events without asking")
         EMAIL -> tr("Write an email in your mail app")
+        SMS -> tr("Read your texts")
+        SMS_WATCH -> tr("Read texts as they arrive")
+        SMS_SEND -> tr("Send texts")
+        SMS_SEND_ALWAYS -> tr("Send texts without asking")
+        CALL_PLACE -> tr("Make phone calls")
+        CALL_PLACE_ALWAYS -> tr("Make phone calls without asking")
+        CALL_ANSWER -> tr("Answer and end calls")
+        PHONE -> tr("See phone state and your number")
+        CALL_LOG -> tr("Read your call log")
+        CALL_LOG_ADD -> tr("Write to your call log")
+        CALL_LOG_DELETE -> tr("Delete from your call log")
+        CALL_LOG_DELETE_ALWAYS -> tr("Delete from your call log without asking")
+        ACCOUNTS -> tr("See the accounts on this phone")
     }
 
     /** What the question adds that isn't clear from [label], or null. */
     fun note(): String? = when (this) {
-        CONTACTS_DELETE, CALENDAR_DELETE -> tr("Deleted items can't be brought back.")
+        CONTACTS_DELETE, CALENDAR_DELETE, CALL_LOG_DELETE -> tr("Deleted items can't be brought back.")
+        SMS_SEND -> tr("Sending a text may cost money.")
+        CALL_PLACE -> tr("Calls may cost money.")
         else -> null
     }
 
@@ -141,6 +169,9 @@ enum class MiniAppFeature(
         val ALWAYS: Map<MiniAppFeature, MiniAppFeature> = mapOf(
             CONTACTS_DELETE to CONTACTS_DELETE_ALWAYS,
             CALENDAR_DELETE to CALENDAR_DELETE_ALWAYS,
+            SMS_SEND to SMS_SEND_ALWAYS,
+            CALL_PLACE to CALL_PLACE_ALWAYS,
+            CALL_LOG_DELETE to CALL_LOG_DELETE_ALWAYS,
         )
     }
 }
@@ -311,7 +342,7 @@ object MiniAppParse {
         ${MiniAppPhotos.SCRIPT}
         function send(m,got,lost){return new Promise(function(res,rej){if(!b){rej(new Error("This phone's WebView is too old for this"));return;}m.id=String(++n);w[m.id]=[res,rej,got,lost];b.postMessage(JSON.stringify(m));});}
         var d={},f=[${ids(MiniAppFeature.entries.filter { !it.web && it.callable })}],no=[${ids(lacking)}];
-        f.forEach(function(k){d[k]=function(o){return send({device:k,options:o});};});d.features=Object.freeze(b?f.filter(function(k){return no.indexOf(k)<0;}):[]);
+        f.forEach(function(k){d[k]=function(o,g){return send({device:k,options:o},g);};});d.features=Object.freeze(b?f.filter(function(k){return no.indexOf(k)<0;}):[]);
         $GEOLOCATION
         window.hermes=Object.freeze({device:Object.freeze(d),files:Object.freeze({save:saveFile,folder:folderOpen,media:mediaOpen,allFiles:allOpen}),shared:sharedIn,maxImages:${MiniAppPhotos.MAX_PHOTOS},ask:function(prompt,o){var m={prompt:String(prompt)};if(!o||o.images==null)return send(m);return photos(o).then(function(l){m.images=l;return send(m);});}});
         var at=0;function own(e){if(e&&e.type==='file')at=Date.now();}

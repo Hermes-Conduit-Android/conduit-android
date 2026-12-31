@@ -19,6 +19,7 @@ import android.webkit.PermissionRequest
 import android.widget.Toast
 import app.conduit.android.ConduitApp
 import app.conduit.android.data.MiniAppFeature
+import app.conduit.android.data.MiniAppParse
 import app.conduit.android.data.MiniAppRecord
 import app.conduit.android.data.MiniAppStore
 import app.conduit.android.data.MiniAppStore.Slot
@@ -233,7 +234,7 @@ internal class MiniAppDevice(
         while (true) {
             if (!inFront) return tr("Open the app, then try again")
             unusable()?.let { return it }
-            if (feature in lacking(activity)) return tr("This phone has no camera")
+            missing(activity, feature)?.let { return it }
             if (feature == MiniAppFeature.ALL_FILES) allFilesRefusal()?.let { return it }
             when (answer(feature)) {
                 false -> return notAllowed()
@@ -282,7 +283,33 @@ internal class MiniAppDevice(
             tr("Conduit needs contacts access for this. You can allow it in Settings.")
         MiniAppFeature.CALENDAR, MiniAppFeature.CALENDAR_WRITE, MiniAppFeature.CALENDAR_DELETE ->
             tr("Conduit needs calendar access for this. You can allow it in Settings.")
+        MiniAppFeature.SMS, MiniAppFeature.SMS_WATCH, MiniAppFeature.SMS_SEND ->
+            restrictedRefused(feature, tr("Conduit needs access to your texts for this. You can allow it in Settings."))
+        MiniAppFeature.CALL_LOG, MiniAppFeature.CALL_LOG_ADD, MiniAppFeature.CALL_LOG_DELETE ->
+            restrictedRefused(feature, tr("Conduit needs access to your call log for this. You can allow it in Settings."))
+        MiniAppFeature.CALL_PLACE, MiniAppFeature.CALL_ANSWER ->
+            tr("Conduit needs phone access for this. You can allow it in Settings.")
+        MiniAppFeature.PHONE -> tr("Conduit needs phone state access for this. You can allow it in Settings.")
+        MiniAppFeature.ACCOUNTS -> tr("Conduit needs access to accounts for this. You can allow it in Settings.")
         else -> tr("Conduit needs location access for this. You can allow it in Settings.")
+    }
+
+    /**
+     * Android's refusal for a text or call-log permission: only the store that
+     * installed Conduit may allow it. Android 13 and newer lets the user turn on
+     * "Allow restricted settings", which is where this sends them; Android 10
+     * to 12 has no such switch.
+     */
+    private fun restrictedRefused(feature: MiniAppFeature, ordinary: String): String {
+        val needed = androidNeeded(feature)?.permissions.orEmpty()
+        // A plain Deny leaves Android willing to ask again; a restricted permission never got that far.
+        val blocked = Build.VERSION.SDK_INT >= 29 && needed.none(::granted) && needed.none(activity::shouldShowRequestPermissionRationale)
+        if (!blocked) return ordinary
+        if (Build.VERSION.SDK_INT < 33) return tr("Android 10 to 12 only lets an app from a store have texts and the call log.")
+        runCatching {
+            activity.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + activity.packageName)))
+        }
+        return tr("Allow restricted settings for Conduit in Settings, then try again.")
     }
 
     private fun granted(permission: String) = activity.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
@@ -339,12 +366,17 @@ internal class MiniAppDevice(
     private fun confirmText(feature: MiniAppFeature, options: JSONObject): String = when (feature) {
         MiniAppFeature.CONTACTS_DELETE -> tr("Delete one of your contacts")
         MiniAppFeature.CALENDAR_DELETE -> tr("Delete one of your calendar events")
+        MiniAppFeature.CALL_LOG_DELETE -> tr("Delete one of your calls from the call log")
+        MiniAppFeature.SMS_SEND -> trf("Send a text to %s:\n%s", options.optString("to").take(40), MiniAppParse.cut(options.optString("text"), SMS_PREVIEW))
+        MiniAppFeature.CALL_PLACE -> trf("Call %s", options.optString("number").take(40))
         else -> feature.label()
     }
 
     /** The button that does it, in the question it asks each time. */
     private fun confirmAction(feature: MiniAppFeature): String = when (feature) {
-        MiniAppFeature.CONTACTS_DELETE, MiniAppFeature.CALENDAR_DELETE -> tr("Delete")
+        MiniAppFeature.CONTACTS_DELETE, MiniAppFeature.CALENDAR_DELETE, MiniAppFeature.CALL_LOG_DELETE -> tr("Delete")
+        MiniAppFeature.SMS_SEND -> tr("Send")
+        MiniAppFeature.CALL_PLACE -> tr("Call")
         else -> tr("Allow")
     }
 
@@ -396,10 +428,21 @@ internal class MiniAppDevice(
         MiniAppFeature.CALENDAR_WRITE -> personal().calendarWrite(options)
         MiniAppFeature.CALENDAR_DELETE -> personal().calendarDelete(options)
         MiniAppFeature.EMAIL -> compose(options)
+        MiniAppFeature.SMS -> phone().sms(options)
+        MiniAppFeature.SMS_SEND -> phone().sendSms(options)
+        MiniAppFeature.CALL_PLACE -> phone().placeCall(options)
+        MiniAppFeature.CALL_ANSWER -> phone().answerCall(options)
+        MiniAppFeature.PHONE -> phone().phone()
+        MiniAppFeature.CALL_LOG -> phone().callLog()
+        MiniAppFeature.CALL_LOG_ADD -> phone().addCallLog(options)
+        MiniAppFeature.CALL_LOG_DELETE -> phone().deleteCallLog(options)
+        MiniAppFeature.ACCOUNTS -> phone().accounts()
         else -> null
     }
 
     private fun personal() = MiniAppPersonal(activity)
+
+    private fun phone() = MiniAppPhone(activity)
 
     /** Why all files can't be used now, or null. Android 11+ needs the special access; Android 10 allows neither ordinary way. */
     private fun allFilesRefusal(): String? = when {
@@ -496,13 +539,17 @@ internal class MiniAppDevice(
         }
         MiniAppFeature.LOCATION -> LocationFixProvider(activity).watch(precise = false, APPROXIMATE_EVERY_MS) { send(position(it, precise = false)) }
         MiniAppFeature.PRECISE_LOCATION -> LocationFixProvider(activity).watch(precise = true, PRECISE_EVERY_MS) { send(position(it, precise = true)) }
+        MiniAppFeature.SMS_WATCH -> phone().watchSms { send(it) }
         MiniAppFeature.SCAN, MiniAppFeature.CAMERA, MiniAppFeature.MICROPHONE,
         MiniAppFeature.CLIPBOARD_READ, MiniAppFeature.CLIPBOARD_WRITE, MiniAppFeature.SHARE_IN,
         MiniAppFeature.MEDIA, MiniAppFeature.FOLDER, MiniAppFeature.ALL_FILES,
         MiniAppFeature.CONTACTS_PICK, MiniAppFeature.CONTACTS, MiniAppFeature.CONTACTS_WRITE,
         MiniAppFeature.CONTACTS_DELETE, MiniAppFeature.CONTACTS_DELETE_ALWAYS, MiniAppFeature.CALENDAR,
         MiniAppFeature.CALENDAR_WRITE, MiniAppFeature.CALENDAR_DELETE, MiniAppFeature.CALENDAR_DELETE_ALWAYS,
-        MiniAppFeature.EMAIL -> error("$feature isn't started here")
+        MiniAppFeature.EMAIL, MiniAppFeature.SMS, MiniAppFeature.SMS_SEND, MiniAppFeature.SMS_SEND_ALWAYS,
+        MiniAppFeature.CALL_PLACE, MiniAppFeature.CALL_PLACE_ALWAYS, MiniAppFeature.CALL_ANSWER, MiniAppFeature.PHONE,
+        MiniAppFeature.CALL_LOG, MiniAppFeature.CALL_LOG_ADD, MiniAppFeature.CALL_LOG_DELETE,
+        MiniAppFeature.CALL_LOG_DELETE_ALWAYS, MiniAppFeature.ACCOUNTS -> error("$feature isn't started here")
     }
 
     /**
@@ -575,6 +622,7 @@ internal class MiniAppDevice(
         private const val APPROXIMATE_EVERY_MS = 60_000L
         private const val EMAIL_SUBJECT = 200
         private const val EMAIL_BODY = 20_000
+        private const val SMS_PREVIEW = 160
 
         /** The buttons a dialog offers that let something happen, which wait until it has been in front. */
         private val ALLOW_BUTTONS = intArrayOf(AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEUTRAL)
@@ -624,12 +672,38 @@ internal class MiniAppDevice(
             MiniAppFeature.CALENDAR -> Required(listOf(Manifest.permission.READ_CALENDAR))
             MiniAppFeature.CALENDAR_WRITE, MiniAppFeature.CALENDAR_DELETE ->
                 Required(listOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR), all = true)
+            MiniAppFeature.SMS -> Required(listOf(Manifest.permission.READ_SMS))
+            MiniAppFeature.SMS_WATCH -> Required(listOf(Manifest.permission.RECEIVE_SMS))
+            MiniAppFeature.SMS_SEND -> Required(listOf(Manifest.permission.SEND_SMS))
+            MiniAppFeature.CALL_PLACE -> Required(listOf(Manifest.permission.CALL_PHONE))
+            MiniAppFeature.CALL_ANSWER -> Required(listOf(Manifest.permission.ANSWER_PHONE_CALLS))
+            MiniAppFeature.PHONE -> Required(listOf(Manifest.permission.READ_PHONE_STATE, Manifest.permission.READ_PHONE_NUMBERS))
+            MiniAppFeature.CALL_LOG -> Required(listOf(Manifest.permission.READ_CALL_LOG))
+            MiniAppFeature.CALL_LOG_ADD, MiniAppFeature.CALL_LOG_DELETE -> Required(listOf(Manifest.permission.WRITE_CALL_LOG))
+            MiniAppFeature.ACCOUNTS -> Required(listOf(Manifest.permission.GET_ACCOUNTS))
             else -> null
         }
 
+        /** Everything that needs a phone service: absent on tablets and phones without one. */
+        private val TELEPHONY = setOf(
+            MiniAppFeature.SMS, MiniAppFeature.SMS_WATCH, MiniAppFeature.SMS_SEND,
+            MiniAppFeature.CALL_PLACE, MiniAppFeature.CALL_ANSWER, MiniAppFeature.PHONE,
+            MiniAppFeature.CALL_LOG, MiniAppFeature.CALL_LOG_ADD, MiniAppFeature.CALL_LOG_DELETE,
+        )
+
         /** What `hermes.device` can't offer on this phone. */
-        fun lacking(activity: Activity): Set<MiniAppFeature> =
-            if (activity.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)) emptySet() else setOf(MiniAppFeature.SCAN)
+        fun lacking(activity: Activity): Set<MiniAppFeature> = buildSet {
+            val manager = activity.packageManager
+            if (!manager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)) add(MiniAppFeature.SCAN)
+            if (!manager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY)) addAll(TELEPHONY)
+        }
+
+        /** Why this phone can't do [feature], or null when it can. */
+        internal fun missing(activity: Activity, feature: MiniAppFeature): String? = when {
+            feature !in lacking(activity) -> null
+            feature == MiniAppFeature.SCAN -> tr("This phone has no camera")
+            else -> tr("This phone can't make calls or send texts")
+        }
 
         /** [at] as the web's GeolocationPosition. Without [precise], as rough as the area Conduit shares with Hermes. */
         internal fun position(at: Location, precise: Boolean): JSONObject {
