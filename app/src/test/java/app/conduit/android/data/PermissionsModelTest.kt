@@ -43,11 +43,19 @@ class PermissionsModelTest {
     }
 
     @Test
-    fun `a row that asks for two permissions is on when Android grants either`() {
+    fun `contacts and calendar need reading and writing, and a half-granted row says so`() {
         val contacts = row(PermissionCatalog.CONTACTS)
+        val read = PermissionSnapshot(granted = setOf(Manifest.permission.READ_CONTACTS))
         assertEquals(PermissionState.NOT_ALLOWED, PermissionCatalog.stateOf(contacts, PermissionSnapshot()))
-        assertEquals(PermissionState.ALLOWED, PermissionCatalog.stateOf(contacts, PermissionSnapshot(granted = setOf(Manifest.permission.READ_CONTACTS))))
-        assertEquals(PermissionState.ALLOWED, PermissionCatalog.stateOf(contacts, PermissionSnapshot(granted = setOf(Manifest.permission.WRITE_CONTACTS))))
+        assertEquals(PermissionState.ALLOWED, PermissionCatalog.stateOf(contacts, PermissionSnapshot(granted = setOf(Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS))))
+        assertEquals(PermissionState.PARTIAL, PermissionCatalog.stateOf(contacts, read))
+        assertEquals(PermissionState.PARTIAL, PermissionCatalog.stateOf(contacts, PermissionSnapshot(granted = setOf(Manifest.permission.WRITE_CONTACTS))))
+        assertEquals("Partly allowed", PermissionCatalog.stateText(PermissionState.PARTIAL))
+        // Allow asks for both; Android prompts only for the one that is missing.
+        assertEquals(
+            PermissionPrompt.Ask(listOf(Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS)),
+            PermissionCatalog.promptFor(contacts, read, PermissionState.PARTIAL),
+        )
         assertEquals(
             PermissionState.WONT_ASK,
             PermissionCatalog.stateOf(
@@ -59,10 +67,24 @@ class PermissionsModelTest {
             PermissionState.NOT_ALLOWED,
             PermissionCatalog.stateOf(contacts, PermissionSnapshot(wontAsk = setOf(Manifest.permission.READ_CONTACTS))),
         )
+        // Half allowed, and Android will not ask again for the other half.
+        val halfDenied = PermissionSnapshot(granted = setOf(Manifest.permission.READ_CONTACTS), wontAsk = setOf(Manifest.permission.WRITE_CONTACTS))
+        assertEquals(PermissionState.PARTIAL, PermissionCatalog.stateOf(contacts, halfDenied))
+        assertEquals(PermissionPrompt.Open(PermissionAccessScreen.APP_SETTINGS), PermissionCatalog.promptFor(contacts, halfDenied, PermissionState.PARTIAL))
         assertEquals(
             PermissionPrompt.Ask(listOf(Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS)),
             PermissionCatalog.promptFor(contacts, PermissionSnapshot(), PermissionState.NOT_ALLOWED),
         )
+    }
+
+    @Test
+    fun `an approximate place is enough for the location row`() {
+        val location = row(PermissionCatalog.LOCATION)
+        assertTrue((location.rule as PermissionRule.Ask).anyGrant)
+        assertEquals(PermissionState.NOT_ALLOWED, PermissionCatalog.stateOf(location, PermissionSnapshot()))
+        assertEquals(PermissionState.ALLOWED, PermissionCatalog.stateOf(location, PermissionSnapshot(granted = setOf(Manifest.permission.ACCESS_COARSE_LOCATION))))
+        assertEquals(PermissionState.ALLOWED, PermissionCatalog.stateOf(location, PermissionSnapshot(granted = setOf(Manifest.permission.ACCESS_FINE_LOCATION))))
+        assertNull(PermissionCatalog.promptFor(location, PermissionSnapshot(granted = setOf(Manifest.permission.ACCESS_COARSE_LOCATION)), PermissionState.ALLOWED))
     }
 
     @Test
@@ -109,6 +131,10 @@ class PermissionsModelTest {
             PermissionPrompt.Ask(listOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION)),
             PermissionCatalog.promptFor(askable, whileOpen, PermissionState.FOREGROUND_ONLY),
         )
+        // Once Android 10 will not ask for it again, the button opens this app's settings.
+        val deniedBackground = PermissionSnapshot(granted = setOf(Manifest.permission.ACCESS_FINE_LOCATION), wontAsk = setOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION))
+        assertEquals(PermissionState.FOREGROUND_ONLY, PermissionCatalog.stateOf(askable, deniedBackground))
+        assertEquals(PermissionPrompt.Open(PermissionAccessScreen.APP_SETTINGS), PermissionCatalog.promptFor(askable, deniedBackground, PermissionState.FOREGROUND_ONLY))
         val none = PermissionSnapshot()
         assertEquals(PermissionState.NOT_ALLOWED, PermissionCatalog.stateOf(allTime, none))
         assertEquals(PermissionPrompt.Open(PermissionAccessScreen.APP_SETTINGS), PermissionCatalog.promptFor(allTime, none, PermissionState.NOT_ALLOWED))

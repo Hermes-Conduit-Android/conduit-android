@@ -255,7 +255,7 @@ internal fun PermissionRowItem(
                     CommandBox(it, caption = tr("To check whether it is on, run this:"))
                 }
             }
-            if (state == PermissionState.WONT_ASK) {
+            if (state == PermissionState.WONT_ASK || (state == PermissionState.PARTIAL && prompt is PermissionPrompt.Open)) {
                 Text(tr("Android won't ask again. Turn it on in this phone's settings."), style = MaterialTheme.typography.bodySmall, color = ConduitColors.TextSecondary)
             }
             if (state != null) {
@@ -292,7 +292,7 @@ private fun groupTitle(group: PermissionGroup): String = when (group) {
 
 private fun stateTint(state: PermissionState): Color = when (state) {
     PermissionState.ALLOWED, PermissionState.ALLOWED_ALL_TIME -> ConduitColors.Success
-    PermissionState.FOREGROUND_ONLY -> ConduitColors.Attention
+    PermissionState.FOREGROUND_ONLY, PermissionState.PARTIAL -> ConduitColors.Attention
     PermissionState.NOT_ALLOWED, PermissionState.WONT_ASK, PermissionState.NOT_CHECKABLE -> ConduitColors.TextSecondary
 }
 

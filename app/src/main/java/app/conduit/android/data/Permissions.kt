@@ -11,8 +11,11 @@ enum class PermissionAccessScreen {
 
 /** How Settings > Permissions turns one thing on. */
 sealed interface PermissionRule {
-    /** Android's own prompt, for these permissions. */
-    data class Ask(val permissions: List<String>) : PermissionRule
+    /**
+     * Android's own prompt, for these permissions. [anyGrant]: any one of them makes the row
+     * usable (location, where an approximate place is enough); otherwise all are needed.
+     */
+    data class Ask(val permissions: List<String>, val anyGrant: Boolean = false) : PermissionRule
 
     /** "All the time" location, on top of location while using. */
     data class LocationAllTime(val canAsk: Boolean) : PermissionRule
@@ -49,7 +52,7 @@ data class PermissionRow(
 )
 
 /** What Settings > Permissions can say about one row. */
-enum class PermissionState { ALLOWED, ALLOWED_ALL_TIME, FOREGROUND_ONLY, NOT_ALLOWED, WONT_ASK, NOT_CHECKABLE }
+enum class PermissionState { ALLOWED, ALLOWED_ALL_TIME, FOREGROUND_ONLY, PARTIAL, NOT_ALLOWED, WONT_ASK, NOT_CHECKABLE }
 
 /** How a person turns a row on from this screen. */
 sealed interface PermissionPrompt {
@@ -98,7 +101,7 @@ object PermissionCatalog {
             NOTIFICATIONS, PermissionGroup.PHONE, tr("Notifications"), tr("Show replies, reminders and calls from Hermes."),
             if (sdkInt >= Build.VERSION_CODES.TIRAMISU) PermissionRule.Notifications else PermissionRule.Access(PermissionAccessScreen.APP_NOTIFICATIONS),
         ))
-        add(PermissionRow(LOCATION, PermissionGroup.PHONE, tr("Location"), tr("Share where you are while you use Conduit."), PermissionRule.Ask(LOCATION_PERMISSIONS)))
+        add(PermissionRow(LOCATION, PermissionGroup.PHONE, tr("Location"), tr("Share where you are while you use Conduit."), PermissionRule.Ask(LOCATION_PERMISSIONS, anyGrant = true)))
         if (sdkInt >= Build.VERSION_CODES.Q) {
             add(PermissionRow(
                 LOCATION_ALL_TIME, PermissionGroup.PHONE, tr("Location all the time"), tr("Notice places near you for Walking past while Conduit is closed."),
@@ -129,12 +132,15 @@ object PermissionCatalog {
     }.distinct()
 
     fun stateOf(row: PermissionRow, snapshot: PermissionSnapshot): PermissionState = when (val rule = row.rule) {
-        is PermissionRule.Ask -> when {
-            // Android asks for a group's permissions together (contacts, calendar) and an approximate
-            // location grants only the coarse one, so either permission makes the row usable.
-            rule.permissions.any { it in snapshot.granted } -> PermissionState.ALLOWED
-            rule.permissions.all { it in snapshot.wontAsk } -> PermissionState.WONT_ASK
-            else -> PermissionState.NOT_ALLOWED
+        is PermissionRule.Ask -> {
+            val missing = rule.permissions.filter { it !in snapshot.granted }
+            when {
+                missing.isEmpty() -> PermissionState.ALLOWED
+                rule.anyGrant && missing.size < rule.permissions.size -> PermissionState.ALLOWED
+                missing.size < rule.permissions.size -> PermissionState.PARTIAL
+                missing.all { it in snapshot.wontAsk } -> PermissionState.WONT_ASK
+                else -> PermissionState.NOT_ALLOWED
+            }
         }
         is PermissionRule.LocationAllTime -> when {
             Manifest.permission.ACCESS_BACKGROUND_LOCATION in snapshot.granted -> PermissionState.ALLOWED_ALL_TIME
@@ -160,15 +166,22 @@ object PermissionCatalog {
      * turn it on. Health keeps its button once allowed because its groups are picked on its page.
      */
     fun promptFor(row: PermissionRow, snapshot: PermissionSnapshot, state: PermissionState): PermissionPrompt? = when (val rule = row.rule) {
-        is PermissionRule.Ask -> when (state) {
-            PermissionState.ALLOWED -> null
-            PermissionState.WONT_ASK -> PermissionPrompt.Open(PermissionAccessScreen.APP_SETTINGS)
+        is PermissionRule.Ask -> when {
+            state == PermissionState.ALLOWED -> null
+            state == PermissionState.WONT_ASK -> PermissionPrompt.Open(PermissionAccessScreen.APP_SETTINGS)
+            // Partly allowed, but Android will not ask for what is missing again.
+            state == PermissionState.PARTIAL && rule.permissions.filter { it !in snapshot.granted }.all { it in snapshot.wontAsk } ->
+                PermissionPrompt.Open(PermissionAccessScreen.APP_SETTINGS)
             else -> PermissionPrompt.Ask(rule.permissions)
         }
         is PermissionRule.LocationAllTime -> when (state) {
             PermissionState.ALLOWED_ALL_TIME -> null
             // Android only asks for "all the time" on Android 10, and only once while-using location is on.
-            PermissionState.FOREGROUND_ONLY -> if (rule.canAsk) PermissionPrompt.Ask(listOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION)) else PermissionPrompt.Open(PermissionAccessScreen.APP_SETTINGS)
+            PermissionState.FOREGROUND_ONLY -> when {
+                !rule.canAsk -> PermissionPrompt.Open(PermissionAccessScreen.APP_SETTINGS)
+                Manifest.permission.ACCESS_BACKGROUND_LOCATION in snapshot.wontAsk -> PermissionPrompt.Open(PermissionAccessScreen.APP_SETTINGS)
+                else -> PermissionPrompt.Ask(listOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION))
+            }
             else -> PermissionPrompt.Open(PermissionAccessScreen.APP_SETTINGS)
         }
         PermissionRule.Notifications -> when {
@@ -186,6 +199,7 @@ object PermissionCatalog {
         PermissionState.ALLOWED -> tr("Allowed")
         PermissionState.ALLOWED_ALL_TIME -> tr("Allowed all the time")
         PermissionState.FOREGROUND_ONLY -> tr("Only while the app is open")
+        PermissionState.PARTIAL -> tr("Partly allowed")
         PermissionState.NOT_ALLOWED, PermissionState.WONT_ASK -> tr("Not allowed")
         PermissionState.NOT_CHECKABLE -> tr("Can't be checked on this phone")
     }
