@@ -26,7 +26,7 @@ internal class MiniAppSpeech(private val activity: Activity) {
      * at `rate` and `pitch`, then sends `{ done }`. A phone without a speech
      * engine, or an utterance the engine won't start, sends `{ error }`.
      */
-    fun speak(options: JSONObject, send: (JSONObject) -> Unit): () -> Unit {
+    fun speak(options: JSONObject, send: (JSONObject) -> Unit, finished: () -> Unit = {}): () -> Unit {
         val text = options.optString("text").trim()
         if (text.isEmpty()) throw MiniAppRefusal(tr("There's nothing to say"))
         if (text.length > TextToSpeech.getMaxSpeechInputLength()) throw MiniAppRefusal(tr("That's too long to say at once"))
@@ -44,6 +44,7 @@ internal class MiniAppSpeech(private val activity: Activity) {
             ended = true
             release()
             if (error != null) send(JSONObject().put("error", error)) else send(JSONObject().put("done", true))
+            finished()
         }
         engine = TextToSpeech(activity) { status ->
             val mine = engine
@@ -82,7 +83,7 @@ internal class MiniAppSpeech(private val activity: Activity) {
      * and `{ text }` for each finished sentence, going on until the page stops
      * it. A failure, such as hearing nothing, sends `{ error }` and ends it.
      */
-    fun listen(options: JSONObject, send: (JSONObject) -> Unit): () -> Unit {
+    fun listen(options: JSONObject, send: (JSONObject) -> Unit, finished: () -> Unit = {}): () -> Unit {
         if (recognizer != null) throw MiniAppRefusal(tr("Already listening"))
         if (!available(activity)) throw MiniAppRefusal(tr("This phone can't turn speech into text"))
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
@@ -92,13 +93,15 @@ internal class MiniAppSpeech(private val activity: Activity) {
         language(options.optString("language"))?.let { intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, it) }
         var ended = false
         lateinit var made: SpeechRecognizer
-        fun end(error: String? = null) {
+        fun end(error: String? = null, terminal: Boolean = false) {
             if (ended) return
             ended = true
             if (recognizer === made) recognizer = null
             runCatching { made.cancel() }
             runCatching { made.destroy() }
             if (error != null) send(JSONObject().put("error", error))
+            // A finished or failed call is over: coming back to the app must not start it again.
+            if (terminal) finished()
         }
         fun heard(results: Bundle?): String =
             results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty().trim()
@@ -110,7 +113,7 @@ internal class MiniAppSpeech(private val activity: Activity) {
             override fun onEndOfSpeech() = Unit
             override fun onEvent(eventType: Int, params: Bundle?) = Unit
             override fun onError(error: Int) {
-                end(errorText(error))
+                end(errorText(error), terminal = true)
             }
             override fun onPartialResults(partialResults: Bundle?) {
                 if (ended) return

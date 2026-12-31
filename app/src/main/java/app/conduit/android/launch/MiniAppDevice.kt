@@ -125,7 +125,13 @@ class MiniAppDevice(
             val same = running.filter { it.feature == feature }
             if (!feature.web) end(same)
             else if (same.size >= MAX_WATCHES) return@launch reply(failure(call, tr("Too many at once. Try again later."), POSITION_UNAVAILABLE))
-            val new = Running(feature, call, reply) { start(feature, options) { reply(JSONObject().put("id", call).put("event", it)) } }
+            val new = Running(feature, call, reply) {
+                start(
+                    feature,
+                    options,
+                    { reply(JSONObject().put("id", call).put("event", it)) },
+                ) { running.removeAll { it.call == call } }
+            }
             if (feature in KEEPS_ALIVE) {
                 // Start it before saying yes, so a refusal to run is an error the page can show.
                 val began = new.start()
@@ -393,7 +399,12 @@ class MiniAppDevice(
     }
 
     /** Starts [feature], which may [send] events; the result ends it. Null when it can't start. */
-    private fun start(feature: MiniAppFeature, options: JSONObject, send: (JSONObject) -> Unit): (() -> Unit)? = when (feature) {
+    private fun start(
+        feature: MiniAppFeature,
+        options: JSONObject,
+        send: (JSONObject) -> Unit,
+        finished: () -> Unit,
+    ): (() -> Unit)? = when (feature) {
         MiniAppFeature.BRIGHTNESS -> {
             // Never fully dark, which would look like the phone is off. NaN gives the least too.
             val level = options.optDouble("level", 1.0).let { if (it > MIN_BRIGHTNESS) minOf(it, 1.0) else MIN_BRIGHTNESS }
@@ -409,8 +420,8 @@ class MiniAppDevice(
             keepGoing(MiniAppFeature.FOREGROUND, title, body)
         }
         MiniAppFeature.OVERLAY -> showOverlay(options)
-        MiniAppFeature.SPEAK -> speech.speak(options, send)
-        MiniAppFeature.LISTEN -> speech.listen(options, send)
+        MiniAppFeature.SPEAK -> speech.speak(options, send, finished)
+        MiniAppFeature.LISTEN -> speech.listen(options, send, finished)
         MiniAppFeature.ROTATE -> controls.rotate(options)
         MiniAppFeature.TORCH -> controls.torch()
         MiniAppFeature.SCAN, MiniAppFeature.CAMERA, MiniAppFeature.MICROPHONE, MiniAppFeature.NOTIFY,
