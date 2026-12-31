@@ -67,6 +67,10 @@ class MiniAppPlaybackServiceTest {
         assertEquals("Ambient", shown.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
         assertEquals(listOf("Pause", "Stop"), shown.actions.map { it.title.toString() })
         assertTrue(shown.extras.getIntArray(Notification.EXTRA_COMPACT_ACTIONS)!!.size <= 3)
+        // Tapping it comes back to the page playing, not to a reload that would stop the sound.
+        val open = shadowOf(shown.contentIntent).savedIntent
+        assertEquals(MiniAppActivity.link("timer", "inst").toString(), open.dataString)
+        assertTrue(open.getBooleanExtra(MiniAppActivity.EXTRA_KEEP_PLAYING, false))
 
         val metadata = service.get().metadata(MiniAppPlayback.state!!)
         assertEquals("Rain", metadata.getString(MediaMetadata.METADATA_KEY_TITLE))

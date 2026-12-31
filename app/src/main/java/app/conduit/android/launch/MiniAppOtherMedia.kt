@@ -33,13 +33,17 @@ object MiniAppOtherMedia {
     @Volatile
     var control: (Context, String?, String, Long?) -> Boolean = ::press
 
+    /** The sessions of other apps: Conduit's own, such as a mini app's player, are left out. */
     private fun controllers(context: Context): List<MediaController>? {
         val manager = context.getSystemService(MediaSessionManager::class.java) ?: return null
         val listener = ComponentName(context, MiniAppNotificationListener::class.java)
-        return runCatching { manager.getActiveSessions(listener) }.getOrNull()
+        return runCatching { manager.getActiveSessions(listener) }.getOrNull()?.filter { it.packageName != context.packageName }
     }
 
     private fun readNow(context: Context): List<MiniAppMedia>? = controllers(context)?.map { describe(context, it) }
+
+    /** The sessions of other apps in [now], leaving out Conduit's own (such as a mini app's player). */
+    internal fun others(packageName: String, now: List<MiniAppMedia>): List<MiniAppMedia> = now.filter { it.packageName != packageName }
 
     private fun describe(context: Context, controller: MediaController): MiniAppMedia {
         val metadata = controller.metadata
@@ -62,6 +66,8 @@ object MiniAppOtherMedia {
 
     private fun press(context: Context, packageName: String?, op: String, positionMs: Long?): Boolean {
         val target = controllers(context)?.firstOrNull { packageName == null || it.packageName == packageName } ?: return false
+        // A control the session doesn't offer would do nothing, so it is refused instead of reported done.
+        if (!offers(target.playbackState?.actions, op)) return false
         val controls = target.transportControls
         return runCatching {
             when (op) {
@@ -73,5 +79,22 @@ object MiniAppOtherMedia {
                 else -> return false
             }
         }.isSuccess
+    }
+
+    /**
+     * Whether a session that advertises [actions] can take [op]; a session that
+     * advertises nothing (no playback state) can take none. Play and pause are
+     * also offered by ACTION_PLAY_PAUSE alone.
+     */
+    internal fun offers(actions: Long?, op: String): Boolean {
+        if (actions == null) return false
+        return when (op) {
+            "play" -> actions and (PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PLAY_PAUSE) != 0L
+            "pause" -> actions and (PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE) != 0L
+            "next" -> actions and PlaybackState.ACTION_SKIP_TO_NEXT != 0L
+            "previous" -> actions and PlaybackState.ACTION_SKIP_TO_PREVIOUS != 0L
+            "seek" -> actions and PlaybackState.ACTION_SEEK_TO != 0L
+            else -> false
+        }
     }
 }

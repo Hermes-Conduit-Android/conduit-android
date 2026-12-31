@@ -101,10 +101,14 @@ class MiniAppDevice(
         val feature = MiniAppFeature.forApi(api) ?: return
         val options = message.optJSONObject("options") ?: JSONObject()
         calls.launch {
+            val done = JSONObject().put("id", call).put("ok", true)
+            if (feature == MiniAppFeature.PLAYER && running.any { it.feature == MiniAppFeature.PLAYER }) {
+                // An app that has the controls changes or ends them while its sound goes on in the background, with no new question.
+                val why = unusable() ?: if (answer(feature) != true) notAllowed() else null
+                return@launch reply(if (why != null) failure(call, why) else playerReply(call, options, done) ?: done)
+            }
             val refused = asking.withLock { refusal(feature, options) }
             if (refused != null) return@launch reply(failure(call, refused))
-            val done = JSONObject().put("id", call).put("ok", true)
-            if (feature == MiniAppFeature.PLAYER) playerReply(call, options, done)?.let { return@launch reply(it) }
             if (feature == MiniAppFeature.SCAN) {
                 val code = scan()
                 return@launch reply(lost(feature)?.let { failure(call, it) } ?: done.put("value", code ?: JSONObject.NULL))
@@ -154,12 +158,11 @@ class MiniAppDevice(
      * show, and `state: 'stopped'` ends them.
      */
     private fun playerReply(call: String, options: JSONObject, done: JSONObject): JSONObject? {
-        val running = running.firstOrNull { it.feature == MiniAppFeature.PLAYER }
+        val running = running.firstOrNull { it.feature == MiniAppFeature.PLAYER } ?: return null
         if (options.optString("state") == "stopped") {
-            if (running != null) end(listOf(running))
+            end(listOf(running))
             return done.put("value", JSONObject.NULL)
         }
-        if (running == null) return null // The first call starts them, like any other feature.
         val why = try {
             player.update(options)
         } catch (e: MiniAppRefusal) {
@@ -445,7 +448,7 @@ class MiniAppDevice(
         MiniAppFeature.OVERLAY -> showOverlay(options)
         MiniAppFeature.SPEAK -> speech.speak(options, send, finished)
         MiniAppFeature.LISTEN -> speech.listen(options, send, finished)
-        MiniAppFeature.PLAYER -> player.start(options, send)
+        MiniAppFeature.PLAYER -> player.start(options, send, finished)
         MiniAppFeature.ROTATE -> controls.rotate(options)
         MiniAppFeature.TORCH -> controls.torch()
         MiniAppFeature.SCAN, MiniAppFeature.CAMERA, MiniAppFeature.MICROPHONE, MiniAppFeature.NOTIFY,

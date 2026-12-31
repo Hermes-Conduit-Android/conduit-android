@@ -15,25 +15,27 @@ import org.json.JSONObject
  * playing: this only tells Android what it is and passes controls back.
  */
 internal class MiniAppPlayer(private val activity: Activity, private val loaded: MiniAppRecord) {
-    /** Where the controls reach the page: the first call's event callback. */
-    private var send: ((JSONObject) -> Unit)? = null
+    /** Sends this call's controls to its page; kept so a later update hears the same call and an old one is told apart. */
+    private var controls: ((String, Long?) -> Unit)? = null
 
     /**
      * Starts the controls and sends each control the user presses to [send].
      * Gives what ends them; the page calls it, or calls `player({ state:
-     * 'stopped' })`, when its sound has ended.
+     * 'stopped' })`, when its sound has ended. [finished] runs when the user
+     * presses Stop on the lock screen or in the notification.
      */
-    fun start(options: JSONObject, send: (JSONObject) -> Unit): () -> Unit {
-        this.send = send
-        val why = MiniAppPlayback.update(activity, read(options), controls())
+    fun start(options: JSONObject, send: (JSONObject) -> Unit, finished: () -> Unit = {}): () -> Unit {
+        val mine = sendTo(send)
+        controls = mine
+        val why = MiniAppPlayback.update(activity, read(options), mine, finished)
         if (why != null) throw MiniAppRefusal(why)
-        return { MiniAppPlayback.stop(activity, loaded.id, loaded.instance) }
+        return { MiniAppPlayback.stop(activity, loaded.id, loaded.instance, mine) }
     }
 
     /** Changes the controls the page already has, keeping what this call leaves out; null when done, else why not. */
     fun update(options: JSONObject): String? {
         val current = MiniAppPlayback.state
-        return MiniAppPlayback.update(activity, read(if (current == null) options else merged(options, current)), controls())
+        return MiniAppPlayback.update(activity, read(if (current == null) options else merged(options, current)), controls)
     }
 
     /** This call's [options] over [current], for anything the page left out. */
@@ -52,12 +54,10 @@ internal class MiniAppPlayer(private val activity: Activity, private val loaded:
     }
 
     /** What the controls send the page: `{ action }`, and `position` in seconds for a seek. */
-    private fun controls(): ((String, Long?) -> Unit)? = send?.let { emit ->
-        { action, positionMs ->
-            val event = JSONObject().put("action", action)
-            if (action == MiniAppPlayback.SEEK && positionMs != null) event.put("position", positionMs / 1000.0)
-            emit(event)
-        }
+    private fun sendTo(emit: (JSONObject) -> Unit): (String, Long?) -> Unit = { action, positionMs ->
+        val event = JSONObject().put("action", action)
+        if (action == MiniAppPlayback.SEEK && positionMs != null) event.put("position", positionMs / 1000.0)
+        emit(event)
     }
 
     /** What [options] says is playing, or [MiniAppRefusal] when it doesn't say. */

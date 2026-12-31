@@ -119,7 +119,8 @@ internal class MiniAppControls(
             val selected = router.getSelectedRoute(MediaRouter.ROUTE_TYPE_LIVE_VIDEO)
             for (i in 0 until router.routeCount) {
                 val route = router.getRouteAt(i)
-                if (route == router.defaultRoute) continue
+                // The same list holds the phone's speaker and Bluetooth sound outputs: only video outputs can be cast to.
+                if (route == router.defaultRoute || route.supportedTypes and MediaRouter.ROUTE_TYPE_LIVE_VIDEO == 0) continue
                 displays.put(
                     JSONObject()
                         .put("name", route.getName().toString())

@@ -13,6 +13,7 @@ import android.content.pm.ResolveInfo
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.media.AudioManager
+import android.media.MediaRouter
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Bundle
@@ -40,6 +41,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -57,6 +59,7 @@ import org.robolectric.shadows.ShadowCameraCharacteristics
 import org.robolectric.shadows.ShadowCameraManager
 import org.robolectric.shadows.ShadowDialog
 import org.robolectric.shadows.ShadowKeyguardManager
+import org.robolectric.shadows.ShadowMediaRouter
 import org.robolectric.shadows.ShadowSpeechRecognizer
 import org.robolectric.shadows.ShadowTextToSpeech
 import org.robolectric.util.ReflectionHelpers
@@ -588,11 +591,15 @@ class MiniAppControlsTest {
         assertNull(shadowOf(activity).nextStartedActivity)
 
         allow(MiniAppFeature.CAST)
+        // The phone's speaker and Bluetooth sound outputs share the route list but can't be cast to: only video outputs are listed.
+        val router = activity.getSystemService(MediaRouter::class.java)
+        assertNotNull(router)
+        shadowOf(router).addBluetoothRoute()
         activity.page("""{"id":"1","device":"cast"}""")
         waitUntil { replies.size == 2 }
         ok(replies.last())
         val value = replies.last().getJSONObject("value")
-        assertTrue(value.has("displays"))
+        assertEquals(0, value.getJSONArray("displays").length())
         assertEquals(Settings.ACTION_CAST_SETTINGS, shadowOf(activity).nextStartedActivity?.action)
         assertNull(shadowOf(activity).nextStartedActivity)
     }

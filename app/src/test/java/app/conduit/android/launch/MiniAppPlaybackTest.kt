@@ -149,14 +149,22 @@ class MiniAppPlaybackTest {
         assertEquals("""{"id":"1","event":{"action":"stop"}}""", replies.last().toString())
         assertNull(MiniAppPlayback.state)
 
-        // The page playing again starts them again; its own stop ends them.
+        // The page playing again is a new call: it gets its own stop function and hears the controls from now on.
         activity.page("""{"id":"3","device":"player","options":{"state":"playing","position":2}}""")
         waitUntil { replies.size == 7 }
-        ok(replies.last())
+        assertEquals("""{"id":"3","ok":true,"stops":true}""", replies.last().toString())
         assertEquals(2, started.size)
-        assertEquals("playing", if (MiniAppPlayback.state!!.playing) "playing" else "paused")
-        activity.page("""{"id":"4","device":"player","options":{"state":"stopped"}}""")
+        assertTrue(MiniAppPlayback.state!!.playing)
+        activity.page("""{"stop":"1"}""")
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals("Rain", MiniAppPlayback.state?.title)
+        MiniAppPlayback.act(MiniAppPlayback.PAUSE)
         waitUntil { replies.size == 8 }
+        assertEquals("""{"id":"3","event":{"action":"pause"}}""", replies.last().toString())
+
+        // Its own stop ends them.
+        activity.page("""{"id":"4","device":"player","options":{"state":"stopped"}}""")
+        waitUntil { replies.size == 9 }
         ok(replies.last())
         assertNull(MiniAppPlayback.state)
     }
@@ -196,33 +204,62 @@ class MiniAppPlaybackTest {
         waitUntil { replies.size == 1 }
         assertEquals("Rain", MiniAppPlayback.state?.title)
 
-        // Left: the sound and the controls stay, so the phone can be locked.
+        // Left: the sound and the controls stay, so the phone can be locked, and the page still reports what it is doing and can end them, without a new question.
         ReflectionHelpers.callInstanceMethod<Unit>(activity, "onStop")
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals("Rain", MiniAppPlayback.state?.title)
+        val seen = replies.size
+        activity.page("""{"id":"2","device":"player","options":{"state":"paused","position":5}}""")
+        waitUntil { replies.size == seen + 1 }
+        ok(replies.last())
+        assertEquals(playing("Rain", false, 5_000), MiniAppPlayback.state)
+        activity.page("""{"id":"3","device":"player","options":{"state":"stopped"}}""")
+        waitUntil { replies.size == seen + 2 }
+        ok(replies.last())
+        assertNull(MiniAppPlayback.state)
         ReflectionHelpers.callInstanceMethod<Unit>(activity, "onStart")
         shadowOf(Looper.getMainLooper()).idle()
 
         // Taken back in Settings: the controls end and the page is told.
+        activity.page("""{"id":"4","device":"player","options":{"title":"Rain"}}""")
+        waitUntil { MiniAppPlayback.state?.title == "Rain" }
         assertTrue(MiniAppStore.setPermission(context, "timer", saved.instance, MiniAppFeature.PLAYER, false))
         waitUntil { MiniAppPlayback.state == null }
-        waitUntil { replies.any { it.optString("id") == "1" && !it.optBoolean("ok") && it.optString("text").contains("isn't allowed") } }
+        waitUntil { replies.any { it.optString("id") == "4" && !it.optBoolean("ok") && it.optString("text").contains("isn't allowed") } }
 
         // Allowed again: a new call starts them again.
         allow(MiniAppFeature.PLAYER)
-        activity.page("""{"id":"2","device":"player","options":{"title":"Rain"}}""")
+        activity.page("""{"id":"5","device":"player","options":{"title":"Rain"}}""")
         waitUntil { MiniAppPlayback.state?.title == "Rain" }
-        waitUntil { replies.any { it.optString("id") == "2" && it.optBoolean("ok") } }
+        waitUntil { replies.any { it.optString("id") == "5" && it.optBoolean("ok") } }
 
         // The page loading again ends them.
         ReflectionHelpers.getField<MiniAppDevice?>(activity, "device")?.reset()
         assertNull(MiniAppPlayback.state)
 
         // So does closing the app.
-        activity.page("""{"id":"3","device":"player","options":{"title":"Rain"}}""")
+        activity.page("""{"id":"6","device":"player","options":{"title":"Rain"}}""")
         waitUntil { MiniAppPlayback.state?.title == "Rain" }
         ReflectionHelpers.callInstanceMethod<Unit>(activity, "onDestroy")
         assertNull(MiniAppPlayback.state)
+    }
+
+    private fun playing(title: String, playing: Boolean, positionMs: Long) = MiniAppPlayback.State(
+        "timer", saved.instance, title, "", playing, positionMs, 60_000,
+    )
+
+    @Test
+    fun aTapOnThePlaybackNotificationDoesNotReloadThePage() {
+        val activity = runningApp()
+        allow(MiniAppFeature.PLAYER)
+        activity.page("""{"id":"1","device":"player","options":{"title":"Rain"}}""")
+        waitUntil { MiniAppPlayback.state?.title == "Rain" }
+        val tap = MiniAppActivity.intent(context, "timer", saved.instance).putExtra(MiniAppActivity.EXTRA_KEEP_PLAYING, true)
+        assertTrue(activity.keepsPlaying(tap))
+        assertFalse(activity.keepsPlaying(MiniAppActivity.intent(context, "timer", saved.instance)))
+        // The page changed since it loaded: the tap reloads it like any other.
+        MiniAppStore.createOrUpdate(context, spec.copy(html = spec.html + "<p>more</p>"), "dash", "ada")
+        assertFalse(activity.keepsPlaying(tap))
     }
 
     @Test

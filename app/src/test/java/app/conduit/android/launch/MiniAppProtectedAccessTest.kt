@@ -7,6 +7,7 @@ import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.ContextWrapper
+import android.media.session.PlaybackState
 import android.net.Uri
 import android.os.Looper
 import android.provider.Settings
@@ -334,6 +335,22 @@ class MiniAppProtectedAccessTest {
         activity.page("""{"id":"8","device":"media"}""")
         waitUntil { replies.size == 8 }
         assertEquals("Allow Conduit to read notifications in Settings, then try again.", replies.last().getString("text"))
+    }
+
+    @Test
+    fun onlyAdvertisedMediaControlsArePressedAndConduitIsNotAnotherApp() {
+        // A session that advertises nothing, or only play and pause, refuses what it doesn't offer.
+        assertFalse(MiniAppOtherMedia.offers(null, "play"))
+        assertTrue(MiniAppOtherMedia.offers(PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE, "play"))
+        assertTrue(MiniAppOtherMedia.offers(PlaybackState.ACTION_PLAY_PAUSE, "pause"))
+        assertFalse(MiniAppOtherMedia.offers(PlaybackState.ACTION_PLAY, "next"))
+        assertFalse(MiniAppOtherMedia.offers(PlaybackState.ACTION_PLAY, "seek"))
+        assertTrue(MiniAppOtherMedia.offers(PlaybackState.ACTION_SKIP_TO_NEXT, "next"))
+        assertTrue(MiniAppOtherMedia.offers(PlaybackState.ACTION_SEEK_TO, "seek"))
+        // Conduit's own session (a mini app's player) is never listed as another app's.
+        val mine = MiniAppMedia("Conduit", "app.conduit.android", "Rain", "", true, 1_000, 60_000)
+        val theirs = MiniAppMedia("Music", "com.music", "Song", "Band", true, 0, 0)
+        assertEquals(listOf(theirs), MiniAppOtherMedia.others("app.conduit.android", listOf(mine, theirs)))
     }
 
     @Test

@@ -60,6 +60,10 @@ object MiniAppPlayback {
     @Volatile
     internal var control: ((action: String, positionMs: Long?) -> Unit)? = null
 
+    /** Called when the user presses Stop on the lock screen or in the notification, so the page's call is finished. Main thread only. */
+    @Volatile
+    private var finished: (() -> Unit)? = null
+
     /** The running service, while it is up. Main thread only. */
     internal var shown: MiniAppPlaybackService? = null
 
@@ -71,10 +75,17 @@ object MiniAppPlayback {
 
     /**
      * Starts the controls for [next], or changes what they show. Null when
-     * done, else why not in the page's words. [onControl] is only needed to
-     * start them: a later call keeps hearing the page that started it.
+     * done, else why not in the page's words. [onControl] and [onFinished]
+     * are only needed to start them: a later call keeps hearing the page that
+     * started them. [onFinished] runs when the user presses Stop, so the
+     * page's call is over and a later one starts afresh.
      */
-    fun update(context: Context, next: State, onControl: ((String, Long?) -> Unit)? = null): String? {
+    fun update(
+        context: Context,
+        next: State,
+        onControl: ((String, Long?) -> Unit)? = null,
+        onFinished: (() -> Unit)? = null,
+    ): String? {
         val current = state
         if (current != null && (current.id != next.id || current.instance != next.instance)) {
             return tr("Another mini app is showing playback controls now.")
@@ -82,10 +93,10 @@ object MiniAppPlayback {
         val starting = current == null
         state = next
         if (onControl != null) control = onControl
+        if (onFinished != null) finished = onFinished
         if (starting) {
             if (runCatching { service(context) }.isFailure) {
-                state = null
-                control = null
+                failed()
                 return tr("Couldn't start the playback controls. Try again.")
             }
         } else {
@@ -94,31 +105,43 @@ object MiniAppPlayback {
         return null
     }
 
-    /** Ends the controls of [id]/[instance], or of whichever app has them. */
-    fun stop(context: Context, id: String, instance: String) = drop(id, instance)
+    /**
+     * Ends this call's controls: [control] is what its page sends, so an old
+     * call's stop function can't end a later one for the same app. Without it,
+     * any control of the app's is ended.
+     */
+    fun stop(context: Context, id: String, instance: String, control: ((String, Long?) -> Unit)? = null) =
+        drop(id, instance, control)
 
     /** The app is gone or its permission taken back: its controls end. */
-    fun stopForApp(context: Context, id: String, instance: String) = drop(id, instance)
+    fun stopForApp(context: Context, id: String, instance: String) = drop(id, instance, null)
 
-    private fun drop(id: String, instance: String) {
+    private fun drop(id: String, instance: String, mine: ((String, Long?) -> Unit)?) {
         val current = state ?: return
         if (current.id != id || current.instance != instance) return
+        if (mine != null && control !== mine) return
+        leave()
+    }
+
+    /** Nothing to control any more: the service stops itself when it sees this. */
+    private fun leave() {
         state = null
         control = null
-        // The service stops itself when it sees there is nothing left; one still starting does the same at once.
+        finished = null
         shown?.show()
     }
+
+    /** Starting the service or its promotion failed: the app may ask again and nothing stays claimed. */
+    internal fun failed() = leave()
 
     /** The user pressed a control. Play and pause show at once, before the page has answered. */
     internal fun act(action: String, positionMs: Long? = null) {
         val page = control
+        val endedByUser = finished
         val current = state
+        val ended = action == STOP
         when (action) {
-            STOP -> {
-                state = null
-                control = null
-                shown?.show()
-            }
+            STOP -> leave()
             PLAY, PAUSE -> {
                 state = current?.copy(playing = action == PLAY)
                 shown?.show()
@@ -129,6 +152,8 @@ object MiniAppPlayback {
             }
         }
         page?.invoke(action, positionMs)
+        // The page's call is over: its next player call starts the controls afresh and gets the controls it sends.
+        if (ended) endedByUser?.invoke()
     }
 
     /** The service is gone. */
@@ -140,6 +165,7 @@ object MiniAppPlayback {
     internal fun clear() {
         state = null
         control = null
+        finished = null
         shown = null
     }
 }
@@ -183,7 +209,13 @@ class MiniAppPlaybackService : Service() {
         val entered = runCatching {
             ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(MiniAppPlayback.state), type)
         }.isSuccess
-        if (!entered || MiniAppPlayback.state == null) {
+        if (!entered) {
+            // Android refused to promote the service: nothing is claimed, so a later call may try again.
+            MiniAppPlayback.failed()
+            leave()
+            return START_NOT_STICKY
+        }
+        if (MiniAppPlayback.state == null) {
             leave()
             return START_NOT_STICKY
         }
@@ -261,6 +293,7 @@ class MiniAppPlaybackService : Service() {
             .apply { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE) }
         if (now != null) {
             val open = MiniAppActivity.intent(this, now.id, now.instance).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                .putExtra(MiniAppActivity.EXTRA_KEEP_PLAYING, true)
             builder.setContentIntent(PendingIntent.getActivity(this, 0, open, PENDING_FLAGS))
         }
         actions.forEach(builder::addAction)
