@@ -97,9 +97,13 @@ suspend fun List<PageStore>.listPages(shown: List<ListedPage>): List<ListedPage>
 
 internal class PageFileFailure(val code: String) : IOException(code)
 
-/** The notifier plugin's Pages routes (`dashboard/api/pages.py`) for one profile. */
+/**
+ * The notifier plugin's Pages routes (`dashboard/api/pages.py`) for one profile.
+ * [profile] is whose pages these are, as the link and shortcut name them; empty when unknown.
+ */
 class PagesApi(
     private val http: DashboardHttp,
+    val profile: String = "",
     private val profileQuery: () -> List<Pair<String, String>>,
 ) {
     internal suspend fun listedFile(path: String): ArtifactFile {

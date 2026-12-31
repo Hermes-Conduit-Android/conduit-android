@@ -328,7 +328,12 @@ fun ArtifactsScreen(
 
     if (showsPages) {
         val feed = if (picked == null) ArtifactFeed(connection, profile) else feeds.first()
-        PagesScreen(feed.link, feed.profile, onBack = { showsPages = false })
+        PagesScreen(
+            feed.link,
+            feed.profile,
+            onBack = { showsPages = false },
+            dashboard = feed.mark?.dashboardId ?: LocalFarDashboard.current?.id,
+        )
         return
     }
 

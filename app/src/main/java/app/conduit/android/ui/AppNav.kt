@@ -68,6 +68,8 @@ import app.conduit.android.launch.ChatIndex
 import app.conduit.android.launch.ConduitBotLink
 import app.conduit.android.launch.ConduitSessionLink
 import app.conduit.android.launch.NewChatLinkBus
+import app.conduit.android.launch.PageLink
+import app.conduit.android.launch.PageLinkBus
 import app.conduit.android.launch.ScreenQuestionChatHandoff
 import app.conduit.android.launch.ScreenQuestionPolicy
 import app.conduit.android.launch.ScreenQuestionRequest
@@ -604,8 +606,45 @@ fun AppNav(
                 val record = request.record(app)
                 if (record == null || record.dashboardId != app.dashboardRegistry.activeId()) close()
             }
-            WidgetPage(pages, request.page, currentRoute?.id, ::close)
+            WidgetPage(
+                pages,
+                request.page,
+                currentRoute?.id,
+                ::close,
+                home = request.record(app)?.let { PageLink.create(request.page, it.dashboardId, it.profile) },
+            )
         }
+    }
+
+    // A Live Page's home-screen shortcut (conduit://page/<id>?dashboard=…&profile=…):
+    // switches to the page's dashboard when needed and shows its newest version full
+    // screen. Like the widget links it waits for sign-in and unlock; a tap made on the
+    // sign-in screen is dropped, so a later sign-in never opens it.
+    val pageLink by PageLinkBus.pending.collectAsStateWithLifecycle()
+    LaunchedEffect(pageLink, currentRoute?.destination?.route) {
+        if (currentRoute?.destination?.route == ROUTE_SIGNIN && PageLinkBus.dropSignedOut()) {
+            Toast.makeText(app, tr("Sign in to open this page"), Toast.LENGTH_SHORT).show()
+        }
+    }
+    if (signedInRoute) pageLink?.let { link ->
+        PageShortcut(
+            link = link,
+            load = {
+                loadPageShortcut(
+                    link = link,
+                    dashboard = app.dashboardRegistry.entry(link.dashboard),
+                    activeDashboard = app.dashboardRegistry::activeId,
+                    hasCall = hasActiveCall(),
+                    switchDashboard = { credentials ->
+                        openSavedDashboard(link.dashboard, credentials)
+                        nav.navigate(ROUTE_SESSIONS) { popUpTo(0) }
+                    },
+                    connection = connection,
+                    foreground = { if (connection.state.value != SocketState.Open) app.connection.foregrounded() },
+                )
+            },
+            onClose = { PageLinkBus.consume(link) },
+        )
     }
 
     // A conduit://bot/<profile> link (matching iOS `ConduitAppLink.bot(profile:)`):

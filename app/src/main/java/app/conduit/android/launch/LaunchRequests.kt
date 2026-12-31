@@ -143,3 +143,21 @@ object ThingLookupBus {
 
     fun consume() { _pending.value = null }
 }
+
+/** A Live Page's home-screen shortcut link (`conduit://page/…`), until AppNav opens or drops it. */
+object PageLinkBus {
+    private val _pending = MutableStateFlow<PageLink?>(null)
+    val pending: StateFlow<PageLink?> = _pending.asStateFlow()
+
+    fun set(link: PageLink) { _pending.value = link }
+
+    /** Ends [link], leaving a newer one waiting. */
+    fun consume(link: PageLink? = pending.value) { _pending.compareAndSet(link, null) }
+
+    /** Drops a page shortcut tapped while signed out, so a later sign-in doesn't open it. */
+    fun dropSignedOut(): Boolean {
+        val held = pending.value != null
+        _pending.value = null
+        return held
+    }
+}

@@ -3593,7 +3593,7 @@ class Connection(
         fun dashboard() = (credentials ?: store.load())?.baseUrl
         val own = dashboard()
         var conduitProfile = usesConduitProfileParam
-        return PagesApi(http) {
+        return PagesApi(http, profile) {
             // A page's save can outlast a switch to another dashboard, whose answer isn't this one's.
             if (dashboard() == own) conduitProfile = usesConduitProfileParam
             // "default" is named too: left out, the host reads the profile its dashboard was started with.

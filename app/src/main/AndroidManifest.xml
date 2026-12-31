@@ -147,7 +147,9 @@
                 <!-- The plain new-chat link: conduit://new. -->
                 <data android:scheme="conduit" android:host="new" />
             </intent-filter>
-            <!-- A chat by id: conduit://session/<id>?profile=<name> (#167), or a bot's chat: conduit://bot/<profile>. -->
+            <!-- A chat by id: conduit://session/<id>?profile=<name> (#167), a bot's chat: conduit://bot/<profile>,
+                 a widget's page: conduit://widget-agent/<id>, or a Live Page's home-screen shortcut:
+                 conduit://page/<id>?dashboard=<id>&profile=<name>. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -156,6 +158,7 @@
                 <data android:host="session" />
                 <data android:host="bot" />
                 <data android:host="widget-agent" />
+                <data android:host="page" />
             </intent-filter>
             <!-- Automation callback result: conduit://shortcut-result/{done|cancelled|failed}?token=...&result=... -->
             <intent-filter>
