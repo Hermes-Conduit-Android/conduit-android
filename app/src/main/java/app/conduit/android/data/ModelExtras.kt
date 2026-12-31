@@ -88,6 +88,10 @@ data class HelperModelSetting(
             return rest.ifEmpty { null }
         }
 
+    /** The slot on another model. Hermes drops the slot's own endpoint when the provider changes. */
+    fun withModel(provider: String, model: String): HelperModelSetting =
+        copy(provider = provider, model = model, baseUrl = baseUrl.takeIf { provider == this.provider })
+
     /** `POST /api/model/set` body. An explicit null reasoning means "same as chats". */
     fun assignmentBody(profile: String, confirmed: Boolean = false): JsonObject = buildJsonObject {
         put("scope", "auxiliary")
@@ -163,7 +167,7 @@ data class HelperModelSlot(
             "kanban_decomposer" to Words("Kanban task splitting", "Splits a Kanban task into smaller ones."),
             "profile_describer" to Words("Profile descriptions", "Writes a profile's description."),
             "curator" to Words("Skill curator", "Reviews how skills are used and suggests improvements."),
-            "background_review" to Words(
+            BackgroundReview.TASK to Words(
                 "Background review",
                 "Every few turns, looks back over a chat to decide what goes into memory and which skills to improve. Its reasoning applies only on a model of its own, which starts without the chat’s prompt cache.",
             ),
@@ -211,6 +215,27 @@ data class HelperModelSlot(
             }
         }
     }
+}
+
+/** When Hermes reviews a chat by itself: keys of the profile's config (iOS `HelperModelSlot.OnOff` and `Interval`). */
+object BackgroundReview {
+    const val TASK = "background_review"
+    const val ENABLED = "auxiliary.background_review.enabled"
+    const val MEMORY_INTERVAL = "memory.nudge_interval"
+    const val SKILL_INTERVAL = "skills.creation_nudge_interval"
+    val keys = listOf(ENABLED, MEMORY_INTERVAL, SKILL_INTERVAL)
+
+    /** Hermes' default for both intervals. */
+    private const val DEFAULT_INTERVAL = 10
+
+    fun isOn(values: Map<String, ProfileSettingValue>): Boolean = values[ENABLED]?.boolValue ?: true
+
+    fun interval(values: Map<String, ProfileSettingValue>, key: String): Int =
+        values[key]?.textValue?.trim()?.toIntOrNull() ?: DEFAULT_INTERVAL
+
+    /** A typed interval: digits only, 0 turning that review off. Null when it isn't one. */
+    fun parseInterval(raw: String): Int? =
+        raw.trim().takeIf { text -> text.length in 1..9 && text.all { it in '0'..'9' } }?.toInt()
 }
 
 /** What saving a helper slot answered. */

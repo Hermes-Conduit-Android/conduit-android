@@ -19,6 +19,9 @@ import android.webkit.WebView
 import app.conduit.android.data.tr
 import org.json.JSONObject
 
+/** Why the phone can't do what the page asked, in words the page shows as they are. */
+internal class MiniAppRefusal(message: String) : Exception(message)
+
 /**
  * Small things the phone itself does for an open mini app: locking the
  * rotation, the volume, the battery's state, the flashlight, links and

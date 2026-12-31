@@ -5,6 +5,7 @@ import java.util.Locale
 import java.util.UUID
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -56,92 +57,72 @@ data class MiniAppRecord(
     val instance: String = "",
     /** The user's answer for each [MiniAppFeature] the page has asked for, by its id. */
     val permissions: Map<String, Boolean> = emptyMap(),
-    /** The folder the user picked for the app (a document tree URI), or empty. */
-    val folder: String = "",
-    /** Wi-Fi network names this app suggested through `wifiSuggest`, so its list and removal stay its own. */
-    val wifiSuggestions: List<String> = emptyList(),
+    /** Reminders the page set that haven't gone off yet, earliest first. */
+    val reminders: List<MiniAppReminder> = emptyList(),
+    /** Minutes between background page refreshes; 0 when none is scheduled. */
+    val refreshMinutes: Int = 0,
+    /** Notification tags the app has showing now. */
+    val notifications: List<String> = emptyList(),
 )
+
+/** A reminder a page set: when it goes off, and what its notification says. */
+data class MiniAppReminder(
+    val id: String,
+    /** Wall-clock time, millis since the epoch. */
+    val at: Long,
+    val title: String,
+    val body: String,
+    /** Asked for an exact alarm; Android may not allow it. */
+    val exact: Boolean = false,
+    /** Asked for a full-screen alert while the phone is locked. */
+    val fullScreen: Boolean = false,
+) {
+    companion object {
+        fun safeId(id: String): Boolean =
+            id.length in 1..MiniAppLimits.MAX_REMINDER_ID && id.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it == '-' || it == '_' }
+    }
+}
 
 /**
  * What a page can use of the phone in Conduit's own viewer once the user
- * allows it: as `hermes.device.<id>`, or through the web's own API ([web]),
- * which is getUserMedia or navigator.geolocation.
- *
- * [oneOff] answers once with its value, rather than starting something with a
- * stop function. [sensitive] features hand the page what the phone holds, so
- * its question also says the app can send it to the internet. [callable]
- * features have a `hermes.device.<id>` call; the others are only a switch the
- * user can turn on, such as "without asking" for the acts that ask each time
- * ([ALWAYS]).
+ * allows it: as `hermes.device.<api name>`, or through the web's own API
+ * ([web]), which is getUserMedia or navigator.geolocation.
  */
 enum class MiniAppFeature(
     val id: String,
     val web: Boolean = false,
-    val oneOff: Boolean = false,
-    val sensitive: Boolean = false,
-    val callable: Boolean = true,
+    /** The names `hermes.device` offers for this permission; the web's own API needs none of its own. */
+    val api: List<String> = listOf(id),
+    /** Keeps going while the app isn't on screen; otherwise leaving pauses it. */
+    val keptWhenLeft: Boolean = false,
+    /** What the page reads or does here it could send to the internet. */
+    val sharesData: Boolean = false,
 ) {
     BRIGHTNESS("brightness"),
-    SCAN("scan", oneOff = true),
-    CAMERA("camera", web = true, sensitive = true),
-    MICROPHONE("microphone", web = true, sensitive = true),
-    LOCATION("location", web = true, sensitive = true),
-    PRECISE_LOCATION("preciseLocation", web = true, sensitive = true),
-    CLIPBOARD_READ("clipboardRead", oneOff = true, sensitive = true),
-    CLIPBOARD_WRITE("clipboardWrite", oneOff = true),
-    SHARE_IN("shareIn", oneOff = true, sensitive = true),
-    MEDIA("media", oneOff = true, sensitive = true),
-    FOLDER("folder", oneOff = true, sensitive = true),
-    ALL_FILES("allFiles", oneOff = true, sensitive = true),
-    CONTACTS_PICK("contactsPick", oneOff = true, sensitive = true),
-    CONTACTS("contacts", oneOff = true, sensitive = true),
-    CONTACTS_WRITE("contactsWrite", oneOff = true, sensitive = true),
-    CONTACTS_DELETE("contactsDelete", oneOff = true, sensitive = true),
-    CONTACTS_DELETE_ALWAYS("contactsDeleteAlways", sensitive = true, callable = false),
-    CALENDAR("calendar", oneOff = true, sensitive = true),
-    CALENDAR_WRITE("calendarWrite", oneOff = true, sensitive = true),
-    CALENDAR_DELETE("calendarDelete", oneOff = true, sensitive = true),
-    CALENDAR_DELETE_ALWAYS("calendarDeleteAlways", sensitive = true, callable = false),
-    EMAIL("email", oneOff = true),
-    SMS("sms", oneOff = true, sensitive = true),
-    SMS_WATCH("smsWatch", sensitive = true),
-    SMS_SEND("smsSend", oneOff = true, sensitive = true),
-    SMS_SEND_ALWAYS("smsSendAlways", sensitive = true, callable = false),
-    CALL_PLACE("callPlace", oneOff = true, sensitive = true),
-    CALL_PLACE_ALWAYS("callPlaceAlways", sensitive = true, callable = false),
-    CALL_ANSWER("callAnswer", oneOff = true, sensitive = true),
-    PHONE("phone", oneOff = true, sensitive = true),
-    CALL_LOG("callLog", oneOff = true, sensitive = true),
-    CALL_LOG_ADD("callLogAdd", oneOff = true, sensitive = true),
-    CALL_LOG_DELETE("callLogDelete", oneOff = true, sensitive = true),
-    CALL_LOG_DELETE_ALWAYS("callLogDeleteAlways", sensitive = true, callable = false),
-    ACCOUNTS("accounts", oneOff = true, sensitive = true),
-    LOCAL_NETWORK("localNetwork", oneOff = true, sensitive = true),
-    LOCAL_NETWORK_WATCH("localNetworkWatch", sensitive = true),
-    WIFI("wifi", oneOff = true, sensitive = true),
-    WIFI_DIRECT("wifiDirect", oneOff = true, sensitive = true),
-    WIFI_SUGGEST("wifiSuggest", oneOff = true, sensitive = true),
-    INFRARED("ir", oneOff = true),
-    BLUETOOTH_SCAN("bluetoothScan", sensitive = true),
-    BLUETOOTH_CONNECT("bluetoothConnect", oneOff = true, sensitive = true),
-    BLUETOOTH_NOTIFY("bluetoothNotify", sensitive = true),
-    BLUETOOTH_ADVERTISE("bluetoothAdvertise", sensitive = true),
-    NFC("nfc", sensitive = true),
-    NFC_EMULATE("nfcEmulate", sensitive = true),
-    NFC_REPLY("nfcReply", oneOff = true, sensitive = true),
-    USB("usb", oneOff = true, sensitive = true),
-    MIDI("midi", oneOff = true),
-    MIDI_LISTEN("midiListen"),
+    SCAN("scan"),
+    CAMERA("camera", web = true, api = emptyList()),
+    MICROPHONE("microphone", web = true, api = emptyList()),
+    LOCATION("location", web = true),
+    PRECISE_LOCATION("preciseLocation", web = true),
+    NOTIFY("notify", api = listOf("notify", "dismiss")),
+    REMIND("remind", api = listOf("remind", "cancelReminder")),
+    REFRESH("refresh", api = listOf("refresh", "cancelRefresh")),
+    BACKGROUND("background", keptWhenLeft = true),
+    FOREGROUND("foreground", keptWhenLeft = true),
+    FULL_SCREEN("fullScreen", api = emptyList()),
+    OVERLAY("overlay", keptWhenLeft = true),
+    READ_NOTIFICATIONS("readNotifications", api = listOf("notifications"), sharesData = true),
+    DND("dnd"),
     SPEAK("speak"),
-    LISTEN("listen", sensitive = true),
-    CONFIRM("confirm", oneOff = true),
+    LISTEN("listen", sharesData = true),
+    CONFIRM("confirm"),
     ROTATE("rotate"),
-    VOLUME("volume", oneOff = true),
-    BATTERY("battery", oneOff = true),
+    VOLUME("volume"),
+    BATTERY("battery"),
     TORCH("torch"),
-    OPEN("open", oneOff = true),
-    PRINT("print", oneOff = true),
-    PIP("pip", oneOff = true),
+    OPEN("open"),
+    PRINT("print"),
+    PIP("pip"),
     ;
 
     /** What the user allows, in the question and next to its switch in Settings. */
@@ -152,47 +133,15 @@ enum class MiniAppFeature(
         MICROPHONE -> tr("Use the microphone")
         LOCATION -> tr("See your approximate location")
         PRECISE_LOCATION -> tr("See your precise location")
-        CLIPBOARD_READ -> tr("Read your clipboard")
-        CLIPBOARD_WRITE -> tr("Write to your clipboard")
-        SHARE_IN -> tr("Receive things you share")
-        MEDIA -> tr("See all your photos, videos and music")
-        FOLDER -> tr("Use a folder you choose")
-        ALL_FILES -> tr("Use all files on this phone")
-        CONTACTS_PICK -> tr("Pick one of your contacts")
-        CONTACTS -> tr("Read your contacts")
-        CONTACTS_WRITE -> tr("Add and change contacts")
-        CONTACTS_DELETE -> tr("Delete contacts")
-        CONTACTS_DELETE_ALWAYS -> tr("Delete contacts without asking")
-        CALENDAR -> tr("Read your calendar")
-        CALENDAR_WRITE -> tr("Add and change calendar events")
-        CALENDAR_DELETE -> tr("Delete calendar events")
-        CALENDAR_DELETE_ALWAYS -> tr("Delete calendar events without asking")
-        EMAIL -> tr("Write an email in your mail app")
-        SMS -> tr("Read your texts")
-        SMS_WATCH -> tr("Read texts as they arrive")
-        SMS_SEND -> tr("Send texts")
-        SMS_SEND_ALWAYS -> tr("Send texts without asking")
-        CALL_PLACE -> tr("Make phone calls")
-        CALL_PLACE_ALWAYS -> tr("Make phone calls without asking")
-        CALL_ANSWER -> tr("Answer and end calls")
-        PHONE -> tr("See phone state and your number")
-        CALL_LOG -> tr("Read your call log")
-        CALL_LOG_ADD -> tr("Write to your call log")
-        CALL_LOG_DELETE -> tr("Delete from your call log")
-        CALL_LOG_DELETE_ALWAYS -> tr("Delete from your call log without asking")
-        ACCOUNTS -> tr("See the accounts on this phone")
-        LOCAL_NETWORK, LOCAL_NETWORK_WATCH -> tr("Reach devices on your network")
-        WIFI -> tr("See the Wi-Fi networks nearby")
-        WIFI_DIRECT -> tr("Find and join nearby devices with Wi-Fi Direct")
-        WIFI_SUGGEST -> tr("Suggest Wi-Fi networks to join")
-        INFRARED -> tr("Send infrared signals")
-        BLUETOOTH_SCAN -> tr("Look for nearby Bluetooth devices")
-        BLUETOOTH_CONNECT, BLUETOOTH_NOTIFY -> tr("Connect to a Bluetooth device")
-        BLUETOOTH_ADVERTISE -> tr("Be seen by nearby Bluetooth devices")
-        NFC -> tr("Read and write NFC tags")
-        NFC_EMULATE, NFC_REPLY -> tr("Emulate an NFC card")
-        USB -> tr("Use USB devices")
-        MIDI, MIDI_LISTEN -> tr("Use MIDI devices")
+        NOTIFY -> tr("Show notifications")
+        REMIND -> tr("Set reminders")
+        REFRESH -> tr("Refresh in the background")
+        BACKGROUND -> tr("Keep running in the background")
+        FOREGROUND -> tr("Show an ongoing notification")
+        FULL_SCREEN -> tr("Show full-screen alerts")
+        OVERLAY -> tr("Draw over other apps")
+        READ_NOTIFICATIONS -> tr("Read notifications from other apps")
+        DND -> tr("Change Do Not Disturb")
         SPEAK -> tr("Read text aloud")
         LISTEN -> tr("Turn your speech into text")
         CONFIRM -> tr("Confirm it's you with your screen lock")
@@ -205,53 +154,30 @@ enum class MiniAppFeature(
         PIP -> tr("Show in a small window")
     }
 
-    /** What the question adds that isn't clear from [label], or null. */
-    fun note(): String? = when (this) {
-        CONTACTS_DELETE, CALENDAR_DELETE, CALL_LOG_DELETE -> tr("Deleted items can't be brought back.")
-        SMS_SEND -> tr("Sending a text may cost money.")
-        CALL_PLACE -> tr("Calls may cost money.")
-        LOCAL_NETWORK, LOCAL_NETWORK_WATCH -> tr("It can connect to devices at home or work, like a TV, printer or router, and receive what they send.")
-        WIFI -> tr("It can see the network you're on and the ones around you.")
-        WIFI_DIRECT -> tr("It can find devices near you that use Wi-Fi Direct and join them.")
-        WIFI_SUGGEST -> tr("Your phone may join a network the app suggests when you're nearby.")
-        INFRARED -> tr("It can control TVs, air conditioners and other devices in the room.")
-        BLUETOOTH_SCAN -> tr("It can see nearby devices by their Bluetooth name and address.")
-        BLUETOOTH_CONNECT, BLUETOOTH_NOTIFY -> tr("It can use the one device you pick and read or change what that device offers.")
-        BLUETOOTH_ADVERTISE -> tr("Other nearby devices can see this phone as the app names it.")
-        NFC -> tr("It can read tags you hold to the phone and write to them while the app is open.")
-        NFC_EMULATE, NFC_REPLY -> tr("A card reader you hold the phone to can talk to the app as if it were a card.")
-        USB -> tr("It can use a USB device you connect.")
-        else -> null
-    }
-
     companion object {
-        /**
-         * Features whose every use asks the user first, unless they chose the
-         * "without asking" switch of the same act for this app.
-         */
-        val ALWAYS: Map<MiniAppFeature, MiniAppFeature> = mapOf(
-            CONTACTS_DELETE to CONTACTS_DELETE_ALWAYS,
-            CALENDAR_DELETE to CALENDAR_DELETE_ALWAYS,
-            SMS_SEND to SMS_SEND_ALWAYS,
-            CALL_PLACE to CALL_PLACE_ALWAYS,
-            CALL_LOG_DELETE to CALL_LOG_DELETE_ALWAYS,
-        )
+        /** The permission behind `hermes.device.<api>`, or null when there is no such call. */
+        fun forApi(api: String): MiniAppFeature? =
+            entries.firstOrNull { api in it.api }
 
-        /**
-         * Features that share another's answer: one question, one switch in
-         * Settings, and one stored yes covers both (watching a network is the
-         * same permission as reaching it).
-         */
-        val SHARED: Map<MiniAppFeature, MiniAppFeature> = mapOf(
-            LOCAL_NETWORK_WATCH to LOCAL_NETWORK,
-            BLUETOOTH_NOTIFY to BLUETOOTH_CONNECT,
-            NFC_REPLY to NFC_EMULATE,
-            MIDI_LISTEN to MIDI,
-        )
-
-        /** The feature whose answer covers [feature]: itself, or the one it shares. */
-        fun canonical(feature: MiniAppFeature): MiniAppFeature = SHARED[feature] ?: feature
+        /** Every `hermes.device` call with the permission it needs, in a fixed order. */
+        val METHODS: List<Pair<String, MiniAppFeature>> =
+            entries.filter { !it.web }.flatMap { f -> f.api.map { it to f } }
     }
+}
+
+/** What a mini app may schedule or show, so one app can't fill the phone. */
+object MiniAppLimits {
+    const val MAX_REMINDERS = 10
+    const val MAX_NOTIFICATIONS = 12
+    const val MIN_REFRESH_MINUTES = 15
+    const val MAX_REFRESH_MINUTES = 24 * 60
+    const val MAX_TITLE = 100
+    const val MAX_BODY = 1_000
+    const val MAX_OVERLAY = 200
+    const val MAX_TAG = 40
+    const val MAX_REMINDER_ID = 32
+    const val MAX_REMINDER_AHEAD_MS = 366L * 24 * 60 * 60 * 1000
+    const val MAX_NOTIFICATIONS_READ = 50
 }
 
 object MiniAppParse {
@@ -402,10 +328,6 @@ object MiniAppParse {
      * `navigator.geolocation` asks Conduit too. WebView's own gives every page
      * the precise position as soon as Conduit may have it, so it stays refused.
      *
-     * Saving and sharing files, what was shared in, and the clipboard are in
-     * [MiniAppFilesScript.SCRIPT]; `hermes.files.save`, `hermes.shared` and the
-     * `navigator.share` and `navigator.clipboard` shims only exist with the bridge.
-     *
      * `window.$PICKED()` tells Conduit whether this page itself has just opened a
      * file input: Android doesn't say if one was in an iframe, whose clicks this
      * page never sees. An input outside the document is clicked by script only.
@@ -414,25 +336,26 @@ object MiniAppParse {
         (function(){var n=0,w={};var b=window.$bridgeName;
         if(b){b.onmessage=function(e){var m;try{m=JSON.parse(e.data);}catch(x){return;}var p=w[m.id];if(!p)return;
         if(m.event){p[2](m.event);return;}
-        if(!m.ok){var x=new Error(m.text);x.code=m.code;if(p[2]&&p[4]&&!p[3]){p[2]({error:m.text});return;}if(!p[2])delete w[m.id];(p[3]||p[1])(x);return;}
-        if(m.stops){if(p[2])p[4]=1;p[0](function(){delete w[m.id];b.postMessage(JSON.stringify({stop:m.id}));});return;}
-        if(!p[2])delete w[m.id];
-        p[0]('value' in m?m.value:m.text);};}
+        if(!m.ok||!p[2])delete w[m.id];
+        if(!m.ok){var x=new Error(m.text);x.code=m.code;(p[3]||p[1])(x);return;}
+        p[0](m.stops?function(){delete w[m.id];b.postMessage(JSON.stringify({stop:m.id}));}:'value' in m?m.value:m.text);};}
         ${MiniAppPhotos.SCRIPT}
         function send(m,got,lost){return new Promise(function(res,rej){if(!b){rej(new Error("This phone's WebView is too old for this"));return;}m.id=String(++n);w[m.id]=[res,rej,got,lost];b.postMessage(JSON.stringify(m));});}
-        var d={},f=[${ids(MiniAppFeature.entries.filter { !it.web && it.callable })}],no=[${ids(lacking)}];
-        f.forEach(function(k){d[k]=function(o,g){return send({device:k,options:o},g);};});d.features=Object.freeze(b?f.filter(function(k){return no.indexOf(k)<0;}):[]);
+        var d={},f=[${ids(MiniAppFeature.entries.filter { !it.web })}],no=[${ids(lacking)}],p=[${methods()}];
+        p.forEach(function(x){d[x[0]]=function(o,g){return send({device:x[0],options:o},g);};});d.features=Object.freeze(b?f.filter(function(k){return no.indexOf(k)<0;}):[]);
         $GEOLOCATION
-        window.hermes=Object.freeze({device:Object.freeze(d),files:Object.freeze({save:saveFile,folder:folderOpen,media:mediaOpen,allFiles:allOpen}),shared:sharedIn,maxImages:${MiniAppPhotos.MAX_PHOTOS},ask:function(prompt,o){var m={prompt:String(prompt)};if(!o||o.images==null)return send(m);return photos(o).then(function(l){m.images=l;return send(m);});}});
+        window.hermes=Object.freeze({device:Object.freeze(d),maxImages:${MiniAppPhotos.MAX_PHOTOS},ask:function(prompt,o){var m={prompt:String(prompt)};if(!o||o.images==null)return send(m);return photos(o).then(function(l){m.images=l;return send(m);});}});
         var at=0;function own(e){if(e&&e.type==='file')at=Date.now();}
         addEventListener('click',function(e){own(e.composedPath()[0]);},true);
         [[HTMLElement,'click'],[HTMLInputElement,'showPicker']].forEach(function(k){var p=k[0].prototype,f=p[k[1]];if(f)p[k[1]]=function(){own(this);return f.apply(this,arguments);};});
         window.$PICKED=function(){var ok=Date.now()-at<30000;at=0;return ok;};
-        ${MiniAppFilesScript.SCRIPT}
         })();
     """.trimIndent().replace("\n", "")
 
     private fun ids(features: Collection<MiniAppFeature>) = features.joinToString(",") { "'${it.id}'" }
+
+    /** Each `hermes.device` call and the permission it needs, as JS pairs. */
+    private fun methods() = MiniAppFeature.METHODS.joinToString(",") { (api, feature) -> "['$api','${feature.id}']" }
 
     /**
      * The web's geolocation over the bridge. `enableHighAccuracy` asks for the
@@ -596,8 +519,20 @@ object MiniAppCodec {
         put("sessionTurns", record.sessionTurns)
         put("instance", record.instance)
         put("permissions", buildJsonObject { record.permissions.forEach { (feature, allowed) -> put(feature, allowed) } })
-        put("folder", record.folder)
-        put("wifiSuggestions", buildJsonArray { record.wifiSuggestions.forEach { add(JsonPrimitive(it)) } })
+        put("reminders", buildJsonArray {
+            record.reminders.forEach { r ->
+                add(buildJsonObject {
+                    put("id", r.id)
+                    put("at", r.at)
+                    put("title", r.title)
+                    put("body", r.body)
+                    put("exact", r.exact)
+                    put("fullScreen", r.fullScreen)
+                })
+            }
+        })
+        put("refreshMinutes", record.refreshMinutes)
+        put("notifications", buildJsonArray { record.notifications.forEach { add(JsonPrimitive(it)) } })
     }.toString()
 
     /** The stored page is parsed again, so a record can't hold anything a chat card couldn't. */
@@ -619,8 +554,48 @@ object MiniAppCodec {
             instance = string("instance").orEmpty(),
             permissions = (obj["permissions"] as? JsonObject).orEmpty()
                 .mapNotNull { (feature, answer) -> (answer as? JsonPrimitive)?.booleanOrNull?.let { feature to it } }.toMap(),
-            folder = string("folder").orEmpty(),
-            wifiSuggestions = (obj["wifiSuggestions"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty(),
+            reminders = decodeReminders(obj["reminders"]),
+            refreshMinutes = string("refreshMinutes")?.toIntOrNull()
+                ?.takeIf { it in MiniAppLimits.MIN_REFRESH_MINUTES..MiniAppLimits.MAX_REFRESH_MINUTES } ?: 0,
+            notifications = decodeNotifications(obj["notifications"]),
         )
     }
+
+    private fun decodeReminders(element: JsonElement?): List<MiniAppReminder> =
+        (element as? JsonArray).orEmpty().mapNotNull { el ->
+            val r = el as? JsonObject ?: return@mapNotNull null
+            fun text(key: String) = (r[key] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
+            val id = text("id")?.takeIf(MiniAppReminder::safeId) ?: return@mapNotNull null
+            val at = (r["at"] as? JsonPrimitive)?.contentOrNull?.toLongOrNull()?.takeIf { it > 0 } ?: return@mapNotNull null
+            MiniAppReminder(
+                id = id,
+                at = at,
+                title = MiniAppParse.cut(text("title").orEmpty(), MiniAppLimits.MAX_TITLE),
+                body = MiniAppParse.cut(text("body").orEmpty(), MiniAppLimits.MAX_BODY),
+                exact = (r["exact"] as? JsonPrimitive)?.booleanOrNull == true,
+                fullScreen = (r["fullScreen"] as? JsonPrimitive)?.booleanOrNull == true,
+            )
+        }.distinctBy { it.id }.take(MiniAppLimits.MAX_REMINDERS)
+
+    private fun decodeNotifications(element: JsonElement?): List<String> {
+        val tags = (element as? JsonArray).orEmpty()
+            .mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.contentOrNull?.takeIf(MiniAppNotifyTags::valid) }
+            .distinct()
+        val (reminders, ordinary) = tags.partition(MiniAppNotifyTags::isReminder)
+        return ordinary.take(MiniAppLimits.MAX_NOTIFICATIONS) + reminders.take(MiniAppLimits.MAX_REMINDERS)
+    }
+}
+
+/** What a notification tag may be: short, and part of no other app's state. */
+internal object MiniAppNotifyTags {
+    /** How every tag a fired reminder leaves behind starts; a page can't choose a tag that starts this way. */
+    const val REMINDER_PREFIX = "r-"
+
+    fun valid(tag: String) = tag.length in 1..MiniAppLimits.MAX_TAG &&
+        tag.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it == '-' || it == '_' || it == '.' }
+
+    fun isReminder(tag: String) = tag.startsWith(REMINDER_PREFIX)
+
+    /** The tag a reminder's notification carries, so it can be found again. Fits [MAX_TAG] even for the longest reminder id. */
+    fun forReminder(reminderId: String) = REMINDER_PREFIX + reminderId
 }

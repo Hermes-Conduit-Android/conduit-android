@@ -1,10 +1,7 @@
 package app.conduit.android.data
 
 import android.content.Context
-import android.net.wifi.WifiManager
-import android.content.Intent
-import android.net.Uri
-import android.os.Build
+import app.conduit.android.launch.MiniAppScheduling
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -25,8 +22,6 @@ object MiniAppStore {
     /** How many derived ids [idFor] tries before giving up on a contested id. */
     private const val MAX_ID_HOPS = 4
 
-    /** The most Wi-Fi network names one app's record keeps (Android allows fewer suggestions than this). */
-
     private val _revision = MutableStateFlow(0L)
 
     /** Bumps on every change, so chat cards, Settings and running apps can re-read. */
@@ -41,6 +36,9 @@ object MiniAppStore {
 
     /** Why [reserveCall] did or didn't reserve a call. */
     enum class Reservation { RESERVED, DAILY_LIMIT, GONE, NOT_SAVED }
+
+    /** Why a change to an app's reminders, refresh or notifications did or didn't happen. */
+    enum class Write { OK, LIMIT, GONE, FAILED }
 
     /** The record read last, by its file's path, time and size: a running app's calls check theirs every second or so. */
     private var lastRead: Pair<String, MiniAppRecord>? = null
@@ -111,18 +109,17 @@ object MiniAppStore {
         // so it's retired for cleanup before the replacement is written.
         val retiring = existing?.takeIf { !it.profile.equals(asks, ignoreCase = true) }?.let { Leftover(id, it.instance) }
         if (retiring != null && !setLeftover(context, retiring, pending = true)) return null
-        var replaced: MiniAppRecord? = null
         val record = existing?.let {
             if (it.profile.equals(asks, ignoreCase = true)) {
                 it.copy(spec = spec.copy(id = id))
             } else {
                 // A new instance cuts off any page already running (and its in-flight call),
-                // the old profile's chat isn't continued, the folder is given up and the phone's features are asked for again.
-                if (it.folder.isNotEmpty()) releaseFolder(context, it.folder)
-                replaced = it
+                // the old profile's chat isn't continued, and the phone's features are asked for again.
+                // What the old instance scheduled belonged to it, so the new one starts with none of it.
                 it.copy(
                     spec = spec.copy(id = id), profile = asks, instance = MiniAppParse.newInstance(),
-                    sessionId = "", sessionTurns = 0, permissions = emptyMap(), folder = "", wifiSuggestions = emptyList(),
+                    sessionId = "", sessionTurns = 0, permissions = emptyMap(),
+                    reminders = emptyList(), refreshMinutes = 0, notifications = emptyList(),
                 )
             }
         }
@@ -132,7 +129,6 @@ object MiniAppStore {
             )
         val committed = write(context, record)
         if (!committed && retiring != null) setLeftover(context, retiring, pending = false)
-        if (committed && replaced != null) releaseWifiSuggestions(context, replaced!!)
         return record.takeIf { committed }
     }
 
@@ -148,11 +144,14 @@ object MiniAppStore {
      * Counts one agent call against today's cap before it is sent.
      * [Reservation.RESERVED] only when the app is still [instance] (not removed
      * or replaced since the page loaded), it's under the cap, and the new
-     * count was written; otherwise which of those failed.
+     * count was written; otherwise which of those failed. A record that can't
+     * be read can't be counted either: [Reservation.NOT_SAVED].
      */
     @Synchronized
     fun reserveCall(context: Context, id: String, instance: String, today: String = AgentWidgetLogic.today()): Reservation {
-        val record = get(context, id)?.takeIf { it.instance == instance } ?: return Reservation.GONE
+        val slot = slot(context, id)
+        if (slot == Slot.Unreadable) return Reservation.NOT_SAVED
+        val record = (slot as? Slot.Saved)?.record?.takeIf { it.instance == instance } ?: return Reservation.GONE
         if (!MiniAppLogic.canCall(record, today)) return Reservation.DAILY_LIMIT
         return if (write(context, MiniAppLogic.recordCall(record, today))) Reservation.RESERVED else Reservation.NOT_SAVED
     }
@@ -175,37 +174,82 @@ object MiniAppStore {
     @Synchronized
     fun setPermission(context: Context, id: String, instance: String, feature: MiniAppFeature, allowed: Boolean): Boolean {
         val record = get(context, id)?.takeIf { it.instance == instance } ?: return false
-        return write(context, record.copy(permissions = record.permissions + (feature.id to allowed)))
+        if (!write(context, record.copy(permissions = record.permissions + (feature.id to allowed)))) return false
+        // Taking a permission back ends what it scheduled or left showing.
+        if (!allowed) MiniAppScheduling.revoked(context, get(context, id)?.takeIf { it.instance == instance } ?: record, feature)
+        return true
     }
 
-    /** Remembers which Wi-Fi networks this app suggested, so another mini app can't list or remove them. */
+    /** Adds [reminder], replacing one with the same id, while the app is under its cap. */
     @Synchronized
-    fun setWifiSuggestions(context: Context, id: String, instance: String, suggestions: List<String>): Boolean {
+    fun putReminder(context: Context, id: String, instance: String, reminder: MiniAppReminder): Write {
+        val record = get(context, id)?.takeIf { it.instance == instance } ?: return Write.GONE
+        val known = record.reminders.any { it.id == reminder.id }
+        if (!known && record.reminders.size >= MiniAppLimits.MAX_REMINDERS) return Write.LIMIT
+        val reminders = (record.reminders.filter { it.id != reminder.id } + reminder).sortedBy { it.at }
+        return if (write(context, record.copy(reminders = reminders))) Write.OK else Write.FAILED
+    }
+
+    /**
+     * Removes and returns the reminder with [reminderId], or null when it isn't set or the write failed.
+     * With [at], only a reminder still set for that time is taken: an alarm that went off before the
+     * same id was set again leaves the newer reminder alone.
+     */
+    @Synchronized
+    fun takeReminder(context: Context, id: String, instance: String, reminderId: String, at: Long? = null): MiniAppReminder? {
+        val record = get(context, id)?.takeIf { it.instance == instance } ?: return null
+        val reminder = record.reminders.firstOrNull { it.id == reminderId && (at == null || it.at == at) } ?: return null
+        return reminder.takeIf { write(context, record.copy(reminders = record.reminders - reminder)) }
+    }
+
+    /** Drops every reminder, for a permission taken back or an app that's going. */
+    @Synchronized
+    fun clearReminders(context: Context, id: String, instance: String): Boolean {
         val record = get(context, id)?.takeIf { it.instance == instance } ?: return false
-        return write(context, record.copy(wifiSuggestions = suggestions.distinct()))
+        return record.reminders.isEmpty() || write(context, record.copy(reminders = emptyList()))
     }
 
-    /** The other mini app that already suggested [key], or null. Keys are a network's name and security together. */
+    /** Minutes between background refreshes, or 0 for none. */
     @Synchronized
-    fun wifiSuggestionOwner(context: Context, key: String, exceptId: String): String? =
-        list(context).firstOrNull { it.id != exceptId && key in it.wifiSuggestions }?.id
+    fun setRefresh(context: Context, id: String, instance: String, minutes: Int): Write {
+        val record = get(context, id)?.takeIf { it.instance == instance } ?: return Write.GONE
+        return if (write(context, record.copy(refreshMinutes = minutes))) Write.OK else Write.FAILED
+    }
 
-    /** Saves the folder the user picked for the app (a document tree URI, or empty to forget it). */
+    /**
+     * Records a notification the app is showing under [tag]. [capped] keeps
+     * the app under its limit; a reminder's own notification isn't counted.
+     */
     @Synchronized
-    fun setFolder(context: Context, id: String, instance: String, folder: String): Boolean {
+    fun addNotification(context: Context, id: String, instance: String, tag: String, capped: Boolean = true): Write {
+        val record = get(context, id)?.takeIf { it.instance == instance } ?: return Write.GONE
+        if (tag in record.notifications) return Write.OK
+        if (capped && record.notifications.count { !MiniAppNotifyTags.isReminder(it) } >= MiniAppLimits.MAX_NOTIFICATIONS) return Write.LIMIT
+        return if (write(context, record.copy(notifications = record.notifications + tag))) Write.OK else Write.FAILED
+    }
+
+    /** The app's notification under [tag] is gone. */
+    @Synchronized
+    fun dropNotification(context: Context, id: String, instance: String, tag: String): Boolean {
         val record = get(context, id)?.takeIf { it.instance == instance } ?: return false
-        if (record.folder.isNotEmpty() && record.folder != folder) releaseFolder(context, record.folder)
-        return write(context, record.copy(folder = folder))
+        if (tag !in record.notifications) return true
+        return write(context, record.copy(notifications = record.notifications - tag))
     }
 
-    /** Gives up the app's persisted access to a folder. */
-    private fun releaseFolder(context: Context, folder: String) {
-        runCatching {
-            context.contentResolver.releasePersistableUriPermission(
-                Uri.parse(folder),
-                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
-            )
-        }
+    /** Forgets [tags], when their notifications went away or the permission they belonged to was taken back. */
+    @Synchronized
+    fun dropNotifications(context: Context, id: String, instance: String, tags: Collection<String>): Boolean {
+        val record = get(context, id)?.takeIf { it.instance == instance } ?: return false
+        val kept = record.notifications.filterNot { it in tags }
+        if (kept.size == record.notifications.size) return true
+        return write(context, record.copy(notifications = kept))
+    }
+
+    /** Forgets every notification tag, when the permission is taken back. */
+    @Synchronized
+    fun clearNotifications(context: Context, id: String, instance: String): Boolean {
+        val record = get(context, id)?.takeIf { it.instance == instance } ?: return false
+        return record.notifications.isEmpty() || write(context, record.copy(notifications = emptyList()))
     }
 
     /**
@@ -217,36 +261,11 @@ object MiniAppStore {
         if (!MiniAppParse.isSafeId(id)) return false
         val file = file(context, id)
         if (!file.exists()) return true
-        val saved = (slot(context, id) as? Slot.Saved)?.record
-        val replaced = instance != null && saved?.instance?.let { it != instance } == true
+        val replaced = instance != null && (slot(context, id) as? Slot.Saved)?.record?.instance?.let { it != instance } == true
         if (replaced) return true
         val gone = file.delete()
-        if (gone) {
-            saved?.folder?.takeIf { it.isNotEmpty() }?.let { releaseFolder(context, it) }
-            saved?.let { releaseWifiSuggestions(context, it) }
-            _revision.value++
-        }
+        if (gone) _revision.value++
         return gone
-    }
-
-    /** Takes this app's Wi-Fi suggestions out of Android when its record is gone; names another app also owns stay. */
-    private fun releaseWifiSuggestions(context: Context, record: MiniAppRecord) {
-        if (record.wifiSuggestions.isEmpty() || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
-        val sep = '\u0001'
-        fun ssid(key: String): String = key.substringBeforeLast(sep)
-        val others = runCatching { list(context) }
-            .getOrDefault(emptyList())
-            .filter { it.id != record.id && it.instance != record.instance }
-            .flatMap { it.wifiSuggestions }
-            .map(::ssid)
-            .toSet()
-        val names = record.wifiSuggestions.map(::ssid).toSet() - others
-        if (names.isEmpty()) return
-        runCatching {
-            val manager = context.applicationContext.getSystemService(WifiManager::class.java) ?: return
-            val stored = manager.networkSuggestions.orEmpty().filter { it.ssid in names }
-            if (stored.isNotEmpty()) manager.removeNetworkSuggestions(stored)
-        }
     }
 
     /** An app removed from the store whose shortcut or web storage may still need clearing. */
@@ -316,4 +335,5 @@ object MiniAppStore {
     private fun leftoverFile(context: Context) = File(File(context.applicationContext.filesDir, DIR), "leftovers.txt")
 
     private fun file(context: Context, id: String) = File(File(context.applicationContext.filesDir, DIR), "$id.json")
+
 }

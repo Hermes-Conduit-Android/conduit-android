@@ -8,6 +8,7 @@ import app.conduit.android.data.tr
 import app.conduit.android.data.trf
 import app.conduit.android.launch.SharedPictureKind
 import app.conduit.android.net.dashboardErrorMessage
+import app.conduit.android.proto.HermesCallOpening
 import app.conduit.android.voice.VoiceCall
 import app.conduit.android.voice.VoiceChatPort
 import app.conduit.android.voice.VoicePrefs
@@ -47,6 +48,8 @@ class GptLiveConversationController(
     private val languageTag: () -> String? = { null },
     /** The user answered a call Hermes placed: it is billed to the API key only if they allowed that too. */
     private val isCallFromHermes: Boolean = false,
+    /** Why Hermes called, on a call it placed: the model says it first. */
+    private val callOpening: HermesCallOpening? = null,
     private val pendingPictureKind: () -> SharedPictureKind? = { null },
     /** Conduit is on screen, or Android's call system shows this call. */
     private val isAttended: () -> Boolean = { true },
@@ -144,6 +147,9 @@ class GptLiveConversationController(
     private var rejoinAttempt: Int? = null
     private var endRequestedAt: Long? = null
 
+    /** This session was sent the opening: what the model starts to say from now on is it. */
+    private var openingSent = false
+
     // --- starting ---
 
     override fun start() {
@@ -181,7 +187,9 @@ class GptLiveConversationController(
             answerLength = LiveAnswerLength.of(prefs.liveAnswerLength),
             languageName = GeminiLiveInstructions.languageName(languageTag()),
             pendingPictureKind = pendingPictureKind(),
+            callBlock = callOpening?.instructionBlock.orEmpty(),
         )
+        openingSent = false
         val live = GptLiveSession(
             scope = scope,
             client = client,
@@ -189,6 +197,7 @@ class GptLiveConversationController(
             history = history(),
             voice = if (billing == GptLiveBilling.Api) prefs.gptLiveApiVoice else prefs.gptLiveVoice,
             briefing = briefing,
+            callOpening = callOpening?.said == false,
             listener = this,
             now = now,
             makePeer = makePeer,
@@ -236,9 +245,12 @@ class GptLiveConversationController(
                 else trf("Your Hermes server used the voice %s instead of %s.", used, asked)
             },
         ).joinToString("\n")
-        if (rejoinAttempt != null) {
-            rejoinAttempt = null
-            live.append(GptLiveInstructions.REJOIN_NOTE, GptLiveProtocol.Channel.Speakable)
+        // The opening goes after the briefing, and in place of the rejoin note while the model hasn't begun it.
+        val opening = callOpening?.takeIf { !it.said }?.openingTurn
+        val turn = opening ?: GptLiveInstructions.REJOIN_NOTE.takeIf { rejoinAttempt != null }
+        rejoinAttempt = null
+        if (turn != null) {
+            openingSent = live.append(turn, GptLiveProtocol.Channel.Speakable) && opening != null
             awaitingSpeechUntil = now() + SPEECH_GRACE_MS
         }
         startTimeLimit()
@@ -324,6 +336,8 @@ class GptLiveConversationController(
     }
 
     private fun say(text: String) {
+        // A blank piece says nothing, and a turn already under way isn't the opening.
+        if (openingSent && text.isNotBlank() && modelLine?.text.isNullOrBlank()) callOpening?.said = true
         lastModelSpeechAt = now()
         handledUntil = NEVER
         val open = modelLine
@@ -538,7 +552,11 @@ class GptLiveConversationController(
             if (!live.append(lead + notice.text, notice.channel, delegation)) return
             notices.removeFirst()
             if (notice.isResult) untold += notice
-            if (notice.channel == GptLiveProtocol.Channel.Speakable) awaitingSpeechUntil = now() + SPEECH_GRACE_MS
+            if (notice.channel == GptLiveProtocol.Channel.Speakable) {
+                awaitingSpeechUntil = now() + SPEECH_GRACE_MS
+                // What the model says next answers this, not the opening.
+                openingSent = false
+            }
         }
     }
 

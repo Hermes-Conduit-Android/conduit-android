@@ -17,6 +17,10 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <!-- A tap on the assistant's bubble listens over other apps (BubbleMicrophoneService). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <!-- A mini app the user allowed keeps a task running while it isn't on screen (MiniAppForegroundService). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- A mini app the user allowed can change Do Not Disturb, after the user turns it on in Settings. -->
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
     <!-- The assistant's floating bubble: off until it is turned on and allowed in Android's settings. -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <!-- Restores Direct Connection notifications after device reboot or app update. -->
@@ -35,19 +39,6 @@
          declares CAMERA without holding it, so the capture launch asks for it on first denial. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
-    <!-- Mini apps use texts, calls and the call log only on a phone that has them. -->
-    <uses-feature android:name="android.hardware.telephony" android:required="false" />
-
-    <!-- Mini apps: an app gets these only after you allow it that feature in Settings > Mini apps.
-         All your photos, video and music, and Android 11+ all files (you turn on "all files access" for
-         Conduit in Settings); below Android 11 all files is one storage permission. A folder you pick
-         needs no permission. -->
-    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
-    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
-    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
-    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
-    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
-    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:ignore="ScopedStorage" />
 
     <!-- Settings > Calendar & phone: read and write events in Android's CalendarProvider, only after you turn it on. -->
     <uses-permission android:name="android.permission.READ_CALENDAR" />
@@ -66,45 +57,6 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.READ_CONTACTS" />
     <uses-permission android:name="android.permission.WRITE_CONTACTS" />
-
-    <!-- Mini apps: read, receive and send texts, once the user allows each for that app in Settings > Mini apps. Android restricts texts to apps from a store until the user allows restricted settings. -->
-    <uses-permission android:name="android.permission.READ_SMS" />
-    <uses-permission android:name="android.permission.RECEIVE_SMS" />
-    <uses-permission android:name="android.permission.SEND_SMS" />
-    <!-- Mini apps: read, add to and remove from the call log, once the user allows each for that app. Restricted like texts. -->
-    <uses-permission android:name="android.permission.READ_CALL_LOG" />
-    <uses-permission android:name="android.permission.WRITE_CALL_LOG" />
-    <!-- Mini apps: place, answer and end calls, and see phone state and the phone's own number, once the user allows each. -->
-    <uses-permission android:name="android.permission.CALL_PHONE" />
-    <uses-permission android:name="android.permission.ANSWER_PHONE_CALLS" />
-    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
-    <uses-permission android:name="android.permission.READ_PHONE_NUMBERS" />
-    <!-- Mini apps: list the accounts on this phone, once the user allows it. -->
-    <uses-permission android:name="android.permission.GET_ACCOUNTS" />
-
-    <!-- Mini apps: reach devices at home or work (sockets, discovery) and see and join Wi-Fi networks, once you allow it for that app in Settings > Mini apps. ACCESS_WIFI_STATE, CHANGE_WIFI_STATE and CHANGE_WIFI_MULTICAST_STATE are granted at install; NEARBY_WIFI_DEVICES (Android 13 and newer, for Wi-Fi Direct and the Wi-Fi settings) and location (always: Android still needs it to list nearby networks) are asked for after Conduit's question. -->
-    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
-    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
-    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
-    <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES" />
-    <uses-feature android:name="android.hardware.wifi" android:required="false" />
-    <uses-feature android:name="android.hardware.wifi.direct" android:required="false" />
-    <!-- Mini apps: send infrared signals, once you allow it for that app. TRANSMIT_IR is granted at install on a phone with an emitter. -->
-    <uses-permission android:name="android.permission.TRANSMIT_IR" />
-    <uses-feature android:name="android.hardware.consumerir" android:required="false" />
-
-    <!-- Mini apps: look for, connect to and be seen by Bluetooth devices, once you allow each for that app in Settings > Mini apps. BLUETOOTH_SCAN, BLUETOOTH_CONNECT and BLUETOOTH_ADVERTISE are asked for after Conduit's question on Android 12 and newer; before that BLUETOOTH and BLUETOOTH_ADMIN are granted at install and looking for devices uses location (held above). BLUETOOTH_SCAN is declared neverForLocation, so Conduit doesn't ask for location there and Android leaves out some beacons. -->
-    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" />
-    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
-    <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
-    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
-    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
-    <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
-    <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
-    <!-- Mini apps: read and write NFC tags and emulate a card, once you allow each for that app while its page is open. NFC is granted at install. -->
-    <uses-permission android:name="android.permission.NFC" />
-    <uses-feature android:name="android.hardware.nfc" android:required="false" />
-    <uses-feature android:name="android.hardware.usb.host" android:required="false" />
 
     <!-- Settings > Health: read-only, per group, from Health Connect, only after you turn it on and allow each in Health Connect. -->
     <uses-permission android:name="android.permission.health.READ_STEPS" />
@@ -139,10 +91,6 @@
         <package android:name="com.google.android.apps.healthdata" />
         <intent>
             <action android:name="android.media.action.IMAGE_CAPTURE" />
-        </intent>
-        <!-- Recording a video for a mini app's file input (ACTION_VIDEO_CAPTURE), to grant the camera app the file to write. -->
-        <intent>
-            <action android:name="android.media.action.VIDEO_CAPTURE" />
         </intent>
         <!-- Dictation: the phone's speech recognition service (needed to see it on Android 11+). -->
         <intent>
@@ -203,7 +151,9 @@
                 <!-- The plain new-chat link: conduit://new. -->
                 <data android:scheme="conduit" android:host="new" />
             </intent-filter>
-            <!-- A chat by id: conduit://session/<id>?profile=<name> (#167), or a bot's chat: conduit://bot/<profile>. -->
+            <!-- A chat by id: conduit://session/<id>?profile=<name> (#167), a bot's chat: conduit://bot/<profile>,
+                 a widget's page: conduit://widget-agent/<id>, or a Live Page's home-screen shortcut:
+                 conduit://page/<id>?dashboard=<id>&profile=<name>. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -212,6 +162,7 @@
                 <data android:host="session" />
                 <data android:host="bot" />
                 <data android:host="widget-agent" />
+                <data android:host="page" />
             </intent-filter>
             <!-- Automation callback result: conduit://shortcut-result/{done|cancelled|failed}?token=...&result=... -->
             <intent-filter>
@@ -234,33 +185,6 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
             <!-- The share sheet: text, links, pictures and files go into a new chat's composer. -->
-            <intent-filter>
-                <action android:name="android.intent.action.SEND" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:mimeType="text/*" />
-                <data android:mimeType="image/*" />
-                <data android:mimeType="video/*" />
-                <data android:mimeType="application/*" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.SEND_MULTIPLE" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:mimeType="image/*" />
-                <data android:mimeType="video/*" />
-                <data android:mimeType="application/*" />
-                <data android:mimeType="text/*" />
-            </intent-filter>
-        </activity>
-
-        <!-- A share sent to a mini app: lists the saved apps that asked to receive
-             shares, and opens the one picked with what was shared. -->
-        <activity
-            android:name=".launch.MiniAppShareActivity"
-            android:exported="true"
-            android:excludeFromRecents="true"
-            android:taskAffinity=""
-            android:label="@string/mini_app_share_label"
-            android:theme="@style/Theme.Conduit.Translucent">
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -390,6 +314,37 @@
             android:name=".launch.MiniAppScanActivity"
             android:exported="false"
             android:theme="@style/Theme.Conduit" />
+
+        <!-- A reminder a mini app set, when its alarm goes off. Not exported. -->
+        <receiver
+            android:name=".launch.MiniAppReminderReceiver"
+            android:exported="false" />
+
+        <!-- The small periodic refresh a mini app asked for: wakes a hidden copy of its page. -->
+        <service
+            android:name=".launch.MiniAppRefreshJobService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <!-- Keeps a mini app the user allowed running while it isn't on screen, with its own ongoing notification. -->
+        <service
+            android:name=".launch.MiniAppForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Keeps a mini app running while it is not on screen." />
+        </service>
+
+        <!-- Lets a mini app the user allowed read the notifications other apps show; off until the user turns notification access on in Settings. -->
+        <service
+            android:name=".launch.MiniAppNotificationListener"
+            android:exported="false"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
 
         <!-- Health Connect's "see how this app uses your data" (Android 14 and newer): opens Settings > Health. -->
         <activity-alias
@@ -643,22 +598,6 @@
         <provider
             android:name="com.google.firebase.provider.FirebaseInitProvider"
             tools:node="remove" />
-
-        <!-- A mini app that the user allowed to emulate an NFC card: a reader's
-             commands go to the open page and its answers go back. The AIDs the
-             page names are registered while it is open; none are answered
-             otherwise. -->
-        <service
-            android:name=".launch.MiniAppHceService"
-            android:exported="true"
-            android:permission="android.permission.BIND_NFC_SERVICE">
-            <intent-filter>
-                <action android:name="android.nfc.cardemulation.action.HOST_APDU_SERVICE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.nfc.cardemulation.host_apdu_service"
-                android:resource="@xml/mini_app_aids" />
-        </service>
     </application>
 
 </manifest>

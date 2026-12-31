@@ -65,8 +65,9 @@ object MiniAppAsk {
         images: List<String>,
         browser: Boolean,
     ): Pair<Boolean, String> {
-        val record = withContext(Dispatchers.IO) { MiniAppStore.get(app, loaded.id) }
-            ?.takeIf { it.instance == loaded.instance }
+        val slot = withContext(Dispatchers.IO) { MiniAppStore.slot(app, loaded.id) }
+        if (slot == MiniAppStore.Slot.Unreadable) return false to tr("Conduit can't read this app right now. Try again.")
+        val record = (slot as? MiniAppStore.Slot.Saved)?.record?.takeIf { it.instance == loaded.instance }
             ?: return false to tr("This app was removed")
         // A browser call may have waited for its turn while App Lock was turned on; re-check at dispatch.
         if (browser && guardedByAppLock(app, record)) return false to tr("This app now opens only inside Conduit")

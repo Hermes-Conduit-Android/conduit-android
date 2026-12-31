@@ -535,6 +535,7 @@
     <string name="l_2eb67a6d3ffe" formatted="false">"아침에는 알림 없음"</string>
     <string name="l_2eba6a03b89a" formatted="false">"고정 해제"</string>
     <string name="l_2edf5461af4b" formatted="false">"Hermes가 ChatGPT 구독으로 GPT-Live를 시작하지 않아서 Conduit이 연결하지 않았어요."</string>
+    <string name="l_2eefc5d171b5" formatted="false">"안녕하세요, Hermes예요."</string>
     <string name="l_2f077421dd1f" formatted="false">"라이브 페이지"</string>
     <string name="l_2f282dabaa38" formatted="false">"모든 멤버가 기억해야 할 사실"</string>
     <string name="l_2f2e89d6027c" formatted="false">"허브에서 스킬을 둘러보고 설치하려면 Hermes를 업데이트하세요."</string>
@@ -1182,6 +1183,7 @@
     <string name="l_6a6fee240369" formatted="false">"호스트의 응답을 읽을 수 없어요. Conduit 플러그인을 업데이트한 후 다시 시도하세요."</string>
     <string name="l_6a72085653e4" formatted="false">"전체"</string>
     <string name="l_6a76cd5e945e" formatted="false">"매시간"</string>
+    <string name="l_6a7fdfe51ab8" formatted="false">"안녕하세요, %s입니다."</string>
     <string name="l_6a978bb57a60" formatted="false">"작업이 종료됐어요."</string>
     <string name="l_6a9f6c3fff95" formatted="false">"통과"</string>
     <string name="l_6ab595175cff" formatted="false">"로그인 응답이 보안 검사를 통과하지 못했어요."</string>

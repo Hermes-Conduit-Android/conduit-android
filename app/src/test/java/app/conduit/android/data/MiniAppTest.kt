@@ -168,28 +168,89 @@ class MiniAppTest {
     @Test
     fun thePageLearnsWhatThisPhoneLacks() {
         val all = MiniAppParse.withBridge("<p>x</p>", "B")
-        assertTrue("f=['brightness','scan','clipboardRead','clipboardWrite','shareIn','media','folder','allFiles','contactsPick','contacts','contactsWrite','contactsDelete','calendar','calendarWrite','calendarDelete','email','sms','smsWatch','smsSend','callPlace','callAnswer','phone','callLog','callLogAdd','callLogDelete','accounts','localNetwork','localNetworkWatch','wifi','wifiDirect','wifiSuggest','ir','bluetoothScan','bluetoothConnect','bluetoothNotify','bluetoothAdvertise','nfc','nfcEmulate','nfcReply','usb','midi','midiListen','speak','listen','confirm','rotate','volume','battery','torch','open','print','pip'],no=[];" in all)
+        val features = "['brightness','scan','notify','remind','refresh','background','foreground','fullScreen','overlay','readNotifications','dnd','speak','listen','confirm','rotate','volume','battery','torch','open','print','pip']"
+        assertTrue("f=$features,no=[]" in all)
         assertFalse("delete window.BarcodeDetector" in all)
         val less = MiniAppParse.withBridge("<p>x</p>", "B", lacking = setOf(MiniAppFeature.SCAN), barcodeDetector = false)
-        assertTrue("f=['brightness','scan','clipboardRead','clipboardWrite','shareIn','media','folder','allFiles','contactsPick','contacts','contactsWrite','contactsDelete','calendar','calendarWrite','calendarDelete','email','sms','smsWatch','smsSend','callPlace','callAnswer','phone','callLog','callLogAdd','callLogDelete','accounts','localNetwork','localNetworkWatch','wifi','wifiDirect','wifiSuggest','ir','bluetoothScan','bluetoothConnect','bluetoothNotify','bluetoothAdvertise','nfc','nfcEmulate','nfcReply','usb','midi','midiListen','speak','listen','confirm','rotate','volume','battery','torch','open','print','pip'],no=['scan'];" in less)
+        assertTrue("f=$features,no=['scan']" in less)
         assertTrue("<script>delete window.BarcodeDetector;(function" in less)
     }
 
     @Test
-    fun theBridgeCarriesFilesSharingAndTheClipboard() {
-        val bridged = MiniAppParse.withBridge("<p>x</p>", "B")
-        // The page's shims: saving, sharing, what was shared in, and the clipboard.
-        assertTrue("files:Object.freeze({save:saveFile,folder:folderOpen,media:mediaOpen,allFiles:allOpen})" in bridged)
-        assertTrue("shared:sharedIn" in bridged)
-        assertTrue("navigator.share" in bridged)
-        assertTrue("navigator.clipboard" in bridged)
-        assertTrue("installShare();installClipboard();watchDownloads();" in bridged)
-        assertTrue("HTMLAnchorElement.prototype.click" in bridged)
-        for (name in listOf("folderOpen", "mediaOpen", "allOpen")) assertTrue("$name is in the bridge", name in bridged)
-        assertTrue("hermes.files.folder" in bridged || "folder:folderOpen" in bridged)
-        // A page on a WebView too old for the bridge must still parse the script: no optional chaining.
-        assertFalse("?." in bridged)
-        assertFalse("??" in bridged)
+    fun eachCallIsOfferedOnThePermissionItNeeds() {
+        val page = MiniAppParse.withBridge("<p>x</p>", "B")
+        assertTrue(
+            "p=[['brightness','brightness'],['scan','scan'],['notify','notify'],['dismiss','notify'],['remind','remind']," +
+                "['cancelReminder','remind'],['refresh','refresh'],['cancelRefresh','refresh'],['background','background'],['foreground','foreground']," +
+                "['overlay','overlay'],['notifications','readNotifications'],['dnd','dnd']," +
+                "['speak','speak'],['listen','listen'],['confirm','confirm'],['rotate','rotate'],['volume','volume']," +
+                "['battery','battery'],['torch','torch'],['open','open'],['print','print'],['pip','pip']];" in page,
+        )
+        assertEquals(MiniAppFeature.NOTIFY, MiniAppFeature.forApi("notify"))
+        assertEquals(MiniAppFeature.NOTIFY, MiniAppFeature.forApi("dismiss"))
+        assertEquals(MiniAppFeature.REMIND, MiniAppFeature.forApi("cancelReminder"))
+        assertEquals(MiniAppFeature.REFRESH, MiniAppFeature.forApi("cancelRefresh"))
+        // The web's own APIs and a permission with no call of its own have no `hermes.device` method.
+        assertNull(MiniAppFeature.forApi("camera"))
+        assertNull(MiniAppFeature.forApi("fullScreen"))
+        assertNull(MiniAppFeature.forApi("nonexistent"))
+        // The geolocation shim reaches the location features by these names.
+        assertEquals(MiniAppFeature.READ_NOTIFICATIONS, MiniAppFeature.forApi("notifications"))
+        assertEquals(MiniAppFeature.DND, MiniAppFeature.forApi("dnd"))
+        assertEquals(MiniAppFeature.LOCATION, MiniAppFeature.forApi("location"))
+        assertEquals(MiniAppFeature.PRECISE_LOCATION, MiniAppFeature.forApi("preciseLocation"))
+    }
+
+    @Test
+    fun remindersRefreshAndNotificationTagsSurviveTheStore() {
+        val spec = MiniAppParse.parse(page)!!
+        val reminder = MiniAppReminder("tea", 1_800_000_000_000L, "Tea", "Take it out", exact = true, fullScreen = true)
+        val record = MiniAppRecord(
+            spec.id, spec, "dash", "ada", 42L, instance = "ab12cd34",
+            permissions = mapOf("remind" to true, "refresh" to true),
+            reminders = listOf(reminder), refreshMinutes = 30, notifications = listOf("steps", "r-tea"),
+        )
+        val decoded = MiniAppCodec.decode(MiniAppCodec.encode(record))!!
+        assertEquals(listOf(reminder), decoded.reminders)
+        assertEquals(30, decoded.refreshMinutes)
+        assertEquals(listOf("steps", "r-tea"), decoded.notifications)
+    }
+
+    @Test
+    fun reminderNotificationsKeepTheirSlotBeyondTheOrdinaryLimit() {
+        // Twelve ordinary notifications and a reminder's own, plus the longest reminder name there is.
+        val long = "a".repeat(MiniAppLimits.MAX_REMINDER_ID)
+        assertTrue(MiniAppNotifyTags.forReminder(long).length <= MiniAppLimits.MAX_TAG)
+        val tags = (0 until MiniAppLimits.MAX_NOTIFICATIONS).map { "t$it" } +
+            MiniAppNotifyTags.forReminder(long) + MiniAppNotifyTags.forReminder("tea")
+        val list = tags.joinToString(",") { "\"$it\"" }
+        val decoded = MiniAppCodec.decode("""{"id":"timer","html":"<p>x</p>","instance":"ab12cd34","notifications":[$list]}""")!!
+        assertEquals(MiniAppLimits.MAX_NOTIFICATIONS + 2, decoded.notifications.size)
+        assertEquals(
+            setOf(MiniAppNotifyTags.forReminder(long), "r-tea"),
+            decoded.notifications.drop(MiniAppLimits.MAX_NOTIFICATIONS).toSet(),
+        )
+    }
+
+    @Test
+    fun aStoredRecordWithOddSchedulingIsReadSafely() {
+        fun decode(fields: String) = MiniAppCodec.decode("""{"id":"timer","html":"<p>x</p>","instance":"ab12cd34"$fields}""")!!
+        // An app saved before there were any.
+        val old = decode("")
+        assertTrue(old.reminders.isEmpty())
+        assertEquals(0, old.refreshMinutes)
+        assertTrue(old.notifications.isEmpty())
+        val junk = decode(""","reminders":"not a list","refreshMinutes":5,"notifications":["bad tag!",3]""")
+        assertTrue(junk.reminders.isEmpty())
+        assertEquals(0, junk.refreshMinutes)
+        assertTrue(junk.notifications.isEmpty())
+        val entries = decode(
+            ""","reminders":[1,{"id":"bad id","at":1},{"id":"x"},{"id":"ok","at":2000,"title":"T","body":"B"}],"refreshMinutes":99999""",
+        )
+        assertEquals(listOf(MiniAppReminder("ok", 2000, "T", "B")), entries.reminders)
+        assertEquals(0, entries.refreshMinutes)
+        val many = (1..20).joinToString(",") { """{"id":"r$it","at":${1000 + it}}""" }
+        assertEquals(MiniAppLimits.MAX_REMINDERS, decode(""","reminders":[$many]""").reminders.size)
     }
 
     @Test

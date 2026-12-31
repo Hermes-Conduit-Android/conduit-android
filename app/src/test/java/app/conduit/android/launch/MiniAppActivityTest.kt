@@ -108,6 +108,8 @@ class MiniAppActivityTest {
         File(dir, "timer.json.tmp").mkdirs()
         assertEquals(NOT_SAVED, MiniAppStore.reserveCall(context, "timer", record.instance, today = "2026-12-21"))
         assertEquals(0, MiniAppStore.get(context, "timer")!!.callsToday)
+        File(dir, "timer.json").writeText("{not json")
+        assertEquals(NOT_SAVED, MiniAppStore.reserveCall(context, "timer", record.instance, today = "2026-12-21"))
     }
 
     @Test
@@ -438,6 +440,43 @@ class MiniAppActivityTest {
         dir.deleteRecursively()
         File(dir, "served-in-browser").mkdirs()
         assertFalse(MiniAppStore.markServed(context))
+    }
+
+    @Test
+    fun aRunningAppStaysOpenWhileItsFileCantBeRead() {
+        val activity = runningApp()
+        File(dir, "timer.json").writeText("{not json")
+        ReflectionHelpers.callInstanceMethod<Unit>(activity, "checkStillCurrent")
+        assertFalse(activity.isFinishing)
+        File(dir, "timer.json").delete()
+        ReflectionHelpers.callInstanceMethod<Unit>(activity, "checkStillCurrent")
+        assertTrue(activity.isFinishing)
+    }
+
+    @Test
+    fun tappingTheIconOfARunningAppDoesntReloadItWhileItsFileCantBeRead() {
+        val activity = runningApp()
+        File(dir, "timer.json").writeText("{not json")
+        val again = ReflectionHelpers.ClassParameter.from(Intent::class.java, MiniAppActivity.intent(context, "timer"))
+        ReflectionHelpers.callInstanceMethod<Unit>(activity, "onNewIntent", again)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertFalse(activity.isDestroyed)
+        // Behind App Lock it doesn't stay on screen.
+        (activity.application as ConduitApp).appLock.lockIfNeeded(Credentials("https://dash.example", null, requireBiometric = true))
+        ReflectionHelpers.callInstanceMethod<Unit>(activity, "onNewIntent", again)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(activity.isDestroyed)
+    }
+
+    @Test
+    fun openingAnAppThatCantBeReadDoesntSayItWasRemoved() {
+        dir.mkdirs()
+        File(dir, "timer.json").writeText("{not json")
+        fun open(id: String) = Robolectric.buildActivity(MiniAppActivity::class.java, MiniAppActivity.intent(context, id)).create().get()
+        assertTrue(open("timer").isFinishing)
+        assertEquals("Conduit can't read this app right now. Try again.", ShadowToast.getTextOfLatestToast())
+        assertTrue(open("other").isFinishing)
+        assertEquals("This app was removed", ShadowToast.getTextOfLatestToast())
     }
 
     private val picked = mutableListOf<List<Uri>?>()
@@ -810,30 +849,6 @@ class MiniAppActivityTest {
     }
 
     @Test
-    fun webMidiSysexIsItsOwnQuestion() {
-        val activity = runningApp()
-        allow(MiniAppFeature.MIDI)
-        activity.capture(PermissionRequest.RESOURCE_MIDI_SYSEX)
-        waitUntil { granted.size == 1 }
-        assertEquals(listOf(PermissionRequest.RESOURCE_MIDI_SYSEX), granted.single())
-    }
-
-    @Test
-    fun webMidiRevokedLoadsThePageAgain() {
-        val activity = runningApp()
-        allow(MiniAppFeature.MIDI)
-        activity.capture(PermissionRequest.RESOURCE_MIDI_SYSEX)
-        waitUntil { granted.size == 1 }
-        val view = webView(activity.window.decorView)!!
-        val before = loads(view)
-        ReflectionHelpers.callInstanceMethod<Unit>(activity, "onStop")
-        assertTrue(MiniAppStore.setPermission(context, "timer", saved.instance, MiniAppFeature.MIDI, false))
-        ReflectionHelpers.callInstanceMethod<Unit>(activity, "onStart")
-        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(200))
-        assertTrue(loads(view) !== before)
-    }
-
-    @Test
     fun otherPagesAndIframesGetNoCamera() {
         val activity = runningApp()
         allow(MiniAppFeature.CAMERA)
@@ -1130,13 +1145,6 @@ class MiniAppActivityTest {
     @Test
     fun aPhoneWithoutACameraSaysSo() {
         shadowOf(context.packageManager).setSystemFeature(PackageManager.FEATURE_CAMERA_ANY, false)
-        for (present in listOf(
-            PackageManager.FEATURE_TELEPHONY, PackageManager.FEATURE_WIFI, PackageManager.FEATURE_WIFI_DIRECT,
-            PackageManager.FEATURE_CONSUMER_IR, PackageManager.FEATURE_BLUETOOTH, PackageManager.FEATURE_NFC,
-            PackageManager.FEATURE_USB_HOST,
-        )) {
-            shadowOf(context.packageManager).setSystemFeature(present, true)
-        }
         val activity = runningApp()
         // This phone also has no flash, microphone, speech service or screen lock, so those go too.
         assertTrue("no=['scan','torch','listen','confirm']" in loads(webView(activity.window.decorView)!!).data)

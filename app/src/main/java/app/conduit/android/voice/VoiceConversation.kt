@@ -11,6 +11,8 @@ import app.conduit.android.calls.ConduitCallManager
 import app.conduit.android.data.VoiceBackend
 import app.conduit.android.data.tr
 import app.conduit.android.proto.ChatMessage
+import app.conduit.android.proto.HermesCallCopy
+import app.conduit.android.proto.HermesCallOpening
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -55,6 +57,9 @@ class VoiceConversationController(
     private val preferCommunication: () -> Boolean = { ConduitCallManager.hasAnsweredTelecomCall() },
     private val pendingCallAudio: () -> (suspend () -> Boolean)? = { ConduitCallManager.pendingAudioWait() },
     answeredCall: Boolean = false,
+    /** Why Hermes called, on a call it placed: said before the first listen. */
+    private val callOpening: HermesCallOpening? = null,
+    private val callerName: String = HermesCallCopy.DEFAULT_NAME,
     private val now: () -> Long = System::currentTimeMillis,
 ) : VoiceCall {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -95,6 +100,9 @@ class VoiceConversationController(
 
     private var watcherJob: Job? = null
     private var audioReadyJob: Job? = null
+    /** The wait for the call's audio before the opening, and whether it is being said. */
+    private var openingJob: Job? = null
+    private var saysOpening = false
     private var listenAttempt = 0
     private var turnInFlight = false
     private var silences = 0
@@ -117,8 +125,42 @@ class VoiceConversationController(
         if (!preferCommunication()) route?.start()
         isMicrophonePaused = false
         silences = 0
+        val opening = callOpening?.takeIf { !it.said && !isOutputMuted }
+        if (opening == null) begin() else say(opening)
+    }
+
+    private fun begin() {
         // With push to talk every turn starts on a press.
-        if (prefs.pushToTalk) state = VoiceState.Idle else listen()
+        if (prefs.pushToTalk || isMicrophonePaused) state = VoiceState.Idle else listen()
+    }
+
+    /** Says why Hermes called, then goes on as [start] does. A speech engine that fails goes on too. */
+    private fun say(opening: HermesCallOpening) {
+        state = VoiceState.Speaking
+        saysOpening = true
+        val waitForAudio = pendingCallAudio()
+        openingJob = scope.launch {
+            // Speech before the call's audio route is up loses its first words.
+            if (waitForAudio != null && !waitForAudio()) {
+                saysOpening = false
+                state = VoiceState.Idle
+                return@launch
+            }
+            lastReply = opening.spokenBrief(callerName)
+            speaker.speak(lastReply, prefs.speechOutput, 1f, onStart = { opening.said = true }) {
+                // Dropped by the user, by mute or by close, it goes on as they chose. Otherwise however it ended.
+                if (saysOpening && isActive) {
+                    saysOpening = false
+                    begin()
+                }
+            }
+        }
+    }
+
+    /** The user moved on: the opening isn't said any more. */
+    private fun dropOpening() {
+        openingJob?.cancel()
+        saysOpening = false
     }
 
     override val isPushToTalk: Boolean get() = prefs.pushToTalk
@@ -140,6 +182,7 @@ class VoiceConversationController(
             turnInFlight = false
             chat.stop()
         }
+        dropOpening()
         speaker.stop()
         level = 0f
         state = VoiceState.Listening
@@ -168,6 +211,7 @@ class VoiceConversationController(
         if (!isActive) return
         if (state is VoiceState.Failed && !preferCommunication()) route?.start()
         isMicrophonePaused = false
+        dropOpening()
         speaker.stop()
         level = 0f
         state = VoiceState.Listening
@@ -339,7 +383,11 @@ class VoiceConversationController(
 
     override fun muteOutput(muted: Boolean) {
         isOutputMuted = muted
-        if (muted) speaker.stop()
+        if (!muted) return
+        val wasOpening = saysOpening
+        dropOpening()
+        speaker.stop()
+        if (wasOpening) begin()
     }
 
     /** Ends the conversation (the sheet's Close). The chat keeps what was said. */
@@ -352,6 +400,7 @@ class VoiceConversationController(
         watcherJob?.cancel()
         watcherJob = null
         listener.cancel()
+        dropOpening()
         speaker.stop()
         route?.stop()
         level = 0f

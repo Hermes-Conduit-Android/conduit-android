@@ -2,6 +2,7 @@ package app.conduit.android.ui
 
 import android.app.Application
 import android.content.Intent
+import android.content.pm.ShortcutManager
 import android.net.Uri
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.result.ActivityResultRegistry
@@ -493,4 +494,80 @@ class PagesUiTest {
         assertEquals("Page no longer on the host", org.robolectric.shadows.ShadowToast.getTextOfLatestToast())
         composeRule.onNodeWithText("Home").assertIsDisplayed()
     }
+
+    /** A page store for a profile with a known dashboard, so its More menu can add it to the home screen. */
+    private fun profiledStore() = run {
+        val profileApi = PagesApi(DashboardHttp(server.url("/").toString(), AuthMode.Token("t"), OkHttpClient()), "ada") { emptyList() }
+        suspend { listOf(PageStore(profileApi, "ada")) }
+    }
+
+    private val dashboard = "5e3e8b6c-2a1f-4a36-9c0a-8a52f1b1d5c2"
+
+    /** The framework list, as the launcher sees it; updates keep the entry here with or without its flags. */
+    private fun pinnedShortcuts() =
+        ApplicationProvider.getApplicationContext<Application>().getSystemService(ShortcutManager::class.java).pinnedShortcuts
+
+    private fun allowPinning(allow: Boolean) {
+        val manager = ApplicationProvider.getApplicationContext<Application>().getSystemService(ShortcutManager::class.java)
+        shadowOf(manager).setIsRequestPinShortcutSupported(allow)
+    }
+
+    @Test fun `add to home screen pins the open page and its name follows a rename`() {
+        allowPinning(true)
+        answers["GET "] = MockResponse().setBody("""{"pages":[$meta]}""")
+        answers["GET /habit-1a2b3c"] = MockResponse().setBody("""{"page":${meta.dropLast(1)},"versions":[{"n":2,"created_at":2,"size":9}]}}""")
+        answers["GET /habit-1a2b3c/html?v=2"] = MockResponse().setBody("<h1>Hi</h1>")
+        val stores = profiledStore()
+        composeRule.setContent { PagesScreen(stores, onBack = {}, dashboard = dashboard) }
+        waitFor("Habit tracker")
+        composeRule.onNodeWithText("Habit tracker").performClick()
+        waitFor("Done")
+        more("Add to home screen")
+        composeRule.waitForIdle()
+        val pinned = pinnedShortcuts().single()
+        assertEquals("live-page:$dashboard:ada:habit-1a2b3c", pinned.id)
+        assertEquals("Habit tracker", pinned.shortLabel.toString())
+        assertEquals("conduit://page/habit-1a2b3c?dashboard=$dashboard&profile=ada", pinned.intent?.dataString)
+        assertEquals("Finish placing it on your home screen.", ShadowToast.getTextOfLatestToast())
+
+        // The page is renamed on the host; reading it again redraws the icon already on the home screen.
+        answers["GET /habit-1a2b3c"] = MockResponse()
+            .setBody("""{"page":{"id":"habit-1a2b3c","title":"Habits","updated_at":2,"current":2},"versions":[{"n":2,"created_at":2,"size":9}]}""")
+        composeRule.onNodeWithText("Done").performClick()
+        composeRule.onNodeWithText("Habit tracker").performClick()
+        waitFor("Habits")
+        composeRule.waitForIdle()
+        val renamed = pinnedShortcuts().single()
+        assertEquals("Habits", renamed.shortLabel.toString())
+        assertEquals("Habits", renamed.longLabel.toString())
+        assertEquals("live-page:$dashboard:ada:habit-1a2b3c", renamed.id)
+    }
+
+    @Test fun `a launcher that can't pin gets a plain sentence`() {
+        allowPinning(false)
+        answers["GET "] = MockResponse().setBody("""{"pages":[$meta]}""")
+        answers["GET /habit-1a2b3c"] = MockResponse().setBody("""{"page":${meta.dropLast(1)},"versions":[{"n":2,"created_at":2,"size":9}]}}""")
+        answers["GET /habit-1a2b3c/html?v=2"] = MockResponse().setBody("<h1>Hi</h1>")
+        val stores = profiledStore()
+        composeRule.setContent { PagesScreen(stores, onBack = {}, dashboard = dashboard) }
+        waitFor("Habit tracker")
+        composeRule.onNodeWithText("Habit tracker").performClick()
+        waitFor("Done")
+        more("Add to home screen")
+        composeRule.waitForIdle()
+        assertEquals(
+            "Your launcher can't add icons. Open this page from Live Pages instead.",
+            ShadowToast.getTextOfLatestToast(),
+        )
+        assertTrue(pinnedShortcuts().isEmpty())
+    }
+
+    @Test fun `add to home screen stays out of More when the page's place is unknown`() {
+        openHabits()
+        composeRule.onNodeWithContentDescription("More").performClick()
+        composeRule.waitForIdle()
+        composeRule.onAllNodesWithText("Add to home screen").assertCountEquals(0)
+        composeRule.onNodeWithText("Share").assertIsDisplayed()
+    }
+
 }

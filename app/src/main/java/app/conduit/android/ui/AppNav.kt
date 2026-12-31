@@ -68,6 +68,8 @@ import app.conduit.android.launch.ChatIndex
 import app.conduit.android.launch.ConduitBotLink
 import app.conduit.android.launch.ConduitSessionLink
 import app.conduit.android.launch.NewChatLinkBus
+import app.conduit.android.launch.PageLink
+import app.conduit.android.launch.PageLinkBus
 import app.conduit.android.launch.ScreenQuestionChatHandoff
 import app.conduit.android.launch.ScreenQuestionPolicy
 import app.conduit.android.launch.ScreenQuestionRequest
@@ -604,7 +606,71 @@ fun AppNav(
                 val record = request.record(app)
                 if (record == null || record.dashboardId != app.dashboardRegistry.activeId()) close()
             }
-            WidgetPage(pages, request.page, currentRoute?.id, ::close)
+            WidgetPage(
+                pages,
+                request.page,
+                currentRoute?.id,
+                home = request.record(app)?.let { PageLink.create(request.page, it.dashboardId, it.profile) },
+                onClose = ::close,
+            )
+        }
+    }
+
+    // A Live Page's home-screen shortcut (conduit://page/<id>?dashboard=…&profile=…):
+    // switches to the page's dashboard when needed and shows its newest version full
+    // screen. Like the widget links it waits for sign-in and unlock; a tap made on the
+    // sign-in screen is dropped, so a later sign-in never opens it.
+    val pageRequest by PageLinkBus.pending.collectAsStateWithLifecycle()
+    LaunchedEffect(pageRequest, currentRoute?.destination?.route) {
+        if (currentRoute?.destination?.route == ROUTE_SIGNIN && PageLinkBus.dropSignedOut()) {
+            Toast.makeText(app, tr("Sign in to open this page"), Toast.LENGTH_SHORT).show()
+        }
+    }
+    if (signedInRoute) pageRequest?.let { request ->
+        val link = request.link
+        val dashboards by app.dashboardRegistry.revision.collectAsStateWithLifecycle()
+        // The dashboard the page was read on; a switch to another one closes it (a switch for its own
+        // dashboard happens before it is read).
+        var readOn by remember(request) { mutableStateOf<String?>(null) }
+        LaunchedEffect(request, dashboards, readOn) {
+            val signedIn = app.dashboardRegistry.entry(link.dashboard)?.credentials() != null
+            if (shortcutLeftItsDashboard(readOn, app.dashboardRegistry.activeId(), signedIn)) PageLinkBus.consume(request)
+        }
+        // Another dashboard's page behind App Lock: the lock screen comes first, then the tap still opens it.
+        // An active call is answered by the loader instead, so the lock never takes the call's screen away.
+        val target = app.dashboardRegistry.entry(link.dashboard)?.credentials()
+        val hasCall = remember(request) { hasActiveCall() }
+        val waitingForUnlock = pageShortcutWaitsForUnlock(
+            linkDashboard = link.dashboard,
+            activeDashboard = app.dashboardRegistry.activeId(),
+            target = target,
+            hasCall = hasCall,
+            needsUnlock = app.appLock::needsUnlock,
+        )
+        LaunchedEffect(waitingForUnlock, target) {
+            if (waitingForUnlock) app.appLock.lockIfNeeded(target)
+        }
+        if (!waitingForUnlock) key(request) {
+            PageShortcut(
+                link = link,
+                load = {
+                    loadPageShortcut(
+                        link = link,
+                        dashboard = app.dashboardRegistry.entry(link.dashboard),
+                        activeDashboard = app.dashboardRegistry::activeId,
+                        hasCall = hasCall,
+                        switchDashboard = { credentials ->
+                            openSavedDashboard(link.dashboard, credentials)
+                            nav.navigate(ROUTE_SESSIONS) { popUpTo(0) }
+                        },
+                        connection = connection,
+                        foreground = { if (connection.state.value != SocketState.Open) app.connection.foregrounded() },
+                        // Once its dashboard is the one on screen, a later switch elsewhere closes the page.
+                        onActive = { readOn = link.dashboard },
+                    )
+                },
+                onClose = { PageLinkBus.consume(request) },
+            )
         }
     }
 
@@ -2182,6 +2248,18 @@ internal fun matchLinkedBot(profile: String, roster: List<BotProfile>): BotProfi
     }
     return renamed.singleOrNull()
 }
+
+/**
+ * Whether a Live Page shortcut's dashboard must be unlocked first: only when it is another dashboard that
+ * asks for App Lock and no call is on (the loader answers a call without switching, so it keeps its screen).
+ */
+internal fun pageShortcutWaitsForUnlock(
+    linkDashboard: String,
+    activeDashboard: String?,
+    target: Credentials?,
+    hasCall: Boolean,
+    needsUnlock: (Credentials) -> Boolean,
+): Boolean = !hasCall && linkDashboard != activeDashboard && target != null && needsUnlock(target)
 
 internal fun widgetOpenError(target: Credentials?, inCall: Boolean, lock: AppLock): String? {
     if (target == null) return tr("Sign in to this widget's dashboard")
