@@ -33,6 +33,10 @@ internal object PhoneAccessGuidance {
         val talkingPrecision: LocationPrecision = LocationPrecision.PRECISE,
         val background: Boolean = false,
         val backgroundPrecision: LocationPrecision = LocationPrecision.AREA,
+        /** Sharing is on but paused until the user resumes it. */
+        val paused: Boolean = false,
+        /** Sharing is on, but bound to another dashboard (or profile), not the one receiving this turn. */
+        val elsewhere: Boolean = false,
     ) {
         val isOn: Boolean get() = talking || background
     }
@@ -48,6 +52,8 @@ internal object PhoneAccessGuidance {
         val locationAllTheTime: Boolean = false,
         val locationSharing: LocationSharing = LocationSharing(),
         val health: Boolean = false,
+        /** Health sharing is on, but bound to another dashboard (or profile), not the one receiving this turn. */
+        val healthElsewhere: Boolean = false,
         /** Whether Health Connect allowed every group the user shares; null while it has not been checked. */
         val healthGroupsAllowed: Boolean? = null,
         val calendar: PhoneCalendarAccess = PhoneCalendarAccess.OFF,
@@ -60,6 +66,8 @@ internal object PhoneAccessGuidance {
         val contacts: Boolean = false,
         val contactsEdit: Boolean = false,
         val contactsAllowed: Boolean = false,
+        /** Android allows writing contacts; picking people needs no permission, editing does. */
+        val contactsWritable: Boolean = false,
         val shortcuts: Boolean = false,
     )
 
@@ -133,6 +141,8 @@ internal object PhoneAccessGuidance {
     private fun locationLine(state: PhoneAccessState): String {
         val sharing = state.locationSharing
         if (!sharing.isOn) return "off — the user turns it on in $LOCATION_PAGE"
+        if (sharing.elsewhere) return "off for this dashboard — sharing is on for another one ($LOCATION_PAGE)"
+        if (sharing.paused) return "paused — the user resumes sharing in $LOCATION_PAGE"
         val parts = buildList {
             if (sharing.talking) add("${precision(sharing.talkingPrecision)} while talking to Hermes")
             if (sharing.background) add("${precision(sharing.backgroundPrecision)} in the background")
@@ -149,7 +159,9 @@ internal object PhoneAccessGuidance {
 
     private fun healthLine(state: PhoneAccessState): String = when {
         !state.health -> "off — the user turns it on in $HEALTH_PAGE"
+        state.healthElsewhere -> "off for this dashboard — sharing is on for another one ($HEALTH_PAGE)"
         state.healthGroupsAllowed == false -> "on, but Health Connect hasn't allowed every group yet ($HEALTH_PAGE)"
+        state.healthGroupsAllowed == null -> "on, but Conduit couldn't check yet whether Health Connect allows every group ($HEALTH_PAGE)"
         else -> "on ($HEALTH_PAGE)"
     }
 
@@ -178,15 +190,15 @@ internal object PhoneAccessGuidance {
             if (state.status) add("battery")
             if (state.focus) add("Focus and Do Not Disturb")
             if (state.alarms) add("alarms and timers")
-            if (state.contacts) add(if (state.contactsEdit) "contacts (read and edit)" else "contacts")
+            if (state.contacts) add(if (state.contactsEdit && state.contactsWritable) "contacts (read and edit)" else "contacts")
             if (state.shortcuts) add("shortcuts")
         }
         if (on.isEmpty()) return "off"
-        val line = on.joinToString(", ")
-        return if (state.contacts && !state.contactsAllowed) {
-            "$line, but Android hasn't allowed contacts access ($PERMISSIONS)"
-        } else {
-            line
+        val warnings = buildList {
+            if (state.contacts && !state.contactsAllowed) add("automatic contact refresh needs Contacts access ($PERMISSIONS)")
+            if (state.contacts && state.contactsEdit && !state.contactsWritable) add("editing contacts needs Contacts access ($PERMISSIONS)")
         }
+        val line = on.joinToString(", ")
+        return if (warnings.isEmpty()) line else "$line, and ${warnings.joinToString("; ")}"
     }
 }

@@ -25,7 +25,7 @@ internal object PhonePermissionCopy {
 
     fun location(): String = tr("Conduit isn't allowed to use location. Allow it in Settings > Permissions.")
 
-    fun screenCapture(): String = tr("Screen capture needs your permission. Tap Start now in the prompt to let Conduit see the screen.")
+    fun screenCapture(): String = tr("Screen capture needs your permission. Start it again and tap Start now in the prompt.")
 
     fun health(): String = tr("Health Connect hasn't allowed every health group yet. Allow them in Settings > Health.")
 }

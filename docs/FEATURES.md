@@ -2947,7 +2947,7 @@ contacts, calendar and location say their own; each points at **Settings >
 Permissions** (**Settings > Health** for Health Connect). **Settings >
 Location**, **Health** and **Calendar & phone** show their own notices while
 sharing is on, and a screen capture you cancel says it needs your permission
-in the prompt.
+and to start it again.
 
 ## Settings home and indexed search
 

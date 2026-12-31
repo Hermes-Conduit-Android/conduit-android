@@ -41,6 +41,7 @@ class PhoneAccessGuidanceTest {
         contacts = true,
         contactsEdit = true,
         contactsAllowed = true,
+        contactsWritable = true,
         shortcuts = true,
     )
 
@@ -203,7 +204,9 @@ class PhoneAccessGuidanceTest {
                 calendarAllowed = false,
                 reminders = true,
                 contacts = true,
+                contactsEdit = true,
                 contactsAllowed = false,
+                contactsWritable = false,
             )
         }
         val guide = send("what's my phone status?")!!
@@ -211,10 +214,42 @@ class PhoneAccessGuidanceTest {
             "- Location: on, precise in the background, but Walking past needs location all the time (Settings > Permissions)",
             "- Health data: on, but Health Connect hasn't allowed every group yet (Settings > Health)",
             "- Calendar: read and add, but Android hasn't allowed calendar access (Settings > Permissions)",
-            "contacts, but Android hasn't allowed contacts access (Settings > Permissions)",
+            "- Phone services: contacts, and automatic contact refresh needs Contacts access (Settings > Permissions); editing contacts needs Contacts access (Settings > Permissions)",
         )) {
             assertTrue(part, guide.contains(part))
         }
+    }
+
+    @Test
+    fun pausedOrOtherDashboardSharingIsNotReportedAsOn() {
+        PhoneAccessGuidance.snapshot = {
+            PhoneAccessGuidance.PhoneAccessState(
+                locationSharing = PhoneAccessGuidance.LocationSharing(talking = true, paused = true),
+                health = true,
+                healthElsewhere = true,
+                healthGroupsAllowed = true,
+            )
+        }
+        val paused = send("where am I?")!!
+        assertTrue(paused.contains("- Location: paused — the user resumes sharing in Settings > Location"))
+        assertTrue(paused.contains("- Health data: off for this dashboard — sharing is on for another one (Settings > Health)"))
+
+        PhoneAccessGuidance.snapshot = {
+            PhoneAccessGuidance.PhoneAccessState(
+                locationSharing = PhoneAccessGuidance.LocationSharing(talking = true, elsewhere = true),
+            )
+        }
+        val elsewhere = send("where am I?")!!
+        assertTrue(elsewhere.contains("- Location: off for this dashboard — sharing is on for another one (Settings > Location)"))
+    }
+
+    @Test
+    fun unknownHealthGrantsAreNotReportedAsAllowed() {
+        PhoneAccessGuidance.snapshot = {
+            PhoneAccessGuidance.PhoneAccessState(health = true, healthGroupsAllowed = null)
+        }
+        val guide = send("what's my health data?")!!
+        assertTrue(guide.contains("- Health data: on, but Conduit couldn't check yet whether Health Connect allows every group (Settings > Health)"))
     }
 
     @Test

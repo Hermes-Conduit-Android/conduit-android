@@ -343,7 +343,7 @@ class AskScreenAndroidTest {
         assertNotNull("The screen capture prompt must open", asked)
         shadowOf(activity).receiveResult(asked!!, Activity.RESULT_CANCELED, null)
         assertEquals(
-            "Screen capture needs your permission. Tap Start now in the prompt to let Conduit see the screen.",
+            "Screen capture needs your permission. Start it again and tap Start now in the prompt.",
             ShadowToast.getTextOfLatestToast(),
         )
         assertTrue("A refused screen capture finishes the activity", activity.isFinishing)
