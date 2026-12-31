@@ -303,6 +303,7 @@ class MiniAppActivity : ComponentActivity() {
             }
             MiniAppDevice.REQUEST_SCAN -> device?.onScanned(data?.getStringExtra(MiniAppScanActivity.EXTRA_CODE))
             MiniAppDevice.REQUEST_CONFIRM -> device?.onConfirmed(resultCode)
+            MiniAppDevice.REQUEST_UNINSTALL -> device?.onUninstalled()
         }
     }
 
