@@ -55,8 +55,7 @@ class MiniAppHomeFeaturesTest {
     )!!
     private val otherSpec: MiniAppSpec = MiniAppParse.parse("""<meta name="conduit-app-id" content="note"><title>Note</title><p>hi</p>""")!!
     private val replies = mutableListOf<JSONObject>()
-    private val tileRequests = mutableListOf<Int>()
-    private var realTileUpdate: ((Context) -> Unit)? = null
+    private val services = mutableListOf<MiniAppTileService>()
     private val saved get() = MiniAppStore.get(context, "timer")!!
     private val wallpaper: WallpaperManager get() = context.getSystemService(WallpaperManager::class.java)
 
@@ -64,17 +63,19 @@ class MiniAppHomeFeaturesTest {
     fun reset() {
         File(context.filesDir, "mini-apps").deleteRecursively()
         replies.clear()
-        tileRequests.clear()
         ShadowWallpaperManager.reset()
         org.robolectric.shadows.ShadowBitmapFactory.reset()
-        realTileUpdate = MiniAppShowcase.requestTileUpdate
-        MiniAppShowcase.requestTileUpdate = { tileRequests += 1 }
     }
 
     @After
     fun cleanUp() {
-        realTileUpdate?.let { MiniAppShowcase.requestTileUpdate = it }
         ShadowWallpaperManager.reset()
+        // A tile service that was listening stops here, so its follower can't wake up in a later test.
+        services.forEach { service ->
+            runCatching { service.onStopListening() }
+            runCatching { service.onDestroy() }
+        }
+        services.clear()
     }
 
     private fun runningApp(): MiniAppActivity {
@@ -124,7 +125,8 @@ class MiniAppHomeFeaturesTest {
         assertEquals(text, reply.getString("text"))
     }
 
-    private fun tileService(): MiniAppTileService = Robolectric.buildService(MiniAppTileService::class.java).create().get()
+    private fun tileService(): MiniAppTileService =
+        Robolectric.buildService(MiniAppTileService::class.java).create().get().also { services += it }
 
     /** A real 2x2 PNG (one flat colour), so BitmapFactory has genuine image bytes to decode. */
     private fun png(): ByteArray = Base64.getDecoder().decode(PNG)
@@ -151,7 +153,6 @@ class MiniAppHomeFeaturesTest {
         assertTrue(replies.single().getJSONObject("value").getBoolean("active"))
         assertEquals(MiniAppTile("3 days", true), MiniAppStore.get(context, "timer")!!.tile)
         assertEquals(MiniAppStore.TileOwner("timer", saved.instance), MiniAppStore.tileOwner(context))
-        assertEquals(1, tileRequests.size)
 
         service.onStartListening()
         assertEquals("3 days", service.qsTile.label.toString())
@@ -246,10 +247,11 @@ class MiniAppHomeFeaturesTest {
         assertTrue(MiniAppStore.setPermission(context, "timer", saved.instance, MiniAppFeature.TILE, false))
         assertNull(MiniAppStore.get(context, "timer")!!.tile)
         assertNull(MiniAppStore.tileOwner(context))
-        assertEquals(2, tileRequests.size)
-        service.onStartListening()
+        // The listening tile follows the store: no second look needed.
+        shadowOf(Looper.getMainLooper()).idle()
         assertEquals(context.getString(R.string.tile_mini_app_label), service.qsTile.label.toString())
         assertEquals(Tile.STATE_INACTIVE, service.qsTile.state)
+        service.onStopListening()
     }
 
     @Test
@@ -265,10 +267,10 @@ class MiniAppHomeFeaturesTest {
         assertTrue(MiniAppActivity.remove(context, saved))
         assertNull(MiniAppStore.get(context, "timer"))
         assertNull(MiniAppStore.tileOwner(context))
-        service.onStartListening()
+        shadowOf(Looper.getMainLooper()).idle()
         assertEquals(context.getString(R.string.tile_mini_app_label), service.qsTile.label.toString())
         assertNull(service.qsTile.subtitle)
-        assertTrue(tileRequests.isNotEmpty())
+        service.onStopListening()
     }
 
     @Test
@@ -344,6 +346,24 @@ class MiniAppHomeFeaturesTest {
         ok(replies.single())
         assertNotNull(wallpaper.shadow().getBitmap(WallpaperManager.FLAG_SYSTEM))
         assertNull(wallpaper.shadow().getBitmap(WallpaperManager.FLAG_LOCK))
+
+        // Line-wrapped base64 is one image too.
+        val wrapped = base64(png()).chunked(20).joinToString("\n")
+        activity.page("""{"id":"2","device":"wallpaper","options":{"image":"${wrapped.replace("\n", "\\n")}"}}""")
+        waitUntil { replies.size == 2 }
+        ok(replies.last())
+    }
+
+    @Test
+    fun aHugeImageIsSampledDownToAFewMegapixels() {
+        assertEquals(1, MiniAppWallpaper.sampleSize(1080, 2400))
+        assertEquals(2, MiniAppWallpaper.sampleSize(4000, 3000))
+        assertEquals(8, MiniAppWallpaper.sampleSize(16384, 16384))
+        for ((width, height) in listOf(16384 to 16384, 12000 to 9000, 4096 to 4096, 100 to 100)) {
+            val sample = MiniAppWallpaper.sampleSize(width, height)
+            val pixels = (width / sample).toLong() * (height / sample)
+            assertTrue("$width x $height at $sample is $pixels", pixels <= MiniAppWallpaper.MAX_PIXELS)
+        }
     }
 
     @Test
@@ -461,20 +481,20 @@ class MiniAppHomeFeaturesTest {
 
     @Test
     fun androidFindsTheTileTheWallpaperAndTheScreensaver() {
-        val tile = services(Intent(TileService.ACTION_QS_TILE)).firstOrNull { it.name == MiniAppTileService::class.java.name }
+        val tile = servicesFor(Intent(TileService.ACTION_QS_TILE)).firstOrNull { it.name == MiniAppTileService::class.java.name }
         assertNotNull("MiniAppTileService must match QS_TILE", tile)
         assertTrue(tile!!.exported)
         assertEquals("android.permission.BIND_QUICK_SETTINGS_TILE", tile.permission)
         assertEquals(R.string.tile_mini_app_label, tile.labelRes)
 
-        val wallpaperService = services(Intent(WallpaperService.SERVICE_INTERFACE))
+        val wallpaperService = servicesFor(Intent(WallpaperService.SERVICE_INTERFACE))
             .firstOrNull { it.name == MiniAppWallpaperService::class.java.name }
         assertNotNull("MiniAppWallpaperService must match WallpaperService", wallpaperService)
         assertTrue(wallpaperService!!.exported)
         assertEquals("android.permission.BIND_WALLPAPER", wallpaperService.permission)
         assertEquals(R.string.wallpaper_label, wallpaperService.labelRes)
 
-        val dream = services(Intent(DreamService.SERVICE_INTERFACE)).firstOrNull { it.name == MiniAppDreamService::class.java.name }
+        val dream = servicesFor(Intent(DreamService.SERVICE_INTERFACE)).firstOrNull { it.name == MiniAppDreamService::class.java.name }
         assertNotNull("MiniAppDreamService must match DreamService", dream)
         assertTrue(dream!!.exported)
         assertEquals("android.permission.BIND_DREAM_SERVICE", dream.permission)
@@ -496,7 +516,7 @@ class MiniAppHomeFeaturesTest {
         view.draw(canvas)
     }
 
-    private fun services(intent: Intent) =
+    private fun servicesFor(intent: Intent) =
         context.packageManager.queryIntentServices(intent.setPackage(context.packageName), ResolveInfoFlags.of(0))
             .mapNotNull { it.serviceInfo }
 

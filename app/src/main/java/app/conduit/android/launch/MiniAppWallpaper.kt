@@ -2,6 +2,7 @@ package app.conduit.android.launch
 
 import android.app.WallpaperManager
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Base64
 import app.conduit.android.data.MiniAppLimits
@@ -14,6 +15,9 @@ import java.util.Locale
 internal object MiniAppWallpaper {
     /** The most base64 text a full-size image takes, so a big one is refused before it is decoded. */
     private const val MAX_TEXT = (MiniAppLimits.MAX_WALLPAPER_BYTES + 2) / 3 * 4
+
+    /** The most pixels a wallpaper may have, so a huge image is sampled down rather than using up memory. */
+    internal const val MAX_PIXELS = 8L * 1024 * 1024
 
     /** Android's flags for a page's `which`: home (the default), lock or both; null for anything else. */
     fun which(name: String): Int? = when (name.trim().lowercase(Locale.US)) {
@@ -32,10 +36,7 @@ internal object MiniAppWallpaper {
         val manager = context.getSystemService(WallpaperManager::class.java)
             ?.takeIf { it.isWallpaperSupported && it.isSetWallpaperAllowed }
             ?: throw MiniAppRefusal(tr("This phone doesn't allow changing the wallpaper"))
-        val data = bytes(image)
-        val bitmap = (if (looksLikeImage(data)) BitmapFactory.decodeByteArray(data, 0, data.size) else null)
-            ?.takeIf { it.width > 0 && it.height > 0 }
-            ?: throw MiniAppRefusal(tr("That image won't work as a wallpaper. Send a JPEG, PNG or WebP."))
+        val bitmap = decode(bytes(image))
         try {
             manager.setBitmap(bitmap, null, true, which)
         } catch (_: IOException) {
@@ -58,17 +59,49 @@ internal object MiniAppWallpaper {
         } else {
             text
         }
-        if (payload.length > MAX_TEXT) {
+        if (payload.count { !it.isWhitespace() } > MAX_TEXT) {
             throw MiniAppRefusal(
                 trf("That image is too big for a wallpaper. Use one under %d MB.", MiniAppLimits.MAX_WALLPAPER_BYTES / (1024 * 1024)),
             )
         }
         if (payload.isEmpty()) throw malformed()
-        return try {
+        val data = try {
             Base64.decode(payload, Base64.DEFAULT)
         } catch (_: IllegalArgumentException) {
             throw malformed()
         }
+        if (data.size > MiniAppLimits.MAX_WALLPAPER_BYTES) {
+            throw MiniAppRefusal(
+                trf("That image is too big for a wallpaper. Use one under %d MB.", MiniAppLimits.MAX_WALLPAPER_BYTES / (1024 * 1024)),
+            )
+        }
+        return data
+    }
+
+    /**
+     * Decodes [data], sampled down to at most [MAX_PIXELS] pixels: the bounds are
+     * read first, so a small file whose picture is enormous can't take the phone's memory.
+     */
+    private fun decode(data: ByteArray): Bitmap {
+        val bad = MiniAppRefusal(tr("That image won't work as a wallpaper. Send a JPEG, PNG or WebP."))
+        if (!looksLikeImage(data)) throw bad
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(data, 0, data.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw bad
+        val options = BitmapFactory.Options().apply { inSampleSize = sampleSize(bounds.outWidth, bounds.outHeight) }
+        val bitmap = try {
+            BitmapFactory.decodeByteArray(data, 0, data.size, options)
+        } catch (_: OutOfMemoryError) {
+            throw MiniAppRefusal(tr("That image is too big for a wallpaper on this phone. Try a smaller one."))
+        }
+        return bitmap?.takeIf { it.width > 0 && it.height > 0 } ?: throw bad
+    }
+
+    /** The power of two to sample an image of [width] by [height] down by, to stay within [MAX_PIXELS]. */
+    internal fun sampleSize(width: Int, height: Int): Int {
+        var sample = 1
+        while ((width / sample).toLong() * (height / sample) > MAX_PIXELS) sample = sample shl 1
+        return sample
     }
 
     private fun malformed() = MiniAppRefusal(tr("Send the wallpaper as an image in base64, or as a data: address"))

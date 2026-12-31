@@ -37,6 +37,7 @@ import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
@@ -455,7 +456,8 @@ class MiniAppDevice(
         MiniAppFeature.PRINT -> controls.print(options)
         MiniAppFeature.PIP -> controls.pip(options)
         MiniAppFeature.TILE -> controls.tile(options)
-        MiniAppFeature.WALLPAPER -> controls.wallpaper(options)
+        // Decoding the picture and handing it to the wallpaper service can take a moment.
+        MiniAppFeature.WALLPAPER -> withContext(Dispatchers.IO) { controls.wallpaper(options) }
         else -> null
     }
 

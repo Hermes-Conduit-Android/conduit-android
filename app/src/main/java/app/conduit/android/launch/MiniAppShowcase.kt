@@ -1,11 +1,9 @@
 package app.conduit.android.launch
 
-import android.content.ComponentName
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Typeface
-import android.service.quicksettings.TileService
 import android.text.TextPaint
 import android.text.TextUtils
 import androidx.compose.ui.graphics.toArgb
@@ -33,12 +31,6 @@ object MiniAppShowcase {
         val id: String? = null,
         val instance: String? = null,
     )
-
-    /** Replaceable in tests: asks Android to have the tile read its label and state again. */
-    @Volatile
-    var requestTileUpdate: (Context) -> Unit = { context ->
-        runCatching { TileService.requestListeningState(context, ComponentName(context, MiniAppTileService::class.java)) }
-    }
 
     /**
      * The app whose tile is showing, or null when none is: the owner has to

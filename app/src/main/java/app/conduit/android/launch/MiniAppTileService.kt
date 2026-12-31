@@ -6,16 +6,46 @@ import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import app.conduit.android.R
+import app.conduit.android.data.MiniAppStore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
 
 /**
  * Quick Settings tile a mini app fills: the label and on/off state the app
  * set ([MiniAppShowcase.owned]), and a tap opens the app. Without one it
- * shows Conduit and opens Conduit.
+ * shows Conduit and opens Conduit. While it is listening (the shade is open)
+ * it follows the app's changes, so a label set then shows at once.
  */
 class MiniAppTileService : TileService() {
     internal var sdkInt: Int = Build.VERSION.SDK_INT
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var watching: Job? = null
 
     override fun onStartListening() {
+        show()
+        watching?.cancel()
+        watching = scope.launch {
+            MiniAppStore.revision.drop(1).collect { show() }
+        }
+    }
+
+    override fun onStopListening() {
+        watching?.cancel()
+        watching = null
+        super.onStopListening()
+    }
+
+    override fun onDestroy() {
+        scope.cancel()
+        super.onDestroy()
+    }
+
+    private fun show() {
         val tile = qsTile ?: return
         val app = MiniAppShowcase.owned(this)
         val label = app?.tile?.label ?: getString(R.string.tile_mini_app_label)

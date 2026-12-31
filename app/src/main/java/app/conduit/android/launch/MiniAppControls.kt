@@ -157,10 +157,7 @@ internal class MiniAppControls(
         if (label.isEmpty()) throw MiniAppRefusal(tr("Say what the tile should show"))
         val active = options.optBoolean("active")
         return when (MiniAppStore.setTile(activity.applicationContext, loaded.id, loaded.instance, MiniAppTile(label, active))) {
-            MiniAppStore.Write.OK -> {
-                MiniAppShowcase.requestTileUpdate(activity)
-                JSONObject().put("label", label).put("active", active)
-            }
+            MiniAppStore.Write.OK -> JSONObject().put("label", label).put("active", active)
             MiniAppStore.Write.GONE -> throw MiniAppRefusal(tr("This app was removed"))
             else -> throw MiniAppRefusal(tr("Couldn't save that. Try again."))
         }
