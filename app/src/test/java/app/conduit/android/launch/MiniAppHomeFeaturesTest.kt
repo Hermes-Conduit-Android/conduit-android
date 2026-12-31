@@ -169,6 +169,22 @@ class MiniAppHomeFeaturesTest {
     }
 
     @Test
+    fun aTileSetWhileListeningShowsWithoutListeningAgain() {
+        val activity = runningApp()
+        allow(MiniAppFeature.TILE)
+        val service = tileService()
+        service.onStartListening()
+        assertEquals(context.getString(R.string.tile_mini_app_label), service.qsTile.label.toString())
+
+        activity.page("""{"id":"1","device":"tile","options":{"label":"3 days","active":true}}""")
+        waitUntil { replies.size == 1 }
+        ok(replies.single())
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals("3 days", service.qsTile.label.toString())
+        assertEquals(Tile.STATE_ACTIVE, service.qsTile.state)
+    }
+
+    @Test
     fun tappingTheTileOpensItsAppAndConduitWithoutOne() {
         val service = tileService()
         service.sdkInt = android.os.Build.VERSION_CODES.TIRAMISU
@@ -330,11 +346,17 @@ class MiniAppHomeFeaturesTest {
         ok(replies.last())
         assertNotNull(wallpaper.shadow().getBitmap(WallpaperManager.FLAG_LOCK))
 
+        // Start from empty slots, so `both` has to set each of them itself.
+        ShadowWallpaperManager.reset()
+        assertNull(wallpaper.shadow().getBitmap(WallpaperManager.FLAG_SYSTEM))
+        assertNull(wallpaper.shadow().getBitmap(WallpaperManager.FLAG_LOCK))
         activity.page("""{"id":"3","device":"wallpaper","options":{"image":"${base64(png())}","which":"both"}}""")
         waitUntil { replies.size == 3 }
         ok(replies.last())
-        assertNotNull(wallpaper.shadow().getBitmap(WallpaperManager.FLAG_SYSTEM))
-        assertNotNull(wallpaper.shadow().getBitmap(WallpaperManager.FLAG_LOCK))
+        val home = wallpaper.shadow().getBitmap(WallpaperManager.FLAG_SYSTEM)
+        val lock = wallpaper.shadow().getBitmap(WallpaperManager.FLAG_LOCK)
+        assertNotNull(home)
+        assertNotNull(lock)
     }
 
     @Test

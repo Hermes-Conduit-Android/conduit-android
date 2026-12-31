@@ -31,21 +31,32 @@ internal object MiniAppWallpaper {
     fun supported(context: Context): Boolean =
         context.getSystemService(WallpaperManager::class.java)?.isWallpaperSupported == true
 
-    /** Sets the wallpaper [which] to the page's [image], or throws why it couldn't. */
-    fun set(context: Context, image: String, which: Int) {
+    /** A wallpaper checked and decoded, ready to be set ([apply]) off the main thread. */
+    class Prepared internal constructor(private val manager: WallpaperManager, private val bitmap: Bitmap, private val which: Int) {
+        /** Sets it, or throws why it couldn't. */
+        fun apply() {
+            try {
+                if (manager.setBitmap(bitmap, null, true, which) == 0) {
+                    throw MiniAppRefusal(tr("Couldn't set the wallpaper. Try again."))
+                }
+            } catch (_: IOException) {
+                throw MiniAppRefusal(tr("Couldn't set the wallpaper. Try again."))
+            } catch (_: SecurityException) {
+                throw MiniAppRefusal(tr("This phone doesn't allow changing the wallpaper"))
+            }
+        }
+    }
+
+    /**
+     * Checks the page's [which] and [image] and decodes the picture, or throws why
+     * it can't be used. The caller sets it once it has checked the permission again.
+     */
+    fun prepare(context: Context, image: String, which: String): Prepared {
         val manager = context.getSystemService(WallpaperManager::class.java)
             ?.takeIf { it.isWallpaperSupported && it.isSetWallpaperAllowed }
             ?: throw MiniAppRefusal(tr("This phone doesn't allow changing the wallpaper"))
-        val bitmap = decode(bytes(image))
-        try {
-            manager.setBitmap(bitmap, null, true, which)
-        } catch (_: IOException) {
-            throw MiniAppRefusal(tr("Couldn't set the wallpaper. Try again."))
-        } catch (_: SecurityException) {
-            throw MiniAppRefusal(tr("This phone doesn't allow changing the wallpaper"))
-        } finally {
-            bitmap.recycle()
-        }
+        val flags = which(which) ?: throw MiniAppRefusal(tr("Choose home, lock or both for the wallpaper"))
+        return Prepared(manager, decode(bytes(image)), flags)
     }
 
     /** The image's bytes: base64, with or without a `data:image/…;base64,` address around it. */
@@ -66,7 +77,7 @@ internal object MiniAppWallpaper {
         }
         if (payload.isEmpty()) throw malformed()
         val data = try {
-            Base64.decode(payload, Base64.DEFAULT)
+            Base64.decode(payload.filterNot(Char::isWhitespace), Base64.DEFAULT)
         } catch (_: IllegalArgumentException) {
             throw malformed()
         }

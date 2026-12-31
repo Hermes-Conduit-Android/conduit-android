@@ -456,8 +456,14 @@ class MiniAppDevice(
         MiniAppFeature.PRINT -> controls.print(options)
         MiniAppFeature.PIP -> controls.pip(options)
         MiniAppFeature.TILE -> controls.tile(options)
-        // Decoding the picture and handing it to the wallpaper service can take a moment.
-        MiniAppFeature.WALLPAPER -> withContext(Dispatchers.IO) { controls.wallpaper(options) }
+        MiniAppFeature.WALLPAPER -> {
+            // Decoding the picture and handing it to the wallpaper service take a moment on IO.
+            val image = withContext(Dispatchers.IO) { controls.wallpaper(options) }
+            // The permission can be taken back (or the app removed) while the picture decodes.
+            lost(feature)?.let { throw MiniAppRefusal(it) }
+            withContext(Dispatchers.IO) { image.apply() }
+            true
+        }
         else -> null
     }
 

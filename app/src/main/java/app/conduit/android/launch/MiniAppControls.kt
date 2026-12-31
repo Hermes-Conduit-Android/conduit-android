@@ -163,13 +163,9 @@ internal class MiniAppControls(
         }
     }
 
-    /** Sets the wallpaper to an image the page sends: its `which` is home (the default), lock or both. */
-    fun wallpaper(options: JSONObject): Boolean {
-        val which = MiniAppWallpaper.which(options.optString("which"))
-            ?: throw MiniAppRefusal(tr("Choose home, lock or both for the wallpaper"))
-        MiniAppWallpaper.set(activity, options.optString("image"), which)
-        return true
-    }
+    /** Checks and decodes the wallpaper the page sends; the device sets it, off the main thread. */
+    fun wallpaper(options: JSONObject): MiniAppWallpaper.Prepared =
+        MiniAppWallpaper.prepare(activity, options.optString("image"), options.optString("which"))
 
     private fun view(raw: String): Intent {
         val uri = Uri.parse(raw.trim())

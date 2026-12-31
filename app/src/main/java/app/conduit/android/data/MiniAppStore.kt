@@ -207,6 +207,8 @@ object MiniAppStore {
         val before = tileOwner(context)
         if (!write(context, record.copy(tile = tile))) return Write.FAILED
         if (!writeTileOwner(context, TileOwner(id, instance))) return Write.FAILED
+        // The tile service reads the owner too, so tell it once the owner is saved.
+        _revision.value++
         // The app that had the tile no longer shows one, even if it is saved again later.
         if (before != null && before != TileOwner(id, instance)) {
             get(context, before.id)?.takeIf { it.instance == before.instance && it.tile != null }
@@ -219,7 +221,11 @@ object MiniAppStore {
     @Synchronized
     fun clearTile(context: Context, id: String, instance: String): Boolean {
         val record = get(context, id)?.takeIf { it.instance == instance }
-        val ownerCleared = if (tileOwner(context) == TileOwner(id, instance)) writeTileOwner(context, null) else true
+        val ownerCleared = if (tileOwner(context) == TileOwner(id, instance)) {
+            writeTileOwner(context, null).also { if (it) _revision.value++ }
+        } else {
+            true
+        }
         if (record?.tile == null) return ownerCleared
         return write(context, record.copy(tile = null)) && ownerCleared
     }
