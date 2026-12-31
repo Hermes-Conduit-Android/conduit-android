@@ -952,6 +952,34 @@ The clipboard, sharing and saving work in the viewer too:
   Turning the Android permission off in Settings, or the switch off here, stops
   it at once.
 
+Sensors and Health Connect work in the viewer too:
+
+- `hermes.device.steps(callback)`, `light`, `pressure`, `heartRate` and
+  `activity` stream events until the page stops them or the app leaves the
+  screen: `{ steps }` since the call started, `{ lux }`, `{ hPa }`, `{ bpm }`,
+  and `{ activity, confidence }` (still, walking, running, on foot, on
+  bicycle, in vehicle, tilting, unknown). Each is its own yes; the step
+  counter and activity recognition ask Android's activity-recognition
+  permission, and the heart-rate sensor asks for body sensors. Activity
+  recognition comes from Google Play services. A phone without the sensor
+  says so, and `hermes.device.features` leaves it out.
+- The accelerometer, gyroscope and compass are the web's own `devicemotion`
+  and `deviceorientation` events, with no permission. The viewer stops
+  calling the page's listeners while the app isn't on screen, and lets them
+  run again when it returns.
+- `hermes.device.healthRead({ types, from, to, grain, background })` reads
+  Health Connect through the same code, units and limits as Conduit's own
+  health sharing: every metric it keeps (steps, `body_mass` for weight and
+  the rest, listed in the agent guide) as day or hour buckets, plus `sleep`
+  nights and `workouts`. A read asks the user once for the app, then Health
+  Connect asks for each data type; only what Health Connect allows is read,
+  and the rest are listed as `refused`. Data from more than 30 days ago is a
+  second yes (Health Connect's history permission), and reading while the
+  app isn't on screen is a third (`background: true`, Health Connect's
+  background permission). Health Connect's own rules for declaring the
+  health data types, and for a mini app reading them, are the same as
+  Conduit's own health sharing.
+
 The first time an app uses one of these, Conduit asks whether to allow it for
 that app, and keeps the answer with the app. Android then asks for its own
 permission if Conduit doesn't have it yet. After **Deny** the call is

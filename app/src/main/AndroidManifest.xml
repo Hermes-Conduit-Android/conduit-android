@@ -30,6 +30,12 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- A Classic or GPT-Live call plays through the loudspeaker or a headset instead of the earpiece, unless you choose the earpiece in Classic. Granted at install. -->
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+
+    <!-- Mini apps: the step counter and what you are doing (walking, still, in a vehicle), only after you turn it on for that app. -->
+    <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
+    <!-- Mini apps: heart-rate readings from a chest strap or watch, only after you turn it on for that app. -->
+    <uses-permission android:name="android.permission.BODY_SENSORS" />
+    <uses-feature android:name="android.hardware.sensor.heartrate" android:required="false" />
     <!-- QR pairing codes on the sign-in screen (images never leave the device) and the
          composer's and mini apps' camera capture: Android denies ACTION_IMAGE_CAPTURE to an app that
          declares CAMERA without holding it, so the capture launch asks for it on first denial. -->

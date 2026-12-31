@@ -74,6 +74,21 @@ with optional server-side deletion. Reviewers can verify the permission
 list at Health Connect → ViewPermissionUsageActivity, which opens
 Conduit.
 
+Mini apps (pages agents write, run in Conduit's own viewer) can also read
+Health Connect after a per-app yes and Health Connect's own per-type grant,
+for reading only. `WRITE_*` permissions are not requested.
+
+### Activity recognition and body sensors (`ACTIVITY_RECOGNITION`, `BODY_SENSORS`)
+
+**Use:** a mini app can show the user's step count, what they are doing
+(walking, still, in a vehicle) or their heart rate from a chest strap or
+watch while it is open, only after the user allows that one app in
+Settings > Mini apps, and Android asks for the permission after that. The
+step counter and activity recognition use `ACTIVITY_RECOGNITION`; the
+heart-rate sensor uses `BODY_SENSORS` and is left out on a phone without
+it. Nothing here is sent anywhere by Conduit; the mini app's page runs on
+the phone and can use the internet, and the prompt says so.
+
 ### Full-screen intent (`USE_FULL_SCREEN_INTENT`)
 
 **Core calling feature.** Hermes can call the user; Conduit rings through

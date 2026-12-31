@@ -97,6 +97,12 @@ class MiniAppActivity : Activity() {
     /** Saving, sharing and what was shared to this app, for the page's bridge calls. */
     private var files: MiniAppFiles? = null
 
+    /** Health Connect's permission screen, for `hermes.device.healthRead`. */
+    private var healthBackend: MiniAppHealth.Backend? = null
+
+    /** True while the app is off screen, so `devicemotion` and `deviceorientation` stay quiet. */
+    private var motionPaused = false
+
     /** When the user last touched the page; reading the clipboard needs a recent tap. */
     private var lastTap = -TAP_MS
 
@@ -125,6 +131,8 @@ class MiniAppActivity : Activity() {
         loaded = record
         readShare(intent)
         files = MiniAppFiles(this, record) { device?.filesBlocked() }
+        val health = newHealthBackend(this)
+        healthBackend = health
         @Suppress("DEPRECATION")
         setTaskDescription(ActivityManager.TaskDescription(record.spec.title, icon(record), iconColor(record)))
         device = MiniAppDevice(
@@ -133,6 +141,7 @@ class MiniAppActivity : Activity() {
             tapped = { SystemClock.elapsedRealtime() - lastTap <= TAP_MS },
             sharedIn = { files?.sharedPayload(sharedText, sharedUris) },
             files = { files },
+            healthBackend = { health },
         )
         val view = buildWebView(record)
         webView = view
@@ -152,6 +161,8 @@ class MiniAppActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
+        motionPaused = false
+        pauseMotion(false)
         device?.comeBack()
     }
 
@@ -161,8 +172,15 @@ class MiniAppActivity : Activity() {
     }
 
     override fun onStop() {
+        motionPaused = true
+        pauseMotion(true)
         device?.leave()
         super.onStop()
+    }
+
+    /** Stops the page's `devicemotion` and `deviceorientation` listeners while the app isn't shown. */
+    private fun pauseMotion(paused: Boolean) {
+        webView?.evaluateJavascript("window.${MiniAppParse.PAUSE_MOTION}&&window.${MiniAppParse.PAUSE_MOTION}($paused)", null)
     }
 
     /**
@@ -329,6 +347,7 @@ class MiniAppActivity : Activity() {
             MiniAppFiles.REQUEST_SAVE -> files?.onSaveResult(resultCode, data)
             MiniAppDevice.REQUEST_SCAN -> device?.onScanned(data?.getStringExtra(MiniAppScanActivity.EXTRA_CODE))
             MiniAppDevice.REQUEST_FOLDER -> device?.onFolderPicked(if (resultCode == RESULT_OK) data?.data else null)
+            HealthConnectBackend.REQUEST_HEALTH -> healthBackend?.onScreenClosed()
         }
     }
 
@@ -448,6 +467,11 @@ class MiniAppActivity : Activity() {
                 finishAndRemoveTask()
                 return true
             }
+
+            override fun onPageFinished(view: WebView, url: String?) {
+                // A page that loaded while the app was off screen starts with its motion listeners on.
+                if (motionPaused) pauseMotion(true)
+            }
         }
         loadApp(this, record)
     }
@@ -485,6 +509,10 @@ class MiniAppActivity : Activity() {
 
     companion object {
         const val BRIDGE = "ConduitMiniApp"
+
+        /** Reads Health Connect for this app; replaceable in tests. */
+        @Volatile
+        internal var newHealthBackend: (Activity) -> MiniAppHealth.Backend = { HealthConnectBackend(it) }
         private const val HOST = "mini-app"
         private const val SHORTCUT_PREFIX = "mini-app:"
         private const val ICON_PX = 216

@@ -6,6 +6,7 @@ import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.location.Location
@@ -23,6 +24,8 @@ import app.conduit.android.data.MiniAppStore
 import app.conduit.android.data.MiniAppStore.Slot
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
+import app.conduit.android.health.HealthAvailability
+import app.conduit.android.health.HealthController
 import app.conduit.android.location.LocationFixProvider
 import app.conduit.android.location.LocationPrecisionRules
 import kotlin.coroutines.resume
@@ -52,6 +55,9 @@ import org.json.JSONObject
  * microphone, so a page that keeps one on after the user left is loaded again
  * ([reload]).
  */
+/** A feature that failed in a way the page should read as its Error. */
+internal class PhoneException(message: String) : Exception(message)
+
 internal class MiniAppDevice(
     private val activity: Activity,
     private val loaded: MiniAppRecord,
@@ -62,6 +68,8 @@ internal class MiniAppDevice(
     private val sharedIn: () -> JSONObject? = { null },
     /** The open app's files: media lists, the chosen folder and all files. */
     private val files: () -> MiniAppFiles? = { null },
+    /** What reads Health Connect for this app; replaceable in tests. */
+    private val healthBackend: () -> MiniAppHealth.Backend = { HealthConnectBackend(activity) },
 ) {
     /** What one call of the page started. [start] gives what stops it, or null when the phone can't do it now. */
     private class Running(
@@ -73,13 +81,14 @@ internal class MiniAppDevice(
         var stop: (() -> Unit)? = null
     }
 
-    /** A one-off feature that failed in a way the page should read as its Error. */
-    private class PhoneException(message: String) : Exception(message)
-
     private val calls = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val asking = Mutex()
     private val running = mutableListOf<Running>()
     private val capture = MiniAppCapture(activity)
+    private val sensors = MiniAppSensors(activity)
+    private val health: MiniAppHealth by lazy {
+        MiniAppHealth(activity, healthBackend(), { inFront }, { feature -> asking.withLock { refusal(feature) } })
+    }
     private var inFront = false
     private var androidAnswer: CancellableContinuation<Unit>? = null
     private var scanned: CancellableContinuation<String?>? = null
@@ -230,9 +239,9 @@ internal class MiniAppDevice(
     private suspend fun refusal(feature: MiniAppFeature): String? {
         var askedAndroid = false
         while (true) {
-            if (!inFront) return tr("Open the app, then try again")
+            if (!inFront && !offScreen(feature)) return tr("Open the app, then try again")
             unusable()?.let { return it }
-            if (feature in lacking(activity)) return tr("This phone has no camera")
+            missing(activity, feature)?.let { return it }
             if (feature == MiniAppFeature.ALL_FILES) allFilesRefusal()?.let { return it }
             when (answer(feature)) {
                 false -> return notAllowed()
@@ -251,7 +260,10 @@ internal class MiniAppDevice(
         }
     }
 
-    /** Why the app may no longer use a [feature] it was allowed, or null. */
+    /** Health reads may go on off screen, but only with the user's separate yes. */
+    private fun offScreen(feature: MiniAppFeature) = feature in HEALTH && answer(MiniAppFeature.HEALTH_BACKGROUND) == true
+
+    /** Why the page may no longer use a [feature] it was allowed, or null. */
     private fun lost(feature: MiniAppFeature): String? = unusable() ?: if (answer(feature) == true) null else notAllowed()
 
     /** Why the app may use nothing at all now, or null. */
@@ -276,6 +288,8 @@ internal class MiniAppDevice(
         MiniAppFeature.MICROPHONE -> tr("Conduit needs microphone access for this. You can allow it in Settings.")
         MiniAppFeature.MEDIA -> tr("Conduit needs access to your photos, video and music for this. You can allow it in Settings.")
         MiniAppFeature.ALL_FILES -> tr("Conduit needs access to your files for this. You can allow it in Settings.")
+        MiniAppFeature.STEPS, MiniAppFeature.ACTIVITY -> tr("Conduit needs activity recognition for this. You can allow it in Settings.")
+        MiniAppFeature.HEART_RATE -> tr("Conduit needs body sensors access for this. You can allow it in Settings.")
         else -> tr("Conduit needs location access for this. You can allow it in Settings.")
     }
 
@@ -324,6 +338,7 @@ internal class MiniAppDevice(
         MiniAppFeature.MEDIA -> JSONObject().put("items", files()?.mediaItems(options.optString("kind")) ?: JSONArray())
         MiniAppFeature.FOLDER -> folder()
         MiniAppFeature.ALL_FILES -> null
+        MiniAppFeature.HEALTH_READ -> health.read(options)
         else -> null
     }
 
@@ -422,9 +437,11 @@ internal class MiniAppDevice(
         }
         MiniAppFeature.LOCATION -> LocationFixProvider(activity).watch(precise = false, APPROXIMATE_EVERY_MS) { send(position(it, precise = false)) }
         MiniAppFeature.PRECISE_LOCATION -> LocationFixProvider(activity).watch(precise = true, PRECISE_EVERY_MS) { send(position(it, precise = true)) }
+        MiniAppFeature.STEPS, MiniAppFeature.LIGHT, MiniAppFeature.PRESSURE, MiniAppFeature.HEART_RATE, MiniAppFeature.ACTIVITY -> sensors.start(feature, send)
         MiniAppFeature.SCAN, MiniAppFeature.CAMERA, MiniAppFeature.MICROPHONE,
         MiniAppFeature.CLIPBOARD_READ, MiniAppFeature.CLIPBOARD_WRITE, MiniAppFeature.SHARE_IN,
-        MiniAppFeature.MEDIA, MiniAppFeature.FOLDER, MiniAppFeature.ALL_FILES -> error("$feature isn't started here")
+        MiniAppFeature.MEDIA, MiniAppFeature.FOLDER, MiniAppFeature.ALL_FILES,
+        MiniAppFeature.HEALTH_READ, MiniAppFeature.HEALTH_HISTORY, MiniAppFeature.HEALTH_BACKGROUND -> error("$feature isn't started here")
     }
 
     private fun setBrightness(level: Float) {
@@ -457,8 +474,7 @@ internal class MiniAppDevice(
             Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager()
         }
 
-        /**
-         * Android's permissions for a feature. One of them is enough: Android's
+        /** Android's permissions for a feature. One of them is enough: Android's
          * own question offers only the approximate location too. The media ones
          * are separate on Android 13 and newer; before that one storage permission covers them.
          */
@@ -467,6 +483,10 @@ internal class MiniAppDevice(
             MiniAppFeature.MICROPHONE -> listOf(Manifest.permission.RECORD_AUDIO)
             MiniAppFeature.LOCATION -> listOf(Manifest.permission.ACCESS_COARSE_LOCATION)
             MiniAppFeature.PRECISE_LOCATION -> listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+            MiniAppFeature.STEPS, MiniAppFeature.ACTIVITY ->
+                // Android 10 and newer ask before a step counter or activity recognition; before that there is nothing to ask.
+                if (Build.VERSION.SDK_INT >= 29) listOf(Manifest.permission.ACTIVITY_RECOGNITION) else null
+            MiniAppFeature.HEART_RATE -> listOf(Manifest.permission.BODY_SENSORS)
             MiniAppFeature.MEDIA -> if (Build.VERSION.SDK_INT >= 33) {
                 listOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO, Manifest.permission.READ_MEDIA_AUDIO)
             } else {
@@ -477,9 +497,34 @@ internal class MiniAppDevice(
             else -> null
         }
 
+        /** Health Connect's own yeses for one app: reading, older history and reading off screen. */
+        internal val HEALTH = setOf(MiniAppFeature.HEALTH_READ, MiniAppFeature.HEALTH_HISTORY, MiniAppFeature.HEALTH_BACKGROUND)
+
+        /** True when Health Connect can be read on this phone; replaceable in tests. */
+        @Volatile
+        internal var healthReady: (Context) -> Boolean = ::healthAvailable
+
+        internal fun healthAvailable(context: Context): Boolean =
+            runCatching { HealthController.readAvailability(context) == HealthAvailability.AVAILABLE }.getOrDefault(false)
+
         /** What `hermes.device` can't offer on this phone. */
-        fun lacking(activity: Activity): Set<MiniAppFeature> =
-            if (activity.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)) emptySet() else setOf(MiniAppFeature.SCAN)
+        fun lacking(activity: Activity): Set<MiniAppFeature> = buildSet {
+            if (!activity.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)) add(MiniAppFeature.SCAN)
+            addAll(MiniAppSensors.lacking(activity))
+            if (!healthReady(activity)) addAll(HEALTH)
+        }
+
+        /** Why this phone can't do [feature] at all, or null when it can. */
+        internal fun missing(context: Context, feature: MiniAppFeature): String? = when (feature) {
+            MiniAppFeature.SCAN -> if (context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)) null else tr("This phone has no camera")
+            in HEALTH -> when {
+                healthReady(context) -> null
+                runCatching { HealthController.readAvailability(context) }.getOrNull() == HealthAvailability.NEEDS_INSTALL_OR_UPDATE ->
+                    tr("Health Connect needs an update. Update it, then try again.")
+                else -> tr("This phone has no Health Connect")
+            }
+            else -> MiniAppSensors.missing(context, feature)
+        }
 
         /** [at] as the web's GeolocationPosition. Without [precise], as rough as the area Conduit shares with Hermes. */
         internal fun position(at: Location, precise: Boolean): JSONObject {

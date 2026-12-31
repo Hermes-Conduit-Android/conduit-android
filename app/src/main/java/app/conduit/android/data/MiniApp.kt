@@ -80,6 +80,16 @@ enum class MiniAppFeature(val id: String, val web: Boolean = false, val oneOff: 
     MEDIA("media", oneOff = true, sensitive = true),
     FOLDER("folder", oneOff = true, sensitive = true),
     ALL_FILES("allFiles", oneOff = true, sensitive = true),
+    STEPS("steps"),
+    LIGHT("light"),
+    PRESSURE("pressure"),
+    HEART_RATE("heartRate"),
+    ACTIVITY("activity"),
+    HEALTH_READ("healthRead", oneOff = true, sensitive = true),
+    /** Reading Health Connect data from more than 30 days ago, asked for by [HEALTH_READ]. */
+    HEALTH_HISTORY("healthHistory", sensitive = true),
+    /** Reading Health Connect data while the app isn't on screen, asked for by [HEALTH_READ]. */
+    HEALTH_BACKGROUND("healthBackground", sensitive = true),
     ;
 
     /** What the user allows, in the question and next to its switch in Settings. */
@@ -96,7 +106,21 @@ enum class MiniAppFeature(val id: String, val web: Boolean = false, val oneOff: 
         MEDIA -> tr("See all your photos, videos and music")
         FOLDER -> tr("Use a folder you choose")
         ALL_FILES -> tr("Use all files on this phone")
+        STEPS -> tr("See your step count")
+        LIGHT -> tr("See the light level")
+        PRESSURE -> tr("See the air pressure")
+        HEART_RATE -> tr("See your heart rate")
+        ACTIVITY -> tr("See whether you are walking, running or still")
+        HEALTH_READ -> tr("Read your health data")
+        HEALTH_HISTORY -> tr("Read health data from more than 30 days ago")
+        HEALTH_BACKGROUND -> tr("Read your health data while the app isn't on screen")
     }
+
+    /**
+     * Whether `hermes.device.<id>` is a call. The web's own APIs need none of
+     * its own, and the extra health yeses are asked for by [HEALTH_READ].
+     */
+    val callable: Boolean get() = !web && this != HEALTH_HISTORY && this != HEALTH_BACKGROUND
 }
 
 object MiniAppParse {
@@ -220,6 +244,24 @@ object MiniAppParse {
     /** The page's answer to whether it opened the file input itself ([bridgeScript]). */
     const val PICKED = "ConduitPicked"
 
+    /** Stops `devicemotion` and `deviceorientation` listeners from being called while the app isn't shown. */
+    const val PAUSE_MOTION = "ConduitPauseMotion"
+
+    /**
+     * The viewer pauses the motion listeners while the app is off screen
+     * ([PAUSE_MOTION]): the accelerometer, gyroscope and compass are the page's
+     * own web APIs, so nothing else would stop them.
+     */
+    private val MOTION_PAUSE = """
+        var mp=false,sw=new WeakMap(),ae=EventTarget.prototype.addEventListener,re=EventTarget.prototype.removeEventListener;
+        function mo(t){return t==='devicemotion'||t==='deviceorientation';}
+        EventTarget.prototype.addEventListener=function(t,f,o){if(!mo(t)||typeof f!=='function')return ae.apply(this,arguments);
+        var w=function(e){if(!mp)return f.call(this,e);},m=sw.get(f)||[];m.push([this,t,w]);sw.set(f,m);return ae.call(this,t,w,o);};
+        EventTarget.prototype.removeEventListener=function(t,f,o){var m=sw.get(f);if(mo(t)&&m){for(var i=0;i<m.length;i++){if(m[i][0]===this&&m[i][1]===t){var w=m[i][2];m.splice(i,1);return re.call(this,t,w,o);}}}
+        return re.apply(this,arguments);};
+        window.$PAUSE_MOTION=function(p){mp=p;};
+    """.trimIndent().replace("\n", "")
+
     const val NO_FORMS = """<meta http-equiv="Content-Security-Policy" content="form-action 'none'">"""
 
     /**
@@ -258,14 +300,15 @@ object MiniAppParse {
     private fun bridgeScript(bridgeName: String, lacking: Set<MiniAppFeature>): String = """
         (function(){var n=0,w={};var b=window.$bridgeName;
         if(b){b.onmessage=function(e){var m;try{m=JSON.parse(e.data);}catch(x){return;}var p=w[m.id];if(!p)return;
-        if(m.event){p[2](m.event);return;}
+        if(m.event){if(p[2])p[2](m.event);return;}
         if(!m.ok||!p[2])delete w[m.id];
         if(!m.ok){var x=new Error(m.text);x.code=m.code;(p[3]||p[1])(x);return;}
         p[0](m.stops?function(){delete w[m.id];b.postMessage(JSON.stringify({stop:m.id}));}:'value' in m?m.value:m.text);};}
         ${MiniAppPhotos.SCRIPT}
         function send(m,got,lost){return new Promise(function(res,rej){if(!b){rej(new Error("This phone's WebView is too old for this"));return;}m.id=String(++n);w[m.id]=[res,rej,got,lost];b.postMessage(JSON.stringify(m));});}
-        var d={},f=[${ids(MiniAppFeature.entries.filter { !it.web })}],no=[${ids(lacking)}];
-        f.forEach(function(k){d[k]=function(o){return send({device:k,options:o});};});d.features=Object.freeze(b?f.filter(function(k){return no.indexOf(k)<0;}):[]);
+        var d={},f=[${ids(MiniAppFeature.entries.filter { it.callable })}],no=[${ids(lacking.filter { it.callable })}];
+        f.forEach(function(k){d[k]=function(a,on){var o=a;if(typeof a==='function'){on=a;o=undefined;}return send({device:k,options:o},typeof on==='function'?function(e){on(e);}:undefined);};});d.features=Object.freeze(b?f.filter(function(k){return no.indexOf(k)<0;}):[]);
+        $MOTION_PAUSE
         $GEOLOCATION
         window.hermes=Object.freeze({device:Object.freeze(d),files:Object.freeze({save:saveFile,folder:folderOpen,media:mediaOpen,allFiles:allOpen}),shared:sharedIn,maxImages:${MiniAppPhotos.MAX_PHOTOS},ask:function(prompt,o){var m={prompt:String(prompt)};if(!o||o.images==null)return send(m);return photos(o).then(function(l){m.images=l;return send(m);});}});
         var at=0;function own(e){if(e&&e.type==='file')at=Date.now();}

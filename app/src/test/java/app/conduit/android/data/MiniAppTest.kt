@@ -168,11 +168,28 @@ class MiniAppTest {
     @Test
     fun thePageLearnsWhatThisPhoneLacks() {
         val all = MiniAppParse.withBridge("<p>x</p>", "B")
-        assertTrue("f=['brightness','scan','clipboardRead','clipboardWrite','shareIn','media','folder','allFiles'],no=[];" in all)
+        assertTrue("f=['brightness','scan','clipboardRead','clipboardWrite','shareIn','media','folder','allFiles','steps','light','pressure','heartRate','activity','healthRead'],no=[];" in all)
         assertFalse("delete window.BarcodeDetector" in all)
         val less = MiniAppParse.withBridge("<p>x</p>", "B", lacking = setOf(MiniAppFeature.SCAN), barcodeDetector = false)
-        assertTrue("f=['brightness','scan','clipboardRead','clipboardWrite','shareIn','media','folder','allFiles'],no=['scan'];" in less)
+        assertTrue("f=['brightness','scan','clipboardRead','clipboardWrite','shareIn','media','folder','allFiles','steps','light','pressure','heartRate','activity','healthRead'],no=['scan'];" in less)
         assertTrue("<script>delete window.BarcodeDetector;(function" in less)
+    }
+
+    @Test
+    fun theBridgeCarriesSensorsAndHealthAndPausesMotionOffScreen() {
+        val bridged = MiniAppParse.withBridge("<p>x</p>", "B")
+        // A stream takes a callback, and every call takes its options; the health history and background yeses are asked by healthRead.
+        assertTrue("d[k]=function(a,on){" in bridged)
+        assertTrue("if(p[2])p[2](m.event)" in bridged)
+        for (name in listOf("steps", "light", "pressure", "heartRate", "activity", "healthRead")) assertTrue("$name is in the bridge", "'$name'" in bridged)
+        assertFalse("'healthHistory'" in bridged)
+        assertFalse("'healthBackground'" in bridged)
+        // The accelerometer, gyroscope and compass are the page's own web events: they stop when the app is off screen.
+        assertTrue("window.${MiniAppParse.PAUSE_MOTION}=function(p){mp=p;}" in bridged)
+        assertTrue("t==='devicemotion'||t==='deviceorientation'" in bridged)
+        // A page on a WebView too old for the bridge must still parse the script: no optional chaining.
+        assertFalse("?." in bridged)
+        assertFalse("??" in bridged)
     }
 
     @Test
