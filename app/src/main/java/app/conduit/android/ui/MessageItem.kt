@@ -105,6 +105,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.conduit.android.data.Attachment
 import app.conduit.android.data.AttachmentKind
 import app.conduit.android.data.AttachmentTypePolicy
+import app.conduit.android.data.BotMentions
 import app.conduit.android.data.BotWorkCall
 import app.conduit.android.data.BotWorkLink
 import app.conduit.android.data.BotWorkLinks
@@ -667,6 +668,8 @@ private fun UserBubble(
     val ownText = remember(message.text) { ChatGuidance.strippingAnnotation(message.text) }
     val reply = remember(ownText) { ReplyQuoteEnvelope.parse(ownText) }
     val displayText = reply?.message?.let(ChatGuidance::strippingAnnotation) ?: ownText
+    // Editing starts from the user's words, so the note about a tagged bot is added once when it is sent again.
+    val editText = remember(displayText) { shownUserText(displayText) }
     val bubbleShape = RoundedCornerShape(ConduitRadius.UserBubble)
     val isSteer = message.displayKind == "steer"
 
@@ -810,7 +813,7 @@ private fun UserBubble(
             onReact = {},
             onCopy = { copyMessageText(context, displayText) },
             onQuote = { onQuote(displayText) },
-            onEditAndResend = { onEditAndResend(displayText) },
+            onEditAndResend = { onEditAndResend(editText) },
             pinned = pinned,
         )
     }
@@ -1561,6 +1564,10 @@ private fun toolCategoryVisual(rawName: String): Pair<ImageVector, Color> {
         else -> Icons.Rounded.Build to ConduitColors.TextSecondary
     }
 }
+
+/** The user's own words: the format guide comes last in a sent message, then the note about a tagged bot. */
+private fun shownUserText(text: String): String =
+    BotMentions.strippingAnnotation(ChatGuidance.strippingAnnotation(text))
 
 private fun copyMessageText(context: android.content.Context, text: String, markdown: Boolean = true) {
     val clipboard = context.getSystemService(ClipboardManager::class.java)
