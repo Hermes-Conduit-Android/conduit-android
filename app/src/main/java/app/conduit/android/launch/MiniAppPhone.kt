@@ -97,7 +97,8 @@ internal class MiniAppPhone(private val activity: Activity) {
             }
         }
         // The incoming-text broadcast comes from the phone process, so it must be exported; the sender permission keeps other apps out.
-        activity.registerReceiver(
+        ContextCompat.registerReceiver(
+            activity,
             receiver,
             IntentFilter(Telephony.Sms.Intents.SMS_RECEIVED_ACTION),
             Manifest.permission.BROADCAST_SMS,
