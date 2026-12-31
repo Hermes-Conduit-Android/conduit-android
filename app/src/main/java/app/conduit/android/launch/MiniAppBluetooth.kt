@@ -1,0 +1,658 @@
+package app.conduit.android.launch
+
+import android.app.Activity
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothGatt
+import android.bluetooth.BluetoothGattCallback
+import android.bluetooth.BluetoothGattCharacteristic
+import android.bluetooth.BluetoothGattDescriptor
+import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothProfile
+import android.bluetooth.BluetoothStatusCodes
+import android.bluetooth.le.AdvertiseCallback
+import android.bluetooth.le.AdvertiseData
+import android.bluetooth.le.AdvertiseSettings
+import android.bluetooth.le.ScanCallback
+import android.bluetooth.le.ScanFilter
+import android.bluetooth.le.ScanResult
+import android.bluetooth.le.ScanSettings
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.ParcelUuid
+import android.os.SystemClock
+import androidx.core.content.ContextCompat
+import app.conduit.android.data.tr
+import app.conduit.android.data.trf
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.coroutines.resume
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * Bluetooth for one open mini app, from `hermes.device.bluetoothScan`,
+ * `bluetoothConnect`, `bluetoothNotify` and `bluetoothAdvertise`: looking for
+ * nearby devices, and connecting to the one device the user picks from the
+ * list Conduit shows. On that device the app can read and write GATT
+ * characteristics, hear notifications, pair it, and exchange data over a
+ * classic (RFCOMM) socket. Android's BLUETOOTH_SCAN, _CONNECT and _ADVERTISE
+ * permissions are asked for after Conduit's question (location and the
+ * install permissions before Android 12).
+ */
+internal class MiniAppBluetooth(
+    private val activity: Activity,
+    private val appTitle: String,
+    /** Asks the user to pick: with no [names], Allow or Cancel; otherwise the index chosen, or -1. */
+    private val pickDevice: suspend (title: String, message: String, names: List<String>) -> Int,
+) {
+    private val main = Handler(Looper.getMainLooper())
+
+    /** The one device the user picked for this page. */
+    private var picked: BluetoothDevice? = null
+
+    /** Addresses this page's scans have seen, for the picker. */
+    private val seen = LinkedHashMap<String, String?>()
+
+    private var session: Session? = null
+
+    /** One GATT connection and what it is waiting for. */
+    private class Session(val device: BluetoothDevice) {
+        val ready = CompletableDeferred<Session>()
+        var gatt: BluetoothGatt? = null
+        var read: CompletableDeferred<ByteArray>? = null
+        var write: CompletableDeferred<Int>? = null
+        var subscribed: CompletableDeferred<Int>? = null
+        var notify: ((ByteArray) -> Unit)? = null
+
+        fun fail(message: String) {
+            val refusal = MiniAppRefusal(message)
+            if (!ready.isCompleted) ready.completeExceptionally(refusal)
+            read?.completeExceptionally(refusal)
+            write?.completeExceptionally(refusal)
+            subscribed?.completeExceptionally(refusal)
+        }
+
+        fun callback() = object : BluetoothGattCallback() {
+            override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
+                if (newState == BluetoothProfile.STATE_CONNECTED) {
+                    if (!runCatching { gatt.discoverServices() }.getOrDefault(false)) {
+                        fail(tr("Couldn't read the device's services."))
+                    }
+                } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
+                    fail(tr("The Bluetooth device disconnected."))
+                }
+            }
+
+            override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
+                if (status == BluetoothGatt.GATT_SUCCESS) ready.complete(this@Session)
+                else fail(tr("Couldn't read the device's services."))
+            }
+
+            override fun onCharacteristicRead(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray, status: Int) {
+                if (status == BluetoothGatt.GATT_SUCCESS) read?.complete(value)
+                else read?.completeExceptionally(MiniAppRefusal(tr("The Bluetooth device didn't give that.")))
+            }
+
+            @Deprecated("Deprecated in Android 13")
+            override fun onCharacteristicRead(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
+                if (Build.VERSION.SDK_INT >= 33) return
+                if (status == BluetoothGatt.GATT_SUCCESS) read?.complete(characteristic.value ?: ByteArray(0))
+                else read?.completeExceptionally(MiniAppRefusal(tr("The Bluetooth device didn't give that.")))
+            }
+
+            override fun onCharacteristicWrite(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
+                if (status == BluetoothGatt.GATT_SUCCESS) write?.complete(status)
+                else write?.completeExceptionally(MiniAppRefusal(tr("The Bluetooth device didn't take that.")))
+            }
+
+            override fun onDescriptorWrite(gatt: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) {
+                if (status == BluetoothGatt.GATT_SUCCESS) subscribed?.complete(status)
+                else subscribed?.completeExceptionally(MiniAppRefusal(tr("The Bluetooth device didn't allow that.")))
+            }
+
+            override fun onCharacteristicChanged(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray) {
+                notify?.invoke(value)
+            }
+
+            @Deprecated("Deprecated in Android 13")
+            override fun onCharacteristicChanged(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic) {
+                if (Build.VERSION.SDK_INT >= 33) return
+                notify?.invoke(characteristic.value ?: ByteArray(0))
+            }
+        }
+    }
+
+    // ---- Scanning
+
+    fun scan(options: JSONObject, send: (JSONObject) -> Unit): () -> Unit {
+        val adapter = requireEnabled()
+        val scanner = adapter.bluetoothLeScanner ?: throw MiniAppRefusal(tr("Turn Bluetooth on, then try again."))
+        val filters = filters(options)
+        val settings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build()
+        val closed = AtomicBoolean(false)
+        val reported = mutableMapOf<String, Pair<String?, Long>>()
+        val callback = object : ScanCallback() {
+            override fun onScanResult(callbackType: Int, result: ScanResult) = report(result)
+
+            override fun onBatchScanResults(results: MutableList<ScanResult>) = results.forEach(::report)
+
+            private fun report(result: ScanResult) {
+                if (closed.get()) return
+                val device = result.device ?: return
+                val address = runCatching { device.address }.getOrNull()?.takeIf { it.isNotEmpty() } ?: return
+                val name = runCatching { device.name }.getOrNull()
+                val now = SystemClock.elapsedRealtime()
+                val before = reported[address]
+                if (before != null && before.first == name && now - before.second < REPORT_EVERY_MS) return
+                reported[address] = name to now
+                seen[address] = name
+                emit(send) { it.put("id", address).put("name", name ?: JSONObject.NULL).put("rssi", result.rssi) }
+            }
+        }
+        try {
+            scanner.startScan(filters, settings, callback)
+        } catch (_: SecurityException) {
+            throw MiniAppRefusal(permissionRefused)
+        } catch (_: IllegalArgumentException) {
+            throw MiniAppRefusal(tr("Bluetooth couldn't look for devices."))
+        }
+        return {
+            if (closed.compareAndSet(false, true)) runCatching { scanner.stopScan(callback) }
+        }
+    }
+
+    private fun filters(options: JSONObject): List<ScanFilter> {
+        val given = options.optJSONArray("services") ?: return emptyList()
+        return List(given.length()) { index ->
+            val service = uuid(given.optString(index))
+            ScanFilter.Builder().setServiceUuid(ParcelUuid(service)).build()
+        }
+    }
+
+    // ---- Picking and connecting
+
+    suspend fun connect(options: JSONObject): JSONObject = when (val op = options.optString("op").ifEmpty { "services" }) {
+        "pick" -> pick(options)
+        "paired" -> paired()
+        "pair" -> pair()
+        "services" -> {
+            pickedOrRefuse(options.optString("id").takeIf { it.isNotEmpty() })
+            val session = openSession()
+            describe(session.gatt ?: throw MiniAppRefusal(tr("The Bluetooth device disconnected.")))
+        }
+        "read" -> {
+            pickedOrRefuse(options.optString("id").takeIf { it.isNotEmpty() })
+            val encoding = MiniAppNet.encodingOf(options)
+            val session = openSession()
+            val characteristic = find(session, options)
+            JSONObject().put("data", MiniAppNet.encode(read(session, characteristic), encoding))
+        }
+        "write" -> {
+            pickedOrRefuse(options.optString("id").takeIf { it.isNotEmpty() })
+            val encoding = MiniAppNet.encodingOf(options)
+            val bytes = MiniAppNet.decode(options.optString("data"), encoding)
+            val session = openSession()
+            val characteristic = find(session, options)
+            write(session, characteristic, bytes, withResponse = options.optBoolean("withResponse", true))
+            JSONObject().put("written", bytes.size)
+        }
+        "disconnect" -> {
+            closeSession()
+            JSONObject().put("disconnected", true)
+        }
+        "classic" -> {
+            pickedOrRefuse(options.optString("id").takeIf { it.isNotEmpty() })
+            classic(options)
+        }
+        else -> throw MiniAppRefusal(tr("Ask to pick, paired, pair, services, read, write, disconnect or classic."))
+    }
+
+    /** Lists the devices Android has paired, which need no picker. */
+    private fun paired(): JSONObject {
+        val adapter = requireAdapter()
+        val items = JSONArray()
+        runCatching { adapter.bondedDevices }.getOrNull().orEmpty().forEach { device ->
+            val address = runCatching { device.address }.getOrNull().orEmpty()
+            if (address.isEmpty()) return@forEach
+            items.put(
+                JSONObject()
+                    .put("id", address)
+                    .put("name", runCatching { device.name }.getOrNull() ?: JSONObject.NULL)
+                    .put("type", deviceType(device.type)),
+            )
+        }
+        return JSONObject().put("items", items)
+    }
+
+    /** Lets the user pick the one device this page may use, or confirms the one it names. */
+    private suspend fun pick(options: JSONObject): JSONObject {
+        val adapter = requireAdapter()
+        val names = LinkedHashMap<String, String>()
+        seen.forEach { (address, name) -> names[address] = name ?: address }
+        runCatching { adapter.bondedDevices }.getOrNull().orEmpty().forEach { device ->
+            val address = runCatching { device.address }.getOrNull().orEmpty()
+            if (address.isEmpty()) return@forEach
+            names.putIfAbsent(address, runCatching { device.name }.getOrNull() ?: address)
+        }
+        val wanted = options.optString("id").trim().takeIf { it.isNotEmpty() }
+        val address: String
+        val name: String
+        if (wanted != null) {
+            if (!ADDRESS.matches(wanted)) throw MiniAppRefusal(tr("Give the address of a Bluetooth device, like aa:bb:cc:dd:ee:ff."))
+            address = wanted
+            name = names[address] ?: runCatching { adapter.getRemoteDevice(address)?.name }.getOrNull() ?: address
+            val allowed = pickDevice(
+                trf("Allow “%s” to connect to %s?", appTitle, name),
+                tr("The app can only use this device while it is open. You can take it back in Settings."),
+                emptyList(),
+            )
+            if (allowed < 0) throw MiniAppRefusal(tr("Cancelled"))
+        } else {
+            if (names.isEmpty()) {
+                throw MiniAppRefusal(tr("No Bluetooth devices found yet. Look for devices first, or pair one in your phone's Bluetooth settings."))
+            }
+            val list = names.entries.toList()
+            val index = pickDevice(trf("Choose a device for “%s”", appTitle), "", list.map { it.value })
+            if (index !in list.indices) throw MiniAppRefusal(tr("Cancelled"))
+            address = list[index].key
+            name = list[index].value
+        }
+        val device = runCatching { adapter.getRemoteDevice(address) }.getOrNull()
+            ?: throw MiniAppRefusal(tr("Give the address of a Bluetooth device, like aa:bb:cc:dd:ee:ff."))
+        if (picked?.address != address) closeSession()
+        picked = device
+        return JSONObject().put("id", address).put("name", name)
+    }
+
+    private fun pickedOrRefuse(id: String?): BluetoothDevice {
+        val device = picked ?: throw MiniAppRefusal(tr("Pick a Bluetooth device first."))
+        if (id != null && !id.equals(device.address, ignoreCase = true)) throw MiniAppRefusal(tr("Pick that device first."))
+        return device
+    }
+
+    private suspend fun openSession(): Session {
+        session?.let { if (it.ready.isCompleted && it.ready.getCompletedOrNull() != null) return it }
+        val device = pickedOrRefuse(null)
+        if (device.type == BluetoothDevice.DEVICE_TYPE_CLASSIC) throw MiniAppRefusal(tr("That device doesn't use Bluetooth Low Energy."))
+        val fresh = Session(device)
+        val gatt = try {
+            device.connectGatt(activity, false, fresh.callback(), BluetoothDevice.TRANSPORT_LE)
+        } catch (_: SecurityException) {
+            throw MiniAppRefusal(permissionRefused)
+        } catch (_: IllegalArgumentException) {
+            throw MiniAppRefusal(tr("Couldn't connect to that Bluetooth device."))
+        } ?: throw MiniAppRefusal(tr("Couldn't connect to that Bluetooth device."))
+        fresh.gatt = gatt
+        session = fresh
+        val ready = try {
+            withTimeoutOrNull(CONNECT_TIMEOUT_MS) { fresh.ready.await() }
+        } catch (e: MiniAppRefusal) {
+            closeSession()
+            throw e
+        }
+        if (ready == null) {
+            closeSession()
+            throw MiniAppRefusal(tr("The Bluetooth device didn't answer."))
+        }
+        return fresh
+    }
+
+    private fun CompletableDeferred<Session>.getCompletedOrNull(): Session? = if (isCompleted && !isCancelled) {
+        runCatching { getCompleted() }.getOrNull()
+    } else {
+        null
+    }
+
+    private fun closeSession() {
+        val current = session ?: return
+        session = null
+        current.notify = null
+        runCatching { current.gatt?.disconnect() }
+        runCatching { current.gatt?.close() }
+        current.fail(tr("The Bluetooth device disconnected."))
+    }
+
+    private fun describe(gatt: BluetoothGatt): JSONObject {
+        val services = JSONArray()
+        (gatt.services ?: emptyList()).forEach { service ->
+            val characteristics = JSONArray()
+            (service.characteristics ?: emptyList()).forEach { characteristic ->
+                val properties = JSONArray()
+                val flags = characteristic.properties
+                if (flags and BluetoothGattCharacteristic.PROPERTY_READ != 0) properties.put("read")
+                if (flags and BluetoothGattCharacteristic.PROPERTY_WRITE != 0) properties.put("write")
+                if (flags and BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE != 0) properties.put("writeNoResponse")
+                if (flags and BluetoothGattCharacteristic.PROPERTY_NOTIFY != 0) properties.put("notify")
+                if (flags and BluetoothGattCharacteristic.PROPERTY_INDICATE != 0) properties.put("indicate")
+                characteristics.put(JSONObject().put("uuid", characteristic.uuid.toString()).put("properties", properties))
+            }
+            services.put(JSONObject().put("uuid", service.uuid.toString()).put("characteristics", characteristics))
+        }
+        return JSONObject().put("services", services)
+    }
+
+    private fun find(session: Session, options: JSONObject): BluetoothGattCharacteristic {
+        val gatt = session.gatt ?: throw MiniAppRefusal(tr("The Bluetooth device disconnected."))
+        val service = options.optString("service").takeIf { it.isNotEmpty() } ?: throw MiniAppRefusal(tr("Give the service UUID."))
+        val characteristic = options.optString("characteristic").takeIf { it.isNotEmpty() } ?: throw MiniAppRefusal(tr("Give the characteristic UUID."))
+        return gatt.getService(uuid(service))?.getCharacteristic(uuid(characteristic))
+            ?: throw MiniAppRefusal(tr("That device doesn't have that characteristic."))
+    }
+
+    private suspend fun read(session: Session, characteristic: BluetoothGattCharacteristic): ByteArray {
+        val gatt = session.gatt ?: throw MiniAppRefusal(tr("The Bluetooth device disconnected."))
+        val answer = CompletableDeferred<ByteArray>()
+        session.read = answer
+        try {
+            val started = try {
+                @Suppress("DEPRECATION")
+                gatt.readCharacteristic(characteristic)
+            } catch (_: SecurityException) {
+                throw MiniAppRefusal(permissionRefused)
+            }
+            if (!started) throw MiniAppRefusal(tr("The Bluetooth device didn't give that."))
+            return withTimeoutOrNull(OP_TIMEOUT_MS) { answer.await() } ?: throw MiniAppRefusal(tr("The Bluetooth device didn't answer."))
+        } catch (e: MiniAppRefusal) {
+            throw e
+        } finally {
+            session.read = null
+        }
+    }
+
+    private suspend fun write(session: Session, characteristic: BluetoothGattCharacteristic, bytes: ByteArray, withResponse: Boolean) {
+        val gatt = session.gatt ?: throw MiniAppRefusal(tr("The Bluetooth device disconnected."))
+        if (bytes.size > MAX_WRITE) throw MiniAppRefusal(tr("That is too much to send at once."))
+        val answer = CompletableDeferred<Int>()
+        session.write = answer
+        try {
+            val started = try {
+                if (Build.VERSION.SDK_INT >= 33) {
+                    val type = if (withResponse) BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT else BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
+                    gatt.writeCharacteristic(characteristic, bytes, type) == BluetoothStatusCodes.SUCCESS
+                } else {
+                    @Suppress("DEPRECATION")
+                    run {
+                        characteristic.writeType = if (withResponse) BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT else BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
+                        characteristic.value = bytes
+                        gatt.writeCharacteristic(characteristic)
+                    }
+                }
+            } catch (_: SecurityException) {
+                throw MiniAppRefusal(permissionRefused)
+            }
+            if (!started) throw MiniAppRefusal(tr("The Bluetooth device didn't take that."))
+            if (withResponse) {
+                withTimeoutOrNull(OP_TIMEOUT_MS) { answer.await() } ?: throw MiniAppRefusal(tr("The Bluetooth device didn't answer."))
+            }
+        } finally {
+            session.write = null
+        }
+    }
+
+    /** Starts listening for updates from one characteristic; the result stops them. */
+    fun notify(options: JSONObject, send: (JSONObject) -> Unit): () -> Unit {
+        requireEnabled()
+        val service = options.optString("service").takeIf { it.isNotEmpty() } ?: throw MiniAppRefusal(tr("Give the service UUID."))
+        val characteristic = options.optString("characteristic").takeIf { it.isNotEmpty() } ?: throw MiniAppRefusal(tr("Give the characteristic UUID."))
+        val serviceUuid = uuid(service)
+        val characteristicUuid = uuid(characteristic)
+        val encoding = MiniAppNet.encodingOf(options)
+        val closed = AtomicBoolean(false)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+        scope.launch {
+            try {
+                pickedOrRefuse(options.optString("id").takeIf { it.isNotEmpty() })
+                val opened = openSession()
+                val gatt = opened.gatt ?: throw MiniAppRefusal(tr("The Bluetooth device disconnected."))
+                val target = gatt.getService(serviceUuid)?.getCharacteristic(characteristicUuid)
+                    ?: throw MiniAppRefusal(tr("That device doesn't have that characteristic."))
+                opened.notify = { bytes -> if (!closed.get()) emit(send) { it.put("data", MiniAppNet.encode(bytes, encoding)) } }
+                val answer = CompletableDeferred<Int>()
+                opened.subscribed = answer
+                val started = try {
+                    if (!gatt.setCharacteristicNotification(target, true)) false else enableNotifications(gatt, target)
+                } catch (_: SecurityException) {
+                    throw MiniAppRefusal(permissionRefused)
+                }
+                if (!started) throw MiniAppRefusal(tr("The Bluetooth device didn't allow that."))
+                withTimeoutOrNull(OP_TIMEOUT_MS) { answer.await() } ?: throw MiniAppRefusal(tr("The Bluetooth device didn't answer."))
+                opened.subscribed = null
+                emit(send) { it.put("listening", true) }
+            } catch (e: MiniAppRefusal) {
+                if (!closed.get()) emit(send) { it.put("error", e.message.orEmpty()) }
+            } catch (_: Exception) {
+                if (!closed.get()) emit(send) { it.put("error", tr("The Bluetooth device didn't answer.")) }
+            }
+        }
+        return {
+            if (closed.compareAndSet(false, true)) {
+                session?.let { current ->
+                    current.notify = null
+                    runCatching { current.gatt?.let { gatt -> val target = gatt.getService(serviceUuid)?.getCharacteristic(characteristicUuid); if (target != null) gatt.setCharacteristicNotification(target, false) } }
+                    closeSession()
+                }
+                scope.cancel()
+            }
+        }
+    }
+
+    private fun enableNotifications(gatt: BluetoothGatt, target: BluetoothGattCharacteristic): Boolean {
+        val descriptor = target.getDescriptor(CCCD) ?: throw MiniAppRefusal(tr("That device can't send updates for that."))
+        return if (Build.VERSION.SDK_INT >= 33) {
+            gatt.writeDescriptor(descriptor, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE) == BluetoothStatusCodes.SUCCESS
+        } else {
+            @Suppress("DEPRECATION")
+            run {
+                descriptor.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+                gatt.writeDescriptor(descriptor)
+            }
+        }
+    }
+
+    /** Pairs the picked device with Android's own pairing prompt. */
+    private suspend fun pair(): JSONObject {
+        val device = pickedOrRefuse(null)
+        if (runCatching { device.bondState }.getOrDefault(BluetoothDevice.BOND_NONE) == BluetoothDevice.BOND_BONDED) {
+            return JSONObject().put("id", device.address).put("bonded", true)
+        }
+        val answer = suspendCancellableCoroutine<Boolean> { result ->
+            var ended = false
+            lateinit var receiver: BroadcastReceiver
+            fun finish(bonded: Boolean) {
+                if (ended) return
+                ended = true
+                runCatching { activity.unregisterReceiver(receiver) }
+                if (result.isActive) result.resume(bonded)
+            }
+            receiver = object : BroadcastReceiver() {
+                override fun onReceive(context: Context, intent: Intent) {
+                    if (intent.action != BluetoothDevice.ACTION_BOND_STATE_CHANGED) return
+                    @Suppress("DEPRECATION")
+                    val changed = intent.getParcelableExtra<BluetoothDevice>(BluetoothDevice.EXTRA_DEVICE) ?: return
+                    if (!changed.address.equals(device.address, ignoreCase = true)) return
+                    when (intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.BOND_NONE)) {
+                        BluetoothDevice.BOND_BONDED -> finish(true)
+                        BluetoothDevice.BOND_NONE -> finish(false)
+                    }
+                }
+            }
+            val filter = IntentFilter(BluetoothDevice.ACTION_BOND_STATE_CHANGED)
+            val registered = runCatching {
+                ContextCompat.registerReceiver(activity, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+            }.isSuccess
+            if (!registered) {
+                ended = true
+                if (result.isActive) result.resume(false)
+                return@suspendCancellableCoroutine
+            }
+            val started = runCatching { device.createBond() }.getOrElse {
+                finish(false)
+                return@suspendCancellableCoroutine
+            }
+            if (!started) {
+                finish(false)
+                return@suspendCancellableCoroutine
+            }
+            result.invokeOnCancellation { finish(false) }
+        }
+        if (!answer) throw MiniAppRefusal(tr("The phone didn't pair with that device."))
+        return JSONObject().put("id", device.address).put("bonded", true)
+    }
+
+    /** Sends data over a classic (RFCOMM) socket to the picked device and reads what comes back. */
+    private suspend fun classic(options: JSONObject): JSONObject = withContext(Dispatchers.IO) {
+        val device = pickedOrRefuse(null)
+        val service = options.optString("uuid").takeIf { it.isNotEmpty() }?.let { uuid(it) } ?: SPP
+        val encoding = MiniAppNet.encodingOf(options)
+        val socket = try {
+            device.createRfcommSocketToServiceRecord(service)
+        } catch (_: IOException) {
+            throw MiniAppRefusal(tr("Couldn't connect to that Bluetooth device."))
+        } catch (_: SecurityException) {
+            throw MiniAppRefusal(permissionRefused)
+        }
+        try {
+            socket.use { link ->
+                link.connect()
+                if (options.has("data")) {
+                    link.outputStream.write(MiniAppNet.decode(options.optString("data"), encoding))
+                    link.outputStream.flush()
+                }
+                val received = ByteArrayOutputStream()
+                val buffer = ByteArray(8192)
+                while (received.size() < MiniAppNet.MAX_BYTES) {
+                    val read = link.inputStream.read(buffer, 0, minOf(buffer.size, MiniAppNet.MAX_BYTES - received.size()))
+                    if (read < 0) break
+                    received.write(buffer, 0, read)
+                }
+                JSONObject().put("data", MiniAppNet.encode(received.toByteArray(), encoding))
+            }
+        } catch (_: IOException) {
+            throw MiniAppRefusal(tr("Couldn't connect to that Bluetooth device."))
+        } catch (_: SecurityException) {
+            throw MiniAppRefusal(permissionRefused)
+        }
+    }
+
+    // ---- Advertising
+
+    /** Advertises this phone over Bluetooth Low Energy until stopped. */
+    fun advertise(options: JSONObject, send: (JSONObject) -> Unit): () -> Unit {
+        val adapter = requireEnabled()
+        val advertiser = adapter.bluetoothLeAdvertiser ?: throw MiniAppRefusal(tr("This phone can't advertise over Bluetooth."))
+        val name = options.optString("name").takeIf { it.isNotEmpty() }
+        val services = options.optJSONArray("services")
+        val data = AdvertiseData.Builder().setIncludeDeviceName(name != null)
+        services?.let { list ->
+            for (index in 0 until minOf(list.length(), MAX_SERVICES)) data.addServiceUuid(ParcelUuid(uuid(list.optString(index))))
+        }
+        if (name != null) data.setIncludeDeviceName(true)
+        val settings = AdvertiseSettings.Builder()
+            .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY)
+            .setConnectable(true)
+            .setTimeout(0)
+            .build()
+        val closed = AtomicBoolean(false)
+        val callback = object : AdvertiseCallback() {
+            override fun onStartFailure(errorCode: Int) {
+                if (closed.get()) return
+                val message = when (errorCode) {
+                    ADVERTISE_FAILED_DATA_TOO_LARGE -> tr("There is too much to advertise. Advertise a shorter name or fewer services.")
+                    ADVERTISE_FAILED_TOO_MANY_ADVERTISERS -> tr("This phone is already advertising something else.")
+                    ADVERTISE_FAILED_FEATURE_UNSUPPORTED -> tr("This phone can't advertise over Bluetooth.")
+                    else -> tr("Bluetooth couldn't advertise this phone.")
+                }
+                emit(send) { it.put("error", message) }
+            }
+
+            override fun onStartSuccess(settingsInEffect: AdvertiseSettings) {
+                if (!closed.get()) emit(send) { it.put("advertising", true) }
+            }
+        }
+        try {
+            advertiser.startAdvertising(settings, data.build(), callback)
+        } catch (_: SecurityException) {
+            throw MiniAppRefusal(permissionRefused)
+        } catch (_: IllegalArgumentException) {
+            throw MiniAppRefusal(tr("There is too much to advertise. Advertise a shorter name or fewer services."))
+        }
+        return {
+            if (closed.compareAndSet(false, true)) runCatching { advertiser.stopAdvertising(callback) }
+        }
+    }
+
+    // ---- Helpers
+
+    /** The page is gone: closes the connection and forgets the picked device. */
+    fun close() {
+        closeSession()
+        picked = null
+        seen.clear()
+    }
+
+    private fun emit(send: (JSONObject) -> Unit, build: (JSONObject) -> JSONObject) {
+        main.post { runCatching { send(build(JSONObject())) } }
+    }
+
+    private fun requireAdapter(): BluetoothAdapter =
+        runCatching { activity.applicationContext.getSystemService(BluetoothManager::class.java)?.adapter }.getOrNull()
+            ?: throw MiniAppRefusal(tr("This phone has no Bluetooth."))
+
+    private fun requireEnabled(): BluetoothAdapter {
+        val adapter = requireAdapter()
+        if (!runCatching { adapter.isEnabled }.getOrDefault(false)) throw MiniAppRefusal(tr("Turn Bluetooth on, then try again."))
+        return adapter
+    }
+
+    private val permissionRefused get() = tr("Conduit needs access to Bluetooth devices for this. You can allow it in Settings.")
+
+    companion object {
+        const val ADVERTISE_FAILED_DATA_TOO_LARGE = 1
+        const val ADVERTISE_FAILED_TOO_MANY_ADVERTISERS = 2
+        const val ADVERTISE_FAILED_FEATURE_UNSUPPORTED = 3
+        private const val REPORT_EVERY_MS = 1000L
+        private const val CONNECT_TIMEOUT_MS = 10_000L
+        private const val OP_TIMEOUT_MS = 10_000L
+        private const val MAX_WRITE = 512
+        private const val MAX_SERVICES = 8
+        private val ADDRESS = Regex("^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$")
+        private val SHORT_UUID = Regex("^[0-9A-Fa-f]{4}$")
+        private val CCCD: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
+        private val SPP: UUID = UUID.fromString("00001101-0000-1000-8000-00805f9b34fb")
+
+        /** A UUID written in full, or the four hex digits of a standard one such as `0x2a37`. */
+        internal fun uuid(value: String): UUID {
+            val text = value.trim().removePrefix("0x").removePrefix("0X")
+            if (SHORT_UUID.matches(text)) return UUID.fromString("0000" + text.lowercase() + "-0000-1000-8000-00805f9b34fb")
+            return try {
+                UUID.fromString(text)
+            } catch (_: IllegalArgumentException) {
+                throw MiniAppRefusal(tr("Give a UUID, like 0x2a37."))
+            }
+        }
+
+        internal fun deviceType(type: Int): String = when (type) {
+            BluetoothDevice.DEVICE_TYPE_CLASSIC -> "classic"
+            BluetoothDevice.DEVICE_TYPE_LE -> "le"
+            BluetoothDevice.DEVICE_TYPE_DUAL -> "dual"
+            else -> "unknown"
+        }
+    }
+}

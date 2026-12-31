@@ -118,6 +118,16 @@ enum class MiniAppFeature(
     WIFI_DIRECT("wifiDirect", oneOff = true, sensitive = true),
     WIFI_SUGGEST("wifiSuggest", oneOff = true, sensitive = true),
     INFRARED("ir", oneOff = true),
+    BLUETOOTH_SCAN("bluetoothScan", sensitive = true),
+    BLUETOOTH_CONNECT("bluetoothConnect", oneOff = true, sensitive = true),
+    BLUETOOTH_NOTIFY("bluetoothNotify", sensitive = true),
+    BLUETOOTH_ADVERTISE("bluetoothAdvertise", sensitive = true),
+    NFC("nfc", sensitive = true),
+    NFC_EMULATE("nfcEmulate", sensitive = true),
+    NFC_REPLY("nfcReply", oneOff = true, sensitive = true),
+    USB("usb", oneOff = true, sensitive = true),
+    MIDI("midi", oneOff = true),
+    MIDI_LISTEN("midiListen"),
     ;
 
     /** What the user allows, in the question and next to its switch in Settings. */
@@ -162,6 +172,13 @@ enum class MiniAppFeature(
         WIFI_DIRECT -> tr("Find and join nearby devices with Wi-Fi Direct")
         WIFI_SUGGEST -> tr("Suggest Wi-Fi networks to join")
         INFRARED -> tr("Send infrared signals")
+        BLUETOOTH_SCAN -> tr("Look for nearby Bluetooth devices")
+        BLUETOOTH_CONNECT, BLUETOOTH_NOTIFY -> tr("Connect to a Bluetooth device")
+        BLUETOOTH_ADVERTISE -> tr("Be seen by nearby Bluetooth devices")
+        NFC -> tr("Read and write NFC tags")
+        NFC_EMULATE, NFC_REPLY -> tr("Emulate an NFC card")
+        USB -> tr("Use USB devices")
+        MIDI, MIDI_LISTEN -> tr("Use MIDI devices")
     }
 
     /** What the question adds that isn't clear from [label], or null. */
@@ -174,6 +191,12 @@ enum class MiniAppFeature(
         WIFI_DIRECT -> tr("It can find devices near you that use Wi-Fi Direct and join them.")
         WIFI_SUGGEST -> tr("Your phone may join a network the app suggests when you're nearby.")
         INFRARED -> tr("It can control TVs, air conditioners and other devices in the room.")
+        BLUETOOTH_SCAN -> tr("It can see nearby devices by their Bluetooth name and address.")
+        BLUETOOTH_CONNECT, BLUETOOTH_NOTIFY -> tr("It can use the one device you pick and read or change what that device offers.")
+        BLUETOOTH_ADVERTISE -> tr("Other nearby devices can see this phone as the app names it.")
+        NFC -> tr("It can read tags you hold to the phone and write to them while the app is open.")
+        NFC_EMULATE, NFC_REPLY -> tr("A card reader you hold the phone to can talk to the app as if it were a card.")
+        USB -> tr("It can use a USB device you connect.")
         else -> null
     }
 
@@ -197,6 +220,9 @@ enum class MiniAppFeature(
          */
         val SHARED: Map<MiniAppFeature, MiniAppFeature> = mapOf(
             LOCAL_NETWORK_WATCH to LOCAL_NETWORK,
+            BLUETOOTH_NOTIFY to BLUETOOTH_CONNECT,
+            NFC_REPLY to NFC_EMULATE,
+            MIDI_LISTEN to MIDI,
         )
 
         /** The feature whose answer covers [feature]: itself, or the one it shares. */

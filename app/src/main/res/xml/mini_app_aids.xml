@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Card emulation for mini apps. The AIDs a mini app answers to are added
+     while its page is open and removed when it closes; the placeholder below
+     is never answered (readers get 6F00). -->
+<host-apdu-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/mini_app_hce_label"
+    android:requireDeviceUnlock="false">
+    <aid-group
+        android:category="other"
+        android:description="@string/mini_app_hce_label">
+        <aid-filter android:name="F0010203040506" />
+    </aid-group>
+</host-apdu-service>

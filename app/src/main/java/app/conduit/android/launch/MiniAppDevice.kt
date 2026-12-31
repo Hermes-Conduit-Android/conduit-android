@@ -81,6 +81,11 @@ internal class MiniAppDevice(
     private val net by lazy { MiniAppNet(activity) }
     private val wifi by lazy { MiniAppWifi(activity) }
     private val infrared by lazy { MiniAppInfrared(activity) }
+    private val bluetooth by lazy {
+        MiniAppBluetooth(activity, loaded.spec.title) { title, message, names -> chooseDevice(title, message, names) }
+    }
+    private val nfc by lazy { MiniAppNfc(activity) }
+    private val usb by lazy { MiniAppUsb(activity) }
     private var inFront = false
     private var androidAnswer: CancellableContinuation<Unit>? = null
     private var scanned: CancellableContinuation<String?>? = null
@@ -92,7 +97,7 @@ internal class MiniAppDevice(
     fun receive(message: JSONObject, reply: (JSONObject) -> Unit) {
         val call = message.optString("id")
         if (message.has("stop")) return end(running.filter { it.call == message.optString("stop") })
-        val feature = MiniAppFeature.entries.firstOrNull { it.id == message.optString("device") && it.callable && it !in CAPTURE.values } ?: return
+        val feature = MiniAppFeature.entries.firstOrNull { it.id == message.optString("device") && it.callable && !it.web } ?: return
         val options = message.optJSONObject("options") ?: JSONObject()
         calls.launch {
             val refused = asking.withLock { refusal(feature) }
@@ -173,6 +178,9 @@ internal class MiniAppDevice(
         contactAnswer = null
         end(running.toList())
         capture.reset()
+        bluetooth.close()
+        nfc.close()
+        usb.stop()
     }
 
     fun close() {
@@ -311,6 +319,12 @@ internal class MiniAppDevice(
             if (Build.VERSION.SDK_INT >= 33) tr("Conduit needs nearby devices access for this. You can allow it in Settings.")
             else tr("Conduit needs location access for this. You can allow it in Settings.")
         MiniAppFeature.WIFI_SUGGEST -> tr("Conduit needs permission for Wi-Fi suggestions. Turn them on for Conduit in your phone's Wi-Fi settings.")
+        MiniAppFeature.BLUETOOTH_SCAN ->
+            if (Build.VERSION.SDK_INT >= 31) tr("Conduit needs nearby devices access for this. You can allow it in Settings.")
+            else tr("Conduit needs location access for this. You can allow it in Settings.")
+        MiniAppFeature.BLUETOOTH_CONNECT, MiniAppFeature.BLUETOOTH_ADVERTISE ->
+            if (Build.VERSION.SDK_INT >= 31) tr("Conduit needs nearby devices access for this. You can allow it in Settings.")
+            else tr("Conduit needs Bluetooth access for this. You can allow it in Settings.")
         else -> tr("Conduit needs location access for this. You can allow it in Settings.")
     }
 
@@ -430,6 +444,51 @@ internal class MiniAppDevice(
         answer.invokeOnCancellation { dialog.dismiss() }
     }
 
+    /**
+     * Asks the user to pick one thing: with no [names], Allow or Cancel
+     * (0 or -1); otherwise the index of the item tapped, or -1. The list
+     * waits for the dialog to be in front, like [choose]'s buttons.
+     */
+    private suspend fun chooseDevice(title: String, message: String, names: List<String>): Int {
+        if (names.isEmpty()) {
+            val which = choose { done ->
+                AlertDialog.Builder(activity)
+                    .setTitle(title)
+                    .setMessage(message)
+                    .setPositiveButton(tr("Allow")) { _, _ -> done(AlertDialog.BUTTON_POSITIVE) }
+                    .setNegativeButton(tr("Cancel")) { _, _ -> done(AlertDialog.BUTTON_NEGATIVE) }
+                    .setOnCancelListener { done(AlertDialog.BUTTON_NEGATIVE) }
+                    .create()
+            }
+            return if (which == AlertDialog.BUTTON_POSITIVE) 0 else -1
+        }
+        return suspendCancellableCoroutine { answer ->
+            fun done(index: Int) {
+                if (answer.isActive) answer.resume(index)
+            }
+            val dialog = AlertDialog.Builder(activity)
+                .setTitle(title)
+                .setMessage(message.takeIf { it.isNotEmpty() })
+                .setItems(names.toTypedArray()) { _, which -> done(which) }
+                .setNegativeButton(tr("Cancel")) { _, _ -> done(-1) }
+                .setOnCancelListener { done(-1) }
+                .create()
+            dialog.setCanceledOnTouchOutside(false)
+            dialog.setOnShowListener {
+                val list = dialog.listView
+                list.isEnabled = false
+                val enable = Runnable { list.isEnabled = true }
+                list.viewTreeObserver.addOnWindowFocusChangeListener { inFront ->
+                    list.removeCallbacks(enable)
+                    list.isEnabled = false
+                    if (inFront) list.postDelayed(enable, ALLOW_DELAY_MS)
+                }
+            }
+            dialog.show()
+            answer.invokeOnCancellation { dialog.dismiss() }
+        }
+    }
+
     /** What a [MiniAppFeature.oneOff] feature gives back: a code, what was copied, or what was shared in. */
     private suspend fun once(feature: MiniAppFeature, options: JSONObject): Any? = when (feature) {
         MiniAppFeature.SCAN -> scan()
@@ -465,6 +524,10 @@ internal class MiniAppDevice(
         MiniAppFeature.WIFI_DIRECT -> wifi.wifiDirect(options)
         MiniAppFeature.WIFI_SUGGEST -> wifi.wifiSuggest(options)
         MiniAppFeature.INFRARED -> infrared.ir(options)
+        MiniAppFeature.BLUETOOTH_CONNECT -> bluetooth.connect(options)
+        MiniAppFeature.NFC_REPLY -> nfc.reply(options)
+        MiniAppFeature.USB -> usb.usb(options)
+        MiniAppFeature.MIDI -> usb.midi(options)
         else -> null
     }
 
@@ -574,6 +637,12 @@ internal class MiniAppDevice(
         MiniAppFeature.PRECISE_LOCATION -> LocationFixProvider(activity).watch(precise = true, PRECISE_EVERY_MS) { send(position(it, precise = true)) }
         MiniAppFeature.SMS_WATCH -> phone().watchSms { send(it) }
         MiniAppFeature.LOCAL_NETWORK_WATCH -> net.watch(options) { send(it) }
+        MiniAppFeature.BLUETOOTH_SCAN -> bluetooth.scan(options, send)
+        MiniAppFeature.BLUETOOTH_NOTIFY -> bluetooth.notify(options, send)
+        MiniAppFeature.BLUETOOTH_ADVERTISE -> bluetooth.advertise(options, send)
+        MiniAppFeature.NFC -> nfc.nfc(options, send)
+        MiniAppFeature.NFC_EMULATE -> nfc.emulate(options, send)
+        MiniAppFeature.MIDI_LISTEN -> usb.listen(options, send)
         MiniAppFeature.SCAN, MiniAppFeature.CAMERA, MiniAppFeature.MICROPHONE,
         MiniAppFeature.CLIPBOARD_READ, MiniAppFeature.CLIPBOARD_WRITE, MiniAppFeature.SHARE_IN,
         MiniAppFeature.MEDIA, MiniAppFeature.FOLDER, MiniAppFeature.ALL_FILES,
@@ -585,7 +654,8 @@ internal class MiniAppDevice(
         MiniAppFeature.CALL_LOG, MiniAppFeature.CALL_LOG_ADD, MiniAppFeature.CALL_LOG_DELETE,
         MiniAppFeature.CALL_LOG_DELETE_ALWAYS, MiniAppFeature.ACCOUNTS,
         MiniAppFeature.LOCAL_NETWORK, MiniAppFeature.WIFI, MiniAppFeature.WIFI_DIRECT,
-        MiniAppFeature.WIFI_SUGGEST, MiniAppFeature.INFRARED -> error("$feature isn't started here")
+        MiniAppFeature.WIFI_SUGGEST, MiniAppFeature.INFRARED, MiniAppFeature.BLUETOOTH_CONNECT,
+        MiniAppFeature.NFC_REPLY, MiniAppFeature.USB, MiniAppFeature.MIDI -> error("$feature isn't started here")
     }
 
     /**
@@ -670,6 +740,7 @@ internal class MiniAppDevice(
         private val CAPTURE = mapOf(
             PermissionRequest.RESOURCE_VIDEO_CAPTURE to MiniAppFeature.CAMERA,
             PermissionRequest.RESOURCE_AUDIO_CAPTURE to MiniAppFeature.MICROPHONE,
+            PermissionRequest.RESOURCE_MIDI_SYSEX to MiniAppFeature.MIDI,
         )
 
         /** Android 11+ lets the user give an app all files in Settings; replaceable in tests. */
@@ -719,6 +790,16 @@ internal class MiniAppDevice(
             MiniAppFeature.WIFI, MiniAppFeature.WIFI_DIRECT ->
                 if (Build.VERSION.SDK_INT >= 33) Required(listOf(Manifest.permission.NEARBY_WIFI_DEVICES))
                 else Required(listOf(Manifest.permission.ACCESS_FINE_LOCATION))
+            MiniAppFeature.BLUETOOTH_SCAN ->
+                if (Build.VERSION.SDK_INT >= 31) {
+                    Required(listOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT), all = true)
+                } else {
+                    Required(listOf(Manifest.permission.ACCESS_FINE_LOCATION))
+                }
+            MiniAppFeature.BLUETOOTH_CONNECT ->
+                if (Build.VERSION.SDK_INT >= 31) Required(listOf(Manifest.permission.BLUETOOTH_CONNECT)) else null
+            MiniAppFeature.BLUETOOTH_ADVERTISE ->
+                if (Build.VERSION.SDK_INT >= 31) Required(listOf(Manifest.permission.BLUETOOTH_ADVERTISE)) else null
             else -> null
         }
 
@@ -732,6 +813,18 @@ internal class MiniAppDevice(
         /** Everything that needs Wi-Fi. */
         private val WIFI_FEATURES = setOf(MiniAppFeature.WIFI, MiniAppFeature.WIFI_DIRECT, MiniAppFeature.WIFI_SUGGEST)
 
+        /** Everything that needs Bluetooth. */
+        private val BLUETOOTH_FEATURES = setOf(
+            MiniAppFeature.BLUETOOTH_SCAN, MiniAppFeature.BLUETOOTH_CONNECT,
+            MiniAppFeature.BLUETOOTH_NOTIFY, MiniAppFeature.BLUETOOTH_ADVERTISE,
+        )
+
+        /** Everything that needs NFC. */
+        private val NFC_FEATURES = setOf(MiniAppFeature.NFC, MiniAppFeature.NFC_EMULATE, MiniAppFeature.NFC_REPLY)
+
+        /** Card emulation for a mini app needs Android 12 or newer to register the app's own AIDs. */
+        private val NFC_EMULATE_FEATURES = setOf(MiniAppFeature.NFC_EMULATE, MiniAppFeature.NFC_REPLY)
+
         /** What `hermes.device` can't offer on this phone. */
         fun lacking(activity: Activity): Set<MiniAppFeature> = buildSet {
             val manager = activity.packageManager
@@ -741,6 +834,10 @@ internal class MiniAppDevice(
             else if (!manager.hasSystemFeature(PackageManager.FEATURE_WIFI_DIRECT)) add(MiniAppFeature.WIFI_DIRECT)
             if (Build.VERSION.SDK_INT < 30) add(MiniAppFeature.WIFI_SUGGEST)
             if (!manager.hasSystemFeature(PackageManager.FEATURE_CONSUMER_IR)) add(MiniAppFeature.INFRARED)
+            if (!manager.hasSystemFeature(PackageManager.FEATURE_BLUETOOTH)) addAll(BLUETOOTH_FEATURES)
+            if (!manager.hasSystemFeature(PackageManager.FEATURE_NFC)) addAll(NFC_FEATURES)
+            if (Build.VERSION.SDK_INT < 31) addAll(NFC_EMULATE_FEATURES)
+            if (!manager.hasSystemFeature(PackageManager.FEATURE_USB_HOST)) add(MiniAppFeature.USB)
         }
 
         /** Why this phone can't do [feature], or null when it can. */
@@ -753,6 +850,12 @@ internal class MiniAppDevice(
                 if (Build.VERSION.SDK_INT < 30) tr("Suggesting Wi-Fi networks needs Android 11 or newer")
                 else tr("This phone can't suggest Wi-Fi networks")
             feature == MiniAppFeature.INFRARED -> tr("This phone can't send infrared signals")
+            feature in BLUETOOTH_FEATURES -> tr("This phone has no Bluetooth")
+            feature == MiniAppFeature.NFC -> tr("This phone has no NFC")
+            feature in NFC_EMULATE_FEATURES ->
+                if (Build.VERSION.SDK_INT < 31) tr("Card emulation needs Android 12 or newer")
+                else tr("This phone has no NFC")
+            feature == MiniAppFeature.USB -> tr("This phone can't use USB devices")
             else -> tr("This phone can't make calls or send texts")
         }
 

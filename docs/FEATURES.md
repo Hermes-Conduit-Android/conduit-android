@@ -1030,6 +1030,51 @@ asked for by name:
 A phone without Wi-Fi, Wi-Fi Direct or an infrared emitter leaves those names
 out of `hermes.device.features`, and calling one says what is missing.
 
+Bluetooth, NFC, USB and MIDI devices work in the viewer too, each asked for by
+name:
+
+- `hermes.device.bluetoothScan({ services }, onEvent)` looks for Bluetooth Low
+  Energy devices and sends `{ id, name, rssi }` for each one it meets, at most
+  once a second per device. `const stop = await
+  hermes.device.bluetoothNotify({ service, characteristic, encoding },
+  onEvent)` keeps a connection open and sends `{ data }` for each update.
+  `const stop = await hermes.device.bluetoothAdvertise({ name, services },
+  onEvent)` makes the phone visible to other Bluetooth devices as the app
+  names it.
+- `hermes.device.bluetoothConnect({ op, … })` works with one device the user
+  picks: `{ op: 'pick' }` shows a list and keeps the one chosen; `{ op: 'pick',
+  id }` asks about that device; and every other call refuses a device that
+  was not picked. `{ op: 'paired' }` lists devices already paired with the
+  phone. `{ op: 'services' }` lists the device's services and
+  characteristics; `{ op: 'read', service, characteristic }` returns `{ data
+  }`; `{ op: 'write', service, characteristic, data, withResponse }` writes;
+  `{ op: 'pair' }` pairs the device with Android's own prompt; `{ op: 'classic',
+  uuid, data }` sends data over a classic Bluetooth connection and returns
+  what came back; `{ op: 'disconnect' }` closes the connection. `service` and
+  `characteristic` are UUIDs, written in full or as `0x2a37`. Looking for
+  devices asks Android for **Nearby devices** access (location before Android
+  12), and connecting, notifying and advertising ask for their own.
+- `hermes.device.nfc({ op: 'read' | 'write', text, url, mime, data }, onEvent)`
+  reads the next tag the user holds to the phone (`{ id, technologies,
+  records }`) or writes a text, link or mime record to one (`{ written }`).
+  `hermes.device.nfcEmulate({ aids }, onEvent)` emulates a card for the AIDs
+  in hex (Android 12 and newer): a reader's command arrives as `{ id, apdu }`,
+  and `hermes.device.nfcReply({ id, data })` sends the hex answer. Emulation
+  works only while the page is open; closing it removes the AIDs.
+- `hermes.device.usb({ op })` lists USB devices (`{ items }`), opens one the
+  user allows through Android's own prompt (`{ op: 'open', id }`), sends
+  control and bulk transfers to it and closes it. Only one app can use a USB
+  device at a time.
+- `hermes.device.midi({ op: 'list' | 'send' | 'close', id, data })` lists MIDI
+  devices and sends bytes as numbers from 0 to 255; `const stop = await
+  hermes.device.midiListen({ id }, onEvent)` sends `{ data }` for each message
+  a device sends. A page's Web MIDI SysEx request asks the same **Use MIDI
+  devices** question.
+
+A phone without Bluetooth, NFC, USB host or a card that can emulate NFC
+leaves those names out of `hermes.device.features`, and calling one says what
+is missing.
+
 The first time an app uses one of these, Conduit asks whether to allow it for
 that app, and keeps the answer with the app. Android then asks for its own
 permission if Conduit doesn't have it yet. After **Deny** the call is
