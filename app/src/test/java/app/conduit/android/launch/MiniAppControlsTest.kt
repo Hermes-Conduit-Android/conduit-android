@@ -124,7 +124,7 @@ class MiniAppControlsTest {
     private fun allow(vararg features: MiniAppFeature) =
         features.forEach { assertTrue(MiniAppStore.setPermission(context, "timer", saved.instance, it, true)) }
 
-    private fun grantAndroid(vararg permissions: String) = shadowOf(context).grantPermissions(*permissions)
+    private fun grantAndroid(vararg permissions: String) = shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(*permissions)
 
     private fun ok(reply: JSONObject) = assertTrue(reply.toString(), reply.getBoolean("ok"))
 
@@ -429,7 +429,7 @@ class MiniAppControlsTest {
             putExtra(BatteryManager.EXTRA_HEALTH, BatteryManager.BATTERY_HEALTH_GOOD)
             putExtra(BatteryManager.EXTRA_TECHNOLOGY, "Li-ion")
         }
-        shadowOf(context).sendStickyBroadcast(battery)
+        shadowOf(RuntimeEnvironment.getApplication()).sendStickyBroadcast(battery)
         val activity = runningApp()
         allow(MiniAppFeature.BATTERY)
         activity.page("""{"id":"1","device":"battery"}""")
