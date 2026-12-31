@@ -6,6 +6,7 @@ import java.util.UUID
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
@@ -51,7 +52,20 @@ data class MiniAppRecord(
      * the same id, and a running page is bound to the instance it loaded.
      */
     val instance: String = "",
+    /** The user's answer for each [MiniAppFeature] the page has asked for, by its id. */
+    val permissions: Map<String, Boolean> = emptyMap(),
 )
+
+/** What a page can use of the phone in Conduit's own viewer, as `hermes.device.<id>`, once the user allows it. */
+enum class MiniAppFeature(val id: String) {
+    BRIGHTNESS("brightness"),
+    ;
+
+    /** What the user allows, in the question and next to its switch in Settings. */
+    fun label(): String = when (this) {
+        BRIGHTNESS -> tr("Change the screen brightness")
+    }
+}
 
 object MiniAppParse {
     /** Characters in the longest page: more than a model writes in one reply. */
@@ -190,9 +204,11 @@ object MiniAppParse {
      * with an Error whose message says why (limit reached, no connection).
      * `hermes.ask(prompt, { images: [file] })` sends photos with it
      * ([MiniAppPhotos.SCRIPT]); `hermes.maxImages` says how many it takes.
+     * `hermes.device` has a function for each [MiniAppFeature], which resolves
+     * with a function that ends it; `hermes.device.features` lists those that work here.
      * It talks to Conduit through a web message listener (`window.<bridgeName>`)
      * that Android only gives this app's own origin, top frame only. Without
-     * it (an old WebView), `ask` rejects.
+     * it (an old WebView), every call rejects.
      *
      * `window.$PICKED()` tells Conduit whether this page itself has just opened a
      * file input: Android doesn't say if one was in an iframe, whose clicks this
@@ -200,10 +216,12 @@ object MiniAppParse {
      */
     private fun bridgeScript(bridgeName: String): String = """
         (function(){var n=0,w={};var b=window.$bridgeName;
-        if(b){b.onmessage=function(e){var m;try{m=JSON.parse(e.data);}catch(x){return;}var p=w[m.id];if(!p)return;delete w[m.id];m.ok?p[0](m.text):p[1](new Error(m.text));};}
+        if(b){b.onmessage=function(e){var m;try{m=JSON.parse(e.data);}catch(x){return;}var p=w[m.id];if(!p)return;delete w[m.id];m.ok?p[0](m.stops?function(){b.postMessage(JSON.stringify({stop:m.id}));}:m.text):p[1](new Error(m.text));};}
         ${MiniAppPhotos.SCRIPT}
-        function send(m){return new Promise(function(res,rej){if(!b){rej(new Error("This phone's WebView is too old for hermes.ask"));return;}m.id=String(++n);w[m.id]=[res,rej];b.postMessage(JSON.stringify(m));});}
-        window.hermes=Object.freeze({maxImages:${MiniAppPhotos.MAX_PHOTOS},ask:function(prompt,o){var m={prompt:String(prompt)};if(!o||o.images==null)return send(m);return photos(o).then(function(l){m.images=l;return send(m);});}});
+        function send(m){return new Promise(function(res,rej){if(!b){rej(new Error("This phone's WebView is too old for this"));return;}m.id=String(++n);w[m.id]=[res,rej];b.postMessage(JSON.stringify(m));});}
+        var d={},f=[${MiniAppFeature.entries.joinToString(",") { "'${it.id}'" }}];
+        f.forEach(function(k){d[k]=function(o){return send({device:k,options:o});};});d.features=Object.freeze(b?f:[]);
+        window.hermes=Object.freeze({device:Object.freeze(d),maxImages:${MiniAppPhotos.MAX_PHOTOS},ask:function(prompt,o){var m={prompt:String(prompt)};if(!o||o.images==null)return send(m);return photos(o).then(function(l){m.images=l;return send(m);});}});
         var at=0;function own(e){if(e&&e.type==='file')at=Date.now();}
         addEventListener('click',function(e){own(e.composedPath()[0]);},true);
         [[HTMLElement,'click'],[HTMLInputElement,'showPicker']].forEach(function(k){var p=k[0].prototype,f=p[k[1]];if(f)p[k[1]]=function(){own(this);return f.apply(this,arguments);};});
@@ -352,6 +370,7 @@ object MiniAppCodec {
         put("sessionId", record.sessionId)
         put("sessionTurns", record.sessionTurns)
         put("instance", record.instance)
+        put("permissions", buildJsonObject { record.permissions.forEach { (feature, allowed) -> put(feature, allowed) } })
     }.toString()
 
     /** The stored page is parsed again, so a record can't hold anything a chat card couldn't. */
@@ -371,6 +390,8 @@ object MiniAppCodec {
             sessionId = string("sessionId").orEmpty(),
             sessionTurns = string("sessionTurns")?.toIntOrNull() ?: 0,
             instance = string("instance").orEmpty(),
+            permissions = (obj["permissions"] as? JsonObject).orEmpty()
+                .mapNotNull { (feature, answer) -> (answer as? JsonPrimitive)?.booleanOrNull?.let { feature to it } }.toMap(),
         )
     }
 }

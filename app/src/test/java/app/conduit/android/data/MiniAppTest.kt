@@ -198,8 +198,15 @@ class MiniAppTest {
         val record = MiniAppRecord(
             spec.id, spec, "dash", "ada", 42L,
             callsDate = "2026-12-21", callsToday = 3, sessionId = "s1", sessionTurns = 4, instance = "ab12cd34",
+            permissions = mapOf("brightness" to true, "later" to false),
         )
-        assertEquals(record, MiniAppCodec.decode(MiniAppCodec.encode(record)))
+        val saved = MiniAppCodec.encode(record)
+        assertEquals(record, MiniAppCodec.decode(saved))
+        // An app saved before there were permissions, and answers that aren't a yes or no, are asked again.
+        for (none in listOf("null", "[]", "{\"brightness\":\"maybe\"}")) {
+            val old = saved.replace("{\"brightness\":true,\"later\":false}", none)
+            assertEquals(emptyMap<String, Boolean>(), MiniAppCodec.decode(old)!!.permissions)
+        }
         assertNull(MiniAppCodec.decode("""{"id":"x","html":"no tags"}"""))
         assertNull(MiniAppCodec.decode("not json"))
     }

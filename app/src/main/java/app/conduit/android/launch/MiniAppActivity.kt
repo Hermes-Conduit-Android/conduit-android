@@ -67,12 +67,15 @@ import org.json.JSONObject
  * loaded: once the app is removed or replaced, the running page loses its
  * access, and the runner closes.
  *
+ * `hermes.device` uses the same listener ([MiniAppDevice]).
+ *
  * The page's own file inputs open the photo picker or the camera
  * ([choosePhotos]); an iframe's don't.
  */
 class MiniAppActivity : Activity() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var webView: WebView? = null
+    private var device: MiniAppDevice? = null
 
     /** The app as this page loaded it; calls only go through while the store still holds this instance. */
     private var loaded: MiniAppRecord? = null
@@ -102,6 +105,7 @@ class MiniAppActivity : Activity() {
         loaded = record
         @Suppress("DEPRECATION")
         setTaskDescription(ActivityManager.TaskDescription(record.spec.title, icon(record), iconColor(record)))
+        device = MiniAppDevice(this, record)
         val view = buildWebView(record)
         webView = view
         setContentView(FrameLayout(this).apply {
@@ -111,7 +115,10 @@ class MiniAppActivity : Activity() {
         })
         // Removed or replaced while running (from the card or Settings): close or reload.
         scope.launch {
-            MiniAppStore.revision.drop(1).collect { checkStillCurrent() }
+            MiniAppStore.revision.drop(1).collect {
+                checkStillCurrent()
+                device?.stopRevoked()
+            }
         }
     }
 
@@ -133,6 +140,8 @@ class MiniAppActivity : Activity() {
 
     override fun onDestroy() {
         scope.cancel()
+        device?.reset()
+        device = null // A message already on its way finds nothing.
         answerFileInput(emptyList())
         webView?.apply {
             stopLoading()
@@ -250,18 +259,7 @@ class MiniAppActivity : Activity() {
         val origin = MiniAppParse.origin(record.id, record.instance)
         if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
             WebViewCompat.addWebMessageListener(this, BRIDGE, setOf(origin)) { _, message, sourceOrigin, isMainFrame, reply ->
-                // Only this app's own top-level page may ask; never an iframe, never another page.
-                if (!isMainFrame || sourceOrigin.toString().trimEnd('/') != origin) return@addWebMessageListener
-                val request = runCatching { JSONObject(message.data.orEmpty()) }.getOrNull() ?: return@addWebMessageListener
-                val callId = request.optString("id")
-                val prompt = request.optString("prompt")
-                // An image that isn't text stays in the list, so the question is refused and not sent without it.
-                val images = request.optJSONArray("images")?.let { list -> List(list.length()) { list.optString(it) } }.orEmpty()
-                scope.launch {
-                    val (ok, text) = MiniAppAsk.answer(application as ConduitApp, record, prompt, images)
-                    val out = JSONObject().put("id", callId).put("ok", ok).put("text", text)
-                    runCatching { reply.postMessage(out.toString()) }
-                }
+                receive(record, message.data.orEmpty(), sourceOrigin, isMainFrame) { runCatching { reply.postMessage(it.toString()) } }
             }
         }
         webChromeClient = object : WebChromeClient() {
@@ -294,6 +292,7 @@ class MiniAppActivity : Activity() {
              * own is stopped and the app reloaded.
              */
             override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+                device?.reset()
                 val target = url?.toUri() ?: return
                 val web = target.scheme.equals("http", ignoreCase = true) || target.scheme.equals("https", ignoreCase = true)
                 // Other schemes (data:, about:) get an opaque origin, which the bridge never answers.
@@ -309,6 +308,23 @@ class MiniAppActivity : Activity() {
             }
         }
         loadApp(this, record)
+    }
+
+    /** One message to the bridge. Only this app's own top-level page may ask; never an iframe, never another page. */
+    internal fun receive(record: MiniAppRecord, data: String, from: Uri, isMainFrame: Boolean, reply: (JSONObject) -> Unit) {
+        if (!isMainFrame || from.toString().trimEnd('/') != MiniAppParse.origin(record.id, record.instance)) return
+        val request = runCatching { JSONObject(data) }.getOrNull() ?: return
+        if (request.has("device") || request.has("stop")) {
+            device?.receive(request, reply)
+            return
+        }
+        val prompt = request.optString("prompt")
+        // An image that isn't text stays in the list, so the question is refused and not sent without it.
+        val images = request.optJSONArray("images")?.let { list -> List(list.length()) { list.optString(it) } }.orEmpty()
+        scope.launch {
+            val (ok, text) = MiniAppAsk.answer(application as ConduitApp, record, prompt, images)
+            reply(JSONObject().put("id", request.optString("id")).put("ok", ok).put("text", text))
+        }
     }
 
     private fun loadApp(view: WebView, record: MiniAppRecord) {

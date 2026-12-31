@@ -110,8 +110,11 @@ object MiniAppStore {
                 it.copy(spec = spec.copy(id = id))
             } else {
                 // A new instance cuts off any page already running (and its in-flight call),
-                // and the old profile's chat isn't continued.
-                it.copy(spec = spec.copy(id = id), profile = asks, instance = MiniAppParse.newInstance(), sessionId = "", sessionTurns = 0)
+                // the old profile's chat isn't continued, and the phone's features are asked for again.
+                it.copy(
+                    spec = spec.copy(id = id), profile = asks, instance = MiniAppParse.newInstance(),
+                    sessionId = "", sessionTurns = 0, permissions = emptyMap(),
+                )
             }
         }
             ?: MiniAppRecord(
@@ -156,6 +159,13 @@ object MiniAppStore {
     fun leaveSession(context: Context, id: String, instance: String) {
         val record = get(context, id)?.takeIf { it.instance == instance } ?: return
         write(context, record.copy(sessionId = "", sessionTurns = 0))
+    }
+
+    /** Saves whether the app may use [feature]. False if it's no longer [instance], or the write failed. */
+    @Synchronized
+    fun setPermission(context: Context, id: String, instance: String, feature: MiniAppFeature, allowed: Boolean): Boolean {
+        val record = get(context, id)?.takeIf { it.instance == instance } ?: return false
+        return write(context, record.copy(permissions = record.permissions + (feature.id to allowed)))
     }
 
     /**

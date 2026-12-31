@@ -2,23 +2,28 @@ package app.conduit.android.launch
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.app.Application
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Looper
 import android.provider.MediaStore
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.view.children
 import app.conduit.android.ConduitApp
+import app.conduit.android.data.Credentials
 import app.conduit.android.data.DashboardRegistry
 import app.conduit.android.data.InMemoryCredentialStore
 import app.conduit.android.data.InMemoryRegistryStorage
+import app.conduit.android.data.MiniAppFeature
 import app.conduit.android.data.MiniAppParse
 import app.conduit.android.data.MiniAppRecord
 import app.conduit.android.data.MiniAppStore
@@ -27,6 +32,8 @@ import app.conduit.android.data.MiniAppStore.Reservation.GONE
 import app.conduit.android.data.MiniAppStore.Reservation.NOT_SAVED
 import app.conduit.android.data.MiniAppStore.Reservation.RESERVED
 import java.io.File
+import java.time.Duration
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -503,5 +510,203 @@ class MiniAppActivityTest {
         ReflectionHelpers.getField<File>(activity, "cameraShot").writeText("photo")
         shadowOf(activity).receiveResult(shadowOf(activity).nextStartedActivityForResult.intent, Activity.RESULT_OK, null)
         assertEquals(1, picked.last()?.size)
+    }
+
+    private val replies = mutableListOf<JSONObject>()
+    private val saved get() = MiniAppStore.get(context, "timer")!!
+    private val question get() = (org.robolectric.shadows.ShadowDialog.getLatestDialog() as AlertDialog?)?.takeIf { it.isShowing }
+
+    private fun MiniAppActivity.page(message: String, app: MiniAppRecord = saved, from: String? = null, top: Boolean = true) =
+        receive(app, message, Uri.parse(from ?: MiniAppParse.origin(app.id, app.instance)), top) { replies += it }
+
+    private fun MiniAppActivity.brightness() = window.attributes.screenBrightness
+
+    /** Runs the main looper until [done]. */
+    private fun waitUntil(done: () -> Boolean) {
+        repeat(500) {
+            shadowOf(Looper.getMainLooper()).idle()
+            if (done()) return
+            Thread.sleep(10)
+        }
+        throw AssertionError("nothing happened in 5 s")
+    }
+
+    private fun questionInFront(inFront: Boolean) {
+        val focus = ReflectionHelpers.ClassParameter.from(Boolean::class.java, inFront)
+        val observer = question!!.getButton(AlertDialog.BUTTON_POSITIVE).viewTreeObserver
+        ReflectionHelpers.callInstanceMethod<Unit>(observer, "dispatchOnWindowFocusChange", focus)
+    }
+
+    private fun answer(button: Int) {
+        waitUntil { question != null }
+        questionInFront(true)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
+        question!!.getButton(button).performClick()
+    }
+
+    private fun allowBrightness() = assertTrue(MiniAppStore.setPermission(context, "timer", saved.instance, MiniAppFeature.BRIGHTNESS, true))
+
+    @Test
+    fun aPhoneFeatureIsAskedForOnceAndEndsWhenThePageStopsIt() {
+        val activity = runningApp()
+        activity.page("""{"id":"1","device":"brightness","options":{"level":0.5}}""")
+        waitUntil { question != null }
+        assertEquals("Allow “Timer” to do this?", shadowOf(question).title)
+        assertEquals("Change the screen brightness", shadowOf(question).message)
+        // A tap meant for the page can't allow it, nor one meant for an alert() the page put on top.
+        val allow = question!!.getButton(AlertDialog.BUTTON_POSITIVE)
+        questionInFront(true)
+        assertFalse(allow.isEnabled)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
+        assertTrue(allow.isEnabled)
+        questionInFront(false)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(5))
+        assertFalse(allow.isEnabled)
+        assertEquals(BRIGHTNESS_OVERRIDE_NONE, activity.brightness())
+        answer(AlertDialog.BUTTON_POSITIVE)
+        waitUntil { replies.size == 1 }
+        assertEquals("""{"id":"1","ok":true,"stops":true}""", replies.single().toString())
+        assertEquals(0.5f, activity.brightness())
+
+        activity.page("""{"id":"2","device":"brightness"}""")
+        waitUntil { replies.size == 2 }
+        assertNull(question)
+        assertEquals(1f, activity.brightness())
+        // The first call was replaced, so its stop has nothing left to end.
+        activity.page("""{"stop":"1"}""")
+        assertEquals(1f, activity.brightness())
+        activity.page("""{"stop":"2"}""")
+        assertEquals(BRIGHTNESS_OVERRIDE_NONE, activity.brightness())
+    }
+
+    @Test
+    fun aPageCantMakeTheScreenLookOff() {
+        val activity = runningApp()
+        allowBrightness()
+        for ((level, shown) in listOf("0" to 0.05f, "-3" to 0.05f, "\"NaN\"" to 0.05f, "7" to 1f, "\"dim\"" to 1f)) {
+            replies.clear()
+            activity.page("""{"id":"1","device":"brightness","options":{"level":$level}}""")
+            waitUntil { replies.size == 1 }
+            assertEquals(level, shown, activity.brightness())
+        }
+    }
+
+    @Test
+    fun aRefusalIsRememberedUntilItIsChangedInSettings() {
+        val activity = runningApp()
+        activity.page("""{"id":"1","device":"brightness"}""")
+        answer(AlertDialog.BUTTON_NEGATIVE)
+        waitUntil { replies.size == 1 }
+        activity.page("""{"id":"2","device":"brightness"}""")
+        waitUntil { replies.size == 2 }
+        assertNull(question)
+        for (reply in replies) {
+            assertFalse(reply.getBoolean("ok"))
+            assertEquals("This app isn't allowed to do that. You can allow it in Settings > Mini apps.", reply.getString("text"))
+        }
+        assertEquals(mapOf("brightness" to false), saved.permissions)
+        assertEquals(BRIGHTNESS_OVERRIDE_NONE, activity.brightness())
+        allowBrightness()
+        activity.page("""{"id":"3","device":"brightness"}""")
+        waitUntil { replies.size == 3 }
+        assertEquals(1f, activity.brightness())
+    }
+
+    @Test
+    fun takingAPermissionBackEndsWhatItStarted() {
+        val activity = runningApp()
+        allowBrightness()
+        activity.page("""{"id":"1","device":"brightness"}""")
+        waitUntil { activity.brightness() == 1f }
+        MiniAppStore.setPermission(context, "timer", saved.instance, MiniAppFeature.BRIGHTNESS, false)
+        waitUntil { activity.brightness() == BRIGHTNESS_OVERRIDE_NONE }
+    }
+
+    @Test
+    fun twoQuickTapsAreOneAnswer() {
+        val activity = runningApp()
+        activity.page("""{"id":"1","device":"brightness"}""")
+        waitUntil { question != null }
+        val dialog = question!!
+        dialog.getButton(AlertDialog.BUTTON_NEGATIVE).run { performClick(); performClick() }
+        waitUntil { replies.isNotEmpty() }
+        assertEquals(1, replies.size)
+        assertEquals(mapOf("brightness" to false), saved.permissions)
+    }
+
+    @Test
+    fun closingTheAppEndsItsQuestionAndWhatItStarted() {
+        val activity = runningApp()
+        activity.page("""{"id":"1","device":"brightness"}""")
+        waitUntil { question != null }
+        ReflectionHelpers.callInstanceMethod<Unit>(activity, "onDestroy")
+        assertNull(question)
+        assertEquals(emptyMap<String, Boolean>(), saved.permissions)
+        // A message that was already on its way.
+        activity.page("""{"id":"2","device":"brightness"}""")
+        shadowOf(Looper.getMainLooper()).idle()
+        assertNull(question)
+
+        val second = runningApp()
+        allowBrightness()
+        second.page("""{"id":"3","device":"brightness"}""")
+        waitUntil { second.brightness() == 1f }
+        ReflectionHelpers.callInstanceMethod<Unit>(second, "onDestroy")
+        assertEquals(BRIGHTNESS_OVERRIDE_NONE, second.brightness())
+        assertEquals(listOf("3"), replies.map { it.getString("id") })
+    }
+
+    @Test
+    fun aPageThatLoadsAgainStartsWithNothing() {
+        val activity = runningApp()
+        val client = shadowOf(webView(activity.window.decorView)!!).webViewClient
+        activity.page("""{"id":"1","device":"brightness"}""")
+        waitUntil { question != null }
+        client.onPageStarted(webView(activity.window.decorView)!!, MiniAppParse.origin("timer", saved.instance) + "/", null)
+        assertNull(question)
+        assertEquals(emptyMap<String, Boolean>(), saved.permissions)
+        allowBrightness()
+        activity.page("""{"id":"1","device":"brightness"}""")
+        waitUntil { activity.brightness() == 1f }
+        client.onPageStarted(webView(activity.window.decorView)!!, MiniAppParse.origin("timer", saved.instance) + "/", null)
+        assertEquals(BRIGHTNESS_OVERRIDE_NONE, activity.brightness())
+    }
+
+    @Test
+    fun iframesAndOtherPagesCantUseThePhone() {
+        val activity = runningApp()
+        allowBrightness()
+        val call = """{"id":"1","device":"brightness"}"""
+        activity.page(call, top = false)
+        for (from in listOf("https://example.com", "https://timer.mini-app.invalid", "null", "")) activity.page(call, from = from)
+        activity.page("""{"id":"1","device":"camera"}""")
+        // Asked last and answered first, if any of those had gone through.
+        activity.page("""{"id":"mine","device":"brightness"}""")
+        waitUntil { replies.isNotEmpty() }
+        assertEquals(listOf("mine"), replies.map { it.getString("id") })
+    }
+
+    @Test
+    fun aRemovedReplacedOrLockedAppCantUseThePhone() {
+        val activity = runningApp()
+        val old = saved
+        allowBrightness()
+        val lock = Credentials(baseUrl = "https://dash.example", mode = null, requireBiometric = true)
+        (activity.application as ConduitApp).credentialStore.save(lock)
+        activity.page("""{"id":"1","device":"brightness"}""")
+        waitUntil { replies.size == 1 }
+        assertEquals("Open Conduit and unlock it, then try again", replies.last().getString("text"))
+
+        // Asking another profile is a new instance: it has to ask for everything again.
+        val successor = MiniAppStore.createOrUpdate(context, spec, "dash", "roman")!!
+        assertEquals(emptyMap<String, Boolean>(), successor.permissions)
+        assertFalse(MiniAppStore.setPermission(context, "timer", old.instance, MiniAppFeature.BRIGHTNESS, true))
+        activity.page("""{"id":"2","device":"brightness"}""", app = old)
+        waitUntil { replies.size == 2 }
+        assertTrue(MiniAppActivity.remove(context, successor))
+        activity.page("""{"id":"3","device":"brightness"}""", app = old)
+        waitUntil { replies.size == 3 }
+        assertEquals(listOf("This app was removed", "This app was removed"), replies.drop(1).map { it.getString("text") })
+        assertEquals(BRIGHTNESS_OVERRIDE_NONE, activity.brightness())
     }
 }
