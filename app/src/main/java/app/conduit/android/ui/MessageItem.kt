@@ -664,12 +664,11 @@ private fun UserBubble(
     val context = LocalContext.current
     val view = LocalView.current
     var menuOpen by remember { mutableStateOf(false) }
-    // A mini app request carries a guide for the agent; the bubble (and copy, quote, edit) shows only the user's words.
-    val ownText = remember(message.text) { ChatGuidance.strippingAnnotation(message.text) }
+    // A mini app request carries a guide and a tag carries a note for the agent; the bubble (and copy, quote, edit)
+    // shows only the user's words.
+    val ownText = remember(message.text) { shownUserText(message.text) }
     val reply = remember(ownText) { ReplyQuoteEnvelope.parse(ownText) }
-    val displayText = reply?.message?.let(ChatGuidance::strippingAnnotation) ?: ownText
-    // Editing starts from the user's words, so the note about a tagged bot is added once when it is sent again.
-    val editText = remember(displayText) { shownUserText(displayText) }
+    val displayText = reply?.message?.let(::shownUserText) ?: ownText
     val bubbleShape = RoundedCornerShape(ConduitRadius.UserBubble)
     val isSteer = message.displayKind == "steer"
 
@@ -813,7 +812,7 @@ private fun UserBubble(
             onReact = {},
             onCopy = { copyMessageText(context, displayText) },
             onQuote = { onQuote(displayText) },
-            onEditAndResend = { onEditAndResend(editText) },
+            onEditAndResend = { onEditAndResend(displayText) },
             pinned = pinned,
         )
     }

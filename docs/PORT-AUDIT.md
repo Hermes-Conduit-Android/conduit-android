@@ -2,6 +2,15 @@
 
 This revision updates the 2026-12-09 audit (master `466893f`); it does not supersede it in full. Each verified gap below was checked against shipped code at v0.2.10 by grep and read on 2026-12-13, and items listed under "Corrected" were removed because the code now builds them. An item from the 2026-12-09 audit with no entry here and no "Corrected" entry was **not** re-checked on 2026-12-13: it is listed in the appendix ("Unverified since 2026-12-09") and its absence here must not be read as built. The 2026-12-09 text remains in git history (`git show 024dcb49d099065e47f542d25ac494c1433a08ac:docs/PORT-AUDIT.md`, the commit before this rewrite).
 
+## Android-only: a tagged bot's note stays out of the user's bubble
+
+Tagging a bot sends the user's words plus a note that tells the agent whom
+the tag means. iOS shows that note in the user's bubble on purpose
+(kaishi00/hermes-conduit#207: "Kept as is"), so the bubble matches the
+stored row. Android hides it in the bubble, and Copy, Quote and Edit and
+resend start from the user's words, as they already do for the mini app
+guide. The sent and stored turn is the same on both.
+
 ## Android-only widget actions (#565)
 
 Home-screen widgets can read and save data on one named Live Page,

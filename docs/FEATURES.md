@@ -1248,8 +1248,11 @@ text only, as on iOS.
 
 Typing `@` at the start of a draft (or after whitespace) suggests bots by
 tag or name; picking one inserts `@tag` followed by a space. The same rule
-drives both the chat composer and the group-room composer. A draft that
-starts with `/` (leading whitespace aside) suggests Hermes slash commands
+drives both the chat composer and the group-room composer. The sent message
+also carries a note telling the agent which bot each tag means; the note
+stays in the transcript but is hidden from the user's bubble, and from
+copy, quote and edit, so editing a tagged message resends one note. A
+draft that starts with `/` (leading whitespace aside) suggests Hermes slash commands
 as you type the command name, then completes the first argument word (for
 example `/fast ul`). Full slash-command handling (steer and queue,
 approvals, clarify cards, attachments, quote/react/copy, branch/retry/pin,
