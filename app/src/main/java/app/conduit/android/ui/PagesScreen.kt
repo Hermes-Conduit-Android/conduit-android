@@ -76,6 +76,7 @@ import androidx.compose.ui.window.DialogProperties
 import app.conduit.android.ConduitApp
 import app.conduit.android.data.Credentials
 import app.conduit.android.data.ListedPage
+import app.conduit.android.data.NotifierPluginCapabilities
 import app.conduit.android.data.OpenPage
 import app.conduit.android.data.PageStore
 import app.conduit.android.data.PageVersion
@@ -99,6 +100,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Where the open chat's `::page` blocks read their pages; null where there is no chat around them. */
 val LocalPages = compositionLocalOf<PagesApi?> { null }
@@ -168,6 +170,16 @@ internal suspend fun loadPageShortcut(
             canRetry = true,
         )
     }
+    // Until the plugin says how it takes a profile, a read could reach another profile's page of the same id.
+    if (connection.pluginCapabilities.value.state == NotifierPluginCapabilities.State.Unknown) {
+        withTimeoutOrNull(CAPABILITIES_WAIT_MS) { connection.refreshPluginCapabilities() }
+    }
+    if (connection.pluginCapabilities.value.state == NotifierPluginCapabilities.State.Unknown) {
+        return PageShortcutLoad.Failed(
+            tr("Couldn't open this page. Check this device's network connection, then try again."),
+            canRetry = true,
+        )
+    }
     val api = connection.pagesApi(link.profile)
         ?: return PageShortcutLoad.Failed(tr("Sign in to this page's dashboard again, then try again."), canRetry = true)
     return try {
@@ -178,6 +190,13 @@ internal suspend fun loadPageShortcut(
         PageShortcutLoad.Failed(pageFailure(t), canRetry = !isGone(t))
     }
 }
+
+/** How long a shortcut waits for the plugin to say how it takes a profile. */
+private const val CAPABILITIES_WAIT_MS = 5_000L
+
+/** True when a page shortcut that was shown on [readOn] no longer belongs on screen. */
+internal fun shortcutLeftItsDashboard(readOn: String?, active: String?, dashboardSignedIn: Boolean): Boolean =
+    readOn != null && (active != readOn || !dashboardSignedIn)
 
 /**
  * A page Hermes published, in the reply that shows it (`::page{id="…"}`).
@@ -202,6 +221,11 @@ internal fun ConduitPageBlock(id: String, version: Int?, modifier: Modifier = Mo
     var page by remember(api, id, version) { mutableStateOf<OpenPage?>(null) }
     var failure by remember(api, id, version) { mutableStateOf<String?>(null) }
     var viewed by remember(api, id, version) { mutableStateOf<OpenPage?>(null) }
+    // An icon already on the home screen follows the page's name, read inline as well as opened.
+    LaunchedEffect(home, page?.title) {
+        val title = page?.title ?: return@LaunchedEffect
+        home?.let { PageShortcuts.refresh(context, it, title) }
+    }
 
     LaunchedEffect(api, id, version, attempt) {
         failure = null

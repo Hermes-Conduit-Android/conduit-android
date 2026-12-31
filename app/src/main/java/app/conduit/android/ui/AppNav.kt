@@ -620,31 +620,44 @@ fun AppNav(
     // switches to the page's dashboard when needed and shows its newest version full
     // screen. Like the widget links it waits for sign-in and unlock; a tap made on the
     // sign-in screen is dropped, so a later sign-in never opens it.
-    val pageLink by PageLinkBus.pending.collectAsStateWithLifecycle()
-    LaunchedEffect(pageLink, currentRoute?.destination?.route) {
+    val pageRequest by PageLinkBus.pending.collectAsStateWithLifecycle()
+    LaunchedEffect(pageRequest, currentRoute?.destination?.route) {
         if (currentRoute?.destination?.route == ROUTE_SIGNIN && PageLinkBus.dropSignedOut()) {
             Toast.makeText(app, tr("Sign in to open this page"), Toast.LENGTH_SHORT).show()
         }
     }
-    if (signedInRoute) pageLink?.let { link ->
-        PageShortcut(
-            link = link,
-            load = {
-                loadPageShortcut(
-                    link = link,
-                    dashboard = app.dashboardRegistry.entry(link.dashboard),
-                    activeDashboard = app.dashboardRegistry::activeId,
-                    hasCall = hasActiveCall(),
-                    switchDashboard = { credentials ->
-                        openSavedDashboard(link.dashboard, credentials)
-                        nav.navigate(ROUTE_SESSIONS) { popUpTo(0) }
-                    },
-                    connection = connection,
-                    foreground = { if (connection.state.value != SocketState.Open) app.connection.foregrounded() },
-                )
-            },
-            onClose = { PageLinkBus.consume(link) },
-        )
+    if (signedInRoute) pageRequest?.let { request ->
+        val link = request.link
+        val dashboards by app.dashboardRegistry.revision.collectAsStateWithLifecycle()
+        // The dashboard the page was read on; a switch to another one closes it (a switch for its own
+        // dashboard happens before it is read).
+        var readOn by remember(request) { mutableStateOf<String?>(null) }
+        LaunchedEffect(request, dashboards, readOn) {
+            val signedIn = app.dashboardRegistry.entry(link.dashboard)?.credentials() != null
+            if (shortcutLeftItsDashboard(readOn, app.dashboardRegistry.activeId(), signedIn)) PageLinkBus.consume(request)
+        }
+        key(request) {
+            PageShortcut(
+                link = link,
+                load = {
+                    val result = loadPageShortcut(
+                        link = link,
+                        dashboard = app.dashboardRegistry.entry(link.dashboard),
+                        activeDashboard = app.dashboardRegistry::activeId,
+                        hasCall = hasActiveCall(),
+                        switchDashboard = { credentials ->
+                            openSavedDashboard(link.dashboard, credentials)
+                            nav.navigate(ROUTE_SESSIONS) { popUpTo(0) }
+                        },
+                        connection = connection,
+                        foreground = { if (connection.state.value != SocketState.Open) app.connection.foregrounded() },
+                    )
+                    if (result is PageShortcutLoad.Ready) readOn = link.dashboard
+                    result
+                },
+                onClose = { PageLinkBus.consume(request) },
+            )
+        }
     }
 
     // A conduit://bot/<profile> link (matching iOS `ConduitAppLink.bot(profile:)`):

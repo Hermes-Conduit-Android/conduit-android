@@ -84,6 +84,20 @@ class PageLinkTest {
         assertEquals(link, PageLink.parse(base))
     }
 
+    @Test fun `each tap of the same icon is its own request`() {
+        PageLinkBus.set(link)
+        val first = PageLinkBus.pending.value!!
+        PageLinkBus.set(link)
+        val second = PageLinkBus.pending.value!!
+        assertNotEquals(first, second)
+        assertEquals(link, second.link)
+        // Finishing the old request leaves the newer tap waiting.
+        PageLinkBus.consume(first)
+        assertEquals(second, PageLinkBus.pending.value)
+        PageLinkBus.consume(second)
+        assertNull(PageLinkBus.pending.value)
+    }
+
     @Test fun `creating a link refuses parts that couldn't be opened`() {
         assertNull(PageLink.create("Habit-1", dashboard, "ada"))
         assertNull(PageLink.create("ab", dashboard, "ada"))

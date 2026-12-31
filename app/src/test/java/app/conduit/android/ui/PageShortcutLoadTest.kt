@@ -3,6 +3,7 @@ package app.conduit.android.ui
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import app.conduit.android.data.Credentials
+import app.conduit.android.data.NotifierPluginCapabilities
 import app.conduit.android.data.PagesApi
 import app.conduit.android.data.SavedDashboardEntry
 import app.conduit.android.launch.PageLink
@@ -46,11 +47,22 @@ class PageShortcutLoadTest {
         id = id, baseUrl = "https://hermes.example", profile = "ada", signedIn = signedIn, modeType = "token", token = "t",
     )
 
-    private fun connection(pages: PagesApi? = api, open: Boolean = true): ConduitConnection {
+    private fun connection(
+        pages: PagesApi? = api,
+        capabilities: NotifierPluginCapabilities = NotifierPluginCapabilities(
+            state = NotifierPluginCapabilities.State.Reported("0.300.0", setOf("pages", "dashboard-profiles")),
+        ),
+        refresh: (FakeConnection) -> Unit = {},
+    ): ConduitConnection {
         val base = FakeConnection()
-        base.state.value = if (open) SocketState.Open else SocketState.Closed
+        base.state.value = SocketState.Open
+        base.pluginCapabilities.value = capabilities
         return object : ConduitConnection by base {
             override fun pagesApi(profile: String): PagesApi? = pages
+            override suspend fun refreshPluginCapabilities(): NotifierPluginCapabilities {
+                refresh(base)
+                return base.pluginCapabilities.value
+            }
         }
     }
 
@@ -145,6 +157,35 @@ class PageShortcutLoadTest {
         val failed = failure(load())
         assertEquals("Hermes ran into a problem: boom. Check the Hermes logs, then try again.", failed.message)
         assertTrue(failed.canRetry)
+    }
+
+    @Test fun `a page is not read before the plugin says how it takes a profile`() {
+        val result = load(conn = connection(capabilities = NotifierPluginCapabilities()))
+        val failed = failure(result)
+        assertEquals("Couldn't open this page. Check this device's network connection, then try again.", failed.message)
+        assertTrue(failed.canRetry)
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test fun `a page is read once the plugin answers its capabilities`() {
+        server.enqueue(MockResponse().setBody("""{"page":$meta}"""))
+        server.enqueue(MockResponse().setBody("<h1>There</h1>"))
+        val result = load(
+            conn = connection(capabilities = NotifierPluginCapabilities()) { base ->
+                base.pluginCapabilities.value = NotifierPluginCapabilities(
+                    state = NotifierPluginCapabilities.State.Reported("0.300.0", setOf("pages", "dashboard-profiles")),
+                )
+            },
+        )
+        assertTrue(result.toString(), result is PageShortcutLoad.Ready)
+    }
+
+    @Test fun `a shortcut closes once its dashboard is no longer the one on screen`() {
+        assertFalse(shortcutLeftItsDashboard(readOn = null, active = "other", dashboardSignedIn = true))
+        assertFalse(shortcutLeftItsDashboard(readOn = dashboard, active = dashboard, dashboardSignedIn = true))
+        assertTrue(shortcutLeftItsDashboard(readOn = dashboard, active = "other", dashboardSignedIn = true))
+        assertTrue(shortcutLeftItsDashboard(readOn = dashboard, active = dashboard, dashboardSignedIn = false))
+        assertTrue(shortcutLeftItsDashboard(readOn = dashboard, active = null, dashboardSignedIn = true))
     }
 
     @Test fun `no signed-in pages says to sign in again`() {

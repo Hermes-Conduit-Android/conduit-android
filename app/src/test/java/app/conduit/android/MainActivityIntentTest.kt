@@ -128,9 +128,14 @@ class MainActivityIntentTest {
         val dashboard = "5e3e8b6c-2a1f-4a36-9c0a-8a52f1b1d5c2"
         val link = PageLink.create("habit-1a2b3c", dashboard, "ada")!!
         val controller = launch(viewIntent(link.url)).create()
-        assertEquals(link, PageLinkBus.pending.value)
+        assertEquals(link, PageLinkBus.pending.value?.link)
         // The shortcut's link is read once, never kept on the intent for a rotation or a relaunch.
         assertNull(controller.get().intent.data)
+        // A second tap of the same icon is a new request, so the open page reads the newest version again.
+        val first = PageLinkBus.pending.value
+        launch(viewIntent(link.url)).create()
+        assertNotSame(first, PageLinkBus.pending.value)
+        assertEquals(link, PageLinkBus.pending.value?.link)
         PageLinkBus.consume()
         launch(viewIntent(link.url, Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)).create()
         assertNull(PageLinkBus.pending.value)
