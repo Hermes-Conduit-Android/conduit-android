@@ -21,8 +21,29 @@ import app.conduit.android.data.tr
  */
 object MiniAppNotify {
     private const val CHANNEL_PREFIX = "mini-app-"
+    private const val NOTIFICATION_ID = 47120
 
     fun channelId(instance: String) = CHANNEL_PREFIX + instance
+
+    /** The tag Android knows this notification by: the app's instance and the page's tag, so two tags never share one. */
+    fun androidTag(record: MiniAppRecord, tag: String) = record.instance + ":" + tag
+
+    /**
+     * Page tags this app is showing right now, read back from Android, so a notification the
+     * user tapped or swiped away frees its place. Null when Android can't say. Replaceable in tests.
+     */
+    @Volatile
+    var listed: (Context, MiniAppRecord) -> Set<String>? = { context, record ->
+        runCatching {
+            val prefix = record.instance + ":"
+            context.getSystemService(NotificationManager::class.java)?.activeNotifications.orEmpty()
+                .filter { it.notification.channelId == channelId(record.instance) }
+                .mapNotNull { it.tag }
+                .filter { it.startsWith(prefix) }
+                .map { it.removePrefix(prefix) }
+                .toSet()
+        }.getOrNull()
+    }
 
     /** The app's channel, made the first time it shows something; its name is the app's. */
     fun ensureChannel(context: Context, record: MiniAppRecord) {
@@ -34,9 +55,6 @@ object MiniAppNotify {
         manager.createNotificationChannel(channel)
     }
 
-    /** The notification id for [tag]: the same tag replaces the same notification. */
-    fun id(record: MiniAppRecord, tag: String): Int = "miniapp:${record.instance}:$tag".hashCode() and 0x7fffffff
-
     /** Shows or replaces one notification; false when Android hasn't allowed Conduit to post it. */
     fun show(context: Context, record: MiniAppRecord, tag: String, title: String, body: String, fullScreen: Boolean = false): Boolean {
         val allowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
@@ -45,7 +63,7 @@ object MiniAppNotify {
         ensureChannel(context, record)
         val open = PendingIntent.getActivity(
             context,
-            id(record, tag),
+            androidTag(record, tag).hashCode() and 0x7fffffff,
             MiniAppActivity.intent(context, record.id, record.instance).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
@@ -59,16 +77,17 @@ object MiniAppNotify {
             .setColor(MiniAppActivity.iconColor(record))
         if (body.isNotEmpty()) builder.setStyle(NotificationCompat.BigTextStyle().bigText(body))
         if (fullScreen && MiniAppAccess.fullScreen(context)) builder.setFullScreenIntent(open, true)
-        return runCatching { NotificationManagerCompat.from(context).notify(id(record, tag), builder.build()) }.isSuccess
+        return runCatching { NotificationManagerCompat.from(context).notify(androidTag(record, tag), NOTIFICATION_ID, builder.build()) }.isSuccess
     }
 
     fun dismiss(context: Context, record: MiniAppRecord, tag: String) {
-        NotificationManagerCompat.from(context).cancel(id(record, tag))
+        NotificationManagerCompat.from(context).cancel(androidTag(record, tag), NOTIFICATION_ID)
     }
 
-    /** Removes everything the app is showing, keeping its channel for later. */
+    /** Removes everything the app is showing, including anything left on its channel, keeping its channel for later. */
     fun dismissAll(context: Context, record: MiniAppRecord) {
-        record.notifications.forEach { dismiss(context, record, it) }
+        val all = record.notifications.toSet() + listed(context, record).orEmpty()
+        all.forEach { dismiss(context, record, it) }
     }
 
     /** Deletes the app's channel, and with it whatever it still shows. */

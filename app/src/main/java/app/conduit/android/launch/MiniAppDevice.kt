@@ -74,6 +74,11 @@ class MiniAppDevice(private val activity: Activity, private val loaded: MiniAppR
     private var scanned: CancellableContinuation<String?>? = null
     private var leaving: Job? = null
 
+    init {
+        // A camera can open after the permission was taken back; checking again closes that gap.
+        capture.opened = { stopRevoked() }
+    }
+
     /** One message from the page: `{id, device, options}` starts a feature, `{stop: id}` ends what that call started. */
     fun receive(message: JSONObject, reply: (JSONObject) -> Unit) {
         val call = message.optString("id")
@@ -100,6 +105,14 @@ class MiniAppDevice(private val activity: Activity, private val loaded: MiniAppR
             if (!feature.web) end(same)
             else if (same.size >= MAX_WATCHES) return@launch reply(failure(call, tr("Too many at once. Try again later."), POSITION_UNAVAILABLE))
             val new = Running(feature, call, reply) { start(feature, options) { reply(JSONObject().put("id", call).put("event", it)) } }
+            if (feature in KEEPS_ALIVE) {
+                // Start it before saying yes, so a refusal to run is an error the page can show.
+                val began = new.start()
+                if (began == null) return@launch reply(failure(call, tr("Couldn't keep the task running. Try again.")))
+                new.stop = began
+                running += new
+                return@launch reply(done.put("stops", true))
+            }
             running += new
             reply(done.put("stops", true))
             resume(new)
@@ -174,6 +187,7 @@ class MiniAppDevice(private val activity: Activity, private val loaded: MiniAppR
 
     /** The scanner closed, with the code it read. */
     fun onScanned(code: String?) {
+        capture.scanning = false
         capture.inFront = inFront
         scanned?.takeIf { it.isActive }?.resume(code)
         scanned = null
@@ -332,6 +346,7 @@ class MiniAppDevice(private val activity: Activity, private val loaded: MiniAppR
         if (scanned != null) return null // A second tap while the scanner opens.
         return suspendCancellableCoroutine {
             scanned = it
+            capture.scanning = true
             capture.inFront = false // The next camera to open is the scanner's.
             @Suppress("DEPRECATION")
             activity.startActivityForResult(Intent(activity, MiniAppScanActivity::class.java), REQUEST_SCAN)
@@ -360,8 +375,8 @@ class MiniAppDevice(private val activity: Activity, private val loaded: MiniAppR
     }
 
     /** An ongoing notification that keeps the app alive after it leaves the screen; stopping removes it. */
-    private fun keepGoing(feature: MiniAppFeature, title: String, body: String): () -> Unit {
-        MiniAppForeground.show(activity, loaded, feature, title, body)
+    private fun keepGoing(feature: MiniAppFeature, title: String, body: String): (() -> Unit)? {
+        if (!MiniAppForeground.show(activity, loaded, feature, title, body)) return null
         return { MiniAppForeground.stop(activity, loaded, feature) }
     }
 
@@ -387,6 +402,9 @@ class MiniAppDevice(private val activity: Activity, private val loaded: MiniAppR
             PermissionRequest.RESOURCE_VIDEO_CAPTURE to MiniAppFeature.CAMERA,
             PermissionRequest.RESOURCE_AUDIO_CAPTURE to MiniAppFeature.MICROPHONE,
         )
+
+        /** Features kept alive by a foreground service, which starts before the page is told yes. */
+        private val KEEPS_ALIVE = setOf(MiniAppFeature.BACKGROUND, MiniAppFeature.FOREGROUND)
 
         /** Features whose call is done in one go rather than started and stopped (MiniAppActions). */
         private val ONE_OFF = setOf(MiniAppFeature.NOTIFY, MiniAppFeature.REMIND, MiniAppFeature.REFRESH)

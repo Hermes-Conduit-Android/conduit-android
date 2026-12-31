@@ -547,17 +547,25 @@ object MiniAppCodec {
             )
         }.distinctBy { it.id }.take(MiniAppLimits.MAX_REMINDERS)
 
-    private fun decodeNotifications(element: JsonElement?): List<String> =
-        (element as? JsonArray).orEmpty()
+    private fun decodeNotifications(element: JsonElement?): List<String> {
+        val tags = (element as? JsonArray).orEmpty()
             .mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.contentOrNull?.takeIf(MiniAppNotifyTags::valid) }
-            .distinct().take(MiniAppLimits.MAX_NOTIFICATIONS)
+            .distinct()
+        val (reminders, ordinary) = tags.partition(MiniAppNotifyTags::isReminder)
+        return ordinary.take(MiniAppLimits.MAX_NOTIFICATIONS) + reminders.take(MiniAppLimits.MAX_REMINDERS)
+    }
 }
 
 /** What a notification tag may be: short, and part of no other app's state. */
 internal object MiniAppNotifyTags {
+    /** How every tag a fired reminder leaves behind starts; a page can't choose a tag that starts this way. */
+    const val REMINDER_PREFIX = "r-"
+
     fun valid(tag: String) = tag.length in 1..MiniAppLimits.MAX_TAG &&
         tag.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it == '-' || it == '_' || it == '.' }
 
-    /** The tag a reminder's notification carries, so it can be found again. */
-    fun forReminder(reminderId: String) = "reminder-$reminderId"
+    fun isReminder(tag: String) = tag.startsWith(REMINDER_PREFIX)
+
+    /** The tag a reminder's notification carries, so it can be found again. Fits [MAX_TAG] even for the longest reminder id. */
+    fun forReminder(reminderId: String) = REMINDER_PREFIX + reminderId
 }

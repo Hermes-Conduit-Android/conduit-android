@@ -68,13 +68,17 @@ object MiniAppRefresh {
         return record
     }
 
-    /** Shows the hidden copy of the page and calls [done] when it closes. Replaceable in tests: Robolectric has no WebView. */
+    /**
+     * Shows the hidden copy of the page, calls [done] when it closes, and returns what
+     * closes it early. Replaceable in tests: Robolectric has no WebView.
+     */
     @Volatile
-    var present: (Context, MiniAppRecord, () -> Unit) -> Unit = ::pageInWebView
+    var present: (Context, MiniAppRecord, () -> Unit) -> () -> Unit = ::pageInWebView
 
     @SuppressLint("SetJavaScriptEnabled")
-    private fun pageInWebView(context: Context, record: MiniAppRecord, done: () -> Unit) {
+    private fun pageInWebView(context: Context, record: MiniAppRecord, done: () -> Unit): () -> Unit {
         val main = Handler(Looper.getMainLooper())
+        var close: (() -> Unit)? = null
         main.post {
             val app = context.applicationContext
             var finished = false
@@ -91,6 +95,7 @@ object MiniAppRefresh {
                     done()
                 }, 0L)
             }
+            close = ::finish
             view.settings.javaScriptEnabled = true
             view.settings.domStorageEnabled = true
             view.settings.allowFileAccess = false
@@ -110,20 +115,35 @@ object MiniAppRefresh {
             view.loadDataWithBaseURL("$origin/", html, "text/html", "UTF-8", null)
             main.postDelayed({ finish() }, RUN_MS)
         }
+        return { main.post { close?.invoke() } }
     }
 }
 
 /** Runs one app's periodic refresh. */
 class MiniAppRefreshJobService : JobService() {
+    private var closePage: (() -> Unit)? = null
+
     override fun onStartJob(params: JobParameters): Boolean {
         val id = params.extras.getString(MiniAppRefresh.EXTRA_ID) ?: return false
         val instance = params.extras.getString(MiniAppRefresh.EXTRA_INSTANCE) ?: return false
         val record = MiniAppRefresh.runnable(this, id, instance) ?: return false
-        MiniAppRefresh.present(this, record) { jobFinished(params, false) }
+        closePage = MiniAppRefresh.present(this, record) {
+            closePage = null
+            jobFinished(params, false)
+        }
         return true
     }
 
-    override fun onStopJob(params: JobParameters): Boolean = false
+    override fun onStopJob(params: JobParameters): Boolean {
+        closeHiddenPage()
+        return false
+    }
+
+    /** Ends the hidden page now, so a job Android stopped can't act any more. */
+    internal fun closeHiddenPage() {
+        closePage?.invoke()
+        closePage = null
+    }
 }
 
 /**
@@ -147,11 +167,14 @@ object MiniAppBackground {
         val api = request.optString("device")
         val feature = MiniAppFeature.forApi(api) ?: return
         if (feature !in MiniAppRefresh.ALLOWED) return answer(MiniAppActions.Result(false, text = tr("Open the app, then try again")))
-        if (MiniAppStore.get(context, record.id)?.instance != record.instance) {
-            return answer(MiniAppActions.Result(false, text = tr("This app was removed")))
+        val current = MiniAppStore.get(context, record.id)?.takeIf { it.instance == record.instance }
+            ?: return answer(MiniAppActions.Result(false, text = tr("This app was removed")))
+        // A refresh that was cancelled or taken back mid-page stops acting at once.
+        if (current.permissions[MiniAppFeature.REFRESH.id] != true || current.refreshMinutes <= 0) {
+            return answer(MiniAppActions.Result(false, text = tr("Open the app, then try again")))
         }
         val app = context.applicationContext as? ConduitApp
-        if (app != null && MiniAppStore.get(context, record.id)?.let { MiniAppAsk.locked(app, it) } == true) {
+        if (app != null && MiniAppAsk.locked(app, current)) {
             return answer(MiniAppActions.Result(false, text = tr("Open Conduit and unlock it, then try again")))
         }
         answer(MiniAppActions.run(context, record, api, request.optJSONObject("options") ?: JSONObject()))

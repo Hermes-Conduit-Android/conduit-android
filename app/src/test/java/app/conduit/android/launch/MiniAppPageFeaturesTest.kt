@@ -29,6 +29,7 @@ import java.time.Duration
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -65,7 +66,11 @@ class MiniAppPageFeaturesTest {
         MiniAppAccess.exactAlarms = { true }
         MiniAppAccess.fullScreen = { true }
         MiniAppForeground.clear()
-        MiniAppRefresh.present = { _, _, done -> done() }
+        MiniAppNotify.listed = { _, _ -> null }
+        val noop: () -> Unit = {}
+        MiniAppRefresh.present = { _, _, done -> done()
+            noop
+        }
         MiniAppCleanup.wipeStorage = { _, _, done -> done(true) }
         MiniAppCleanup.disableShortcut = { _, _ -> true }
         MiniAppCleanup.restoreShortcut = { _, _ -> }
@@ -476,6 +481,10 @@ class MiniAppPageFeaturesTest {
 
     // ---- background refresh
 
+    private fun startService(intent: Intent) {
+        Robolectric.buildService(MiniAppForegroundService::class.java, intent).create().startCommand(0, 1)
+    }
+
     @Test
     fun theBackgroundRefreshIsScheduledAndCancelled() {
         saveApp()
@@ -532,7 +541,7 @@ class MiniAppPageFeaturesTest {
     @Test
     fun theHiddenRefreshPageMayOnlyNotifyAndRemind() {
         val record = saveApp()
-        allow(MiniAppFeature.NOTIFY, MiniAppFeature.REMIND)
+        allow(MiniAppFeature.REFRESH, MiniAppFeature.NOTIFY, MiniAppFeature.REMIND)
         grantAndroid(Manifest.permission.POST_NOTIFICATIONS)
         MiniAppStore.setRefresh(context, "timer", record.instance, 60)
         val origin = MiniAppParse.origin("timer", record.instance)
@@ -587,6 +596,23 @@ class MiniAppPageFeaturesTest {
     // ---- background task and ongoing notification
 
     @Test
+    fun aReplacementInstanceStartsWithNothingScheduled() {
+        val first = saveApp()
+        allow(MiniAppFeature.REMIND, MiniAppFeature.REFRESH, MiniAppFeature.NOTIFY)
+        grantAndroid(Manifest.permission.POST_NOTIFICATIONS)
+        assertTrue(MiniAppActions.run(context, first, "remind", JSONObject().put("in", 600).put("body", "x").put("id", "tea")).ok)
+        assertTrue(MiniAppActions.run(context, first, "refresh", JSONObject().put("minutes", 60)).ok)
+        assertTrue(MiniAppActions.run(context, first, "notify", JSONObject().put("body", "x")).ok)
+
+        val next = MiniAppStore.createOrUpdate(context, spec, "dash", "roman")!!
+        assertNotEquals(first.instance, next.instance)
+        assertTrue(next.reminders.isEmpty())
+        assertEquals(0, next.refreshMinutes)
+        assertTrue(next.notifications.isEmpty())
+        assertTrue(next.permissions.isEmpty())
+    }
+
+    @Test
     fun theBackgroundTaskKeepsGoingAfterThePageLeavesAndEndsWhenStopped() {
         val record = saveApp()
         allow(MiniAppFeature.BACKGROUND)
@@ -602,6 +628,7 @@ class MiniAppPageFeaturesTest {
         assertEquals(MiniAppForegroundService::class.java.name, started.component?.className)
         assertEquals("timer", started.getStringExtra(MiniAppForegroundService.EXTRA_ID))
         assertEquals(record.instance, started.getStringExtra(MiniAppForegroundService.EXTRA_INSTANCE))
+        startService(started)
 
         // Leaving the app pauses other features, not this one.
         ReflectionHelpers.callInstanceMethod<Unit>(activity, "onStop")
@@ -620,13 +647,146 @@ class MiniAppPageFeaturesTest {
         allow(MiniAppFeature.BACKGROUND, MiniAppFeature.FOREGROUND)
         grantAndroid(Manifest.permission.POST_NOTIFICATIONS)
         assertTrue(MiniAppForeground.show(context, record, MiniAppFeature.BACKGROUND, "Timer", "Running in the background"))
+        startService(shadowOf(app).nextStartedService)
         assertTrue(MiniAppStore.setPermission(context, "timer", record.instance, MiniAppFeature.BACKGROUND, false))
         assertNull(MiniAppForeground.showing("timer", record.instance))
         assertEquals(MiniAppForegroundService::class.java.name, shadowOf(app).nextStoppedService.component?.className)
 
         assertTrue(MiniAppForeground.show(context, record, MiniAppFeature.FOREGROUND, "Timer", "Exporting"))
+        startService(shadowOf(app).nextStartedService)
         assertTrue(MiniAppActivity.remove(context, record))
         assertNull(MiniAppForeground.showing("timer", record.instance))
+    }
+
+    @Test
+    fun theServiceStaysUntilTheLastTaskEnds() {
+        val record = saveApp()
+        assertTrue(MiniAppForeground.show(context, record, MiniAppFeature.BACKGROUND, "Timer", "Running in the background"))
+        startService(shadowOf(app).nextStartedService)
+        assertTrue(MiniAppForeground.show(context, record, MiniAppFeature.FOREGROUND, "Timer", "Exporting"))
+        startService(shadowOf(app).nextStartedService)
+        assertEquals(MiniAppFeature.FOREGROUND, MiniAppForeground.showing("timer", record.instance))
+
+        MiniAppForeground.stop(context, record, MiniAppFeature.BACKGROUND)
+        assertEquals(MiniAppFeature.FOREGROUND, MiniAppForeground.showing("timer", record.instance))
+        assertNull(shadowOf(app).nextStoppedService)
+
+        MiniAppForeground.stop(context, record, MiniAppFeature.FOREGROUND)
+        assertNull(MiniAppForeground.showing("timer", record.instance))
+        assertEquals(MiniAppForegroundService::class.java.name, shadowOf(app).nextStoppedService.component?.className)
+    }
+
+    @Test
+    fun takingBackOneTaskPermissionLeavesTheOtherTaskRunning() {
+        val record = saveApp()
+        allow(MiniAppFeature.BACKGROUND, MiniAppFeature.FOREGROUND)
+        grantAndroid(Manifest.permission.POST_NOTIFICATIONS)
+        assertTrue(MiniAppForeground.show(context, record, MiniAppFeature.BACKGROUND, "Timer", "Running in the background"))
+        startService(shadowOf(app).nextStartedService)
+        assertTrue(MiniAppForeground.show(context, record, MiniAppFeature.FOREGROUND, "Timer", "Exporting"))
+        startService(shadowOf(app).nextStartedService)
+
+        assertTrue(MiniAppStore.setPermission(context, "timer", record.instance, MiniAppFeature.BACKGROUND, false))
+        assertEquals(MiniAppFeature.FOREGROUND, MiniAppForeground.showing("timer", record.instance))
+        assertNull(shadowOf(app).nextStoppedService)
+
+        assertTrue(MiniAppActivity.remove(context, record))
+        assertNull(MiniAppForeground.showing("timer", record.instance))
+        assertEquals(MiniAppForegroundService::class.java.name, shadowOf(app).nextStoppedService.component?.className)
+    }
+
+    @Test
+    fun aCancelledRefreshClosesTheHiddenPageAndRefusesLateCalls() {
+        val record = saveApp()
+        allow(MiniAppFeature.REFRESH, MiniAppFeature.NOTIFY)
+        grantAndroid(Manifest.permission.POST_NOTIFICATIONS)
+        assertTrue(MiniAppActions.run(context, record, "refresh", JSONObject().put("minutes", 60)).ok)
+        var closed = 0
+        val service = Robolectric.buildService(MiniAppRefreshJobService::class.java).create().get()
+        ReflectionHelpers.setField(service, "closePage", { closed += 1 })
+        service.closeHiddenPage()
+        assertEquals(1, closed)
+
+        assertTrue(MiniAppActions.run(context, record, "cancelRefresh", JSONObject()).ok)
+        val sent = mutableListOf<String>()
+        val origin = MiniAppParse.origin("timer", record.instance)
+        MiniAppBackground.receive(context, record, """{"id":"1","device":"notify","options":{"body":"late"}}""", Uri.parse(origin), true) { sent += it }
+        assertFalse(JSONObject(sent.single()).getBoolean("ok"))
+        assertEquals("Open the app, then try again", JSONObject(sent.single()).getString("text"))
+        assertTrue(notifications.isEmpty())
+    }
+
+    @Test
+    fun notificationsTheUserDismissedFreeTheirSlot() {
+        saveApp()
+        allow(MiniAppFeature.NOTIFY)
+        grantAndroid(Manifest.permission.POST_NOTIFICATIONS)
+        fun notify(tag: String) = MiniAppActions.run(context, saved, "notify", JSONObject().put("body", "n").put("tag", tag))
+        for (i in 0 until MiniAppLimits.MAX_NOTIFICATIONS) assertTrue(notify("t$i").ok)
+        // The user swipes one away in the shade: Android no longer lists it.
+        MiniAppNotify.listed = { _, _ -> (1 until MiniAppLimits.MAX_NOTIFICATIONS).map { "t$it" }.toSet() }
+        assertTrue(notify("t12").ok)
+        assertEquals(MiniAppLimits.MAX_NOTIFICATIONS, saved.notifications.size)
+        assertFalse("t0" in saved.notifications)
+        assertTrue("t12" in saved.notifications)
+    }
+
+    @Test
+    fun pagesCannotUseTheReminderPrefixToSkipTheCap() {
+        saveApp()
+        allow(MiniAppFeature.NOTIFY)
+        grantAndroid(Manifest.permission.POST_NOTIFICATIONS)
+        for (i in 0 until MiniAppLimits.MAX_NOTIFICATIONS) {
+            assertTrue(MiniAppActions.run(context, saved, "notify", JSONObject().put("body", "n").put("tag", "t$i")).ok)
+        }
+        val sneak = MiniAppActions.run(context, saved, "notify", JSONObject().put("body", "n").put("tag", "r-one"))
+        assertFalse(sneak.ok)
+        assertEquals("That notification name isn't allowed", sneak.text)
+        assertEquals(MiniAppLimits.MAX_NOTIFICATIONS, notifications.size)
+    }
+
+    @Test
+    fun turningOffRemindersRemovesRemindersThatAlreadyWentOff() {
+        saveApp()
+        allow(MiniAppFeature.REMIND)
+        grantAndroid(Manifest.permission.POST_NOTIFICATIONS)
+        assertTrue(MiniAppActions.run(context, saved, "remind", JSONObject().put("in", 600).put("title", "Tea").put("body", "x").put("id", "tea")).ok)
+        MiniAppReminderReceiver().onReceive(context, shadowOf(alarms.single().operation).savedIntent)
+        assertEquals(1, notifications.size)
+        assertEquals(listOf("r-tea"), saved.notifications)
+        assertTrue(MiniAppStore.setPermission(context, "timer", saved.instance, MiniAppFeature.REMIND, false))
+        assertTrue(notifications.isEmpty())
+        assertTrue(saved.notifications.isEmpty())
+    }
+
+    @Test
+    fun remindersWithNamesThatHashAlikeGetTheirOwnAlarm() {
+        saveApp()
+        allow(MiniAppFeature.REMIND)
+        grantAndroid(Manifest.permission.POST_NOTIFICATIONS)
+        assertTrue(MiniAppActions.run(context, saved, "remind", JSONObject().put("in", 600).put("body", "x").put("id", "Aa")).ok)
+        assertTrue(MiniAppActions.run(context, saved, "remind", JSONObject().put("in", 900).put("body", "y").put("id", "BB")).ok)
+        assertEquals(2, alarms.size)
+        assertEquals(2, saved.reminders.size)
+    }
+
+    @Test
+    fun aLateAlarmDoesNotFireAReminderSetAgainForAnotherTime() {
+        saveApp()
+        allow(MiniAppFeature.REMIND)
+        grantAndroid(Manifest.permission.POST_NOTIFICATIONS)
+        assertTrue(MiniAppActions.run(context, saved, "remind", JSONObject().put("in", 600).put("body", "x").put("id", "tea")).ok)
+        val stale = shadowOf(alarms.single().operation).savedIntent
+        val later = System.currentTimeMillis() + 3_600_000
+        assertTrue(MiniAppActions.run(context, saved, "remind", JSONObject().put("at", later).put("body", "later").put("id", "tea")).ok)
+        assertEquals(1, alarms.size)
+
+        assertFalse(
+            MiniAppReminders.fire(context, "timer", saved.instance, "tea", stale.getLongExtra(MiniAppReminders.EXTRA_AT, 0L)),
+        )
+        assertTrue(notifications.isEmpty())
+        assertEquals(1, saved.reminders.size)
+        assertEquals(later, saved.reminders.single().at)
     }
 
     @Test

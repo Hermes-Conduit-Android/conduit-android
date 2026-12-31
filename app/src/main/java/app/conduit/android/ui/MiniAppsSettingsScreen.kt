@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import app.conduit.android.ConduitApp
 import app.conduit.android.data.AgentWidgetLogic
 import app.conduit.android.data.MiniAppFeature
+import app.conduit.android.data.MiniAppParse
 import app.conduit.android.data.MiniAppLogic
 import app.conduit.android.data.MiniAppRecord
 import app.conduit.android.data.MiniAppStore
@@ -114,15 +115,20 @@ fun MiniAppsSettingsScreen(onBack: () -> Unit) {
                 item(key = "scheduled-header") { ConduitSectionHeader(title = tr("Scheduled"), horizontalPadding = 0.dp) }
                 for ((record, reminder) in reminders) {
                     item(key = "reminder-${record.instance}-${reminder.id}") {
+                        val what = MiniAppParse.cut(reminder.title.ifEmpty { reminder.body }, WHO_WIDTH)
                         ScheduledRow(
                             title = record.spec.title,
-                            detail = trf("Reminder · %s", reminderTime(reminder.at)),
+                            detail = if (what.isEmpty()) {
+                                trf("Reminder · %s", reminderTime(reminder.at))
+                            } else {
+                                trf("Reminder · %s · %s", reminderTime(reminder.at), what)
+                            },
                             onCancel = {
                                 val taken = MiniAppStore.takeReminder(context, record.id, record.instance, reminder.id)
                                 if (taken == null) {
                                     notice = tr("Couldn't cancel that reminder. Try again.") to true
                                 } else {
-                                    MiniAppReminders.cancel(context, record.id, record.instance, taken.id)
+                                    MiniAppReminders.cancel(context, record.id, record.instance, taken.id, taken.at)
                                 }
                             },
                         )
@@ -289,6 +295,9 @@ private fun MiniAppRow(
 private const val TODAY_POLL_MS = 60_000L
 
 /** When a reminder goes off, in the phone's own way of writing times. */
+/** How much of a reminder's own words a Scheduled row shows. */
+private const val WHO_WIDTH = 60
+
 internal fun reminderTime(at: Long): String =
     DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(at))
 

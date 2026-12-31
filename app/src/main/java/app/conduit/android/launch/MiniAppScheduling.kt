@@ -2,6 +2,7 @@ package app.conduit.android.launch
 
 import android.content.Context
 import app.conduit.android.data.MiniAppFeature
+import app.conduit.android.data.MiniAppNotifyTags
 import app.conduit.android.data.MiniAppRecord
 import app.conduit.android.data.MiniAppStore
 
@@ -19,6 +20,12 @@ object MiniAppScheduling {
             }
             MiniAppFeature.REMIND -> {
                 MiniAppReminders.cancelAll(context, record)
+                // Reminder notifications that already went off belong to this permission too.
+                val fresh = MiniAppStore.get(context, record.id)?.takeIf { it.instance == record.instance } ?: record
+                val fromReminders = (fresh.notifications + MiniAppNotify.listed(context, fresh).orEmpty())
+                    .filter(MiniAppNotifyTags::isReminder).toSet()
+                fromReminders.forEach { MiniAppNotify.dismiss(context, fresh, it) }
+                if (fromReminders.isNotEmpty()) MiniAppStore.dropNotifications(context, record.id, record.instance, fromReminders)
                 MiniAppStore.clearReminders(context, record.id, record.instance)
             }
             MiniAppFeature.REFRESH -> {
@@ -26,7 +33,7 @@ object MiniAppScheduling {
                 MiniAppStore.setRefresh(context, record.id, record.instance, 0)
             }
             MiniAppFeature.BACKGROUND, MiniAppFeature.FOREGROUND ->
-                MiniAppForeground.stopForApp(context, record.id, record.instance)
+                MiniAppForeground.stop(context, record, feature)
             else -> Unit
         }
     }
