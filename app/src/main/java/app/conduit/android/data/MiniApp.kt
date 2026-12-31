@@ -112,6 +112,12 @@ enum class MiniAppFeature(
     CALL_LOG_DELETE("callLogDelete", oneOff = true, sensitive = true),
     CALL_LOG_DELETE_ALWAYS("callLogDeleteAlways", sensitive = true, callable = false),
     ACCOUNTS("accounts", oneOff = true, sensitive = true),
+    LOCAL_NETWORK("localNetwork", oneOff = true, sensitive = true),
+    LOCAL_NETWORK_WATCH("localNetworkWatch", sensitive = true),
+    WIFI("wifi", oneOff = true, sensitive = true),
+    WIFI_DIRECT("wifiDirect", oneOff = true, sensitive = true),
+    WIFI_SUGGEST("wifiSuggest", oneOff = true, sensitive = true),
+    INFRARED("ir", oneOff = true),
     ;
 
     /** What the user allows, in the question and next to its switch in Settings. */
@@ -151,6 +157,11 @@ enum class MiniAppFeature(
         CALL_LOG_DELETE -> tr("Delete from your call log")
         CALL_LOG_DELETE_ALWAYS -> tr("Delete from your call log without asking")
         ACCOUNTS -> tr("See the accounts on this phone")
+        LOCAL_NETWORK, LOCAL_NETWORK_WATCH -> tr("Reach devices on your network")
+        WIFI -> tr("See the Wi-Fi networks nearby")
+        WIFI_DIRECT -> tr("Find and join nearby devices with Wi-Fi Direct")
+        WIFI_SUGGEST -> tr("Suggest Wi-Fi networks to join")
+        INFRARED -> tr("Send infrared signals")
     }
 
     /** What the question adds that isn't clear from [label], or null. */
@@ -158,6 +169,11 @@ enum class MiniAppFeature(
         CONTACTS_DELETE, CALENDAR_DELETE, CALL_LOG_DELETE -> tr("Deleted items can't be brought back.")
         SMS_SEND -> tr("Sending a text may cost money.")
         CALL_PLACE -> tr("Calls may cost money.")
+        LOCAL_NETWORK, LOCAL_NETWORK_WATCH -> tr("It can connect to devices at home or work, like a TV, printer or router, and receive what they send.")
+        WIFI -> tr("It can see the network you're on and the ones around you.")
+        WIFI_DIRECT -> tr("It can find devices near you that use Wi-Fi Direct and join them.")
+        WIFI_SUGGEST -> tr("Your phone may join a network the app suggests when you're nearby.")
+        INFRARED -> tr("It can control TVs, air conditioners and other devices in the room.")
         else -> null
     }
 
@@ -173,6 +189,18 @@ enum class MiniAppFeature(
             CALL_PLACE to CALL_PLACE_ALWAYS,
             CALL_LOG_DELETE to CALL_LOG_DELETE_ALWAYS,
         )
+
+        /**
+         * Features that share another's answer: one question, one switch in
+         * Settings, and one stored yes covers both (watching a network is the
+         * same permission as reaching it).
+         */
+        val SHARED: Map<MiniAppFeature, MiniAppFeature> = mapOf(
+            LOCAL_NETWORK_WATCH to LOCAL_NETWORK,
+        )
+
+        /** The feature whose answer covers [feature]: itself, or the one it shares. */
+        fun canonical(feature: MiniAppFeature): MiniAppFeature = SHARED[feature] ?: feature
     }
 }
 

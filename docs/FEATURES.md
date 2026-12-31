@@ -998,6 +998,38 @@ page gets is what the phone has, and an allowed app can send it on:
 Choosing **Always allow** in one of those questions adds its own switch, such as
 **Delete contacts without asking**, to the app in Settings > Mini apps.
 
+The local network, Wi-Fi and the infrared emitter work in the viewer too, each
+asked for by name:
+
+- `hermes.device.localNetwork({ op, … })` reaches devices on the same network:
+  `addresses` gives this phone's addresses; `tcp` connects to a device, sends
+  what the page gives and returns what came back; `udp` sends one datagram and
+  returns any answers; `devices` lists devices that advertise a DNS-SD service
+  (printers, TVs and speakers do); `reply` writes to a connection the app is
+  listening on. `hermes.device.localNetworkWatch({ op: 'udp' | 'tcp', port })`
+  keeps a channel open and sends what arrives, and a TCP connection's id goes
+  back to `reply` to answer it. The two share one permission, **Reach devices
+  on your network**, whose question says the app can then reach devices at
+  home. Data is text, or base64 when the page asks. Stopping, leaving the app
+  or taking the permission back closes the app's channels.
+- `hermes.device.wifi({ op: 'state' | 'scan' })` gives the Wi-Fi network the
+  phone is on and the networks it last saw, with their names, signal and
+  security. `hermes.device.wifiDirect({ op: 'state' | 'peers' | 'group' |
+  'discover' | 'connect' | 'disconnect', address, timeoutMs })` finds nearby
+  Wi-Fi Direct devices, joins one and reports the group it forms. Both ask
+  Android for **Nearby devices** access (location on Android 12 and older)
+  right after Conduit's question.
+- `hermes.device.wifiSuggest({ op: 'add' | 'remove' | 'list', ssid, passphrase,
+  open, wpa3 })` suggests networks Android may join when you are near them
+  (Android 11 and newer). Android's Wi-Fi settings show whether Conduit may
+  suggest networks.
+- `hermes.device.ir({ op: 'send' | 'carriers', carrierHz, pattern })` sends an
+  infrared signal (an on/off pattern in milliseconds) and lists the
+  frequencies the emitter supports. It needs a phone with an infrared emitter.
+
+A phone without Wi-Fi, Wi-Fi Direct or an infrared emitter leaves those names
+out of `hermes.device.features`, and calling one says what is missing.
+
 The first time an app uses one of these, Conduit asks whether to allow it for
 that app, and keeps the answer with the app. Android then asks for its own
 permission if Conduit doesn't have it yet. After **Deny** the call is

@@ -82,6 +82,17 @@
     <!-- Mini apps: list the accounts on this phone, once the user allows it. -->
     <uses-permission android:name="android.permission.GET_ACCOUNTS" />
 
+    <!-- Mini apps: reach devices at home or work (sockets, discovery) and see and join Wi-Fi networks, once you allow it for that app in Settings > Mini apps. ACCESS_WIFI_STATE, CHANGE_WIFI_STATE and CHANGE_WIFI_MULTICAST_STATE are granted at install; NEARBY_WIFI_DEVICES (Android 13 and newer; location before that) is asked for after Conduit's question. -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES" />
+    <uses-feature android:name="android.hardware.wifi" android:required="false" />
+    <uses-feature android:name="android.hardware.wifi.direct" android:required="false" />
+    <!-- Mini apps: send infrared signals, once you allow it for that app. TRANSMIT_IR is granted at install on a phone with an emitter. -->
+    <uses-permission android:name="android.permission.TRANSMIT_IR" />
+    <uses-feature android:name="android.hardware.consumerir" android:required="false" />
+
     <!-- Settings > Health: read-only, per group, from Health Connect, only after you turn it on and allow each in Health Connect. -->
     <uses-permission android:name="android.permission.health.READ_STEPS" />
     <uses-permission android:name="android.permission.health.READ_DISTANCE" />

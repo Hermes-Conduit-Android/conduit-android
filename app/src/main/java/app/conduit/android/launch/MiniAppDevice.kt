@@ -78,6 +78,9 @@ internal class MiniAppDevice(
     private val asking = Mutex()
     private val running = mutableListOf<Running>()
     private val capture = MiniAppCapture(activity)
+    private val net by lazy { MiniAppNet(activity) }
+    private val wifi by lazy { MiniAppWifi(activity) }
+    private val infrared by lazy { MiniAppInfrared(activity) }
     private var inFront = false
     private var androidAnswer: CancellableContinuation<Unit>? = null
     private var scanned: CancellableContinuation<String?>? = null
@@ -175,6 +178,7 @@ internal class MiniAppDevice(
     fun close() {
         reset()
         capture.close()
+        net.close()
     }
 
     /** Ends what the user no longer allows. */
@@ -201,7 +205,15 @@ internal class MiniAppDevice(
 
     /** Starts [one], or tells the page why it can't now. It is tried again when the user comes back. */
     private fun resume(one: Running) {
-        if (one.stop == null) one.stop = one.start()
+        if (one.stop == null) {
+            one.stop = try {
+                one.start()
+            } catch (e: MiniAppRefusal) {
+                // The page gets the reason as an event: the call already resolved with its stop function.
+                fail(one, JSONObject().put("id", one.call).put("event", JSONObject().put("error", e.message.orEmpty())))
+                return
+            }
+        }
         if (one.stop != null) return
         val why = JSONObject().put("code", POSITION_UNAVAILABLE).put("message", tr("Location is turned off on this phone."))
         one.reply(JSONObject().put("id", one.call).put("event", why))
@@ -242,14 +254,15 @@ internal class MiniAppDevice(
             when (answer(feature)) {
                 false -> return notAllowed()
                 null -> {
-                    val allowed = ask(feature, loaded.spec.title)
-                    val saved = MiniAppStore.setPermission(activity, loaded.id, loaded.instance, feature, allowed)
+                    val canonical = MiniAppFeature.canonical(feature)
+                    val allowed = ask(canonical, loaded.spec.title)
+                    val saved = MiniAppStore.setPermission(activity, loaded.id, loaded.instance, canonical, allowed)
                     if (!saved) return tr("Couldn’t save that change. Try again.")
                 }
                 true -> {
-                    val needed = androidNeeded(feature) ?: return null
+                    val needed = androidNeeded(MiniAppFeature.canonical(feature)) ?: return null
                     val held = if (needed.all) needed.permissions.all(::granted) else needed.permissions.any(::granted)
-                    if (askedAndroid || held) return if (held) null else androidRefused(feature)
+                    if (askedAndroid || held) return if (held) null else androidRefused(MiniAppFeature.canonical(feature))
                     askedAndroid = true
                     askAndroid(needed.permissions)
                 }
@@ -272,7 +285,7 @@ internal class MiniAppDevice(
     private fun answer(feature: MiniAppFeature): Boolean? {
         val permissions = MiniAppStore.get(activity, loaded.id)?.permissions.orEmpty()
         val precise = feature == MiniAppFeature.LOCATION && permissions[MiniAppFeature.PRECISE_LOCATION.id] == true
-        return permissions[feature.id] ?: if (precise) true else null
+        return permissions[MiniAppFeature.canonical(feature).id] ?: if (precise) true else null
     }
 
     private fun notAllowed() = tr("This app isn't allowed to do that. You can allow it in Settings > Mini apps.")
@@ -294,6 +307,10 @@ internal class MiniAppDevice(
             tr("Conduit needs phone access for this. You can allow it in Settings.")
         MiniAppFeature.PHONE -> tr("Conduit needs phone state access for this. You can allow it in Settings.")
         MiniAppFeature.ACCOUNTS -> tr("Conduit needs access to accounts for this. You can allow it in Settings.")
+        MiniAppFeature.WIFI, MiniAppFeature.WIFI_DIRECT ->
+            if (Build.VERSION.SDK_INT >= 33) tr("Conduit needs nearby devices access for this. You can allow it in Settings.")
+            else tr("Conduit needs location access for this. You can allow it in Settings.")
+        MiniAppFeature.WIFI_SUGGEST -> tr("Conduit needs permission for Wi-Fi suggestions. Turn them on for Conduit in your phone's Wi-Fi settings.")
         else -> tr("Conduit needs location access for this. You can allow it in Settings.")
     }
 
@@ -443,6 +460,11 @@ internal class MiniAppDevice(
         MiniAppFeature.CALL_LOG_ADD -> phone().addCallLog(options)
         MiniAppFeature.CALL_LOG_DELETE -> phone().deleteCallLog(options)
         MiniAppFeature.ACCOUNTS -> phone().accounts()
+        MiniAppFeature.LOCAL_NETWORK -> net.localNetwork(options)
+        MiniAppFeature.WIFI -> wifi.wifi(options)
+        MiniAppFeature.WIFI_DIRECT -> wifi.wifiDirect(options)
+        MiniAppFeature.WIFI_SUGGEST -> wifi.wifiSuggest(options)
+        MiniAppFeature.INFRARED -> infrared.ir(options)
         else -> null
     }
 
@@ -551,6 +573,7 @@ internal class MiniAppDevice(
         MiniAppFeature.LOCATION -> LocationFixProvider(activity).watch(precise = false, APPROXIMATE_EVERY_MS) { send(position(it, precise = false)) }
         MiniAppFeature.PRECISE_LOCATION -> LocationFixProvider(activity).watch(precise = true, PRECISE_EVERY_MS) { send(position(it, precise = true)) }
         MiniAppFeature.SMS_WATCH -> phone().watchSms { send(it) }
+        MiniAppFeature.LOCAL_NETWORK_WATCH -> net.watch(options) { send(it) }
         MiniAppFeature.SCAN, MiniAppFeature.CAMERA, MiniAppFeature.MICROPHONE,
         MiniAppFeature.CLIPBOARD_READ, MiniAppFeature.CLIPBOARD_WRITE, MiniAppFeature.SHARE_IN,
         MiniAppFeature.MEDIA, MiniAppFeature.FOLDER, MiniAppFeature.ALL_FILES,
@@ -560,7 +583,9 @@ internal class MiniAppDevice(
         MiniAppFeature.EMAIL, MiniAppFeature.SMS, MiniAppFeature.SMS_SEND, MiniAppFeature.SMS_SEND_ALWAYS,
         MiniAppFeature.CALL_PLACE, MiniAppFeature.CALL_PLACE_ALWAYS, MiniAppFeature.CALL_ANSWER, MiniAppFeature.PHONE,
         MiniAppFeature.CALL_LOG, MiniAppFeature.CALL_LOG_ADD, MiniAppFeature.CALL_LOG_DELETE,
-        MiniAppFeature.CALL_LOG_DELETE_ALWAYS, MiniAppFeature.ACCOUNTS -> error("$feature isn't started here")
+        MiniAppFeature.CALL_LOG_DELETE_ALWAYS, MiniAppFeature.ACCOUNTS,
+        MiniAppFeature.LOCAL_NETWORK, MiniAppFeature.WIFI, MiniAppFeature.WIFI_DIRECT,
+        MiniAppFeature.WIFI_SUGGEST, MiniAppFeature.INFRARED -> error("$feature isn't started here")
     }
 
     /**
@@ -691,6 +716,9 @@ internal class MiniAppDevice(
             MiniAppFeature.CALL_LOG -> Required(listOf(Manifest.permission.READ_CALL_LOG))
             MiniAppFeature.CALL_LOG_ADD, MiniAppFeature.CALL_LOG_DELETE -> Required(listOf(Manifest.permission.WRITE_CALL_LOG))
             MiniAppFeature.ACCOUNTS -> Required(listOf(Manifest.permission.GET_ACCOUNTS))
+            MiniAppFeature.WIFI, MiniAppFeature.WIFI_DIRECT ->
+                if (Build.VERSION.SDK_INT >= 33) Required(listOf(Manifest.permission.NEARBY_WIFI_DEVICES))
+                else Required(listOf(Manifest.permission.ACCESS_FINE_LOCATION))
             else -> null
         }
 
@@ -701,17 +729,30 @@ internal class MiniAppDevice(
             MiniAppFeature.CALL_LOG, MiniAppFeature.CALL_LOG_ADD, MiniAppFeature.CALL_LOG_DELETE,
         )
 
+        /** Everything that needs Wi-Fi. */
+        private val WIFI_FEATURES = setOf(MiniAppFeature.WIFI, MiniAppFeature.WIFI_DIRECT, MiniAppFeature.WIFI_SUGGEST)
+
         /** What `hermes.device` can't offer on this phone. */
         fun lacking(activity: Activity): Set<MiniAppFeature> = buildSet {
             val manager = activity.packageManager
             if (!manager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)) add(MiniAppFeature.SCAN)
             if (!manager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY)) addAll(TELEPHONY)
+            if (!manager.hasSystemFeature(PackageManager.FEATURE_WIFI)) addAll(WIFI_FEATURES)
+            else if (!manager.hasSystemFeature(PackageManager.FEATURE_WIFI_DIRECT)) add(MiniAppFeature.WIFI_DIRECT)
+            if (Build.VERSION.SDK_INT < 30) add(MiniAppFeature.WIFI_SUGGEST)
+            if (!manager.hasSystemFeature(PackageManager.FEATURE_CONSUMER_IR)) add(MiniAppFeature.INFRARED)
         }
 
         /** Why this phone can't do [feature], or null when it can. */
         internal fun missing(activity: Activity, feature: MiniAppFeature): String? = when {
             feature !in lacking(activity) -> null
             feature == MiniAppFeature.SCAN -> tr("This phone has no camera")
+            feature == MiniAppFeature.WIFI -> tr("This phone has no Wi-Fi")
+            feature == MiniAppFeature.WIFI_DIRECT -> tr("This phone can't use Wi-Fi Direct")
+            feature == MiniAppFeature.WIFI_SUGGEST ->
+                if (Build.VERSION.SDK_INT < 30) tr("Suggesting Wi-Fi networks needs Android 11 or newer")
+                else tr("This phone can't suggest Wi-Fi networks")
+            feature == MiniAppFeature.INFRARED -> tr("This phone can't send infrared signals")
             else -> tr("This phone can't make calls or send texts")
         }
 
