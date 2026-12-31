@@ -8,12 +8,19 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.hardware.camera2.CameraManager
+import android.location.Location
+import android.location.LocationManager
+import android.media.AudioManager
+import android.media.MediaRecorder
 import android.net.Uri
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.MediaStore
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+import android.webkit.PermissionRequest
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import androidx.core.content.pm.ShortcutManagerCompat
@@ -48,6 +55,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowActivity
 import org.robolectric.shadows.ShadowToast
 import org.robolectric.util.ReflectionHelpers
 
@@ -748,5 +756,405 @@ class MiniAppActivityTest {
         waitUntil { replies.size == 3 }
         assertEquals(listOf("This app was removed", "This app was removed"), replies.drop(1).map { it.getString("text") })
         assertEquals(BRIGHTNESS_OVERRIDE_NONE, activity.brightness())
+    }
+
+    private val granted = mutableListOf<List<String>>()
+
+    /** The page's getUserMedia, as WebView passes it on. */
+    private fun MiniAppActivity.capture(vararg wanted: String, from: String = MiniAppParse.origin("timer", saved.instance) + "/") {
+        val view = webView(window.decorView)!!
+        shadowOf(view).webChromeClient.onPermissionRequest(object : PermissionRequest() {
+            override fun getOrigin() = Uri.parse(from)
+            override fun getResources() = arrayOf(*wanted)
+            override fun grant(resources: Array<String>) { granted += resources.toList() }
+            override fun deny() { granted += emptyList<String>() }
+        })
+    }
+
+    private fun allow(vararg features: MiniAppFeature) =
+        features.forEach { assertTrue(MiniAppStore.setPermission(context, "timer", saved.instance, it, true)) }
+
+    private fun grantAndroid(vararg permissions: String) = shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(*permissions)
+
+    private var answered: ShadowActivity.PermissionsRequest? = null
+
+    /** Answers Android's own question for [asked]. */
+    private fun MiniAppActivity.answerAndroid(vararg asked: String, grant: String? = null) {
+        waitUntil { shadowOf(this).lastRequestedPermission !== answered }
+        answered = shadowOf(this).lastRequestedPermission
+        assertEquals(asked.toList(), answered!!.requestedPermissions.toList())
+        grant?.let { grantAndroid(it) }
+        ReflectionHelpers.setField(Activity::class.java, this, "mHasCurrentPermissionsRequest", false)
+        onRequestPermissionsResult(answered!!.requestCode, arrayOf(*asked), asked.map { checkSelfPermission(it) }.toIntArray())
+    }
+
+    private val loads get() = { view: WebView -> shadowOf(view).lastLoadDataWithBaseURL }
+
+    /** Whether the page is loaded again once the app has been left for long enough. */
+    private fun MiniAppActivity.reloadsWhenLeft(whileAway: () -> Unit = {}): Boolean {
+        val view = webView(window.decorView)!!
+        val before = loads(view)
+        ReflectionHelpers.callInstanceMethod<Unit>(this, "onStop")
+        whileAway()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(5))
+        return loads(view) !== before
+    }
+
+    /** Something on the phone records sound. */
+    private fun record() {
+        val audio = shadowOf(context.getSystemService(AudioManager::class.java))
+        audio.setActiveRecordingConfigurations(listOf(audio.createActiveRecordingConfiguration(0, MediaRecorder.AudioSource.MIC, "")), false)
+    }
+
+    private val MiniAppActivity.cameraWatcher: CameraManager.AvailabilityCallback
+        get() = ReflectionHelpers.getField(ReflectionHelpers.getField(ReflectionHelpers.getField(this, "device"), "capture"), "watcher")
+
+    @Test
+    fun theLiveCameraNeedsTheUsersYesAndAndroids() {
+        val activity = runningApp()
+        activity.capture(VIDEO)
+        waitUntil { question != null }
+        assertEquals("Use the camera\n\nThe app can send what it gets to the internet.", shadowOf(question).message)
+        answer(AlertDialog.BUTTON_POSITIVE)
+        activity.answerAndroid(Manifest.permission.CAMERA)
+        waitUntil { granted.size == 1 }
+        assertEquals(emptyList<String>(), granted.single())
+        assertEquals("Conduit needs camera access for this. You can allow it in Settings.", ShadowToast.getTextOfLatestToast())
+        // Android's no isn't the user's no for this app: with Android's yes it works, without a second question.
+        assertEquals(mapOf("camera" to true), saved.permissions)
+        activity.capture(VIDEO)
+        activity.answerAndroid(Manifest.permission.CAMERA, grant = Manifest.permission.CAMERA)
+        waitUntil { granted.size == 2 }
+        activity.capture(VIDEO)
+        waitUntil { granted.size == 3 }
+        assertEquals(listOf(listOf(VIDEO), listOf(VIDEO)), granted.drop(1))
+        assertNull(question)
+    }
+
+    @Test
+    fun cameraAndMicrophoneAreSeparateQuestions() {
+        val activity = runningApp()
+        grantAndroid(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
+        activity.capture(VIDEO, AUDIO)
+        answer(AlertDialog.BUTTON_POSITIVE)
+        waitUntil { question != null && shadowOf(question).message.startsWith("Use the microphone") }
+        answer(AlertDialog.BUTTON_NEGATIVE)
+        waitUntil { granted.size == 1 }
+        // One no refuses the call, and the camera alone still works.
+        activity.capture(VIDEO)
+        waitUntil { granted.size == 2 }
+        assertEquals(listOf(emptyList(), listOf(VIDEO)), granted)
+        assertEquals(mapOf("camera" to true, "microphone" to false), saved.permissions)
+        assertEquals("This app isn't allowed to do that. You can allow it in Settings > Mini apps.", ShadowToast.getTextOfLatestToast())
+    }
+
+    @Test
+    fun otherPagesAndIframesGetNoCamera() {
+        val activity = runningApp()
+        allow(MiniAppFeature.CAMERA)
+        grantAndroid(Manifest.permission.CAMERA)
+        for (from in listOf("https://example.com/", "https://timer.mini-app.invalid/", "null", "")) activity.capture(VIDEO, from = from)
+        activity.capture(PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID)
+        activity.capture(VIDEO, PermissionRequest.RESOURCE_MIDI_SYSEX)
+        assertEquals(List(6) { emptyList<String>() }, granted)
+        assertNull(question)
+        // Nor through the bridge, which has no function for it.
+        activity.page("""{"id":"1","device":"camera"}""")
+        activity.capture(VIDEO)
+        waitUntil { granted.size == 7 }
+        assertEquals(listOf(VIDEO), granted.last())
+        assertTrue(replies.isEmpty())
+    }
+
+    @Test
+    fun nothingStartsWhileTheAppIsLeftLockedOrRemoved() {
+        val activity = runningApp()
+        allow(MiniAppFeature.MICROPHONE, MiniAppFeature.BRIGHTNESS)
+        grantAndroid(Manifest.permission.RECORD_AUDIO)
+        ReflectionHelpers.callInstanceMethod<Unit>(activity, "onStop")
+        activity.capture(AUDIO)
+        activity.page("""{"id":"1","device":"brightness"}""")
+        waitUntil { granted.size == 1 && replies.size == 1 }
+        assertEquals("Open the app, then try again", replies.single().getString("text"))
+        ReflectionHelpers.callInstanceMethod<Unit>(activity, "onStart")
+        val conduit = activity.application as ConduitApp
+        conduit.credentialStore.save(Credentials(baseUrl = "https://dash.example", mode = null, requireBiometric = true))
+        activity.capture(AUDIO)
+        waitUntil { granted.size == 2 }
+        assertEquals("Open Conduit and unlock it, then try again", ShadowToast.getTextOfLatestToast())
+        conduit.credentialStore.save(Credentials(baseUrl = "https://dash.example", mode = null))
+        activity.capture(AUDIO)
+        waitUntil { granted.size == 3 }
+        val own = MiniAppParse.origin("timer", saved.instance) + "/"
+        assertTrue(MiniAppActivity.remove(context, saved))
+        activity.capture(AUDIO, from = own)
+        waitUntil { granted.size == 4 }
+        assertEquals(listOf(emptyList(), emptyList(), listOf(AUDIO), emptyList()), granted)
+    }
+
+    @Test
+    fun aCameraLeftOnLoadsThePageAgain() {
+        val activity = runningApp()
+        allow(MiniAppFeature.CAMERA)
+        grantAndroid(Manifest.permission.CAMERA)
+        assertFalse(activity.reloadsWhenLeft())
+        ReflectionHelpers.callInstanceMethod<Unit>(activity, "onStart")
+        activity.capture(VIDEO)
+        waitUntil { granted.size == 1 }
+        val watcher = activity.cameraWatcher
+        watcher.onCameraUnavailable("0")
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(5))
+        // The page lets go of it in time. The camera app that opens next isn't the page's, nor is what it records.
+        record()
+        assertFalse(activity.reloadsWhenLeft { watcher.onCameraAvailable("0"); watcher.onCameraUnavailable("0") })
+        ReflectionHelpers.callInstanceMethod<Unit>(activity, "onStart")
+        watcher.onCameraAvailable("0")
+        watcher.onCameraUnavailable("0")
+        assertTrue(activity.reloadsWhenLeft())
+    }
+
+    @Test
+    fun aCameraThatOnlyJustOpensIsNoticedToo() {
+        val activity = runningApp()
+        allow(MiniAppFeature.CAMERA)
+        grantAndroid(Manifest.permission.CAMERA)
+        activity.capture(VIDEO)
+        waitUntil { granted.size == 1 }
+        // It opens after the first look.
+        assertTrue(activity.reloadsWhenLeft { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(2_500)); activity.cameraWatcher.onCameraUnavailable("0") })
+    }
+
+    @Test
+    fun comingBackGivesAPageItsWholeTimeAgain() {
+        val activity = runningApp()
+        allow(MiniAppFeature.CAMERA)
+        grantAndroid(Manifest.permission.CAMERA)
+        activity.capture(VIDEO)
+        waitUntil { granted.size == 1 }
+        activity.cameraWatcher.onCameraUnavailable("0")
+        val view = webView(activity.window.decorView)!!
+        val before = loads(view)
+        ReflectionHelpers.callInstanceMethod<Unit>(activity, "onStop")
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1_500))
+        ReflectionHelpers.callInstanceMethod<Unit>(activity, "onStart")
+        ReflectionHelpers.callInstanceMethod<Unit>(activity, "onStop")
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1_500))
+        assertTrue(loads(view) === before)
+    }
+
+    @Test
+    fun theScannersCameraIsntThePages() {
+        shadowOf(context.packageManager).setSystemFeature(PackageManager.FEATURE_CAMERA_ANY, true)
+        val activity = runningApp()
+        allow(MiniAppFeature.CAMERA, MiniAppFeature.SCAN)
+        grantAndroid(Manifest.permission.CAMERA)
+        activity.capture(VIDEO)
+        waitUntil { granted.size == 1 }
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(5))
+        activity.page("""{"id":"1","device":"scan"}""")
+        shadowOf(Looper.getMainLooper()).idle()
+        val scanner = shadowOf(activity).nextStartedActivityForResult.intent
+        activity.cameraWatcher.onCameraUnavailable("0")
+        // The page gets none of its own meanwhile, since nobody could tell the two apart.
+        activity.capture(VIDEO)
+        waitUntil { granted.size == 2 }
+        assertEquals(emptyList<String>(), granted.last())
+        assertFalse(activity.reloadsWhenLeft())
+        // Taken back while the scanner is open: no code.
+        MiniAppStore.setPermission(context, "timer", saved.instance, MiniAppFeature.SCAN, false)
+        shadowOf(activity).receiveResult(scanner, Activity.RESULT_OK, Intent().putExtra(MiniAppScanActivity.EXTRA_CODE, "3017620422003"))
+        waitUntil { replies.size == 1 }
+        assertFalse(replies.single().getBoolean("ok"))
+    }
+
+    @Test
+    fun aMicrophoneLeftOnOrTakenBackLoadsThePageAgain() {
+        val activity = runningApp()
+        allow(MiniAppFeature.MICROPHONE)
+        grantAndroid(Manifest.permission.RECORD_AUDIO)
+        activity.capture(AUDIO)
+        waitUntil { granted.size == 1 }
+        assertFalse(activity.reloadsWhenLeft())
+        ReflectionHelpers.callInstanceMethod<Unit>(activity, "onStart")
+        record()
+        // Beside Settings on a split screen the app isn't left.
+        val view = webView(activity.window.decorView)!!
+        val before = loads(view)
+        MiniAppStore.setPermission(context, "timer", saved.instance, MiniAppFeature.MICROPHONE, false)
+        waitUntil { loads(view) !== before }
+        shadowOf(view).webViewClient.onPageStarted(view, MiniAppParse.origin("timer", saved.instance) + "/", null)
+        // The page that is there now was given nothing: what still records is somebody else.
+        assertFalse(activity.reloadsWhenLeft())
+        ReflectionHelpers.callInstanceMethod<Unit>(activity, "onStart")
+        allow(MiniAppFeature.MICROPHONE)
+        activity.capture(AUDIO)
+        waitUntil { granted.size == 2 }
+        assertTrue(activity.reloadsWhenLeft())
+    }
+
+    private val locations get() = shadowOf(context.getSystemService(LocationManager::class.java))
+
+    private fun moveTo(latitude: Double, longitude: Double) {
+        locations.simulateLocation(
+            Location(LocationManager.FUSED_PROVIDER).apply {
+                this.latitude = latitude; this.longitude = longitude; accuracy = 12f; altitude = 30.5; speed = 1.5f; time = 1_700_000_000_000
+                elapsedRealtimeNanos = SystemClock.elapsedRealtimeNanos()
+            },
+        )
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    private fun runningWithLocation(vararg features: MiniAppFeature): MiniAppActivity {
+        val activity = runningApp()
+        allow(*features)
+        grantAndroid(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+        locations.setProviderEnabled(LocationManager.FUSED_PROVIDER, true)
+        return activity
+    }
+
+    @Test
+    fun approximateAndPreciseLocationAreSeparateChoices() {
+        val activity = runningWithLocation(MiniAppFeature.LOCATION)
+        activity.page("""{"id":"1","device":"location"}""")
+        waitUntil { replies.size == 1 }
+        moveTo(51.507351, -0.127758)
+        assertEquals(
+            """{"latitude":51.51,"longitude":-0.13,"accuracy":1000,"altitude":null,"altitudeAccuracy":null,"heading":null,"speed":null}""",
+            replies.last().getJSONObject("event").getJSONObject("coords").toString(),
+        )
+        activity.page("""{"stop":"1"}""")
+        assertTrue(locations.getLocationUpdateListeners(LocationManager.FUSED_PROVIDER).isEmpty())
+        // The approximate one's yes isn't a yes for the precise one.
+        replies.clear()
+        activity.page("""{"id":"2","device":"preciseLocation"}""")
+        waitUntil { question != null }
+        assertTrue(shadowOf(question).message.startsWith("See your precise location"))
+        answer(AlertDialog.BUTTON_POSITIVE)
+        waitUntil { replies.size == 1 }
+        moveTo(51.507351, -0.127758)
+        val coords = replies.last().getJSONObject("event").getJSONObject("coords")
+        assertEquals(51.507351, coords.getDouble("latitude"), 0.0)
+        assertEquals(12.0, coords.getDouble("accuracy"), 0.0)
+        assertEquals(30.5, coords.getDouble("altitude"), 0.0)
+    }
+
+    @Test
+    fun aYesForThePreciseLocationCoversTheApproximateOne() {
+        val activity = runningWithLocation(MiniAppFeature.PRECISE_LOCATION)
+        activity.page("""{"id":"1","device":"location"}""")
+        waitUntil { replies.size == 1 }
+        assertNull(question)
+        moveTo(51.507351, -0.127758)
+        assertEquals(51.51, replies.last().getJSONObject("event").getJSONObject("coords").getDouble("latitude"), 0.0)
+        // A switch that is off stays off.
+        MiniAppStore.setPermission(context, "timer", saved.instance, MiniAppFeature.LOCATION, false)
+        waitUntil { replies.last().has("text") }
+        assertTrue(locations.getLocationUpdateListeners(LocationManager.FUSED_PROVIDER).isEmpty())
+    }
+
+    @Test
+    fun androidsApproximateLocationIsEnough() {
+        val activity = runningApp()
+        allow(MiniAppFeature.PRECISE_LOCATION)
+        locations.setProviderEnabled(LocationManager.FUSED_PROVIDER, true)
+        activity.page("""{"id":"1","device":"preciseLocation"}""")
+        activity.answerAndroid(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+        waitUntil { replies.size == 1 }
+        assertEquals("Conduit needs location access for this. You can allow it in Settings.", replies.single().getString("text"))
+        activity.page("""{"id":"2","device":"preciseLocation"}""")
+        activity.answerAndroid(
+            Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION,
+            grant = Manifest.permission.ACCESS_COARSE_LOCATION,
+        )
+        waitUntil { replies.size == 2 }
+        assertTrue(replies.last().getBoolean("ok"))
+    }
+
+    @Test
+    fun locationPausesWhileTheAppIsLeftAndEndsWhenTakenBack() {
+        val activity = runningWithLocation(MiniAppFeature.PRECISE_LOCATION)
+        activity.page("""{"id":"1","device":"preciseLocation"}""")
+        waitUntil { replies.size == 1 }
+        ReflectionHelpers.callInstanceMethod<Unit>(activity, "onStop")
+        // A change to the app that isn't about the location ends nothing.
+        allow(MiniAppFeature.BRIGHTNESS)
+        shadowOf(Looper.getMainLooper()).idle()
+        moveTo(1.0, 1.0)
+        assertEquals(1, replies.size)
+        ReflectionHelpers.callInstanceMethod<Unit>(activity, "onStart")
+        moveTo(2.0, 2.0)
+        assertEquals(2.0, replies.last().getJSONObject("event").getJSONObject("coords").getDouble("latitude"), 0.0)
+        MiniAppStore.setPermission(context, "timer", saved.instance, MiniAppFeature.PRECISE_LOCATION, false)
+        waitUntil { replies.last().has("text") }
+        assertEquals("""{"id":"1","ok":false,"text":"This app isn't allowed to do that. You can allow it in Settings > Mini apps.","code":1}""", replies.last().toString())
+        assertTrue(locations.getLocationUpdateListeners(LocationManager.FUSED_PROVIDER).isEmpty())
+    }
+
+    @Test
+    fun aPageCanWatchTheLocationMoreThanOnceButNotEndlessly() {
+        val activity = runningWithLocation(MiniAppFeature.PRECISE_LOCATION)
+        for (id in 1..12) activity.page("""{"id":"$id","device":"preciseLocation"}""")
+        waitUntil { replies.size == 12 }
+        assertEquals((9..12).map { """{"id":"$it","ok":false,"text":"Too many at once. Try again later.","code":2}""" }, replies.drop(8).map { "$it" })
+        assertEquals(8, locations.getLocationUpdateListeners(LocationManager.FUSED_PROVIDER).size)
+        replies.clear()
+        moveTo(1.0, 1.0)
+        assertEquals((1..8).map { "$it" }, replies.map { it.getString("id") }.sortedBy { it.toInt() })
+    }
+
+    @Test
+    fun aPhoneWithItsLocationOffSaysSo() {
+        val activity = runningWithLocation(MiniAppFeature.LOCATION)
+        listOf(LocationManager.FUSED_PROVIDER, LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
+            .forEach { locations.setProviderEnabled(it, false) }
+        activity.page("""{"id":"1","device":"location"}""")
+        waitUntil { replies.size == 2 }
+        assertEquals("""{"id":"1","event":{"code":2,"message":"Location is turned off on this phone."}}""", replies.last().toString())
+        // Turned on meanwhile, it goes on when the user comes back.
+        ReflectionHelpers.callInstanceMethod<Unit>(activity, "onStop")
+        locations.setProviderEnabled(LocationManager.FUSED_PROVIDER, true)
+        ReflectionHelpers.callInstanceMethod<Unit>(activity, "onStart")
+        moveTo(51.507351, -0.127758)
+        assertEquals(51.51, replies.last().getJSONObject("event").getJSONObject("coords").getDouble("latitude"), 0.0)
+    }
+
+    @Test
+    fun theScannerGivesThePageOnlyTheCode() {
+        shadowOf(context.packageManager).setSystemFeature(PackageManager.FEATURE_CAMERA_ANY, true)
+        val activity = runningApp()
+        allow(MiniAppFeature.SCAN)
+        activity.page("""{"id":"1","device":"scan"}""")
+        activity.page("""{"id":"2","device":"scan"}""")
+        // The second tap opens no second scanner.
+        waitUntil { replies.size == 1 }
+        val scanner = shadowOf(activity).nextStartedActivityForResult.intent
+        assertEquals(MiniAppScanActivity::class.java.name, scanner.component?.className)
+        assertNull(shadowOf(activity).nextStartedActivityForResult)
+        shadowOf(activity).receiveResult(scanner, Activity.RESULT_OK, Intent().putExtra(MiniAppScanActivity.EXTRA_CODE, "3017620422003"))
+        waitUntil { replies.size == 2 }
+        activity.page("""{"id":"3","device":"scan"}""")
+        waitUntil { shadowOf(activity).nextStartedActivityForResult != null }
+        shadowOf(activity).receiveResult(scanner, Activity.RESULT_CANCELED, null)
+        waitUntil { replies.size == 3 }
+        assertEquals(
+            listOf("""{"id":"2","ok":true,"value":null}""", """{"id":"1","ok":true,"value":"3017620422003"}""", """{"id":"3","ok":true,"value":null}"""),
+            replies.map { it.toString() },
+        )
+    }
+
+    @Test
+    fun aPhoneWithoutACameraSaysSo() {
+        shadowOf(context.packageManager).setSystemFeature(PackageManager.FEATURE_CAMERA_ANY, false)
+        val activity = runningApp()
+        assertTrue("no=['scan']" in loads(webView(activity.window.decorView)!!).data)
+        activity.page("""{"id":"1","device":"scan"}""")
+        waitUntil { replies.size == 1 }
+        assertEquals("This phone has no camera", replies.single().getString("text"))
+        assertNull(question)
+    }
+
+    private companion object {
+        const val VIDEO = PermissionRequest.RESOURCE_VIDEO_CAPTURE
+        const val AUDIO = PermissionRequest.RESOURCE_AUDIO_CAPTURE
     }
 }

@@ -56,14 +56,28 @@ data class MiniAppRecord(
     val permissions: Map<String, Boolean> = emptyMap(),
 )
 
-/** What a page can use of the phone in Conduit's own viewer, as `hermes.device.<id>`, once the user allows it. */
-enum class MiniAppFeature(val id: String) {
+/**
+ * What a page can use of the phone in Conduit's own viewer once the user
+ * allows it: as `hermes.device.<id>`, or through the web's own API ([web]),
+ * which is getUserMedia or navigator.geolocation.
+ */
+enum class MiniAppFeature(val id: String, val web: Boolean = false) {
     BRIGHTNESS("brightness"),
+    SCAN("scan"),
+    CAMERA("camera", web = true),
+    MICROPHONE("microphone", web = true),
+    LOCATION("location", web = true),
+    PRECISE_LOCATION("preciseLocation", web = true),
     ;
 
     /** What the user allows, in the question and next to its switch in Settings. */
     fun label(): String = when (this) {
         BRIGHTNESS -> tr("Change the screen brightness")
+        SCAN -> tr("Scan codes with the camera")
+        CAMERA -> tr("Use the camera")
+        MICROPHONE -> tr("Use the microphone")
+        LOCATION -> tr("See your approximate location")
+        PRECISE_LOCATION -> tr("See your precise location")
     }
 }
 
@@ -182,7 +196,8 @@ object MiniAppParse {
      * run). That holds however early a response arrives, unlike checks in
      * `onPageStarted`.
      */
-    fun withBridge(html: String, bridgeName: String): String = withHead(html, NO_FORMS + "<script>${bridgeScript(bridgeName)}</script>")
+    fun withBridge(html: String, bridgeName: String, lacking: Set<MiniAppFeature> = emptySet(), barcodeDetector: Boolean = true): String =
+        withHead(html, NO_FORMS + "<script>${if (barcodeDetector) "" else "delete window.BarcodeDetector;"}${bridgeScript(bridgeName, lacking)}</script>")
 
     /** The page's answer to whether it opened the file input itself ([bridgeScript]). */
     const val PICKED = "ConduitPicked"
@@ -204,23 +219,32 @@ object MiniAppParse {
      * with an Error whose message says why (limit reached, no connection).
      * `hermes.ask(prompt, { images: [file] })` sends photos with it
      * ([MiniAppPhotos.SCRIPT]); `hermes.maxImages` says how many it takes.
-     * `hermes.device` has a function for each [MiniAppFeature], which resolves
-     * with a function that ends it; `hermes.device.features` lists those that work here.
+     * `hermes.device` has a function for each [MiniAppFeature] the web has no
+     * API for. It resolves with its result, or with a function that ends what
+     * goes on. `hermes.device.features` leaves out what this phone is [lacking].
      * It talks to Conduit through a web message listener (`window.<bridgeName>`)
      * that Android only gives this app's own origin, top frame only. Without
      * it (an old WebView), every call rejects.
+     *
+     * `navigator.geolocation` asks Conduit too. WebView's own gives every page
+     * the precise position as soon as Conduit may have it, so it stays refused.
      *
      * `window.$PICKED()` tells Conduit whether this page itself has just opened a
      * file input: Android doesn't say if one was in an iframe, whose clicks this
      * page never sees. An input outside the document is clicked by script only.
      */
-    private fun bridgeScript(bridgeName: String): String = """
+    private fun bridgeScript(bridgeName: String, lacking: Set<MiniAppFeature>): String = """
         (function(){var n=0,w={};var b=window.$bridgeName;
-        if(b){b.onmessage=function(e){var m;try{m=JSON.parse(e.data);}catch(x){return;}var p=w[m.id];if(!p)return;delete w[m.id];m.ok?p[0](m.stops?function(){b.postMessage(JSON.stringify({stop:m.id}));}:m.text):p[1](new Error(m.text));};}
+        if(b){b.onmessage=function(e){var m;try{m=JSON.parse(e.data);}catch(x){return;}var p=w[m.id];if(!p)return;
+        if(m.event){p[2](m.event);return;}
+        if(!m.ok||!p[2])delete w[m.id];
+        if(!m.ok){var x=new Error(m.text);x.code=m.code;(p[3]||p[1])(x);return;}
+        p[0](m.stops?function(){delete w[m.id];b.postMessage(JSON.stringify({stop:m.id}));}:'value' in m?m.value:m.text);};}
         ${MiniAppPhotos.SCRIPT}
-        function send(m){return new Promise(function(res,rej){if(!b){rej(new Error("This phone's WebView is too old for this"));return;}m.id=String(++n);w[m.id]=[res,rej];b.postMessage(JSON.stringify(m));});}
-        var d={},f=[${MiniAppFeature.entries.joinToString(",") { "'${it.id}'" }}];
-        f.forEach(function(k){d[k]=function(o){return send({device:k,options:o});};});d.features=Object.freeze(b?f:[]);
+        function send(m,got,lost){return new Promise(function(res,rej){if(!b){rej(new Error("This phone's WebView is too old for this"));return;}m.id=String(++n);w[m.id]=[res,rej,got,lost];b.postMessage(JSON.stringify(m));});}
+        var d={},f=[${ids(MiniAppFeature.entries.filter { !it.web })}],no=[${ids(lacking)}];
+        f.forEach(function(k){d[k]=function(o){return send({device:k,options:o});};});d.features=Object.freeze(b?f.filter(function(k){return no.indexOf(k)<0;}):[]);
+        $GEOLOCATION
         window.hermes=Object.freeze({device:Object.freeze(d),maxImages:${MiniAppPhotos.MAX_PHOTOS},ask:function(prompt,o){var m={prompt:String(prompt)};if(!o||o.images==null)return send(m);return photos(o).then(function(l){m.images=l;return send(m);});}});
         var at=0;function own(e){if(e&&e.type==='file')at=Date.now();}
         addEventListener('click',function(e){own(e.composedPath()[0]);},true);
@@ -228,6 +252,28 @@ object MiniAppParse {
         window.$PICKED=function(){var ok=Date.now()-at<30000;at=0;return ok;};
         })();
     """.trimIndent().replace("\n", "")
+
+    private fun ids(features: Collection<MiniAppFeature>) = features.joinToString(",") { "'${it.id}'" }
+
+    /**
+     * The web's geolocation over the bridge. `enableHighAccuracy` asks for the
+     * precise position and, if that is refused, for the approximate one.
+     */
+    private val GEOLOCATION = """
+        function place(ok,bad,o,once){o=o||{};var stop,over=false,t;
+        function end(){over=true;clearTimeout(t);if(stop)stop();}
+        function fail(c,s){if(over)return;if(once||c===1)end();if(bad)bad({code:c,message:s,PERMISSION_DENIED:1,POSITION_UNAVAILABLE:2,TIMEOUT:3});}
+        function wait(){clearTimeout(t);if(o.timeout<Infinity)t=setTimeout(function(){fail(3,'Timeout expired');},Math.max(0,o.timeout));}
+        function go(k){send({device:k},function(p){if(over)return;if(p.code){fail(p.code,p.message);return;}once?end():wait();ok(p);},
+        function(e){k==='location'||e.code!==1||over?fail(e.code,e.message):(clearTimeout(t),go('location'));})
+        .then(function(s){stop=s;over?s():wait();});}
+        go(o.enableHighAccuracy?'${MiniAppFeature.PRECISE_LOCATION.id}':'${MiniAppFeature.LOCATION.id}');return end;}
+        var ps={},pn=0;
+        if(b&&navigator.geolocation)Object.defineProperty(navigator,'geolocation',{value:Object.freeze({
+        getCurrentPosition:function(ok,bad,o){place(ok,bad,o,true);},
+        watchPosition:function(ok,bad,o){ps[++pn]=place(ok,bad,o);return pn;},
+        clearWatch:function(i){if(ps[i])ps[i]();delete ps[i];}})});
+    """
 
     private fun attributes(tag: String): Map<String, String> =
         ATTR.findAll(tag).associate { it.groupValues[1].lowercase(Locale.US) to decodeEntities(it.groupValues[2] + it.groupValues[3]) }

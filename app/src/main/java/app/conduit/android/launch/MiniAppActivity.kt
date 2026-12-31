@@ -15,6 +15,7 @@ import android.graphics.Paint
 import android.net.Uri
 import android.os.Bundle
 import android.os.Message
+import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -67,7 +68,8 @@ import org.json.JSONObject
  * loaded: once the app is removed or replaced, the running page loses its
  * access, and the runner closes.
  *
- * `hermes.device` uses the same listener ([MiniAppDevice]).
+ * `hermes.device` and `navigator.geolocation` use the same listener, and
+ * `getUserMedia` asks through [WebChromeClient] ([MiniAppDevice]).
  *
  * The page's own file inputs open the photo picker or the camera
  * ([choosePhotos]); an iframe's don't.
@@ -109,7 +111,7 @@ class MiniAppActivity : Activity() {
         loaded = record
         @Suppress("DEPRECATION")
         setTaskDescription(ActivityManager.TaskDescription(record.spec.title, icon(record), iconColor(record)))
-        device = MiniAppDevice(this, record)
+        device = MiniAppDevice(this, record) { webView?.let { loadApp(it, record) } }
         val view = buildWebView(record)
         webView = view
         setContentView(FrameLayout(this).apply {
@@ -126,9 +128,19 @@ class MiniAppActivity : Activity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        device?.comeBack()
+    }
+
     override fun onResume() {
         super.onResume()
         checkStillCurrent()
+    }
+
+    override fun onStop() {
+        device?.leave()
+        super.onStop()
     }
 
     /**
@@ -148,7 +160,7 @@ class MiniAppActivity : Activity() {
 
     override fun onDestroy() {
         scope.cancel()
-        device?.reset()
+        device?.close()
         device = null // A message already on its way finds nothing.
         answerFileInput(emptyList())
         webView?.apply {
@@ -218,6 +230,7 @@ class MiniAppActivity : Activity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == MiniAppDevice.REQUEST_PERMISSION) device?.onPermissions()
         if (requestCode != REQUEST_CAMERA || fileInput == null) return
         if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) takePhoto()
         else refusePhotos(tr("Taking a photo or video needs camera access. You can allow it in Settings."))
@@ -232,6 +245,7 @@ class MiniAppActivity : Activity() {
                 val shot = cameraShot?.takeIf { resultCode == RESULT_OK && it.length() > 0 }
                 answerFileInput(listOfNotNull(shot?.let { AttachmentStaging.contentUri(this, it) }))
             }
+            MiniAppDevice.REQUEST_SCAN -> device?.onScanned(data?.getStringExtra(MiniAppScanActivity.EXTRA_CODE))
         }
     }
 
@@ -275,6 +289,15 @@ class MiniAppActivity : Activity() {
         }
         webChromeClient = object : WebChromeClient() {
             override fun onCreateWindow(view: WebView?, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message?) = false
+
+            /**
+             * Android gives the asking frame's origin. A frame with the app's own
+             * can already do all the page can, since it reaches into the page.
+             */
+            override fun onPermissionRequest(request: PermissionRequest) {
+                val device = device.takeIf { isOwn(record, request.origin) } ?: return request.deny()
+                device.receive(request)
+            }
 
             override fun onShowFileChooser(
                 view: WebView,
@@ -323,7 +346,7 @@ class MiniAppActivity : Activity() {
 
     /** One message to the bridge. Only this app's own top-level page may ask; never an iframe, never another page. */
     internal fun receive(record: MiniAppRecord, data: String, from: Uri, isMainFrame: Boolean, reply: (JSONObject) -> Unit) {
-        if (!isMainFrame || from.toString().trimEnd('/') != MiniAppParse.origin(record.id, record.instance)) return
+        if (!isMainFrame || !isOwn(record, from)) return
         val request = runCatching { JSONObject(data) }.getOrNull() ?: return
         if (request.has("device") || request.has("stop")) {
             device?.receive(request, reply)
@@ -338,8 +361,13 @@ class MiniAppActivity : Activity() {
         }
     }
 
+    private fun isOwn(record: MiniAppRecord, origin: Uri) =
+        origin.toString().trimEnd('/') == MiniAppParse.origin(record.id, record.instance)
+
     private fun loadApp(view: WebView, record: MiniAppRecord) {
-        val html = MiniAppParse.withBridge(record.spec.html, BRIDGE)
+        // Any other WebView, such as the one of an Android without Google's apps, crashes Conduit when a page uses BarcodeDetector.
+        val google = WebViewCompat.getCurrentWebViewPackage(this)?.packageName in GOOGLE_WEBVIEWS
+        val html = MiniAppParse.withBridge(record.spec.html, BRIDGE, MiniAppDevice.lacking(this), barcodeDetector = google)
         view.loadDataWithBaseURL(MiniAppParse.origin(record.id, record.instance) + "/", html, "text/html", "UTF-8", null)
     }
 
@@ -348,6 +376,7 @@ class MiniAppActivity : Activity() {
         private const val HOST = "mini-app"
         private const val SHORTCUT_PREFIX = "mini-app:"
         private const val ICON_PX = 216
+        private val GOOGLE_WEBVIEWS = setOf("com.google.android.webview", "com.android.chrome")
         private const val REQUEST_PICK = 1
         private const val REQUEST_CAMERA = 2
         private val PICK_ONE = ActivityResultContracts.PickVisualMedia()
