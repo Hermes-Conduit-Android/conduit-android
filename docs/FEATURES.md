@@ -2102,7 +2102,9 @@ chat uses the same choice):
   voice (a deliberate Read Aloud tap tries Hermes again); the speech
   server falls back directly to the phone's voice (and
   is cancelled when its transcript doesn't read back the reply), without
-  replaying anything already heard. Quiet sockets use 10-second WebSocket
+  replaying anything already heard. While Hermes can't be
+  reached, it is asked again for about 15 seconds first. The Read Aloud player
+  says when the phone's voice takes over from either service. Quiet sockets use 10-second WebSocket
   pings and a 20-second post-finish idle window (60 seconds after audio
   starts on Hermes).
   Classic calls you start in Conduit use the loudspeaker unless a wired,

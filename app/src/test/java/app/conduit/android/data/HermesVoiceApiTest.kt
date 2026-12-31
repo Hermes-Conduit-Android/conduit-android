@@ -1,9 +1,13 @@
 package app.conduit.android.data
 
+import app.conduit.android.net.DashboardHttpException
 import app.conduit.android.push.DashboardRequest
 import app.conduit.android.voice.VoiceSpeechOutput
 import app.conduit.android.voice.VoiceSpeechStream
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
@@ -19,12 +23,14 @@ import java.io.IOException
 import java.util.Base64
 
 class HermesVoiceApiTest {
-    private class Fake(val answer: JsonObject) : DashboardRequest {
+    private class Fake(val answer: JsonObject, val failure: (Int) -> Int? = { null }) : DashboardRequest {
+        var phone: RecordingStream? = null
         var calls = 0
         var method = ""; var path = ""; var profile = ""; var body: JsonObject? = null
         override suspend fun request(method: String, path: String, profile: String, query: List<Pair<String, String>>, body: JsonObject?): JsonObject {
             calls++
             this.method = method; this.path = path; this.profile = profile; this.body = body
+            failure(calls)?.let { throw DashboardHttpException(it, "Offline") }
             return answer
         }
     }
@@ -193,6 +199,91 @@ class HermesVoiceApiTest {
         assertTrue(second !is RecordingStream)
         assertEquals(1, openings)
         second.cancel()
+    }
+
+    private suspend fun Fake.read(play: (ByteArray) -> Unit = { fail() }): VoiceSpeechStream =
+        HermesVoiceApi(this, { "work" }).openSpeechStream(
+            output = VoiceSpeechOutput.Hermes,
+            fallsBackToOnDevice = true,
+            onStart = {},
+            onPcm16 = { _, _ -> },
+            onEncodedAudio = { play(it) },
+            openOnDevice = { RecordingStream().also { phone = it } },
+        ).also { it.append("Hello.") }
+
+    @Test fun hermesReturnsBeforeThePhoneStarts() = runTest {
+        val fake = Fake(buildJsonObject { put("data_url", "data:audio/mpeg;base64,AQID") }) { if (it == 1) 0 else null }
+        val played = mutableListOf<List<Byte>>()
+        fake.read { played += it.toList() }.finish()
+        assertEquals(2, fake.calls)
+        assertEquals(1_000L, testScheduler.currentTime)
+        assertEquals(listOf(byteArrayOf(1, 2, 3).toList()), played)
+        assertEquals(null, fake.phone)
+    }
+
+    @Test fun anAnsweredErrorEndsTheWait() = runTest {
+        val fake = Fake(buildJsonObject {}) { if (it == 1) 0 else 503 }
+        fake.read().finish()
+        assertEquals(2, fake.calls)
+        assertEquals(1_000L, testScheduler.currentTime)
+        assertEquals(listOf("Hello."), fake.phone?.appended)
+    }
+
+    @Test fun unreachableHermesGivesWayToThePhoneAfterFifteenSeconds() = runTest {
+        val fake = Fake(buildJsonObject {}) { 0 }
+        fake.read().finish()
+        assertTrue(testScheduler.currentTime in 15_000L..16_000L)
+        assertEquals(listOf("Hello."), fake.phone?.appended)
+    }
+
+    @Test fun requestsThatHangDoNotStretchTheWait() = runTest {
+        val api = HermesVoiceApi({ _, _, _, _, _ -> delay(10_000L); throw DashboardHttpException(0, "timeout") }, { "work" })
+        val phone = RecordingStream()
+        val stream = api.openSpeechStream(
+            output = VoiceSpeechOutput.Hermes,
+            fallsBackToOnDevice = true,
+            onStart = {},
+            onPcm16 = { _, _ -> },
+            onEncodedAudio = {},
+            openOnDevice = { phone },
+        )
+        stream.append("Hello.")
+        stream.finish()
+        assertEquals(21_000L, testScheduler.currentTime)
+        assertEquals(listOf("Hello."), phone.appended)
+    }
+
+    @Test fun aSlowAnswerAfterTheWaitIsStillHeard() = runTest {
+        var calls = 0
+        val api = HermesVoiceApi({ _, _, _, _, _ ->
+            if (++calls < 15) throw DashboardHttpException(0, "Offline")
+            delay(30_000L)
+            buildJsonObject { put("data_url", "data:audio/mpeg;base64,AQID") }
+        }, { "work" })
+        var played = 0
+        val stream = api.openSpeechStream(
+            output = VoiceSpeechOutput.Hermes,
+            fallsBackToOnDevice = true,
+            onStart = {},
+            onPcm16 = { _, _ -> },
+            onEncodedAudio = { played++ },
+            openOnDevice = { error("Hermes came back") },
+        )
+        stream.append("Hello.")
+        stream.finish()
+        assertEquals(1, played)
+    }
+
+    @Test fun cancellingWhileOfflineStopsRetries() = runTest {
+        val fake = Fake(buildJsonObject {}) { 0 }
+        val stream = fake.read()
+        val reading = launch(start = CoroutineStart.UNDISPATCHED) { stream.finish() }
+        reading.cancel()
+        reading.join()
+        assertTrue(reading.isCancelled)
+        assertEquals(1, fake.calls)
+        assertEquals(0L, testScheduler.currentTime)
+        assertEquals(null, fake.phone)
     }
 
     @Test fun socketSetupFailureStillTriesOneShotSpeakBeforeOnDevice() = runBlocking {

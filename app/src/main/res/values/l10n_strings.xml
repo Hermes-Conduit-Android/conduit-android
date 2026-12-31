@@ -228,6 +228,7 @@
     <string name="l_0f2716302863" formatted="false">"Live Pages need a newer Conduit plugin on your Hermes host."</string>
     <string name="l_0f2bd6372af1" formatted="false">"Since %s · %s"</string>
     <string name="l_0f3799e4f23d" formatted="false">"Paused: sign in to this dashboard again. Sharing catches up when you open Conduit."</string>
+    <string name="l_0f3c4c54147f" formatted="false">"The speech server couldn't read this. Using this phone's voice."</string>
     <string name="l_0f509c8bc4f6" formatted="false">"Hermes needs your OK to go on: %s. Say yes to allow it once, or no."</string>
     <string name="l_0f53911eaa4e" formatted="false">"I already knew"</string>
     <string name="l_0f6afd173e88" formatted="false">"Fills in a new Kanban task's details."</string>
@@ -476,6 +477,7 @@
     <string name="l_1f4fbb4b09ff" formatted="false">"Learned preferences"</string>
     <string name="l_1f54945ce622" formatted="false">"Body measurements"</string>
     <string name="l_1f6bc9bd4f17" formatted="false">"File page limit"</string>
+    <string name="l_1f725a2956ce" formatted="false">"Hermes couldn't read this. Using this phone's voice."</string>
     <string name="l_1f7a4f9e2f70" formatted="false">"Esc"</string>
     <string name="l_1f880bb1d3af" formatted="false">"Mobility"</string>
     <string name="l_1f9c9c4e9b69" formatted="false">"Highlights"</string>
