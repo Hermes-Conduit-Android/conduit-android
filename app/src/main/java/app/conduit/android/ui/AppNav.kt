@@ -637,9 +637,16 @@ fun AppNav(
             if (shortcutLeftItsDashboard(readOn, app.dashboardRegistry.activeId(), signedIn)) PageLinkBus.consume(request)
         }
         // Another dashboard's page behind App Lock: the lock screen comes first, then the tap still opens it.
+        // An active call is answered by the loader instead, so the lock never takes the call's screen away.
         val target = app.dashboardRegistry.entry(link.dashboard)?.credentials()
-        val waitingForUnlock = link.dashboard != app.dashboardRegistry.activeId() && target != null &&
-            app.appLock.needsUnlock(target)
+        val hasCall = remember(request) { hasActiveCall() }
+        val waitingForUnlock = pageShortcutWaitsForUnlock(
+            linkDashboard = link.dashboard,
+            activeDashboard = app.dashboardRegistry.activeId(),
+            target = target,
+            hasCall = hasCall,
+            needsUnlock = app.appLock::needsUnlock,
+        )
         LaunchedEffect(waitingForUnlock, target) {
             if (waitingForUnlock) app.appLock.lockIfNeeded(target)
         }
@@ -651,7 +658,7 @@ fun AppNav(
                         link = link,
                         dashboard = app.dashboardRegistry.entry(link.dashboard),
                         activeDashboard = app.dashboardRegistry::activeId,
-                        hasCall = hasActiveCall(),
+                        hasCall = hasCall,
                         switchDashboard = { credentials ->
                             openSavedDashboard(link.dashboard, credentials)
                             nav.navigate(ROUTE_SESSIONS) { popUpTo(0) }
@@ -2241,6 +2248,18 @@ internal fun matchLinkedBot(profile: String, roster: List<BotProfile>): BotProfi
     }
     return renamed.singleOrNull()
 }
+
+/**
+ * Whether a Live Page shortcut's dashboard must be unlocked first: only when it is another dashboard that
+ * asks for App Lock and no call is on (the loader answers a call without switching, so it keeps its screen).
+ */
+internal fun pageShortcutWaitsForUnlock(
+    linkDashboard: String,
+    activeDashboard: String?,
+    target: Credentials?,
+    hasCall: Boolean,
+    needsUnlock: (Credentials) -> Boolean,
+): Boolean = !hasCall && linkDashboard != activeDashboard && target != null && needsUnlock(target)
 
 internal fun widgetOpenError(target: Credentials?, inCall: Boolean, lock: AppLock): String? {
     if (target == null) return tr("Sign in to this widget's dashboard")

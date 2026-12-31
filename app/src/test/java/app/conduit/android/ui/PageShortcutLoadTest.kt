@@ -232,6 +232,16 @@ class PageShortcutLoadTest {
         assertEquals(PageShortcutLoad.Stale, result)
     }
 
+    @Test fun `a locked dashboard is unlocked first, unless a call is on`() {
+        val locked = Credentials("https://hermes.example", AuthMode.Token("t"), "ada", requireBiometric = true)
+        assertTrue(pageShortcutWaitsForUnlock("b", "a", locked, hasCall = false, needsUnlock = { true }))
+        // A call keeps its screen: the loader answers "Finish the call" without switching.
+        assertFalse(pageShortcutWaitsForUnlock("b", "a", locked, hasCall = true, needsUnlock = { true }))
+        assertFalse(pageShortcutWaitsForUnlock("a", "a", locked, hasCall = false, needsUnlock = { true }))
+        assertFalse(pageShortcutWaitsForUnlock("b", "a", locked, hasCall = false, needsUnlock = { false }))
+        assertFalse(pageShortcutWaitsForUnlock("b", "a", null, hasCall = false, needsUnlock = { true }))
+    }
+
     @Test fun `a shortcut closes once its dashboard is no longer the one on screen`() {
         assertFalse(shortcutLeftItsDashboard(readOn = null, active = "other", dashboardSignedIn = true))
         assertFalse(shortcutLeftItsDashboard(readOn = dashboard, active = dashboard, dashboardSignedIn = true))
