@@ -34,6 +34,7 @@ object MiniAppScheduling {
             }
             MiniAppFeature.BACKGROUND, MiniAppFeature.FOREGROUND ->
                 MiniAppForeground.stop(context, record, feature)
+            MiniAppFeature.TILE -> clearTile(context, record.id, record.instance)
             else -> Unit
         }
     }
@@ -50,5 +51,12 @@ object MiniAppScheduling {
         MiniAppRefresh.cancel(context, instance)
         MiniAppForeground.stopForApp(context, id, instance)
         MiniAppNotify.forget(context, instance)
+        clearTile(context, id, instance)
+    }
+
+    /** The app's Quick Settings tile goes, and the tile, wallpaper and screensaver learn about it. */
+    private fun clearTile(context: Context, id: String, instance: String) {
+        MiniAppStore.clearTile(context, id, instance)
+        MiniAppShowcase.requestTileUpdate(context)
     }
 }

@@ -29,6 +29,8 @@
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <!-- A call from Hermes is a real call: a self-managed Telecom connection of the app's own. -->
     <uses-permission android:name="android.permission.MANAGE_OWN_CALLS" />
+    <!-- A mini app the user allowed sets the wallpaper (WallpaperManager). A normal permission, granted at install. -->
+    <uses-permission android:name="android.permission.SET_WALLPAPER" />
 
     <!-- The composer's dictate mic (SpeechRecognizer). -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
@@ -413,6 +415,43 @@
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <!-- Quick Settings tile a mini app fills with its own label and on-off state, once the user allows it for that app. -->
+        <service
+            android:name=".launch.MiniAppTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_stat_conduit"
+            android:label="@string/tile_mini_app_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <!-- Live wallpaper the user picks in Android's picker: shows the mini app that set the tile. -->
+        <service
+            android:name=".launch.MiniAppWallpaperService"
+            android:exported="true"
+            android:label="@string/wallpaper_label"
+            android:permission="android.permission.BIND_WALLPAPER">
+            <intent-filter>
+                <action android:name="android.service.wallpaper.WallpaperService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.wallpaper"
+                android:resource="@xml/mini_app_wallpaper" />
+        </service>
+
+        <!-- Screensaver the user picks in Android's settings: shows the same mini app as the wallpaper. -->
+        <service
+            android:name=".launch.MiniAppDreamService"
+            android:exported="true"
+            android:label="@string/dream_label"
+            android:permission="android.permission.BIND_DREAM_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.dreams.DreamService" />
             </intent-filter>
         </service>
 

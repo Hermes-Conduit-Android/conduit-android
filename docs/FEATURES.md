@@ -984,6 +984,22 @@ too, each asked for by name:
 - `hermes.device.print({ name })` opens Android's print dialog for the page.
   `hermes.device.pip({ aspect })` shows the app in a small floating window
   over other apps (Android 8 and newer; the phone's settings can turn it off).
+- `hermes.device.tile({ label, active })` puts the app's own label (up to 24
+  characters) and on/off state on its Quick Settings tile and gives back
+  `{ label, active }`. One app owns the tile at a time — the last to set it —
+  tapping the tile opens the app, and it shows Conduit until an app sets one.
+  `hermes.device.wallpaper({ image, which })` sets the phone's wallpaper from
+  base64 or a `data:image/…;base64,…` address (JPEG, PNG or WebP, up to 2 MB
+  once decoded): `which` is `home` (the default), `lock` or `both`. A phone
+  that doesn't allow changing its wallpaper says so, and Conduit keeps no copy
+  of the wallpaper that was there before.
+
+The live wallpaper (**Mini app wallpaper**) and the screensaver (**Mini app
+screensaver**) are picked in Android's own wallpaper picker and screen-saver
+settings, not per app. Both show the one mini app that set the Quick Settings
+tile — its colour, icon, title and tile label — and Conduit's own colours and
+name until an app does. The live wallpaper redraws when that app changes the
+tile; neither of them animates.
 
 `element.requestFullscreen()` fills the screen with a video or any other
 element after a tap on the app; Back, or the page's `document.exitFullscreen()`,
@@ -997,7 +1013,8 @@ for the switch it needs (exact alarms, full-screen alerts, drawing over other ap
 notifications, Do Not Disturb). After **Deny** the call is
 refused with a readable error and the app keeps working; the switch in
 **Settings > What Hermes can see & do > Mini apps** changes it either way, and
-switching it off ends what is running, cancels the reminders and the refresh,
+switching it off ends what is running, clears the app's Quick Settings tile,
+cancels the reminders and the refresh,
 and removes the notifications. An update of the app keeps its answers;
 removing it, or saving it from another bot's chat, forgets them. As with
 `hermes.ask`, only the app's own top-level page can call it, and not while its

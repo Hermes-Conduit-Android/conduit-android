@@ -76,6 +76,9 @@ PERMISSION_GATED_COMPONENTS = {
     ".calls.ConduitConnectionService": "android.permission.BIND_TELECOM_CONNECTION_SERVICE",
     ".launch.AskScreenTileService": "android.permission.BIND_QUICK_SETTINGS_TILE",
     ".launch.ConduitTileService": "android.permission.BIND_QUICK_SETTINGS_TILE",
+    ".launch.MiniAppTileService": "android.permission.BIND_QUICK_SETTINGS_TILE",
+    ".launch.MiniAppWallpaperService": "android.permission.BIND_WALLPAPER",
+    ".launch.MiniAppDreamService": "android.permission.BIND_DREAM_SERVICE",
     "ViewPermissionUsageActivity": "android.permission.START_VIEW_PERMISSION_USAGE",
 }
 

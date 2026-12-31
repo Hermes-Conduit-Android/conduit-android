@@ -180,6 +180,55 @@ object MiniAppStore {
         return true
     }
 
+    /** The one app whose Quick Settings tile is showing. */
+    data class TileOwner(val id: String, val instance: String)
+
+    /**
+     * The app that owns the Quick Settings tile, or null when none does. It is
+     * a file of its own, so the tile service reads one line rather than every
+     * saved page.
+     */
+    @Synchronized
+    fun tileOwner(context: Context): TileOwner? {
+        val text = runCatching { tileOwnerFile(context).takeIf { it.isFile }?.readText() }.getOrNull() ?: return null
+        val (id, instance) = text.trim().split(' ').takeIf { it.size == 2 } ?: return null
+        return TileOwner(id, instance).takeIf { MiniAppParse.isSafeId(id) && instance.all(Char::isLetterOrDigit) }
+    }
+
+    /**
+     * Saves [tile] as what the app shows on the Quick Settings tile (null
+     * clears it) and makes this app the tile's owner; another app's tile
+     * gives way.
+     */
+    @Synchronized
+    fun setTile(context: Context, id: String, instance: String, tile: MiniAppTile?): Write {
+        val record = get(context, id)?.takeIf { it.instance == instance } ?: return Write.GONE
+        if (tile == null) return if (clearTile(context, id, instance)) Write.OK else Write.FAILED
+        val before = tileOwner(context)
+        if (!write(context, record.copy(tile = tile))) return Write.FAILED
+        if (!writeTileOwner(context, TileOwner(id, instance))) return Write.FAILED
+        // The app that had the tile no longer shows one, even if it is saved again later.
+        if (before != null && before != TileOwner(id, instance)) {
+            get(context, before.id)?.takeIf { it.instance == before.instance && it.tile != null }
+                ?.let { write(context, it.copy(tile = null)) }
+        }
+        return Write.OK
+    }
+
+    /** Forgets the app's tile, and its claim on the tile when it is still the owner. */
+    @Synchronized
+    fun clearTile(context: Context, id: String, instance: String): Boolean {
+        val record = get(context, id)?.takeIf { it.instance == instance }
+        val ownerCleared = if (tileOwner(context) == TileOwner(id, instance)) writeTileOwner(context, null) else true
+        if (record?.tile == null) return ownerCleared
+        return write(context, record.copy(tile = null)) && ownerCleared
+    }
+
+    private fun writeTileOwner(context: Context, owner: TileOwner?): Boolean =
+        writeAtomically(tileOwnerFile(context), owner?.let { "${it.id} ${it.instance}" }.orEmpty())
+
+    private fun tileOwnerFile(context: Context) = File(File(context.applicationContext.filesDir, DIR), "tile-owner.txt")
+
     /** Adds [reminder], replacing one with the same id, while the app is under its cap. */
     @Synchronized
     fun putReminder(context: Context, id: String, instance: String, reminder: MiniAppReminder): Write {
