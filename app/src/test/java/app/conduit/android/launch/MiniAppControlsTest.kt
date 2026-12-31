@@ -217,7 +217,7 @@ class MiniAppControlsTest {
         shadowOf(voice).onInitListener.onInit(TextToSpeech.SUCCESS)
         shadowOf(Looper.getMainLooper()).idle()
         MiniAppStore.setPermission(context, "timer", saved.instance, MiniAppFeature.SPEAK, false)
-        repeat(300) { shadowOf(Looper.getMainLooper()).idle(); if (replies.size >= 2) return@repeat; Thread.sleep(10) }
+        for (i in 0 until 300) { shadowOf(Looper.getMainLooper()).idle(); if (replies.size >= 2) break; Thread.sleep(10) }
         assertEquals(replies.toString(), 2, replies.size)
         refused(replies.last(), "This app isn't allowed to do that. You can allow it in Settings > Mini apps.")
         assertTrue(shadowOf(voice).isStopped || shadowOf(voice).isShutdown)
@@ -309,7 +309,7 @@ class MiniAppControlsTest {
         shadowOf(context.packageManager).setSystemFeature(PackageManager.FEATURE_MICROPHONE, true)
         replies.clear()
         activity.page("""{"id":"2","device":"listen"}""")
-        repeat(300) { shadowOf(Looper.getMainLooper()).idle(); if (replies.isNotEmpty()) return@repeat; Thread.sleep(10) }
+        for (i in 0 until 300) { shadowOf(Looper.getMainLooper()).idle(); if (replies.isNotEmpty()) break; Thread.sleep(10) }
         assertEquals(replies.toString(), 1, replies.size)
         refused(replies.last(), "This phone can't turn speech into text")
         assertTrue(MiniAppFeature.LISTEN in MiniAppDevice.lacking(activity))
