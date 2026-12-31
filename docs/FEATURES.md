@@ -957,30 +957,35 @@ name:
 
 - `hermes.device.contactsPick()` opens Android's own contact picker and gives
   the contact picked (name, phones, emails, birthday), or `null`, and needs no
-  contacts permission. `hermes.device.contacts()` lists them all.
-  `hermes.device.contactsWrite` adds or changes one; `hermes.device.contactsDelete`
+  contacts permission. `hermes.device.contacts()` lists them, up to 500.
+  `hermes.device.contactsWrite({ action, id, … })` adds one (`action: 'add'`) or
+  changes the one `id` names (`'update'`); `hermes.device.contactsDelete`
   deletes one, asking every time until the person taps **Always allow** for that
   app.
 - `hermes.device.calendar({ from, to })` lists the calendars and their events in
   a range of up to a year. `hermes.device.calendarWrite` adds or changes an
-  event, and `hermes.device.calendarDelete` deletes one, asking every time until
-  **Always allow** is chosen. A repeating event is changed or deleted once or
-  from then on. Contacts and calendar follow the same rules as in Settings >
+  event (changing it to another time takes `at`, where it is now, and `start`,
+  the new time), and `hermes.device.calendarDelete` deletes one, asking every
+  time until **Always allow** is chosen. A repeating event is changed or
+  deleted once or from then on. Contacts and calendar follow the same rules as in Settings >
   Calendar & phone: Android's permission is asked for after Conduit's question,
   and adding to or changing a calendar needs write access to it.
-- `hermes.device.email({ to, subject, body })` opens the phone's mail app on a
-  new draft, which the person sends there.
+- `hermes.device.email({ to, cc, bcc, subject, body })` opens the phone's mail
+  app on a new draft, which the person sends there.
 
-Texts, calls, the call log and the accounts on the phone work in the viewer
-too, each asked for by name:
+Contacts, the calendar, texts, calls, the call log, the phone's state and the
+accounts on the phone work in the viewer too, each asked for by name; what the
+page gets is what the phone has, and an allowed app can send it on:
 
 - `hermes.device.sms({ limit })` lists texts; `smsWatch` gives the page texts
   that arrive while it is open on screen; `smsSend` sends one. Sending asks
-  every time until the person taps **Always allow**.
+  every time with the whole text shown, until the person taps **Always
+  allow**. Receiving texts works only once Android lets Conduit have them (see
+  below).
 - `hermes.device.callPlace({ number })` places a call, asking every time until
   **Always allow**; `callAnswer` answers or ends the current call;
   `phone` gives the call state, SIM state, network and the phone's own number.
-- `hermes.device.callLog()` lists the call log, `callLogAdd` adds an entry and
+- `hermes.device.callLog()` lists the call log; `callLogAdd` adds an entry and
   `callLogDelete` removes one, asking every time until **Always allow**.
 - `hermes.device.accounts()` lists the accounts Android shows Conduit.
 - Picture messages need Conduit to be the default Messages app, so they are

@@ -1,5 +1,6 @@
 package app.conduit.android.launch
 
+import android.Manifest
 import android.accounts.AccountManager
 import android.app.Activity
 import android.content.ActivityNotFoundException
@@ -95,7 +96,14 @@ internal class MiniAppPhone(private val activity: Activity) {
                 )
             }
         }
-        ContextCompat.registerReceiver(activity, receiver, IntentFilter(Telephony.Sms.Intents.SMS_RECEIVED_ACTION), ContextCompat.RECEIVER_NOT_EXPORTED)
+        // The incoming-text broadcast comes from the phone process, so it must be exported; the sender permission keeps other apps out.
+        activity.registerReceiver(
+            receiver,
+            IntentFilter(Telephony.Sms.Intents.SMS_RECEIVED_ACTION),
+            Manifest.permission.BROADCAST_SMS,
+            null,
+            ContextCompat.RECEIVER_EXPORTED,
+        )
         return { runCatching { activity.unregisterReceiver(receiver) } }
     }
 

@@ -19,7 +19,6 @@ import android.webkit.PermissionRequest
 import android.widget.Toast
 import app.conduit.android.ConduitApp
 import app.conduit.android.data.MiniAppFeature
-import app.conduit.android.data.MiniAppParse
 import app.conduit.android.data.MiniAppRecord
 import app.conduit.android.data.MiniAppStore
 import app.conduit.android.data.MiniAppStore.Slot
@@ -100,8 +99,12 @@ internal class MiniAppDevice(
                 // A page can't read the clipboard whenever it likes, only just after the user touched it.
                 val why = if (feature == MiniAppFeature.CLIPBOARD_READ && !tapped()) tr("Tap the app, then try again") else null
                 if (why != null) return@launch reply(failure(call, why))
-                if (asksEachTime(feature) && !confirm(feature, options)) return@launch reply(failure(call, tr("Cancelled")))
                 val value = try {
+                    if (asksEachTime(feature)) {
+                        if (!confirm(feature, options)) return@launch reply(failure(call, tr("Cancelled")))
+                        // The app may have been left, locked or had this taken back while the question was open.
+                        if (!inFront || lost(feature) != null) return@launch reply(failure(call, tr("Open the app, then try again")))
+                    }
                     once(feature, options)
                 } catch (e: MiniAppRefusal) {
                     return@launch reply(failure(call, e.message.orEmpty()))
@@ -356,8 +359,10 @@ internal class MiniAppDevice(
             if (always != null) builder.setNeutralButton(tr("Always allow")) { _, _ -> done(AlertDialog.BUTTON_NEUTRAL) }
             builder.create()
         }
-        if (which == AlertDialog.BUTTON_NEUTRAL && always != null) {
-            MiniAppStore.setPermission(activity, loaded.id, loaded.instance, always, true)
+        if (which == AlertDialog.BUTTON_NEUTRAL && always != null &&
+            !MiniAppStore.setPermission(activity, loaded.id, loaded.instance, always, true)
+        ) {
+            throw MiniAppRefusal(tr("Couldn’t save that change. Try again."))
         }
         return which != AlertDialog.BUTTON_NEGATIVE
     }
@@ -367,7 +372,8 @@ internal class MiniAppDevice(
         MiniAppFeature.CONTACTS_DELETE -> tr("Delete one of your contacts")
         MiniAppFeature.CALENDAR_DELETE -> tr("Delete one of your calendar events")
         MiniAppFeature.CALL_LOG_DELETE -> tr("Delete one of your calls from the call log")
-        MiniAppFeature.SMS_SEND -> trf("Send a text to %s:\n%s", options.optString("to").take(40), MiniAppParse.cut(options.optString("text"), SMS_PREVIEW))
+        // The whole text, so what the user allows is what is sent.
+        MiniAppFeature.SMS_SEND -> trf("Send a text to %s:\n%s", options.optString("to").take(40), options.optString("text"))
         MiniAppFeature.CALL_PLACE -> trf("Call %s", options.optString("number").take(40))
         else -> feature.label()
     }
@@ -421,12 +427,12 @@ internal class MiniAppDevice(
         MiniAppFeature.FOLDER -> folder()
         MiniAppFeature.ALL_FILES -> null
         MiniAppFeature.CONTACTS_PICK -> pickContact()
-        MiniAppFeature.CONTACTS -> personal().contacts()
-        MiniAppFeature.CONTACTS_WRITE -> personal().contactWrite(options)
-        MiniAppFeature.CONTACTS_DELETE -> personal().contactDelete(options)
-        MiniAppFeature.CALENDAR -> personal().calendar(options)
-        MiniAppFeature.CALENDAR_WRITE -> personal().calendarWrite(options)
-        MiniAppFeature.CALENDAR_DELETE -> personal().calendarDelete(options)
+        MiniAppFeature.CONTACTS -> personal(feature).contacts()
+        MiniAppFeature.CONTACTS_WRITE -> personal(feature).contactWrite(options)
+        MiniAppFeature.CONTACTS_DELETE -> personal(feature).contactDelete(options)
+        MiniAppFeature.CALENDAR -> personal(feature).calendar(options)
+        MiniAppFeature.CALENDAR_WRITE -> personal(feature).calendarWrite(options)
+        MiniAppFeature.CALENDAR_DELETE -> personal(feature).calendarDelete(options)
         MiniAppFeature.EMAIL -> compose(options)
         MiniAppFeature.SMS -> phone().sms(options)
         MiniAppFeature.SMS_SEND -> phone().sendSms(options)
@@ -440,7 +446,12 @@ internal class MiniAppDevice(
         else -> null
     }
 
-    private fun personal() = MiniAppPersonal(activity)
+    /** Contacts and calendar for [feature]: every change first checks the app is still open and still allowed. */
+    private fun personal(feature: MiniAppFeature) = MiniAppPersonal(activity).also { personal ->
+        personal.guard = {
+            if (!inFront || lost(feature) != null) throw MiniAppRefusal(tr("Open the app, then try again"))
+        }
+    }
 
     private fun phone() = MiniAppPhone(activity)
 
@@ -574,7 +585,7 @@ internal class MiniAppDevice(
         }
         if (missing) throw MiniAppRefusal(tr("No app can pick contacts."))
         if (uri == null) return null
-        return personal().picked(uri) ?: throw MiniAppRefusal(tr("Couldn't read that contact."))
+        return personal(MiniAppFeature.CONTACTS_PICK).picked(uri) ?: throw MiniAppRefusal(tr("Couldn't read that contact."))
     }
 
     /** Android's contact picker closed: [uri] is the contact the user picked, or null when they cancelled. */
@@ -622,7 +633,6 @@ internal class MiniAppDevice(
         private const val APPROXIMATE_EVERY_MS = 60_000L
         private const val EMAIL_SUBJECT = 200
         private const val EMAIL_BODY = 20_000
-        private const val SMS_PREVIEW = 160
 
         /** The buttons a dialog offers that let something happen, which wait until it has been in front. */
         private val ALLOW_BUTTONS = intArrayOf(AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEUTRAL)

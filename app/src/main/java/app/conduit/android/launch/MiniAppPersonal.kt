@@ -1,7 +1,9 @@
 package app.conduit.android.launch
 
 import android.app.Activity
+import android.content.OperationApplicationException
 import android.net.Uri
+import android.os.RemoteException
 import app.conduit.android.data.tr
 import app.conduit.android.phone.AndroidContactsPhoneSource
 import app.conduit.android.phone.CalendarContractPhoneSource
@@ -35,29 +37,46 @@ internal class MiniAppPersonal(private val activity: Activity) {
         CalendarContractPhoneSource(activity, LocalRemindersPhoneSource({ null }, { false }))
     }
 
+    /** Checked before changing anything, and again just before it is written; the viewer refuses after a revoke or when the app is left. */
+    var guard: () -> Unit = {}
+
     suspend fun contacts(): JSONObject = JSONObject().put("items", JSONArray(contacts.all(MAX_CONTACTS).map(::person)))
 
     /** The one contact the user picked in Android's picker, or null when it can't be read. */
-    suspend fun picked(uri: Uri): JSONObject? = contacts.readPickedContactUri(uri)?.let(::person)
+    suspend fun picked(uri: Uri): JSONObject? {
+        guard()
+        return contacts.readPickedContactUri(uri)?.let(::person)
+    }
 
-    /** Adds a contact, or changes the one [id] names with the fields given. */
+    /** Adds a contact, or changes the one [id] names with the fields given, as `action` says. */
     suspend fun contactWrite(options: JSONObject): JSONObject {
+        guard()
         val edit = edit(options) ?: throw refusal(tr("Give the contact a name, or something to change."))
         val id = options.optString("id").takeIf { it.isNotEmpty() }
-        if (id == null) {
-            if (!edit.hasName) throw refusal(tr("Give the contact a name."))
-            val change = PhoneChange(changeId(), PhoneChange.Kind.ADD_CONTACT, fields = PhoneChangeFields(contact = edit))
-            return JSONObject().put("id", handle(applyContact(change, null)))
+        val action = options.optString("action").ifEmpty { if (id == null) ADD else UPDATE }
+        return when (action) {
+            ADD -> {
+                if (!edit.hasName) throw refusal(tr("Give the contact a name."))
+                val change = PhoneChange(changeId(), PhoneChange.Kind.ADD_CONTACT, fields = PhoneChangeFields(contact = edit))
+                JSONObject().put("id", handle(applyContact(change, null)))
+            }
+            UPDATE -> {
+                if (id == null) throw refusal(tr("Which contact?"))
+                val key = keyFor(id)
+                guard()
+                val change = PhoneChange(changeId(), PhoneChange.Kind.UPDATE_CONTACT, contactId = key, fields = PhoneChangeFields(contact = edit))
+                JSONObject().put("id", handle(applyContact(change, key)))
+            }
+            else -> throw refusal(tr("Say whether to add or change it."))
         }
-        val key = keyFor(id)
-        val change = PhoneChange(changeId(), PhoneChange.Kind.UPDATE_CONTACT, contactId = key, fields = PhoneChangeFields(contact = edit))
-        return JSONObject().put("id", handle(applyContact(change, key)))
     }
 
     suspend fun contactDelete(options: JSONObject): JSONObject {
+        guard()
         val id = options.optString("id")
         if (id.isEmpty()) throw refusal(tr("Which contact?"))
         val key = keyFor(id)
+        guard()
         val change = PhoneChange(changeId(), PhoneChange.Kind.DELETE_CONTACT, contactId = key)
         applyContact(change, key)
         return JSONObject().put("id", id)
@@ -76,34 +95,45 @@ internal class MiniAppPersonal(private val activity: Activity) {
 
     /** Adds an event, or changes the one [PhoneChange.eventId] names; `start` finds a repeating event's occurrence. */
     suspend fun calendarWrite(options: JSONObject): JSONObject {
+        guard()
         val fields = PhoneChangeFields.fromJson(body(options))
         val id = options.optString("id").takeIf { it.isNotEmpty() }
         return when (action(options)) {
             ADD -> {
                 if (fields.title == null || fields.startMillis == null) throw refusal(tr("Give the event a title and a start."))
                 val change = PhoneChange(changeId(), PhoneChange.Kind.ADD_EVENT, fields = fields)
+                guard()
                 JSONObject().put("id", applyCalendar(change, 0L..0L) ?: JSONObject.NULL)
             }
             UPDATE -> {
-                val start = occurrence(options, id)
+                val at = occurrence(options, id)
+                guard()
                 val change = PhoneChange(changeId(), PhoneChange.Kind.UPDATE_EVENT, eventId = id, span = span(options), fields = fields)
-                JSONObject().put("id", applyCalendar(change, start) ?: JSONObject.NULL)
+                JSONObject().put("id", applyCalendar(change, at) ?: JSONObject.NULL)
             }
             else -> throw refusal(tr("Say whether to add or change it."))
         }
     }
 
     suspend fun calendarDelete(options: JSONObject): JSONObject {
+        guard()
         val id = options.optString("id")
+        val at = occurrence(options, id)
+        guard()
         val change = PhoneChange(changeId(), PhoneChange.Kind.DELETE_EVENT, eventId = id, span = span(options))
-        applyCalendar(change, occurrence(options, id))
+        applyCalendar(change, at)
         return JSONObject().put("id", id)
     }
 
-    /** The occurrence a change or delete is about: its own start, which the page has from [calendar]. */
+    /**
+     * The occurrence a change or delete is about: [MiniAppEvent.start] from
+     * [calendar], which the page has; for a change to another time it comes as
+     * `at`, since `start` is then the new time.
+     */
     private fun occurrence(options: JSONObject, id: String?): LongRange {
         if (id.isNullOrEmpty()) throw refusal(tr("Which event?"))
-        val start = PhoneDates.parse(options.optString("start")) ?: throw refusal(tr("Which event?"))
+        val at = options.optString("at").ifEmpty { options.optString("start") }
+        val start = PhoneDates.parse(at) ?: throw refusal(tr("Which event?"))
         return start..start
     }
 
@@ -115,12 +145,20 @@ internal class MiniAppPersonal(private val activity: Activity) {
         contacts.applyChange(change, contactId)
     } catch (e: PhoneContactChangeError) {
         throw refusal(e.message.orEmpty())
+    } catch (e: OperationApplicationException) {
+        throw refusal(tr("Your contacts app refused that change."))
+    } catch (e: RemoteException) {
+        throw refusal(tr("Your contacts app refused that change."))
     }
 
     private suspend fun applyCalendar(change: PhoneChange, window: LongRange): String? = try {
         calendar.apply(change, window)
     } catch (e: PhoneCalendarSourceError) {
         throw refusal(e.message.orEmpty())
+    } catch (e: OperationApplicationException) {
+        throw refusal(tr("Your calendar refused that change."))
+    } catch (e: RemoteException) {
+        throw refusal(tr("Your calendar refused that change."))
     }
 
     /** The lookup key of the contact behind a handle the page was given. */

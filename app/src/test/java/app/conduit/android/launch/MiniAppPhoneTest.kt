@@ -21,6 +21,7 @@ import android.provider.CallLog
 import android.provider.Settings
 import android.provider.Telephony
 import android.telephony.TelephonyManager
+import android.widget.TextView
 import app.conduit.android.ConduitApp
 import app.conduit.android.data.DashboardRegistry
 import app.conduit.android.data.InMemoryCredentialStore
@@ -222,6 +223,22 @@ class MiniAppPhoneTest {
         activity.page("""{"id":"3","device":"sms","options":{"mms":true}}""")
         waitUntil { replies.size == 1 }
         refused(replies.single(), MiniAppPhone.MMS_ROLE)
+    }
+
+    @Test
+    fun smsConfirmationShowsTheWholeText() {
+        val activity = runningApp()
+        allow(MiniAppFeature.SMS_SEND)
+        grantAndroid(Manifest.permission.SEND_SMS)
+        val text = "a".repeat(200) + " the end"
+        activity.page("""{"id":"1","device":"smsSend","options":{"to":"+44 1234 567890","text":"$text"}}""")
+        waitUntil { question != null }
+        val shown = question!!.findViewById<TextView>(android.R.id.message)?.text?.toString().orEmpty()
+        assertTrue(shown, shown.contains(text))
+        answer(AlertDialog.BUTTON_NEGATIVE)
+        waitUntil { replies.size == 1 }
+        refused(replies.single(), "Cancelled")
+        assertTrue(sent.isEmpty())
     }
 
     @Test
