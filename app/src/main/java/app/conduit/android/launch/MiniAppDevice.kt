@@ -286,6 +286,9 @@ internal class MiniAppDevice(
                 }
                 true -> {
                     everAllowed += MiniAppFeature.canonical(feature)
+                    // Allowed again while the viewer stayed in front (split screen): let its helpers run.
+                    if (feature == MiniAppFeature.LOCAL_NETWORK) netRef?.resume()
+                    if (feature == MiniAppFeature.WIFI_DIRECT) wifiRef?.resume()
                     if (feature == MiniAppFeature.ALL_FILES) allFilesRefusal()?.let { return it }
                     val needed = androidNeeded(MiniAppFeature.canonical(feature)) ?: return null
                     val held = if (needed.all) needed.permissions.all(::granted) else needed.permissions.any(::granted)
@@ -562,10 +565,14 @@ internal class MiniAppDevice(
             uri == null -> tr("No folder chosen")
             else -> {
                 val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                var taken = false
                 val kept = runCatching {
                     activity.contentResolver.takePersistableUriPermission(uri, flags)
+                    taken = true
                     MiniAppStore.setFolder(activity, loaded.id, loaded.instance, uri.toString())
                 }.getOrDefault(false)
+                // If the record couldn't keep the folder, give the grant back rather than hold it with no owner.
+                if (taken && !kept) runCatching { activity.contentResolver.releasePersistableUriPermission(uri, flags) }
                 // Some file managers hand back a folder they can only read.
                 if (kept) null else tr("Couldn't keep that folder. Try again.")
             }
