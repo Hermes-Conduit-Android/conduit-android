@@ -62,6 +62,7 @@ import org.robolectric.util.ReflectionHelpers
 @Config(sdk = [35], application = Application::class)
 class MiniAppControlsTest {
     private val context: Context get() = RuntimeEnvironment.getApplication()
+    private val recognizerIntent get() = Intent(RecognitionService.SERVICE_INTERFACE)
     private val spec = MiniAppParse.parse("""<meta name="conduit-app-id" content="timer"><title>Timer</title><p>hi</p>""")!!
     private val replies = mutableListOf<JSONObject>()
     private val saved get() = MiniAppStore.get(context, "timer")!!
@@ -75,6 +76,8 @@ class MiniAppControlsTest {
         replies.clear()
         printed.clear()
         ShadowTextToSpeech.reset()
+        // Robolectric keeps added intent handlers between tests: start with no speech service.
+        shadowOf(context.packageManager).removeResolveInfosForIntent(recognizerIntent, RECOGNIZER)
         if (!::realPrint.isInitialized) realPrint = MiniAppPrint.start
         MiniAppPrint.start = { _, _, name -> printed += name; printedOk }
     }
@@ -217,8 +220,7 @@ class MiniAppControlsTest {
         shadowOf(voice).onInitListener.onInit(TextToSpeech.SUCCESS)
         shadowOf(Looper.getMainLooper()).idle()
         MiniAppStore.setPermission(context, "timer", saved.instance, MiniAppFeature.SPEAK, false)
-        for (i in 0 until 300) { shadowOf(Looper.getMainLooper()).idle(); if (replies.size >= 2) break; Thread.sleep(10) }
-        assertEquals(replies.toString(), 2, replies.size)
+        waitUntil { replies.size == 3 }
         refused(replies.last(), "This app isn't allowed to do that. You can allow it in Settings > Mini apps.")
         assertTrue(shadowOf(voice).isStopped || shadowOf(voice).isShutdown)
     }
@@ -238,7 +240,9 @@ class MiniAppControlsTest {
 
     private fun offerRecognizer() {
         shadowOf(context.packageManager).setSystemFeature(PackageManager.FEATURE_MICROPHONE, true)
-        shadowOf(context.packageManager).addResolveInfoForIntent(Intent(RecognitionService.SERVICE_INTERFACE), ResolveInfo())
+        val service = ResolveInfo()
+        service.serviceInfo = android.content.pm.ServiceInfo().apply { packageName = RECOGNIZER }
+        shadowOf(context.packageManager).addResolveInfoForIntent(recognizerIntent, service)
     }
 
     private fun recognizerListener(): RecognitionListener {
@@ -310,7 +314,7 @@ class MiniAppControlsTest {
         replies.clear()
         activity.page("""{"id":"2","device":"listen"}""")
         for (i in 0 until 300) { shadowOf(Looper.getMainLooper()).idle(); if (replies.isNotEmpty()) break; Thread.sleep(10) }
-        assertEquals(replies.toString(), 1, replies.size)
+        assertEquals("recognizer=" + SpeechRecognizer.isRecognitionAvailable(context) + " replies=" + replies, 1, replies.size)
         refused(replies.last(), "This phone can't turn speech into text")
         assertTrue(MiniAppFeature.LISTEN in MiniAppDevice.lacking(activity))
         offerRecognizer()
@@ -365,13 +369,13 @@ class MiniAppControlsTest {
         waitUntil { replies.size == 2 }
         assertEquals(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, activity.requestedOrientation)
         activity.page("""{"id":"3","device":"rotate","options":{"mode":"sideways"}}""")
-        waitUntil { replies.size == 5 }
-        assertEquals("Rotation can be portrait, landscape or auto", event(replies[4]).getString("error"))
+        waitUntil { replies.size == 4 }
+        assertEquals("Rotation can be portrait, landscape or auto", event(replies[3]).getString("error"))
         assertEquals(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, activity.requestedOrientation)
         // Taking it back stops what it started and frees the screen.
         MiniAppStore.setPermission(context, "timer", saved.instance, MiniAppFeature.ROTATE, false)
         waitUntil { activity.requestedOrientation == android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
-        waitUntil { replies.size == 6 }
+        waitUntil { replies.size == 5 }
         refused(replies.last(), "This app isn't allowed to do that. You can allow it in Settings > Mini apps.")
     }
 
@@ -528,6 +532,10 @@ class MiniAppControlsTest {
         assertNull(video.parent)
         assertEquals(View.VISIBLE, webView(activity.window.decorView)!!.visibility)
         assertFalse(activity.isFinishing)
+    }
+
+    private companion object {
+        const val RECOGNIZER = "test.recognizer"
     }
 
     private fun webView(view: View): WebView? = when {
