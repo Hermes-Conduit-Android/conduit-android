@@ -39,6 +39,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -183,6 +184,22 @@ class MiniAppControlsTest {
     }
 
     @Test
+    fun finishedSpeechIsNotSpokenAgainWhenTheAppComesBack() {
+        val activity = runningApp()
+        allow(MiniAppFeature.SPEAK)
+        activity.page("""{"id":"1","device":"speak","options":{"text":"hello"}}""")
+        waitUntil { replies.size == 1 }
+        val voice = ShadowTextToSpeech.getLastTextToSpeechInstance()
+        shadowOf(voice).onInitListener.onInit(TextToSpeech.SUCCESS)
+        waitUntil { replies.size == 2 }
+        assertEquals("""{"id":"1","event":{"done":true}}""", replies[1].toString())
+        ReflectionHelpers.callInstanceMethod<Unit>(activity, "onStop")
+        ReflectionHelpers.callInstanceMethod<Unit>(activity, "onStart")
+        shadowOf(Looper.getMainLooper()).idle()
+        assertSame(voice, ShadowTextToSpeech.getLastTextToSpeechInstance())
+    }
+
+    @Test
     fun aPhoneWithoutASpeechEngineSaysSoAsAnEvent() {
         val activity = runningApp()
         allow(MiniAppFeature.SPEAK)
@@ -277,6 +294,23 @@ class MiniAppControlsTest {
         waitUntil { replies.size == 4 }
         assertEquals("Didn't catch that", event(replies.last()).getString("error"))
         assertTrue(shadowOf(made).isDestroyed)
+    }
+
+    @Test
+    fun aFailedListenIsNotRestartedWhenTheAppComesBack() {
+        offerRecognizer()
+        val activity = runningApp()
+        allow(MiniAppFeature.LISTEN)
+        grantAndroid(Manifest.permission.RECORD_AUDIO)
+        activity.page("""{"id":"1","device":"listen"}""")
+        waitUntil { replies.size == 1 }
+        val made = ShadowSpeechRecognizer.getLatestSpeechRecognizer()
+        recognizerListener().onError(SpeechRecognizer.ERROR_NO_MATCH)
+        waitUntil { replies.size == 2 }
+        ReflectionHelpers.callInstanceMethod<Unit>(activity, "onStop")
+        ReflectionHelpers.callInstanceMethod<Unit>(activity, "onStart")
+        shadowOf(Looper.getMainLooper()).idle()
+        assertSame(made, ShadowSpeechRecognizer.getLatestSpeechRecognizer())
     }
 
     @Test
@@ -532,11 +566,15 @@ class MiniAppControlsTest {
         chrome.onShowCustomView(video, callback)
         assertTrue(video.parent is ViewGroup)
         assertEquals(View.INVISIBLE, webView(activity.window.decorView)!!.visibility)
-        activity.onBackPressed()
+        // System Back leaves full screen and keeps the app open.
+        activity.onBackPressedDispatcher.onBackPressed()
         assertEquals(2, hidden)
         assertNull(video.parent)
         assertEquals(View.VISIBLE, webView(activity.window.decorView)!!.visibility)
         assertFalse(activity.isFinishing)
+        // With nothing full screen, Back closes the app as usual.
+        activity.onBackPressedDispatcher.onBackPressed()
+        assertTrue(activity.isFinishing)
     }
 
     private companion object {
