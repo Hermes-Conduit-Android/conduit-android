@@ -60,14 +60,21 @@ data class MiniAppRecord(
  * What a page can use of the phone in Conduit's own viewer once the user
  * allows it: as `hermes.device.<id>`, or through the web's own API ([web]),
  * which is getUserMedia or navigator.geolocation.
+ *
+ * [oneOff] answers once with its value, rather than starting something with a
+ * stop function. [sensitive] features hand the page what the phone holds, so
+ * its question also says the app can send it to the internet.
  */
-enum class MiniAppFeature(val id: String, val web: Boolean = false) {
+enum class MiniAppFeature(val id: String, val web: Boolean = false, val oneOff: Boolean = false, val sensitive: Boolean = false) {
     BRIGHTNESS("brightness"),
-    SCAN("scan"),
-    CAMERA("camera", web = true),
-    MICROPHONE("microphone", web = true),
-    LOCATION("location", web = true),
-    PRECISE_LOCATION("preciseLocation", web = true),
+    SCAN("scan", oneOff = true),
+    CAMERA("camera", web = true, sensitive = true),
+    MICROPHONE("microphone", web = true, sensitive = true),
+    LOCATION("location", web = true, sensitive = true),
+    PRECISE_LOCATION("preciseLocation", web = true, sensitive = true),
+    CLIPBOARD_READ("clipboardRead", oneOff = true, sensitive = true),
+    CLIPBOARD_WRITE("clipboardWrite", oneOff = true),
+    SHARE_IN("shareIn", oneOff = true, sensitive = true),
     ;
 
     /** What the user allows, in the question and next to its switch in Settings. */
@@ -78,6 +85,9 @@ enum class MiniAppFeature(val id: String, val web: Boolean = false) {
         MICROPHONE -> tr("Use the microphone")
         LOCATION -> tr("See your approximate location")
         PRECISE_LOCATION -> tr("See your precise location")
+        CLIPBOARD_READ -> tr("Read your clipboard")
+        CLIPBOARD_WRITE -> tr("Write to your clipboard")
+        SHARE_IN -> tr("Receive things you share")
     }
 }
 
@@ -229,6 +239,10 @@ object MiniAppParse {
      * `navigator.geolocation` asks Conduit too. WebView's own gives every page
      * the precise position as soon as Conduit may have it, so it stays refused.
      *
+     * Saving and sharing files, what was shared in, and the clipboard are in
+     * [MiniAppFilesScript.SCRIPT]; `hermes.files.save`, `hermes.shared` and the
+     * `navigator.share` and `navigator.clipboard` shims only exist with the bridge.
+     *
      * `window.$PICKED()` tells Conduit whether this page itself has just opened a
      * file input: Android doesn't say if one was in an iframe, whose clicks this
      * page never sees. An input outside the document is clicked by script only.
@@ -245,11 +259,12 @@ object MiniAppParse {
         var d={},f=[${ids(MiniAppFeature.entries.filter { !it.web })}],no=[${ids(lacking)}];
         f.forEach(function(k){d[k]=function(o){return send({device:k,options:o});};});d.features=Object.freeze(b?f.filter(function(k){return no.indexOf(k)<0;}):[]);
         $GEOLOCATION
-        window.hermes=Object.freeze({device:Object.freeze(d),maxImages:${MiniAppPhotos.MAX_PHOTOS},ask:function(prompt,o){var m={prompt:String(prompt)};if(!o||o.images==null)return send(m);return photos(o).then(function(l){m.images=l;return send(m);});}});
+        window.hermes=Object.freeze({device:Object.freeze(d),files:Object.freeze({save:saveFile}),shared:sharedIn,maxImages:${MiniAppPhotos.MAX_PHOTOS},ask:function(prompt,o){var m={prompt:String(prompt)};if(!o||o.images==null)return send(m);return photos(o).then(function(l){m.images=l;return send(m);});}});
         var at=0;function own(e){if(e&&e.type==='file')at=Date.now();}
         addEventListener('click',function(e){own(e.composedPath()[0]);},true);
         [[HTMLElement,'click'],[HTMLInputElement,'showPicker']].forEach(function(k){var p=k[0].prototype,f=p[k[1]];if(f)p[k[1]]=function(){own(this);return f.apply(this,arguments);};});
         window.$PICKED=function(){var ok=Date.now()-at<30000;at=0;return ok;};
+        ${MiniAppFilesScript.SCRIPT}
         })();
     """.trimIndent().replace("\n", "")
 

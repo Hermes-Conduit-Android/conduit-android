@@ -3,6 +3,8 @@ package app.conduit.android.launch
 import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.location.Location
@@ -35,8 +37,8 @@ import org.json.JSONObject
 /**
  * What the page of one open mini app may use of the phone, one
  * [MiniAppFeature] at a time, each only after the user allowed it for this
- * app: `hermes.device`, `navigator.geolocation` and `getUserMedia`. The answer
- * is kept with the app ([MiniAppRecord.permissions]).
+ * app: `hermes.device`, `navigator.geolocation`, `getUserMedia`, the clipboard
+ * and shares. The answer is kept with the app ([MiniAppRecord.permissions]).
  *
  * What goes on, like a brighter screen, ends when the page stops it or loads
  * again, when the app closes, or when the user takes the permission back. It
@@ -44,7 +46,15 @@ import org.json.JSONObject
  * microphone, so a page that keeps one on after the user left is loaded again
  * ([reload]).
  */
-class MiniAppDevice(private val activity: Activity, private val loaded: MiniAppRecord, private val reload: () -> Unit) {
+class MiniAppDevice(
+    private val activity: Activity,
+    private val loaded: MiniAppRecord,
+    private val reload: () -> Unit,
+    /** True when the user touched this app's page only just now; reading the clipboard needs that. */
+    private val tapped: () -> Boolean = { false },
+    /** What was shared to this app, or null; built on the first ask and kept for the page. */
+    private val sharedIn: () -> JSONObject? = { null },
+) {
     /** What one call of the page started. [start] gives what stops it, or null when the phone can't do it now. */
     private class Running(
         val feature: MiniAppFeature,
@@ -74,9 +84,12 @@ class MiniAppDevice(private val activity: Activity, private val loaded: MiniAppR
             val refused = asking.withLock { refusal(feature) }
             if (refused != null) return@launch reply(failure(call, refused))
             val done = JSONObject().put("id", call).put("ok", true)
-            if (feature == MiniAppFeature.SCAN) {
-                val code = scan()
-                return@launch reply(lost(feature)?.let { failure(call, it) } ?: done.put("value", code ?: JSONObject.NULL))
+            if (feature.oneOff) {
+                // A page can't read the clipboard whenever it likes, only just after the user touched it.
+                val why = if (feature == MiniAppFeature.CLIPBOARD_READ && !tapped()) tr("Tap the app, then try again") else null
+                if (why != null) return@launch reply(failure(call, why))
+                val value = once(feature, options)
+                return@launch reply(lost(feature)?.let { failure(call, it) } ?: done.put("value", value ?: JSONObject.NULL))
             }
             val same = running.filter { it.feature == feature }
             if (!feature.web) end(same)
@@ -147,6 +160,9 @@ class MiniAppDevice(private val activity: Activity, private val loaded: MiniAppR
         for (one in running.toList()) lost(one.feature)?.let { fail(one, failure(one.call, it)) }
         if (capture.allowed.any { lost(it) != null } && capture.isOn()) reload()
     }
+
+    /** Why the page may not save, share or read files now, or null. Saving and sharing ask the user where, so they need no yes of their own. */
+    fun filesBlocked(): String? = if (!inFront) tr("Open the app, then try again") else unusable()
 
     /** Android's own permission question was answered. */
     fun onPermissions() {
@@ -257,7 +273,7 @@ class MiniAppDevice(private val activity: Activity, private val loaded: MiniAppR
         }
         val dialog = AlertDialog.Builder(activity)
             .setTitle(trf("Allow “%s” to do this?", title))
-            .setMessage(if (feature.web) feature.label() + "\n\n" + tr("The app can send what it gets to the internet.") else feature.label())
+            .setMessage(if (feature.sensitive) feature.label() + "\n\n" + tr("The app can send what it gets to the internet.") else feature.label())
             .setPositiveButton(tr("Allow")) { _, _ -> done(true) }
             .setNegativeButton(tr("Deny")) { _, _ -> done(false) }
             .setOnCancelListener { done(false) }
@@ -273,6 +289,27 @@ class MiniAppDevice(private val activity: Activity, private val loaded: MiniAppR
             if (inFront) allow.postDelayed(enable, ALLOW_DELAY_MS)
         }
         answer.invokeOnCancellation { dialog.dismiss() }
+    }
+
+    /** What a [MiniAppFeature.oneOff] feature gives back: a code, what was copied, or what was shared in. */
+    private suspend fun once(feature: MiniAppFeature, options: JSONObject): Any? = when (feature) {
+        MiniAppFeature.SCAN -> scan()
+        MiniAppFeature.CLIPBOARD_READ -> clipboard()?.toString().orEmpty()
+        MiniAppFeature.CLIPBOARD_WRITE -> {
+            val text = options.optString("text")
+            activity.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("", text))
+            null
+        }
+        MiniAppFeature.SHARE_IN -> sharedIn()
+        else -> null
+    }
+
+    /** What the clipboard holds as text, or null when it holds nothing Conduit can read. */
+    private fun clipboard(): CharSequence? {
+        val manager = activity.getSystemService(ClipboardManager::class.java) ?: return null
+        val clip = manager.primaryClip ?: return null
+        if (clip.itemCount == 0) return null
+        return runCatching { clip.getItemAt(0).coerceToText(activity) }.getOrNull()
     }
 
     /** The code the user scans, or null when they close the scanner. */
@@ -296,7 +333,8 @@ class MiniAppDevice(private val activity: Activity, private val loaded: MiniAppR
         }
         MiniAppFeature.LOCATION -> LocationFixProvider(activity).watch(precise = false, APPROXIMATE_EVERY_MS) { send(position(it, precise = false)) }
         MiniAppFeature.PRECISE_LOCATION -> LocationFixProvider(activity).watch(precise = true, PRECISE_EVERY_MS) { send(position(it, precise = true)) }
-        MiniAppFeature.SCAN, MiniAppFeature.CAMERA, MiniAppFeature.MICROPHONE -> error("$feature isn't started here")
+        MiniAppFeature.SCAN, MiniAppFeature.CAMERA, MiniAppFeature.MICROPHONE,
+        MiniAppFeature.CLIPBOARD_READ, MiniAppFeature.CLIPBOARD_WRITE, MiniAppFeature.SHARE_IN -> error("$feature isn't started here")
     }
 
     private fun setBrightness(level: Float) {

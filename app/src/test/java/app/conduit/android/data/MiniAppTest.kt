@@ -168,11 +168,26 @@ class MiniAppTest {
     @Test
     fun thePageLearnsWhatThisPhoneLacks() {
         val all = MiniAppParse.withBridge("<p>x</p>", "B")
-        assertTrue("f=['brightness','scan'],no=[];" in all)
+        assertTrue("f=['brightness','scan','clipboardRead','clipboardWrite','shareIn'],no=[];" in all)
         assertFalse("delete window.BarcodeDetector" in all)
         val less = MiniAppParse.withBridge("<p>x</p>", "B", lacking = setOf(MiniAppFeature.SCAN), barcodeDetector = false)
-        assertTrue("f=['brightness','scan'],no=['scan'];" in less)
+        assertTrue("f=['brightness','scan','clipboardRead','clipboardWrite','shareIn'],no=['scan'];" in less)
         assertTrue("<script>delete window.BarcodeDetector;(function" in less)
+    }
+
+    @Test
+    fun theBridgeCarriesFilesSharingAndTheClipboard() {
+        val bridged = MiniAppParse.withBridge("<p>x</p>", "B")
+        // The page's shims: saving, sharing, what was shared in, and the clipboard.
+        assertTrue("files:Object.freeze({save:saveFile})" in bridged)
+        assertTrue("shared:sharedIn" in bridged)
+        assertTrue("navigator.share" in bridged)
+        assertTrue("navigator.clipboard" in bridged)
+        assertTrue("installShare();installClipboard();watchDownloads();" in bridged)
+        assertTrue("HTMLAnchorElement.prototype.click" in bridged)
+        // A page on a WebView too old for the bridge must still parse the script: no optional chaining.
+        assertFalse("?." in bridged)
+        assertFalse("??" in bridged)
     }
 
     @Test
