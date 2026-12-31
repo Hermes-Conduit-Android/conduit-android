@@ -399,6 +399,7 @@ class MiniAppControlsTest {
         val audio = shadowOf(context.getSystemService(AudioManager::class.java))
         audio.setStreamMaxVolume(10)
         audio.setStreamVolume(4)
+        val manager = context.getSystemService(AudioManager::class.java)
         val activity = runningApp()
         allow(MiniAppFeature.VOLUME)
         activity.page("""{"id":"1","device":"volume","options":{"op":"get"}}""")
@@ -409,10 +410,10 @@ class MiniAppControlsTest {
         assertEquals(0.4, read.getDouble("level"), 0.001)
         activity.page("""{"id":"2","device":"volume","options":{"op":"set","level":0.7}}""")
         waitUntil { replies.size == 2 }
-        assertEquals(7, shadowOf(context.getSystemService(AudioManager::class.java)).getStreamVolume(AudioManager.STREAM_MUSIC))
+        assertEquals(7, manager.getStreamVolume(AudioManager.STREAM_MUSIC))
         activity.page("""{"id":"3","device":"volume","options":{"op":"set","level":9}}""")
         waitUntil { replies.size == 3 }
-        assertEquals(10, shadowOf(context.getSystemService(AudioManager::class.java)).getStreamVolume(AudioManager.STREAM_MUSIC))
+        assertEquals(10, manager.getStreamVolume(AudioManager.STREAM_MUSIC))
         activity.page("""{"id":"4","device":"volume","options":{"op":"set"}}""")
         waitUntil { replies.size == 4 }
         refused(replies.last(), "The volume level must be from 0 to 1")
@@ -429,7 +430,7 @@ class MiniAppControlsTest {
             putExtra(BatteryManager.EXTRA_HEALTH, BatteryManager.BATTERY_HEALTH_GOOD)
             putExtra(BatteryManager.EXTRA_TECHNOLOGY, "Li-ion")
         }
-        shadowOf(RuntimeEnvironment.getApplication()).sendStickyBroadcast(battery)
+        RuntimeEnvironment.getApplication().sendStickyBroadcast(battery)
         val activity = runningApp()
         allow(MiniAppFeature.BATTERY)
         activity.page("""{"id":"1","device":"battery"}""")
