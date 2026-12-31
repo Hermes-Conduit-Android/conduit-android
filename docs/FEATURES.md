@@ -952,6 +952,28 @@ The clipboard, sharing and saving work in the viewer too:
   Turning the Android permission off in Settings, or the switch off here, stops
   it at once.
 
+Contacts, the calendar and the mail app work in the viewer too, each asked for by
+name:
+
+- `hermes.device.contactsPick()` opens Android's own contact picker and gives
+  the contact picked (name, phones, emails, birthday), or `null`, and needs no
+  contacts permission. `hermes.device.contacts()` lists them all.
+  `hermes.device.contactsWrite` adds or changes one; `hermes.device.contactsDelete`
+  deletes one, asking every time until the person taps **Always allow** for that
+  app.
+- `hermes.device.calendar({ from, to })` lists the calendars and their events in
+  a range of up to a year. `hermes.device.calendarWrite` adds or changes an
+  event, and `hermes.device.calendarDelete` deletes one, asking every time until
+  **Always allow** is chosen. A repeating event is changed or deleted once or
+  from then on. Contacts and calendar follow the same rules as in Settings >
+  Calendar & phone: Android's permission is asked for after Conduit's question,
+  and adding to or changing a calendar needs write access to it.
+- `hermes.device.email({ to, subject, body })` opens the phone's mail app on a
+  new draft, which the person sends there.
+
+Choosing **Always allow** in one of those questions adds its own switch, such as
+**Delete contacts without asking**, to the app in Settings > Mini apps.
+
 The first time an app uses one of these, Conduit asks whether to allow it for
 that app, and keeps the answer with the app. Android then asks for its own
 permission if Conduit doesn't have it yet. After **Deny** the call is

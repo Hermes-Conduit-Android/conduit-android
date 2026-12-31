@@ -65,9 +65,18 @@ data class MiniAppRecord(
  *
  * [oneOff] answers once with its value, rather than starting something with a
  * stop function. [sensitive] features hand the page what the phone holds, so
- * its question also says the app can send it to the internet.
+ * its question also says the app can send it to the internet. [callable]
+ * features have a `hermes.device.<id>` call; the others are only a switch the
+ * user can turn on, such as "without asking" for the acts that ask each time
+ * ([ALWAYS]).
  */
-enum class MiniAppFeature(val id: String, val web: Boolean = false, val oneOff: Boolean = false, val sensitive: Boolean = false) {
+enum class MiniAppFeature(
+    val id: String,
+    val web: Boolean = false,
+    val oneOff: Boolean = false,
+    val sensitive: Boolean = false,
+    val callable: Boolean = true,
+) {
     BRIGHTNESS("brightness"),
     SCAN("scan", oneOff = true),
     CAMERA("camera", web = true, sensitive = true),
@@ -80,6 +89,16 @@ enum class MiniAppFeature(val id: String, val web: Boolean = false, val oneOff: 
     MEDIA("media", oneOff = true, sensitive = true),
     FOLDER("folder", oneOff = true, sensitive = true),
     ALL_FILES("allFiles", oneOff = true, sensitive = true),
+    CONTACTS_PICK("contactsPick", oneOff = true, sensitive = true),
+    CONTACTS("contacts", oneOff = true, sensitive = true),
+    CONTACTS_WRITE("contactsWrite", oneOff = true, sensitive = true),
+    CONTACTS_DELETE("contactsDelete", oneOff = true, sensitive = true),
+    CONTACTS_DELETE_ALWAYS("contactsDeleteAlways", sensitive = true, callable = false),
+    CALENDAR("calendar", oneOff = true, sensitive = true),
+    CALENDAR_WRITE("calendarWrite", oneOff = true, sensitive = true),
+    CALENDAR_DELETE("calendarDelete", oneOff = true, sensitive = true),
+    CALENDAR_DELETE_ALWAYS("calendarDeleteAlways", sensitive = true, callable = false),
+    EMAIL("email", oneOff = true),
     ;
 
     /** What the user allows, in the question and next to its switch in Settings. */
@@ -96,6 +115,33 @@ enum class MiniAppFeature(val id: String, val web: Boolean = false, val oneOff: 
         MEDIA -> tr("See all your photos, videos and music")
         FOLDER -> tr("Use a folder you choose")
         ALL_FILES -> tr("Use all files on this phone")
+        CONTACTS_PICK -> tr("Pick one of your contacts")
+        CONTACTS -> tr("Read your contacts")
+        CONTACTS_WRITE -> tr("Add and change contacts")
+        CONTACTS_DELETE -> tr("Delete contacts")
+        CONTACTS_DELETE_ALWAYS -> tr("Delete contacts without asking")
+        CALENDAR -> tr("Read your calendar")
+        CALENDAR_WRITE -> tr("Add and change calendar events")
+        CALENDAR_DELETE -> tr("Delete calendar events")
+        CALENDAR_DELETE_ALWAYS -> tr("Delete calendar events without asking")
+        EMAIL -> tr("Write an email in your mail app")
+    }
+
+    /** What the question adds that isn't clear from [label], or null. */
+    fun note(): String? = when (this) {
+        CONTACTS_DELETE, CALENDAR_DELETE -> tr("Deleted items can't be brought back.")
+        else -> null
+    }
+
+    companion object {
+        /**
+         * Features whose every use asks the user first, unless they chose the
+         * "without asking" switch of the same act for this app.
+         */
+        val ALWAYS: Map<MiniAppFeature, MiniAppFeature> = mapOf(
+            CONTACTS_DELETE to CONTACTS_DELETE_ALWAYS,
+            CALENDAR_DELETE to CALENDAR_DELETE_ALWAYS,
+        )
     }
 }
 
@@ -264,7 +310,7 @@ object MiniAppParse {
         p[0](m.stops?function(){delete w[m.id];b.postMessage(JSON.stringify({stop:m.id}));}:'value' in m?m.value:m.text);};}
         ${MiniAppPhotos.SCRIPT}
         function send(m,got,lost){return new Promise(function(res,rej){if(!b){rej(new Error("This phone's WebView is too old for this"));return;}m.id=String(++n);w[m.id]=[res,rej,got,lost];b.postMessage(JSON.stringify(m));});}
-        var d={},f=[${ids(MiniAppFeature.entries.filter { !it.web })}],no=[${ids(lacking)}];
+        var d={},f=[${ids(MiniAppFeature.entries.filter { !it.web && it.callable })}],no=[${ids(lacking)}];
         f.forEach(function(k){d[k]=function(o){return send({device:k,options:o});};});d.features=Object.freeze(b?f.filter(function(k){return no.indexOf(k)<0;}):[]);
         $GEOLOCATION
         window.hermes=Object.freeze({device:Object.freeze(d),files:Object.freeze({save:saveFile,folder:folderOpen,media:mediaOpen,allFiles:allOpen}),shared:sharedIn,maxImages:${MiniAppPhotos.MAX_PHOTOS},ask:function(prompt,o){var m={prompt:String(prompt)};if(!o||o.images==null)return send(m);return photos(o).then(function(l){m.images=l;return send(m);});}});

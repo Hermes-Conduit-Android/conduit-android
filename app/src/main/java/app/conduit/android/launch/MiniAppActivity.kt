@@ -328,6 +328,7 @@ class MiniAppActivity : Activity() {
             }
             MiniAppFiles.REQUEST_SAVE -> files?.onSaveResult(resultCode, data)
             MiniAppDevice.REQUEST_SCAN -> device?.onScanned(data?.getStringExtra(MiniAppScanActivity.EXTRA_CODE))
+            MiniAppDevice.REQUEST_CONTACT -> device?.onContactPicked(if (resultCode == RESULT_OK) data?.data else null)
             MiniAppDevice.REQUEST_FOLDER -> device?.onFolderPicked(if (resultCode == RESULT_OK) data?.data else null)
         }
     }

@@ -283,6 +283,39 @@ class AndroidContactsPhoneSource(private val context: Context) : PhoneContactsSo
         )
     }
 
+    /** Up to [limit] contacts on this phone, by name. Needs READ_CONTACTS; empty without it. */
+    suspend fun all(limit: Int): List<PhonePerson> = withContext(Dispatchers.IO) {
+        if (!access.canRead) return@withContext emptyList()
+        val resolver = context.contentResolver
+        val rows = mutableListOf<Triple<Long, String?, String?>>()
+        runCatching {
+            resolver.query(
+                ContactsContract.Contacts.CONTENT_URI,
+                arrayOf(ContactsContract.Contacts._ID, ContactsContract.Contacts.LOOKUP_KEY, ContactsContract.Contacts.DISPLAY_NAME_PRIMARY),
+                null, null, ContactsContract.Contacts.DISPLAY_NAME_PRIMARY,
+            )?.use { c ->
+                while (c.moveToNext() && rows.size < limit) rows += Triple(c.getLong(0), c.getString(1), c.getString(2))
+            }
+        }
+        rows.mapNotNull { (id, lookupKey, displayName) ->
+            val uri = ContentUris.withAppendedId(ContactsContract.Contacts.CONTENT_URI, id)
+            val data = runCatching { readContactData(resolver, uri, id) }.getOrNull() ?: ContactDetails()
+            val stableKey = lookupKey?.takeIf { it.isNotBlank() } ?: id.toString()
+            val name = displayName?.trim()?.takeIf { it.isNotEmpty() }
+                ?: data.organization?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            PhonePerson(
+                id = PhonePerson.idForContact(stableKey),
+                name = name.take(120),
+                nickname = data.nickname?.take(120),
+                organization = data.organization?.takeIf { it != name }?.take(120),
+                phones = data.phones.take(10),
+                emails = data.emails.take(10),
+                birthday = data.birthday,
+                contactId = stableKey,
+            )
+        }
+    }
+
     override suspend fun read(identifiers: List<String>): Map<String, PhoneContactRead> = withContext(Dispatchers.IO) {
         if (!access.canRead) return@withContext emptyMap()
         val resolver = context.contentResolver
@@ -510,7 +543,10 @@ class AndroidContactsPhoneSource(private val context: Context) : PhoneContactsSo
         cursor?.use { c ->
             while (c.moveToNext()) {
                 val mime = c.getString(0) ?: continue
-                val d1 = c.getString(1)?.trim().orEmpty(); val d2 = c.getInt(2); val d3 = c.getString(3)
+                val d1 = c.getString(1)?.trim().orEmpty()
+                // A name row's data2 holds the given name, not a number: SQLite reads 0 there, other cursors throw.
+                val d2 = runCatching { c.getInt(2) }.getOrDefault(0)
+                val d3 = c.getString(3)
                 when (mime) {
                     CommonDataKinds.Nickname.CONTENT_ITEM_TYPE -> if (nickname == null && d1.isNotEmpty()) nickname = d1
                     CommonDataKinds.Organization.CONTENT_ITEM_TYPE -> if (organization == null && d1.isNotEmpty()) organization = d1

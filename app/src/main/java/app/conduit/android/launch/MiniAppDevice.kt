@@ -12,6 +12,7 @@ import android.location.Location
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.provider.ContactsContract
 import android.provider.Settings
 import android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
 import android.webkit.PermissionRequest
@@ -73,9 +74,6 @@ internal class MiniAppDevice(
         var stop: (() -> Unit)? = null
     }
 
-    /** A one-off feature that failed in a way the page should read as its Error. */
-    private class PhoneException(message: String) : Exception(message)
-
     private val calls = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val asking = Mutex()
     private val running = mutableListOf<Running>()
@@ -84,13 +82,14 @@ internal class MiniAppDevice(
     private var androidAnswer: CancellableContinuation<Unit>? = null
     private var scanned: CancellableContinuation<String?>? = null
     private var folderAnswer: CancellableContinuation<String?>? = null
+    private var contactAnswer: CancellableContinuation<Uri?>? = null
     private var leaving: Job? = null
 
     /** One message from the page: `{id, device, options}` starts a feature, `{stop: id}` ends what that call started. */
     fun receive(message: JSONObject, reply: (JSONObject) -> Unit) {
         val call = message.optString("id")
         if (message.has("stop")) return end(running.filter { it.call == message.optString("stop") })
-        val feature = MiniAppFeature.entries.firstOrNull { it.id == message.optString("device") && it !in CAPTURE.values } ?: return
+        val feature = MiniAppFeature.entries.firstOrNull { it.id == message.optString("device") && it.callable && it !in CAPTURE.values } ?: return
         val options = message.optJSONObject("options") ?: JSONObject()
         calls.launch {
             val refused = asking.withLock { refusal(feature) }
@@ -100,9 +99,10 @@ internal class MiniAppDevice(
                 // A page can't read the clipboard whenever it likes, only just after the user touched it.
                 val why = if (feature == MiniAppFeature.CLIPBOARD_READ && !tapped()) tr("Tap the app, then try again") else null
                 if (why != null) return@launch reply(failure(call, why))
+                if (asksEachTime(feature) && !confirm(feature, options)) return@launch reply(failure(call, tr("Cancelled")))
                 val value = try {
                     once(feature, options)
-                } catch (e: PhoneException) {
+                } catch (e: MiniAppRefusal) {
                     return@launch reply(failure(call, e.message.orEmpty()))
                 }
                 return@launch reply(lost(feature)?.let { failure(call, it) } ?: done.put("value", value ?: JSONObject.NULL))
@@ -163,6 +163,7 @@ internal class MiniAppDevice(
     fun reset() {
         calls.coroutineContext.cancelChildren()
         folderAnswer = null
+        contactAnswer = null
         end(running.toList())
         capture.reset()
     }
@@ -243,9 +244,10 @@ internal class MiniAppDevice(
                 }
                 true -> {
                     val needed = androidNeeded(feature) ?: return null
-                    if (askedAndroid || needed.all(::granted)) return if (needed.any(::granted)) null else androidRefused(feature)
+                    val held = if (needed.all) needed.permissions.all(::granted) else needed.permissions.any(::granted)
+                    if (askedAndroid || held) return if (held) null else androidRefused(feature)
                     askedAndroid = true
-                    askAndroid(needed)
+                    askAndroid(needed.permissions)
                 }
             }
         }
@@ -276,6 +278,10 @@ internal class MiniAppDevice(
         MiniAppFeature.MICROPHONE -> tr("Conduit needs microphone access for this. You can allow it in Settings.")
         MiniAppFeature.MEDIA -> tr("Conduit needs access to your photos, video and music for this. You can allow it in Settings.")
         MiniAppFeature.ALL_FILES -> tr("Conduit needs access to your files for this. You can allow it in Settings.")
+        MiniAppFeature.CONTACTS, MiniAppFeature.CONTACTS_WRITE, MiniAppFeature.CONTACTS_DELETE ->
+            tr("Conduit needs contacts access for this. You can allow it in Settings.")
+        MiniAppFeature.CALENDAR, MiniAppFeature.CALENDAR_WRITE, MiniAppFeature.CALENDAR_DELETE ->
+            tr("Conduit needs calendar access for this. You can allow it in Settings.")
         else -> tr("Conduit needs location access for this. You can allow it in Settings.")
     }
 
@@ -286,27 +292,85 @@ internal class MiniAppDevice(
         activity.requestPermissions(permissions.toTypedArray(), REQUEST_PERMISSION)
     }
 
-    private suspend fun ask(feature: MiniAppFeature, title: String): Boolean = suspendCancellableCoroutine { answer ->
-        // Two quick taps can both arrive.
-        fun done(allowed: Boolean) {
-            if (answer.isActive) answer.resume(allowed)
+    private suspend fun ask(feature: MiniAppFeature, title: String): Boolean =
+        choose { done ->
+            AlertDialog.Builder(activity)
+                .setTitle(trf("Allow “%s” to do this?", title))
+                .setMessage(question(feature))
+                .setPositiveButton(tr("Allow")) { _, _ -> done(AlertDialog.BUTTON_POSITIVE) }
+                .setNegativeButton(tr("Deny")) { _, _ -> done(AlertDialog.BUTTON_NEGATIVE) }
+                .setOnCancelListener { done(AlertDialog.BUTTON_NEGATIVE) }
+                .create()
+        } == AlertDialog.BUTTON_POSITIVE
+
+    /** What the user is told about [feature] when it is asked about. */
+    private fun question(feature: MiniAppFeature): String = buildList {
+        add(feature.label())
+        if (feature.sensitive) add(tr("The app can send what it gets to the internet."))
+        feature.note()?.let { add(it) }
+    }.joinToString("\n\n")
+
+    /** Whether using [feature] asks the user again now: until they chose "without asking" for this app. */
+    private fun asksEachTime(feature: MiniAppFeature): Boolean {
+        val always = MiniAppFeature.ALWAYS[feature] ?: return false
+        return answer(always) != true
+    }
+
+    /** Asks before an act that costs money or can't be undone. Choosing "Always allow" turns that switch on for the app. */
+    private suspend fun confirm(feature: MiniAppFeature, options: JSONObject): Boolean {
+        val always = MiniAppFeature.ALWAYS[feature]
+        val which = choose { done ->
+            val builder = AlertDialog.Builder(activity)
+                .setTitle(trf("Allow “%s” to do this?", loaded.spec.title))
+                .setMessage(confirmText(feature, options))
+                .setPositiveButton(confirmAction(feature)) { _, _ -> done(AlertDialog.BUTTON_POSITIVE) }
+                .setNegativeButton(tr("Cancel")) { _, _ -> done(AlertDialog.BUTTON_NEGATIVE) }
+                .setOnCancelListener { done(AlertDialog.BUTTON_NEGATIVE) }
+            if (always != null) builder.setNeutralButton(tr("Always allow")) { _, _ -> done(AlertDialog.BUTTON_NEUTRAL) }
+            builder.create()
         }
-        val dialog = AlertDialog.Builder(activity)
-            .setTitle(trf("Allow “%s” to do this?", title))
-            .setMessage(if (feature.sensitive) feature.label() + "\n\n" + tr("The app can send what it gets to the internet.") else feature.label())
-            .setPositiveButton(tr("Allow")) { _, _ -> done(true) }
-            .setNegativeButton(tr("Deny")) { _, _ -> done(false) }
-            .setOnCancelListener { done(false) }
-            .create()
+        if (which == AlertDialog.BUTTON_NEUTRAL && always != null) {
+            MiniAppStore.setPermission(activity, loaded.id, loaded.instance, always, true)
+        }
+        return which != AlertDialog.BUTTON_NEGATIVE
+    }
+
+    /** What [feature] would do, for the question it asks each time. */
+    private fun confirmText(feature: MiniAppFeature, options: JSONObject): String = when (feature) {
+        MiniAppFeature.CONTACTS_DELETE -> tr("Delete one of your contacts")
+        MiniAppFeature.CALENDAR_DELETE -> tr("Delete one of your calendar events")
+        else -> feature.label()
+    }
+
+    /** The button that does it, in the question it asks each time. */
+    private fun confirmAction(feature: MiniAppFeature): String = when (feature) {
+        MiniAppFeature.CONTACTS_DELETE, MiniAppFeature.CALENDAR_DELETE -> tr("Delete")
+        else -> tr("Allow")
+    }
+
+    /**
+     * Shows the dialog [build] makes and answers the button tapped. The
+     * buttons that allow something work only once the dialog has been in
+     * front, so a page can't ask just as its own button in the same place is
+     * tapped, nor cover the dialog with an alert() of its own.
+     */
+    private suspend fun choose(build: (done: (Int) -> Unit) -> AlertDialog): Int = suspendCancellableCoroutine { answer ->
+        // Two quick taps can both arrive.
+        fun done(which: Int) {
+            if (answer.isActive) answer.resume(which)
+        }
+        val dialog = build(::done)
         dialog.setCanceledOnTouchOutside(false)
         dialog.show()
-        // A page could ask just as its own button in the same place is tapped, or cover this with an alert() of its own.
-        val allow = dialog.getButton(AlertDialog.BUTTON_POSITIVE).apply { isEnabled = false }
-        val enable = Runnable { allow.isEnabled = true }
-        allow.viewTreeObserver.addOnWindowFocusChangeListener { inFront ->
-            allow.removeCallbacks(enable)
-            allow.isEnabled = false
-            if (inFront) allow.postDelayed(enable, ALLOW_DELAY_MS)
+        for (id in ALLOW_BUTTONS) {
+            val button = dialog.getButton(id) ?: continue
+            button.isEnabled = false
+            val enable = Runnable { button.isEnabled = true }
+            button.viewTreeObserver.addOnWindowFocusChangeListener { inFront ->
+                button.removeCallbacks(enable)
+                button.isEnabled = false
+                if (inFront) button.postDelayed(enable, ALLOW_DELAY_MS)
+            }
         }
         answer.invokeOnCancellation { dialog.dismiss() }
     }
@@ -324,8 +388,18 @@ internal class MiniAppDevice(
         MiniAppFeature.MEDIA -> JSONObject().put("items", files()?.mediaItems(options.optString("kind")) ?: JSONArray())
         MiniAppFeature.FOLDER -> folder()
         MiniAppFeature.ALL_FILES -> null
+        MiniAppFeature.CONTACTS_PICK -> pickContact()
+        MiniAppFeature.CONTACTS -> personal().contacts()
+        MiniAppFeature.CONTACTS_WRITE -> personal().contactWrite(options)
+        MiniAppFeature.CONTACTS_DELETE -> personal().contactDelete(options)
+        MiniAppFeature.CALENDAR -> personal().calendar(options)
+        MiniAppFeature.CALENDAR_WRITE -> personal().calendarWrite(options)
+        MiniAppFeature.CALENDAR_DELETE -> personal().calendarDelete(options)
+        MiniAppFeature.EMAIL -> compose(options)
         else -> null
     }
+
+    private fun personal() = MiniAppPersonal(activity)
 
     /** Why all files can't be used now, or null. Android 11+ needs the special access; Android 10 allows neither ordinary way. */
     private fun allFilesRefusal(): String? = when {
@@ -353,9 +427,9 @@ internal class MiniAppDevice(
             // The pick is no longer readable: forget it and ask for a folder again.
             MiniAppStore.setFolder(activity, loaded.id, loaded.instance, "")
         }
-        pickFolder()?.let { throw PhoneException(it) }
+        pickFolder()?.let { throw MiniAppRefusal(it) }
         val picked = MiniAppStore.get(activity, loaded.id)?.takeIf { it.instance == loaded.instance }?.folder.orEmpty()
-        if (picked.isEmpty()) throw PhoneException(tr("Couldn't keep that folder. Try again."))
+        if (picked.isEmpty()) throw MiniAppRefusal(tr("Couldn't keep that folder. Try again."))
         return JSONObject().put("name", files()?.folderName(Uri.parse(picked)).orEmpty())
     }
 
@@ -424,7 +498,65 @@ internal class MiniAppDevice(
         MiniAppFeature.PRECISE_LOCATION -> LocationFixProvider(activity).watch(precise = true, PRECISE_EVERY_MS) { send(position(it, precise = true)) }
         MiniAppFeature.SCAN, MiniAppFeature.CAMERA, MiniAppFeature.MICROPHONE,
         MiniAppFeature.CLIPBOARD_READ, MiniAppFeature.CLIPBOARD_WRITE, MiniAppFeature.SHARE_IN,
-        MiniAppFeature.MEDIA, MiniAppFeature.FOLDER, MiniAppFeature.ALL_FILES -> error("$feature isn't started here")
+        MiniAppFeature.MEDIA, MiniAppFeature.FOLDER, MiniAppFeature.ALL_FILES,
+        MiniAppFeature.CONTACTS_PICK, MiniAppFeature.CONTACTS, MiniAppFeature.CONTACTS_WRITE,
+        MiniAppFeature.CONTACTS_DELETE, MiniAppFeature.CONTACTS_DELETE_ALWAYS, MiniAppFeature.CALENDAR,
+        MiniAppFeature.CALENDAR_WRITE, MiniAppFeature.CALENDAR_DELETE, MiniAppFeature.CALENDAR_DELETE_ALWAYS,
+        MiniAppFeature.EMAIL -> error("$feature isn't started here")
+    }
+
+    /**
+     * One contact from Android's own picker, which needs no contacts
+     * permission, or null when the user closes it.
+     */
+    private suspend fun pickContact(): Any? {
+        if (contactAnswer != null) return null // A second tap while the picker opens.
+        var missing = false
+        val uri = suspendCancellableCoroutine<Uri?> { answer ->
+            contactAnswer = answer
+            try {
+                @Suppress("DEPRECATION")
+                activity.startActivityForResult(
+                    Intent(Intent.ACTION_PICK).setType(ContactsContract.Contacts.CONTENT_TYPE), REQUEST_CONTACT,
+                )
+            } catch (_: ActivityNotFoundException) {
+                contactAnswer = null
+                missing = true
+                if (answer.isActive) answer.resume(null)
+            }
+        }
+        if (missing) throw MiniAppRefusal(tr("No app can pick contacts."))
+        if (uri == null) return null
+        return personal().picked(uri) ?: throw MiniAppRefusal(tr("Couldn't read that contact."))
+    }
+
+    /** Android's contact picker closed: [uri] is the contact the user picked, or null when they cancelled. */
+    fun onContactPicked(uri: Uri?) {
+        contactAnswer?.takeIf { it.isActive }?.resume(uri)
+        contactAnswer = null
+    }
+
+    /** Opens the phone's mail app on a new draft; the user sends it there. */
+    private fun compose(options: JSONObject): Any? {
+        val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:")).apply {
+            addresses(options.opt("to")).takeIf { it.isNotEmpty() }?.let { putExtra(Intent.EXTRA_EMAIL, it) }
+            addresses(options.opt("cc")).takeIf { it.isNotEmpty() }?.let { putExtra(Intent.EXTRA_CC, it) }
+            addresses(options.opt("bcc")).takeIf { it.isNotEmpty() }?.let { putExtra(Intent.EXTRA_BCC, it) }
+            options.optString("subject").take(EMAIL_SUBJECT).takeIf { it.isNotEmpty() }?.let { putExtra(Intent.EXTRA_SUBJECT, it) }
+            options.optString("body").take(EMAIL_BODY).takeIf { it.isNotEmpty() }?.let { putExtra(Intent.EXTRA_TEXT, it) }
+        }
+        try {
+            activity.startActivity(intent)
+        } catch (_: ActivityNotFoundException) {
+            throw MiniAppRefusal(tr("No email app can do that."))
+        }
+        return true
+    }
+
+    private fun addresses(value: Any?): Array<String> = when (value) {
+        is JSONArray -> List(value.length()) { value.optString(it).trim() }.filter { it.isNotEmpty() }.toTypedArray()
+        is String -> value.split(',').map(String::trim).filter { it.isNotEmpty() }.toTypedArray()
+        else -> emptyArray()
     }
 
     private fun setBrightness(level: Float) {
@@ -435,11 +567,17 @@ internal class MiniAppDevice(
         const val REQUEST_PERMISSION = 3
         const val REQUEST_SCAN = 4
         const val REQUEST_FOLDER = 6
+        const val REQUEST_CONTACT = 7
         private const val ALLOW_DELAY_MS = 500L
         private const val MIN_BRIGHTNESS = 0.05
         private const val MAX_WATCHES = 8
         private const val PRECISE_EVERY_MS = 1_000L
         private const val APPROXIMATE_EVERY_MS = 60_000L
+        private const val EMAIL_SUBJECT = 200
+        private const val EMAIL_BODY = 20_000
+
+        /** The buttons a dialog offers that let something happen, which wait until it has been in front. */
+        private val ALLOW_BUTTONS = intArrayOf(AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEUTRAL)
 
         /** How long a page has to turn its camera and microphone off after the app was left. */
         private const val LET_GO_MS = 2_000L
@@ -457,23 +595,35 @@ internal class MiniAppDevice(
             Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager()
         }
 
+        /** Android's permissions for a feature, and whether it needs all of them or any one. */
+        private class Required(val permissions: List<String>, val all: Boolean = false)
+
         /**
          * Android's permissions for a feature. One of them is enough: Android's
-         * own question offers only the approximate location too. The media ones
-         * are separate on Android 13 and newer; before that one storage permission covers them.
+         * own question offers only the approximate location too, and it puts a
+         * contact or calendar permission pair in one dialog. The media ones are
+         * separate on Android 13 and newer; before that one storage permission covers them.
          */
-        private fun androidNeeded(feature: MiniAppFeature): List<String>? = when (feature) {
-            MiniAppFeature.CAMERA -> listOf(Manifest.permission.CAMERA)
-            MiniAppFeature.MICROPHONE -> listOf(Manifest.permission.RECORD_AUDIO)
-            MiniAppFeature.LOCATION -> listOf(Manifest.permission.ACCESS_COARSE_LOCATION)
-            MiniAppFeature.PRECISE_LOCATION -> listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
-            MiniAppFeature.MEDIA -> if (Build.VERSION.SDK_INT >= 33) {
-                listOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO, Manifest.permission.READ_MEDIA_AUDIO)
-            } else {
-                listOf(Manifest.permission.READ_EXTERNAL_STORAGE)
-            }
+        private fun androidNeeded(feature: MiniAppFeature): Required? = when (feature) {
+            MiniAppFeature.CAMERA -> Required(listOf(Manifest.permission.CAMERA))
+            MiniAppFeature.MICROPHONE -> Required(listOf(Manifest.permission.RECORD_AUDIO))
+            MiniAppFeature.LOCATION -> Required(listOf(Manifest.permission.ACCESS_COARSE_LOCATION))
+            MiniAppFeature.PRECISE_LOCATION -> Required(listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+            MiniAppFeature.MEDIA -> Required(
+                if (Build.VERSION.SDK_INT >= 33) {
+                    listOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO, Manifest.permission.READ_MEDIA_AUDIO)
+                } else {
+                    listOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+                },
+            )
             // Below Android 11 (which uses the special access instead) one storage permission is all files.
-            MiniAppFeature.ALL_FILES -> if (Build.VERSION.SDK_INT < 30) listOf(Manifest.permission.WRITE_EXTERNAL_STORAGE) else null
+            MiniAppFeature.ALL_FILES -> if (Build.VERSION.SDK_INT < 30) Required(listOf(Manifest.permission.WRITE_EXTERNAL_STORAGE)) else null
+            MiniAppFeature.CONTACTS -> Required(listOf(Manifest.permission.READ_CONTACTS))
+            MiniAppFeature.CONTACTS_WRITE, MiniAppFeature.CONTACTS_DELETE ->
+                Required(listOf(Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS), all = true)
+            MiniAppFeature.CALENDAR -> Required(listOf(Manifest.permission.READ_CALENDAR))
+            MiniAppFeature.CALENDAR_WRITE, MiniAppFeature.CALENDAR_DELETE ->
+                Required(listOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR), all = true)
             else -> null
         }
 
