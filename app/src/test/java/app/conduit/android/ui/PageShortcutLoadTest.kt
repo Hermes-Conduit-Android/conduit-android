@@ -220,7 +220,7 @@ class PageShortcutLoadTest {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = request.path.orEmpty()
                 return when {
-                    path.endsWith("/html") -> {
+                    path.contains("/html") -> {
                         active = "other-dashboard"
                         MockResponse().setBody("<h1>There</h1>")
                     }

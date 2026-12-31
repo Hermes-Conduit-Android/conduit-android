@@ -101,6 +101,7 @@ class PageShortcutUiTest {
         composeRule.setContent {
             PageShortcut(link, load = { PageShortcutLoad.Stale }, onClose = { closed = true })
         }
+        composeRule.waitUntil(5_000) { closed }
         composeRule.waitForIdle()
         assertTrue(closed)
         composeRule.onAllNodesWithText("Habit tracker").assertCountEquals(0)
