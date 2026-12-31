@@ -184,6 +184,7 @@ class MiniAppTest {
         assertTrue("navigator.share" in bridged)
         assertTrue("navigator.clipboard" in bridged)
         assertTrue("installShare();installClipboard();watchDownloads();" in bridged)
+        assertTrue("HTMLAnchorElement.prototype.click" in bridged)
         // A page on a WebView too old for the bridge must still parse the script: no optional chaining.
         assertFalse("?." in bridged)
         assertFalse("??" in bridged)

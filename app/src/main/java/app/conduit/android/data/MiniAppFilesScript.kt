@@ -51,11 +51,14 @@ object MiniAppFilesScript {
         Object.defineProperty(navigator.clipboard,'readText',{configurable:true,value:function(){return send({device:'clipboardRead'}).then(function(v){return v==null?'':String(v);});}});
         Object.defineProperty(navigator.clipboard,'writeText',{configurable:true,value:function(t){return send({device:'clipboardWrite',options:{text:String(t==null?'':t)}}).then(function(){});}});
         }catch(e){}}
+        function saveLink(t){var h=String(t.getAttribute('href')||t.href||'');if(!/^(blob:|data:)/i.test(h))return false;
+        fetch(h).then(function(r){return r.blob();}).then(function(bl){var n=t.getAttribute('download');return saveFile(bl,n&&n!=='true'?n:undefined);}).then(function(){},function(){});return true;}
         function watchDownloads(){document.addEventListener('click',function(e){var t=e.target;
         while(t&&t.nodeType===1&&String(t.tagName).toUpperCase()!=='A')t=t.parentNode;
         if(!t||t.nodeType!==1||!t.hasAttribute('download'))return;
-        var h=String(t.getAttribute('href')||t.href||'');if(!/^(blob:|data:)/i.test(h))return;e.preventDefault();
-        fetch(h).then(function(r){return r.blob();}).then(function(bl){var n=t.getAttribute('download');return saveFile(bl,n&&n!=='true'?n:undefined);}).then(function(){},function(){});},true);}
+        if(saveLink(t))e.preventDefault();},true);
+        try{var oldClick=HTMLAnchorElement.prototype.click;HTMLAnchorElement.prototype.click=function(){
+        if(this.hasAttribute&&this.hasAttribute('download')&&!this.isConnected){if(saveLink(this))return;}return oldClick.apply(this,arguments);};}catch(e){}}
         if(b){installShare();installClipboard();watchDownloads();}
     """.trimIndent().replace("\n", "")
 }

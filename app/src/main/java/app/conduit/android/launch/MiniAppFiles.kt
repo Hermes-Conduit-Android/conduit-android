@@ -59,7 +59,8 @@ internal class MiniAppFiles(private val activity: Activity, private val blocked:
     private var sharedReady = false
     private var shared: JSONObject? = null
 
-    private val stagingRoot: File get() = File(activity.cacheDir, STAGE_DIR)
+    /** Staged copies live under this app instance's own folder, so one app's reload never deletes another's. */
+    private val stagingRoot: File get() = File(File(activity.cacheDir, STAGE_DIR), "${loaded.id}-${loaded.instance}")
 
     /** One `{id, file, ...}` message from the page. */
     fun receive(message: JSONObject, reply: (JSONObject) -> Unit) {
@@ -147,6 +148,7 @@ internal class MiniAppFiles(private val activity: Activity, private val blocked:
 
     /** The page loaded again: as [close], but a new page may ask again what was shared. */
     fun reset() {
+        pending = null
         closeAll()
         sharedReady = false
         shared = null

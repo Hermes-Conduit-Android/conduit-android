@@ -386,13 +386,20 @@ class MiniAppFilesTest {
         assertTrue(send.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
         val stream = send.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)!!
         assertNotNull(send.clipData)
-        // The staged copy is there while the share sheet is open, and goes when the app closes.
-        val staged = File(File(context.cacheDir, "mini-app-files"), token)
+        // The staged copy is there while the share sheet is open, under this app's own folder, and goes when the app closes.
+        val appStage = File(File(context.cacheDir, "mini-app-files"), "timer-${saved.instance}")
+        val staged = File(appStage, token)
         val file = staged.listFiles()!!.single()
         assertEquals("shared bytes", file.readText())
         assertNotNull(stream)
+        // Another app opening and reloading has a folder of its own and leaves this one alone.
+        val other = MiniAppStore.createOrUpdate(
+            context, MiniAppParse.parse("""<meta name="conduit-app-id" content="other"><title>Other</title>""")!!, "dash", "ada",
+        )!!
+        MiniAppFiles(activity, other) { null }.reset()
+        assertTrue("another app's reload leaves this app's staged file alone", file.exists())
         ReflectionHelpers.callInstanceMethod<Unit>(activity, "onDestroy")
-        assertFalse(File(context.cacheDir, "mini-app-files").exists())
+        assertFalse(appStage.exists())
     }
 
     @Test
