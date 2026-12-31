@@ -18,36 +18,33 @@ object InlineMath {
         if (start + 1 >= limit) return -1
         val ch = s[start]
         if (ch == '\\') {
-            val close = when (s[start + 1]) {
-                '(' -> "\\)"
-                '[' -> "\\]"
+            val closing = when (s[start + 1]) {
+                '(' -> ')'
+                '[' -> ']'
                 else -> return -1
             }
-            val end = lineEnd(s, start, limit)
-            val at = s.indexOf(close, start + 2)
-            return if (at >= start + 3 && at + 2 <= end) at + 2 else -1
+            // Find `\)` or `\]` on this line, past at least one character of formula.
+            var j = start + 2
+            while (j + 1 < limit && s[j] != '\n') {
+                if (j > start + 2 && s[j] == '\\' && s[j + 1] == closing) return j + 2
+                j++
+            }
+            return -1
         }
         if (ch != '$') return -1
         // Opening $ cannot be followed by whitespace or another $, nor sit in $$ or after \ or a word.
         val next = s[start + 1]
         if (next == '$' || next.isWhitespace()) return -1
         if (start > 0 && (s[start - 1] == '$' || s[start - 1] == '\\' || s[start - 1].isLetterOrDigit())) return -1
-        val end = lineEnd(s, start, limit)
-        val close = findClosingDollar(s, start + 1, end)
+        val close = findClosingDollar(s, start + 1, limit)
         return if (close > start + 1) close + 1 else -1
     }
 
-    private fun lineEnd(s: String, start: Int, limit: Int): Int {
-        var end = start
-        while (end < limit && s[end] != '\n') end++
-        return end
-    }
-
-    private fun findClosingDollar(s: String, start: Int, end: Int): Int {
+    private fun findClosingDollar(s: String, start: Int, limit: Int): Int {
         var j = start
-        while (j < end) {
+        while (j < limit && s[j] != '\n') {
             val ch = s[j]
-            if (ch == '\\' && j + 1 < end) {
+            if (ch == '\\' && j + 1 < limit && s[j + 1] != '\n') {
                 j += 2
                 continue
             }
@@ -57,7 +54,7 @@ object InlineMath {
                 // Closing $ cannot be preceded by whitespace, nor immediately followed by
                 // another $ or an alphanumeric char (blocks "$50-$100", "$50/$100", "$HOME/$USER").
                 val prev = s[j - 1]
-                val followedByAlnumOrDollar = j + 1 < end && (s[j + 1].isLetterOrDigit() || s[j + 1] == '$')
+                val followedByAlnumOrDollar = j + 1 < limit && (s[j + 1].isLetterOrDigit() || s[j + 1] == '$')
                 if (!prev.isWhitespace() && !followedByAlnumOrDollar) return j
                 // A $ that failed as a closing delimiter (e.g. "$50 and $100") aborts this
                 // candidate rather than pairing with a third $ further down the line.

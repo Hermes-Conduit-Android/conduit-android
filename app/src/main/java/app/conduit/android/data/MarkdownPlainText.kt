@@ -9,20 +9,22 @@ package app.conduit.android.data
  * stripped, while link handling differs:
  * - [forSpeech] drops link URLs (`[label](url)` -> `label`) for TTS.
  * - [forCopy] keeps link URLs (`[label](url)` -> `label (url)`, deduplicating `[url](url)`).
+ * Inline formulas (`$…$`, `\(…\)`) are copied and spoken as written, never treated as
+ * Markdown marks by mistake.
  */
 object MarkdownPlainText {
+    private const val LINK_PATTERN =
+        """!?\[([^\]]*+)]\(([^()\s]*+(?:\([^()\s]*+\)[^()\s]*+)*+)(?:[ \t]+"[^"\n]*+")?\)"""
     private val openFence = Regex("""^[ \t]{0,3}(`{3,}|~{3,})([^\n]*)$""")
     private val quoteMark = Regex("""[ \t]{0,3}>[ \t]?""")
     private val quote = Regex("""(?m)^(?:$quoteMark)+""")
     private val heading = Regex("""(?m)^[ \t]{0,3}#{1,6}[ \t]+""")
     private val bullet = Regex("""(?m)^[ \t]*[-*+][ \t]+""")
     private val emphasis = Regex("""(\*\*|__|\*|~~|`)""")
-    private val linkOrEmphasis = Regex(
-        """!?\[([^\]]*+)]\(([^()\s]*+(?:\([^()\s]*+\)[^()\s]*+)*+)(?:[ \t]+"[^"\n]*+")?\)|(\*\*|__|\*|~~|`)""",
-    )
+    private val linkOrEmphasis = Regex("""$LINK_PATTERN|(\*\*|__|\*|~~|`)""")
+    private val markdownLink = Regex(LINK_PATTERN)
     private val drawnLine = Regex("""(?m)^[ \t]*::(?:page|preview|conduit-board)\{.*\}[ \t]*$""")
     private val blankRuns = Regex("\n{3,}")
-    private val mathSlot = Regex("\uE000(\\d+)\uE001")
 
     /** Plain text for speech: Markdown marks, link URLs and the lines that draw a page are dropped. */
     fun forSpeech(text: String): String = strip(text, keepLinkUrls = false)
@@ -94,42 +96,80 @@ object MarkdownPlainText {
 
     private fun stripProse(text: String, keepLinkUrls: Boolean): String {
         val math = ArrayList<String>()
-        var t = keepMath(text, math)
-        t = if (keepLinkUrls) t else drawnLine.replace(t, "")
+        // A private-use character absent from the text, so a formula's slot cannot collide with prose.
+        val sentinel = ('\uE000'..'\uF8FF').firstOrNull { it !in text }
+        val guarded = if (sentinel == null) text else keepMath(text, math, sentinel)
+        var t = if (keepLinkUrls) guarded else drawnLine.replace(guarded, "")
         t = quote.replace(t, "")
         t = heading.replace(t, "")
         t = bullet.replace(t, "")
         t = linkOrEmphasis.replace(t) { m ->
             if (m.groups[3] != null) return@replace ""
-            val label = emphasis.replace(m.groupValues[1], "").trim()
-            if (!keepLinkUrls) return@replace label
-            val url = m.groupValues[2].trim()
-            when {
-                label.isEmpty() -> url
-                url.isEmpty() || label == url -> label
-                else -> "$label ($url)"
+            val label = emphasis.replace(m.groupValues[1], "")
+            if (sentinel == null) {
+                val trimmed = label.trim()
+                if (!keepLinkUrls) return@replace trimmed
+                return@replace linkText(trimmed, m.groupValues[2].trim())
             }
+            val plainLabel = restoreMath(label, math, sentinel).trim()
+            if (!keepLinkUrls) return@replace plainLabel
+            linkText(plainLabel, restoreMath(m.groupValues[2].trim(), math, sentinel))
         }
         t = t.split('\n').joinToString("\n") { it.trim() }
-        return if (math.isEmpty()) t else mathSlot.replace(t) { m ->
-            math.getOrNull(m.groupValues[1].toInt()) ?: m.value
-        }
+        return if (sentinel == null) t else restoreMath(t, math, sentinel)
+    }
+
+    private fun linkText(label: String, url: String): String = when {
+        label.isEmpty() -> url
+        url.isEmpty() || label == url -> label
+        else -> "$label ($url)"
     }
 
     /**
-     * Swaps each inline formula's source for a reserved token, so the Markdown
-     * marks stripped below (`*`, `**`, `~~`, links) never change a formula that
-     * is copied or spoken as written. [math] receives the sources in order.
+     * Swaps each inline formula's source for a [sentinel]-wrapped slot, so the Markdown
+     * marks stripped below (`*`, `**`, `~~`, links) never change a formula that is copied
+     * or spoken as written. Code spans and link targets keep their own Markdown; a formula
+     * inside a link label stays inside that label. [math] receives the distinct sources.
      */
-    private fun keepMath(text: String, math: MutableList<String>): String {
+    private fun keepMath(text: String, math: MutableList<String>, sentinel: Char): String {
         if ('$' !in text && "\\(" !in text && "\\[" !in text) return text
+        val links = markdownLink.findAll(text).iterator()
+        var link: MatchResult? = if (links.hasNext()) links.next() else null
         val out = StringBuilder(text.length)
         var i = 0
         while (i < text.length) {
-            val end = InlineMath.matchEnd(text, i)
+            while (link != null && link.range.last < i) link = if (links.hasNext()) links.next() else null
+            if (text[i] == '`') {
+                val end = codeSpanEnd(text, i)
+                if (end > i) {
+                    out.append(text, i, end)
+                    i = end
+                    continue
+                }
+                var run = 0
+                while (i + run < text.length && text[i + run] == '`') run++
+                out.append(text, i, i + run)
+                i += run
+                continue
+            }
+            val current = link
+            if (current != null && i in current.range) {
+                val label = current.groups[1]?.range
+                if (label != null && i in label) {
+                    val end = InlineMath.matchEnd(text, i, label.last + 1)
+                    if (end > i) {
+                        appendMath(out, text.substring(i, end), math, sentinel)
+                        i = end
+                        continue
+                    }
+                }
+                out.append(text[i])
+                i++
+                continue
+            }
+            val end = InlineMath.matchEnd(text, i, current?.range?.first ?: text.length)
             if (end > i) {
-                out.append('\uE000').append(math.size).append('\uE001')
-                math.add(text.substring(i, end))
+                appendMath(out, text.substring(i, end), math, sentinel)
                 i = end
             } else {
                 out.append(text[i])
@@ -137,5 +177,52 @@ object MarkdownPlainText {
             }
         }
         return out.toString()
+    }
+
+    private fun appendMath(out: StringBuilder, source: String, math: MutableList<String>, sentinel: Char) {
+        var slot = math.indexOf(source)
+        if (slot < 0) {
+            slot = math.size
+            math.add(source)
+        }
+        out.append(sentinel).append(slot).append(sentinel)
+    }
+
+    private fun restoreMath(text: String, math: List<String>, sentinel: Char): String {
+        if (math.isEmpty() || sentinel !in text) return text
+        val out = StringBuilder(text.length)
+        var i = 0
+        while (i < text.length) {
+            if (text[i] == sentinel) {
+                val close = text.indexOf(sentinel, i + 1)
+                val slot = if (close > i + 1) text.substring(i + 1, close).toIntOrNull() else null
+                if (slot != null && slot in math.indices) {
+                    out.append(math[slot])
+                    i = close + 1
+                    continue
+                }
+            }
+            out.append(text[i])
+            i++
+        }
+        return out.toString()
+    }
+
+    /** Exclusive end of a complete inline code span at [start], or -1 when it has no closing backticks. */
+    private fun codeSpanEnd(text: String, start: Int): Int {
+        var run = 0
+        while (start + run < text.length && text[start + run] == '`') run++
+        var j = start + run
+        while (j < text.length && text[j] != '\n') {
+            if (text[j] == '`') {
+                var close = j
+                while (close < text.length && text[close] == '`') close++
+                if (close - j == run) return close
+                j = close
+            } else {
+                j++
+            }
+        }
+        return -1
     }
 }

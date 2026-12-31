@@ -102,4 +102,17 @@ class MarkdownPlainTextTest {
         assertEquals("bold \$50 and \$100", MarkdownPlainText.forCopy("**bold** \$50 and \$100"))
         assertEquals("costs \$HOME and \$5/day", MarkdownPlainText.forCopy("costs \$HOME and \$5/day"))
     }
+
+    @Test
+    fun `forCopy and forSpeech keep formulas safe from link and code cleanup`() {
+        val prose = "[label \$x](https://example.com) and y\$"
+        assertEquals("label \$x and y\$", MarkdownPlainText.forSpeech(prose))
+        assertEquals("label \$x (https://example.com) and y\$", MarkdownPlainText.forCopy(prose))
+        assertEquals("see \$x\$ (https://e.test)", MarkdownPlainText.forCopy("[see \$x\$](https://e.test)"))
+        assertEquals("https://e.test/\$x\$", MarkdownPlainText.forCopy("[https://e.test/\$x\$](https://e.test/\$x\$)"))
+        assertEquals("Write \\( and \\) around it", MarkdownPlainText.forCopy("Write `\\(` and `\\)` around it"))
+        val literal = "keep \uE0000\uE001 and \$x\$"
+        assertEquals(literal, MarkdownPlainText.forCopy(literal))
+        assertEquals("cost \$x and link worth \$y\$", MarkdownPlainText.forSpeech("cost \$x and [link](https://e.test) worth \$y\$"))
+    }
 }
