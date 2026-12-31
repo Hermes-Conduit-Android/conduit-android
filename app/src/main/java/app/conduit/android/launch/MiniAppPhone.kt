@@ -141,7 +141,7 @@ internal class MiniAppPhone(private val activity: Activity) {
                 .put("simState", simState(telephony.simState))
                 .put("operator", telephony.networkOperatorName.orEmpty())
                 .put("simOperator", telephony.simOperatorName.orEmpty())
-                .put("network", networkType(telephony))
+                .put("network", networkType(telephony.dataNetworkType))
                 .put("numbers", numbers)
         } catch (_: SecurityException) {
             throw MiniAppRefusal(tr("Conduit needs phone state access for this. You can allow it in Settings."))
@@ -235,7 +235,8 @@ internal class MiniAppPhone(private val activity: Activity) {
         else -> "unknown"
     }
 
-    private fun networkType(telephony: TelephonyManager): String = when (telephony.dataNetworkType) {
+    /** The network a data connection type stands for, by its speed. The caller holds READ_PHONE_STATE. */
+    private fun networkType(type: Int): String = when (type) {
         TelephonyManager.NETWORK_TYPE_GPRS, TelephonyManager.NETWORK_TYPE_EDGE, TelephonyManager.NETWORK_TYPE_GSM,
         TelephonyManager.NETWORK_TYPE_CDMA, TelephonyManager.NETWORK_TYPE_1xRTT, TelephonyManager.NETWORK_TYPE_IDEN -> "2g"
         TelephonyManager.NETWORK_TYPE_UMTS, TelephonyManager.NETWORK_TYPE_HSDPA, TelephonyManager.NETWORK_TYPE_HSUPA,
