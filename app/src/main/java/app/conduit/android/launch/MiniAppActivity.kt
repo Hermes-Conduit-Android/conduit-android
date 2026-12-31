@@ -18,6 +18,8 @@ import android.os.Message
 import android.os.SystemClock
 import android.provider.MediaStore
 import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
 import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.ValueCallback
@@ -35,6 +37,8 @@ import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.drawable.IconCompat
 import androidx.core.net.toUri
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import app.conduit.android.ConduitApp
@@ -104,6 +108,11 @@ class MiniAppActivity : Activity() {
     private var sharedText: String? = null
     private var sharedUris: List<Uri> = emptyList()
 
+    /** The app's page container; a video or other element in full screen takes it over until it ends. */
+    private var root: FrameLayout? = null
+    private var fullscreenView: View? = null
+    private var fullscreenBack: WebChromeClient.CustomViewCallback? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val uri = intent?.data
@@ -133,14 +142,17 @@ class MiniAppActivity : Activity() {
             tapped = { SystemClock.elapsedRealtime() - lastTap <= TAP_MS },
             sharedIn = { files?.sharedPayload(sharedText, sharedUris) },
             files = { files },
+            page = { webView },
         )
         val view = buildWebView(record)
         webView = view
-        setContentView(FrameLayout(this).apply {
+        val container = FrameLayout(this).apply {
             fitsSystemWindows = true
             setBackgroundColor(Color.BLACK)
             addView(view)
-        })
+        }
+        root = container
+        setContentView(container)
         // Removed or replaced while running (from the card or Settings): close or reload.
         scope.launch {
             MiniAppStore.revision.drop(1).collect {
@@ -184,6 +196,7 @@ class MiniAppActivity : Activity() {
         device = null // A message already on its way finds nothing.
         files?.close()
         files = null
+        hideFullscreen()
         answerFileInput(emptyList())
         webView?.apply {
             stopLoading()
@@ -191,6 +204,16 @@ class MiniAppActivity : Activity() {
         }
         webView = null
         super.onDestroy()
+    }
+
+    /** Back leaves full screen first, and closes the app otherwise. */
+    @Suppress("DEPRECATION")
+    override fun onBackPressed() {
+        if (fullscreenView != null) {
+            hideFullscreen()
+            return
+        }
+        super.onBackPressed()
     }
 
     /**
@@ -332,7 +355,37 @@ class MiniAppActivity : Activity() {
             MiniAppDevice.REQUEST_SCAN -> device?.onScanned(data?.getStringExtra(MiniAppScanActivity.EXTRA_CODE))
             MiniAppDevice.REQUEST_CONTACT -> device?.onContactPicked(if (resultCode == RESULT_OK) data?.data else null)
             MiniAppDevice.REQUEST_FOLDER -> device?.onFolderPicked(if (resultCode == RESULT_OK) data?.data else null)
+            MiniAppDevice.REQUEST_CONFIRM -> device?.onConfirmed(resultCode)
         }
+    }
+
+    /** Whether the user touched the page within the last [TAP_MS]: full screen needs a tap, as on Android's dialogs. */
+    private fun tapped() = SystemClock.elapsedRealtime() - lastTap <= TAP_MS
+
+    /** The page's element asked to fill the screen with a video or other view, after a tap. */
+    private fun showFullscreen(view: View, callback: WebChromeClient.CustomViewCallback) {
+        val container = root
+        if (container == null || fullscreenView != null || !tapped()) return callback.onCustomViewHidden()
+        fullscreenView = view
+        fullscreenBack = callback
+        webView?.visibility = View.INVISIBLE
+        container.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        WindowInsetsControllerCompat(window, view).apply {
+            hide(WindowInsetsCompat.Type.systemBars())
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
+    }
+
+    /** The page left full screen, or the app closed while it was in it. */
+    private fun hideFullscreen() {
+        val view = fullscreenView ?: return
+        val back = fullscreenBack
+        fullscreenView = null
+        fullscreenBack = null
+        root?.removeView(view)
+        webView?.visibility = View.VISIBLE
+        WindowInsetsControllerCompat(window, root ?: window.decorView).show(WindowInsetsCompat.Type.systemBars())
+        back?.onCustomViewHidden()
     }
 
     /** Touches reach the page through this activity, so a clipboard read right after one is the user's doing. */
@@ -420,6 +473,11 @@ class MiniAppActivity : Activity() {
                 }
                 return true
             }
+
+            /** `element.requestFullscreen()`: a video or other view fills the screen until the page or Back ends it. */
+            override fun onShowCustomView(view: View, callback: CustomViewCallback) = showFullscreen(view, callback)
+
+            override fun onHideCustomView() = hideFullscreen()
         }
         webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {

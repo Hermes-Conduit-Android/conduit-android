@@ -132,6 +132,16 @@ enum class MiniAppFeature(
     USB("usb", oneOff = true, sensitive = true),
     MIDI("midi", oneOff = true),
     MIDI_LISTEN("midiListen"),
+    SPEAK("speak"),
+    LISTEN("listen", sensitive = true),
+    CONFIRM("confirm", oneOff = true),
+    ROTATE("rotate"),
+    VOLUME("volume", oneOff = true),
+    BATTERY("battery", oneOff = true),
+    TORCH("torch"),
+    OPEN("open", oneOff = true),
+    PRINT("print", oneOff = true),
+    PIP("pip", oneOff = true),
     ;
 
     /** What the user allows, in the question and next to its switch in Settings. */
@@ -183,6 +193,16 @@ enum class MiniAppFeature(
         NFC_EMULATE, NFC_REPLY -> tr("Emulate an NFC card")
         USB -> tr("Use USB devices")
         MIDI, MIDI_LISTEN -> tr("Use MIDI devices")
+        SPEAK -> tr("Read text aloud")
+        LISTEN -> tr("Turn your speech into text")
+        CONFIRM -> tr("Confirm it's you with your screen lock")
+        ROTATE -> tr("Lock the screen's rotation")
+        VOLUME -> tr("Change the volume")
+        BATTERY -> tr("See the battery's state")
+        TORCH -> tr("Turn the flashlight on")
+        OPEN -> tr("Open links and Settings screens")
+        PRINT -> tr("Print the page")
+        PIP -> tr("Show in a small window")
     }
 
     /** What the question adds that isn't clear from [label], or null. */

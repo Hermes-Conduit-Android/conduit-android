@@ -3,6 +3,7 @@ package app.conduit.android.launch
 import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.KeyguardManager
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -14,11 +15,14 @@ import android.os.Build
 import android.os.Environment
 import android.provider.ContactsContract
 import android.provider.Settings
+import android.speech.SpeechRecognizer
 import android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
 import android.webkit.PermissionRequest
+import android.webkit.WebView
 import android.widget.Toast
 import app.conduit.android.ConduitApp
 import app.conduit.android.data.MiniAppFeature
+import app.conduit.android.data.MiniAppParse
 import app.conduit.android.data.MiniAppRecord
 import app.conduit.android.data.MiniAppStore
 import app.conduit.android.data.MiniAppStore.Slot
@@ -63,6 +67,8 @@ internal class MiniAppDevice(
     private val sharedIn: () -> JSONObject? = { null },
     /** The open app's files: media lists, the chosen folder and all files. */
     private val files: () -> MiniAppFiles? = { null },
+    /** The page on screen, for printing it. */
+    private val page: () -> WebView? = { null },
 ) {
     /** What one call of the page started. [start] gives what stops it, or null when the phone can't do it now. */
     private class Running(
@@ -78,6 +84,8 @@ internal class MiniAppDevice(
     private val asking = Mutex()
     private val running = mutableListOf<Running>()
     private val capture = MiniAppCapture(activity)
+    private val speech by lazy { MiniAppSpeech(activity) }
+    private val controls by lazy { MiniAppControls(activity, loaded.spec.title, page) }
     private var netRef: MiniAppNet? = null
     private val net get() = netRef ?: MiniAppNet(activity).also { netRef = it }
     private var wifiRef: MiniAppWifi? = null
@@ -105,6 +113,7 @@ internal class MiniAppDevice(
     private var scanned: CancellableContinuation<String?>? = null
     private var folderAnswer: CancellableContinuation<String?>? = null
     private var contactAnswer: CancellableContinuation<Uri?>? = null
+    private var confirmAnswer: CancellableContinuation<Boolean>? = null
     private var leaving: Job? = null
 
     /** One message from the page: `{id, device, options}` starts a feature, `{stop: id}` ends what that call started. */
@@ -208,8 +217,10 @@ internal class MiniAppDevice(
         calls.coroutineContext.cancelChildren()
         folderAnswer = null
         contactAnswer = null
+        confirmAnswer = null
         end(running.toList())
         capture.reset()
+        speech.release()
         val away = tr("Open the app, then try again")
         netRef?.cancelPending(away)
         wifiRef?.cancelPending(away)
@@ -352,7 +363,8 @@ internal class MiniAppDevice(
 
     private fun androidRefused(feature: MiniAppFeature) = when (feature) {
         MiniAppFeature.CAMERA -> tr("Conduit needs camera access for this. You can allow it in Settings.")
-        MiniAppFeature.MICROPHONE -> tr("Conduit needs microphone access for this. You can allow it in Settings.")
+        MiniAppFeature.MICROPHONE, MiniAppFeature.LISTEN ->
+            tr("Conduit needs microphone access for this. You can allow it in Settings.")
         MiniAppFeature.MEDIA -> tr("Conduit needs access to your photos, video and music for this. You can allow it in Settings.")
         MiniAppFeature.ALL_FILES -> tr("Conduit needs access to your files for this. You can allow it in Settings.")
         MiniAppFeature.CONTACTS, MiniAppFeature.CONTACTS_WRITE, MiniAppFeature.CONTACTS_DELETE ->
@@ -583,6 +595,12 @@ internal class MiniAppDevice(
         MiniAppFeature.NFC_REPLY -> nfc.reply(options)
         MiniAppFeature.USB -> usb.usb(options)
         MiniAppFeature.MIDI -> usb.midi(options)
+        MiniAppFeature.CONFIRM -> confirmIdentity()
+        MiniAppFeature.VOLUME -> controls.volume(options)
+        MiniAppFeature.BATTERY -> controls.battery()
+        MiniAppFeature.OPEN -> controls.open(options)
+        MiniAppFeature.PRINT -> controls.print(options)
+        MiniAppFeature.PIP -> controls.pip(options)
         else -> null
     }
 
@@ -702,6 +720,10 @@ internal class MiniAppDevice(
         MiniAppFeature.NFC -> nfc.nfc(options, send)
         MiniAppFeature.NFC_EMULATE -> nfc.emulate(options, send)
         MiniAppFeature.MIDI_LISTEN -> usb.listen(options, send)
+        MiniAppFeature.SPEAK -> speech.speak(options, send)
+        MiniAppFeature.LISTEN -> speech.listen(options, send)
+        MiniAppFeature.ROTATE -> controls.rotate(options)
+        MiniAppFeature.TORCH -> controls.torch()
         MiniAppFeature.SCAN, MiniAppFeature.CAMERA, MiniAppFeature.MICROPHONE,
         MiniAppFeature.CLIPBOARD_READ, MiniAppFeature.CLIPBOARD_WRITE, MiniAppFeature.SHARE_IN,
         MiniAppFeature.MEDIA, MiniAppFeature.FOLDER, MiniAppFeature.ALL_FILES,
@@ -714,7 +736,9 @@ internal class MiniAppDevice(
         MiniAppFeature.CALL_LOG_DELETE_ALWAYS, MiniAppFeature.ACCOUNTS,
         MiniAppFeature.LOCAL_NETWORK, MiniAppFeature.WIFI, MiniAppFeature.WIFI_DIRECT,
         MiniAppFeature.WIFI_SUGGEST, MiniAppFeature.INFRARED, MiniAppFeature.BLUETOOTH_CONNECT,
-        MiniAppFeature.NFC_REPLY, MiniAppFeature.USB, MiniAppFeature.MIDI -> error("$feature isn't started here")
+        MiniAppFeature.NFC_REPLY, MiniAppFeature.USB, MiniAppFeature.MIDI,
+        MiniAppFeature.CONFIRM, MiniAppFeature.VOLUME, MiniAppFeature.BATTERY, MiniAppFeature.OPEN,
+        MiniAppFeature.PRINT, MiniAppFeature.PIP -> error("$feature isn't started here")
     }
 
     /**
@@ -746,6 +770,32 @@ internal class MiniAppDevice(
     fun onContactPicked(uri: Uri?) {
         contactAnswer?.takeIf { it.isActive }?.resume(uri)
         contactAnswer = null
+    }
+
+    /** Android's screen-lock prompt closed: true when the user confirmed it was them. */
+    fun onConfirmed(resultCode: Int) {
+        confirmAnswer?.takeIf { it.isActive }?.resume(resultCode == Activity.RESULT_OK)
+        confirmAnswer = null
+    }
+
+    /** Asks for the phone's screen lock (fingerprint, face, PIN or pattern) and gives only the yes or no. */
+    @Suppress("DEPRECATION")
+    private suspend fun confirmIdentity(): Boolean {
+        val keyguard = activity.getSystemService(KeyguardManager::class.java)
+        if (keyguard == null || !keyguard.isDeviceSecure) throw MiniAppRefusal(tr("Set a screen lock on this phone first"))
+        if (confirmAnswer != null) throw MiniAppRefusal(tr("Already asking"))
+        val prompt = keyguard.createConfirmDeviceCredentialIntent(loaded.spec.title.take(MiniAppParse.MAX_TITLE), null)
+            ?: throw MiniAppRefusal(tr("Set a screen lock on this phone first"))
+        return suspendCancellableCoroutine { answer ->
+            confirmAnswer = answer
+            try {
+                @Suppress("DEPRECATION")
+                activity.startActivityForResult(prompt, REQUEST_CONFIRM)
+            } catch (_: ActivityNotFoundException) {
+                confirmAnswer = null
+                if (answer.isActive) answer.resume(false)
+            }
+        }
     }
 
     /** Opens the phone's mail app on a new draft; the user sends it there. */
@@ -780,6 +830,7 @@ internal class MiniAppDevice(
         const val REQUEST_SCAN = 4
         const val REQUEST_FOLDER = 6
         const val REQUEST_CONTACT = 7
+        const val REQUEST_CONFIRM = 8
         private const val ALLOW_DELAY_MS = 500L
         private const val MIN_BRIGHTNESS = 0.05
         private const val MAX_WATCHES = 8
@@ -818,7 +869,7 @@ internal class MiniAppDevice(
          */
         private fun androidNeeded(feature: MiniAppFeature): Required? = when (feature) {
             MiniAppFeature.CAMERA -> Required(listOf(Manifest.permission.CAMERA))
-            MiniAppFeature.MICROPHONE -> Required(listOf(Manifest.permission.RECORD_AUDIO))
+            MiniAppFeature.MICROPHONE, MiniAppFeature.LISTEN -> Required(listOf(Manifest.permission.RECORD_AUDIO))
             MiniAppFeature.LOCATION -> Required(listOf(Manifest.permission.ACCESS_COARSE_LOCATION))
             MiniAppFeature.PRECISE_LOCATION -> Required(listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
             MiniAppFeature.MEDIA -> Required(
@@ -905,6 +956,12 @@ internal class MiniAppDevice(
         fun lacking(activity: Activity): Set<MiniAppFeature> = buildSet {
             val manager = activity.packageManager
             if (!manager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)) add(MiniAppFeature.SCAN)
+            if (!manager.hasSystemFeature(PackageManager.FEATURE_CAMERA_FLASH)) add(MiniAppFeature.TORCH)
+            if (!manager.hasSystemFeature(PackageManager.FEATURE_MICROPHONE) || !SpeechRecognizer.isRecognitionAvailable(activity)) {
+                add(MiniAppFeature.LISTEN)
+            }
+            val keyguard = activity.getSystemService(KeyguardManager::class.java)
+            if (keyguard == null || !keyguard.isDeviceSecure) add(MiniAppFeature.CONFIRM)
             if (!manager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY)) addAll(TELEPHONY)
             if (!manager.hasSystemFeature(PackageManager.FEATURE_WIFI)) addAll(WIFI_FEATURES)
             else if (!manager.hasSystemFeature(PackageManager.FEATURE_WIFI_DIRECT)) add(MiniAppFeature.WIFI_DIRECT)
@@ -920,6 +977,11 @@ internal class MiniAppDevice(
         internal fun missing(activity: Activity, feature: MiniAppFeature): String? = when {
             feature !in lacking(activity) -> null
             feature == MiniAppFeature.SCAN -> tr("This phone has no camera")
+            feature == MiniAppFeature.TORCH -> tr("This phone has no flashlight")
+            feature == MiniAppFeature.LISTEN ->
+                if (!activity.packageManager.hasSystemFeature(PackageManager.FEATURE_MICROPHONE)) tr("This phone has no microphone")
+                else tr("This phone can't turn speech into text")
+            feature == MiniAppFeature.CONFIRM -> tr("Set a screen lock on this phone first")
             feature == MiniAppFeature.WIFI -> tr("This phone has no Wi-Fi")
             feature == MiniAppFeature.WIFI_DIRECT -> tr("This phone can't use Wi-Fi Direct")
             feature == MiniAppFeature.WIFI_SUGGEST ->
