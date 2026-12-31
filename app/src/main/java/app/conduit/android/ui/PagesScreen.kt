@@ -3,21 +3,26 @@ package app.conduit.android.ui
 import android.content.Context
 import android.content.Intent
 import android.text.format.DateUtils
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.AddToHomeScreen
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.ErrorOutline
@@ -32,6 +37,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -64,16 +70,23 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import app.conduit.android.ConduitApp
+import app.conduit.android.data.Credentials
 import app.conduit.android.data.ListedPage
+import app.conduit.android.data.NotifierPluginCapabilities
 import app.conduit.android.data.OpenPage
 import app.conduit.android.data.PageStore
 import app.conduit.android.data.PageVersion
 import app.conduit.android.data.PagesApi
+import app.conduit.android.data.SavedDashboardEntry
 import app.conduit.android.data.listPages
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
+import app.conduit.android.launch.PageLink
+import app.conduit.android.launch.PageShortcuts
 import app.conduit.android.net.DashboardHttpException
 import app.conduit.android.net.dashboardErrorMessage
 import app.conduit.android.ui.theme.ConduitColors
@@ -87,6 +100,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Where the open chat's `::page` blocks read their pages; null where there is no chat around them. */
 val LocalPages = compositionLocalOf<PagesApi?> { null }
@@ -116,6 +130,89 @@ private fun isGone(error: Throwable) = (error as? DashboardHttpException)?.statu
 private fun pageFailure(error: Throwable): String =
     if (isGone(error)) tr("Page no longer on the host") else dashboardErrorMessage(error)
 
+/** What opening a Live Page from its home-screen shortcut found: the page, or why it can't show. */
+internal sealed interface PageShortcutLoad {
+    data class Ready(val api: PagesApi, val page: OpenPage) : PageShortcutLoad
+    data class Failed(val message: String, val canRetry: Boolean) : PageShortcutLoad
+    /** The app moved to another dashboard while this page was being read: close, don't show it there. */
+    data object Stale : PageShortcutLoad
+}
+
+/**
+ * Opens the page [link] names: switches to its saved dashboard when needed, waits for that
+ * dashboard to connect and reads the newest version. A dashboard, its sign-in or the page
+ * being gone says so instead of opening another page or dashboard; no connection can be tried
+ * again.
+ */
+internal suspend fun loadPageShortcut(
+    link: PageLink,
+    dashboard: SavedDashboardEntry?,
+    activeDashboard: () -> String?,
+    hasCall: Boolean,
+    switchDashboard: suspend (Credentials) -> Unit,
+    connection: ConduitConnection,
+    foreground: () -> Unit,
+    /** Called once this page's dashboard is the active one, before waiting on it. */
+    onActive: () -> Unit = {},
+): PageShortcutLoad {
+    if (dashboard == null) {
+        return PageShortcutLoad.Failed(
+            tr("This page's dashboard is no longer in Conduit. Add it again to open this page."),
+            canRetry = false,
+        )
+    }
+    val target = dashboard.credentials()
+        ?: return PageShortcutLoad.Failed(tr("This page's dashboard is signed out. Sign in to it to open this page."), canRetry = false)
+    if (link.dashboard != activeDashboard()) {
+        if (hasCall) return PageShortcutLoad.Failed(tr("Finish the call before opening this page."), canRetry = false)
+        switchDashboard(target)
+    }
+    onActive()
+    foreground()
+    if (!awaitLinkedDashboard(connection) { link.dashboard == activeDashboard() }) {
+        return PageShortcutLoad.Failed(
+            tr("Couldn't reach this page's dashboard. Check this device's network connection, then try again."),
+            canRetry = true,
+        )
+    }
+    // Until the plugin says how it takes a profile, a read could reach another profile's page of the same id.
+    if (connection.pluginCapabilities.value.state == NotifierPluginCapabilities.State.Unknown) {
+        withTimeoutOrNull(CAPABILITIES_WAIT_MS) { connection.refreshPluginCapabilities() }
+    }
+    if (connection.pluginCapabilities.value.state == NotifierPluginCapabilities.State.Unknown) {
+        return PageShortcutLoad.Failed(
+            tr("Couldn't open this page. Check this device's network connection, then try again."),
+            canRetry = true,
+        )
+    }
+    // A switch during the wait moved the app elsewhere; retrying switches back to this page's dashboard.
+    if (link.dashboard != activeDashboard()) {
+        return PageShortcutLoad.Failed(
+            tr("Couldn't reach this page's dashboard. Check this device's network connection, then try again."),
+            canRetry = true,
+        )
+    }
+    val api = connection.pagesApi(link.profile)
+        ?: return PageShortcutLoad.Failed(tr("Sign in to this page's dashboard again, then try again."), canRetry = true)
+    return try {
+        val page = api.open(link.page)
+        // Another dashboard took over while the page was being read: don't show it there.
+        if (link.dashboard != activeDashboard()) return PageShortcutLoad.Stale
+        PageShortcutLoad.Ready(api, page)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (t: Throwable) {
+        PageShortcutLoad.Failed(pageFailure(t), canRetry = !isGone(t))
+    }
+}
+
+/** How long a shortcut waits for the plugin to say how it takes a profile. */
+private const val CAPABILITIES_WAIT_MS = 5_000L
+
+/** True when a page shortcut that was shown on [readOn] no longer belongs on screen. */
+internal fun shortcutLeftItsDashboard(readOn: String?, active: String?, dashboardSignedIn: Boolean): Boolean =
+    readOn != null && (active != readOn || !dashboardSignedIn)
+
 /**
  * A page Hermes published, in the reply that shows it (`::page{id="…"}`).
  * Open draws it full screen; both views share one [OpenPage.storage], and the
@@ -129,10 +226,21 @@ internal fun ConduitPageBlock(id: String, version: Int?, modifier: Modifier = Mo
         PreviewFileCard(name = id, label = tr("Live Page"), failed = false, modifier = modifier)
         return
     }
+    val context = LocalContext.current
+    val far = LocalFarDashboard.current
+    val home = remember(api, id, context, far) {
+        (far?.id ?: (context.applicationContext as? ConduitApp)?.dashboardRegistry?.activeId())
+            ?.let { PageLink.create(id, it, api.profile) }
+    }
     var attempt by remember(api, id, version) { mutableIntStateOf(0) }
     var page by remember(api, id, version) { mutableStateOf<OpenPage?>(null) }
     var failure by remember(api, id, version) { mutableStateOf<String?>(null) }
     var viewed by remember(api, id, version) { mutableStateOf<OpenPage?>(null) }
+    // An icon already on the home screen follows the page's name, read inline as well as opened.
+    LaunchedEffect(home, page?.title) {
+        val title = page?.title ?: return@LaunchedEffect
+        home?.let { PageShortcuts.refresh(context, it, title) }
+    }
 
     LaunchedEffect(api, id, version, attempt) {
         failure = null
@@ -175,6 +283,7 @@ internal fun ConduitPageBlock(id: String, version: Int?, modifier: Modifier = Mo
                 },
                 stale = true,
                 stores = LocalPageStores.current,
+                home = home,
             )
         }
         else -> PreviewPageCard(
@@ -190,7 +299,7 @@ internal fun ConduitPageBlock(id: String, version: Int?, modifier: Modifier = Mo
 
 /** The normal screen stays underneath while a widget opens a page. */
 @Composable
-internal fun WidgetPage(api: PagesApi, id: String, routeId: String?, onClose: () -> Unit) {
+internal fun WidgetPage(api: PagesApi, id: String, routeId: String?, home: PageLink? = null, onClose: () -> Unit) {
     val context = LocalContext.current
     var page by remember(api, id) { mutableStateOf<OpenPage?>(null) }
     val openedOn = remember(api, id) { routeId }
@@ -204,7 +313,78 @@ internal fun WidgetPage(api: PagesApi, id: String, routeId: String?, onClose: ()
             onClose()
         }
     }
-    page?.let { PageViewer(api, id, it, onPage = { page = it }, onClose = onClose) }
+    page?.let { PageViewer(api, id, it, onPage = { page = it }, onClose = onClose, home = home) }
+}
+
+/**
+ * A Live Page opened from its home-screen shortcut: [load] reads the newest version behind the
+ * sign-in and App Lock, then it draws full screen (saving still works). While loading, or when
+ * it can't open, this stands on its own: just Done and the reason, with Try Again when the
+ * reason could clear.
+ */
+@Composable
+internal fun PageShortcut(link: PageLink, load: suspend () -> PageShortcutLoad, onClose: () -> Unit) {
+    var attempt by remember(link) { mutableIntStateOf(0) }
+    var loaded by remember(link) { mutableStateOf<PageShortcutLoad?>(null) }
+    var page by remember(link) { mutableStateOf<OpenPage?>(null) }
+    LaunchedEffect(link, attempt) {
+        loaded = null
+        page = null
+        when (val result = load()) {
+            PageShortcutLoad.Stale -> onClose()
+            else -> {
+                loaded = result
+                if (result is PageShortcutLoad.Ready) page = result.page
+            }
+        }
+    }
+    val ready = loaded as? PageShortcutLoad.Ready
+    val shown = page
+    if (ready != null && shown != null) {
+        PageViewer(ready.api, link.page, shown, onPage = { page = it }, onClose = onClose, home = link)
+        return
+    }
+    ShortcutFrame(onClose) {
+        val state = loaded
+        if (state is PageShortcutLoad.Failed) {
+            ConduitEmptyState(
+                icon = Icons.Rounded.ErrorOutline,
+                title = tr("Live Page"),
+                description = state.message,
+                actionLabel = if (state.canRetry) tr("Try Again") else null,
+                onAction = if (state.canRetry) ({ attempt++ }) else null,
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+            )
+        } else {
+            CircularProgressIndicator(color = ConduitColors.Accent, strokeWidth = 2.dp)
+        }
+    }
+}
+
+/** The full-screen frame a shortcut's page shows while it loads or can't open: Done leaves. */
+@Composable
+private fun ShortcutFrame(onClose: () -> Unit, content: @Composable () -> Unit) {
+    Dialog(
+        onDismissRequest = onClose,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        Column(Modifier.fillMaxSize().background(ConduitColors.Background).statusBarsPadding()) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = tr("Done"),
+                    color = ConduitColors.Accent,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.clickable(onClick = onClose).padding(8.dp),
+                )
+            }
+            HorizontalDivider(color = ConduitColors.overlay(0.12f))
+            Box(Modifier.fillMaxWidth().weight(1f), Alignment.Center) { content() }
+        }
+    }
 }
 
 /** What a viewer reads next: [version], or null for the newest. A [picked] version can be changed while it is the newest. */
@@ -225,8 +405,14 @@ internal fun PageViewer(
     /** [page] was read a while ago, so it is read again behind it. */
     stale: Boolean = false,
     stores: (suspend () -> List<PageStore>)? = null,
+    /** Where the page lives, for Add to home screen; null keeps that out of More. */
+    home: PageLink? = null,
 ) {
     val context = LocalContext.current
+    // The icon on the home screen follows the page's name whenever its newest version is read.
+    LaunchedEffect(home, page.title) {
+        home?.let { PageShortcuts.refresh(context, it, page.title) }
+    }
     var read by remember { mutableStateOf(if (stale) PageRead(page.version) else null) }
     var failure by remember { mutableStateOf<Throwable?>(null) }
     var shareFailed by remember { mutableStateOf(false) }
@@ -260,6 +446,7 @@ internal fun PageViewer(
         actions = {
             PageActions(
                 page = page,
+                home = home,
                 onPick = { read = PageRead(it, picked = true) },
                 onReload = { read = PageRead(page.version) },
                 onShare = { shareFailed = !sharePage(context, page) },
@@ -301,7 +488,7 @@ internal fun PageViewer(
             onDismissRequest = { listing = false },
             properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
         ) {
-            PagesScreen(stores, onBack = { listing = false })
+            PagesScreen(stores, onBack = { listing = false }, dashboard = home?.dashboard)
         }
     }
 }
@@ -309,11 +496,13 @@ internal fun PageViewer(
 @Composable
 private fun RowScope.PageActions(
     page: OpenPage,
+    home: PageLink?,
     onPick: (Int) -> Unit,
     onReload: () -> Unit,
     onShare: () -> Unit,
     onAllPages: (() -> Unit)?,
 ) {
+    val context = LocalContext.current
     var versions by remember { mutableStateOf(false) }
     var more by remember { mutableStateOf(false) }
     // The newest version shown read-only, as a reply that names it does: picking it makes it editable.
@@ -339,6 +528,17 @@ private fun RowScope.PageActions(
             )
             Action(tr("Reload"), Icons.Rounded.Refresh, onReload)
             Action(tr("Share"), Icons.Rounded.Share, onShare)
+            home?.let { link ->
+                Action(tr("Add to home screen"), Icons.AutoMirrored.Rounded.AddToHomeScreen) {
+                    val placed = PageShortcuts.pin(context, link, page.title)
+                    Toast.makeText(
+                        context,
+                        if (placed) tr("Finish placing it on your home screen.")
+                        else tr("Your launcher can't add icons. Open this page from Live Pages instead."),
+                        Toast.LENGTH_LONG,
+                    ).show()
+                }
+            }
             onAllPages?.let { Action(tr("All Live Pages"), Icons.Rounded.WebStories, it) }
         }
     }
@@ -383,14 +583,25 @@ private fun PageIconButton(
     }
 }
 
-/** Every page Hermes published, [profile]'s and the other bots': open one, or delete it from the host. */
+/**
+ * Every page Hermes published, [profile]'s and the other bots': open one, or delete it from the host.
+ * [dashboard] is the dashboard their home-screen shortcuts open; null reads the one in use.
+ */
 @Composable
-fun PagesScreen(connection: ConduitConnection, profile: String, onBack: (() -> Unit)?) {
-    PagesScreen(remember(connection, profile) { suspend { connection.pageStores(profile) } }, onBack)
+fun PagesScreen(connection: ConduitConnection, profile: String, onBack: (() -> Unit)?, dashboard: String? = null) {
+    PagesScreen(remember(connection, profile) { suspend { connection.pageStores(profile) } }, onBack, dashboard = dashboard)
 }
 
 @Composable
-internal fun PagesScreen(stores: suspend () -> List<PageStore>, onBack: (() -> Unit)?, initialPage: ListedPage? = null) {
+internal fun PagesScreen(
+    stores: suspend () -> List<PageStore>,
+    onBack: (() -> Unit)?,
+    initialPage: ListedPage? = null,
+    dashboard: String? = null,
+) {
+    val context = LocalContext.current
+    val far = LocalFarDashboard.current
+    val homeDashboard = dashboard ?: far?.id ?: (context.applicationContext as? ConduitApp)?.dashboardRegistry?.activeId()
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     var pages by remember(stores) { mutableStateOf<List<ListedPage>?>(null) }
@@ -516,10 +727,17 @@ internal fun PagesScreen(stores: suspend () -> List<PageStore>, onBack: (() -> U
     }
 
     open?.let { (row, page) ->
-        PageViewer(row.store.api, row.page.id, page, onPage = { if (open != null) open = row to it }, onClose = {
-            open = null
-            if (initialPage != null) onBack?.invoke()
-        })
+        PageViewer(
+            row.store.api,
+            row.page.id,
+            page,
+            onPage = { if (open != null) open = row to it },
+            onClose = {
+                open = null
+                if (initialPage != null) onBack?.invoke()
+            },
+            home = homeDashboard?.let { PageLink.create(row.page.id, it, row.store.profile) },
+        )
     }
 
     deleting?.let { row ->

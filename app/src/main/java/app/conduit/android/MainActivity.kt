@@ -28,6 +28,8 @@ import app.conduit.android.launch.ConduitBotLink
 import app.conduit.android.launch.ConduitNewLink
 import app.conduit.android.launch.ConduitSessionLink
 import app.conduit.android.launch.NewChatLinkBus
+import app.conduit.android.launch.PageLink
+import app.conduit.android.launch.PageLinkBus
 import app.conduit.android.launch.SessionLinkBus
 import app.conduit.android.launch.ShareDraftBus
 import app.conduit.android.launch.ShareIntentReader
@@ -126,6 +128,7 @@ class MainActivity : FragmentActivity() {
         app.chatShortcuts.clear()
         app.screenQuestions.discardAll()
         WidgetLaunchBus.consume()
+        PageLinkBus.consume()
         CallBotBus.consume()
         ThingLookupBus.consume()
         app.appLock.released()
@@ -206,6 +209,8 @@ class MainActivity : FragmentActivity() {
         ConduitBotLink.parse(uri)?.let { BotLinkBus.set(it) }
         // An agent-built widget's page (conduit://widget-agent/<id>).
         AgentWidgetProvider.parseWidgetPageLink(uri)?.let { AgentWidgetOpenBus.set(it) }
+        // A Live Page's home-screen shortcut (conduit://page/<id>?dashboard=…&profile=…).
+        PageLink.parse(uri)?.let { PageLinkBus.set(it) }
         // The new-chat link (conduit://new, with optional ?profile=<name> kept local to the route).
         ConduitNewLink.parse(uri)?.let { newLink ->
             val scoped = newLink.profile

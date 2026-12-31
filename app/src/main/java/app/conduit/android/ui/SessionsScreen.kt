@@ -933,22 +933,26 @@ fun SessionsScreen(
                         artifactsDashboard = null
                     }
                     BackHandler { closeArtifacts() }
-                    ArtifactsScreen(
-                        connection = artifactsLink,
-                        profile = artifactsProfile ?: state.currentProfile,
-                        sessionIds = emptyList(),
-                        chatFolder = null,
-                        onBack = { closeArtifacts() },
-                        onOpenFolder = { path ->
-                            workspaceInitialPath = path
-                            closeArtifacts()
-                            openWorkspace = true
-                        },
-                        chatScoped = false,
-                        // One bot's artifacts are its own dashboard's; the page itself lists the group's.
-                        group = if (artifactsProfile == null) group else emptyList(),
-                        showsFolder = artifactsDashboard == null,
-                    )
+                    // A kept dashboard's artifacts belong to that dashboard, as their pages' shortcuts do.
+                    val artifactsFar = group.firstOrNull { it.id == artifactsDashboard }?.kept
+                    CompositionLocalProvider(LocalFarDashboard provides artifactsFar) {
+                        ArtifactsScreen(
+                            connection = artifactsLink,
+                            profile = artifactsProfile ?: state.currentProfile,
+                            sessionIds = emptyList(),
+                            chatFolder = null,
+                            onBack = { closeArtifacts() },
+                            onOpenFolder = { path ->
+                                workspaceInitialPath = path
+                                closeArtifacts()
+                                openWorkspace = true
+                            },
+                            chatScoped = false,
+                            // One bot's artifacts are its own dashboard's; the page itself lists the group's.
+                            group = if (artifactsProfile == null) group else emptyList(),
+                            showsFolder = artifactsDashboard == null,
+                        )
+                    }
                 }
                 openScheduledJobs -> {
                     BackHandler { openScheduledJobs = false }

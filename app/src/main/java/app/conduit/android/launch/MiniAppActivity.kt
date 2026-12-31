@@ -9,9 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
-import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Paint
 import android.net.Uri
 import android.os.Bundle
 import android.os.Message
@@ -28,16 +26,12 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.pm.ShortcutInfoCompat
-import androidx.core.content.pm.ShortcutManagerCompat
-import androidx.core.graphics.createBitmap
-import androidx.core.graphics.drawable.IconCompat
 import androidx.core.net.toUri
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import app.conduit.android.ConduitApp
 import app.conduit.android.MainActivity
 import app.conduit.android.data.AttachmentStaging
-import app.conduit.android.data.MiniAppLogic
 import app.conduit.android.data.MiniAppParse
 import app.conduit.android.data.MiniAppPhotos
 import app.conduit.android.data.MiniAppRecord
@@ -375,7 +369,6 @@ class MiniAppActivity : Activity() {
         const val BRIDGE = "ConduitMiniApp"
         private const val HOST = "mini-app"
         private const val SHORTCUT_PREFIX = "mini-app:"
-        private const val ICON_PX = 216
         private val GOOGLE_WEBVIEWS = setOf("com.google.android.webview", "com.android.chrome")
         private const val REQUEST_PICK = 1
         private const val REQUEST_CAMERA = 2
@@ -407,28 +400,22 @@ class MiniAppActivity : Activity() {
         }
 
         fun shortcut(context: Context, record: MiniAppRecord): ShortcutInfoCompat =
-            ShortcutInfoCompat.Builder(context, SHORTCUT_PREFIX + record.id)
-                .setShortLabel(record.spec.title.take(25))
-                .setLongLabel(record.spec.title)
-                .setIcon(IconCompat.createWithAdaptiveBitmap(icon(record)))
-                .setIntent(intent(context, record.id, record.instance))
-                .build()
+            LauncherShortcuts.shortcut(
+                context,
+                SHORTCUT_PREFIX + record.id,
+                record.spec.title.take(LauncherShortcuts.SHORT_LABEL_MAX),
+                record.spec.title,
+                icon(record),
+                intent(context, record.id, record.instance),
+            )
 
-        /**
-         * Asks the launcher to place the app's icon; false when it can't. A
-         * removed app's icon was disabled, so it's enabled again first, or
-         * the launcher would refuse to pin the same id.
-         */
-        fun pin(context: Context, record: MiniAppRecord): Boolean {
-            if (!ShortcutManagerCompat.isRequestPinShortcutSupported(context)) return false
-            runCatching { ShortcutManagerCompat.enableShortcuts(context, listOf(shortcut(context, record))) }
-            return runCatching { ShortcutManagerCompat.requestPinShortcut(context, shortcut(context, record), null) }
-                .getOrDefault(false)
-        }
+        /** Asks the launcher to place the app's icon; false when it can't. */
+        fun pin(context: Context, record: MiniAppRecord): Boolean =
+            LauncherShortcuts.pin(context, shortcut(context, record))
 
         /** Redraws an icon already on the home screen after the app changed (its title or icon). */
         fun refreshShortcut(context: Context, record: MiniAppRecord) {
-            runCatching { ShortcutManagerCompat.updateShortcuts(context, listOf(shortcut(context, record))) }
+            LauncherShortcuts.refresh(context, shortcut(context, record))
         }
 
         /**
@@ -442,23 +429,8 @@ class MiniAppActivity : Activity() {
 
         fun iconColor(record: MiniAppRecord): Int = record.spec.color ?: ConduitColors.Accent.toArgb()
 
-        /**
-         * An adaptive icon: the app's color with its emoji or first letter,
-         * sized to stay inside the launcher's mask (the middle two thirds).
-         */
-        fun icon(record: MiniAppRecord, px: Int = ICON_PX): Bitmap {
-            val bitmap = createBitmap(px, px)
-            val canvas = Canvas(bitmap)
-            canvas.drawColor(iconColor(record))
-            val glyph = record.spec.icon ?: record.spec.title.trim().take(1).uppercase()
-            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = MiniAppLogic.glyphColor(iconColor(record))
-                textAlign = Paint.Align.CENTER
-                textSize = px * 0.32f
-            }
-            val y = px / 2f - (paint.descent() + paint.ascent()) / 2f
-            canvas.drawText(glyph, px / 2f, y, paint)
-            return bitmap
-        }
+        /** The app's adaptive icon: its colour with its emoji or first letter. */
+        fun icon(record: MiniAppRecord, px: Int = LauncherShortcuts.ICON_PX): Bitmap =
+            LauncherShortcuts.icon(iconColor(record), record.spec.icon ?: record.spec.title.trim().take(1).uppercase(), px)
     }
 }

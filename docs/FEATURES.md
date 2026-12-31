@@ -1702,8 +1702,15 @@ Ask Hermes for a page you'll come back to (a tracker, a checklist, a
 calculator) and it publishes one with `conduit_page_publish`. The page draws
 in the reply that shows it (`::page{id="…"}`), and **Open** draws it full
 screen. There, **Version** goes back to an older version, and **More** has
-**Reload**, **Share** (the page as an HTML file) and **All Live Pages**. A
-reload that fails keeps the copy on screen and says why. Open **Places > Live Pages**,
+**Reload**, **Share** (the page as an HTML file), **Add to home screen** and
+**All Live Pages**. **Add to home screen** pins the page's icon, named after
+the page; a tap opens its newest version full screen in Conduit, with the
+usual sign-in and App Lock, and what it saves still goes to the host. The
+icon follows a renamed page the next time the page is read. A page, its
+profile or its dashboard that is gone says so instead of opening another
+page, and with no connection the page offers **Try Again**. The icon is a
+shortcut only: there is no offline copy. A launcher that can't add icons
+says so. A reload that fails keeps the copy on screen and says why. Open **Places > Live Pages**,
 use the Live Pages button on Artifacts, or turn on the separate Live Pages
 tab in Edit Tabs. The list shows every page of the profile and of your
 other bots, each under its bot's name, the one updated last first. Search it by

@@ -23,6 +23,16 @@ Page, Bot Chat or a web link. Blocks can share lines, sit at the bottom
 or split across a fold, with wide backgrounds and small picture strips.
 iOS has no matching widget.
 
+## Android-only: Live Page home-screen shortcuts (#600)
+
+A Live Page's **More** menu can pin its icon to the home screen. The icon is
+a pinned shortcut: a tap opens the page's newest version inside Conduit, with
+the usual sign-in and App Lock, and saving still works. The link names the
+page, its profile and its dashboard, so profiles and dashboards with the same
+page id don't collide. It is not an installed web app: there is no offline
+copy and no other way to the page's data. iOS meets the same need with a Live
+Pages widget that pins one page (kaishi00/hermes-conduit#4951).
+
 ## Android-only chat folders (#545)
 
 Android offers Folders in the Chats filter menu and Manage Categories.
