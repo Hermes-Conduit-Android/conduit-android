@@ -2,6 +2,7 @@ package app.conduit.android.launch
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.app.ActivityManager
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -25,8 +26,6 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.widget.Toast
-import androidx.activity.ComponentActivity
-import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.graphics.toArgb
@@ -77,7 +76,7 @@ import org.json.JSONObject
  *
  * `element.requestFullscreen()` fills the screen with a video or other view after a tap; Back leaves it.
  */
-class MiniAppActivity : ComponentActivity() {
+class MiniAppActivity : Activity() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var webView: WebView? = null
     private var device: MiniAppDevice? = null
@@ -96,11 +95,6 @@ class MiniAppActivity : ComponentActivity() {
     private var root: FrameLayout? = null
     private var fullscreenView: View? = null
     private var fullscreenBack: WebChromeClient.CustomViewCallback? = null
-
-    /** Back leaves full screen while it is shown; otherwise the system's Back closes the app as usual. */
-    private val backFromFullscreen = object : OnBackPressedCallback(false) {
-        override fun handleOnBackPressed() = hideFullscreen()
-    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -137,7 +131,6 @@ class MiniAppActivity : ComponentActivity() {
         }
         root = container
         setContentView(container)
-        onBackPressedDispatcher.addCallback(this, backFromFullscreen)
         // Removed or replaced while running (from the card or Settings): close or reload.
         scope.launch {
             MiniAppStore.revision.drop(1).collect {
@@ -191,6 +184,16 @@ class MiniAppActivity : ComponentActivity() {
         super.onDestroy()
     }
 
+    /** Back leaves full screen first, and closes the app otherwise. */
+    @Suppress("DEPRECATION")
+    override fun onBackPressed() {
+        if (fullscreenView != null) {
+            hideFullscreen()
+            return
+        }
+        super.onBackPressed()
+    }
+
     /** Touches reach the page through this activity, so full screen follows the user's tap. */
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         if (ev.actionMasked == MotionEvent.ACTION_UP) lastTap = SystemClock.elapsedRealtime()
@@ -205,7 +208,6 @@ class MiniAppActivity : ComponentActivity() {
         if (container == null || fullscreenView != null || !tapped()) return callback.onCustomViewHidden()
         fullscreenView = view
         fullscreenBack = callback
-        backFromFullscreen.isEnabled = true
         webView?.visibility = View.INVISIBLE
         container.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         WindowInsetsControllerCompat(window, view).apply {
@@ -220,7 +222,6 @@ class MiniAppActivity : ComponentActivity() {
         val back = fullscreenBack
         fullscreenView = null
         fullscreenBack = null
-        backFromFullscreen.isEnabled = false
         root?.removeView(view)
         webView?.visibility = View.VISIBLE
         WindowInsetsControllerCompat(window, root ?: window.decorView).show(WindowInsetsCompat.Type.systemBars())
@@ -284,7 +285,7 @@ class MiniAppActivity : ComponentActivity() {
         fileInput = null
     }
 
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == MiniAppDevice.REQUEST_PERMISSION) device?.onPermissions()
         if (requestCode != REQUEST_CAMERA || fileInput == null) return
