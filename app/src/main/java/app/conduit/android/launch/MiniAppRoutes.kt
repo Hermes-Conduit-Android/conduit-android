@@ -1,6 +1,7 @@
 package app.conduit.android.launch
 
 import app.conduit.android.data.MiniAppRecord
+import app.conduit.android.data.MiniAppStore.Slot
 import app.conduit.android.data.MiniAppWeb
 import app.conduit.android.data.tr
 import app.conduit.android.launch.MiniAppHttp.Request
@@ -24,8 +25,8 @@ import kotlinx.serialization.json.put
  */
 class MiniAppRoutes(
     private val port: Int,
-    /** The saved app with this id, if any. */
-    private val lookup: (String) -> MiniAppRecord?,
+    /** What's stored under this id. */
+    private val lookup: (String) -> Slot,
     /** Conduit's accent, for apps without a theme color. */
     private val fallbackColor: () -> Int,
     /** The app's icon as PNG bytes at (size, maskable). */
@@ -42,14 +43,14 @@ class MiniAppRoutes(
 
     fun handle(request: Request): Response {
         refusal(request)?.let { return it }
-        val record = record(request) ?: return gone(request)
+        val record = record(request) { return it }
         return if (isAsk(request)) askRoute(request, record) else file(request.path, record)
     }
 
     /** Why [request] is refused, or null. Reads only its path and headers, so it can come before the body. */
     fun refusal(request: Request): Response? {
         MiniAppWeb.parseHost(request.header("host"), port) ?: return Response.text(421, "Unknown host")
-        val record = record(request) ?: return gone(request)
+        val record = record(request) { return it }
         if (request.path != "/sw.js" && insideOnly(record)) return retired(request)
         if (request.method != if (isAsk(request)) "POST" else "GET") return Response.text(405, "Method not allowed")
         if (!isAsk(request)) return null
@@ -62,10 +63,15 @@ class MiniAppRoutes(
         return null
     }
 
-    /** The saved app the request's Host names, while it is still that instance. */
-    private fun record(request: Request): MiniAppRecord? =
-        MiniAppWeb.parseHost(request.header("host"), port)
-            ?.let { (id, instance) -> lookup(id)?.takeIf { it.instance == instance } }
+    /** The saved app the request's Host names, while it is still that instance; [otherwise] gets the answer when there's none. */
+    private inline fun record(request: Request, otherwise: (Response) -> Nothing): MiniAppRecord {
+        val (id, instance) = MiniAppWeb.parseHost(request.header("host"), port) ?: otherwise(gone(request))
+        return when (val slot = lookup(id)) {
+            is Slot.Saved -> slot.record.takeIf { it.instance == instance } ?: otherwise(gone(request))
+            Slot.Missing -> otherwise(gone(request))
+            Slot.Unreadable -> otherwise(unreadable(request))
+        }
+    }
 
     private fun isAsk(request: Request) =
         request.path == MiniAppWeb.ASK_PATH || request.path == MiniAppWeb.ASK_PHOTOS_PATH
@@ -74,6 +80,15 @@ class MiniAppRoutes(
     private fun gone(request: Request): Response =
         if (isAsk(request)) answer(410, false, tr("This app was removed"))
         else Response.text(410, MiniAppWeb.removedPage(), HTML, NO_CACHE)
+
+    /**
+     * The app may still be saved, so its copy must not forget itself or clear
+     * its storage: on a 503 the service worker opens the cached page.
+     */
+    private fun unreadable(request: Request): Response {
+        val text = tr("Conduit can't read this app right now. Try again.")
+        return if (isAsk(request)) answer(503, false, text) else Response.text(503, text, headers = NO_CACHE)
+    }
 
     /**
      * The app's dashboard uses App Lock, so no copy may run outside Conduit:
