@@ -193,4 +193,93 @@ class CardProgramTest {
         assertFalse(program.stopped)
         assertEquals(1, runtime.posted.size)
     }
+
+    private fun TestScope.grown(growth: CardGrowth, card: ComposedCard = counterCard, filled: Set<String> = emptySet(), access: CardStateAccess? = null) =
+        CardProgram(card, access, runtime, now(), growth, filled).also { it.start() }
+
+    /** The counter card with its count starting at [count], as new live values or more of a reply bring it. */
+    private fun counter(count: Int) = Cards.cards(
+        Json.parseToJsonElement("[${counterCard.json.toString().replace("\"number\":1", "\"number\":$count")}]"),
+    ).single() as ComposedCard
+
+    @Test
+    fun `a card that grows goes on from what the user set, and saves it once it has a host`() = runTest {
+        states = """{"states":{"counter":[{"name":"count","number":5}]}}"""
+        val growth = CardGrowth()
+        val first = grown(growth)
+        advanceUntilIdle()
+        first.change("sections.0.items.0", "n", "8")
+        first.end()
+
+        val next = grown(growth, access = access)
+        assertEquals("the host's older value doesn't win", "Count 8", next.text())
+        advanceUntilIdle()
+        assertEquals("""[{"name":"count","number":8}]""", saved(saves.single()))
+    }
+
+    @Test
+    fun `a change the code never answered reaches the card it grows into`() = runTest {
+        val growth = CardGrowth()
+        val first = grown(growth)
+        advanceUntilIdle()
+        runtime.silent = true
+        first.change("sections.0.items.0", "n", "4")
+        first.end()
+        runtime.silent = false
+        val next = grown(growth)
+        advanceUntilIdle()
+        assertEquals("Count 4", next.text())
+        assertTrue(growth.unanswered.isEmpty())
+    }
+
+    @Test
+    fun `a tool's value is never set back by the host or by what the user set before it`() = runTest {
+        states = """{"states":{"counter":[{"name":"count","number":5}]}}"""
+        val growth = CardGrowth()
+        val first = grown(growth, filled = setOf("count"), access = access)
+        advanceUntilIdle()
+        assertFalse("5 came from the host", "5" in runtime.posted.single()["saved"].toString())
+        first.change("sections.0.items.0", "n", "8")
+        first.end()
+        advanceUntilIdle()
+
+        grown(growth, filled = setOf("count"), access = access)
+        advanceUntilIdle()
+        assertEquals("the same answer leaves the user's", """{"count":8}""", runtime.posted.last()["saved"].toString())
+
+        grown(growth, card = counter(3), filled = setOf("count"), access = access)
+        advanceUntilIdle()
+        assertEquals("a new answer is the tool's", "{}", runtime.posted.last()["saved"].toString())
+    }
+
+    @Test
+    fun `a value saved here gives way to one another device set since`() = runTest {
+        val growth = CardGrowth()
+        val first = grown(growth, access = access)
+        advanceUntilIdle()
+        first.change("sections.0.items.0", "n", "4")
+        advanceUntilIdle()
+        assertEquals(1, saves.size)
+        first.end()
+
+        states = """{"states":{"counter":[{"name":"count","number":6}]}}"""
+        val next = grown(growth, access = access)
+        advanceUntilIdle()
+        assertEquals("Count 6", next.text())
+        assertEquals("nothing was changed here, so nothing is saved", 1, saves.size)
+    }
+
+    @Test
+    fun `a change lost with the page goes to the code again once, at once`() = runTest {
+        val growth = CardGrowth()
+        val program = grown(growth)
+        advanceUntilIdle()
+        runtime.silent = true
+        program.run("sections.0.items.2")
+        runtime.silent = false
+        runtime.losePage()
+        advanceUntilIdle()
+        assertEquals("Count 2", program.text())
+        assertTrue(growth.unanswered.isEmpty())
+    }
 }

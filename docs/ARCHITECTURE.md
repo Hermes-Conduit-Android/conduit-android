@@ -741,6 +741,9 @@ plus the translucent `AssistantActivity` (`ACTION_ASSIST`/`ACTION_VOICE_COMMAND`
   reaches the native file actions. The page receives no bytes.
   Pages are kept per profile, so the list reads one `PageStore` for the profile in use and one for each other bot of the roster
   (`pageStores`, `listPages`). A store that can't be read keeps the rows it showed.
+- **Card pages**: a page whose `kind` is `card` is read from `/pages/{id}/card` and drawn by `ui/cards/KeptCard.kt` with the chat's
+  `ComposedCardView`, never as HTML. Its state is the page's `card-state` data. New live values (`/pages/{id}/refresh`) make a new card, and
+  `CardGrowth` (`ui/cards/CardProgram.kt`) carries what the user did from the old one to the new one.
 - **Bot Screen (noVNC)**: `app/src/main/assets/botscreen/viewer.html` (bundled noVNC 1.7.0 page, unchanged from iOS) is loaded by
   `ui/BotScreenView.kt`'s `BotScreenWebView` inside `ui/BotScreenZoomContainer.kt` (sharp frame-resizing pinch zoom, pan, and native
   rounded outline clipping) under an offline `shouldInterceptRequest` sandbox (`https://appassets.androidplatform.net/`) that lets only

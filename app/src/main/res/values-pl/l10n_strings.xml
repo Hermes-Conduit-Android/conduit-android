@@ -1050,6 +1050,7 @@
     <string name="l_56e3badc4e6c" formatted="false">"Odśwież"</string>
     <string name="l_570ca56da9d4" formatted="false">"Opisy profili"</string>
     <string name="l_57370ed37ab3" formatted="false">"Wzorce poleceń zatwierdzone na stałe, po jednym w wierszu. Usuń wiersz, aby znów pytano o zgodę."</string>
+    <string name="l_575674b4e9e9" formatted="false">"Zaktualizowano %s"</string>
     <string name="l_5766019353da" formatted="false">"Kontekst %s"</string>
     <string name="l_579d7e74c922" formatted="false">"Usuwanie…"</string>
     <string name="l_57e71f5c897d" formatted="false">"Potrzebuje cię na swoim ekranie"</string>
@@ -2077,6 +2078,7 @@
     <string name="l_b013d0796330_one" formatted="false">"%s agent działa"</string>
     <string name="l_b013d0796330_other" formatted="false">"%s agenta działa"</string>
     <string name="l_b0180962e790" formatted="false">"Hermes Conduit to niezależny klient, niepowiązany z firmą Nous Research ani przez nią niepopierany. © 2026 Hermes Conduit."</string>
+    <string name="l_b04f26e86bd0" formatted="false">"Niektórych wartości nie udało się zaktualizować, więc pokazują ostatni stan."</string>
     <string name="l_b0555bc229ec" formatted="false">"Oto czego potrzebujesz, aby połączyć Conduit przez sieć lokalną:"</string>
     <string name="l_b06792894d44" formatted="false">"Adres serwera"</string>
     <string name="l_b09bc0a0243c" formatted="false">"To, co Twoje automatyzacje zapisały dla Hermesa"</string>

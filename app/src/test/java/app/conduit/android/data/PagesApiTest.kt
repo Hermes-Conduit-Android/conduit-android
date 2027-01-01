@@ -3,6 +3,7 @@ package app.conduit.android.data
 import app.conduit.android.net.AuthMode
 import app.conduit.android.net.DashboardHttp
 import app.conduit.android.net.DashboardHttpException
+import app.conduit.android.ui.cards.cardState
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
@@ -254,5 +255,44 @@ class PagesApiTest {
             }
         }
         assertEquals(0, server.requestCount)
+    }
+
+    private val queue = """{"ok":true,"page":{"card":{"type":"composed","title":"Queue","sections":[{"items":[{"kind":"text","text":"12 minutes"}]}]},
+        "markdown":"12 minutes","markup":"<Card/>","filled":["wait"],"version":2,"refreshed_at":1790000000.5,"problems":["wait: no answer"]}}"""
+
+    @Test fun `a card page opens as its card and never as HTML`() = runBlocking {
+        answer("""{"page":{"id":"queue-1","title":"Queue","kind":"card","current":2,"versions":[{"n":1},{"n":2}]}}""")
+        answer(queue)
+        val page = api.open("queue-1")
+        assertEquals("12 minutes", page.card!!.card!!.sections.single().elements.single().text)
+        assertEquals(setOf("wait"), page.card!!.filled)
+        assertEquals(1790000000500, page.card!!.refreshedAtMs)
+        assertTrue(page.card!!.isStale)
+        next()
+        assertEquals("GET ${PagesApi.PATH}/queue-1/card?v=2&profile=work", next())
+        assertEquals(2, server.requestCount)
+    }
+
+    @Test fun `a card's live values are asked with how old they may be`() = runBlocking {
+        answer(queue)
+        api.refreshCard("queue-1", 300)
+        val request = server.takeRequest()
+        assertEquals("POST ${PagesApi.PATH}/queue-1/refresh?profile=work", "${request.method} ${request.path}")
+        assertEquals("""{"max_age":300}""", request.body.readUtf8())
+    }
+
+    @Test fun `what the user sets in a card page is the page's data, and a read-only version saves none`() = runBlocking {
+        val state = """[{"name":"people","number":4}]"""
+        answer("""{"data":{"card-state":$state}}""")
+        assertEquals("""{"queue":$state}""", api.cardState("queue-1", "queue", readOnly = false).read().toString())
+        next()
+        answer("{}")
+        val body = kotlinx.serialization.json.Json.parseToJsonElement("""{"key":"queue","state":$state}""") as kotlinx.serialization.json.JsonObject
+        assertTrue(api.cardState("queue-1", "queue", readOnly = false).save(body))
+        val saved = server.takeRequest()
+        assertEquals("PUT ${PagesApi.PATH}/queue-1/data/card-state?profile=work", "${saved.method} ${saved.path}")
+        assertEquals("""{"value":$state}""", saved.body.readUtf8())
+        assertTrue(api.cardState("queue-1", "queue", readOnly = true).save(body))
+        assertEquals(2, server.requestCount)
     }
 }

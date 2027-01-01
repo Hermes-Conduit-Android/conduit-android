@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -89,6 +90,7 @@ import app.conduit.android.launch.PageLink
 import app.conduit.android.launch.PageShortcuts
 import app.conduit.android.net.DashboardHttpException
 import app.conduit.android.net.dashboardErrorMessage
+import app.conduit.android.ui.cards.KeptCardView
 import app.conduit.android.ui.theme.ConduitColors
 import app.conduit.android.ui.theme.ConduitDropdownMenu
 import app.conduit.android.ui.theme.ConduitEmptyState
@@ -286,6 +288,12 @@ internal fun ConduitPageBlock(id: String, version: Int?, modifier: Modifier = Mo
                 home = home,
             )
         }
+        shown.card != null -> Column(modifier) {
+            KeptCardView(api, id, shown)
+            TextButton(onClick = { viewed = shown }) {
+                Text(tr("Open full screen"), color = ConduitColors.Accent, fontWeight = FontWeight.SemiBold)
+            }
+        }
         else -> PreviewPageCard(
             name = shown.title,
             html = shown.html,
@@ -387,8 +395,11 @@ private fun ShortcutFrame(onClose: () -> Unit, content: @Composable () -> Unit) 
     }
 }
 
-/** What a viewer reads next: [version], or null for the newest. A [picked] version can be changed while it is the newest. */
-private class PageRead(val version: Int?, val picked: Boolean = false)
+/**
+ * What a viewer reads next: [version], or null for the newest. A [picked] version can be changed while it is the
+ * newest. A [reload] was asked for, so a card's live values are asked now too.
+ */
+private class PageRead(val version: Int?, val picked: Boolean = false, val reload: Boolean = false)
 
 /**
  * A page full screen (iOS `PageViewerSheet`): pick another version, read it again, share its HTML, or list
@@ -423,7 +434,7 @@ internal fun PageViewer(
         failure = null
         shareFailed = false
         try {
-            val answer = api.open(id, wanted.version, editIfCurrent = wanted.picked)
+            val answer = api.open(id, wanted.version, editIfCurrent = wanted.picked, reload = wanted.reload)
             // A tap since then asked for something else, and this read is only cancelled with the next frame.
             if (read !== wanted) return@LaunchedEffect
             onPage(answer)
@@ -435,7 +446,7 @@ internal fun PageViewer(
         }
     }
     val failed = failure
-    val retry = { read = read?.let { PageRead(it.version, it.picked) } }
+    val retry = { read = read?.let { PageRead(it.version, it.picked, it.reload) } }
 
     ArtifactPageViewer(
         name = page.title,
@@ -448,7 +459,7 @@ internal fun PageViewer(
                 page = page,
                 home = home,
                 onPick = { read = PageRead(it, picked = true) },
-                onReload = { read = PageRead(page.version) },
+                onReload = { read = PageRead(page.version, reload = true) },
                 onShare = { shareFailed = !sharePage(context, page) },
                 onAllPages = stores?.let { { listing = true } },
             )
@@ -478,6 +489,14 @@ internal fun PageViewer(
                     modifier = Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding(),
                     actionLabel = tr("Try Again"),
                     onAction = retry,
+                )
+            }
+        } ?: page.card?.let {
+            {
+                KeptCardView(
+                    api, id, page,
+                    Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).navigationBarsPadding()
+                        .padding(ConduitSpacing.ScreenHorizontal),
                 )
             }
         },
@@ -527,7 +546,8 @@ private fun RowScope.PageActions(
                 onClick = { more = false; action() },
             )
             Action(tr("Reload"), Icons.Rounded.Refresh, onReload)
-            Action(tr("Share"), Icons.Rounded.Share, onShare)
+            // Share sends the page's HTML, which a card has none of.
+            if (page.card == null) Action(tr("Share"), Icons.Rounded.Share, onShare)
             home?.let { link ->
                 Action(tr("Add to home screen"), Icons.AutoMirrored.Rounded.AddToHomeScreen) {
                     val placed = PageShortcuts.pin(context, link, page.title)

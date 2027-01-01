@@ -119,6 +119,23 @@ object CardCode {
     fun saved(entries: JsonElement?): JsonObject =
         JsonObject((entries as? JsonArray).orEmpty().mapNotNull { raw -> named(raw)?.let { (name, type) -> name to (raw as JsonObject).getValue(type) } }.toMap())
 
+    /** [card] with its fields holding what the user typed in them, by field id. */
+    fun withFields(card: JsonObject, values: Map<String, String>): JsonObject {
+        val sections = card["sections"] as? JsonArray
+        if (values.isEmpty() || sections == null) return card
+        return JsonObject(
+            card + ("sections" to JsonArray(
+                sections.map { section ->
+                    val items = ((section as JsonObject)["items"] as? JsonArray).orEmpty().map { item ->
+                        val typed = (item as JsonObject).takeIf { it.string("kind") == "field" }?.string("id")?.let(values::get)
+                        if (typed == null) item else JsonObject(item + ("value" to JsonPrimitive(typed)))
+                    }
+                    JsonObject(section + ("items" to JsonArray(items)))
+                },
+            )),
+        )
+    }
+
     private fun named(raw: JsonElement): Pair<String, String>? {
         val entry = raw as? JsonObject ?: return null
         return (entry.string("name") ?: return null) to (ComposedCards.stateTypes.firstOrNull { it in entry } ?: return null)

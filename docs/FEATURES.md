@@ -1781,6 +1781,14 @@ no messages to Hermes. An older version, or
 one a reply names, is read-only: it shows the page's saved data but can't
 change it. Needs a Conduit plugin with the `pages` capability.
 
+A page can also be a card, kept from a chat or published by Hermes. It draws
+as the card it was: its fields and code work, and what you set is saved with
+the page. Values a tool gave it are asked again when it opens, every five
+minutes while it's open and when you tap **Reload**; one that can't be had
+stays as it was, and a line says so. Its buttons that send a message are left
+out, and so is **Share**. An older version is read-only. Needs a Conduit
+plugin with the `card-pages` capability.
+
 Tap a file on a Live Page to choose **Open**, **Save to Files** or
 **Share**. A page can check for `window.hermes.openFile` and call
 `window.hermes.openFile(path)` in a click handler. The path must match a

@@ -1014,6 +1014,7 @@
     <string name="l_56e3badc4e6c" formatted="false">"Yenile"</string>
     <string name="l_570ca56da9d4" formatted="false">"Profil açıklamaları"</string>
     <string name="l_57370ed37ab3" formatted="false">"Kalıcı olarak onayladığınız komut kalıpları, her satıra bir tane. Yeniden sorulması için bir satırı silin."</string>
+    <string name="l_575674b4e9e9" formatted="false">"Güncellendi %s"</string>
     <string name="l_5766019353da" formatted="false">"Bağlam %s"</string>
     <string name="l_579d7e74c922" formatted="false">"Kaldırılıyor…"</string>
     <string name="l_57e71f5c897d" formatted="false">"Ekranında seni bekliyor"</string>
@@ -2009,6 +2010,7 @@
     <string name="l_b013d0796330_one" formatted="false">"%s ajan çalışıyor"</string>
     <string name="l_b013d0796330_other" formatted="false">"%s ajan çalışıyor"</string>
     <string name="l_b0180962e790" formatted="false">"Hermes Conduit bağımsız bir istemcidir; Nous Research ile bağlantılı değildir ve Nous Research tarafından onaylanmamıştır. © 2026 Hermes Conduit."</string>
+    <string name="l_b04f26e86bd0" formatted="false">"Bazı değerler güncellenemedi, son hâlleriyle gösteriliyor."</string>
     <string name="l_b0555bc229ec" formatted="false">"Conduit'i yerel ağınız üzerinden bağlamak için gerekenler:"</string>
     <string name="l_b06792894d44" formatted="false">"Sunucu adresi"</string>
     <string name="l_b09bc0a0243c" formatted="false">"Otomasyonlarınızın Hermes için kaydettikleri"</string>

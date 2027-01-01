@@ -126,6 +126,9 @@ data class CardActions(
     val checklists: ChecklistSync? = null,
     /** Where an interactive card keeps its state; null starts it from the card's own values each time. */
     val cardState: CardStateAccess? = null,
+
+    /** False on a card kept as a page, which has no chat for a send to go to (`RichCardActionContext.sends`). */
+    val sends: Boolean = true,
     /**
      * Where a button's tap runs, so it finishes after its row scrolls away or
      * its tab is switched (iOS runs it in a task of its own). Null runs it in

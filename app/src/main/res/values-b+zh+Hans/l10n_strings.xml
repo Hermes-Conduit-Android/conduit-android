@@ -1256,6 +1256,7 @@
     <string name="l_570ca56da9d4" formatted="false">"配置描述"</string>
     <string name="l_57370ed37ab3" formatted="false">"你已永久批准的命令模式，每行一个。删除某一行后会再次询问。"</string>
     <string name="l_5750be930703" formatted="false">"有可用版本 %s"</string>
+    <string name="l_575674b4e9e9" formatted="false">"更新于 %s"</string>
     <string name="l_5766019353da" formatted="false">"上下文 %s"</string>
     <string name="l_5770ae4dd400" formatted="false">"请先连接到 Hermes 才能使用群聊。"</string>
     <string name="l_579d7e74c922" formatted="false">"正在移除…"</string>
@@ -2504,6 +2505,7 @@
     <string name="l_afea59a3523b" formatted="false">"后台进程已完成"</string>
     <string name="l_b013d0796330_other" formatted="false">"%s 个代理正在运行"</string>
     <string name="l_b0180962e790" formatted="false">"Hermes Conduit 为独立客户端，与 Nous Research 无关联，亦未获其认可。© 2026 Hermes Conduit。"</string>
+    <string name="l_b04f26e86bd0" formatted="false">"部分数值无法更新，仍显示上次的内容。"</string>
     <string name="l_b0555bc229ec" formatted="false">"在本地网络中连接 Conduit 所需的内容如下："</string>
     <string name="l_b06792894d44" formatted="false">"服务器地址"</string>
     <string name="l_b09bc0a0243c" formatted="false">"你的自动化为 Hermes 记录的内容"</string>

@@ -106,33 +106,42 @@ import kotlinx.coroutines.launch
 fun ComposedCardView(
     card: ComposedCard,
     runtime: CardRuntimeHost = CardRuntime.get(LocalContext.current),
+    /** Carries what the user did from one card to the one it changes into; null for a card that stays as it is. */
+    growth: CardGrowth? = null,
+    /** The state values a tool's answer gives it. */
+    filled: Set<String> = emptySet(),
 ) {
     val actions = LocalCardActions.current
     val chat = actions?.chat.orEmpty()
     val values = remember(card, chat) {
         mutableStateMapOf<String, String>().also { map ->
             ComposedFieldMemory.shared.kept(card, chat)?.let { map.putAll(it.values) }
+            growth?.let { map.putAll(it.values) }
             for (field in card.fields) if (map[field.id] == null) map[field.id] = field.startingValue
         }
     }
     var open by remember(card, chat) {
-        mutableStateOf(ComposedFieldMemory.shared.kept(card, chat)?.open ?: false)
+        mutableStateOf(growth?.open == true || ComposedFieldMemory.shared.kept(card, chat)?.open == true)
     }
     // A board's tabs draw one card at a time, so a tab switch remounts this
     // view: what was typed and folded is kept for when it's back.
-    fun keepValues() = ComposedFieldMemory.shared.keep(card, chat, values.toMap(), open)
+    fun keepValues() {
+        growth?.values = values.toMap()
+        growth?.open = open
+        ComposedFieldMemory.shared.keep(card, chat, values.toMap(), open)
+    }
 
     // A card with state or code runs it: what it draws shows, each field
     // move reaches it, and its run buttons work.
     val cardState = actions?.cardState
-    val program = remember(card, chat, cardState) {
-        if (card.runsCode) CardProgram(card, cardState, runtime) else null
+    val program = remember(card, chat, cardState, filled) {
+        if (card.runsCode) CardProgram(card, cardState, runtime, growth = growth, filled = filled) else null
     }
     DisposableEffect(program) {
         program?.start()
         onDispose { program?.end() }
     }
-    val drawn = program?.drawn ?: card
+    val drawn = program?.let { it.drawn ?: growth?.drawn } ?: card
     // What the code drew shows in each field the user isn't moving now.
     LaunchedEffect(program, program?.answers) {
         if (program == null || !program.running) return@LaunchedEffect
@@ -154,7 +163,8 @@ fun ComposedCardView(
                 if (written == null) program.hold(field.id) else program.change(path, field.id, written)
             }
         },
-        onRun = program?.takeIf { it.running }?.let { it::run },
+        // A tap while the next card starts waits for its code.
+        onRun = program?.takeIf { it.running || (!it.stopped && growth?.drawn != null) }?.let { it::run },
     )
     CardFrame(title = drawn.title, source = drawn.source) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -753,8 +763,7 @@ internal fun ComposedButtonRow(
         when (button.action) {
             CardButtonAction.Open -> button.opensOnThisPhone
             CardButtonAction.Copy -> true
-            CardButtonAction.Send -> actions != null
-            CardButtonAction.Tap -> actions != null
+            CardButtonAction.Send, CardButtonAction.Tap -> actions?.sends == true
             CardButtonAction.Run -> true
         }
     }

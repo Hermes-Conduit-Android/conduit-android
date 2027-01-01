@@ -570,4 +570,43 @@ class PagesUiTest {
         composeRule.onNodeWithText("Share").assertIsDisplayed()
     }
 
+
+    private fun card(text: String, problems: String = "") = MockResponse().setBody(
+        """{"page":{"card":{"type":"composed","title":"Queue","sections":[{"items":[{"kind":"text","text":"$text"},
+            {"kind":"button","label":"Ask again","action":"send","target":"Ask again"},
+            {"kind":"button","label":"Copy it","action":"copy","target":"$text"}]}]},
+            "markdown":"$text","filled":["wait"],"version":2,"refreshed_at":1790000000,"problems":[$problems]}}""",
+    )
+
+    @Test fun `a card page in a reply is the card itself, with its values asked again`() {
+        answers["GET /queue-1"] = MockResponse().setBody("""{"page":{"id":"queue-1","title":"Queue","kind":"card","current":2}}""")
+        answers["GET /queue-1/card?v=2"] = card("12 minutes")
+        answers["POST /queue-1/refresh"] = card("9 minutes")
+        composeRule.setContent {
+            CompositionLocalProvider(LocalPages provides api) { MarkdownContent("::page{id=\"queue-1\"}") }
+        }
+        waitFor("9 minutes")
+        composeRule.onNodeWithText("Copy it").assertExists()
+        composeRule.onNodeWithText("Ask again").assertDoesNotExist()
+
+        answers["POST /queue-1/refresh"] = card("9 minutes", "\"wait: no answer\"")
+        composeRule.onNodeWithText("Open full screen").performClick()
+        waitFor("Some values couldn’t be updated")
+        composeRule.onNodeWithText("Done").assertExists()
+        composeRule.onNodeWithContentDescription("More").performClick()
+        composeRule.onNodeWithText("Share").assertDoesNotExist()
+        composeRule.onNodeWithText("Reload").assertExists()
+        assertTrue(requests.none { "/html" in it })
+    }
+
+    @Test fun `a named version of a card page asks for no new values`() {
+        answers["GET /queue-1"] = MockResponse().setBody("""{"page":{"id":"queue-1","title":"Queue","kind":"card","current":2,"versions":[{"n":1},{"n":2}]}}""")
+        answers["GET /queue-1/card?v=1"] = card("Yesterday")
+        composeRule.setContent {
+            CompositionLocalProvider(LocalPages provides api) { MarkdownContent("::page{id=\"queue-1\" v=\"1\"}") }
+        }
+        waitFor("Yesterday")
+        composeRule.waitForIdle()
+        assertTrue(requests.none { "refresh" in it })
+    }
 }

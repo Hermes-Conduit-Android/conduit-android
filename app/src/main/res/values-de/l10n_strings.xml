@@ -1014,6 +1014,7 @@
     <string name="l_56e3badc4e6c" formatted="false">"Aktualisieren"</string>
     <string name="l_570ca56da9d4" formatted="false">"Profilbeschreibungen"</string>
     <string name="l_57370ed37ab3" formatted="false">"Befehlsmuster, die du dauerhaft freigegeben hast, eines pro Zeile. Entferne eine Zeile, um wieder gefragt zu werden."</string>
+    <string name="l_575674b4e9e9" formatted="false">"Aktualisiert %s"</string>
     <string name="l_5766019353da" formatted="false">"Kontext %s"</string>
     <string name="l_579d7e74c922" formatted="false">"Wird entfernt …"</string>
     <string name="l_57e71f5c897d" formatted="false">"Braucht dich auf seinem Bildschirm"</string>
@@ -2009,6 +2010,7 @@
     <string name="l_b013d0796330_one" formatted="false">"%s Agent läuft"</string>
     <string name="l_b013d0796330_other" formatted="false">"%s Agenten laufen"</string>
     <string name="l_b0180962e790" formatted="false">"Hermes Conduit ist ein unabhängiger Client, der weder mit Nous Research verbunden ist noch von Nous Research unterstützt wird. © 2026 Hermes Conduit."</string>
+    <string name="l_b04f26e86bd0" formatted="false">"Einige Werte konnten nicht aktualisiert werden und zeigen den letzten Stand."</string>
     <string name="l_b0555bc229ec" formatted="false">"Das brauchst du, um Conduit über dein lokales Netzwerk zu verbinden:"</string>
     <string name="l_b06792894d44" formatted="false">"Serveradresse"</string>
     <string name="l_b09bc0a0243c" formatted="false">"Was deine Automationen für Hermes protokolliert haben"</string>
