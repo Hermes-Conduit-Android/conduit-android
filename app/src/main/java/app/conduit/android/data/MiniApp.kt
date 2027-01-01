@@ -123,6 +123,7 @@ enum class MiniAppFeature(
     OPEN("open"),
     PRINT("print"),
     PIP("pip"),
+    SCREENSHOT("screenshot", sharesData = true),
     ;
 
     /** What the user allows, in the question and next to its switch in Settings. */
@@ -152,6 +153,7 @@ enum class MiniAppFeature(
         OPEN -> tr("Open links and Settings screens")
         PRINT -> tr("Print the page")
         PIP -> tr("Show in a small window")
+        SCREENSHOT -> tr("See what's on the screen")
     }
 
     companion object {
@@ -178,6 +180,8 @@ object MiniAppLimits {
     const val MAX_REMINDER_ID = 32
     const val MAX_REMINDER_AHEAD_MS = 366L * 24 * 60 * 60 * 1000
     const val MAX_NOTIFICATIONS_READ = 50
+    /** The longest side of the picture a mini app may take of the screen, in pixels. */
+    const val MAX_SCREENSHOT_SIDE = 1280
 }
 
 object MiniAppParse {

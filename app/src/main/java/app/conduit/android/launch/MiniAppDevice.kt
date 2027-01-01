@@ -9,9 +9,12 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.location.Location
+import android.media.projection.MediaProjectionConfig
+import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.util.Base64
 import android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
 import android.webkit.PermissionRequest
 import android.webkit.WebView
@@ -85,6 +88,7 @@ class MiniAppDevice(
     private var androidAnswer: CancellableContinuation<Unit>? = null
     private var scanned: CancellableContinuation<String?>? = null
     private var confirmAnswer: CancellableContinuation<Boolean>? = null
+    private var screenAnswer: CancellableContinuation<Pair<Int, Intent>?>? = null
     private var leaving: Job? = null
 
     init {
@@ -193,6 +197,8 @@ class MiniAppDevice(
     fun reset() {
         calls.coroutineContext.cancelChildren()
         confirmAnswer = null
+        screenAnswer = null
+        MiniAppScreen.reset()
         end(running.toList())
         capture.reset()
         speech.release()
@@ -220,6 +226,13 @@ class MiniAppDevice(
     fun onConfirmed(resultCode: Int) {
         confirmAnswer?.takeIf { it.isActive }?.resume(resultCode == Activity.RESULT_OK)
         confirmAnswer = null
+    }
+
+    /** Android's screen-capture question closed: the grant it gave, or null when the user declined. */
+    fun onScreenConsent(resultCode: Int, data: Intent?) {
+        val grant = if (resultCode == Activity.RESULT_OK && data != null) resultCode to data else null
+        screenAnswer?.takeIf { it.isActive }?.resume(grant)
+        screenAnswer = null
     }
 
     /** The scanner closed, with the code it read. */
@@ -429,7 +442,7 @@ class MiniAppDevice(
         MiniAppFeature.REMIND, MiniAppFeature.REFRESH, MiniAppFeature.FULL_SCREEN,
         MiniAppFeature.READ_NOTIFICATIONS, MiniAppFeature.DND,
         MiniAppFeature.CONFIRM, MiniAppFeature.VOLUME, MiniAppFeature.BATTERY, MiniAppFeature.OPEN,
-        MiniAppFeature.PRINT, MiniAppFeature.PIP,
+        MiniAppFeature.PRINT, MiniAppFeature.PIP, MiniAppFeature.SCREENSHOT,
         -> error("$feature isn't started here")
     }
 
@@ -454,7 +467,43 @@ class MiniAppDevice(
         MiniAppFeature.OPEN -> controls.open(options)
         MiniAppFeature.PRINT -> controls.print(options)
         MiniAppFeature.PIP -> controls.pip(options)
+        MiniAppFeature.SCREENSHOT -> screenshot()
         else -> null
+    }
+
+    /**
+     * Asks Android's own screen-capture question (asked every time; the grant is single-use) and gives one frame:
+     * `{ width, height, image }` with a PNG data URL, or null when the user declines. Reading the frame is
+     * [MiniAppScreenService]'s, as Android 14 and newer require a `mediaProjection` foreground service.
+     */
+    private suspend fun screenshot(): JSONObject? {
+        val manager = activity.getSystemService(MediaProjectionManager::class.java)
+            ?: throw MiniAppRefusal(tr("This phone can't capture the screen"))
+        if (screenAnswer != null) throw MiniAppRefusal(tr("Already asking"))
+        // Android 14 offers one app first, which would open it over this app: only the whole screen is asked for.
+        val consent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            manager.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())
+        } else {
+            manager.createScreenCaptureIntent()
+        }
+        val grant = suspendCancellableCoroutine<Pair<Int, Intent>?> { answer ->
+            screenAnswer = answer
+            try {
+                @Suppress("DEPRECATION")
+                activity.startActivityForResult(consent, REQUEST_SCREEN)
+            } catch (_: ActivityNotFoundException) {
+                screenAnswer = null
+                if (answer.isActive) answer.resume(null)
+            }
+        } ?: return null
+        // Taken back while Android's question was up: no picture.
+        lost(MiniAppFeature.SCREENSHOT)?.let { throw MiniAppRefusal(it) }
+        val shot = MiniAppScreen.capture(activity, grant.first, grant.second)
+            ?: throw MiniAppRefusal(tr("Conduit couldn't capture the screen. Try again."))
+        return JSONObject()
+            .put("width", shot.width)
+            .put("height", shot.height)
+            .put("image", "data:image/png;base64," + Base64.encodeToString(shot.png, Base64.NO_WRAP))
     }
 
     /** Asks for the phone's screen lock (fingerprint, face, PIN or pattern) and gives only the yes or no. */
@@ -485,6 +534,7 @@ class MiniAppDevice(
         const val REQUEST_PERMISSION = 3
         const val REQUEST_SCAN = 4
         const val REQUEST_CONFIRM = 8
+        const val REQUEST_SCREEN = 10
         private const val ALLOW_DELAY_MS = 500L
         private const val MIN_BRIGHTNESS = 0.05
         private const val MAX_WATCHES = 8
@@ -513,7 +563,7 @@ class MiniAppDevice(
         /** One-off calls the open app makes itself, which need its activity rather than a background context. */
         private val ONCE = setOf(
             MiniAppFeature.CONFIRM, MiniAppFeature.VOLUME, MiniAppFeature.BATTERY,
-            MiniAppFeature.OPEN, MiniAppFeature.PRINT, MiniAppFeature.PIP,
+            MiniAppFeature.OPEN, MiniAppFeature.PRINT, MiniAppFeature.PIP, MiniAppFeature.SCREENSHOT,
         )
 
         /** Notifications that may ask for a full-screen alert as well. */
