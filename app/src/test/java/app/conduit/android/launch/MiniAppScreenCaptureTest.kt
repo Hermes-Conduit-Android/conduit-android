@@ -36,6 +36,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowActivity
 import org.robolectric.shadows.ShadowDialog
 import org.robolectric.util.ReflectionHelpers
 
@@ -95,12 +96,30 @@ class MiniAppScreenCaptureTest {
         question!!.getButton(button).performClick()
     }
 
-    private fun askForAPicture(activity: MiniAppActivity): android.content.Intent {
+    /** The next activity the app starts for a result; reading it takes it off the queue. */
+    private fun startedForResult(activity: MiniAppActivity): ShadowActivity.IntentForResult {
+        repeat(500) {
+            shadowOf(Looper.getMainLooper()).idle()
+            shadowOf(activity).nextStartedActivityForResult?.let { return it }
+            Thread.sleep(10)
+        }
+        throw AssertionError("nothing started in 5 s")
+    }
+
+    /** The next service Conduit starts; reading it takes it off the queue. */
+    private fun startedService(): android.content.Intent {
+        repeat(500) {
+            shadowOf(Looper.getMainLooper()).idle()
+            shadowOf(app).nextStartedService?.let { return it }
+            Thread.sleep(10)
+        }
+        throw AssertionError("no service started in 5 s")
+    }
+
+    /** Asks for a picture when the app is already allowed, and gives Android's question. */
+    private fun askForAPicture(activity: MiniAppActivity): ShadowActivity.IntentForResult {
         activity.page("""{"id":"1","device":"screenshot"}""")
-        waitUntil { question != null }
-        answer(AlertDialog.BUTTON_POSITIVE)
-        waitUntil { shadowOf(activity).nextStartedActivityForResult != null }
-        return shadowOf(activity).nextStartedActivityForResult.intent
+        return startedForResult(activity)
     }
 
     // ---- the yes, the question, the picture
@@ -113,15 +132,13 @@ class MiniAppScreenCaptureTest {
         assertEquals("Allow “Timer” to do this?", shadowOf(question).title)
         assertEquals("See what's on the screen\n\nThe app can send what it gets to the internet.", shadowOf(question).message)
         answer(AlertDialog.BUTTON_POSITIVE)
-        waitUntil { shadowOf(activity).nextStartedActivityForResult != null }
-        val started = shadowOf(activity).nextStartedActivityForResult
+        val started = startedForResult(activity)
         assertEquals(MiniAppDevice.REQUEST_SCREEN, started.requestCode)
         assertEquals(mapOf("screenshot" to true), saved.permissions)
         assertNull("no service before Android says yes", shadowOf(app).nextStartedService)
 
         shadowOf(activity).receiveResult(started.intent, Activity.RESULT_OK, Intent())
-        waitUntil { shadowOf(app).nextStartedService != null }
-        val service = shadowOf(app).nextStartedService
+        val service = startedService()
         assertEquals(MiniAppScreenService::class.java.name, service.component?.className)
 
         val png = byteArrayOf(1, 2, 3, 4)
@@ -138,7 +155,7 @@ class MiniAppScreenCaptureTest {
     fun theConsentAsksForTheWholeScreenAndNotForOneApp() {
         val activity = runningApp()
         allow(MiniAppFeature.SCREENSHOT)
-        val consent = askForAPicture(activity)
+        val consent = askForAPicture(activity).intent
         val wholeScreen = app.getSystemService(MediaProjectionManager::class.java)
             .createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())
         val key = wholeScreen.extras!!.keySet().single()
@@ -152,7 +169,7 @@ class MiniAppScreenCaptureTest {
     fun decliningAndroidsQuestionGivesNullAndReadsNoFrame() {
         val activity = runningApp()
         allow(MiniAppFeature.SCREENSHOT)
-        val consent = askForAPicture(activity)
+        val consent = askForAPicture(activity).intent
         shadowOf(activity).receiveResult(consent, Activity.RESULT_CANCELED, null)
         waitUntil { replies.size == 1 }
         assertTrue(replies.single().getBoolean("ok"))
@@ -164,9 +181,9 @@ class MiniAppScreenCaptureTest {
     fun aFrameThatCantBeReadSaysSoInPlainWords() {
         val activity = runningApp()
         allow(MiniAppFeature.SCREENSHOT)
-        val consent = askForAPicture(activity)
+        val consent = askForAPicture(activity).intent
         shadowOf(activity).receiveResult(consent, Activity.RESULT_OK, Intent())
-        waitUntil { shadowOf(app).nextStartedService != null }
+        startedService()
         MiniAppScreen.delivered(null)
         waitUntil { replies.size == 1 }
         assertFalse(replies.single().getBoolean("ok"))
@@ -203,7 +220,7 @@ class MiniAppScreenCaptureTest {
     fun takingTheSwitchBackWhileAndroidsQuestionIsUpGivesNoPicture() {
         val activity = runningApp()
         allow(MiniAppFeature.SCREENSHOT)
-        val consent = askForAPicture(activity)
+        val consent = askForAPicture(activity).intent
         MiniAppStore.setPermission(context, "timer", saved.instance, MiniAppFeature.SCREENSHOT, false)
         shadowOf(activity).receiveResult(consent, Activity.RESULT_OK, Intent())
         waitUntil { replies.size == 1 }
@@ -227,8 +244,9 @@ class MiniAppScreenCaptureTest {
     fun aRemovedAppTakesNoPicture() {
         val activity = runningApp()
         allow(MiniAppFeature.SCREENSHOT)
-        MiniAppStore.delete(context, "timer")
-        activity.page("""{"id":"1","device":"screenshot"}""")
+        val old = saved
+        assertTrue(MiniAppActivity.remove(context, old))
+        activity.page("""{"id":"1","device":"screenshot"}""", app = old)
         waitUntil { replies.size == 1 }
         assertFalse(replies.single().getBoolean("ok"))
         assertEquals("This app was removed", replies.single().getString("text"))
@@ -257,5 +275,6 @@ class MiniAppScreenCaptureTest {
         assertFalse(replies.single().getBoolean("ok"))
         assertEquals("Already asking", replies.single().getString("text"))
         assertNotNull(consent)
+        shadowOf(activity).receiveResult(consent.intent, Activity.RESULT_CANCELED, null)
     }
 }
