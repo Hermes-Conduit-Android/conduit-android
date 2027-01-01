@@ -84,7 +84,8 @@ class MiniAppUsageTest {
 
     private fun used(packageName: String, ms: Long, lastUsed: Long) {
         val now = System.currentTimeMillis()
-        val stats = UsageStats()
+        // The no-argument constructor is hidden from the SDK stubs but there at run time.
+        val stats = UsageStats::class.java.getDeclaredConstructor().newInstance()
         ReflectionHelpers.setField(stats, "mPackageName", packageName)
         ReflectionHelpers.setField(stats, "mBeginTimeStamp", now - 3_600_000)
         ReflectionHelpers.setField(stats, "mEndTimeStamp", now)
