@@ -116,7 +116,7 @@ class MiniAppDevice(
             }
             if (feature in ONCE) {
                 val value = try {
-                    once(feature, options)
+                    once(feature, api, options)
                 } catch (e: MiniAppRefusal) {
                     return@launch reply(failure(call, e.message.orEmpty()))
                 }
@@ -429,7 +429,7 @@ class MiniAppDevice(
         MiniAppFeature.REMIND, MiniAppFeature.REFRESH, MiniAppFeature.FULL_SCREEN,
         MiniAppFeature.READ_NOTIFICATIONS, MiniAppFeature.DND,
         MiniAppFeature.CONFIRM, MiniAppFeature.VOLUME, MiniAppFeature.BATTERY, MiniAppFeature.OPEN,
-        MiniAppFeature.PRINT, MiniAppFeature.PIP,
+        MiniAppFeature.PRINT, MiniAppFeature.PIP, MiniAppFeature.ALARM,
         -> error("$feature isn't started here")
     }
 
@@ -447,13 +447,14 @@ class MiniAppDevice(
     }
 
     /** What a feature in [ONCE] gives back: a code, a yes or no, or what the phone said. */
-    private suspend fun once(feature: MiniAppFeature, options: JSONObject): Any? = when (feature) {
+    private suspend fun once(feature: MiniAppFeature, api: String, options: JSONObject): Any? = when (feature) {
         MiniAppFeature.CONFIRM -> confirmIdentity()
         MiniAppFeature.VOLUME -> controls.volume(options)
         MiniAppFeature.BATTERY -> controls.battery()
         MiniAppFeature.OPEN -> controls.open(options)
         MiniAppFeature.PRINT -> controls.print(options)
         MiniAppFeature.PIP -> controls.pip(options)
+        MiniAppFeature.ALARM -> if (api == "timer") controls.timer(options) else controls.alarm(options)
         else -> null
     }
 
@@ -513,7 +514,7 @@ class MiniAppDevice(
         /** One-off calls the open app makes itself, which need its activity rather than a background context. */
         private val ONCE = setOf(
             MiniAppFeature.CONFIRM, MiniAppFeature.VOLUME, MiniAppFeature.BATTERY,
-            MiniAppFeature.OPEN, MiniAppFeature.PRINT, MiniAppFeature.PIP,
+            MiniAppFeature.OPEN, MiniAppFeature.PRINT, MiniAppFeature.PIP, MiniAppFeature.ALARM,
         )
 
         /** Notifications that may ask for a full-screen alert as well. */

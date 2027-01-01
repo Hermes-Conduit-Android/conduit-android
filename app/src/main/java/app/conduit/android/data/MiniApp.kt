@@ -123,6 +123,7 @@ enum class MiniAppFeature(
     OPEN("open"),
     PRINT("print"),
     PIP("pip"),
+    ALARM("alarm", api = listOf("alarm", "timer")),
     ;
 
     /** What the user allows, in the question and next to its switch in Settings. */
@@ -152,6 +153,7 @@ enum class MiniAppFeature(
         OPEN -> tr("Open links and Settings screens")
         PRINT -> tr("Print the page")
         PIP -> tr("Show in a small window")
+        ALARM -> tr("Set alarms and timers in the Clock app")
     }
 
     companion object {
