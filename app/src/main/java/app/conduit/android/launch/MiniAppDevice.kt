@@ -429,7 +429,7 @@ class MiniAppDevice(
         MiniAppFeature.REMIND, MiniAppFeature.REFRESH, MiniAppFeature.FULL_SCREEN,
         MiniAppFeature.READ_NOTIFICATIONS, MiniAppFeature.DND,
         MiniAppFeature.CONFIRM, MiniAppFeature.VOLUME, MiniAppFeature.BATTERY, MiniAppFeature.OPEN,
-        MiniAppFeature.PRINT, MiniAppFeature.PIP,
+        MiniAppFeature.PRINT, MiniAppFeature.PIP, MiniAppFeature.SHARE,
         -> error("$feature isn't started here")
     }
 
@@ -507,7 +507,7 @@ class MiniAppDevice(
         /** Features whose call is done in one go rather than started and stopped (MiniAppActions). */
         private val ONE_OFF = setOf(
             MiniAppFeature.NOTIFY, MiniAppFeature.REMIND, MiniAppFeature.REFRESH,
-            MiniAppFeature.READ_NOTIFICATIONS, MiniAppFeature.DND,
+            MiniAppFeature.READ_NOTIFICATIONS, MiniAppFeature.DND, MiniAppFeature.SHARE,
         )
 
         /** One-off calls the open app makes itself, which need its activity rather than a background context. */

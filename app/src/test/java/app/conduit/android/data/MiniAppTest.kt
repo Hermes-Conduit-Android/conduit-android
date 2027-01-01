@@ -168,7 +168,7 @@ class MiniAppTest {
     @Test
     fun thePageLearnsWhatThisPhoneLacks() {
         val all = MiniAppParse.withBridge("<p>x</p>", "B")
-        val features = "['brightness','scan','notify','remind','refresh','background','foreground','fullScreen','overlay','readNotifications','dnd','speak','listen','confirm','rotate','volume','battery','torch','open','print','pip']"
+        val features = "['brightness','scan','notify','remind','refresh','background','foreground','fullScreen','overlay','readNotifications','dnd','speak','listen','confirm','rotate','volume','battery','torch','open','print','pip','share']"
         assertTrue("f=$features,no=[]" in all)
         assertFalse("delete window.BarcodeDetector" in all)
         val less = MiniAppParse.withBridge("<p>x</p>", "B", lacking = setOf(MiniAppFeature.SCAN), barcodeDetector = false)
@@ -184,7 +184,7 @@ class MiniAppTest {
                 "['cancelReminder','remind'],['refresh','refresh'],['cancelRefresh','refresh'],['background','background'],['foreground','foreground']," +
                 "['overlay','overlay'],['notifications','readNotifications'],['dnd','dnd']," +
                 "['speak','speak'],['listen','listen'],['confirm','confirm'],['rotate','rotate'],['volume','volume']," +
-                "['battery','battery'],['torch','torch'],['open','open'],['print','print'],['pip','pip']];" in page,
+                "['battery','battery'],['torch','torch'],['open','open'],['print','print'],['pip','pip'],['share','share']];" in page,
         )
         assertEquals(MiniAppFeature.NOTIFY, MiniAppFeature.forApi("notify"))
         assertEquals(MiniAppFeature.NOTIFY, MiniAppFeature.forApi("dismiss"))
@@ -194,6 +194,7 @@ class MiniAppTest {
         assertNull(MiniAppFeature.forApi("camera"))
         assertNull(MiniAppFeature.forApi("fullScreen"))
         assertNull(MiniAppFeature.forApi("nonexistent"))
+        assertEquals(MiniAppFeature.SHARE, MiniAppFeature.forApi("share"))
         // The geolocation shim reaches the location features by these names.
         assertEquals(MiniAppFeature.READ_NOTIFICATIONS, MiniAppFeature.forApi("notifications"))
         assertEquals(MiniAppFeature.DND, MiniAppFeature.forApi("dnd"))

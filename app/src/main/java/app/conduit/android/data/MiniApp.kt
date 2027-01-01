@@ -123,6 +123,7 @@ enum class MiniAppFeature(
     OPEN("open"),
     PRINT("print"),
     PIP("pip"),
+    SHARE("share"),
     ;
 
     /** What the user allows, in the question and next to its switch in Settings. */
@@ -152,6 +153,7 @@ enum class MiniAppFeature(
         OPEN -> tr("Open links and Settings screens")
         PRINT -> tr("Print the page")
         PIP -> tr("Show in a small window")
+        SHARE -> tr("Share files with other apps")
     }
 
     companion object {
@@ -178,6 +180,8 @@ object MiniAppLimits {
     const val MAX_REMINDER_ID = 32
     const val MAX_REMINDER_AHEAD_MS = 366L * 24 * 60 * 60 * 1000
     const val MAX_NOTIFICATIONS_READ = 50
+    /** Most characters a page may put in one shared file. */
+    const val MAX_SHARE_CHARS = 100_000
 }
 
 object MiniAppParse {
