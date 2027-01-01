@@ -984,6 +984,12 @@ too, each asked for by name:
 - `hermes.device.print({ name })` opens Android's print dialog for the page.
   `hermes.device.pip({ aspect })` shows the app in a small floating window
   over other apps (Android 8 and newer; the phone's settings can turn it off).
+- `hermes.device.apps()` lists the apps installed on the phone: `label`,
+  `package` and `launchable` (whether it has an icon to open), those first.
+  It needs the `QUERY_ALL_PACKAGES` permission. `hermes.device.uninstall({ package })`
+  opens Android's own uninstall question for one, and gives `true` when that
+  app is gone afterwards; Android asks the user to confirm every uninstall.
+  It needs `REQUEST_DELETE_PACKAGES`, and Conduit can't uninstall itself.
 
 `element.requestFullscreen()` fills the screen with a video or any other
 element after a tap on the app; Back, or the page's `document.exitFullscreen()`,

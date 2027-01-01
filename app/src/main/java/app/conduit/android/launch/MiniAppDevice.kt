@@ -85,6 +85,8 @@ class MiniAppDevice(
     private var androidAnswer: CancellableContinuation<Unit>? = null
     private var scanned: CancellableContinuation<String?>? = null
     private var confirmAnswer: CancellableContinuation<Boolean>? = null
+    private var uninstallAnswer: CancellableContinuation<Boolean>? = null
+    private var uninstalling: String? = null
     private var leaving: Job? = null
 
     init {
@@ -193,6 +195,8 @@ class MiniAppDevice(
     fun reset() {
         calls.coroutineContext.cancelChildren()
         confirmAnswer = null
+        uninstallAnswer = null
+        uninstalling = null
         end(running.toList())
         capture.reset()
         speech.release()
@@ -220,6 +224,14 @@ class MiniAppDevice(
     fun onConfirmed(resultCode: Int) {
         confirmAnswer?.takeIf { it.isActive }?.resume(resultCode == Activity.RESULT_OK)
         confirmAnswer = null
+    }
+
+    /** Android's uninstall question closed: true when the app the page named is gone. */
+    fun onUninstalled() {
+        val gone = uninstalling?.let { !MiniAppApps.installed(activity, it) } ?: false
+        uninstalling = null
+        uninstallAnswer?.takeIf { it.isActive }?.resume(gone)
+        uninstallAnswer = null
     }
 
     /** The scanner closed, with the code it read. */
@@ -429,7 +441,7 @@ class MiniAppDevice(
         MiniAppFeature.REMIND, MiniAppFeature.REFRESH, MiniAppFeature.FULL_SCREEN,
         MiniAppFeature.READ_NOTIFICATIONS, MiniAppFeature.DND,
         MiniAppFeature.CONFIRM, MiniAppFeature.VOLUME, MiniAppFeature.BATTERY, MiniAppFeature.OPEN,
-        MiniAppFeature.PRINT, MiniAppFeature.PIP,
+        MiniAppFeature.PRINT, MiniAppFeature.PIP, MiniAppFeature.APPS, MiniAppFeature.UNINSTALL,
         -> error("$feature isn't started here")
     }
 
@@ -454,7 +466,27 @@ class MiniAppDevice(
         MiniAppFeature.OPEN -> controls.open(options)
         MiniAppFeature.PRINT -> controls.print(options)
         MiniAppFeature.PIP -> controls.pip(options)
+        MiniAppFeature.APPS -> MiniAppApps(activity).list()
+        MiniAppFeature.UNINSTALL -> uninstall(options)
         else -> null
+    }
+
+    /** Android's own uninstall question for [options] `package`; true when that app is gone afterwards. */
+    @Suppress("DEPRECATION")
+    private suspend fun uninstall(options: JSONObject): Boolean {
+        val (name, intent) = MiniAppApps(activity).uninstall(options)
+        if (uninstallAnswer != null) throw MiniAppRefusal(tr("Already asking"))
+        return suspendCancellableCoroutine { answer ->
+            uninstallAnswer = answer
+            uninstalling = name
+            try {
+                activity.startActivityForResult(intent, REQUEST_UNINSTALL)
+            } catch (_: ActivityNotFoundException) {
+                uninstallAnswer = null
+                uninstalling = null
+                if (answer.isActive) answer.resume(false)
+            }
+        }
     }
 
     /** Asks for the phone's screen lock (fingerprint, face, PIN or pattern) and gives only the yes or no. */
@@ -485,6 +517,7 @@ class MiniAppDevice(
         const val REQUEST_PERMISSION = 3
         const val REQUEST_SCAN = 4
         const val REQUEST_CONFIRM = 8
+        const val REQUEST_UNINSTALL = 9
         private const val ALLOW_DELAY_MS = 500L
         private const val MIN_BRIGHTNESS = 0.05
         private const val MAX_WATCHES = 8
@@ -514,6 +547,7 @@ class MiniAppDevice(
         private val ONCE = setOf(
             MiniAppFeature.CONFIRM, MiniAppFeature.VOLUME, MiniAppFeature.BATTERY,
             MiniAppFeature.OPEN, MiniAppFeature.PRINT, MiniAppFeature.PIP,
+            MiniAppFeature.APPS, MiniAppFeature.UNINSTALL,
         )
 
         /** Notifications that may ask for a full-screen alert as well. */

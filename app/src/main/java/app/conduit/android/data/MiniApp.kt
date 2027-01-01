@@ -123,6 +123,8 @@ enum class MiniAppFeature(
     OPEN("open"),
     PRINT("print"),
     PIP("pip"),
+    APPS("apps", sharesData = true),
+    UNINSTALL("uninstall"),
     ;
 
     /** What the user allows, in the question and next to its switch in Settings. */
@@ -152,6 +154,8 @@ enum class MiniAppFeature(
         OPEN -> tr("Open links and Settings screens")
         PRINT -> tr("Print the page")
         PIP -> tr("Show in a small window")
+        APPS -> tr("See the apps on this phone")
+        UNINSTALL -> tr("Ask to uninstall other apps")
     }
 
     companion object {
@@ -178,6 +182,7 @@ object MiniAppLimits {
     const val MAX_REMINDER_ID = 32
     const val MAX_REMINDER_AHEAD_MS = 366L * 24 * 60 * 60 * 1000
     const val MAX_NOTIFICATIONS_READ = 50
+    const val MAX_APPS = 500
 }
 
 object MiniAppParse {
