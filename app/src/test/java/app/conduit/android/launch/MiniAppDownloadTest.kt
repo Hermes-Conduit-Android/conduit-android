@@ -62,11 +62,14 @@ class MiniAppDownloadTest {
         dir.deleteRecursively()
         started.clear(); running.clear(); cancelled.clear(); nextId = 100L; starts = true
         MiniAppDownloads.start = { _, url, name ->
-            if (!starts) return@start null
-            started += url to name
-            val id = ++nextId
-            running += id
-            id
+            if (starts) {
+                started += url to name
+                val id = ++nextId
+                running += id
+                id
+            } else {
+                null
+            }
         }
         MiniAppDownloads.active = { _, ids -> ids.filter { it in running } }
         MiniAppDownloads.cancel = { _, ids -> cancelled += ids; ids.forEach { running.remove(it) } }
