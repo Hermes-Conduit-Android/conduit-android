@@ -925,8 +925,9 @@ class MiniAppActivityTest {
         waitUntil { granted.size == 3 }
         assertEquals(emptyList<String>(), granted.last())
         // Removing the app ends it.
-        assertTrue(MiniAppActivity.remove(context, saved))
-        activity.capture(drm, from = MiniAppParse.origin("timer", saved.instance) + "/")
+        val old = saved
+        assertTrue(MiniAppActivity.remove(context, old))
+        activity.capture(drm, from = MiniAppParse.origin("timer", old.instance) + "/")
         waitUntil { granted.size == 4 }
         assertEquals(emptyList<String>(), granted.last())
         assertEquals("This app was removed", ShadowToast.getTextOfLatestToast())
