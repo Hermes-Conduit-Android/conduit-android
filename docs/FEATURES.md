@@ -984,6 +984,12 @@ too, each asked for by name:
 - `hermes.device.print({ name })` opens Android's print dialog for the page.
   `hermes.device.pip({ aspect })` shows the app in a small floating window
   over other apps (Android 8 and newer; the phone's settings can turn it off).
+- `hermes.device.screenshot()` takes one picture of the whole screen, after
+  Android's own screen-capture question (which it asks every time), and gives
+  `{ width, height, image }`: `image` is a PNG data URL, scaled down to at
+  most 1280 pixels on its longest side. It includes whatever other apps are
+  showing, and `null` if you decline Android's question. The frame is read in
+  a `mediaProjection` foreground service, as Android 14 and newer require.
 
 `element.requestFullscreen()` fills the screen with a video or any other
 element after a tap on the app; Back, or the page's `document.exitFullscreen()`,
