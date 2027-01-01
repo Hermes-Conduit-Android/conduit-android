@@ -178,11 +178,11 @@ class MiniAppAppsTest {
         waitUntil { replies.size == 1 }
         assertEquals("This app was removed", replies.single().getString("text"))
 
-        // A taken-back switch refuses it again.
-        runningApp()
+        // A taken-back switch refuses it again, on the copy saved since.
+        val again = runningApp()
         allow(MiniAppFeature.APPS)
         assertTrue(MiniAppStore.setPermission(context, "timer", saved.instance, MiniAppFeature.APPS, false))
-        activity.page("""{"id":"4","device":"apps"}""")
+        again.page("""{"id":"4","device":"apps"}""")
         waitUntil { replies.size == 2 }
         assertEquals("This app isn't allowed to do that. You can allow it in Settings > Mini apps.", replies.last().getString("text"))
     }
