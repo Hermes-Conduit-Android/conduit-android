@@ -346,6 +346,20 @@
             </intent-filter>
         </service>
 
+        <!-- Lets a mini app the user allowed lock the screen, once the user turns Conduit on as a device admin in Settings;
+             the only policy it asks for is force-lock. -->
+        <receiver
+            android:name=".launch.MiniAppDeviceAdmin"
+            android:exported="true"
+            android:permission="android.permission.BIND_DEVICE_ADMIN">
+            <meta-data
+                android:name="android.app.device_admin"
+                android:resource="@xml/mini_app_device_admin" />
+            <intent-filter>
+                <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
+            </intent-filter>
+        </receiver>
+
         <!-- Health Connect's "see how this app uses your data" (Android 14 and newer): opens Settings > Health. -->
         <activity-alias
             android:name="ViewPermissionUsageActivity"

@@ -429,7 +429,7 @@ class MiniAppDevice(
         MiniAppFeature.REMIND, MiniAppFeature.REFRESH, MiniAppFeature.FULL_SCREEN,
         MiniAppFeature.READ_NOTIFICATIONS, MiniAppFeature.DND,
         MiniAppFeature.CONFIRM, MiniAppFeature.VOLUME, MiniAppFeature.BATTERY, MiniAppFeature.OPEN,
-        MiniAppFeature.PRINT, MiniAppFeature.PIP,
+        MiniAppFeature.PRINT, MiniAppFeature.PIP, MiniAppFeature.LOCK,
         -> error("$feature isn't started here")
     }
 
@@ -454,7 +454,15 @@ class MiniAppDevice(
         MiniAppFeature.OPEN -> controls.open(options)
         MiniAppFeature.PRINT -> controls.print(options)
         MiniAppFeature.PIP -> controls.pip(options)
+        MiniAppFeature.LOCK -> lockNow()
         else -> null
+    }
+
+    /** Locks the screen now, as an active device admin; false when Android doesn't lock it. */
+    private fun lockNow(): Boolean {
+        if (!MiniAppLock.active(activity)) throw MiniAppRefusal(tr("Turn on Conduit as a device admin in Settings, then try again."))
+        if (!MiniAppLock.lock(activity)) throw MiniAppRefusal(tr("Conduit couldn't lock the screen. Try again."))
+        return true
     }
 
     /** Asks for the phone's screen lock (fingerprint, face, PIN or pattern) and gives only the yes or no. */
@@ -514,6 +522,7 @@ class MiniAppDevice(
         private val ONCE = setOf(
             MiniAppFeature.CONFIRM, MiniAppFeature.VOLUME, MiniAppFeature.BATTERY,
             MiniAppFeature.OPEN, MiniAppFeature.PRINT, MiniAppFeature.PIP,
+            MiniAppFeature.LOCK,
         )
 
         /** Notifications that may ask for a full-screen alert as well. */
@@ -561,6 +570,11 @@ class MiniAppDevice(
                 allowed = { context -> MiniAppAccess.dndAllowed(context) },
                 why = { tr("Allow Conduit to change Do Not Disturb in Settings, then try again.") },
                 open = { Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS) },
+            )
+            MiniAppFeature.LOCK -> Special(
+                allowed = { context -> MiniAppLock.active(context) },
+                why = { tr("Turn on Conduit as a device admin in Settings, then try again.") },
+                open = { context -> MiniAppLock.activate(context) },
             )
             else -> null
         }
