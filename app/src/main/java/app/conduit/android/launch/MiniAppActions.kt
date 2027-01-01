@@ -2,6 +2,7 @@ package app.conduit.android.launch
 
 import android.app.NotificationManager
 import android.content.Context
+import android.net.Uri
 import app.conduit.android.data.MiniAppFeature
 import app.conduit.android.data.MiniAppLimits
 import app.conduit.android.data.MiniAppNotifyTags
@@ -22,6 +23,8 @@ import org.json.JSONObject
  * saved permission again before it acts.
  */
 object MiniAppActions {
+    private val DOWNLOAD_SCHEMES = setOf("http", "https")
+
     data class Result(val ok: Boolean, val value: Any? = null, val text: String = "")
 
     fun notAllowed() = tr("This app isn't allowed to do that. You can allow it in Settings > Mini apps.")
@@ -44,6 +47,7 @@ object MiniAppActions {
             "cancelRefresh" -> cancelRefresh(context, current)
             "notifications" -> otherNotifications(context)
             "dnd" -> dnd(context, options)
+            "download" -> download(context, current, options)
             else -> failed(tr("This version of Conduit doesn't have that"))
         }
     }
@@ -194,6 +198,32 @@ object MiniAppActions {
             return failed(tr("Couldn't change Do Not Disturb. Try again."))
         }
         return done(MiniAppAccess.dndMode(manager.currentInterruptionFilter))
+    }
+
+    /** Starts Android's DownloadManager on an http(s) link and gives the download's id. */
+    private fun download(context: Context, record: MiniAppRecord, options: JSONObject): Result {
+        val url = options.optString("url").trim()
+        val uri = Uri.parse(url)
+        if (url.isEmpty() || url.length > MiniAppLimits.MAX_URL || uri.scheme?.lowercase() !in DOWNLOAD_SCHEMES || uri.host.isNullOrEmpty()) {
+            return failed(tr("Only web links (http and https) can be downloaded"))
+        }
+        val name = MiniAppDownloads.fileName(options.optString("name"), uri)
+        val active = MiniAppDownloads.active(context, record.downloads)
+        if (active.size >= MiniAppLimits.MAX_DOWNLOADS) {
+            return failed(trf("This app is already downloading %d files. Wait for one to finish.", MiniAppLimits.MAX_DOWNLOADS))
+        }
+        val started = MiniAppDownloads.start(context, url, name) ?: return failed(tr("Couldn't start the download. Try again."))
+        return when (MiniAppStore.setDownloads(context, record.id, record.instance, active + started)) {
+            MiniAppStore.Write.OK -> done(started)
+            MiniAppStore.Write.GONE -> {
+                MiniAppDownloads.cancel(context, listOf(started))
+                failed(tr("This app was removed"))
+            }
+            else -> {
+                MiniAppDownloads.cancel(context, listOf(started))
+                failed(tr("Couldn't save that. Try again."))
+            }
+        }
     }
 
     private fun cancelRefresh(context: Context, record: MiniAppRecord): Result {

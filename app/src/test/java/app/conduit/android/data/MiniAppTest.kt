@@ -168,7 +168,7 @@ class MiniAppTest {
     @Test
     fun thePageLearnsWhatThisPhoneLacks() {
         val all = MiniAppParse.withBridge("<p>x</p>", "B")
-        val features = "['brightness','scan','notify','remind','refresh','background','foreground','fullScreen','overlay','readNotifications','dnd','speak','listen','confirm','rotate','volume','battery','torch','open','print','pip']"
+        val features = "['brightness','scan','notify','remind','refresh','background','foreground','fullScreen','overlay','readNotifications','dnd','speak','listen','confirm','rotate','volume','battery','torch','open','print','pip','download']"
         assertTrue("f=$features,no=[]" in all)
         assertFalse("delete window.BarcodeDetector" in all)
         val less = MiniAppParse.withBridge("<p>x</p>", "B", lacking = setOf(MiniAppFeature.SCAN), barcodeDetector = false)
@@ -184,7 +184,7 @@ class MiniAppTest {
                 "['cancelReminder','remind'],['refresh','refresh'],['cancelRefresh','refresh'],['background','background'],['foreground','foreground']," +
                 "['overlay','overlay'],['notifications','readNotifications'],['dnd','dnd']," +
                 "['speak','speak'],['listen','listen'],['confirm','confirm'],['rotate','rotate'],['volume','volume']," +
-                "['battery','battery'],['torch','torch'],['open','open'],['print','print'],['pip','pip']];" in page,
+                "['battery','battery'],['torch','torch'],['open','open'],['print','print'],['pip','pip'],['download','download']];" in page,
         )
         assertEquals(MiniAppFeature.NOTIFY, MiniAppFeature.forApi("notify"))
         assertEquals(MiniAppFeature.NOTIFY, MiniAppFeature.forApi("dismiss"))
@@ -194,11 +194,23 @@ class MiniAppTest {
         assertNull(MiniAppFeature.forApi("camera"))
         assertNull(MiniAppFeature.forApi("fullScreen"))
         assertNull(MiniAppFeature.forApi("nonexistent"))
+        assertEquals(MiniAppFeature.DOWNLOAD, MiniAppFeature.forApi("download"))
         // The geolocation shim reaches the location features by these names.
         assertEquals(MiniAppFeature.READ_NOTIFICATIONS, MiniAppFeature.forApi("notifications"))
         assertEquals(MiniAppFeature.DND, MiniAppFeature.forApi("dnd"))
         assertEquals(MiniAppFeature.LOCATION, MiniAppFeature.forApi("location"))
         assertEquals(MiniAppFeature.PRECISE_LOCATION, MiniAppFeature.forApi("preciseLocation"))
+    }
+
+    @Test
+    fun downloadsSurviveTheStoreAndKeepOnlyRealIds() {
+        val spec = MiniAppParse.parse(page)!!
+        val record = MiniAppRecord(spec.id, spec, "dash", "ada", 42L, instance = "ab12cd34", downloads = listOf(7L, 9L))
+        assertEquals(listOf(7L, 9L), MiniAppCodec.decode(MiniAppCodec.encode(record))!!.downloads)
+        fun decode(fields: String) = MiniAppCodec.decode("""{"id":"timer","html":"<p>x</p>","instance":"ab12cd34"$fields}""")!!.downloads
+        assertTrue(decode("").isEmpty())
+        assertEquals(listOf(7L, 9L), decode(""","downloads":[7,9,7,0,-3,"x",null]"""))
+        assertEquals(MiniAppLimits.MAX_DOWNLOADS, decode(""","downloads":[${(1..20).joinToString(",")}]""").size)
     }
 
     @Test

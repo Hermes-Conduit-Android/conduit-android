@@ -34,6 +34,10 @@ object MiniAppScheduling {
             }
             MiniAppFeature.BACKGROUND, MiniAppFeature.FOREGROUND ->
                 MiniAppForeground.stop(context, record, feature)
+            MiniAppFeature.DOWNLOAD -> {
+                MiniAppDownloads.cancel(context, record.downloads)
+                MiniAppStore.clearDownloads(context, record.id, record.instance)
+            }
             else -> Unit
         }
     }
@@ -42,6 +46,7 @@ object MiniAppScheduling {
     fun forget(context: Context, record: MiniAppRecord) {
         MiniAppReminders.cancelAll(context, record)
         MiniAppNotify.dismissAll(context, record)
+        MiniAppDownloads.cancel(context, record.downloads)
         forget(context, record.id, record.instance)
     }
 

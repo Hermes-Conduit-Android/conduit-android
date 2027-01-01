@@ -63,6 +63,8 @@ data class MiniAppRecord(
     val refreshMinutes: Int = 0,
     /** Notification tags the app has showing now. */
     val notifications: List<String> = emptyList(),
+    /** Downloads the app started through Android's DownloadManager that are still going. */
+    val downloads: List<Long> = emptyList(),
 )
 
 /** A reminder a page set: when it goes off, and what its notification says. */
@@ -123,6 +125,7 @@ enum class MiniAppFeature(
     OPEN("open"),
     PRINT("print"),
     PIP("pip"),
+    DOWNLOAD("download"),
     ;
 
     /** What the user allows, in the question and next to its switch in Settings. */
@@ -152,6 +155,7 @@ enum class MiniAppFeature(
         OPEN -> tr("Open links and Settings screens")
         PRINT -> tr("Print the page")
         PIP -> tr("Show in a small window")
+        DOWNLOAD -> tr("Download files")
     }
 
     companion object {
@@ -178,6 +182,10 @@ object MiniAppLimits {
     const val MAX_REMINDER_ID = 32
     const val MAX_REMINDER_AHEAD_MS = 366L * 24 * 60 * 60 * 1000
     const val MAX_NOTIFICATIONS_READ = 50
+    /** Downloads one app may have queued or running at once. */
+    const val MAX_DOWNLOADS = 10
+    /** Longest download address accepted. */
+    const val MAX_URL = 2_048
 }
 
 object MiniAppParse {
@@ -533,6 +541,7 @@ object MiniAppCodec {
         })
         put("refreshMinutes", record.refreshMinutes)
         put("notifications", buildJsonArray { record.notifications.forEach { add(JsonPrimitive(it)) } })
+        put("downloads", buildJsonArray { record.downloads.forEach { add(JsonPrimitive(it)) } })
     }.toString()
 
     /** The stored page is parsed again, so a record can't hold anything a chat card couldn't. */
@@ -558,8 +567,14 @@ object MiniAppCodec {
             refreshMinutes = string("refreshMinutes")?.toIntOrNull()
                 ?.takeIf { it in MiniAppLimits.MIN_REFRESH_MINUTES..MiniAppLimits.MAX_REFRESH_MINUTES } ?: 0,
             notifications = decodeNotifications(obj["notifications"]),
+            downloads = decodeDownloads(obj["downloads"]),
         )
     }
+
+    private fun decodeDownloads(element: JsonElement?): List<Long> =
+        (element as? JsonArray).orEmpty()
+            .mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.toLongOrNull()?.takeIf { id -> id > 0 } }
+            .distinct().take(MiniAppLimits.MAX_DOWNLOADS)
 
     private fun decodeReminders(element: JsonElement?): List<MiniAppReminder> =
         (element as? JsonArray).orEmpty().mapNotNull { el ->

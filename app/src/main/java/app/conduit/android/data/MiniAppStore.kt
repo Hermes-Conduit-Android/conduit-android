@@ -252,6 +252,20 @@ object MiniAppStore {
         return record.notifications.isEmpty() || write(context, record.copy(notifications = emptyList()))
     }
 
+    /** The downloads the app has going: the ones still queued or running, and any just started. */
+    @Synchronized
+    fun setDownloads(context: Context, id: String, instance: String, downloads: List<Long>): Write {
+        val record = get(context, id)?.takeIf { it.instance == instance } ?: return Write.GONE
+        return if (write(context, record.copy(downloads = downloads.distinct().take(MiniAppLimits.MAX_DOWNLOADS)))) Write.OK else Write.FAILED
+    }
+
+    /** Forgets the downloads a permission take-back or removal cancelled. */
+    @Synchronized
+    fun clearDownloads(context: Context, id: String, instance: String): Boolean {
+        val record = get(context, id)?.takeIf { it.instance == instance } ?: return false
+        return record.downloads.isEmpty() || write(context, record.copy(downloads = emptyList()))
+    }
+
     /**
      * Deletes the app's record, leaving it alone when a different [instance]
      * has replaced it since. True when it's gone (or was already, or was replaced).
