@@ -943,6 +943,11 @@ The web's own live camera, microphone and location work in the viewer too:
   separate permissions. A page gets the approximate one (rounded to about
   1 km), unless it sets `enableHighAccuracy`: then Conduit asks for the precise
   one and, if that is refused, for the approximate one.
+- `navigator.requestMediaKeySystemAccess` (EME protected media, DRM), with its
+  own **Play protected media (DRM)** permission. Android's WebView needs the
+  phone's DRM module for it: Widevine ships with Google's WebView, and phones
+  without one get a message that this phone can't play protected media. A
+  refused permission leaves the page working; its media just doesn't play.
 
 They stop when the app is left. The location goes on when the person comes
 back. The page has to turn the camera and microphone off itself when it is
@@ -984,6 +989,12 @@ too, each asked for by name:
 - `hermes.device.print({ name })` opens Android's print dialog for the page.
   `hermes.device.pip({ aspect })` shows the app in a small floating window
   over other apps (Android 8 and newer; the phone's settings can turn it off).
+- `hermes.device.network()` gives details of the phone's active connection:
+  `{ connected, type, vpn, metered, validated, captivePortal, downlinkKbps,
+  upstreamKbps }`, with `type` one of `wifi`, `cellular`, `ethernet`, `vpn`,
+  `other` or `none` when there is no connection. That is what the web's own
+  `navigator.connection` lacks in a WebView: whether the connection is metered,
+  a VPN, validated or behind a captive portal, and its rough speed.
 
 `element.requestFullscreen()` fills the screen with a video or any other
 element after a tap on the app; Back, or the page's `document.exitFullscreen()`,

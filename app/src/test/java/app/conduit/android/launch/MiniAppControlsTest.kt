@@ -13,6 +13,8 @@ import android.content.pm.ResolveInfo
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.media.AudioManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Bundle
@@ -57,6 +59,7 @@ import org.robolectric.shadows.ShadowCameraCharacteristics
 import org.robolectric.shadows.ShadowCameraManager
 import org.robolectric.shadows.ShadowDialog
 import org.robolectric.shadows.ShadowKeyguardManager
+import org.robolectric.shadows.ShadowNetworkCapabilities
 import org.robolectric.shadows.ShadowSpeechRecognizer
 import org.robolectric.shadows.ShadowTextToSpeech
 import org.robolectric.util.ReflectionHelpers
@@ -519,6 +522,34 @@ class MiniAppControlsTest {
         assertEquals(30.5, value.getDouble("temperature"), 0.001)
         assertEquals("good", value.getString("health"))
         assertEquals("Li-ion", value.getString("technology"))
+    }
+
+    @Test
+    fun networkGivesTheConnectionsDetails() {
+        val manager = context.getSystemService(ConnectivityManager::class.java)
+        val caps = ShadowNetworkCapabilities.newInstance().apply {
+            shadowOf(this).addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+            shadowOf(this).addCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+            shadowOf(this).setLinkDownstreamBandwidthKbps(12000)
+            shadowOf(this).setLinkUpstreamBandwidthKbps(2500)
+        }
+        shadowOf(manager).setNetworkCapabilities(manager.activeNetwork, caps)
+        val activity = runningApp()
+        activity.page("""{"id":"1","device":"network"}""")
+        waitUntil { question() != null }
+        assertEquals("See details of the internet connection", shadowOf(question()!!).message)
+        answer(AlertDialog.BUTTON_POSITIVE)
+        waitUntil { replies.size == 1 }
+        assertTrue(replies.single().getBoolean("ok"))
+        val value = replies.single().getJSONObject("value")
+        assertTrue(value.getBoolean("connected"))
+        assertEquals("wifi", value.getString("type"))
+        assertFalse(value.getBoolean("vpn"))
+        assertTrue(value.getBoolean("metered"))
+        assertTrue(value.getBoolean("validated"))
+        assertFalse(value.getBoolean("captivePortal"))
+        assertEquals(12000, value.getInt("downlinkKbps"))
+        assertEquals(2500, value.getInt("upstreamKbps"))
     }
 
     @Test

@@ -41,6 +41,7 @@ import app.conduit.android.data.MiniAppStore.Reservation.RESERVED
 import java.io.File
 import java.time.Duration
 import org.json.JSONObject
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -70,13 +71,20 @@ class MiniAppActivityTest {
     private var shortcutWorks = true
     private val disabled = mutableListOf<String>()
     private val wiped = mutableListOf<String>()
+    private val realProtectedMedia = MiniAppAccess.protectedMedia
 
     @Before
     fun reset() {
         dir.deleteRecursively()
+        MiniAppAccess.protectedMedia = { true }
         MiniAppCleanup.wipeStorage = { _, origin, done -> wiped += origin; done(wipeWorks) }
         MiniAppCleanup.disableShortcut = { _, id -> disabled += id; shortcutWorks }
         MiniAppCleanup.restoreShortcut = { _, _ -> }
+    }
+
+    @After
+    fun restore() {
+        MiniAppAccess.protectedMedia = realProtectedMedia
     }
 
     @Test
@@ -854,7 +862,7 @@ class MiniAppActivityTest {
         allow(MiniAppFeature.CAMERA)
         grantAndroid(Manifest.permission.CAMERA)
         for (from in listOf("https://example.com/", "https://timer.mini-app.invalid/", "null", "")) activity.capture(VIDEO, from = from)
-        activity.capture(PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID)
+        activity.capture(PermissionRequest.RESOURCE_MIDI_SYSEX)
         activity.capture(VIDEO, PermissionRequest.RESOURCE_MIDI_SYSEX)
         assertEquals(List(6) { emptyList<String>() }, granted)
         assertNull(question)
@@ -864,6 +872,78 @@ class MiniAppActivityTest {
         waitUntil { granted.size == 7 }
         assertEquals(listOf(VIDEO), granted.last())
         assertTrue(replies.isEmpty())
+    }
+
+    @Test
+    fun protectedMediaIsAskedForByItselfAndARefusalLeavesThePageWorking() {
+        val activity = runningApp()
+        val drm = PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID
+        // Another origin gets nothing, and this app's own page is asked.
+        activity.capture(drm, from = "https://example.com/")
+        assertEquals(listOf(emptyList<String>()), granted)
+        activity.capture(drm)
+        waitUntil { question != null }
+        assertEquals("Play protected media (DRM)", shadowOf(question).message)
+        answer(AlertDialog.BUTTON_NEGATIVE)
+        waitUntil { granted.size == 2 }
+        assertEquals(emptyList<String>(), granted.last())
+        assertEquals(mapOf("protectedMedia" to false), saved.permissions)
+        assertFalse(activity.isFinishing)
+        // A no is remembered: no second question.
+        activity.capture(drm)
+        waitUntil { granted.size == 3 }
+        assertEquals(emptyList<String>(), granted.last())
+        assertNull(question)
+        // Allowed in Settings, the page's own request goes through, and a yes is kept too.
+        allow(MiniAppFeature.PROTECTED_MEDIA)
+        activity.capture(drm)
+        waitUntil { granted.size == 4 }
+        assertEquals(listOf(drm), granted.last())
+        // Taken back: the next request is refused without a question.
+        MiniAppStore.setPermission(context, "timer", saved.instance, MiniAppFeature.PROTECTED_MEDIA, false)
+        activity.capture(drm)
+        waitUntil { granted.size == 5 }
+        assertEquals(emptyList<String>(), granted.last())
+    }
+
+    @Test
+    fun aProtectedMediaYesIsKeptForThatAppAndNoOther() {
+        val activity = runningApp()
+        val drm = PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID
+        activity.capture(drm)
+        waitUntil { question != null }
+        answer(AlertDialog.BUTTON_POSITIVE)
+        waitUntil { granted.size == 1 }
+        assertEquals(listOf(drm), granted.single())
+        assertEquals(mapOf("protectedMedia" to true), saved.permissions)
+        // The app's own page gets it again without asking; another origin still gets nothing.
+        activity.capture(drm)
+        waitUntil { granted.size == 2 }
+        assertEquals(listOf(drm), granted.last())
+        assertNull(question)
+        activity.capture(drm, from = "https://timer.mini-app.invalid/")
+        waitUntil { granted.size == 3 }
+        assertEquals(emptyList<String>(), granted.last())
+        // Removing the app ends it.
+        assertTrue(MiniAppActivity.remove(context, saved))
+        activity.capture(drm, from = MiniAppParse.origin("timer", saved.instance) + "/")
+        waitUntil { granted.size == 4 }
+        assertEquals(emptyList<String>(), granted.last())
+        assertEquals("This app was removed", ShadowToast.getTextOfLatestToast())
+    }
+
+    @Test
+    fun aPhoneWithoutADrmModuleSaysItCantPlayProtectedMedia() {
+        MiniAppAccess.protectedMedia = { false }
+        val activity = runningApp()
+        assertTrue(MiniAppFeature.PROTECTED_MEDIA in MiniAppDevice.lacking(activity))
+        activity.capture(PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID)
+        waitUntil { granted.size == 1 }
+        assertEquals(emptyList<String>(), granted.single())
+        assertNull(question)
+        assertEquals("This phone can't play protected media", ShadowToast.getTextOfLatestToast())
+        MiniAppAccess.protectedMedia = { true }
+        assertFalse(MiniAppFeature.PROTECTED_MEDIA in MiniAppDevice.lacking(activity))
     }
 
     @Test
@@ -1145,9 +1225,11 @@ class MiniAppActivityTest {
     @Test
     fun aPhoneWithoutACameraSaysSo() {
         shadowOf(context.packageManager).setSystemFeature(PackageManager.FEATURE_CAMERA_ANY, false)
+        // This phone also has no DRM module for protected media.
+        MiniAppAccess.protectedMedia = { false }
         val activity = runningApp()
         // This phone also has no flash, microphone, speech service or screen lock, so those go too.
-        assertTrue("no=['scan','torch','listen','confirm']" in loads(webView(activity.window.decorView)!!).data)
+        assertTrue("no=['scan','torch','listen','confirm','protectedMedia']" in loads(webView(activity.window.decorView)!!).data)
         activity.page("""{"id":"1","device":"scan"}""")
         waitUntil { replies.size == 1 }
         assertEquals("This phone has no camera", replies.single().getString("text"))
