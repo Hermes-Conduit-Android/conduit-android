@@ -274,7 +274,19 @@ class MiniAppDevice(
         if (feature == MiniAppFeature.REMIND && options.optBoolean("exact")) {
             exactRefusal()?.let { return it }
         }
+        if (feature == MiniAppFeature.SCREEN_TIMEOUT && options.has("ms")) {
+            writeSettingsRefusal()?.let { return it }
+        }
         return null
+    }
+
+    /** Why the app may not change system settings now, or null. Opens Android's screen for it once. */
+    private fun writeSettingsRefusal(): String? {
+        if (MiniAppAccess.writeSettings(activity)) return null
+        runCatching {
+            activity.startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:${activity.packageName}")))
+        }
+        return tr("Allow Conduit to change system settings in Settings, then try again.")
     }
 
     /**
@@ -429,7 +441,7 @@ class MiniAppDevice(
         MiniAppFeature.REMIND, MiniAppFeature.REFRESH, MiniAppFeature.FULL_SCREEN,
         MiniAppFeature.READ_NOTIFICATIONS, MiniAppFeature.DND,
         MiniAppFeature.CONFIRM, MiniAppFeature.VOLUME, MiniAppFeature.BATTERY, MiniAppFeature.OPEN,
-        MiniAppFeature.PRINT, MiniAppFeature.PIP,
+        MiniAppFeature.PRINT, MiniAppFeature.PIP, MiniAppFeature.PHONE, MiniAppFeature.SCREEN_TIMEOUT,
         -> error("$feature isn't started here")
     }
 
@@ -454,6 +466,8 @@ class MiniAppDevice(
         MiniAppFeature.OPEN -> controls.open(options)
         MiniAppFeature.PRINT -> controls.print(options)
         MiniAppFeature.PIP -> controls.pip(options)
+        MiniAppFeature.PHONE -> MiniAppPhone.details(activity)
+        MiniAppFeature.SCREEN_TIMEOUT -> controls.screenTimeout(options)
         else -> null
     }
 
@@ -514,6 +528,7 @@ class MiniAppDevice(
         private val ONCE = setOf(
             MiniAppFeature.CONFIRM, MiniAppFeature.VOLUME, MiniAppFeature.BATTERY,
             MiniAppFeature.OPEN, MiniAppFeature.PRINT, MiniAppFeature.PIP,
+            MiniAppFeature.PHONE, MiniAppFeature.SCREEN_TIMEOUT,
         )
 
         /** Notifications that may ask for a full-screen alert as well. */

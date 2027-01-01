@@ -6,6 +6,10 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- GitHub release self-updates (Settings > App > Updates). Split into a github flavor before Google Play upload. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- A mini app the user allowed can change the screen timeout, after the user turns on Modify system settings in Settings. -->
+    <uses-permission
+        android:name="android.permission.WRITE_SETTINGS"
+        tools:ignore="ProtectedPermissions" />
     <!-- Asked for before notifications are turned on (Settings > Notifications). -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Instant Direct Connection background delivery without a push relay or Firebase. -->

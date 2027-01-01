@@ -5,6 +5,7 @@ import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
 import android.os.Build
+import android.provider.Settings
 import androidx.core.app.NotificationManagerCompat
 
 /**
@@ -29,6 +30,10 @@ object MiniAppAccess {
     /** Whether Conduit may change Do Not Disturb (granted in Settings, not by a runtime prompt). */
     fun dndAllowed(context: Context): Boolean =
         context.getSystemService(NotificationManager::class.java)?.isNotificationPolicyAccessGranted == true
+
+    /** Whether the user turned on Modify system settings for Conduit (Settings > Special app access). */
+    @Volatile
+    var writeSettings: (Context) -> Boolean = { context -> Settings.System.canWrite(context) }
 
     /** Whether Android has been told Conduit may read other apps' notifications. */
     fun listenerEnabled(context: Context): Boolean {

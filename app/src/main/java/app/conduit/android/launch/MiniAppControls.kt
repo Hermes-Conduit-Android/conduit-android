@@ -143,6 +143,25 @@ internal class MiniAppControls(
         return true
     }
 
+    /** Reads the screen timeout, or sets it to [options] `ms` (15 seconds to 30 minutes). Gives the timeout now set. */
+    fun screenTimeout(options: JSONObject): JSONObject {
+        val resolver = activity.contentResolver
+        val setting = Settings.System.SCREEN_OFF_TIMEOUT
+        if (options.has("ms")) {
+            val ms = options.optDouble("ms", Double.NaN)
+            if (ms.isNaN() || ms < MIN_SCREEN_TIMEOUT_MS || ms > MAX_SCREEN_TIMEOUT_MS) {
+                throw MiniAppRefusal(tr("The screen timeout must be from 15 seconds to 30 minutes"))
+            }
+            if (!MiniAppAccess.writeSettings(activity)) {
+                throw MiniAppRefusal(tr("Allow Conduit to change system settings in Settings, then try again."))
+            }
+            val set = runCatching { Settings.System.putInt(resolver, setting, ms.toInt()) }.getOrDefault(false)
+            if (!set) throw MiniAppRefusal(tr("Allow Conduit to change system settings in Settings, then try again."))
+        }
+        val now = runCatching { Settings.System.getInt(resolver, setting) }.getOrDefault(DEFAULT_TIMEOUT_MS)
+        return JSONObject().put("ms", now)
+    }
+
     private fun view(raw: String): Intent {
         val uri = Uri.parse(raw.trim())
         if (uri.scheme?.lowercase() !in URI_SCHEMES) {
@@ -205,6 +224,9 @@ internal class MiniAppControls(
         const val PRINT_NAME = 80
         const val MIN_ASPECT = 0.42
         const val MAX_ASPECT = 2.38
+        const val MIN_SCREEN_TIMEOUT_MS = 15_000.0
+        const val MAX_SCREEN_TIMEOUT_MS = 30 * 60 * 1000.0
+        const val DEFAULT_TIMEOUT_MS = 30_000
         val URI_SCHEMES = setOf("http", "https", "tel", "mailto", "sms", "geo")
     }
 }
