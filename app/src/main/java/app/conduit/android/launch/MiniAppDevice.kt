@@ -507,7 +507,7 @@ class MiniAppDevice(
         /** Features whose call is done in one go rather than started and stopped (MiniAppActions). */
         private val ONE_OFF = setOf(
             MiniAppFeature.NOTIFY, MiniAppFeature.REMIND, MiniAppFeature.REFRESH,
-            MiniAppFeature.READ_NOTIFICATIONS, MiniAppFeature.DND,
+            MiniAppFeature.READ_NOTIFICATIONS, MiniAppFeature.DND, MiniAppFeature.DOWNLOAD,
         )
 
         /** One-off calls the open app makes itself, which need its activity rather than a background context. */
