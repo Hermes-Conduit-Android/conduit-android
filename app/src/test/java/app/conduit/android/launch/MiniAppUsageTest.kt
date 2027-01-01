@@ -193,7 +193,7 @@ class MiniAppUsageTest {
         assertEquals("Ask for 1 to 24 hours", replies.single().getString("text"))
         activity.page("""{"id":"2","device":"usage","options":{"hours":25}}""")
         waitUntil { replies.size == 2 }
-        assertEquals("Ask for 1 to 24 hours", replies.single().getString("text"))
+        assertEquals("Ask for 1 to 24 hours", replies.last().getString("text"))
 
         activity.page("""{"id":"3","device":"usage"}""", top = false)
         activity.page("""{"id":"4","device":"usage"}""", from = "https://example.com")
