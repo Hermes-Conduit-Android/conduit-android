@@ -7,9 +7,11 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
 import android.os.LocaleList
 import android.os.Looper
 import android.os.PowerManager
+import android.os.StatFs
 import android.provider.Settings
 import app.conduit.android.ConduitApp
 import app.conduit.android.data.Credentials
@@ -123,8 +125,9 @@ class MiniAppPhoneStateTest {
         assertEquals(tag, value.getString("language"))
         assertEquals(tag, value.getJSONArray("languages").getString(0))
         val storage = value.getJSONObject("storage")
-        assertTrue(storage.getLong("total") > 0)
-        assertTrue(storage.getLong("free") in 0..storage.getLong("total"))
+        val stat = StatFs(Environment.getDataDirectory().path)
+        assertEquals(stat.totalBytes, storage.getLong("total"))
+        assertEquals(stat.availableBytes, storage.getLong("free"))
         assertEquals("moderate", value.getString("thermal"))
     }
 
