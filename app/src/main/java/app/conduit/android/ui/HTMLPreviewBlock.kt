@@ -109,6 +109,7 @@ fun HTMLPreviewBlock(
     }
 
     var state by remember(path) { mutableStateOf<PreviewState>(PreviewState.Loading) }
+    var opened by remember(path) { mutableStateOf<String?>(null) }
 
     LaunchedEffect(path, isComplete) {
         if (!isComplete) return@LaunchedEffect
@@ -130,8 +131,11 @@ fun HTMLPreviewBlock(
             html = shown.html,
             modifier = modifier,
             onUnavailable = { state = PreviewState.Unavailable },
+            onOpen = { opened = shown.html },
         )
     }
+    // The chat list takes vertical drags, so a page taller than its card is read in full here.
+    opened?.let { ArtifactPageViewer(name = name, html = it, onClose = { opened = null }) }
 }
 
 private sealed interface PreviewState {

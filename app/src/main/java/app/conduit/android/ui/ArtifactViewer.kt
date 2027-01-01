@@ -111,7 +111,7 @@ internal fun ArtifactPageViewer(
             notice()
             if (instead != null) {
                 instead()
-            } else if (storage != null) {
+            } else {
                 // Each read of a page has a storage of its own, so one read again is drawn afresh.
                 key(storage) {
                     PreviewWebView(
@@ -123,11 +123,6 @@ internal fun ArtifactPageViewer(
                         modifier = Modifier.fillMaxSize().navigationBarsPadding().imePadding(),
                     )
                 }
-            } else {
-                WebRender(
-                    html = HtmlPreviewDocument.framed(html, theme),
-                    modifier = Modifier.fillMaxSize(),
-                )
             }
         }
     }
