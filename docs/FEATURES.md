@@ -2932,7 +2932,10 @@ a screen question, notifications, health), Conduit adds a short hidden
 note to that turn for the agent: what the phone can do and what you have
 allowed right now, from Android's own permission state and the switches in
 **Settings > Location**, **Settings > Health** and **Settings > Calendar &
-phone**. It never appears in your bubble, and it is left off turns that
+phone**. Sharing that was turned on for another dashboard is reported as off
+for the dashboard you are talking to, and when Android has not allowed
+Conduit to set alarms the note offers only timers until it is allowed. It
+never appears in your bubble, and it is left off turns that
 already carry a mini app or widget note. The note also gives the phone's
 ceiling: Conduit cannot tap other apps, read another app's screen or files,
 or close other apps, and a screen question reads only the screenshot you

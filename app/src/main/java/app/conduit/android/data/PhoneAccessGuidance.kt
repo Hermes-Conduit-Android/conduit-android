@@ -56,6 +56,8 @@ internal object PhoneAccessGuidance {
         val healthElsewhere: Boolean = false,
         /** Whether Health Connect allowed every group the user shares; null while it has not been checked. */
         val healthGroupsAllowed: Boolean? = null,
+        /** Calendar, reminders and phone services are shared, but to another dashboard than the one receiving this turn. */
+        val phoneElsewhere: Boolean = false,
         val calendar: PhoneCalendarAccess = PhoneCalendarAccess.OFF,
         val calendarAllowed: Boolean = false,
         val reminders: Boolean = false,
@@ -63,6 +65,8 @@ internal object PhoneAccessGuidance {
         val status: Boolean = false,
         val focus: Boolean = false,
         val alarms: Boolean = false,
+        /** Android lets Conduit set exact alarms; without it only timers work. */
+        val exactAlarmsAllowed: Boolean = true,
         val contacts: Boolean = false,
         val contactsEdit: Boolean = false,
         val contactsAllowed: Boolean = false,
@@ -117,9 +121,13 @@ internal object PhoneAccessGuidance {
         append("Conduit (the user's Android app) can act on the phone, and this is what the user has allowed right now:\n")
         append("- Location: ").append(locationLine(state)).append('\n')
         append("- Health data: ").append(healthLine(state)).append('\n')
-        append("- Calendar: ").append(calendarLine(state))
-        append("; reminders: ").append(remindersLine(state)).append(" (").append(PHONE_PAGE).append(")\n")
-        append("- Phone services: ").append(servicesLine(state)).append(" (").append(PHONE_PAGE).append(")\n")
+        if (state.phoneElsewhere) {
+            append("- Calendar, reminders and phone services: off for this dashboard — sharing is on for another one (").append(PHONE_PAGE).append(")\n")
+        } else {
+            append("- Calendar: ").append(calendarLine(state))
+            append("; reminders: ").append(remindersLine(state)).append(" (").append(PHONE_PAGE).append(")\n")
+            append("- Phone services: ").append(servicesLine(state)).append(" (").append(PHONE_PAGE).append(")\n")
+        }
         append("- Screen: read only when the user shares a screenshot with Ask Hermes About Screen, after Android asks their permission each time.\n")
         append("- Microphone: ").append(permissionLine(state.microphone)).append('\n')
         append("- Camera: ").append(permissionLine(state.camera)).append('\n')
@@ -189,12 +197,13 @@ internal object PhoneAccessGuidance {
         val on = buildList {
             if (state.status) add("battery")
             if (state.focus) add("Focus and Do Not Disturb")
-            if (state.alarms) add("alarms and timers")
+            if (state.alarms) add(if (state.exactAlarmsAllowed) "alarms and timers" else "timers")
             if (state.contacts) add(if (state.contactsEdit && state.contactsWritable) "contacts (read and edit)" else "contacts")
             if (state.shortcuts) add("shortcuts")
         }
         if (on.isEmpty()) return "off"
         val warnings = buildList {
+            if (state.alarms && !state.exactAlarmsAllowed) add("alarms need Android's Alarms & reminders access")
             if (state.contacts && !state.contactsAllowed) add("automatic contact refresh needs Contacts access ($PERMISSIONS)")
             if (state.contacts && state.contactsEdit && !state.contactsWritable) add("editing contacts needs Contacts access ($PERMISSIONS)")
         }

@@ -584,6 +584,8 @@ class ConduitApp : Application() {
         val locationSettings = place.config.settings
         val locationBoundHere = boundHere(place.config.binding)
         val healthBoundHere = boundHere(health.preferences.destination)
+        // Calendar, reminders and phone services follow the dashboard they were shared to, not the profile.
+        val phoneBoundHere = here != null && phone.preferences.destination?.dashboardId == here.dashboardId
         val notificationsAllowed = (android.os.Build.VERSION.SDK_INT < 33 || granted(android.Manifest.permission.POST_NOTIFICATIONS)) &&
             androidx.core.app.NotificationManagerCompat.from(this).areNotificationsEnabled()
         val requiredHealth = app.conduit.android.health.HealthConnectSource.categoryReadPermissionsFor(health.preferences.categories)
@@ -615,6 +617,7 @@ class ConduitApp : Application() {
             health = health.preferences.isOn,
             healthElsewhere = health.preferences.isOn && !healthBoundHere,
             healthGroupsAllowed = health.granted?.let { it.containsAll(requiredHealth) },
+            phoneElsewhere = phone.preferences.isOn && !phoneBoundHere,
             calendar = phone.preferences.calendar,
             calendarAllowed = calendarRead && (!phone.preferences.calendar.adds || calendarWrite),
             reminders = phone.preferences.reminders,
@@ -622,6 +625,7 @@ class ConduitApp : Application() {
             status = phone.preferences.status,
             focus = phone.preferences.focus,
             alarms = phone.preferences.alarms,
+            exactAlarmsAllowed = phone.canScheduleExactAlarms,
             contacts = phone.preferences.contacts,
             contactsEdit = phone.preferences.contactsEdit,
             contactsAllowed = granted(android.Manifest.permission.READ_CONTACTS),

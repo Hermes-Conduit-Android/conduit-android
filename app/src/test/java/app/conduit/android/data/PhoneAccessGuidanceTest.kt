@@ -244,6 +244,40 @@ class PhoneAccessGuidanceTest {
     }
 
     @Test
+    fun phoneServicesSharedToAnotherDashboardAreNotReportedAsOn() {
+        PhoneAccessGuidance.snapshot = {
+            PhoneAccessGuidance.PhoneAccessState(
+                phoneElsewhere = true,
+                calendar = PhoneCalendarAccess.FULL,
+                calendarAllowed = true,
+                reminders = true,
+                status = true,
+                focus = true,
+                alarms = true,
+                contacts = true,
+                contactsAllowed = true,
+                shortcuts = true,
+            )
+        }
+        val guide = send("what's my battery?")!!
+        assertTrue(guide.contains("- Calendar, reminders and phone services: off for this dashboard — sharing is on for another one (Settings > Calendar & phone)"))
+        assertFalse(guide.contains("battery,"))
+        assertFalse(guide.contains("alarms and timers"))
+    }
+
+    @Test
+    fun alarmsAreNotReportedAsAvailableWithoutExactAlarmAccess() {
+        PhoneAccessGuidance.snapshot = {
+            PhoneAccessGuidance.PhoneAccessState(alarms = true, exactAlarmsAllowed = false)
+        }
+        val guide = send("set an alarm for 7am")!!
+        assertTrue(
+            guide,
+            guide.contains("- Phone services: timers, and alarms need Android's Alarms & reminders access (Settings > Calendar & phone)"),
+        )
+    }
+
+    @Test
     fun unknownHealthGrantsAreNotReportedAsAllowed() {
         PhoneAccessGuidance.snapshot = {
             PhoneAccessGuidance.PhoneAccessState(health = true, healthGroupsAllowed = null)
