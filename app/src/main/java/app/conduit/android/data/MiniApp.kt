@@ -123,6 +123,8 @@ enum class MiniAppFeature(
     OPEN("open"),
     PRINT("print"),
     PIP("pip"),
+    READ_SCREEN("readScreen", sharesData = true),
+    TAP("tap"),
     ;
 
     /** What the user allows, in the question and next to its switch in Settings. */
@@ -152,6 +154,8 @@ enum class MiniAppFeature(
         OPEN -> tr("Open links and Settings screens")
         PRINT -> tr("Print the page")
         PIP -> tr("Show in a small window")
+        READ_SCREEN -> tr("Read what other apps show on the screen")
+        TAP -> tr("Tap other apps' screens for you")
     }
 
     companion object {
@@ -178,6 +182,9 @@ object MiniAppLimits {
     const val MAX_REMINDER_ID = 32
     const val MAX_REMINDER_AHEAD_MS = 366L * 24 * 60 * 60 * 1000
     const val MAX_NOTIFICATIONS_READ = 50
+    /** The most text nodes one picture of the screen gives, and the longest text in each. */
+    const val MAX_SCREEN_NODES = 200
+    const val MAX_SCREEN_TEXT = 200
 }
 
 object MiniAppParse {

@@ -346,6 +346,21 @@
             </intent-filter>
         </service>
 
+        <!-- Lets a mini app the user allowed read what another app shows on screen and tap once where it asks;
+             Android keeps it off until the user turns Conduit's accessibility service on in Settings. -->
+        <service
+            android:name=".launch.MiniAppAccessibilityService"
+            android:exported="false"
+            android:label="@string/mini_app_accessibility_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/mini_app_accessibility_service" />
+        </service>
+
         <!-- Health Connect's "see how this app uses your data" (Android 14 and newer): opens Settings > Health. -->
         <activity-alias
             android:name="ViewPermissionUsageActivity"
