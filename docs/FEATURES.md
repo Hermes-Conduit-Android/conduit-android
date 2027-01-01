@@ -984,6 +984,16 @@ too, each asked for by name:
 - `hermes.device.print({ name })` opens Android's print dialog for the page.
   `hermes.device.pip({ aspect })` shows the app in a small floating window
   over other apps (Android 8 and newer; the phone's settings can turn it off).
+- `hermes.device.download({ url, name })` starts Android's `DownloadManager`
+  on an `http` or `https` link and gives the download's id. Android fetches it
+  with its own progress notification and keeps the file after the app closes:
+  in the phone's **Downloads** folder on Android 10 and newer, or in Conduit's
+  own Download folder on Android 8 and 9, where DownloadManager needs no
+  storage permission. `name` (or the link's last part) is the file's name;
+  only `http` and `https` links are accepted, and an app may have 10
+  downloading at once. Taking the permission back, or removing the app,
+  cancels those still running. A `blob:` link the page made itself can't be
+  handed over.
 
 `element.requestFullscreen()` fills the screen with a video or any other
 element after a tap on the app; Back, or the page's `document.exitFullscreen()`,
