@@ -1,7 +1,11 @@
 package app.conduit.android.launch
 
+import android.app.Activity
 import android.app.NotificationManager
+import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.Intent
+import app.conduit.android.data.AttachmentStaging
 import app.conduit.android.data.MiniAppFeature
 import app.conduit.android.data.MiniAppLimits
 import app.conduit.android.data.MiniAppNotifyTags
@@ -11,6 +15,7 @@ import app.conduit.android.data.MiniAppReminder
 import app.conduit.android.data.MiniAppStore
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
+import java.io.File
 import java.util.UUID
 import org.json.JSONArray
 import org.json.JSONObject
@@ -22,6 +27,10 @@ import org.json.JSONObject
  * saved permission again before it acts.
  */
 object MiniAppActions {
+    private const val SHARE_NAME_MAX = 100
+    private const val SHARE_DEFAULT_NAME = "share.txt"
+    private val MIME_TYPE = Regex("""[a-z0-9.+-]+/[a-z0-9.+-]+""")
+
     data class Result(val ok: Boolean, val value: Any? = null, val text: String = "")
 
     fun notAllowed() = tr("This app isn't allowed to do that. You can allow it in Settings > Mini apps.")
@@ -44,6 +53,7 @@ object MiniAppActions {
             "cancelRefresh" -> cancelRefresh(context, current)
             "notifications" -> otherNotifications(context)
             "dnd" -> dnd(context, options)
+            "share" -> share(context, options)
             else -> failed(tr("This version of Conduit doesn't have that"))
         }
     }
@@ -196,6 +206,46 @@ object MiniAppActions {
         return done(MiniAppAccess.dndMode(manager.currentInterruptionFilter))
     }
 
+    /**
+     * Writes the page's text to a file Conduit's own FileProvider hands out, and
+     * opens Android's share sheet for it: the picked app gets a read-only grant
+     * to that one file.
+     */
+    private fun share(context: Context, options: JSONObject): Result {
+        val text = options.optString("text")
+        if (text.isEmpty()) return failed(tr("There's nothing to share"))
+        if (text.length > MiniAppLimits.MAX_SHARE_CHARS) {
+            return failed(trf("That's too big to share. Share at most %d characters.", MiniAppLimits.MAX_SHARE_CHARS))
+        }
+        val name = shareName(options.optString("name"))
+        val given = options.optString("type").trim().lowercase()
+        val mime = when {
+            given.isEmpty() -> shareMime(name)
+            MIME_TYPE.matches(given) -> given
+            else -> return failed(tr("The file type must look like text/plain"))
+        }
+        val file = try {
+            File(AttachmentStaging.directory(context), "mini-app-" + UUID.randomUUID().toString().take(8) + "-" + name)
+                .also { it.writeText(text) }
+        } catch (_: Exception) {
+            return failed(tr("Couldn't make the file to share. Try again."))
+        }
+        val uri = runCatching { AttachmentStaging.contentUri(context, file) }.getOrNull()
+            ?: return failed(tr("Couldn't make the file to share. Try again."))
+        val send = Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, uri)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        val chooser = Intent.createChooser(send, tr("Share"))
+        if (context !is Activity) chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return try {
+            context.startActivity(chooser)
+            done(true)
+        } catch (_: ActivityNotFoundException) {
+            failed(tr("Couldn't open the share sheet. Try again."))
+        } catch (_: SecurityException) {
+            failed(tr("Couldn't open the share sheet. Try again."))
+        }
+    }
+
     private fun cancelRefresh(context: Context, record: MiniAppRecord): Result {
         MiniAppRefresh.cancel(context, record.instance)
         return if (MiniAppStore.setRefresh(context, record.id, record.instance, 0) == MiniAppStore.Write.OK) {
@@ -203,5 +253,19 @@ object MiniAppActions {
         } else {
             failed(tr("Couldn't save that. Try again."))
         }
+    }
+
+    /** One safe file name for the shared file: no path, no leading dot, never empty. */
+    private fun shareName(raw: String): String {
+        val cleaned = raw.trim().map { ch -> if (ch.isLetterOrDigit() || ch in ".-_ ()[]") ch else '_' }.joinToString("")
+            .trim().trimStart('.').trim()
+        return cleaned.take(SHARE_NAME_MAX).ifEmpty { SHARE_DEFAULT_NAME }
+    }
+
+    private fun shareMime(name: String): String = when (name.substringAfterLast('.', "").lowercase()) {
+        "csv" -> "text/csv"
+        "json" -> "application/json"
+        "html", "htm" -> "text/html"
+        else -> "text/plain"
     }
 }

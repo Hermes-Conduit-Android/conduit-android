@@ -984,6 +984,13 @@ too, each asked for by name:
 - `hermes.device.print({ name })` opens Android's print dialog for the page.
   `hermes.device.pip({ aspect })` shows the app in a small floating window
   over other apps (Android 8 and newer; the phone's settings can turn it off).
+- `hermes.device.share({ name, type, text })` writes `text` (up to 100,000
+  characters) to a file named `name` and opens Android's share sheet for it.
+  Conduit's FileProvider hands the app the person picks a read-only grant to
+  that one file, in Conduit's cache folder. `type` is the file's MIME type
+  (`text/plain` when left out, worked out from `name` for `.csv`, `.json` and
+  `.html`). It shares text the page made; it can't attach a file from the
+  phone's storage or a `blob:` the page holds.
 
 `element.requestFullscreen()` fills the screen with a video or any other
 element after a tap on the app; Back, or the page's `document.exitFullscreen()`,
