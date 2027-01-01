@@ -984,6 +984,15 @@ too, each asked for by name:
 - `hermes.device.print({ name })` opens Android's print dialog for the page.
   `hermes.device.pip({ aspect })` shows the app in a small floating window
   over other apps (Android 8 and newer; the phone's settings can turn it off).
+- `hermes.device.readScreen()` gives what the app in front is showing through
+  Android's accessibility service: `app` (its package) and `nodes`, up to 200
+  text nodes in reading order, each `{ text, desc, bounds, clickable,
+  editable }` (`bounds` is `[left, top, right, bottom]` in screen pixels).
+  `hermes.device.tap({ x, y })` taps once at those pixels. Both need the user
+  to turn on Conduit's accessibility service in Android's Settings
+  (`BIND_ACCESSIBILITY_SERVICE`); without it the call opens that Settings
+  screen. On Android 13 and newer a sideloaded app also needs **Allow
+  restricted settings** in App info before that switch can be turned on.
 
 `element.requestFullscreen()` fills the screen with a video or any other
 element after a tap on the app; Back, or the page's `document.exitFullscreen()`,
@@ -994,7 +1003,7 @@ that app, and keeps the answer with the app. Android then asks for its own
 permission if Conduit doesn't have it yet (notifications for `notify`,
 `remind`, `background` and `foreground`), or opens the Android settings page
 for the switch it needs (exact alarms, full-screen alerts, drawing over other apps, reading
-notifications, Do Not Disturb). After **Deny** the call is
+notifications, Do Not Disturb, accessibility). After **Deny** the call is
 refused with a readable error and the app keeps working; the switch in
 **Settings > What Hermes can see & do > Mini apps** changes it either way, and
 switching it off ends what is running, cancels the reminders and the refresh,

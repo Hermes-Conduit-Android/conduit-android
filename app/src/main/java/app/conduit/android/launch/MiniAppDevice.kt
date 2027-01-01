@@ -29,6 +29,7 @@ import app.conduit.android.location.LocationFixProvider
 import app.conduit.android.location.LocationPrecisionRules
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CancellableContinuation
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -39,6 +40,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
 /**
@@ -429,7 +431,7 @@ class MiniAppDevice(
         MiniAppFeature.REMIND, MiniAppFeature.REFRESH, MiniAppFeature.FULL_SCREEN,
         MiniAppFeature.READ_NOTIFICATIONS, MiniAppFeature.DND,
         MiniAppFeature.CONFIRM, MiniAppFeature.VOLUME, MiniAppFeature.BATTERY, MiniAppFeature.OPEN,
-        MiniAppFeature.PRINT, MiniAppFeature.PIP,
+        MiniAppFeature.PRINT, MiniAppFeature.PIP, MiniAppFeature.READ_SCREEN, MiniAppFeature.TAP,
         -> error("$feature isn't started here")
     }
 
@@ -454,7 +456,27 @@ class MiniAppDevice(
         MiniAppFeature.OPEN -> controls.open(options)
         MiniAppFeature.PRINT -> controls.print(options)
         MiniAppFeature.PIP -> controls.pip(options)
+        MiniAppFeature.READ_SCREEN -> readScreen()
+        MiniAppFeature.TAP -> tap(options)
         else -> null
+    }
+
+    /** What the app in front is showing now, through Conduit's accessibility service. */
+    private fun readScreen(): JSONObject {
+        if (!MiniAppAccess.accessibility(activity)) throw MiniAppRefusal(tr("Turn on Conduit's accessibility service in Settings, then try again."))
+        return MiniAppAccessibilityService.screen() ?: throw MiniAppRefusal(tr("Conduit can't read the screen right now. Try again."))
+    }
+
+    /** One tap at [options] `x` and `y` (screen pixels), through Conduit's accessibility service; true when Android did it. */
+    private suspend fun tap(options: JSONObject): Boolean {
+        val x = options.optDouble("x", Double.NaN)
+        val y = options.optDouble("y", Double.NaN)
+        if (!x.isFinite() || !y.isFinite() || x < 0 || y < 0) throw MiniAppRefusal(tr("Give where to tap: x and y in screen pixels"))
+        if (!MiniAppAccess.accessibility(activity)) throw MiniAppRefusal(tr("Turn on Conduit's accessibility service in Settings, then try again."))
+        val done = CompletableDeferred<Boolean>()
+        MiniAppAccessibilityService.tap(x.toFloat(), y.toFloat()) { done.complete(it) }
+        return withTimeoutOrNull(TAP_TIMEOUT_MS) { done.await() }
+            ?: throw MiniAppRefusal(tr("Conduit couldn't tap there. Try again."))
     }
 
     /** Asks for the phone's screen lock (fingerprint, face, PIN or pattern) and gives only the yes or no. */
@@ -489,6 +511,7 @@ class MiniAppDevice(
         private const val MIN_BRIGHTNESS = 0.05
         private const val MAX_WATCHES = 8
         private const val PRECISE_EVERY_MS = 1_000L
+        private const val TAP_TIMEOUT_MS = 5_000L
         private const val APPROXIMATE_EVERY_MS = 60_000L
 
         /** How long a page has to turn its camera and microphone off after the app was left. */
@@ -514,6 +537,7 @@ class MiniAppDevice(
         private val ONCE = setOf(
             MiniAppFeature.CONFIRM, MiniAppFeature.VOLUME, MiniAppFeature.BATTERY,
             MiniAppFeature.OPEN, MiniAppFeature.PRINT, MiniAppFeature.PIP,
+            MiniAppFeature.READ_SCREEN, MiniAppFeature.TAP,
         )
 
         /** Notifications that may ask for a full-screen alert as well. */
@@ -561,6 +585,11 @@ class MiniAppDevice(
                 allowed = { context -> MiniAppAccess.dndAllowed(context) },
                 why = { tr("Allow Conduit to change Do Not Disturb in Settings, then try again.") },
                 open = { Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS) },
+            )
+            MiniAppFeature.READ_SCREEN, MiniAppFeature.TAP -> Special(
+                allowed = { context -> MiniAppAccess.accessibility(context) },
+                why = { tr("Turn on Conduit's accessibility service in Settings, then try again.") },
+                open = { Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS) },
             )
             else -> null
         }

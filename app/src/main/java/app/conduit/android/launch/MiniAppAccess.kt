@@ -1,10 +1,12 @@
 package app.conduit.android.launch
 
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.AlarmManager
 import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
 import android.os.Build
+import android.view.accessibility.AccessibilityManager
 import androidx.core.app.NotificationManagerCompat
 
 /**
@@ -29,6 +31,18 @@ object MiniAppAccess {
     /** Whether Conduit may change Do Not Disturb (granted in Settings, not by a runtime prompt). */
     fun dndAllowed(context: Context): Boolean =
         context.getSystemService(NotificationManager::class.java)?.isNotificationPolicyAccessGranted == true
+
+    /** Whether the user turned on Conduit's accessibility service in Settings > Accessibility. */
+    @Volatile
+    var accessibility: (Context) -> Boolean = { context ->
+        context.getSystemService(AccessibilityManager::class.java)
+            ?.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
+            ?.any { info ->
+                val service = info.resolveInfo?.serviceInfo
+                service != null && service.packageName == context.packageName &&
+                    service.name == MiniAppAccessibilityService::class.java.name
+            } == true
+    }
 
     /** Whether Android has been told Conduit may read other apps' notifications. */
     fun listenerEnabled(context: Context): Boolean {
