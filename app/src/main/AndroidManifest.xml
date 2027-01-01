@@ -6,6 +6,10 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- GitHub release self-updates (Settings > App > Updates). Split into a github flavor before Google Play upload. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- A mini app the user allowed can read how much each app was used, after the user turns Usage access on in Settings. -->
+    <uses-permission
+        android:name="android.permission.PACKAGE_USAGE_STATS"
+        tools:ignore="ProtectedPermissions" />
     <!-- Asked for before notifications are turned on (Settings > Notifications). -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Instant Direct Connection background delivery without a push relay or Firebase. -->

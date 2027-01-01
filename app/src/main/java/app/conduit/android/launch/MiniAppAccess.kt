@@ -1,6 +1,7 @@
 package app.conduit.android.launch
 
 import android.app.AlarmManager
+import android.app.AppOpsManager
 import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
@@ -29,6 +30,19 @@ object MiniAppAccess {
     /** Whether Conduit may change Do Not Disturb (granted in Settings, not by a runtime prompt). */
     fun dndAllowed(context: Context): Boolean =
         context.getSystemService(NotificationManager::class.java)?.isNotificationPolicyAccessGranted == true
+
+    /** Whether Android's Usage access switch is on for Conduit (Settings > Special app access > Usage access). */
+    fun usageStats(context: Context): Boolean {
+        val ops = context.getSystemService(AppOpsManager::class.java) ?: return false
+        val uid = android.os.Process.myUid()
+        val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ops.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, uid, context.packageName)
+        } else {
+            @Suppress("DEPRECATION")
+            ops.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, uid, context.packageName)
+        }
+        return mode == AppOpsManager.MODE_ALLOWED
+    }
 
     /** Whether Android has been told Conduit may read other apps' notifications. */
     fun listenerEnabled(context: Context): Boolean {

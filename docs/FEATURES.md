@@ -984,6 +984,11 @@ too, each asked for by name:
 - `hermes.device.print({ name })` opens Android's print dialog for the page.
   `hermes.device.pip({ aspect })` shows the app in a small floating window
   over other apps (Android 8 and newer; the phone's settings can turn it off).
+- `hermes.device.usage({ hours })` lists the apps used in the last 1 to 24
+  hours (`app`, `package`, `ms`, `lastUsed`, most used first, up to 50). It
+  needs Android's Usage access switch for Conduit in Settings; without it the
+  call opens that Settings screen. Where Android 11 hides other apps' names
+  the label is the package name.
 
 `element.requestFullscreen()` fills the screen with a video or any other
 element after a tap on the app; Back, or the page's `document.exitFullscreen()`,
