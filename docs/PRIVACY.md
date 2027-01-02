@@ -63,7 +63,11 @@ that you haven't opened, from your Hermes server only and for as many days back
 as you choose. Chats other people are in are left out unless you turn that on
 too. Searching saved chats happens on the phone, and what you search for in them
 is sent nowhere. Signing out or removing the dashboard deletes the copies and
-turns Offline chats off.
+turns Offline chats off. Signing in as another account at the same address
+deletes that dashboard's saved copies too, including the chats you opened
+(first the same, whatever the app could not tell apart: a password or browser
+sign-in for the same account keeps them, a new session token or new browser
+cookies count as someone else).
 
 ## Notifications
 

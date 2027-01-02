@@ -20,7 +20,11 @@ class OfflineChatsJobService : JobService() {
         val app = application as? ConduitApp ?: return false
         activeJob = app.appScope.launch(Dispatchers.IO) {
             // Locked, the choice can't be told yet: the job stays for a later run.
-            if (!app.appLock.locked.value && app.offlineChatKeeper.isOn() == false) cancel(this@OfflineChatsJobService)
+            if (!app.appLock.locked.value && app.offlineChatKeeper.isOn() == false) {
+                cancel(this@OfflineChatsJobService)
+                jobFinished(params, false)
+                return@launch
+            }
             val outcome = app.offlineChatKeeper.run()
             // Stopped, the job is Android's to finish.
             jobFinished(params, outcome == OfflineChatKeeper.Outcome.TRY_LATER)

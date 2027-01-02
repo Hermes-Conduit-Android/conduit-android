@@ -64,12 +64,14 @@ internal fun OfflineChatsScreen(
     var failed by remember { mutableStateOf(false) }
     var latest by remember { mutableIntStateOf(0) }
     val isSaving = progress != null
-    LaunchedEffect(dashboard, bots, isSaving, chosen) {
+    LaunchedEffect(dashboard) {
+        while (chosen == null) {
+            val loaded = withContext(Dispatchers.IO) { cache.offlineChatsOrNull(dashboard) }
+            if (loaded != null) chosen = loaded else delay(LOCKED_RETRY_MS)
+        }
+    }
+    LaunchedEffect(dashboard, bots, isSaving) {
         withContext(Dispatchers.IO) {
-            while (chosen == null) {
-                chosen = cache.offlineChatsOrNull(dashboard)
-                if (chosen == null) delay(LOCKED_RETRY_MS)
-            }
             // While chats come in, only now and then: this opens every saved chat.
             do {
                 amounts = bots.associate { (profile, _) ->

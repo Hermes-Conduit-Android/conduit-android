@@ -99,31 +99,48 @@ class OfflineChatKeeper(
 
     /** Saves a choice from the settings screen, forgets what it no longer covers and fetches what it adds. False when it couldn't be saved. */
     suspend fun choose(dashboard: String, chats: OfflineChats): Boolean = withContext(NonCancellable) {
+        val account = accounts.get()
         // In the order they were made, or the first of two quick choices could be the one that stays.
         choosing.withLock {
-            withContext(dispatcher) {
-                val before = cache.offlineChats(dashboard).bots.keys
-                val saved = cache.setOfflineChats(dashboard, chats)
-                if (saved) {
-                    (before + chats.bots.keys).forEach { profile -> dropUncovered(dashboard, profile, chats.bots[profile]) }
-                    onScheduleChanged()
-                    start(now = true)
+            val saved = withContext(dispatcher) {
+                // Another account signed in meanwhile: its cleanup wins over a choice made before it.
+                if (accounts.get() != account) {
+                    false
+                } else {
+                    val before = cache.offlineChats(dashboard).bots.keys
+                    val ok = cache.setOfflineChats(dashboard, chats)
+                    if (ok) {
+                        (before + chats.bots.keys).forEach { profile -> dropUncovered(dashboard, profile, chats.bots[profile]) }
+                        onScheduleChanged()
+                        start(now = true)
+                    }
+                    ok
                 }
-                saved
             }
+            saved
         }
     }
 
-    /** Another account signs in at the same address: what the last one chose isn't its choice. False when that couldn't be cleared. */
+    /**
+     * Another account signs in at the same address: forget everything the last one had here, the
+     * chats it opened too, and every bot choice. False when something couldn't be deleted. No key is
+     * needed, so a missing key never stops a sign-in.
+     */
     suspend fun forget(address: String): Boolean = withContext(dispatcher) {
         // Before the cleanup, so a chat on its way is either saved in time to be cleaned up or not at all.
         accounts.incrementAndGet()
-        // The copies are filed under the address as it was typed.
-        val dashboard = dashboard()?.takeIf { ChatCache.normalizeDashboard(it) == ChatCache.normalizeDashboard(address) } ?: address
-        cache.forgetOfflineChats(dashboard).also {
+        // No choice of the last account, still being saved, may land after the wipe.
+        choosing.withLock {
+            val wiped = cache.wipeDashboard(address)
             // Again, for a run that started meanwhile with the last choice; any after this finds every bot off.
             accounts.incrementAndGet()
-            if (it) onScheduleChanged()
+            if (wiped) {
+                _progress.value = null
+                _full.value = emptySet()
+                lastDone = null
+                onScheduleChanged()
+            }
+            wiped
         }
     }
 
@@ -150,8 +167,9 @@ class OfflineChatKeeper(
             val request = requests(dashboard) ?: return@withContext Outcome.TRY_LATER
             try {
                 val host = Host(dashboard, request, account)
+                _full.value = emptySet()
                 chats.bots.forEach { (profile, bot) -> fetch(host, profile, bot) }
-                lastDone = dashboard to clock()
+                if (host.isCurrent()) lastDone = dashboard to clock()
                 Outcome.DONE
             } catch (e: CancellationException) {
                 throw e
@@ -243,10 +261,12 @@ class OfflineChatKeeper(
             val recent = rows.filter { (ChatCache.epochMs(it.updatedAt) ?: 0L) >= cutoff }
             recent.forEach { listed[it.id] = Listed(it, shared = it.id in shared) }
             // Pinned chats come first whatever their age, so only an old chat that isn't pinned is the end.
+            // A row without a time can't say where the cutoff falls: the next pages can.
             // A page can also be short because an older host drops rows after cutting it.
             val total = (answer["total"] as? JsonPrimitive)?.intOrNull ?: 0
             val last = raw.isEmpty() || (raw.size < LIST_PAGE && total <= (page + 1) * LIST_PAGE)
-            if (last || rows.any { !it.pinned && it !in recent }) return listed.values.toList() to true
+            val past = rows.any { row -> !row.pinned && ChatCache.epochMs(row.updatedAt)?.let { it < cutoff } == true }
+            if (last || past) return listed.values.toList() to true
         }
         return listed.values.toList() to false
     }

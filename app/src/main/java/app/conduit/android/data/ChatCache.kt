@@ -70,6 +70,8 @@ class ChatCache(
     private val legacyRoot: File? = null,
     /** Null leaves the files readable: for tests, never for the app. */
     key: ChatKey? = null,
+    /** Every address the app knows, so a wipe also finds a folder an older build named after another spelling of it. */
+    private val knownDashboards: () -> Collection<String> = { emptyList() },
 ) {
     private val files = SealedFiles(key)
 
@@ -201,13 +203,18 @@ class ChatCache(
         ensureMigrated()
         if (sessionId.isBlank()) return null
         val file = transcriptFile(dashboard, profile, sessionId) ?: return null
+        val (transcript, _) = readSaved(file, sessionId) ?: return null
+        latestSnippets[file.absolutePath] = SessionSubtitle.fromMessages(transcript.messages)
+        return transcript
+    }
+
+    /** The saved copy in [file] when it is for [sessionId]: its messages and its head, from one read. */
+    private fun readSaved(file: File, sessionId: String): Pair<SavedTranscript, SavedChat>? {
         val (obj, rows) = readTranscript(file) ?: return null
         if (obj.string("session_id") != sessionId) return null
         val messages = rows.mapNotNull { decodeMessage(it) }
         if (messages.isEmpty() && rows.isNotEmpty()) return null
-        val transcript = SavedTranscript(sessionId, obj.long("saved_at") ?: 0L, messages)
-        latestSnippets[file.absolutePath] = SessionSubtitle.fromMessages(messages)
-        return transcript
+        return SavedTranscript(sessionId, obj.long("saved_at") ?: 0L, messages) to SavedChat(file, obj)
     }
 
     /**
@@ -265,8 +272,10 @@ class ChatCache(
         if (storable.isEmpty()) return false
         val file = transcriptFile(dashboard, profile, sessionId) ?: return false
         if (files.isLocked(file)) return false
-        val existing = loadTranscript(dashboard, profile, sessionId)
-        val kept = if (existing == null) null else head(file)?.let { SavedChat(file, it) }
+        // One read gives both the rows compared and the head kept.
+        val saved = readSaved(file, sessionId)
+        val existing = saved?.first
+        val kept = saved?.second
         if (existing != null) {
             if (isNewer(existing.messages, than = storable)) return false
             // A chat fetched ahead is written again even so: opened, it is the user's to keep.
@@ -329,8 +338,11 @@ class ChatCache(
      * reads ([lookThrough]), and the rows. A chat's rows are mostly tool steps and reasoning.
      */
     private fun writeTranscript(file: File, head: JsonObject, rows: JsonArray, messages: List<ChatMessage>): Boolean =
-        if (files.seals) files.write(file, head.toString(), encodeWords(messages), rows.toString())
-        else files.write(file, JsonObject(head + ("messages" to rows)).toString())
+        files.write(file, *transcriptSections(head, rows, messages))
+
+    private fun transcriptSections(head: JsonObject, rows: JsonArray, messages: List<ChatMessage>): Array<String> =
+        if (files.seals) arrayOf(head.toString(), encodeWords(messages), rows.toString())
+        else arrayOf(JsonObject(head + ("messages" to rows)).toString())
 
     /** A transcript's head and rows. */
     private fun readTranscript(file: File): Pair<JsonObject, JsonArray>? {
@@ -456,27 +468,13 @@ class ChatCache(
         return files.write(offlineFile(dashboard) ?: return false, offlineJson.encodeToString(OfflineChats.serializer(), chats))
     }
 
-    /**
-     * Turns every bot of the dashboard off and forgets what was fetched for them. False when that can't
-     * be done now: without the key, the chats fetched ahead can't be told from those the user opened.
-     */
-    @Synchronized
-    fun forgetOfflineChats(dashboard: String): Boolean {
-        ensureMigrated()
-        val file = offlineFile(dashboard)?.takeIf { it.isFile } ?: return true
-        if (files.isLocked(file)) return false
-        // Off first, so a chat still being fetched isn't saved after the others are gone. The file goes
-        // last: while it is there, a cleanup that was cut off or couldn't delete a chat is done again.
-        return setOfflineChats(dashboard, OfflineChats()) && dropAllFetched(dashboard) && file.delete()
-    }
-
     enum class Kept { SAVED, UNWANTED, FULL, FAILED }
 
     /**
      * Saves a chat fetched ahead, unless what the user chose no longer covers it. It pushes out only
      * older chats fetched ahead, never one the user opened, and its file is as old as its last message,
      * so it is among the first to go when the chats the user opens need the room. [isCurrent] is asked
-     * under the lock, so nothing is saved for an account that [forgetOfflineChats] has cleaned up after.
+     * under the lock, so nothing is saved for an account that has been switched away from.
      */
     @Synchronized
     fun saveFetched(
@@ -513,12 +511,16 @@ class ChatCache(
             if (shared) put("shared", true)
             saidAt?.let { put("host_at", it) }
         }
-        if (!writeTranscript(file, head, JsonArray(storable.map(::encodeMessage)), storable)) return Kept.FAILED
-        file.setLastModified(modified)
-        if (!opened && !makeRoom(file)) {
-            forget(file)
-            return Kept.FULL
+        val rows = JsonArray(storable.map(::encodeMessage))
+        if (opened) {
+            if (!writeTranscript(file, head, rows, storable)) return Kept.FAILED
+        } else {
+            // Room is made before the copy is replaced, so a store without room keeps what it had.
+            val bytes = files.bytesFor(file, *transcriptSections(head, rows, storable)) ?: return Kept.FAILED
+            if (!makeRoom(file, bytes.size.toLong(), modified)) return Kept.FULL
+            if (!files.writeBytes(file, bytes)) return Kept.FAILED
         }
+        file.setLastModified(modified)
         latestSnippets[file.absolutePath] = snippet
         _snippetRevision.value += 1
         return Kept.SAVED
@@ -527,13 +529,6 @@ class ChatCache(
     /** Forgets the chats fetched ahead that [keep] turns down; one the user opened stays. */
     fun dropFetched(dashboard: String, profile: String, keep: (SavedChat) -> Boolean = { false }) {
         dropFetched(savedChats(dashboard, profile), keep)
-    }
-
-    /** As [dropFetched], for every bot of the dashboard. False when one is still there, or can be: a folder that can't be listed. */
-    private fun dropAllFetched(dashboard: String): Boolean {
-        val folder = File(effectiveRoot ?: return true, scopeKey(dashboard)).takeIf { it.exists() } ?: return true
-        val profiles = folder.listFiles { f -> f.isDirectory } ?: return false
-        return profiles.map { profile -> profile.listFiles(::isTranscript)?.let { dropFetched(savedChats(it)) { false } } ?: false }.all { it }
     }
 
     private fun dropFetched(chats: List<SavedChat>, keep: (SavedChat) -> Boolean): Boolean {
@@ -553,17 +548,22 @@ class ChatCache(
 
     private fun isFetched(file: File): Boolean = head(file)?.let { SavedChat(file, it).fetched } == true
 
-    /** Whether [file] fits in the limits, once older chats fetched ahead are gone if that takes it. When it doesn't, none goes. */
-    private fun makeRoom(file: File): Boolean {
+    /**
+     * Whether [incoming] bytes for [file], which would be as old as [modified], fit in the limits once
+     * older chats fetched ahead are gone if that takes it. When it doesn't, nothing is deleted.
+     */
+    private fun makeRoom(file: File, incoming: Long, modified: Long): Boolean {
         val scope = transcriptFiles(file.parentFile ?: return false)
-        var over = scope.size - maxTranscripts
-        var bytes = scope.sumOf { it.length() } - maxScopeBytes
+        val replaced = scope.firstOrNull { it.absolutePath == file.absolutePath }
+        val others = scope.filter { it.absolutePath != file.absolutePath }
+        var over = others.size + 1 - maxTranscripts
+        var bytes = others.sumOf { it.length() } + incoming - maxScopeBytes
         if (maxTotalBytes > 0L) {
             val total = effectiveRoot?.walkTopDown()?.filter { it.isFile }?.sumOf { it.length() } ?: 0L
-            bytes = maxOf(bytes, total - maxTotalBytes)
+            bytes = maxOf(bytes, total - (replaced?.length() ?: 0L) + incoming - maxTotalBytes)
         }
         val going = mutableListOf<File>()
-        for (older in scope.filter { it.lastModified() < file.lastModified() }.sortedBy { it.lastModified() }) {
+        for (older in others.filter { it.lastModified() < modified }.sortedBy { it.lastModified() }) {
             if (over <= 0 && bytes <= 0) break
             if (!isFetched(older)) continue
             going += older
@@ -633,25 +633,44 @@ class ChatCache(
         }
     }
 
-    /** Remove Dashboard: forget the address's cache, whichever profile was last shown. */
+    /**
+     * Remove Dashboard, or another account signing in at the address: forget every copy for the
+     * dashboard, whichever profile, and whatever spelling of the address an older build filed them
+     * under. False when something is still there.
+     */
     @Synchronized
-    fun wipeDashboard(dashboard: String) {
+    fun wipeDashboard(dashboard: String): Boolean {
         ensureMigrated()
         val normalized = normalizeDashboard(dashboard)
-        if (normalized.isEmpty()) return
-        val rootDir = effectiveRoot ?: return
+        if (normalized.isEmpty()) return true
+        val rootDir = effectiveRoot ?: return true
         val legacy = legacyRoot?.takeIf { it.absolutePath != rootDir.absolutePath }
+        val keys = dashboardKeys(dashboard)
         var forgot = false
-        for (key in setOf(scopeKey(dashboard), scopeKey(normalized))) {
+        var isDone = true
+        for (key in keys) {
             val dir = File(rootDir, key)
             betweenChanges(dir) {
                 dir.deleteRecursively()
                 legacy?.let { File(it, key).deleteRecursively() }
             }
+            if (dir.exists()) isDone = false
+            legacy?.let { if (File(it, key).exists()) isDone = false }
             val prefix = dir.absolutePath + File.separator
             if (latestSnippets.keys.removeAll { it.startsWith(prefix) }) forgot = true
         }
         if (forgot) _snippetRevision.value += 1
+        return isDone
+    }
+
+    /** The folders [dashboard]'s things can be filed under: the address normalized, and as any saved address spells it. */
+    private fun dashboardKeys(dashboard: String): Set<String> {
+        val normalized = normalizeDashboard(dashboard)
+        val keys = linkedSetOf(scopeKey(normalized))
+        if (normalized.isNotEmpty()) {
+            (listOf(dashboard) + knownDashboards()).filter { normalizeDashboard(it) == normalized }.mapTo(keys) { scopeKey(it) }
+        }
+        return keys
     }
 
     // ------------------------------------------------------------------
@@ -662,8 +681,8 @@ class ChatCache(
         File(scopeDirectory(dashboard, profile) ?: return null, LIST_FILE)
 
     private fun botsFile(dashboard: String): File? {
-        val key = normalizeDashboard(dashboard).ifEmpty { return null }
-        return File(File(effectiveRoot ?: return null, scopeKey(key)), BOTS_FILE)
+        if (normalizeDashboard(dashboard).isEmpty()) return null
+        return File(dashboardDir(dashboard) ?: return null, BOTS_FILE)
     }
 
     private fun offlineFile(dashboard: String): File? = botsFile(dashboard)?.resolveSibling(OFFLINE_FILE)
@@ -676,9 +695,37 @@ class ChatCache(
     private fun transcriptFile(dashboard: String, profile: String, sessionId: String): File? =
         File(scopeDirectory(dashboard, profile) ?: return null, "chat-" + scopeKey(sessionId) + ".json")
 
-    private fun scopeDirectory(dashboard: String, profile: String): File? {
+    private fun scopeDirectory(dashboard: String, profile: String): File? =
+        File(dashboardDir(dashboard) ?: return null, scopeKey(profile))
+
+    /**
+     * A dashboard's folder, named after its address normalized, whatever case or trailing slash it
+     * was saved with. A folder an older build named after the address as typed moves over on first use.
+     */
+    @Synchronized
+    private fun dashboardDir(dashboard: String): File? {
         val base = effectiveRoot ?: return null
-        return File(File(base, scopeKey(dashboard)), scopeKey(profile))
+        val normalized = normalizeDashboard(dashboard)
+        val target = File(base, scopeKey(normalized.ifEmpty { dashboard }))
+        val typed = File(base, scopeKey(dashboard))
+        if (typed.absolutePath != target.absolutePath && typed.isDirectory) moveTree(typed, target)
+        return target
+    }
+
+    /** Moves what [from] holds into [to], keeping what [to] already has of the same name. */
+    private fun moveTree(from: File, to: File) {
+        to.mkdirs()
+        for (child in from.listFiles().orEmpty()) {
+            val dest = File(to, child.name)
+            if (child.isDirectory) {
+                moveTree(child, dest)
+            } else if (dest.exists()) {
+                child.delete()
+            } else if (!child.renameTo(dest) && runCatching { child.copyTo(dest, overwrite = false) }.isSuccess) {
+                child.delete()
+            }
+        }
+        from.delete()
     }
 
     private fun readObject(file: File): JsonObject? =

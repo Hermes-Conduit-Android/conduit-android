@@ -769,7 +769,10 @@ plus the translucent `AssistantActivity` (`ACTION_ASSIST`/`ACTION_VOICE_COMMAND`
   (`ChatCache.lookThrough`), and `ui/SavedMessages.kt` lists the matches and hands the message to open at to `ChatScreen`
   (`ChatMessageHandoff`). `data/OfflineChatKeeper.kt` fetches the recent chats of the bots chosen in `ui/OfflineChatsScreen.kt`, one
   request at a time, when the app connects and from `push/OfflineChatsJobService.kt` (`JobScheduler` job `42120`, every six hours). The
-  choice is `offline.json` among the chats, so every wipe of them turns it off. Message text never goes to a log.
+  choice is `offline.json` among the chats, so every wipe of them turns it off. A dashboard's folder is named after its
+  address normalized (case, trailing slash), and a folder an older build named after the address as typed is moved over on
+  first use; another account signing in at the same address wipes the whole folder, so the next one finds nothing the last
+  one saved. Message text never goes to a log.
 
   There is no search index. Measured on 493 made-up chats of 60 messages (13.3 million characters, 14.6 MB sealed, every fifth chat in
   Japanese letters), medians of five on GitHub's 4-core emulators, not on a phone:

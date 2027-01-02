@@ -809,6 +809,12 @@ class ConduitApp : Application() {
             root = File(filesDir, "chat-cache"),
             legacyRoot = File(cacheDir, "chat-cache"),
             key = KeystoreChatKey(File(noBackupFilesDir, KeystoreChatKey.FILE_NAME)),
+            // The addresses saved on this phone, so a wipe also finds a folder named after another
+            // spelling of one (an older build filed chats under the address as it was typed).
+            knownDashboards = {
+                (dashboardRegistry.dashboards().map { it.baseUrl } +
+                    listOfNotNull(credentialStore.load()?.baseUrl, connection.savedCredentials()?.baseUrl)).distinct()
+            },
         )
         appScope.launch(Dispatchers.IO) { chatCache.sealOldFiles() }
         offlineChatKeeper = OfflineChatKeeper(
@@ -1233,14 +1239,20 @@ class ConduitApp : Application() {
             syncDirectNotificationRuntime()
         }
         connection.onDashboardCredentialsReplaced = { dashboardUrl ->
-            conduitConnection.resetBubbleDrafts()
-            combinedDashboards.kept(dashboardRegistry.find(dashboardUrl)?.id)?.link?.resetBubbleDrafts()
-            AssistantActivity.endMinimised()
-            val cleared = HeldSends.clearDashboard(dashboardUrl) and
-                app.conduit.android.launch.AgentWidgetJobService.dropPending(this, dashboardRegistry.find(dashboardUrl)?.id)
-            pushNotifier.clearOutboxFailures()
-            syncOutboxSchedule()
-            offlineChatKeeper.forget(dashboardUrl) && cleared
+            // What could fail goes first, so a refused switch leaves the unsent messages as they were.
+            val chatsCleared = offlineChatKeeper.forget(dashboardUrl)
+            if (!chatsCleared) {
+                false
+            } else {
+                conduitConnection.resetBubbleDrafts()
+                combinedDashboards.kept(dashboardRegistry.find(dashboardUrl)?.id)?.link?.resetBubbleDrafts()
+                AssistantActivity.endMinimised()
+                val cleared = HeldSends.clearDashboard(dashboardUrl) and
+                    app.conduit.android.launch.AgentWidgetJobService.dropPending(this, dashboardRegistry.find(dashboardUrl)?.id)
+                pushNotifier.clearOutboxFailures()
+                syncOutboxSchedule()
+                cleared
+            }
         }
         connection.onSignedIn = {
             syncOutboxSchedule()

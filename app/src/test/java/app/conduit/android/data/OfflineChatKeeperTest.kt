@@ -324,13 +324,41 @@ class OfflineChatKeeperTest {
     }
 
     @Test
-    fun `another account at the same address starts with everything off`() {
+    fun `another account at the same address starts with everything off, opened chats too`() {
+        cache.saveTranscript(home, "default", "opened", listOf(ChatMessage("1", Role.User, "The made-up door code is 4812", timestamp = 1.0)))
         chats["default"] = listOf(HostChat("a", 1.0, listOf("hi")))
         turnOn("default" to OfflineBot(30))
         run()
-        forget()
+        assertEquals("opened", find("4812").single().sessionId)
+
+        assertTrue(forget())
         assertEquals(OfflineChats(), cache.offlineChats(home))
         assertEquals(emptySet<String>(), kept())
+        assertTrue(find("4812").isEmpty())
+        assertEquals(emptyList<File>(), root.walkTopDown().filter { it.isFile }.toList())
+    }
+
+    @Test
+    fun `another account finds nothing of chats opened under another spelling of the address`() {
+        val typed = "https://One.Example/"
+        cache.saveTranscript(typed, "default", "opened", listOf(ChatMessage("1", Role.User, "The made-up door code is 4812", timestamp = 1.0)))
+        chats["default"] = listOf(HostChat("a", 1.0, listOf("hi")))
+        cache.setOfflineChats(typed, OfflineChats(bots = mapOf("default" to OfflineBot(30))))
+        run()
+        assertEquals("opened", find("4812").single().sessionId)
+
+        assertTrue(forget())
+        assertTrue(find("4812").isEmpty())
+        assertEquals(emptySet<String>(), kept())
+        assertEquals(emptyList<File>(), root.walkTopDown().filter { it.isFile }.toList())
+    }
+
+    @Test
+    fun `the next account can turn its own bots on after the last account is forgotten`() = runTest {
+        turnOn("default" to OfflineBot(30))
+        assertTrue(forget())
+        assertTrue(keeper(this).choose(home, OfflineChats(bots = mapOf("default" to OfflineBot(7)))))
+        assertEquals(OfflineBot(7), cache.offlineChats(home).bots["default"])
     }
 
     @Test
@@ -408,16 +436,18 @@ class OfflineChatKeeperTest {
     }
 
     @Test
-    fun `another account at the address waits until what was fetched can be removed`() {
+    fun `another account at the address clears every saved chat without the key`() {
+        cache.saveTranscript(home, "default", "opened", listOf(ChatMessage("1", Role.User, "The made-up door code is 4812", timestamp = 1.0)))
         chats["default"] = listOf(HostChat("a", 1.0, listOf("hi")))
         turnOn("default" to OfflineBot(30))
         run()
         key.available = false
-        assertFalse(forget())
-        key.available = true
-        assertEquals(setOf("a"), kept())
+        // Wiping the copies needs no key, so a missing key never stops a sign-in.
         assertTrue(forget())
         assertEquals(OfflineChats(), cache.offlineChats(home))
+        assertTrue(find("4812").isEmpty())
+        assertEquals(emptyList<File>(), root.walkTopDown().filter { it.isFile }.toList())
+        key.available = true
         assertEquals(emptySet<String>(), kept())
     }
 
@@ -476,7 +506,7 @@ class OfflineChatKeeperTest {
     }
 
     @Test
-    fun `another account waits while a fetched chat can't be deleted, and the cleanup is done again`() {
+    fun `another account waits while a chat can't be deleted, and the cleanup is done again`() {
         chats["default"] = listOf(HostChat("a", 1.0, listOf("hi")))
         turnOn("default" to OfflineBot(30))
         run()
@@ -484,17 +514,14 @@ class OfflineChatKeeperTest {
         assertTrue(folder.setWritable(false))
         try {
             assertFalse(forget())
-            assertEquals(OfflineChats(), cache.offlineChats(home))
-            assertFalse(forget())
-            // A folder that can't be listed isn't an empty one.
-            assertTrue(folder.setWritable(true) && folder.setReadable(false))
             assertFalse(forget())
         } finally {
             folder.setWritable(true)
-            folder.setReadable(true)
         }
         assertTrue(forget())
+        assertEquals(OfflineChats(), cache.offlineChats(home))
         assertEquals(emptySet<String>(), kept())
+        assertEquals(emptyList<File>(), root.walkTopDown().filter { it.isFile }.toList())
     }
 
     @Test
@@ -519,10 +546,9 @@ class OfflineChatKeeperTest {
     }
 
     @Test
-    fun `a run that starts while the last account is cleaned up saves nothing either`() {
+    fun `a run that started before the account was cleaned up saves nothing after it`() {
         chats["default"] = listOf(HostChat("a", 1.0, listOf("hi")))
         turnOn("default" to OfflineBot(30))
-        lateinit var keeper: OfflineChatKeeper
         val asking = CountDownLatch(1)
         val answer = CompletableDeferred<Unit>()
         before = {
@@ -531,24 +557,14 @@ class OfflineChatKeeperTest {
                 answer.await()
             }
         }
-        // The cleanup asks for the dashboard just before it turns the bots off: a run gets as far as its first chat there.
-        var run: Thread? = null
-        keeper = OfflineChatKeeper(
-            cache = cache, scope = TestScope(), requests = { host }, isOnline = { true }, clock = { now },
-            pause = {}, dispatcher = Dispatchers.Unconfined,
-            dashboard = {
-                if (run == null) {
-                    run = thread(start = false) { runBlocking { keeper.run() } }
-                    run!!.start()
-                    assertTrue(asking.await(10, TimeUnit.SECONDS))
-                }
-                home
-            },
-        )
-        runBlocking { assertTrue(keeper.forget(home)) }
+        val keeper = keeper()
+        val run = thread(start = false) { runBlocking { keeper.run() } }
+        run.start()
+        assertTrue(asking.await(10, TimeUnit.SECONDS))
+        assertTrue(runBlocking { keeper.forget(home) })
         turnOn("default" to OfflineBot(30))
         answer.complete(Unit)
-        run!!.join(10_000)
+        run.join(10_000)
         assertTrue("chat a" in asked)
         assertEquals(emptySet<String>(), kept())
     }

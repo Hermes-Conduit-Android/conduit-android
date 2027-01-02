@@ -1299,11 +1299,13 @@ fun SessionsScreen(
                                     val farMembers = if (allChatsPicked) group.filter { it.kept != null } else emptyList()
                                     fun farBots(member: CombinedDashboard) =
                                         botsState.combined?.bots.orEmpty().filter { it.dashboardId == member.id }
-                                    val savedScopes = (stripProfiles + state.currentProfile).distinct().map { ChatScope(dashboardUrl, it) } +
-                                        farMembers.flatMap { member ->
-                                            val address = member.link.savedCredentials()?.baseUrl ?: return@flatMap emptyList()
-                                            farBots(member).map { ChatScope(address, it.name) }
-                                        }
+                                    val savedScopes = remember(dashboardUrl, stripProfiles, state.currentProfile, farMembers, botsState.combined) {
+                                        (stripProfiles + state.currentProfile).distinct().map { ChatScope(dashboardUrl, it) } +
+                                            farMembers.flatMap { member ->
+                                                val address = member.link.savedCredentials()?.baseUrl ?: return@flatMap emptyList()
+                                                farBots(member).map { ChatScope(address, it.name) }
+                                            }
+                                    }
                                     fun farMember(scope: ChatScope) = farMembers.firstOrNull { it.link.savedCredentials()?.baseUrl == scope.dashboard }
                                     val savedResults by savedMessages(appInstance?.chatCache, savedScopes, searchQuery)
                                     val hasWords = remember(searchQuery) { SavedChatSearch.words(searchQuery).isNotEmpty() }

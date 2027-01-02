@@ -3,6 +3,7 @@ package app.conduit.android.data
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
+import java.io.EOFException
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.FileOutputStream
@@ -89,12 +90,24 @@ class SealedFiles(private val key: ChatKey? = null) {
                     return true
                 }
                 val key = key?.get() ?: return false
-                val total = input.readUnsignedByte()
+                val total = try {
+                    input.readUnsignedByte()
+                } catch (e: EOFException) {
+                    throw Damaged(e)
+                }
                 for (index in 0 until minOf(total, count)) {
-                    val size = input.readInt()
-                    if (size !in NONCE_BYTES..file.length().toInt()) throw IOException("bad section size")
+                    val size = try {
+                        input.readInt()
+                    } catch (e: EOFException) {
+                        throw Damaged(e)
+                    }
+                    if (size !in NONCE_BYTES..file.length().toInt()) throw Damaged()
                     if (buffers.sealed.size < size) buffers.sealed = ByteArray(roomy(size))
-                    input.readFully(buffers.sealed, 0, size)
+                    try {
+                        input.readFully(buffers.sealed, 0, size)
+                    } catch (e: EOFException) {
+                        throw Damaged(e)
+                    }
                     val cipher = Cipher.getInstance(TRANSFORMATION)
                     cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BITS, buffers.sealed, 0, NONCE_BYTES))
                     cipher.updateAAD(place(file, index, total))
@@ -106,14 +119,20 @@ class SealedFiles(private val key: ChatKey? = null) {
             }
         } catch (e: FileNotFoundException) {
             return false // deleted meanwhile
-        } catch (e: IOException) {
-            throw Unreadable(e)
+        } catch (e: Damaged) {
+            throw Unreadable(e.cause ?: e)
         } catch (e: GeneralSecurityException) {
             throw Unreadable(e)
         } catch (e: DataFormatException) {
             throw Unreadable(e)
+        } catch (e: IOException) {
+            // A disk that failed to read now may work later: not a damaged file, so nothing deletes it.
+            return false
         }
     }
+
+    /** The bytes inside a file that are not sealed: a section that won't open, or one cut short. */
+    private class Damaged(cause: Throwable? = null) : Exception(cause)
 
     /** The file is there but can't be opened or replaced now: what is in it isn't known, so nothing may take its place. */
     fun isLocked(file: File): Boolean = key != null && file.isFile && key.get() == null
@@ -121,11 +140,20 @@ class SealedFiles(private val key: ChatKey? = null) {
     /** Replaces the file in one step; on any failure what was there stays. */
     @Synchronized
     fun write(file: File, vararg sections: String): Boolean {
-        val bytes = try {
-            if (key == null) sections.single().toByteArray() else seal(file, key.get() ?: return false, sections)
-        } catch (e: GeneralSecurityException) {
-            return false
-        }
+        val data = bytesFor(file, *sections) ?: return false
+        return writeBytes(file, data)
+    }
+
+    /** What [write] would put on disk for [file]; null when it can't be sealed now. */
+    fun bytesFor(file: File, vararg sections: String): ByteArray? = try {
+        if (key == null) sections.single().toByteArray() else seal(file, key.get() ?: return null, sections)
+    } catch (e: GeneralSecurityException) {
+        null
+    }
+
+    /** Puts [bytes] in [file] in one step; on any failure what was there stays. */
+    @Synchronized
+    fun writeBytes(file: File, bytes: ByteArray): Boolean {
         val temp = File(file.parentFile, file.name + TEMP)
         return try {
             file.parentFile?.mkdirs()
@@ -207,7 +235,7 @@ class SealedFiles(private val key: ChatKey? = null) {
             while (!inflater.finished()) {
                 if (size == buffers.bytes.size) buffers.bytes = buffers.bytes.copyOf(size * 2)
                 val more = inflater.inflate(buffers.bytes, size, buffers.bytes.size - size)
-                if (more == 0 && !inflater.finished()) throw IOException("the section ends too soon")
+                if (more == 0 && !inflater.finished()) throw Damaged()
                 size += more
             }
             return size

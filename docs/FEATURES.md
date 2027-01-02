@@ -1928,7 +1928,12 @@ opening them. Every bot is off until you turn it on.
   opened stay.
 - Sign Out, Remove Dashboard and **Delete Saved Chats** delete the copies and
   turn the bots off again. So does signing in as someone else at the same
-  address. With the app lock on, nothing is fetched until you unlock.
+  address: every copy for that dashboard goes, the chats you opened there too.
+  A password or browser sign-in for the same account counts as the same
+  person and keeps them. A session token or browser cookies can't be told
+  apart when they change, so signing in again with a new token or new cookies
+  counts as someone else and clears them. With the app lock on, nothing is
+  fetched until you unlock.
 
 ### Chats before the connection is up
 

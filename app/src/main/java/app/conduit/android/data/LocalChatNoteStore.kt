@@ -152,8 +152,10 @@ class LocalChatNoteStore(
         return !file.exists()
     }
 
-    private fun notesFile(dashboard: String): File? =
-        root?.takeIf { dashboard.isNotBlank() }?.let { File(File(it, ChatCache.scopeKey(dashboard)), FILE_NAME) }
+    private fun notesFile(dashboard: String): File? {
+        val key = ChatCache.normalizeDashboard(dashboard).ifEmpty { return null }
+        return root?.let { File(File(it, ChatCache.scopeKey(key)), FILE_NAME) }
+    }
 
     private fun deleteAndPrune(file: File) {
         file.delete()
