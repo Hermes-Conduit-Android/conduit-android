@@ -41,7 +41,7 @@ class MainActivityIntentTest {
     @Before
     @After
     fun clearBuses() {
-        PushTapBus.consume(); SessionLinkBus.consume(); WidgetLaunchBus.consume(); CallBotBus.consume()
+        PushTapBus.consume(); SessionLinkBus.consume(); WidgetLaunchBus.consume(); CallBotBus.consume(); PageLinkBus.consume()
     }
 
     @Test
@@ -121,5 +121,34 @@ class MainActivityIntentTest {
         val controller = launch(viewIntent("conduit://widget/v1/call?profile=mira")).create()
         assertEquals("mira", CallBotBus.pending.value?.profile)
         assertNull(controller.get().intent.data)
+    }
+
+    @Test
+    fun `a page shortcut opens its page link and a made-up one opens nothing`() {
+        val dashboard = "5e3e8b6c-2a1f-4a36-9c0a-8a52f1b1d5c2"
+        val link = PageLink.create("habit-1a2b3c", dashboard, "ada")!!
+        val controller = launch(viewIntent(link.url)).create()
+        assertEquals(link, PageLinkBus.pending.value?.link)
+        // The shortcut's link is read once, never kept on the intent for a rotation or a relaunch.
+        assertNull(controller.get().intent.data)
+        // A second tap of the same icon is a new request, so the open page reads the newest version again.
+        val first = PageLinkBus.pending.value
+        launch(viewIntent(link.url)).create()
+        assertNotSame(first, PageLinkBus.pending.value)
+        assertEquals(link, PageLinkBus.pending.value?.link)
+        PageLinkBus.consume()
+        launch(viewIntent(link.url, Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)).create()
+        assertNull(PageLinkBus.pending.value)
+
+        // A link with anything else in it (another route, a version, a second dashboard) is ignored.
+        for (uri in listOf(
+            "conduit://page/habit-1a2b3c?dashboard=$dashboard&profile=ada&version=1",
+            "conduit://page/habit-1a2b3c?dashboard=$dashboard",
+            "conduit://page/habit-1a2b3c?dashboard=not-a-uuid&profile=ada",
+            "conduit://session/habit-1a2b3c?dashboard=$dashboard&profile=ada",
+        )) {
+            launch(viewIntent(uri)).create()
+            assertNull(uri, PageLinkBus.pending.value)
+        }
     }
 }

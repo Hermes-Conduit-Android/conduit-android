@@ -15,6 +15,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
 import app.conduit.android.data.*
 import app.conduit.android.net.AuthMode
 import app.conduit.android.net.DashboardHttp
@@ -27,6 +28,7 @@ import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -39,6 +41,12 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35], application = Application::class, qualifiers = "w320dp-h900dp", fontScale = 2f)
 class PlacesUiTest {
     @get:Rule val compose = createComposeRule()
+
+    @Before fun clean() {
+        // FileProvider remembers its folders for the process, but each Robolectric test has its own cache folder.
+        val roots = FileProvider::class.java.getDeclaredField("sCache").apply { isAccessible = true }
+        (roots.get(null) as MutableMap<*, *>).clear()
+    }
 
     @Test fun headingsAndPreviewsOpenTheirOwnTargets() {
         val state = PlacesState()

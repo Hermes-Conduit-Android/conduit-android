@@ -1,5 +1,6 @@
 package app.conduit.android.ui
 
+import app.conduit.android.data.Attachment
 import app.conduit.android.data.BotWorkApi
 import app.conduit.android.data.BusyInputMode
 import app.conduit.android.data.ChatIds
@@ -46,6 +47,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
+
+data class BubbleDraft(val text: String, val files: List<Attachment>, val reply: ComposerReplyReference?)
 
 /** A pin change accepted in the chat menu or Chats > All. */
 data class ChatPinChange(val dashboard: String?, val profile: String, val id: String, val pinned: Boolean)
@@ -247,6 +252,12 @@ interface ConduitConnection {
     ): app.conduit.android.push.ApprovalAnswerOutcome =
         app.conduit.android.push.ApprovalAnswerOutcome.Failed
 
+    /**
+     * Whether the host's waiting list still names an approval in [a]'s chat, for a card
+     * [answerWaitingApproval] answers. Null when the host keeps no such list; throws when it couldn't be read.
+     */
+    suspend fun waitingApprovalStands(a: Approval, profile: String?): Boolean? = null
+
     // --- clarify (plan 2, task 2.4) ---
 
     /**
@@ -285,6 +296,21 @@ interface ConduitConnection {
     suspend fun setPinned(sessionId: String, pinned: Boolean, profile: String)
 
     val chatPinChanges: MutableSharedFlow<ChatPinChange>
+    /** Profile and session ID after a successful archive or deletion on this dashboard. */
+    val chatRemovals: MutableSharedFlow<Pair<String, String>>
+    var bubbleDrafts: java.util.concurrent.ConcurrentHashMap<Pair<String, String>, BubbleDraft>
+
+    /** A late save from a closing bubble must never reach the next sign-in. */
+    fun resetBubbleDrafts() {
+        val old = bubbleDrafts
+        bubbleDrafts = java.util.concurrent.ConcurrentHashMap()
+        old.clear()
+    }
+
+    suspend fun chatRemoved(profile: String, sessionId: String) {
+        bubbleDrafts.remove(profile to sessionId)
+        chatRemovals.emit(profile to sessionId)
+    }
 
     suspend fun setPinnedFromChat(sessionId: String, pinned: Boolean, profile: String) {
         val change = ChatPinChange(savedCredentials()?.baseUrl, profile, sessionId, pinned)
@@ -455,8 +481,11 @@ interface ConduitConnection {
     /** Waiting-list client (`GET /api/plugins/conduit_push/waiting`); null when there is no dashboard. */
     fun needsYouApi(): NeedsYouApi? = null
 
-    /** The notifier plugin's profile-less room routes (files, invites); null when there is no dashboard. */
+    /** The notifier plugin's profile-less room routes (invites); null when there is no dashboard. */
     fun roomPluginRequest(): app.conduit.android.data.RoomPluginRequest? = null
+
+    /** Uploads a room's files to the notifier plugin; null when there is no dashboard. */
+    fun roomFileRequest(): app.conduit.android.data.RoomFileRequest? = null
 
     /** Bot management (create, edit, pictures, order); null when there is no connection. */
     fun botManager(): app.conduit.android.data.BotManager? = null
@@ -537,11 +566,18 @@ interface ConduitConnection {
 
 /** Adapts the real [Connection] to [ConduitConnection]. */
 class ConnectionAdapter(val inner: Connection) : ConduitConnection {
+    private companion object {
+        /** How long a check waits for the plugin's capabilities after a start from a notification. */
+        const val CAPABILITIES_WAIT_MS = 5_000L
+    }
+
     override val state: StateFlow<SocketState> get() = inner.state
     override val dashboardProfile get() = inner.dashboardProfile
     override val status: StateFlow<ConnectionStatus> get() = inner.status
     override val events: SharedFlow<StreamEvent> get() = inner.events
     override val chatPinChanges = MutableSharedFlow<ChatPinChange>()
+    @Volatile override var bubbleDrafts = java.util.concurrent.ConcurrentHashMap<Pair<String, String>, BubbleDraft>()
+    override val chatRemovals = MutableSharedFlow<Pair<String, String>>()
     override val reconnected: SharedFlow<Unit> get() = inner.reconnected
     override val lastError: StateFlow<app.conduit.android.net.AuthError?> get() = inner.lastError
     override val pluginCapabilities: StateFlow<NotifierPluginCapabilities> get() = inner.pluginCapabilities
@@ -641,6 +677,17 @@ class ConnectionAdapter(val inner: Connection) : ConduitConnection {
         }
     }
 
+    override suspend fun waitingApprovalStands(a: Approval, profile: String?): Boolean? {
+        // Right after a start from a notification the plugin hasn't been asked yet: that is not "no list".
+        val plugin = withTimeoutOrNull(CAPABILITIES_WAIT_MS) {
+            inner.pluginCapabilities.first { it.state != NotifierPluginCapabilities.State.Unknown }
+        } ?: error("the plugin's capabilities aren't known yet")
+        if (!plugin.servesWaitingList) return null
+        val listed = inner.needsYouApi().fetchWaiting(profile?.trim()?.takeIf { it.isNotEmpty() } ?: "default")
+            ?: error("the waiting list couldn't be read")
+        return listed.any { it.kind == app.conduit.android.data.NeedsYouKind.APPROVAL && a.sessionId in it.sessionIds }
+    }
+
     override suspend fun answerClarify(
         requestId: String,
         questionId: String?,
@@ -660,14 +707,18 @@ class ConnectionAdapter(val inner: Connection) : ConduitConnection {
     override suspend fun setPinned(sessionId: String, pinned: Boolean, profile: String) =
         inner.setPinned(sessionId, pinned, profile)
 
-    override suspend fun setArchived(sessionId: String, archived: Boolean, profile: String) =
+    override suspend fun setArchived(sessionId: String, archived: Boolean, profile: String) {
         inner.setArchived(sessionId, archived, profile)
+        if (archived) chatRemoved(profile, sessionId)
+    }
 
     override suspend fun setUnread(sessionId: String, unread: Boolean, profile: String) =
         inner.setUnread(sessionId, unread, profile)
 
-    override suspend fun deleteSession(sessionId: String, profile: String) =
+    override suspend fun deleteSession(sessionId: String, profile: String) {
         inner.deleteSession(sessionId, profile)
+        chatRemoved(profile, sessionId)
+    }
 
     override suspend fun doneIds(profile: String): Set<String> = inner.doneIds(profile)
 
@@ -782,6 +833,8 @@ class ConnectionAdapter(val inner: Connection) : ConduitConnection {
         app.conduit.android.data.RoomPluginRequest { method, path, body ->
             inner.dashboardPluginRequest(method, path, "default", emptyList(), body)
         }
+
+    override fun roomFileRequest(): app.conduit.android.data.RoomFileRequest = inner.roomFileRequest()
 
     override fun botManager(): app.conduit.android.data.BotManager? =
         try { inner.botManager() } catch (e: IllegalStateException) { null }

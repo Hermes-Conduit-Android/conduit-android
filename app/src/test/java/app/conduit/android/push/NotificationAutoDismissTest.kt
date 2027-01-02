@@ -98,6 +98,7 @@ class NotificationAutoDismissTest {
         VisibleChat.clearOverlay()
         VisibleChat.clearBeside()
         VisibleChat.clearRoom()
+        VisibleChat.clearAway()
     }
 
     @Test
@@ -297,6 +298,36 @@ class NotificationAutoDismissTest {
     }
 
     @Test
+    fun theBubblesChatStaysQuietOnlyWhileItTellsThePersonItself() {
+        var tells = true
+        val owner = Any()
+        VisibleChat.show(live = "main-live", stored = "main-chat", profile = "work", owner = Any())
+        VisibleChat.keepAway(owner, { "work" }, { null }) { if (tells) listOf("bubble-chat") else emptyList() }
+        val notifier = newNotifier()
+        fun alert(type: String, id: String, chat: String, room: String? = null): Boolean {
+            manager.cancelAll() // One chat's alerts share a notification.
+            val posted = notifier.postAlert(type, id, profile = "work", sessionId = chat, roomId = room)
+            return posted in activeIds()
+        }
+
+        assertFalse(alert("response.ready", "bubble-reply", "bubble-chat"))
+        assertFalse(alert("turn.failed", "bubble-failed", "bubble-chat"))
+        assertTrue("Only the panel can answer it", alert("approval.needed", "bubble-approval", "bubble-chat"))
+        assertTrue(alert("response.ready", "other-reply", "other-chat"))
+        assertTrue(alert("response.ready", "room-reply", "bubble-chat", room = "room-1"))
+        assertFalse("The chat screen still counts as on screen", alert("response.ready", "main-reply", "main-chat"))
+        assertFalse("It isn't on screen for anything else", VisibleChat.matches("bubble-chat", null, "work"))
+
+        tells = false
+        assertTrue(alert("response.ready", "silent-reply", "bubble-chat"))
+        tells = true
+        VisibleChat.clearAway(owner = Any())
+        assertFalse(alert("response.ready", "still-kept", "bubble-chat"))
+        VisibleChat.clearAway(owner)
+        assertTrue(alert("response.ready", "closed-reply", "bubble-chat"))
+    }
+
+    @Test
     fun multiDashboardIsolationAndWaitingEdgeCases() {
         var activeDash = "dash-a"
         fun notifierForActive() = PushNotifier(context, InMemoryPushStore(), MemorySeenStore(), dashboardIdProvider = { activeDash })
@@ -467,12 +498,12 @@ class NotificationAutoDismissTest {
         notifier(dash = "dash-1").clearForChat("default", listOf("hermes-bot-main"), includeWaiting = true)
         assertEquals(1, manager.activeNotifications.size)
 
-        // Merging > 32 distinct workstreams keeps the most recent refs/sessions so expanding W33 still clears the group.
-        for (i in 1..34) {
+        // Merging > 128 distinct workstreams keeps the most recent refs/sessions so expanding W129 still clears the group.
+        for (i in 1..130) {
             first.postAlert("background_task.finished", "c-many-$i", sessionId = "ws-s-$i", workRef = "W$i", body = "Done $i", dashboardId = "dash-1")
         }
         assertEquals(2, manager.activeNotifications.size)
-        notifier().clearForChat("default", listOf("ws-s-33"), workRef = "W33")
+        notifier().clearForChat("default", listOf("ws-s-129"), workRef = "W129")
         assertEquals(1, manager.activeNotifications.size)
 
         // Reply PendingIntents are scoped by session URI so updating a grouped notification cannot retarget an in-flight reply.
@@ -483,6 +514,27 @@ class NotificationAutoDismissTest {
         val workerReplyPending = manager.activeNotifications.first { it.id != NotificationTracker.notificationIdFor("approval.needed", "c-apr-w1", "worker-session-1", null) }
             .notification.actions.first().actionIntent
         assertTrue(mainReplyPending != workerReplyPending)
+    }
+
+    @Test
+    fun aConversationKeepsEveryMessageAndroidDoesAndClearsFromAnyOfTheirChats() = assertConversationKeeps(6..30)
+
+    @Test
+    @Config(sdk = [28])
+    fun aConversationKeepsEightMessagesBeforeAndroid12() = assertConversationKeeps(23..30)
+
+    private fun assertConversationKeeps(shown: IntRange) {
+        val previews = InMemoryPushStore().apply { notificationDetail = NotificationDetail.Previews }
+        fun post(i: Int) = PushNotifier(context, previews, MemorySeenStore()).postAlert(
+            "background_task.finished", "c-$i", workRef = "W$i", body = "Done $i",
+            sessionIds = (1..4).map { "s-$i-$it" },
+        )
+        for (i in 1..30) post(i)
+        assertEquals(shown.map { "Done $it" }, messagingStyleFor().messages.map { it.text.toString() })
+
+        // The oldest message still shown.
+        newNotifier().clearForChat("default", listOf("s-${shown.first}-1"))
+        assertEquals(emptySet<Int>(), activeIds())
     }
 
     @Test

@@ -221,6 +221,7 @@
     <string name="l_130cd7fe3334" formatted="false">"Klassisch"</string>
     <string name="l_1334c9d08928" formatted="false">"Gib ihm einen Namen."</string>
     <string name="l_134635e9a2a6" formatted="false">"Einstellungen öffnen"</string>
+    <string name="l_135f43bec2db" formatted="false">"Namen und Dateiinhalte durchsuchen"</string>
     <string name="l_1360785dad8f" formatted="false">"Der Lesestatus konnte nicht aktualisiert werden."</string>
     <string name="l_1381dda8fa96" formatted="false">"Dringlich"</string>
     <string name="l_138e6f651929" formatted="false">"%s schreibt ihm nicht und stoppt es nicht. Du kannst es weiterhin."</string>
@@ -230,6 +231,8 @@
     <string name="l_13c070d9c1de" formatted="false">"Daytona-Image"</string>
     <string name="l_13d11abaa7f2" formatted="false">"Du kannst dich beim Hermes-Dashboard anmelden."</string>
     <string name="l_13eb268f942a" formatted="false">"Pulse vergisst die Fristen, die es aus deinem Kurzbefehle-Eingang behalten hat."</string>
+    <string name="l_13f84887c9e6_one" formatted="false">"%s weiterer"</string>
+    <string name="l_13f84887c9e6_other" formatted="false">"%s weitere"</string>
     <string name="l_13ff188c9be1" formatted="false">"Hermes antwortet"</string>
     <string name="l_1405ef01d206" formatted="false">"Was %s im Bot-Verzeichnis angegeben hat, dass es hat, pflegt oder besorgen kann, damit deine anderen Bots wissen, dass sie es fragen können. Nur Titel, kurze Beschreibungen und Orte, nie Inhalte."</string>
     <string name="l_142c6b7d32ef" formatted="false">"Alle Kriterien entfernen?"</string>
@@ -389,6 +392,7 @@
     <string name="l_20716e9262a7" formatted="false">"In Verwendung"</string>
     <string name="l_207330c5b99d" formatted="false">"Pausiert: Melde dich erneut bei diesem Dashboard an. Der Standort wird wieder gesendet, sobald du Conduit öffnest."</string>
     <string name="l_207f8ed67257" formatted="false">"Wenn du einen Anruf ablehnst oder verpasst, erfährt Hermes es, sobald du das nächste Mal in diesem Chat schreibst."</string>
+    <string name="l_208d0a01b5be" formatted="false">"Dieser Ordner konnte nicht durchsucht werden"</string>
     <string name="l_20c0143ac2ee" formatted="false">"Grok Live ist auf diesem Hermes-Server nicht verfügbar."</string>
     <string name="l_20c7c5522fc2" formatted="false">"Bereit"</string>
     <string name="l_20ccbc66c1be" formatted="false">"Kreativ"</string>
@@ -428,6 +432,7 @@
     <string name="l_24ba548bd546" formatted="false">"Hermes möchte einen Wecker stellen"</string>
     <string name="l_24e60d9e7c31" formatted="false">"Hermes Tailscale Serve konfigurieren lassen"</string>
     <string name="l_24f096b221f9" formatted="false">"Eingabe"</string>
+    <string name="l_251b7c20598c" formatted="false">"Manche Ordner hier enthalten mehr, als Conduit auflistet. Die Suche findet den Rest."</string>
     <string name="l_252c2cefded7" formatted="false">"Angeheftete Chats neu anordnen"</string>
     <string name="l_25793d61860f" formatted="false">"Hermes kann anfragen, Ereignisse hinzuzufügen, aber deinen Kalender nicht lesen."</string>
     <string name="l_25911d48e023" formatted="false">"Mehr anzeigen"</string>
@@ -539,6 +544,7 @@
     <string name="l_2eb67a6d3ffe" formatted="false">"Keine Mitteilungen morgens"</string>
     <string name="l_2eba6a03b89a" formatted="false">"Lösen"</string>
     <string name="l_2edf5461af4b" formatted="false">"Hermes hat GPT-Live nicht über das ChatGPT-Abo gestartet, daher hat Conduit keine Verbindung hergestellt."</string>
+    <string name="l_2eefc5d171b5" formatted="false">"Hallo, hier ist Hermes."</string>
     <string name="l_2f077421dd1f" formatted="false">"Live-Seite"</string>
     <string name="l_2f282dabaa38" formatted="false">"Fakten, die jedes Mitglied im Kopf behalten soll"</string>
     <string name="l_2f2e89d6027c" formatted="false">"Aktualisiere Hermes, um Skills aus dem Hub zu durchsuchen und zu installieren."</string>
@@ -760,6 +766,7 @@
     <string name="l_42b8cf9a7958" formatted="false">"Kategorien verwalten …"</string>
     <string name="l_42bfbac9bcd2" formatted="false">"Chat stummgeschaltet"</string>
     <string name="l_4306fa4ff894" formatted="false">"Gib den Sicherheitscode ein."</string>
+    <string name="l_430f0bf7fffd" formatted="false">"Nichts in diesem Ordner passt."</string>
     <string name="l_43182644bba4" formatted="false">"Zu %s aufgefallen"</string>
     <string name="l_4321629840a1" formatted="false">"Als erledigt markiert"</string>
     <string name="l_434dddc1ba0e" formatted="false">"Gesunken von %s, besser"</string>
@@ -1120,6 +1127,7 @@
     <string name="l_624eff69f51a" formatted="false">"Auf dem Host installieren"</string>
     <string name="l_628eea4682a0" formatted="false">"Bitte stelle sicher, dass das Hermes-Dashboard von anderen Geräten in meinem lokalen Netzwerk erreichbar ist, und sag mir dann die lokale IP-Adresse des Rechners und den Dashboard-Port, die ich mit Hermes Conduit verwenden soll. Lass die Dashboard-Authentifizierung aktiviert."</string>
     <string name="l_6290c66216c7" formatted="false">"Entspannt"</string>
+    <string name="l_629f6aa6f17c" formatted="false">"Zeile %s: %s"</string>
     <string name="l_62cd1b05ab6c" formatted="false">"ChatGPT-Abo"</string>
     <string name="l_62ddaf7e7e90" formatted="false">"Sprachantworten"</string>
     <string name="l_62f521bd2a7b" formatted="false">"GPT-Live über den API-Schlüssel abrechnen?"</string>
@@ -1196,6 +1204,7 @@
     <string name="l_6a6fee240369" formatted="false">"Die Antwort des Hosts konnte nicht gelesen werden. Aktualisiere das Conduit-Plugin und versuche es erneut."</string>
     <string name="l_6a72085653e4" formatted="false">"Alle"</string>
     <string name="l_6a76cd5e945e" formatted="false">"Jede Stunde"</string>
+    <string name="l_6a7fdfe51ab8" formatted="false">"Hallo, hier ist %s."</string>
     <string name="l_6a978bb57a60" formatted="false">"Dein Job ist beendet."</string>
     <string name="l_6a9f6c3fff95" formatted="false">"bestanden"</string>
     <string name="l_6ab595175cff" formatted="false">"Die Anmeldeantwort hat die Sicherheitsprüfung nicht bestanden."</string>
@@ -2071,6 +2080,7 @@
     <string name="l_b6a01386da83" formatted="false">"Konnte nicht hinzugefügt werden"</string>
     <string name="l_b6ab930408a8" formatted="false">"Noch nichts. Bewerte die Karten von Pulse, dann erscheint hier, was es lernt."</string>
     <string name="l_b6af315d7b7b" formatted="false">"Nutzt dein Smart Home"</string>
+    <string name="l_b6b4d0fa2062" formatted="false">"Aktualisiere das Conduit-Plugin auf deinem Hermes-Host, um diesen Ordner zu durchsuchen und hier Dateien zu erstellen, zu verschieben oder zu löschen. Unter Einstellungen › Conduit-Plugin kannst du es aktualisieren."</string>
     <string name="l_b6bd42e4e730" formatted="false">"Läuft"</string>
     <string name="l_b6e985f3d2f8" formatted="false">"Höchstzahl an Zeilen, die Hermes auf einmal aus einer Datei liest."</string>
     <string name="l_b71314adf1d5" formatted="false">"Ein ausgeschaltetes Werkzeug kann Hermes nicht nutzen."</string>
@@ -2224,6 +2234,7 @@
     <string name="l_c551e6cf17a5" formatted="false">"Einmal erlauben"</string>
     <string name="l_c570dadef53d" formatted="false">"Hermes nach deinen Verbindungsdaten fragen"</string>
     <string name="l_c5847eed288a" formatted="false">"Ungültiger Board-Slug – verwende 1–64 Kleinbuchstaben oder Ziffern mit Binde- oder Unterstrichen."</string>
+    <string name="l_c59a938fcc74" formatted="false">"%s · %s"</string>
     <string name="l_c5a6e005088e" formatted="false">"Zwei dieser Bots würden dasselbe @Handle beanspruchen. Ändere den Titel eines der Bots und versuche es dann erneut."</string>
     <string name="l_c5aa340f7ece" formatted="false">"Abgerundet"</string>
     <string name="l_c5f6ecb89af0" formatted="false">"An %s gesendet"</string>
@@ -2448,6 +2459,7 @@
     <string name="l_d94dfbe57732" formatted="false">"Weniger anzeigen"</string>
     <string name="l_d94e7bf80c85" formatted="false">"Du sagtest: wusste ich schon"</string>
     <string name="l_d962169fedab" formatted="false">"Diese Freigabe ist nicht mehr aktiv."</string>
+    <string name="l_d97d1ee339e4" formatted="false">"Anzeigen"</string>
     <string name="l_d985c9693aea" formatted="false">"Hilfe &amp; Datenschutz"</string>
     <string name="l_d999aeb0545f" formatted="false">"Erledigt"</string>
     <string name="l_d99c1d067fbf" formatted="false">"Pausiert: Der Host hat Standortdaten abgelehnt (%s)."</string>
@@ -2681,6 +2693,7 @@
     <string name="l_ed642ee377f9" formatted="false">"Passwortmanager"</string>
     <string name="l_ed73a79fbd35" formatted="false">"Gib die Kartennummer ein."</string>
     <string name="l_ed7acbbe5b24" formatted="false">"Dieser Feed ist auf seinem Host nicht mehr vorhanden."</string>
+    <string name="l_ed7bcd65fe83" formatted="false">"In Dateien"</string>
     <string name="l_ed89630c4cb5" formatted="false">"Conduit sendet die von dir gewählten Gesundheitsdaten Ende-zu-Ende-verschlüsselt an das Profil %1$s auf %2$s. Sie laufen nie über das Mitteilungs-Relay von Conduit, und der Entwickler von Conduit kann sie nicht sehen."</string>
     <string name="l_ed9b6e3eb7af" formatted="false">"Nach einem Neustart"</string>
     <string name="l_eda498e89212_one" formatted="false">"%s Zeile anzeigen"</string>
@@ -2787,6 +2800,7 @@
     <string name="l_f73f025515df" formatted="false">"Passkeys funktionieren hier nicht"</string>
     <string name="l_f7810b2678d7" formatted="false">"Nicht relevant"</string>
     <string name="l_f7866a2e4153" formatted="false">"Pulse hat mich erinnert: %s\n\nLass uns das jetzt erledigen."</string>
+    <string name="l_f7e1c7528abc" formatted="false">"Die ersten Treffer werden angezeigt. Suche genauer, um den Rest zu finden."</string>
     <string name="l_f7f1997c6cd1" formatted="false">"Sitzung"</string>
     <string name="l_f83cc9942f62" formatted="false">"Mikrofon stummschalten"</string>
     <string name="l_f8492cc1deac" formatted="false">"Anmelden"</string>

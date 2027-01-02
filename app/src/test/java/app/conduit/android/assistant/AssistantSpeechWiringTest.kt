@@ -1,6 +1,7 @@
 package app.conduit.android.assistant
 
 import android.Manifest
+import android.app.ActivityManager
 import android.app.AppOpsManager
 import android.app.Notification
 import android.content.Intent
@@ -10,29 +11,57 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.Process
 import android.os.SystemClock
+import android.provider.Settings
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.view.MotionEvent
+import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewModelScope
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import app.conduit.android.*
 import app.conduit.android.data.AppStrings
+import app.conduit.android.data.Attachment
+import app.conduit.android.data.AttachmentKind
 import app.conduit.android.data.ChatIds
 import app.conduit.android.data.Credentials
+import app.conduit.android.data.BotWorkStore
+import app.conduit.android.data.CombinedDashboard
+import app.conduit.android.data.Connection
+import app.conduit.android.data.DashboardMark
+import app.conduit.android.data.DashboardRegistry
+import app.conduit.android.data.InMemoryRegistryStorage
+import app.conduit.android.data.KeptCredentialStore
+import app.conduit.android.data.KeptDashboard
+import app.conduit.android.net.SocketState
 import app.conduit.android.phone.PhoneChange
 import app.conduit.android.phone.PhoneChangePrompt
 import app.conduit.android.proto.Approval
+import app.conduit.android.proto.BotCanonicalSession
+import app.conduit.android.proto.BotProfile
+import app.conduit.android.proto.BotRosterSnapshot
+import app.conduit.android.proto.ChatMessage
+import app.conduit.android.proto.HermesNotice
+import app.conduit.android.proto.MessageReaction
+import app.conduit.android.proto.NoticeLevel
+import app.conduit.android.proto.Role
 import app.conduit.android.proto.StreamEvent
+import app.conduit.android.push.VisibleChat
 import app.conduit.android.ui.*
 import app.conduit.android.ui.orbs.OrbClock
 import app.conduit.android.voice.DictationEngine
 import app.conduit.android.voice.ReplyMediaService
+import app.conduit.android.voice.ReplySpeaker
 import app.conduit.android.voice.ReplyState
 import app.conduit.android.voice.TurnPause
 import java.security.Provider
@@ -41,6 +70,8 @@ import java.time.Duration
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
+import okhttp3.OkHttpClient
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.runner.RunWith
@@ -50,6 +81,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowAppTask
 import org.robolectric.shadows.ShadowSettings
 import org.robolectric.shadows.ShadowSpeechRecognizer
 import org.robolectric.util.ReflectionHelpers
@@ -213,9 +245,44 @@ class AssistantSpeechWiringTest {
     }
 
     @Test fun `Stop in the media controls ends a half-written answer for good`() = whileSpeaking { controller, speech ->
-        type("What about shoes?"); write("Take the"); leave(controller); assertEquals(ReplyState.Preparing, now.state)
+        allowBubble(); type("What about shoes?"); write("Take the"); leave(controller); assertEquals(ReplyState.Preparing, now.state)
         app.replies.stop(); pass(100); assertFalse(speech.isHeld); assertEquals(ReplyState.None, now.state)
         connection.events.tryEmit(StreamEvent.MessageComplete("live-7", "a9", "Take the sturdy ones.")); pass(300); assertFalse(speech.isHeld)
+        assertEquals("Hermes", label(controller))
+    }
+
+    @Test fun `media Stop while thinking suppresses the late answer`() = whileSpeaking { controller, _ ->
+        allowBubble(); ask(controller)
+        assertEquals(ReplyState.Thinking, now.state)
+        app.replies.stop(); answer()
+        assertEquals("Hermes", label(controller))
+    }
+
+    @Test fun `panel Stop does not suppress a later dictated picture answer`() = whileSpeaking { controller, _ ->
+        allowBubble(); type("What about shoes?"); write("Take the")
+        tap("Stop"); connection.events.tryEmit(StreamEvent.Interrupted("live-7")); pass(300)
+        tap("Voice"); pass(300); says("Show me a picture.")
+        assertEquals("Show me a picture.", connection.sendCalls.last().second)
+        leave(controller)
+        connection.events.tryEmit(StreamEvent.MessageComplete("live-7", "a2", "MEDIA:/tmp/picture.png")); pass(500)
+        assertEquals("Hermes · Answer ready", label(controller))
+    }
+
+    @Test fun `panel Stop before minimizing suppresses the interrupted answer`() = whileSpeaking { controller, _ ->
+        allowBubble(); type("What about shoes?"); write("Take the")
+        tap("Stop"); assertEquals(listOf("live-7"), connection.interruptCalls)
+        tap("Minimize to bubble"); pass(1_000); leave(controller)
+        assertEquals("Hermes · Thinking", label(controller))
+        connection.events.tryEmit(StreamEvent.Interrupted("live-7")); pass(300)
+        assertEquals("Hermes", label(controller))
+    }
+
+    @Test fun `media Stop before minimizing suppresses the late answer`() = whileSpeaking { controller, _ ->
+        allowBubble(); type("What about shoes?"); write("Take the")
+        app.replies.stop(); settle()
+        tap("Minimize to bubble"); pass(1_000); leave(controller)
+        assertEquals("Hermes · Thinking", label(controller))
+        answer(); assertEquals("Hermes", label(controller))
     }
 
     @Test fun `the overlay listens with its own pause, not Classic's`() = whileSpeaking { _, speech ->
@@ -229,6 +296,22 @@ class AssistantSpeechWiringTest {
         rule.onNode(hasSetTextAction()).performTextInput("What about shoes?"); settle(); tap("Send"); pass(300)
         leave(controller); assertEquals(ReplyState.Thinking, now.state)
         pass(11 * 60_000L); assertEquals(ReplyState.None, now.state)
+    }
+
+    @Test fun `an answer is waited for while Hermes keeps working on it, however long that takes`() = whileSpeaking { controller, _ ->
+        rule.onNode(hasSetTextAction()).performTextInput("What about shoes?"); settle(); tap("Send"); pass(300)
+        leave(controller)
+        repeat(3) { step ->
+            pass(9 * 60_000L); connection.events.tryEmit(StreamEvent.ToolStart("live-7", "terminal", null, "step-$step")); pass(300)
+            assertEquals(ReplyState.Thinking, now.state)
+        }
+        // A notice in the chat and a reaction are no news of the answer.
+        pass(9 * 60_000L); connection.events.tryEmit(StreamEvent.Notice("live-7", HermesNotice("disk", null, "Disk almost full", NoticeLevel.Warn, null)))
+        connection.events.tryEmit(StreamEvent.MessageReaction("live-7", 9, listOf(MessageReaction("👍", "user")), "assistant")); pass(300)
+        val messages = controller.get().session!!.chat.state.value.messages
+        assertTrue(messages.any { it.text == "Disk almost full" }); assertEquals(1, messages.last { it.role == Role.Assistant }.reactions.size)
+        assertEquals(ReplyState.Thinking, now.state)
+        pass(2 * 60_000L); assertEquals(ReplyState.None, now.state)
     }
 
     @Test fun `signing out, switching or a call ends a reply out of sight`() = whileSpeaking { controller, speech ->
@@ -250,6 +333,442 @@ class AssistantSpeechWiringTest {
         assertFalse(fresh.get().isFinishing); assertFalse(speech.isHeld); assertTrue(controller.get().isFinishing); fresh.destroy()
     }
 
+    private fun fullChat(chat: ChatViewModel, block: (ComponentActivity) -> Unit) {
+        val host = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        try {
+            host.get().setContent { ConduitTheme { ChatScreen(chat, connection, onBack = {}) } }
+            pass(500)
+            tap("Conversation options")
+            block(host.get())
+        } finally { host.pause().stop().destroy() }
+    }
+
+    @Test fun `a new empty chat has no bubble action even once it has an id`() {
+        val chat = ChatViewModel.forNew(connection)
+        fullChat(chat) {
+            assertTrue(chat.ids.stored.isNotBlank())
+            rule.onNodeWithText("Refresh").assertExists()
+            rule.onNodeWithText("Continue in bubble").assertDoesNotExist()
+        }
+    }
+
+    @Test fun `a live id without a saved session does not offer the bubble`() {
+        val message = ChatMessage(id = "user", role = Role.User, text = "Hello")
+        fullChat(ChatViewModel(connection, ChatIds("live", ""), listOf(message))) {
+            rule.onNodeWithText("Refresh").assertExists()
+            rule.onNodeWithText("Continue in bubble").assertDoesNotExist()
+        }
+    }
+
+    @Test fun `the first chat action offers permission and waits for Android before leaving`() {
+        fullChat(ChatViewModel.forStored(connection, "saved")) { host ->
+            val item = rule.onNodeWithText("Continue in bubble")
+            val refresh = rule.onNodeWithText("Refresh")
+            val status = rule.onNodeWithText(connectionStatusWord(connection.status.value))
+            assertTrue(status.fetchSemanticsNode().boundsInRoot.top < item.fetchSemanticsNode().boundsInRoot.top)
+            assertTrue(item.fetchSemanticsNode().boundsInRoot.top < refresh.fetchSemanticsNode().boundsInRoot.top)
+            item.performClick()
+            rule.onNodeWithText("Turn on the floating bubble?").assertExists()
+            rule.onNodeWithText("Not now").performClick()
+            assertNull(shadowOf(host).nextStartedActivity)
+            for (allowed in listOf(false, true)) {
+                tap("Conversation options")
+                item.performClick()
+                rule.onNodeWithText("Turn on").performClick()
+                val settings = shadowOf(host).nextStartedActivity
+                assertEquals(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, settings.action)
+                ShadowSettings.setCanDrawOverlays(allowed)
+                shadowOf(host).receiveResult(settings, android.app.Activity.RESULT_CANCELED, Intent())
+                pass(100)
+                assertEquals(allowed, app.assistantPrefs.bubble)
+                assertEquals(allowed, opened())
+            }
+        }
+    }
+
+    @Test fun `a saved Bot Chat can turn on an already permitted bubble without visiting settings`() {
+        ShadowSettings.setCanDrawOverlays(true)
+        val bot = BotProfile("work", canonicalSession = BotCanonicalSession("bot", null, null, null))
+        connection.botRosterResult = BotRosterSnapshot(listOf(bot))
+        fullChat(ChatViewModel.forStored(connection, "bot", profile = "work")) { host ->
+            rule.onNodeWithText("Edit Bot").assertExists()
+            rule.onNodeWithText("Continue in bubble").performClick()
+            rule.onNodeWithText("Turn on").performClick()
+            assertTrue(app.assistantPrefs.bubble)
+            assertEquals(AssistantActivity::class.java.name, shadowOf(host).nextStartedActivity.component?.className)
+        }
+    }
+
+    @Test fun `a superseded bubble request cannot open the default assistant`() {
+        allowBubble()
+        val owner = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        val chat = ChatViewModel.forStored(connection, "7")
+        fun request(): Intent {
+            AssistantActivity.continueInBubble(owner.get(), chat, app.dashboardRegistry.activeId(), null)
+            return shadowOf(owner.get()).nextStartedActivity
+        }
+        val first = request()
+        val second = request()
+        val stale = Robolectric.buildActivity(AssistantActivity::class.java, first).create()
+        assertTrue(stale.get().isFinishing)
+        stale.destroy()
+        val current = Robolectric.buildActivity(AssistantActivity::class.java, second).create()
+        assertSame(chat, current.get().session?.chat)
+        current.destroy()
+        owner.pause().stop().destroy()
+    }
+
+    @Test fun `a kept dashboard cannot start a Live call or close a later launch`() {
+        allowBubble()
+        val store = KeptCredentialStore(DashboardRegistry(InMemoryRegistryStorage()), "work")
+        val far = KeptDashboard("work", "https://work.example", Connection(store, OkHttpClient(), app.appScope), BotWorkStore(), store, app.appScope)
+        val group = MutableStateFlow(listOf(CombinedDashboard(DashboardMark("work", "Work", "W", 1), connection, far)))
+        ReflectionHelpers.setField(app.combinedDashboards, "group", group)
+        val owner = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        AssistantActivity.continueInBubble(owner.get(), ChatViewModel.forStored(connection, "7"), far.id, far)
+        val controller = Robolectric.buildActivity(AssistantActivity::class.java, shadowOf(owner.get()).nextStartedActivity).create()
+        val activity = controller.get()
+        assertSame(far, activity.session?.far)
+        activity.openLiveCallInConduit()
+        assertFalse(activity.isFinishing)
+        AssistantActivityTestHooks.signedIn = false
+        controller.newIntent(button)
+        assertNull(activity.session)
+        group.value = emptyList()
+        pass(100)
+        assertFalse(activity.isFinishing)
+        controller.destroy()
+        owner.pause().stop().destroy()
+    }
+
+    @Test fun `replacing credentials at the same address discards the previous bubble drafts`() {
+        val link = app.conduitConnection
+        link.bubbleDrafts["work" to "7"] = BubbleDraft("private", emptyList(), null)
+        app.connection.onDashboardCredentialsReplaced!!("https://dash.example")
+        assertTrue(link.bubbleDrafts.isEmpty())
+    }
+
+    @Test fun `a speaker that ends during handoff leaves the microphone free`() = whileSpeaking { controller, _ ->
+        allowBubble()
+        controller.get().openInConduit()
+        val speaker = ReflectionHelpers.getField<ReplySpeaker>(app.readAloud, "speaker")
+        speaker.transferCallbacks({}, {})
+        speaker.stop()
+        assertTrue(app.readAloud.holdsAdopted)
+        val owner = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        val chat = ChatViewModel.forStored(connection, "stored-7")
+        AssistantActivity.continueInBubble(owner.get(), chat, app.dashboardRegistry.activeId(), null)
+        val next = Robolectric.buildActivity(AssistantActivity::class.java, shadowOf(owner.get()).nextStartedActivity).create()
+        assertFalse(app.readAloud.holdsAdopted)
+        assertFalse(app.wake.microphoneHeld)
+        next.destroy()
+        owner.pause().stop().destroy()
+    }
+
+    private fun moveChat(chat: ChatViewModel): ActivityController<AssistantActivity> {
+        val owner = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        AssistantActivity.continueInBubble(owner.get(), chat, app.dashboardRegistry.activeId(), null)
+        val intent = shadowOf(owner.get()).nextStartedActivity
+        owner.pause().stop()
+        assertNull(intent.data)
+        assertNull(intent.extras)
+        val controller = Robolectric.buildActivity(AssistantActivity::class.java, intent)
+        val task = ShadowAppTask.newInstance()
+        shadowOf(task).setTaskInfo(ActivityManager.RecentTaskInfo().apply { taskId = controller.get().taskId })
+        task.setExcludeFromRecents(true)
+        shadowOf(app.getSystemService(ActivityManager::class.java)).setAppTasks(listOf(task))
+        controller.setup()
+        pass(500)
+        assertTrue(shadowOf(owner.get()).isTaskMovedToBack)
+        owner.destroy()
+        assertTrue(shadowOf(controller.get()).isTaskMovedToBack)
+        assertSame(chat, controller.get().session?.chat)
+        assertEquals(chat.activeProfile, controller.get().session?.profile)
+        assertTrue(controller.get().isAway)
+        assertFalse(shadowOf(task).isExcludedFromRecents)
+        rule.onNodeWithText("Swipe up to open in Conduit").assertDoesNotExist()
+        rule.onNode(hasSetTextAction()).assertDoesNotExist()
+        assertFalse(controller.get().bubbleDictation!!.isCapturing)
+        assertNotNull(label(controller))
+        leave(controller)
+        return controller
+    }
+
+    private fun routeChat(store: ViewModelStore): ChatViewModel {
+        connection.saved = Credentials("https://dash.example", null)
+        val factory = chatViewModelFactory(
+            store = { AssistantActivity.reclaimChatStore("7", "work", null) },
+        ) { ChatViewModel.forStored(connection, "7", profile = "work") }
+        return ViewModelProvider(store, factory)[RouteChat::class.java].chat
+    }
+
+    @Test fun `Back leaves the same idle bubble ready to talk until the assistant closes`() {
+        allowBubble()
+        app.assistantPrefs.startWith = AssistantStart.Voice
+        val store = ViewModelStore()
+        val chat = routeChat(store)
+        val job = chat.viewModelScope.coroutineContext.job
+        val controller = moveChat(chat)
+        shown = controller
+        val before = bubble
+        store.clear(); pass(300)
+        assertSame(before, bubble)
+        assertTrue(controller.get().isAway && job.isActive)
+        assertNull(ShadowSpeechRecognizer.getLatestSpeechRecognizer())
+        tapBubble(); answerMic(); says("Still here.")
+        assertEquals(listOf("live-7" to "Still here."), connection.sendCalls)
+        assertEquals(listOf("work"), connection.resumeProfiles)
+        controller.get().closeOverlay()
+        controller.destroy()
+        assertTrue(job.isCancelled)
+    }
+
+    @Test fun `Back keeps a running reply and its queued words without a second resume`() {
+        allowBubble()
+        val store = ViewModelStore()
+        val chat = routeChat(store)
+        chat.send("Question")
+        chat.queue("Next")
+        val controller = moveChat(chat)
+        assertTrue(label(controller)!!.endsWith("Thinking"))
+        store.clear(); pass(300)
+        assertTrue(label(controller)!!.endsWith("Thinking"))
+        answer()
+        assertTrue(label(controller)!!.endsWith("Answer ready"))
+        assertEquals(listOf("7"), connection.resumeCalls)
+        assertEquals(listOf("live-7" to "Question"), connection.sendCalls)
+        assertEquals(listOf("live-7" to "Next"), connection.queuedSendCalls)
+        assertTrue(connection.interruptCalls.isEmpty())
+        comeBack(controller, button)
+        assertSame(chat, controller.get().session?.chat)
+        controller.get().openInConduit()
+        assertEquals("conduit://session/7?profile=work", shadowOf(app).nextStartedActivity.dataString)
+        controller.pause().stop().destroy()
+    }
+
+    private val draftFile = Attachment("id", "draft.pdf", "file:///draft.pdf", "application/pdf", AttachmentKind.Document)
+
+    private fun leaveDraft(): Pair<ChatViewModel, ActivityController<AssistantActivity>> {
+        allowBubble()
+        val store = ViewModelStore()
+        val chat = routeChat(store)
+        chat.send("Question")
+        chat.onComposerChange("Unsent")
+        chat.addAttachment(draftFile)
+        val controller = moveChat(chat)
+        store.clear()
+        return chat to controller
+    }
+
+    @Test fun `swiping up after Back returns the live chat before or after assistant destruction`() {
+        for (destroyFirst in listOf(false, true)) {
+            val (chat, controller) = leaveDraft()
+            comeBack(controller, button)
+            controller.get().openInConduit()
+            if (destroyFirst) controller.pause().stop().destroy()
+            val store = ViewModelStore()
+            val reopened = routeChat(store)
+            if (!destroyFirst) controller.pause().stop().destroy()
+            assertSame(chat, reopened)
+            assertEquals("Unsent", reopened.composer.value)
+            assertEquals(listOf(draftFile), reopened.attachments.value)
+            assertTrue(reopened.state.value.busy)
+            answer()
+            assertEquals("Take the sturdy ones.", reopened.state.value.messages.last().text)
+            store.clear()
+        }
+        assertEquals(2, connection.resumeCalls.size)
+        assertEquals(2, connection.sendCalls.size)
+    }
+
+    @Test fun `an unclaimed return releases the model but keeps the draft and file for its own chat`() {
+        val (chat, controller) = leaveDraft()
+        comeBack(controller, button)
+        controller.get().openInConduit()
+        controller.pause().stop().destroy()
+        assertNull(AssistantActivity.reclaimChatStore("8", "work", null))
+        pass(31_000)
+        assertTrue(chat.viewModelScope.coroutineContext.job.isCancelled)
+        val store = ViewModelStore()
+        val reopened = routeChat(store)
+        assertNotSame(chat, reopened)
+        assertEquals("Unsent", reopened.composer.value)
+        assertEquals(listOf(draftFile), reopened.attachments.value)
+        store.clear()
+    }
+
+    @Test fun `dismissing or replacing a bubble after Back saves the composer before destruction`() {
+        for (replace in listOf(false, true)) {
+            val (chat, controller) = leaveDraft()
+            val next = if (replace) moveChat(ChatViewModel.forStored(connection, "8")) else null
+            if (!replace) controller.get().closeOverlay()
+            val store = ViewModelStore()
+            val reopened = routeChat(store)
+            controller.destroy()
+            assertTrue(chat.viewModelScope.coroutineContext.job.isCancelled)
+            assertEquals("Unsent", reopened.composer.value)
+            assertEquals(listOf(draftFile), reopened.attachments.value)
+            next?.get()?.closeOverlay()
+            next?.destroy()
+            store.clear()
+        }
+    }
+
+    @Test fun `held words go once across Back and reopening the chat from the list`() {
+        allowBubble()
+        val store = ViewModelStore()
+        val chat = routeChat(store)
+        val controller = moveChat(chat)
+        connection.state.value = SocketState.Closed
+        chat.queue("Later")
+        store.clear(); pass(100)
+        assertTrue(connection.queuedSendCalls.isEmpty())
+        connection.state.value = SocketState.Open
+        connection.reconnected.tryEmit(Unit); pass(300)
+        assertEquals(listOf("live-7" to "Later"), connection.queuedSendCalls)
+        assertNull(AssistantActivity.reclaimChatStore("7", "other", null))
+        val reopened = ViewModelStore()
+        assertSame(chat, routeChat(reopened))
+        connection.reconnected.tryEmit(Unit); pass(300)
+        assertEquals(1, connection.queuedSendCalls.size)
+        controller.get().closeOverlay()
+        controller.destroy()
+        assertTrue(chat.viewModelScope.coroutineContext.job.isActive)
+        reopened.clear()
+        assertTrue(chat.viewModelScope.coroutineContext.job.isCancelled)
+    }
+
+    @Test fun `deleting a chat ends its bubble instead of keeping the deleted chat`() {
+        allowBubble()
+        val store = ViewModelStore()
+        val chat = routeChat(store)
+        val controller = moveChat(chat)
+        chat.delete(); pass(100)
+        store.clear(); pass(100)
+        assertTrue(controller.get().isFinishing)
+        assertNull(label(controller))
+        assertEquals(listOf("7"), connection.resumeCalls)
+        controller.destroy()
+    }
+
+    @Test fun `after Back only removing the bubble chat on its own profile closes its panel`() {
+        allowBubble()
+        val store = ViewModelStore()
+        val chat = routeChat(store)
+        val controller = moveChat(chat)
+        comeBack(controller, button)
+        store.clear(); pass(100)
+        chat.viewModelScope.launch {
+            connection.deleteSession("7", "other")
+            connection.setArchived("8", true, "work")
+        }
+        pass(100)
+        assertFalse(controller.get().isFinishing)
+        rule.onNodeWithText("Swipe up to open in Conduit").assertExists()
+        chat.viewModelScope.launch { connection.setArchived("7", true, "work") }
+        pass(100)
+        assertTrue(controller.get().isFinishing)
+        controller.pause().stop().destroy()
+    }
+
+    @Test fun `two trips preserve the draft and live turn without listening or resending`() {
+        allowBubble()
+        app.assistantPrefs.startWith = AssistantStart.Voice
+        connection.resumeMessages = listOf(ChatMessage(id = "u", role = Role.User, text = "What about shoes?"))
+        connection.resumeRunning = true
+        val chat = ChatViewModel.forStored(connection, "7", profile = "work")
+        chat.onComposerChange("draft")
+        pass(100)
+        repeat(2) { index ->
+            val controller = moveChat(chat)
+            assertNull("microphone on trip $index", ShadowSpeechRecognizer.getLatestSpeechRecognizer())
+            if (index == 0) {
+                assertTrue(label(controller)!!.endsWith("Thinking"))
+                answer()
+                assertTrue(label(controller)!!.endsWith("Answer ready"))
+                app.assistantPrefs.startWith = AssistantStart.Keyboard
+            }
+            comeBack(controller, button)
+            assertSame(chat, controller.get().session?.chat)
+            rule.onNodeWithText("Swipe up to open in Conduit").assertExists()
+            assertTrue(shadowOf(app.getSystemService(ActivityManager::class.java).appTasks.single()).isExcludedFromRecents)
+            assertNull(label(controller))
+            assertEquals(listOf("What about shoes?", "Take the sturdy ones."), chat.state.value.messages.map { it.text })
+            controller.get().openInConduit()
+            assertEquals("conduit://session/7?profile=work", shadowOf(app).nextStartedActivity.dataString)
+            controller.pause().stop().destroy()
+        }
+        assertEquals("draft", chat.composer.value)
+        assertTrue(connection.sendCalls.isEmpty() && connection.interruptCalls.isEmpty())
+        assertEquals(listOf("7"), connection.resumeCalls)
+    }
+
+    @Test fun `a tap sends only the spoken words and both views see them once`() {
+        allowBubble()
+        val chat = ChatViewModel.forStored(connection, "7")
+        val file = Attachment("id", "draft.pdf", "file:///draft.pdf", "application/pdf", AttachmentKind.Document)
+        chat.onComposerChange("draft")
+        chat.addAttachment(file)
+        val controller = moveChat(chat)
+        shown = controller
+        tapBubble(); answerMic(); says("Only this."); answer()
+        assertEquals(listOf("live-7" to "Only this."), connection.sendCalls)
+        assertEquals("draft", chat.composer.value)
+        assertEquals(listOf(file), chat.attachments.value)
+        assertEquals(listOf("Only this.", "Take the sturdy ones."), chat.state.value.messages.map { it.text })
+        assertTrue(controller.get().activeSpeech!!.isHeld)
+        controller.get().closeOverlay()
+        controller.destroy()
+    }
+
+    @Test fun `a manual reading stays paused in the bubble and returns with the same reply`() {
+        allowBubble()
+        val reply = ChatMessage(id = "a1", role = Role.Assistant, text = "Read this one")
+        val chat = ChatViewModel(connection, ChatIds("live-7", "7"), listOf(reply))
+        app.readAloud.toggle(reply.id, reply.text)
+        pass(300)
+        app.readAloud.pause()
+        val controller = moveChat(chat)
+        assertEquals(AssistantSpeech.State.Paused, controller.get().activeSpeech!!.state)
+        assertNull(app.readAloud.nowReading)
+        comeBack(controller, button)
+        controller.get().openInConduit()
+        assertTrue(app.readAloud.isPaused)
+        assertTrue(app.readAloud.isActive(reply.id))
+        controller.pause().stop().destroy()
+    }
+
+    @Test fun `another chat replaces the speaking bubble and closing restores the conversation setting`() {
+        allowBubble()
+        app.assistantPrefs.conversationProfile = "usual"
+        val first = moveChat(ChatViewModel.forStored(connection, "first"))
+        val speech = first.get().activeSpeech!!
+        speech.speak("Still reading", useHermes = false, rate = 1f)
+        assertTrue(speech.isHeld)
+        shown = first
+        while (nextService() != null) Unit
+        tapBubble(); answerMic()
+        val microphone = first.get().bubbleDictation!!
+        assertTrue(microphone.isCapturing)
+        val second = moveChat(ChatViewModel.forStored(connection, "second"))
+        assertFalse(microphone.isCapturing)
+        assertTrue(first.get().isFinishing)
+        assertNull(label(first))
+        assertFalse(speech.isHeld)
+        second.get().closeOverlay()
+        assertNull(label(second))
+        first.destroy()
+        second.destroy()
+        val outside = button.putExtra("profile", "other").putExtra("stored", "second").putExtra("sessionId", "second")
+        val next = Robolectric.buildActivity(AssistantActivity::class.java, outside).setup()
+        try {
+            rule.waitUntil(5_000) { pass(20); next.get().session != null }
+            assertEquals("usual", next.get().session!!.profile)
+            assertNotEquals("second", next.get().session!!.chat.ids.stored)
+            assertFalse(next.get().isAway)
+        } finally { next.pause().stop().destroy() }
+    }
+
     private fun allowBubble() { ShadowSettings.setCanDrawOverlays(true); app.assistantPrefs.bubble = true }
     private fun label(controller: ActivityController<AssistantActivity>) = controller.get().bubble?.view?.contentDescription?.toString()
     private fun ask(controller: ActivityController<AssistantActivity>) {
@@ -258,6 +777,178 @@ class AssistantSpeechWiringTest {
     private fun answer() {
         connection.events.tryEmit(StreamEvent.MessageStart("live-7")); connection.events.tryEmit(StreamEvent.MessageDelta("live-7", "Take the sturdy ones.")); pass(100)
         connection.events.tryEmit(StreamEvent.MessageComplete("live-7", "a9", "Take the sturdy ones.")); pass(1_000)
+    }
+
+    /** Whether a reply in the bubble's own chat would leave out its notification. */
+    private fun isQuiet(isWaiting: Boolean = false) = VisibleChat.isToldAway(listOf("stored-7"), "default", null, isWaiting)
+
+    @Test fun `the bubble's own chat sends no notification while it is read aloud or the bubble is in sight`() = whileSpeaking { controller, speech ->
+        val screen = shadowOf(app.getSystemService(PowerManager::class.java))
+        allowBubble(); assertFalse(isQuiet())
+        leave(controller); assertNotNull(label(controller))
+        assertTrue(isQuiet()); assertFalse(isQuiet(isWaiting = true)); assertFalse(VisibleChat.isToldAway(listOf("other"), "default", null, false))
+
+        AssistantActivityTestHooks.keyguardLocked = true; screen.turnScreenOn(false)
+        assertTrue("Still being read", isQuiet())
+        speech.pause(); assertFalse("Nothing is heard or seen", isQuiet())
+        screen.turnScreenOn(true); assertFalse("The bubble hides on the lock screen", isQuiet())
+        AssistantActivityTestHooks.keyguardLocked = false; assertTrue(isQuiet())
+
+        comeBack(controller); assertFalse(isQuiet())
+    }
+
+    @Test fun `without a bubble the chat sends no notification only while it is read aloud`() = whileSpeaking { controller, speech ->
+        leave(controller); assertNull(label(controller)); assertTrue(isQuiet())
+        speech.pause(); assertFalse(isQuiet())
+    }
+
+    @Test fun `only the minimize button keeps an empty chat and a tap talks in it`() = whileSpeaking { controller, speech ->
+        shown = controller
+        allowBubble(); speech.stop(); settle()
+        val chat = controller.get().session
+        assertTrue(chat!!.chat.state.value.messages.isEmpty())
+        rule.onNode(hasClickLabel("Close assistant")).assertExists()
+        tap("Minimize to bubble"); pass(1_000); leave(controller)
+        assertEquals("Ready", bubble.stateDescription)
+        while (nextService() != null) {}
+        tapBubble(); answerMic(); says("What about shoes?")
+        assertSame(chat, controller.get().session)
+        assertEquals("What about shoes?", connection.sendCalls.single().second)
+    }
+
+    @Test fun `a tap while the panel shrinks starts listening instead of reopening it`() = whileSpeaking { controller, speech ->
+        shown = controller
+        allowBubble(); speech.stop(); settle()
+        while (nextService() != null) {}
+        opened()
+        controller.get().beginMinimise()
+        tapBubble()
+        assertFalse(opened())
+        answerMic()
+        assertTrue(controller.get().bubbleDictation!!.isCapturing)
+        controller.get().minimise()
+        leave(controller)
+        says("Still here?")
+        assertEquals("Still here?", connection.sendCalls.single().second)
+    }
+
+    @Test fun `tapping outside an empty assistant closes it even with the button available`() = whileSpeaking { controller, speech ->
+        allowBubble(); speech.stop(); settle()
+        rule.onNodeWithContentDescription("Minimize to bubble").assertExists()
+        rule.onNode(hasClickLabel("Close assistant")).performSemanticsAction(SemanticsActions.OnClick); settle(); pass(1_000)
+        assertTrue(controller.get().isFinishing); assertNull(label(controller))
+    }
+
+    @Test fun `a silent picture opens on tap and a new turn clears it`() = whileSpeaking { controller, _ ->
+        shown = controller
+        allowBubble(); ask(controller)
+        connection.events.tryEmit(StreamEvent.MessageComplete("live-7", "a1", "MEDIA:/tmp/picture.png")); pass(500)
+        assertEquals("Hermes · Answer ready", label(controller)); assertEquals("Open", tapAction())
+        opened(); tapBubble(); assertTrue(opened())
+        write("Another answer")
+        assertEquals("Hermes · Thinking", label(controller)); assertEquals("Talk", tapAction())
+    }
+
+    @Test fun `a turn error opens on tap and clears on return`() = behindBubble { _, _ ->
+        connection.events.tryEmit(StreamEvent.Error("live-7", "failed")); pass(300)
+        assertEquals("Hermes · Something went wrong.", label(shown!!)); assertEquals("Open", tapAction())
+        tapBubble(); assertTrue(opened()); assertNull(nextService())
+        comeBack(shown!!, button); leave(shown!!)
+        assertEquals("Hermes", label(shown!!))
+    }
+
+    @Test fun `a brief loss stays quiet and a lasting loss clears on reconnect without a turn`() = behindBubble { _, _ ->
+        connection.state.value = SocketState.Closed; pass(2_500)
+        assertEquals("Hermes", label(shown!!))
+        connection.state.value = SocketState.Open; pass(1_000)
+        assertEquals("Hermes", label(shown!!))
+        connection.state.value = SocketState.Closed; pass(3_100)
+        assertEquals("Hermes · Something went wrong.", label(shown!!))
+        repeat(2) { // A retry that fails isn't a connection.
+            connection.state.value = SocketState.Connecting; pass(500)
+            assertEquals("Hermes · Something went wrong.", label(shown!!))
+            connection.state.value = SocketState.Closed; pass(500)
+            assertEquals("Hermes · Something went wrong.", label(shown!!))
+        }
+        connection.state.value = SocketState.Open; pass(100)
+        assertEquals("Hermes", label(shown!!))
+        write("New turn")
+        assertEquals("Hermes · Thinking", label(shown!!))
+    }
+
+    @Test fun `buffered sound stays yellow during a loss and reconnect restores the current reply`() = behindBubble { activity, _ ->
+        write("One.")
+        val speaker = FakeSpeaker()
+        val speech = AssistantSpeech(speaker)
+        activity.activeSpeech = speech; speech.onChange = activity::syncReply
+        speech.speak("One.", true, 1f, isWhole = false)
+        connection.state.value = SocketState.Closed; pass(3_100)
+        assertEquals("Hermes · Speaking", label(shown!!))
+        speaker.drained = 50; pass(1_200)
+        assertEquals("Hermes · Something went wrong.", label(shown!!))
+        connection.state.value = SocketState.Open; pass(100)
+        assertEquals("Hermes · Thinking", label(shown!!))
+        speaker.drained = null; pass(150)
+        assertEquals("Hermes · Speaking", label(shown!!))
+    }
+
+    @Test fun `the bubble thinks between sounds without changing playback and stays ready after the end`() = whileSpeaking { controller, _ ->
+        allowBubble(); ask(controller)
+        val activity = controller.get()
+        val speaker = FakeSpeaker()
+        val speech = AssistantSpeech(speaker)
+        activity.activeSpeech = speech; speech.onChange = activity::syncReply
+        val reply = speech.speak("One.", true, 1f, isWhole = false)
+        assertEquals("Hermes · Speaking", label(controller))
+        speaker.drained = 50
+        var duringPause: String? = null
+        activity.bubble!!.view!!.postDelayed({ duringPause = label(controller) }, 800)
+        pass(1_200)
+        assertEquals("Hermes · Speaking", duringPause)
+        assertEquals("Hermes · Thinking", label(controller)); assertEquals(ReplyState.Playing, now.state)
+        reply.append(" Two."); pass(200); assertEquals("Hermes · Thinking", label(controller))
+        speaker.drained = null; pass(150); assertEquals("Hermes · Speaking", label(controller))
+        speaker.drained = 100; pass(1_200)
+        assertEquals("Hermes · Thinking", label(controller))
+        activity.activeTurn!!.end(); answer()
+        reply.finish(); pass(200)
+        assertFalse(activity.session!!.chat.state.value.busy)
+        assertEquals("Hermes · Thinking", label(controller))
+        speaker.drained = null; pass(150)
+        assertEquals("Hermes · Speaking", label(controller))
+        // A new gap can start even after Hermes has finished writing.
+        speaker.drained = 150; pass(1_200)
+        assertEquals("Hermes · Thinking", label(controller))
+        speaker.drained = null; pass(150)
+        assertEquals("Hermes · Speaking", label(controller))
+        speaker.finish()
+        assertEquals("Ready", activity.bubble!!.view!!.stateDescription)
+    }
+
+    @Test fun `a failed or prematurely finished voice leaves the written answer ready`() = whileSpeaking { controller, _ ->
+        allowBubble(); ask(controller)
+        val activity = controller.get()
+        activity.activeTurn!!.end()
+        val speaker = FakeSpeaker()
+        val speech = AssistantSpeech(speaker)
+        activity.activeSpeech = speech; speech.onChange = activity::syncReply
+        speech.speak("One.", true, 1f, isWhole = false)
+        speaker.finish()
+        answer(); assertEquals("Hermes · Answer ready", label(controller))
+        write("Two.")
+        speech.speak("Two.", true, 1f)
+        speaker.finish(ReplySpeaker.Outcome.Failed("lost voice"))
+        answer(); assertEquals("Hermes · Answer ready", label(controller))
+    }
+
+    @Test fun `voice failure without an answer shows an error`() = whileSpeaking { controller, speech ->
+        allowBubble(); speech.stop()
+        val speaker = FakeSpeaker()
+        val voice = AssistantSpeech(speaker)
+        controller.get().activeSpeech = voice; voice.onChange = controller.get()::syncReply
+        voice.speak("One.", true, 1f); leave(controller)
+        speaker.finish(ReplySpeaker.Outcome.Failed("lost voice"))
+        assertEquals("Hermes · Something went wrong.", label(controller))
     }
 
     @Test fun `the bubble says what the bot is doing, then that its answer is ready, until the chat is opened`() = whileSpeaking { controller, speech ->
@@ -275,6 +966,10 @@ class AssistantSpeechWiringTest {
         allowBubble(); rule.onNodeWithText("Speak replies").performClick(); settle(); assertFalse(speech.isHeld)
         ask(controller); assertEquals("Hermes · Thinking", label(controller)); assertEquals(ReplyState.None, now.state)
         answer(); assertEquals("Hermes · Answer ready", label(controller))
+        connection.state.value = SocketState.Closed; pass(3_100)
+        assertEquals("Hermes · Something went wrong.", label(controller))
+        connection.state.value = SocketState.Open; pass(100)
+        assertEquals("Hermes · Answer ready", label(controller))
         comeBack(controller, Intent(app, AssistantActivity::class.java).setAction(Intent.ACTION_ASSIST)); assertNull(label(controller))
         leave(controller); assertEquals("Hermes", label(controller))
     }
@@ -443,6 +1138,38 @@ class AssistantSpeechWiringTest {
         assertEquals(ReplyState.None, now.state)
     }
 
+    @Test fun `needs you pulses twice only on entry and all motion stops with the screen or animations off`() = behindBubble { _, _ ->
+        bubble.show("Bot", BubbleLook.NeedsYou, "Open")
+        var secondPulse = false
+        bubble.postDelayed({
+            secondPulse = bubble.isMoving
+            bubble.show("Bot", BubbleLook.NeedsYou, "Open")
+        }, 1_200)
+        pass(2_200); assertTrue(secondPulse); assertFalse(bubble.isMoving)
+        bubble.onScreenStateChanged(View.SCREEN_STATE_OFF)
+        bubble.show("Bot", BubbleLook.Thinking, "Talk"); assertFalse(bubble.isMoving)
+        bubble.onScreenStateChanged(View.SCREEN_STATE_ON); assertTrue(bubble.isMoving)
+        val key = Settings.Global.ANIMATOR_DURATION_SCALE
+        try {
+            Settings.Global.putFloat(app.contentResolver, key, 0f); pass(100)
+            assertFalse(bubble.isMoving)
+            for (look in BubbleLook.entries) {
+                bubble.show("Bot", look, "Talk")
+                assertFalse(bubble.isMoving)
+            }
+        } finally { Settings.Global.putFloat(app.contentResolver, key, 1f) }
+        bubble.show("Bot", BubbleLook.NeedsYou, "Open"); assertTrue(bubble.isMoving)
+    }
+
+    @Test fun `needs you arriving with the screen off pulses on the first wake only`() = behindBubble { _, _ ->
+        bubble.onScreenStateChanged(View.SCREEN_STATE_OFF)
+        bubble.show("Bot", BubbleLook.NeedsYou, "Open"); assertFalse(bubble.isMoving)
+        bubble.onScreenStateChanged(View.SCREEN_STATE_ON); assertTrue(bubble.isMoving)
+        pass(2_200); assertFalse(bubble.isMoving)
+        bubble.onScreenStateChanged(View.SCREEN_STATE_OFF)
+        bubble.onScreenStateChanged(View.SCREEN_STATE_ON); assertFalse(bubble.isMoving)
+    }
+
     @Test fun `Battery Saver stills the ring of a bubble already showing`() = whileSpeaking { controller, _ ->
         allowBubble(); ask(controller); assertTrue(controller.get().bubble!!.view!!.isMoving)
         val power = shadowOf(app.getSystemService(PowerManager::class.java))
@@ -462,7 +1189,7 @@ class AssistantSpeechWiringTest {
         while (nextService() != null) Unit
         opened(); block(controller.get(), speech)
     }
-    private fun touch(action: Int, y: Float = 100f) = SystemClock.uptimeMillis().let { bubble.onTouchEvent(MotionEvent.obtain(it, it, action, 10f, y, 0)) }
+    private fun touch(action: Int, y: Float = 100f, x: Float = 10f) = SystemClock.uptimeMillis().let { bubble.onTouchEvent(MotionEvent.obtain(it, it, action, x, y, 0)) }
     private fun tapBubble() { touch(MotionEvent.ACTION_DOWN); touch(MotionEvent.ACTION_UP) }
     /** What a screen reader says a tap does. */
     private fun tapAction() = bubble.createAccessibilityNodeInfo().actionList.last { it.id == AccessibilityNodeInfo.ACTION_CLICK }.label.toString()
@@ -482,6 +1209,34 @@ class AssistantSpeechWiringTest {
     /** Whether the tap asked for the assistant itself. The intent only shows in tests, where the task can't be moved. */
     private fun opened() = generateSequence { shadowOf(app).nextStartedActivity }.any { it.component?.className == AssistantActivity::class.java.name }
 
+    @Test fun `speech detected during startup pulses only in that listening session`() = behindBubble { _, _ ->
+        bubble.show("Bot", BubbleLook.Starting, "Stop")
+        bubble.setHearing(true); assertFalse(bubble.isMoving)
+        bubble.show("Bot", BubbleLook.Listening, "Stop"); assertTrue(bubble.isMoving)
+        bubble.show("Bot", BubbleLook.Ready, "Talk"); assertFalse(bubble.isMoving)
+        bubble.show("Bot", BubbleLook.Starting, "Stop")
+        bubble.show("Bot", BubbleLook.Listening, "Stop"); assertFalse(bubble.isMoving)
+    }
+
+    @Test fun `only detected speech pulses the listening bubble and reduced motion stops it`() = behindBubble { _, _ ->
+        tapBubble(); answerMic()
+        val mic = recognizer()
+        mic.onReadyForSpeech(Bundle()); mic.onRmsChanged(10f)
+        assertFalse(bubble.isMoving)
+        mic.onBeginningOfSpeech(); mic.onRmsChanged(-2f)
+        assertTrue(bubble.isMoving)
+        val key = Settings.Global.ANIMATOR_DURATION_SCALE
+        try {
+            Settings.Global.putFloat(app.contentResolver, key, 0f); pass(100)
+            assertFalse(bubble.isMoving)
+            mic.onEndOfSpeech(); mic.onBeginningOfSpeech()
+            assertFalse(bubble.isMoving)
+        } finally { Settings.Global.putFloat(app.contentResolver, key, 1f); pass(100) }
+        assertTrue(bubble.isMoving)
+        mic.onEndOfSpeech(); assertFalse(bubble.isMoving)
+        assertEquals("Hermes · Listening", label(shown!!))
+    }
+
     @Test fun `a tap on the bubble hears one turn, sends it and reads the answer, all out of sight`() = behindBubble { activity, speech ->
         assertEquals("Talk", tapAction()); tapBubble()
         assertEquals("Hermes · Starting microphone…", label(shown!!)); assertEquals("Stop", tapAction()) // At once, before Android answers.
@@ -493,12 +1248,78 @@ class AssistantSpeechWiringTest {
         app.replies.stop(); pass(5_000); assertSame(last, ShadowSpeechRecognizer.getLatestSpeechRecognizer()); assertEquals("Hermes", label(shown!!))
     }
 
-    @Test fun `a tap while it is speaking pauses the reply, and another or silence leaves it paused`() = behindBubble { _, speech ->
+    @Test fun `a listening tap sends the last words once and a silent tap sends nothing`() = behindBubble { _, _ ->
+        val before = connection.sendCalls.size
+        tapBubble(); answerMic(); recognizer().onReadyForSpeech(Bundle())
+        assertEquals("Send", tapAction())
+        tapBubble(); pass(3_500)
+        assertEquals(before, connection.sendCalls.size)
+        assertEquals("Talk", tapAction())
+
+        tapBubble(); answerMic(); recognizer().onReadyForSpeech(Bundle())
+        recognizer().onPartialResults(Bundle().apply {
+            putStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION, arrayListOf("And socks?"))
+        })
+        assertEquals("Send", tapAction())
+        tapBubble(); pass(3_500)
+        assertEquals(before + 1, connection.sendCalls.size)
+        assertEquals("And socks?", connection.sendCalls.last().second)
+        assertEquals("Hermes · Thinking", label(shown!!))
+    }
+
+    @Test fun `talking over a held reply leaves a new picture answer ready`() = whileSpeaking { controller, speech ->
+        shown = controller
+        allowBubble(); ask(controller); answer()
+        while (nextService() != null) {}
+        tapBubble(); answerMic(); says("Show me a picture.")
+        assertFalse(speech.isHeld); assertEquals("Show me a picture.", connection.sendCalls.last().second)
+        connection.events.tryEmit(StreamEvent.MessageComplete("live-7", "a2", "MEDIA:/tmp/picture.png")); pass(500)
+        assertEquals("Hermes · Answer ready", label(controller))
+    }
+
+    @Test fun `a tap while it is speaking pauses the reply, and another goes on with it`() = behindBubble { _, speech ->
         speech.speak("Water, a light rain jacket.", useHermes = false, rate = 1f); pass(100); while (nextService() != null) Unit
-        tapBubble(); assertEquals(AssistantSpeech.State.Paused, speech.state); answerMic()
-        tapBubble(); assertEquals("Hermes · Paused", label(shown!!)); assertEquals(AssistantSpeech.State.Paused, speech.state)
+        val before = connection.sendCalls.size
+        tapBubble(); assertEquals(AssistantSpeech.State.Paused, speech.state)
+        assertEquals("Hermes · Paused", label(shown!!)); assertEquals("Resume", tapAction()); answerMic()
+        tapBubble(); assertEquals(AssistantSpeech.State.Preparing, speech.state) // Before the microphone was ready.
+        tapBubble(); answerMic(); recognizer().onReadyForSpeech(Bundle()); pass(100)
+        assertEquals("Hermes · Paused · Listening", label(shown!!)); assertEquals("Resume", tapAction())
+        tapBubble(); pass(100)
+        assertEquals(AssistantSpeech.State.Preparing, speech.state); assertFalse(shown!!.get().bubbleDictation!!.isCapturing)
+        assertEquals(before, connection.sendCalls.size); assertNull(nextService()); assertFalse(opened())
+    }
+
+    @Test fun `talking over a paused reply turns the bubble to listening, and a tap then sends`() = behindBubble { _, speech ->
+        speech.speak("Water, a light rain jacket.", useHermes = false, rate = 1f); pass(100); while (nextService() != null) Unit
+        val before = connection.sendCalls.size
+        tapBubble(); answerMic(); recognizer().onReadyForSpeech(Bundle()); pass(100)
+        recognizer().onBeginningOfSpeech()
+        assertEquals("Hermes · Listening", label(shown!!)); assertEquals("Send", tapAction()); assertTrue(bubble.isMoving)
+        recognizer().onPartialResults(Bundle().apply { putStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION, arrayListOf("And socks?")) })
+        pass(1_500); assertEquals("Hermes · Listening", label(shown!!)) // A breath doesn't go back to paused.
+        tapBubble(); pass(3_500)
+        assertEquals(before + 1, connection.sendCalls.size); assertEquals("And socks?", connection.sendCalls.last().second); assertFalse(speech.isHeld)
+    }
+
+    @Test fun `another tap while the words are being sent keeps them`() = behindBubble { activity, _ ->
+        tapBubble(); answerMic(); recognizer().onReadyForSpeech(Bundle()); recognizer().onBeginningOfSpeech(); pass(100)
+        val dictation = activity.bubbleDictation!!
+        ReflectionHelpers.getField<AssistantDictationListener>(dictation, "listener").onTranscribing!!.invoke()
+        assertEquals("Hermes · Thinking", label(shown!!))
+        tapBubble(); pass(100); assertEquals(AssistantDictationPhase.Transcribing, dictation.phase); assertFalse(opened())
+        says("And socks?"); assertEquals("And socks?", connection.sendCalls.last().second)
+    }
+
+    @Test fun `after silence the reply stays paused, and the next tap goes on with it`() = behindBubble { _, speech ->
+        speech.speak("Water, a light rain jacket.", useHermes = false, rate = 1f); pass(100); while (nextService() != null) Unit
         tapBubble(); answerMic(); recognizer().onReadyForSpeech(Bundle()); pass(5_000); recognizer().onError(SpeechRecognizer.ERROR_SPEECH_TIMEOUT); pass(1_000)
-        assertEquals("Hermes · Paused", label(shown!!)); assertNull(nextService()); assertFalse(opened())
+        assertEquals("Hermes · Paused", label(shown!!)); assertEquals("Resume", tapAction()); assertEquals(AssistantSpeech.State.Paused, speech.state)
+        tapBubble(); pass(100)
+        assertEquals(AssistantSpeech.State.Preparing, speech.state); assertNull(nextService()); assertFalse(opened())
+        tapBubble(); answerMic(); assertEquals(AssistantSpeech.State.Paused, speech.state)
+        says("What about shoes?")
+        assertFalse(speech.isHeld); assertEquals("What about shoes?", connection.sendCalls.last().second)
     }
 
     @Test fun `an answer that comes while the person talks waits, paused`() = behindBubble { activity, speech ->
@@ -506,6 +1327,27 @@ class AssistantSpeechWiringTest {
         while (nextService() != null) Unit
         tapBubble(); answerMic(); write("Take the"); assertEquals(AssistantSpeech.State.Paused, speech.state)
         assertTrue(activity.bubbleDictation!!.isCapturing)
+    }
+
+    @Test fun `screen off never replays a slide after another drag or rotation`() = behindBubble { _, _ ->
+        val edge = bubble.params.x
+        fun drag() {
+            touch(MotionEvent.ACTION_DOWN, x = 100f)
+            touch(MotionEvent.ACTION_MOVE, x = 50f)
+            assertEquals(edge - 50, bubble.params.x)
+        }
+        drag(); touch(MotionEvent.ACTION_UP, x = 50f); pass(300)
+        assertEquals(edge, bubble.params.x)
+        drag(); bubble.onScreenStateChanged(View.SCREEN_STATE_OFF)
+        assertEquals(edge - 50, bubble.params.x)
+        bubble.onScreenStateChanged(View.SCREEN_STATE_ON)
+        touch(MotionEvent.ACTION_UP, x = 50f)
+        RuntimeEnvironment.setQualifiers("w640dp-h360dp-land")
+        bubble.dispatchConfigurationChanged(app.resources.configuration); pass(300)
+        val rotated = bubble.params.x
+        assertNotEquals(edge, rotated)
+        bubble.onScreenStateChanged(View.SCREEN_STATE_OFF)
+        assertEquals(rotated, bubble.params.x)
     }
 
     @Test fun `a hold opens the assistant and a drag does neither`() = behindBubble { activity, _ ->
@@ -529,14 +1371,54 @@ class AssistantSpeechWiringTest {
         prompts.value = emptyList(); pass(100); assertEquals("Talk", tapAction())
     }
 
-    @Test fun `a tap opens the assistant when the microphone can't be heard out of sight`() = behindBubble { activity, _ ->
+    @Test fun `microphone startup failure stays red until a tap opens the reason`() = behindBubble { activity, _ ->
         tapBubble(); answerMic(hears = false)
-        assertTrue(opened()); assertNull(ShadowSpeechRecognizer.getLatestSpeechRecognizer()); assertEquals("Hermes", label(shown!!))
-        tapBubble(); answerMic(); assertFalse(opened())
-        // Before any words Hermes would record instead, and how that ends depends on how fast the test's microphone is read.
+        assertNull(ShadowSpeechRecognizer.getLatestSpeechRecognizer())
+        activity.syncReply(); pass(300)
+        assertFalse(opened()); assertTrue(activity.isAway)
+        assertEquals("Hermes · Something went wrong.", label(shown!!)); assertEquals("Open", tapAction())
+        assertEquals("The microphone is not available right now.", activity.errorMessage)
+        tapBubble(); assertTrue(opened()); assertNull(nextService())
+        comeBack(shown!!, button)
+        rule.onNodeWithText("The microphone is not available right now.").assertIsDisplayed()
+        leave(shown!!); assertEquals("Hermes", label(shown!!))
+    }
+
+    @Test fun `a microphone that fails mid-speech stops listening and leaves the reason on red`() = behindBubble { activity, _ ->
+        tapBubble(); answerMic()
+        val mic = recognizer()
+        mic.onReadyForSpeech(Bundle()); mic.onBeginningOfSpeech()
+        assertEquals("Hermes · Listening", label(shown!!)); assertTrue(bubble.isMoving)
+        // Before any words Android can still hand the turn to another recognizer.
+        mic.onPartialResults(Bundle().apply { putStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION, arrayListOf("And")) })
+        mic.onError(SpeechRecognizer.ERROR_AUDIO); pass(300)
+        assertFalse(opened()); assertFalse(activity.bubbleDictation!!.isCapturing); assertFalse(bubble.isMoving)
+        assertEquals("Hermes · Something went wrong.", label(shown!!))
+        assertEquals("The microphone is not available right now.", activity.errorMessage)
+        assertTrue(generateSequence { shadowOf(app).nextStoppedService }.any { it.component?.className == BubbleMicrophoneService::class.java.name })
+        tapBubble(); assertTrue(opened())
+        comeBack(shown!!, button)
+        rule.onNodeWithText("The microphone is not available right now.").assertIsDisplayed()
+    }
+
+    @Test fun `a paused reply cannot hide a dictation failure and a new turn clears red`() = behindBubble { activity, speech ->
+        speech.speak("One.", useHermes = false, rate = 1f); pass(100)
+        while (nextService() != null) {}
+        tapBubble(); answerMic()
         recognizer().onPartialResults(Bundle().apply { putStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION, arrayListOf("And")) })
-        recognizer().onError(SpeechRecognizer.ERROR_AUDIO); pass(100)
-        assertTrue(opened()); assertNotNull(activity.errorMessage)
+        recognizer().onError(SpeechRecognizer.ERROR_AUDIO); pass(300)
+        assertEquals(AssistantSpeech.State.Paused, speech.state)
+        activity.syncReply(); assertFalse(opened())
+        assertEquals("Hermes · Something went wrong.", label(shown!!))
+        app.replies.stop(); assertEquals("Hermes · Something went wrong.", label(shown!!))
+        write("New turn"); assertEquals("Hermes · Thinking", label(shown!!))
+    }
+
+    @Test fun `silence leaves the plain picture without opening the panel`() = behindBubble { activity, _ ->
+        tapBubble(); answerMic(); recognizer().onReadyForSpeech(Bundle()); pass(5_000)
+        recognizer().onError(SpeechRecognizer.ERROR_SPEECH_TIMEOUT); pass(1_000)
+        assertFalse(opened()); assertNull(activity.errorMessage)
+        assertEquals("Hermes", label(shown!!)); assertEquals("Talk", tapAction())
     }
 
     @Test fun `a tap opens the assistant without the microphone permission, behind the lock screen and behind App Lock`() = behindBubble { _, _ ->

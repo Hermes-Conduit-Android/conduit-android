@@ -7,6 +7,7 @@ import android.content.Intent
 import android.net.Uri
 import android.text.format.DateFormat
 import android.text.format.Formatter
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -87,6 +88,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.conduit.android.data.ArtifactFile
 import app.conduit.android.data.ArtifactFilter
 import app.conduit.android.data.ArtifactItem
 import app.conduit.android.data.ArtifactKind
@@ -98,7 +100,6 @@ import app.conduit.android.data.ArtifactSource
 import app.conduit.android.data.ArtifactsApi
 import app.conduit.android.data.CombinedDashboard
 import app.conduit.android.data.DashboardMark
-import app.conduit.android.data.DataURLLimits
 import app.conduit.android.data.HtmlPreviewDocument
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
@@ -189,21 +190,9 @@ fun ArtifactsScreen(
     var busyId by remember { mutableStateOf<String?>(null) }
     var missing by remember { mutableStateOf<ArtifactItem?>(null) }
     var failure by remember { mutableStateOf<String?>(null) }
-    var pendingSave by remember { mutableStateOf<ArtifactSaveRequest?>(null) }
+    val save = rememberArtifactSave()
 
-    val savePicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("*/*"),
-    ) { uri ->
-        val request = pendingSave
-        pendingSave = null
-        if (uri != null && request != null) {
-            runCatching {
-                context.contentResolver.openOutputStream(uri)?.use { it.write(request.bytes) }
-            }
-        }
-    }
-
-    fun readBytes(item: ArtifactItem, onRead: (ByteArray) -> Unit) {
+    fun readBytes(item: ArtifactItem, onRead: (ArtifactFile) -> Unit) {
         val path = item.openPath ?: return
         if (busyId != null) return
         busyId = item.id
@@ -217,7 +206,7 @@ fun ArtifactsScreen(
             } finally {
                 busyId = null
             }
-            if (bytes == null) missing = item else onRead(bytes)
+            if (bytes == null) missing = item else onRead(ArtifactFile(bytes, item.name))
         }
     }
 
@@ -245,19 +234,9 @@ fun ArtifactsScreen(
     }
 
     fun openFile(item: ArtifactItem) {
-        readBytes(item) { bytes ->
-            val uri = PictureSharing.stage(context, bytes, item.name)
-            if (uri == null) {
-                failure = tr("Couldn't save the file. Try again.")
-                return@readBytes
-            }
-            val intent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, ArtifactLogic.mimeType(item.name))
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-            runCatching { context.startActivity(Intent.createChooser(intent, tr("Open"))) }
-                .onSuccess { closed() }
-                .onFailure { failure = tr("Couldn't open the share sheet. Try again.") }
+        readBytes(item) { file ->
+            failure = file.launchChooser(context, share = false)
+            if (failure == null) closed()
         }
     }
 
@@ -321,27 +300,13 @@ fun ArtifactsScreen(
                 .onFailure { failure = tr("Couldn't open the share sheet. Try again.") }
             return
         }
-        readBytes(item) { bytes ->
-            val uri = PictureSharing.stage(context, bytes, item.name)
-            if (uri == null) {
-                failure = tr("Couldn't open the share sheet. Try again.")
-                return@readBytes
-            }
-            val send = Intent(Intent.ACTION_SEND).apply {
-                type = ArtifactLogic.mimeType(item.name)
-                putExtra(Intent.EXTRA_STREAM, uri)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-            runCatching { context.startActivity(Intent.createChooser(send, tr("Share"))) }
-                .onFailure { failure = tr("Couldn't open the share sheet. Try again.") }
+        readBytes(item) { file ->
+            failure = file.launchChooser(context, share = true)
         }
     }
 
     fun saveToFiles(item: ArtifactItem) {
-        readBytes(item) { bytes ->
-            pendingSave = ArtifactSaveRequest(bytes, item.name)
-            savePicker.launch(item.name)
-        }
+        readBytes(item, save)
     }
 
     fun copy(item: ArtifactItem) {
@@ -363,7 +328,12 @@ fun ArtifactsScreen(
 
     if (showsPages) {
         val feed = if (picked == null) ArtifactFeed(connection, profile) else feeds.first()
-        PagesScreen(feed.link, feed.profile, onBack = { showsPages = false })
+        PagesScreen(
+            feed.link,
+            feed.profile,
+            onBack = { showsPages = false },
+            dashboard = feed.mark?.dashboardId ?: LocalFarDashboard.current?.id,
+        )
         return
     }
 
@@ -726,6 +696,29 @@ fun ArtifactsScreen(
 }
 
 @Composable
+internal fun PageFileDialog(file: ArtifactFile?, dismiss: () -> Unit) {
+    val context = LocalContext.current
+    val save = rememberArtifactSave()
+    if (file == null) return
+    fun launch(share: Boolean) {
+        file.launchChooser(context, share)?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
+        dismiss()
+    }
+    AlertDialog(
+        onDismissRequest = dismiss,
+        title = { Text(file.name, style = MaterialTheme.typography.titleMedium) },
+        text = {
+            Column {
+                AlertTextButton(tr("Open")) { launch(false) }
+                AlertTextButton(tr("Save to Files")) { save(file); dismiss() }
+                AlertTextButton(tr("Share")) { launch(true) }
+            }
+        },
+        confirmButton = { AlertTextButton(tr("Cancel"), dismiss) },
+    )
+}
+
+@Composable
 private fun AlertTextButton(title: String, onClick: () -> Unit) {
     TextButton(onClick = onClick) {
         Text(title, color = ConduitColors.Accent, fontWeight = FontWeight.SemiBold)
@@ -736,7 +729,49 @@ private data class ArtifactGalleryRequest(val feed: ArtifactFeed, val pictures: 
 
 private data class ArtifactPageView(val name: String, val html: String)
 
-private data class ArtifactSaveRequest(val bytes: ByteArray, val name: String)
+@Composable
+private fun rememberArtifactSave(): (ArtifactFile) -> Unit {
+    val context = LocalContext.current
+    var pendingSave by remember { mutableStateOf<ArtifactFile?>(null) }
+
+    val savePicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("*/*"),
+    ) { uri ->
+        val request = pendingSave
+        pendingSave = null
+        if (uri != null) {
+            // The request is gone when Android rebuilt the screen behind the picker, for example on a turn of the phone.
+            val saved = request != null && runCatching {
+                checkNotNull(context.contentResolver.openOutputStream(uri)).use { it.write(request.bytes) }
+            }.isSuccess
+            if (!saved) Toast.makeText(context, tr("Couldn't save the file. Try again."), Toast.LENGTH_LONG).show()
+        }
+    }
+
+    return { file ->
+        pendingSave = file
+        savePicker.launch(file.name)
+    }
+}
+
+private fun ArtifactFile.launchChooser(context: Context, share: Boolean): String? {
+    val problem = tr("Couldn't open the share sheet. Try again.")
+    val uri = PictureSharing.stage(context, bytes, name)
+        ?: return if (share) problem else tr("Couldn't save the file. Try again.")
+    val mime = ArtifactLogic.mimeType(name)
+    val intent = if (share) {
+        Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, uri)
+    } else {
+        Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime)
+    }
+    intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    return try {
+        context.startActivity(Intent.createChooser(intent, if (share) tr("Share") else tr("Open")))
+        null
+    } catch (_: Exception) {
+        problem
+    }
+}
 
 /** One dashboard's artifacts for one profile; [mark] is set where the page lists several dashboards. */
 internal data class ArtifactFeed(val link: ConduitConnection, val profile: String, val mark: DashboardMark? = null) {
@@ -751,7 +786,7 @@ internal data class ArtifactFeed(val link: ConduitConnection, val profile: Strin
 
     suspend fun dataUrl(path: String): String? = api?.dataUrl(path, profile)
 
-    suspend fun bytes(path: String): ByteArray? = dataUrl(path)?.let { DataURLLimits.decodeBase64DataUrl(it) }
+    suspend fun bytes(path: String): ByteArray? = api?.bytes(path, profile)
 }
 
 /** The page's lists: every dashboard is read, paged and given up on by itself, so none waits for another. */

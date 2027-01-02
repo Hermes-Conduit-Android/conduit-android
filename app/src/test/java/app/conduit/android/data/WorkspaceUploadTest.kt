@@ -61,7 +61,7 @@ class WorkspaceUploadTest {
         listOf(0, 1, 2, 3, 4, 24 * 1024 - 1, 24 * 1024, 24 * 1024 + 1, 100_000).forEach { size ->
             val bytes = Random(size).nextBytes(size)
             var calls = 0
-            val body = WorkspaceUploadBody(fields, temp.newFile().apply { writeBytes(bytes) }) { calls++ }
+            val body = Base64FileBody(fields, "data", temp.newFile().apply { writeBytes(bytes) }) { calls++ }
             assertEquals(0, calls)
             // Twice: an expired sign-in sends it again.
             repeat(2) {
@@ -78,7 +78,7 @@ class WorkspaceUploadTest {
     @Test
     fun `the largest file goes out in small pieces, read as they are sent`() {
         val file = file(WorkspaceApi.MAX_UPLOAD_BYTES)
-        val body = WorkspaceUploadBody(fields, file) {}
+        val body = Base64FileBody(fields, "data", file)
         var total = 0L
         var largest = 0L
         val end = Buffer()

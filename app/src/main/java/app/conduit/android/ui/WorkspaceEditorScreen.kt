@@ -356,6 +356,7 @@ private fun WorkspaceMoveSheet(edits: WorkspaceEditsViewModel, asked: WorkspaceD
                         }
                     }
                 }
+                if (listing?.truncated == true) WorkspaceNote(tr(CUT_FOLDERS))
                 edits.dialogError?.let { WorkspaceDialogError(it) }
             }
             // Hermes' own listing means the plugin, which makes the move, is off.

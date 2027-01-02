@@ -133,7 +133,7 @@ Jobs:
 | `changes` (`Detect changed areas`, 5 min) | Classifies changed paths into `repo_checks`, `relay`, and `android` outputs | Always |
 | `repo-checks` (`Repo, l10n & manifest checks`, 5 min) | `check_repo.py` plus the `tools/ci` and `tools/l10n` Python unit tests (same commands as the local repo group) | `repo_checks` output is `true` |
 | `relay` (`Push relay tests`, 10 min) | `actions/setup-node` with Node 22, then `npm test` in `relay/` | `relay` output is `true` |
-| `android-tests` (`Android unit tests`, 15 min) | Temurin JDK 17; installs/caches `platforms;android-36` and `build-tools;36.0.0`; caches Robolectric SDK 35 jars; runs `:app:testDebugUnitTest` | `android` output is `true` |
+| `android-tests` (`Android unit tests`, 15 min) | Temurin JDK 17; installs/caches `platforms;android-36` and `build-tools;36.0.0`; caches the Robolectric jars of every SDK the tests use; runs `:app:testDebugUnitTest` | `android` output is `true` |
 | `android-lint` (`Android lint`, 15 min) | Temurin JDK 17; installs/caches `platforms;android-36` and `build-tools;36.0.0`; runs `:app:lintDebug` in parallel with tests and build | `android` output is `true` |
 | `android-build` (`Android debug build`, 15 min) | Temurin JDK 17; installs/caches `platforms;android-36` and `build-tools;36.0.0`; runs `:app:assembleDebug` and uploads the debug APK as a `conduit-debug-pr-<number>` artifact (commit SHA outside PRs, kept 14 days) | `android` output is `true` |
 | `ci` (`CI` aggregator, 5 min) | Fails if any needed job ended in a state other than `success` or `skipped` | Always (`if: always()`) |

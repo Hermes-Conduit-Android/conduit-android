@@ -34,7 +34,9 @@ import app.conduit.android.data.DashboardRegistry
 import app.conduit.android.data.DiagLog
 import app.conduit.android.data.EncryptedCredentialStore
 import app.conduit.android.data.EncryptedRegistryStorage
+import app.conduit.android.calls.CallPresence
 import app.conduit.android.data.FeedSource
+import app.conduit.android.data.HermesCallsApi
 import app.conduit.android.data.FeedsStore
 import app.conduit.android.data.HermesInboxStore
 import app.conduit.android.data.HiddenChatSources
@@ -144,6 +146,18 @@ class ConduitApp : Application() {
 
     /** Application-lifetime scope. */
     val appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    /** Calls on now, told to the host of the dashboard each belongs to and no other. */
+    val callPresence by lazy {
+        CallPresence(appScope) { dashboardId, profile, seconds ->
+            // The id and the client come from one address, so that a switch in between can't send it to another dashboard.
+            val base = (connection.savedCredentials() ?: credentialStore.load())?.baseUrl
+            val request = base?.takeIf { pushService.dashboardIdOf(it) == dashboardId }
+                ?.let { connection.pinnedPluginClient(it, null, CALL_PRESENCE_REQUEST_TIMEOUT_MS, connection.usesConduitProfileParam) }
+            // Thrown so that a connection still resuming is tried again.
+            HermesCallsApi(checkNotNull(request) { "not signed in to the call's dashboard" }).setPresence(profile, seconds)
+        }
+    }
 
     /** One shared OkHttp client. */
     lateinit var httpClient: OkHttpClient
@@ -502,6 +516,10 @@ class ConduitApp : Application() {
     lateinit var wake: app.conduit.android.voice.WakeController
         private set
 
+    /** The same with the screen off or the phone locked. */
+    lateinit var lockedWake: app.conduit.android.voice.wake.LockedWake
+        private set
+
     /** The reply being read aloud, shared by every chat and the player bar. */
     lateinit var readAloud: app.conduit.android.voice.ReadAloudController
         private set
@@ -627,6 +645,14 @@ class ConduitApp : Application() {
         }
     }
 
+    private fun refreshLocalWidgets(unlock: Boolean = false) {
+        appScope.launch {
+            app.conduit.android.launch.AgentWidgetRefresh.refresh(
+                this@ConduitApp, this@ConduitApp, online = unlock, unlock = unlock,
+            )
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
         DiagLog.installCrashHandler(this)
@@ -658,6 +684,12 @@ class ConduitApp : Application() {
         assistantPrefs = AssistantPrefs(this)
         readAloud = app.conduit.android.voice.ReadAloudController(this, voicePrefs) { voiceBackend }
         wake = app.conduit.android.voice.WakeController(this, voicePrefs) { connection.savedCredentials()?.profile ?: "default" }
+        // From the store, because with App Lock on nothing is connected until the first unlock.
+        lockedWake = app.conduit.android.voice.wake.LockedWake(
+            this, voicePrefs, profile = { credentialStore.load()?.profile ?: "default" },
+            isSignedIn = { credentialStore.load() != null }, isBusy = { wake.isPaused || VoiceLaunch.active },
+        )
+        wake.onRefresh = lockedWake::refresh
         readAloud.microphoneIsHeld = { wake.microphoneHeld || VoiceLaunch.active }
         readAloud.pauseWake = wake::pauseForReadAloud
         readAloud.resumeWake = wake::resumeFromReadAloud
@@ -730,6 +762,7 @@ class ConduitApp : Application() {
         )
         dashboardRegistry.onDashboardRemoved = { removed ->
             shortcutInbox.forgetDashboard(removed.id)
+            app.conduit.android.launch.AgentWidgetJobService.dropPending(this, removed.id)
             phoneSyncController.forgetDashboard(removed.id)
             ModelPickerPrefs.forgetDashboard(this, removed.id)
             HiddenChatSources.forgetDashboard(HiddenChatSources.prefs(this), removed.id)
@@ -896,6 +929,7 @@ class ConduitApp : Application() {
                 app.conduit.android.ui.ChatWorkstreamsLogic.resolveActiveWorkstream(botWorkStore.state.value, ids, profile) != null
             },
             profileNameProvider = readProfileName,
+            onChatOpened = { directPushWatcher.chatOpened(it) },
         )
         outboxDrainController = OutboxDrainController(
             activeDashboardScope = currentDashboardScope,
@@ -1044,6 +1078,7 @@ class ConduitApp : Application() {
             isSignedIn = isSignedIn,
             memory = directPollMemory,
             onAlert = { alert -> pushNotifier.postDirectNotification(alert) },
+            isHeld = pushNotifier::holdsForForeground,
             // Issue #208: 20 s on screen or without the socket, 5 min off screen with it, stretched
             // by battery saver / metered network (iOS PowerPolicy.swift `PollCadence.stretched`).
             pollIntervalMs = { directPollIntervalMs(hasForegroundActivity(), connection.status.value.connected, isPowerSave(), isMetered()) },
@@ -1104,6 +1139,7 @@ class ConduitApp : Application() {
             memoryScope = currentDashboardScope,
             resolveDurableSessionId = { connection.durableIdFor(it) },
             onAlert = { alert -> pushNotifier.postDirectNotification(alert) },
+            isHeld = pushNotifier::holdsForForeground,
             onTriggerSweep = { profile -> directPushWatcher.checkWaitingNow(appScope, profile) },
         )
         appScope.launch(Dispatchers.IO) {
@@ -1115,12 +1151,17 @@ class ConduitApp : Application() {
                         val chats = if (event.everyChat) null else connection.sessionAliases(event.sessionId)
                         chatCache.localNotes.removeByKey(dashboard, event.key, chats, event.everyChat)
                     }
-                    is StreamEvent.ApprovalWithdrawn -> pushNotifier.clearApproval(
-                        profile = connection.profileFor(event.sessionId),
-                        sessionIds = connection.sessionAliases(event.sessionId),
-                        // Non-settled request.cancel carries JSON-RPC serverRequestId, not queue requestId.
-                        requestId = if (event.reason == app.conduit.android.proto.Parse.APPROVAL_SETTLED) event.requestId else null,
-                    )
+                    is StreamEvent.ApprovalWithdrawn -> {
+                        val profile = connection.profileFor(event.sessionId)
+                        val chats = connection.sessionAliases(event.sessionId)
+                        pushNotifier.clearApproval(
+                            profile = profile,
+                            sessionIds = chats,
+                            // Non-settled request.cancel carries JSON-RPC serverRequestId, not queue requestId.
+                            requestId = if (event.reason == app.conduit.android.proto.Parse.APPROVAL_SETTLED) event.requestId else null,
+                        )
+                        needsYouStore.dropApproval(chats, profile)
+                    }
                     is StreamEvent.ClarifyExpired -> pushNotifier.clearClarify(
                         profile = connection.profileFor(event.sessionId),
                         sessionIds = connection.sessionAliases(event.sessionId),
@@ -1158,7 +1199,12 @@ class ConduitApp : Application() {
             onSendLocalTestNotification = { pushNotifier.sendLocalTestNotification() },
             listProfiles = { connection.profilesForBackground() },
         )
+        // Null when only switching dashboards, whose sign-in stays.
+        connection.onSigningOut = { app.conduit.android.launch.AgentWidgetJobService.dropPending(this, dashboardRegistry.activeId()) }
         connection.onSignedOut = {
+            // Again, for a tap that came in while signing out. From here on a tap is refused.
+            app.conduit.android.launch.AgentWidgetJobService.dropPending(this, dashboardRegistry.activeId())
+            conduitConnection.resetBubbleDrafts()
             AssistantActivity.endMinimised()
             lastKnownBotProfiles = emptyList()
             lastPluginCapabilities = null
@@ -1187,7 +1233,11 @@ class ConduitApp : Application() {
             syncDirectNotificationRuntime()
         }
         connection.onDashboardCredentialsReplaced = { dashboardUrl ->
-            val cleared = HeldSends.clearDashboard(dashboardUrl)
+            conduitConnection.resetBubbleDrafts()
+            combinedDashboards.kept(dashboardRegistry.find(dashboardUrl)?.id)?.link?.resetBubbleDrafts()
+            AssistantActivity.endMinimised()
+            val cleared = HeldSends.clearDashboard(dashboardUrl) and
+                app.conduit.android.launch.AgentWidgetJobService.dropPending(this, dashboardRegistry.find(dashboardUrl)?.id)
             pushNotifier.clearOutboxFailures()
             syncOutboxSchedule()
             offlineChatKeeper.forget(dashboardUrl) && cleared
@@ -1208,6 +1258,7 @@ class ConduitApp : Application() {
             }
         }
         connection.onDashboardChanged = {
+            conduitConnection.resetBubbleDrafts()
             AssistantActivity.endMinimised()
             lastKnownBotProfiles = emptyList()
             lastPluginCapabilities = null
@@ -1286,7 +1337,7 @@ class ConduitApp : Application() {
         }
         // Agent-built widgets publish only now that the lock is decided, so a
         // locked cold start never shows cached content (#365).
-        app.conduit.android.launch.AgentWidgetProvider.refreshAll(this)
+        appScope.launch(Dispatchers.IO) { app.conduit.android.launch.AgentWidgetProvider.refreshAll(this@ConduitApp) }
         app.conduit.android.launch.AgentWidgetJobService.schedulePeriodic(this)
         syncOutboxSchedule()
         syncHealthSchedule()
@@ -1300,8 +1351,12 @@ class ConduitApp : Application() {
                 app.conduit.android.launch.AgentWidgetProvider.refreshAll(this@ConduitApp)
                 syncOutboxSchedule()
                 syncHealthSchedule()
-                if (!locked) outboxDrainController.drainNow()
+                if (!locked) {
+                    outboxDrainController.drainNow()
+                    refreshLocalWidgets(unlock = true)
+                }
                 liveTurnController.onForegroundChanged(isMainAppInForeground())
+                if (locked) showHeldDirectAlerts()
             }
         }
 
@@ -1394,6 +1449,9 @@ class ConduitApp : Application() {
                 }
             }
         }
+        app.conduit.android.data.AgentWidgetGuidance.savedWidgets = { dashboardId ->
+            app.conduit.android.data.AgentWidgetStore.all(this).filter { it.dashboardId.equals(dashboardId, ignoreCase = true) }
+        }
         app.conduit.android.data.MiniAppGuidance.savedApps = { dashboardId ->
             miniAppIndex.filter { dashboardId == null || it.dashboardId.equals(dashboardId, ignoreCase = true) }
         }
@@ -1409,6 +1467,7 @@ class ConduitApp : Application() {
                     val wasRotating = mainActivityRotating
                     mainActivityRotating = false
                     if (++startedMainActivities == 1 && !wasRotating && !appLock.locked.value) {
+                        refreshLocalWidgets()
                         liveTurnController.onForegroundChanged(true)
                         if (resumedAssistantActivities == 0) appUpdater.onAppOpened()
                     }
@@ -1462,7 +1521,10 @@ class ConduitApp : Application() {
                 if (activity is MainActivity) {
                     mainActivityRotating = activity.isChangingConfigurations
                     startedMainActivities = (startedMainActivities - 1).coerceAtLeast(0)
-                    if (startedMainActivities == 0 && !mainActivityRotating) liveTurnController.onForegroundChanged(false)
+                    if (startedMainActivities == 0 && !mainActivityRotating) {
+                        liveTurnController.onForegroundChanged(false)
+                        showHeldDirectAlerts()
+                    }
                 }
                 if (startedActivities == 0) {
                     combinedDashboards.onForegroundChanged(false)
@@ -1475,6 +1537,11 @@ class ConduitApp : Application() {
             override fun onActivitySaveInstanceState(activity: android.app.Activity, outState: android.os.Bundle) {}
             override fun onActivityDestroyed(activity: android.app.Activity) {}
         })
+    }
+
+    /** The app was left: one check shows the Direct alerts kept while it was in use (#597). */
+    private fun showHeldDirectAlerts() {
+        if (credentialStore.load() != null && pushService.shouldRunDirectWatcher()) directPushWatcher.checkNow(appScope)
     }
 
     /**
@@ -1642,6 +1709,7 @@ class ConduitApp : Application() {
     private companion object {
         const val SHORTCUT_INBOX_REQUEST_TIMEOUT_MS = 20_000L
         const val FEEDS_REQUEST_TIMEOUT_MS = 20_000L
+        const val CALL_PRESENCE_REQUEST_TIMEOUT_MS = 20_000L
         const val CHAT_CATEGORIES_REQUEST_TIMEOUT_MS = 20_000L
         const val OFFLINE_CHATS_REQUEST_TIMEOUT_MS = 60_000L
         const val AGENT_SETTINGS_REQUEST_TIMEOUT_MS = 20_000L

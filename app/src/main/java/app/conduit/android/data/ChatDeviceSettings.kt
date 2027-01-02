@@ -100,9 +100,16 @@ object ChatLongReplies {
     fun shouldCollapse(text: String, enabled: Boolean, limitLines: Int = DEFAULT_LINES): Boolean =
         enabled && lineCount(text) > clampedLines(limitLines)
 
+    /**
+     * [text] with CRLF and bare-CR line endings written as LF, as the Markdown readers
+     * take a reply. A cut has to land on a line break: a `\r` left at the end of the
+     * shown lines reads as an empty line, and the quote it is in as finished.
+     */
+    fun normalisedLines(text: String): String = text.replace("\r\n", "\n").replace('\r', '\n')
+
     /** The first [limitLines] lines of [text], the collapsed reply's words. */
     fun firstLines(text: String, limitLines: Int = DEFAULT_LINES): String {
-        val lines = text.split("\n")
+        val lines = normalisedLines(text).split("\n")
         val kept = lines.take(maxOf(1, clampedLines(limitLines)))
         return kept.joinToString("\n").trimEnd('\n')
     }

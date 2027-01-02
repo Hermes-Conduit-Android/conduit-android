@@ -261,15 +261,15 @@ class HealthController internal constructor(
 
     private suspend fun runSyncLocked(minGapMs: Long) {
         if (!mutex.tryLock()) return
+        val s = _state.value
         try {
-            val s = _state.value
             val bound = s.preferences.destination ?: return
             if (!s.isOn || s.availability != HealthAvailability.AVAILABLE || shouldSkipPass(s.sync.lastSyncMillis, now(), minGapMs)) return
             val passHost = pinnedHostFor(bound) ?: return
             activePassHost = passHost
             activeSyncJob = currentCoroutineContext()[Job]
             _state.update { it.copy(syncing = true) }
-            val outcome = engine.sync(s.preferences, isStillBound = { isBoundActive(bound) })
+            val outcome = engine.sync(s.preferences, isStillBound = { isBoundActive(bound) && _state.value.preferences == s.preferences })
             _state.update {
                 it.copy(syncing = false, lastError = if (outcome == HealthPassOutcome.Aborted) it.lastError else (outcome as? HealthPassOutcome.Failed)?.message)
             }
@@ -279,6 +279,8 @@ class HealthController internal constructor(
             _state.update { it.copy(syncing = false) }
             mutex.unlock()
         }
+        // Sharing choices changed during the pass, which stopped it: go again with the new ones.
+        if (_state.value.preferences != s.preferences) runSyncLocked(0L)
     }
 
     companion object {
@@ -288,19 +290,19 @@ class HealthController internal constructor(
         internal fun shouldSkipPass(lastSyncMillis: Long?, nowMillis: Long, minGapMs: Long): Boolean =
             minGapMs > 0L && lastSyncMillis != null && (nowMillis - lastSyncMillis) in 0 until minGapMs
 
-        private fun readAvailability(context: Context): HealthAvailability = when (HealthConnectClient.getSdkStatus(context)) {
+        internal fun readAvailability(context: Context): HealthAvailability = when (HealthConnectClient.getSdkStatus(context)) {
             HealthConnectClient.SDK_AVAILABLE -> HealthAvailability.AVAILABLE
             HealthConnectClient.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED -> HealthAvailability.NEEDS_INSTALL_OR_UPDATE
             else -> HealthAvailability.UNAVAILABLE
         }
 
-        private fun readBackgroundSupported(context: Context): Boolean? = runCatching {
+        internal fun readBackgroundSupported(context: Context): Boolean? = runCatching {
             HealthConnectClient.getOrCreate(context).features
                 .getFeatureStatus(HealthConnectFeatures.FEATURE_READ_HEALTH_DATA_IN_BACKGROUND) ==
                 HealthConnectFeatures.FEATURE_STATUS_AVAILABLE
         }.getOrNull()
 
-        private suspend fun readGrantedPermissions(context: Context): Set<String>? = runCatching {
+        internal suspend fun readGrantedPermissions(context: Context): Set<String>? = runCatching {
             HealthConnectClient.getOrCreate(context).permissionController.getGrantedPermissions()
         }.getOrNull()
     }

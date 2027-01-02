@@ -2,12 +2,51 @@
 
 This revision updates the 2026-12-09 audit (master `466893f`); it does not supersede it in full. Each verified gap below was checked against shipped code at v0.2.10 by grep and read on 2026-12-13, and items listed under "Corrected" were removed because the code now builds them. An item from the 2026-12-09 audit with no entry here and no "Corrected" entry was **not** re-checked on 2026-12-13: it is listed in the appendix ("Unverified since 2026-12-09") and its absence here must not be read as built. The 2026-12-09 text remains in git history (`git show 024dcb49d099065e47f542d25ac494c1433a08ac:docs/PORT-AUDIT.md`, the commit before this rewrite).
 
+## Android-only: a tagged bot's note stays out of the user's bubble
+
+Tagging a bot sends the user's words plus a note that tells the agent whom
+the tag means. iOS shows that note in the user's bubble on purpose
+(kaishi00/hermes-conduit#207: "Kept as is"), so the bubble matches the
+stored row. Android hides it in the bubble, and Copy, Quote and Edit and
+resend start from the user's words, as they already do for the mini app
+guide. The sent and stored turn is the same on both.
+
+## Android-only widget actions (#565)
+
+Home-screen widgets can read and save data on one named Live Page,
+repeat items with buttons, show or hide blocks by field presence and
+show text for missing stats or progress. They also offer Undo, offline
+age checks, a shortcut to Bot Chat, named workspace pictures, colours
+and serif headlines. Widgets can show local Health Connect totals
+alongside a page or another binding. A tap can open a different Live
+Page, Bot Chat or a web link. Blocks can share lines, sit at the bottom
+or split across a fold, with wide backgrounds and small picture strips.
+iOS has no matching widget.
+
+## Android-only: Live Page home-screen shortcuts (#600)
+
+A Live Page's **More** menu can pin its icon to the home screen. The icon is
+a pinned shortcut: a tap opens the page's newest version inside Conduit, with
+the usual sign-in and App Lock, and saving still works. The link names the
+page, its profile and its dashboard, so profiles and dashboards with the same
+page id don't collide. It is not an installed web app: there is no offline
+copy and no other way to the page's data. iOS meets the same need with a Live
+Pages widget that pins one page (kaishi00/hermes-conduit#4951).
+
 ## Android-only chat folders (#545)
 
 Android offers Folders in the Chats filter menu and Manage Categories.
 Sections remains the iOS layout and the default. The folder icon uses the
 teal feed colour, or slate with a teal accent. The choice and open folders
 stay local. Both views share the same category order and filings.
+
+## Android-only: agent widgets and mini apps, and their limits
+
+iOS has neither the ```conduit-widget nor the ```conduit-app fence, and the
+notifier plugin doesn't read them, so Android sets their limits:
+`AgentWidgetParse`, `MiniAppParse` and `MiniAppHttp`. A page is capped at
+1,000,000 characters; the plugin's own Pages take 2 MB (`page_store.py`). An
+answer from a rich card's code keeps iOS' 2 MB (`CardRuntime.maxAnswerBytes`).
 
 ## Android-only: no cap on the files a share keeps (#552)
 
@@ -18,16 +57,32 @@ and Android used to. The photo library picker takes the system photo picker's
 own maximum (100 on Android 13, 150 on Android 14 and later). Hermes' own
 limit on a message's attachments still applies when the draft is sent.
 
+## Longer lists than iOS, on purpose
+
+| List | Android | iOS |
+|---|---|---|
+| Bots named in the note under a message with @tags | every bot a tag resolves to | 16 |
+| Shops Walking past has room for | 20, the most the host takes (six kinds with three shops each fill 18) | 10 |
+| Radius of a saved place | up to 2 km | up to 500 m |
+| Hermes' in-chat notices kept, per dashboard | 1,000 in 1 MB | 200 in 256 KB, all together |
+| Named chats Send to Hermes remembers | 500 | 40 |
+| Recent models kept / shown | 20 / 5 | 8 / 3 |
+
+These stay as on iOS because the host refuses or ignores more: 16 ids for one
+muted or open chat, 20 saved places, 6 kinds of shop, 20 unsent shop entries,
+12 Pulse report times, and 5 bots brought to a room.
+
 ## Corrected since 2026-12-09: now built (removed from the gap list)
 
 | Area | What shipped | Evidence in code |
 |---|---|---|
 | Message menu: Branch, Retry, Pin reply | Wired to real handlers at the `ChatScreen` call site. The `comingSoon()` defaults in `MessageActions.kt` are fallbacks only. | `ui/ChatScreen.kt:1411-1415` (`viewModel::branch`, `viewModel::retry`, Pin reply toggles `PinnedReplies`); fallbacks at `ui/MessageActions.kt:252-257` |
 | Calls: Telecom `ConnectionService` | Self-managed `ConnectionService`, not just a notification, for **incoming** calls. Manifest declares `android.telecom.ConnectionService`. Outgoing Telecom calls are not placed: `onCreateOutgoingConnection` returns `null`, so the service is incoming-only. | `calls/ConduitConnectionService.kt:30` (incoming) and `:50-53` (`onCreateOutgoingConnection` returns `null`); `AndroidManifest.xml:249-253` |
+| Calls: opening and presence | An answered call from Hermes opens with why it rang, in every mode, and the host is told a call is on (90 s holds) from the answer to the hang-up, during voice conversations the user starts too. **Missing: answers by voice** (approvals and questions): those calls say to answer in the chat. Also left out: iOS' second request and spoken recovery line when the model stays silent after the opening; the plugin capability check before presence (a host without the route refuses, and is asked quickly up to 15 more times, then every 30 s); the release before a dashboard switch (the hold runs out); presence for the digital assistant's overlay and for a chat on another combined dashboard; a new chat for a scheduled run's call. Unlike iOS, an opening the connection lost before the model began it is said after the reconnect, and a file tag cut by the reply's length limit is left out even when its path has spaces. The host counts a ring as answered only within 60 s of placing it, so a very late answer can still be logged as missed. Verified in a real call with GPT-Live only. | `calls/CallPresence.kt`; `proto/HermesCalls.kt` (`HermesCallOpening`); `voice/VoiceConversation.kt`; `voice/live/GptLiveConversationController.kt`; `voice/live/GeminiLiveConversationController.kt`; tests `CallPresenceTest.kt`, `HermesCallOpeningTest.kt` |
 | Voice: Local Live | `VoiceMode.LocalLive` is ported (Hermes-turns mode). Caveat: Local Live agent mode (Live > Local) is still not ported. | `voice/VoiceMode.kt:23` and `:7-9`; `voice/live/LocalLive*.kt` |
 | Voice: photos on a call and provider consent | The call screen's **Camera** (every mode) puts a photo on the call's chat for its next turn, and Gemini Live and Qwen Live are sent a copy of at most 1280 px and 190 KB. Gemini, Qwen, GPT-Live and Grok Live each ask once before the first call, with **Take back** in Settings > Voice. Android adaptations: the camera is Conduit's own CameraX screen, because another app's camera would put the call in the background and Android would silence its microphone; **Not Now** always ends the call, as there is no mode switch during one; Qwen on a Token Plan keeps the Camera and leaves the photo to Hermes. For Gemini and Qwen, the question and the Settings row also say that call photos go to the provider, which iOS' text leaves out. | `ui/CallCamera.kt`; `ui/LiveVoiceConsentViews.kt`; `ui/VoiceConversationSheet.kt`; `voice/VoicePrefs.kt` (`liveConsent`); `voice/live/LiveVoicePhotoFrame.kt`; `voice/live/GeminiLiveSession.kt` (`sendPhoto`); tests `GeminiLiveCallTest.kt`, `CallPhotoTest.kt`, `VoiceCallScreenUiTest.kt` |
 | Voice: Classic call audio | Like iOS, in-app Classic calls default to speaker, prefer connected headsets and wait 1.25 s for a standard Hermes pause. Speaker switches to the earpiece when available. Android Telecom handles answered calls. Physical routing and microphone transitions need device verification. | `voice/ClassicAudioRoute.kt`, `voice/VoiceConversation.kt`, `voice/VoiceListener.kt`, `ui/VoiceConversationSheet.kt` |
-| Voice: streaming speech and speech server output | Classic voice and Read Aloud stream Hermes speech over `/api/audio/speak-stream` and a user's speech server over `/local-live/socket?mode=speak`, with PCM16 `AudioTrack` playback, 10 s WebSocket keepalive pings, 20 s idle timeout (60 s after audio on Hermes), transcript read-back checks, and layered fallback to one-shot `/api/audio/speak` and on-device `TextToSpeech`. `VoicePrefs.speechOutput` stores `This phone`, `Hermes`, or `Speech server`. | `voice/HermesSpeechStream.kt`; `voice/SpeechServerSpeechStream.kt`; `voice/FallbackSpeechStream.kt`; `voice/PcmStreamPlayer.kt`; `voice/ReplySpeaker.kt`; `voice/VoiceSpeechStream.kt`; `voice/VoicePrefs.kt`; `data/HermesVoiceApi.kt`; `net/DashboardHttp.kt` |
+| Voice: streaming speech and speech server output | Classic voice and Read Aloud stream Hermes speech over `/api/audio/speak-stream` and a user's speech server over `/local-live/socket?mode=speak`, with PCM16 `AudioTrack` playback, 10 s WebSocket keepalive pings, 20 s idle timeout (60 s after audio on Hermes), transcript read-back checks, and layered fallback to one-shot `/api/audio/speak` and on-device `TextToSpeech`. Android only: Read Aloud has a seek bar and back/forward 15 seconds, also in the media controls (kaishi00/hermes-conduit#5291 asks for it on iOS). `VoicePrefs.speechOutput` stores `This phone`, `Hermes`, or `Speech server`. | `voice/HermesSpeechStream.kt`; `voice/SpeechServerSpeechStream.kt`; `voice/FallbackSpeechStream.kt`; `voice/PcmStreamPlayer.kt`; `voice/KeptPcmPlayer.kt`; `voice/ReplySpeaker.kt`; `voice/VoiceSpeechStream.kt`; `voice/VoicePrefs.kt`; `data/HermesVoiceApi.kt`; `net/DashboardHttp.kt` |
 | Voice: Listens with (Hermes speech-to-text per bot) | Settings > Voice > Dictation & voice messages has a "Listens with" picker for the Hermes recognizer (`stt.provider`) per bot. Choices come from the profile schema, and a pick writes only `stt.provider`. **All bots** is an Android addition that sets the recognizer for every bot that offers it and names those that don't. Provider keys and models setup from iOS's Listens with page is still not ported. | `data/SpeechToText.kt`; `data/Connection.kt`; `ui/VoiceSettingsScreen.kt`; `app/src/test/java/app/conduit/android/data/SpeechToTextTest.kt` |
 | Connection: Cloudflare Access | Access token holder and interceptor, plus Cloudflare-edge sign-in. | `net/CloudflareAccess.kt`; `net/CloudflareEdge.kt`; `ui/SignInViewModel.kt` |
 | Connection: extra proxy headers | Per-origin extra request headers for a reverse proxy, HTTPS only, encrypted, edited from the sign-in screen and Settings > Connection. Unlike iOS, `Accept-Encoding` is refused too: OkHttp only unzips an answer when it set that header itself. | `net/CustomHeaders.kt`; `ui/CustomHeadersScreen.kt`; `ui/SignInViewModel.kt` (`needsSessionToken`, `refusedTokenMessage`) |
@@ -50,6 +105,7 @@ limit on a message's attachments still applies when the draft is sent.
 | Default digital assistant & system Ask about the screen | Conduit is selectable as Android's Digital assistant app (`VoiceInteractionService`, `VoiceInteractionSessionService`, `ACTION_ASSIST`/`ACTION_VOICE_COMMAND` overlay, API 26–36, release and debug packages): hybrid headless session → translucent `FragmentActivity` unbounded fade-to-black bottom overlay over the current app, dictation-first voice loop (`AssistantDictationController` over `VoiceListener` + `ReplySpeaker` with auto-mute while speaking / auto-unmute on completion), Conduit text-message conversation (`MarkdownContent` + user bubbles with soft-edge fade) and typed ask, opt-in per-turn **Screenshot** and **Screen text** buttons above the chat (with password/PIN/OTP/hidden-node skipping on extracted screen text when apps mark them, unredacted screenshot disclosure, and 100,000-character cap), New Chat/Bot Chat target, replies that carry on out of sight with media controls (`ReplyPlayback`, `ReplyMediaService`; iOS parity: iOS' Now Playing), an opt-in floating bubble that brings the chat back and listens on a tap (`AssistantBubble`, `BubbleMicrophoneService`; Android only), local profile switcher before first message, swipe-up **Open in Conduit** and **Live** (`VoiceLaunch` bound to the destination session across all six voice modes) handoffs, App Lock/Keyguard/lock-screen policy, status/role deep links, and a self-excluding delegating `ConduitRecognitionService` that keeps system dictation working. Settings live in **Settings > Voice > Digital assistant**. | `assistant/ConduitVoiceInteractionService.kt`; `assistant/ConduitVoiceInteractionSessionService.kt`; `assistant/ConduitVoiceInteractionSession.kt`; `assistant/ConduitRecognitionService.kt`; `assistant/AssistantContextStore.kt`; `assistant/AssistantPrefs.kt`; `assistant/AssistantRole.kt`; `assistant/AssistantActivity.kt`; `assistant/AssistantDictationController.kt`; `assistant/AssistantTurn.kt`; `assistant/AssistantSheet.kt`; `voice/ReplyPlayback.kt`; `voice/ReplyMediaService.kt`; `ui/AssistantSettingsScreen.kt`; `ui/VoiceSettingsScreen.kt`; `voice/SpeechRecognizers.kt`; `res/xml/voice_interaction_service.xml`; `res/xml/recognition_service.xml`; `res/values/themes.xml`; `AndroidManifest.xml`; `ConduitApp.kt`; `tools/ci/check_repo.py` |
 | Ask Hermes about screen | Full Ask Hermes About Screen flow ported: waiting-screenshot store and policy (5-minute recent-chat window, 5-second on-screen grace, max 4 pending screenshots with oldest-file eviction, dashboard isolation, offline parking, `lastUsedAt` persistence, untrusted-external safety flags), lossless PNG `AttachmentStaging.stageScreenshot`, single-frame `MediaProjection` capture (`ScreenCaptureStride`, `ScreenCaptureService` with `mediaProjection` foreground service type, transparent `ScreenCaptureActivity`), Quick Settings tile (`AskScreenTileService`), security-guarded external `ASK_ABOUT_SCREEN` entry point (prefill-only question, keyboard-only, no silent profile switch, `content://`-only URI), Settings > What Hermes can see & do & Settings > Voice setup page (`ScreenQuestionSettingsScreen` with API 33+ `requestAddTileService`), composer chip + `"New Chat"` move button, `ScreenQuestionVoiceBanner` over voice, and live-voice `ask_thread` delegation instructions. | `launch/ScreenQuestion.kt`; `launch/ScreenCaptureStride.kt`; `launch/ScreenCaptureService.kt`; `launch/ScreenCaptureActivity.kt`; `launch/AskScreenTileService.kt`; `data/Attachments.kt` (`stageScreenshot`); `ui/ScreenQuestionViews.kt`; `ui/ScreenQuestionSettingsScreen.kt`; `ui/SessionsScreen.kt`; `ui/VoiceSettingsScreen.kt`; `ui/ChatViewModel.kt`; `ui/ChatScreen.kt`; `ui/Composer.kt`; `ui/VoiceConversationSheet.kt`; `voice/live/GeminiLiveInstructions.kt`; `ui/AppNav.kt`; `MainActivity.kt`; `ConduitApp.kt`; `AndroidManifest.xml` |
 | Places and Live Pages tabs | Places previews Pulse, Artifacts, Inbox and Live Pages on the active dashboard. Android saves one section order on the phone for all dashboards. Reorder changes it on Places. iPhone keeps the order fixed. Android crops pictures from the top and expands a lone Live Page to fill the row. iPhone keeps its scrolling card width for one page. Android mixes the latest report from each unmuted feed with scheduled runs and shows the two newest. iPhone shows only scheduled runs. Android lets people hide Places, keeps existing five-tab choices and retains the Bots, Chats and Settings shortcuts. Live Pages can be a separate tab. Studio and tab sync remain gaps. | `ui/PlacesScreen.kt`, `ui/ReorderPlacesSheet.kt`, `ui/PagesScreen.kt`, `ui/SessionsScreen.kt`, `ui/theme/TabLayout.kt` |
+| Live Page files | Android and iOS support `window.hermes.openFile(path)` with the plugin's `artifact-file` capability. Android requires a call during the tap and offers Open, Save to Files or Share. iOS accepts a tap for five seconds and opens its viewer. | `ui/HTMLPreviewBlock.kt`, `data/Pages.kt` |
 | Scheduled-job Inbox | Profile- and dashboard-scoped `inbox.list` / `inbox.read` JSON-RPC client, pure optimistic read/unread state machine with epoch fencing and `-32601` unsupported hiding, coalesced `sessions.changed` + `gateway.ready` `change_events` polling (`HermesInboxStore`), `InboxScreen`, `V2Tab.INBOX`, Bots Home pill and Chats top-bar button, still-running send guard in `ChatViewModel`, and `Deliver to: Inbox` in Scheduled Jobs (hidden/stripped for script-only jobs). iOS lists the runs flat with relative times, shows the host's preview as sent and greys a read run's name; here they group into day cards with clock times, previews are plain text, a name may take two lines, and read names keep the text colour (#432). Sessions bar visibility toggles remain tracked under V2-shell appearance items below. | `data/HermesInbox.kt`; `data/HermesInboxStore.kt`; `data/Connection.kt`; `data/Cron.kt`; `ui/InboxScreen.kt`; `ui/ChatViewModel.kt`; `ui/ScheduledJobsScreen.kt`; `ui/CronAdvancedCard.kt`; `ui/theme/BottomChrome.kt` |
 | Inbox feeds: mailbox, reports, search and report page | Over every profile of the dashboard on screen, also in a combined group. iOS draws every feed with the same symbol; here each has an icon and colour, so a list over several shows at a glance where a report came from. The notifier has no field for an icon, so a chosen one stays on the phone. **Filed by Hermes** follows the host's mark in the row, page, copy, chat draft and Read Aloud. Reports sit in one card per day with a one-line preview without Markdown marks, and **All** and **Unread** are chips rather than a menu switch. Report pictures are links, bodies too heavy to lay out show as text, and severity and search filters hide **Mark All as Read** because the host marks by time only. | `data/Feeds.kt`; `data/FeedsStore.kt`; `data/FeedIcons.kt`; `ui/FeedMarkCircle.kt`; `ui/FeedsMailbox.kt`; `ui/FeedReportsScreen.kt`; `ui/FeedReportScreen.kt`; `ui/FeedsNav.kt`; `ui/render/ReportBody.kt` |
 | Inbox feeds: settings and listener | The listener's port can be changed, as a phone is often the only way in when another program has it. Text and numbers are typed in a dialog, listener changes ask first, a shorter history warns that reports go at once, and the token is fetched for a copy instead of kept with the feed. **Let Hermes file reports** and the four **Inbox dot** choices follow the plugin. With older plugins Android keeps its two phone choices and carries **Critical only** over when the feed gains the setting and still uses **All reports**. | `data/Feeds.kt`; `data/FeedsStore.kt`; `data/FeedDots.kt`; `ui/FeedSettingsScreen.kt`; `ui/FeedsNav.kt` |
@@ -90,11 +146,16 @@ ported: Hermes' search of chats that aren't on the phone.
 
 - **Pasting a link to a picture.** iOS downloads a copied picture link and attaches the picture. Android attaches copied pictures (`ui/ImagePasteField.kt`, after v0.3.0), but a link goes into the field as text.
 - **Larger defaults than iOS, on purpose.** The attachment limit starts at 100 MB (iOS 16 MB), a sent picture keeps up to 4096 px within 5 MB of base64 (iOS 2048 px), a mosaic shows nine pictures (iOS four), a picture a reply links to or embeds may be 32 MB (iOS 16 MB; one on the host stays at Hermes' 16 MB), and a moving bot picture runs 6 seconds in 2 MB (iOS 3 seconds in 1.5 MB).
+- **More time than iOS for a bot's picture, on purpose.** Storing one gets an upload's time, two minutes or more by size (`BotProfilesApi.setAvatar`, iOS 30 s).
 - **Attachments over 100 MB.** iOS offers up to 256 MB, sent as base64 in one socket message. OkHttp allows 16 MB per message, so Android uploads larger files to `/api/files/upload-stream`, which takes 100 MB (`Connection.uploadFile`).
+
+**Calendar, phone and health sync**
+
+- **Larger limits than iOS, on purpose.** 20,000 events and 10,000 reminders (iOS 4,000 and 1,000), ten alarms of an event (iOS five), and hourly health values for the whole chosen history (iOS the last 30 days). What the host refuses or cuts is the same on both: 200 contacts, 50 alarms, 50 shortcuts, 100 calendars and 2,000 characters of notes.
 
 **Workspace folder**
 
-- **The rest of iOS' file actions.** New Folder, New File, text editing, Rename, Move, Duplicate, Copy/Paste, Upload and Delete are built (`ui/WorkspaceEdits.kt`, `ui/WorkspaceUpload.kt`, `ui/WorkspaceEditorScreen.kt`). Missing: dragging an entry onto a folder to move it, search, file tabs, syntax colours, the Markdown toolbar, hidden configuration values, and editing from Artifacts or chat cards. On purpose, an upload stops at a failure that isn't about one file, where iOS tries the rest, and Replace It sends the date of the version it replaces, where iOS sends none.
+- **The rest of iOS' file actions.** New Folder, New File, text editing, Rename, Move, Duplicate, Copy/Paste, Upload, Delete and search are built (`ui/WorkspaceEdits.kt`, `ui/WorkspaceUpload.kt`, `ui/WorkspaceSearch.kt`, `ui/WorkspaceEditorScreen.kt`). Missing: dragging an entry onto a folder to move it, what to do when only this profile has the plugin off, file tabs, syntax colours, the Markdown toolbar, hidden configuration values, and editing from Artifacts or chat cards. On purpose, an upload stops at a failure that isn't about one file, where iOS tries the rest, and Replace It sends the date of the version it replaces, where iOS sends none. Back returns from a folder found to its search, which iOS clears, and a search is asked again while the host is busy with others.
 
 **Connectors (Skills & tools)**
 

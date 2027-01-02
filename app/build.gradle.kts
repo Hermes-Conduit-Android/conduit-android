@@ -22,8 +22,8 @@ android {
         applicationId = "app.conduit.android"
         minSdk = 26
         targetSdk = 36
-        versionCode = 26
-        versionName = "0.3.1-rc2"
+        versionCode = 29
+        versionName = "0.3.2"
     }
 
     // Release signing for Google Play: read from keystore.properties, which is
@@ -147,6 +147,8 @@ dependencies {
     // GPT-Live's audio and events travel over WebRTC, which Android doesn't have. This is Google's library in the
     // smaller of the builds made for LiveKit (7.7 MB on arm64, not 12.3), under a package name of its own.
     implementation(libs.webrtc)
+    // Runs the wake phrase model on a locked phone (assets/wake), without a network. 4 MB on arm64.
+    implementation(libs.litert)
 
     testImplementation(libs.junit)
     testImplementation(libs.org.json)

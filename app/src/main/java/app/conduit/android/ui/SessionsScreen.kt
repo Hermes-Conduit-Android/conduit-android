@@ -153,7 +153,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.zIndex
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -647,23 +650,31 @@ fun SessionsScreen(
     // Needs-you aggregate across NeedsYouStore items, bots without /waiting rows, and unread chats.
     val fallbackNeedsYouFlow = remember { MutableStateFlow<List<NeedsYouItem>>(emptyList()) }
     val needsYouItems by (effectiveNeedsYouStore?.items ?: fallbackNeedsYouFlow).collectAsStateWithLifecycle()
+    val waitsLifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(needsYouSheetOpen, socketState, stripProfiles, effectiveNeedsYouStore, pluginCaps.servesWaitingList) {
-        if (!needsYouSheetOpen || socketState != SocketState.Open) return@LaunchedEffect
+        if (socketState != SocketState.Open) return@LaunchedEffect
         val store = effectiveNeedsYouStore ?: return@LaunchedEffect
         if (!pluginCaps.servesWaitingList) return@LaunchedEffect
         val api = connection.needsYouApi() ?: return@LaunchedEffect
-        val scopeId = appInstance?.activeWorkDashboardScope() ?: store.currentDashboardId()
-        for (profile in stripProfiles) {
-            try {
-                val listed = api.fetchWaiting(profile)
-                if (listed != null) store.apply(listed, profile = profile, dashboardId = scopeId)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Throwable) {
-                // Keep last known waits on transient failure.
+        // Read while on screen: a wait that ran out, or was answered elsewhere, says nothing to a phone that isn't
+        // in its chat (iOS `runNeedsYouPoll`).
+        waitsLifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                val scopeId = appInstance?.activeWorkDashboardScope() ?: store.currentDashboardId()
+                for (profile in stripProfiles) {
+                    try {
+                        val listed = api.fetchWaiting(profile)
+                        if (listed != null) store.apply(listed, profile = profile, dashboardId = scopeId)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Throwable) {
+                        // Keep last known waits on transient failure.
+                    }
+                }
+                store.forgetProfilesOtherThan(stripProfiles.toSet())
+                delay(NEEDS_YOU_POLL_MS)
             }
         }
-        store.forgetProfilesOtherThan(stripProfiles.toSet())
     }
     // One Hermes saved at two addresses lists a wait on both: it shows once, as this dashboard's.
     val otherWaits = remember(farWaits, needsYouItems) { distinctWaits(farWaits, here = needsYouItems) }
@@ -925,22 +936,26 @@ fun SessionsScreen(
                         artifactsDashboard = null
                     }
                     BackHandler { closeArtifacts() }
-                    ArtifactsScreen(
-                        connection = artifactsLink,
-                        profile = artifactsProfile ?: state.currentProfile,
-                        sessionIds = emptyList(),
-                        chatFolder = null,
-                        onBack = { closeArtifacts() },
-                        onOpenFolder = { path ->
-                            workspaceInitialPath = path
-                            closeArtifacts()
-                            openWorkspace = true
-                        },
-                        chatScoped = false,
-                        // One bot's artifacts are its own dashboard's; the page itself lists the group's.
-                        group = if (artifactsProfile == null) group else emptyList(),
-                        showsFolder = artifactsDashboard == null,
-                    )
+                    // A kept dashboard's artifacts belong to that dashboard, as their pages' shortcuts do.
+                    val artifactsFar = group.firstOrNull { it.id == artifactsDashboard }?.kept
+                    CompositionLocalProvider(LocalFarDashboard provides artifactsFar) {
+                        ArtifactsScreen(
+                            connection = artifactsLink,
+                            profile = artifactsProfile ?: state.currentProfile,
+                            sessionIds = emptyList(),
+                            chatFolder = null,
+                            onBack = { closeArtifacts() },
+                            onOpenFolder = { path ->
+                                workspaceInitialPath = path
+                                closeArtifacts()
+                                openWorkspace = true
+                            },
+                            chatScoped = false,
+                            // One bot's artifacts are its own dashboard's; the page itself lists the group's.
+                            group = if (artifactsProfile == null) group else emptyList(),
+                            showsFolder = artifactsDashboard == null,
+                        )
+                    }
                 }
                 openScheduledJobs -> {
                     BackHandler { openScheduledJobs = false }
@@ -2328,7 +2343,7 @@ internal fun V2ChatsTab(
                 (activeProfileNeedsApproval && session.hasUnreadActivity) || session.id in waitingSessionIds
             }
             val working: (SessionSummary) -> Boolean = { activeProfileRunning && it.hasUnreadActivity }
-            val chatRow: @Composable (SessionSummary, Boolean, String?) -> Unit = { session, pinned, category ->
+            val chatRow: @Composable (SessionSummary, Boolean, String?, Dp) -> Unit = { session, pinned, category, indent ->
                 SessionRowWithMenu(
                     session = session,
                     pinned = pinned,
@@ -2343,6 +2358,7 @@ internal fun V2ChatsTab(
                     ),
                     showSubtitle = showChatPreview,
                     category = category,
+                    indent = indent,
                     onOpen = { onOpenChat(session.id, session.profile) },
                     onAction = { onAction(session, it) },
                 )
@@ -2478,14 +2494,14 @@ internal fun V2ChatsTab(
                         }
                         if (!pinnedCollapsed) {
                             items(items = pinnedRows, key = { "pinned-${it.id}" }) { session ->
-                                chatRow(session, true, null)
+                                chatRow(session, true, null, 0.dp)
                             }
                         }
                     }
 
                     if (state.filter.isProgress || localFilter != LocalChatFilter.None) {
                         items(items = recentRows, key = { "flat-${it.id}" }) { session ->
-                            chatRow(session, session.id in state.pinnedIds || session.pinned, state.categoryOf(session))
+                            chatRow(session, session.id in state.pinnedIds || session.pinned, state.categoryOf(session), 0.dp)
                         }
                     } else {
                         // A search or a filter looks chats up, so it lists every match by day. A source
@@ -2509,7 +2525,7 @@ internal fun V2ChatsTab(
                                 }
                                 if (!isCollapsed) {
                                     items(items = sessions, key = { "${section.key}-${it.id}" }) { session ->
-                                        chatRow(session, false, state.categoryOf(session))
+                                        chatRow(session, false, state.categoryOf(session), 0.dp)
                                     }
                                 }
                             }
@@ -2563,8 +2579,9 @@ internal fun V2ChatsTab(
                                     actions = categoryActions,
                                 )
                             }
+                            val indent = if (folders) FOLDER_INDENT else 0.dp
                             items(items = listed, key = { "category-${heading.id}-${it.id}" }) { session ->
-                                chatRow(session, false, null)
+                                chatRow(session, false, null, indent)
                             }
                             if (!folded && chats.size > CategorizedChats.PREVIEW_COUNT) {
                                 item(key = "category-more-${heading.id}") {
@@ -2572,7 +2589,7 @@ internal fun V2ChatsTab(
                                         onClick = {
                                             categoriesShownInFull = BotCategoryOps.toggled(categoriesShownInFull, heading.id)
                                         },
-                                        modifier = Modifier.padding(horizontal = 4.dp),
+                                        modifier = Modifier.padding(start = 4.dp + indent, end = 4.dp),
                                     ) {
                                         Text(
                                             text = if (inFull) tr("Show fewer") else trf("Show %s more", hidden.size),
@@ -3253,6 +3270,7 @@ private fun SessionRowWithMenu(
     onAction: (SessionAction) -> Unit,
     /** Offers Mute, Reorder pinned chats and Category, which only one profile's own list has. */
     managesList: Boolean = true,
+    indent: Dp = 0.dp,
     leading: (@Composable () -> Unit)? = null,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
@@ -3275,6 +3293,7 @@ private fun SessionRowWithMenu(
             showSubtitle = showSubtitle,
             leading = leading,
             category = category,
+            indent = indent,
         )
         ConduitDropdownMenu(
             expanded = menuOpen,
@@ -3483,6 +3502,7 @@ internal fun SessionRow(
     /** The category the chat is filed under, named before the preview. */
     category: String? = null,
     showDivider: Boolean = true,
+    indent: Dp = 0.dp,
 ) {
     val context = LocalContext.current
     // Callers without the setting (Projects) still honour it: the pick is
@@ -3508,7 +3528,7 @@ internal fun SessionRow(
                     onClick = onClick,
                     onLongClick = onLongClick,
                 )
-                .padding(horizontal = 10.dp, vertical = 11.dp),
+                .padding(start = 10.dp + indent, top = 11.dp, end = 10.dp, bottom = 11.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(modifier = Modifier.size(40.dp), contentAlignment = Alignment.Center) {
@@ -3676,7 +3696,7 @@ internal fun SessionRow(
             }
         }
 
-        if (showDivider) ConduitHairlineDivider(insetStart = 66.dp, insetEnd = 16.dp)
+        if (showDivider) ConduitHairlineDivider(insetStart = 66.dp + indent, insetEnd = 16.dp)
     }
 }
 
@@ -3855,6 +3875,8 @@ internal fun showsChatListUpdating(state: SessionsUiState, socketState: SocketSt
         (state.pinned.isNotEmpty() || state.recent.isNotEmpty()) &&
         (state.reading || socketState == SocketState.Connecting)
 
+/** Between reads of the waiting list while on screen (iOS `NeedsYouStore.pollInterval`). */
+private const val NEEDS_YOU_POLL_MS = 20_000L
 private const val UPDATING_SHOW_DELAY_MS = 400L
 private const val UPDATING_HIDE_DELAY_MS = 300L
 

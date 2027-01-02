@@ -332,6 +332,23 @@ class CombinedDashboardsTest {
         assertTrue("open screens keep their dashboard", dashboards.kept("id1") === kept)
     }
 
+    @Test fun `only the floating chat keeps its dashboard connected in the background`() = runBlocking {
+        val dashboards = combined(combinedRegistry(server(), server(), "https://on.screen"))
+        dashboards.onForegroundChanged(true)
+        val group = dashboards.awaitIds("id1", "id2", "id3")
+        val chat = group[0].kept!!
+        val other = group[1].kept!!
+        chat.awaitStatus(KeptStatus.Live)
+        other.awaitStatus(KeptStatus.Live)
+        dashboards.keepForBubble(chat)
+        dashboards.onForegroundChanged(false)
+        other.connection.state.await { it == SocketState.Closed }
+        assertEquals(SocketState.Open, chat.connection.state.value)
+        dashboards.keepForBubble(null)
+        chat.connection.state.await { it == SocketState.Closed }
+        Unit
+    }
+
     @Test fun `nothing connects behind the app lock`() = runBlocking {
         val locked = MutableStateFlow(true)
         val dashboards = combined(combinedRegistry(server(), "https://on.screen"), locked)

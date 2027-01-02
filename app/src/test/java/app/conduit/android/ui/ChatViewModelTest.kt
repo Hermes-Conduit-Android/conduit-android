@@ -40,13 +40,17 @@ import app.conduit.android.proto.SlashExecResult
 import app.conduit.android.proto.StreamEvent
 import java.nio.file.Files
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
@@ -75,10 +79,13 @@ class ChatViewModelTest {
         HeldSends.clear()
         WaitingApprovalHandoff.clear()
         DiagLog.clear()
+        Compressions.clear()
+        Compressions.scope = CoroutineScope(SupervisorJob() + dispatcher)
     }
     @After fun tearDown() {
         DiagLog.clear()
         WaitingApprovalHandoff.clear()
+        Compressions.clear()
         Dispatchers.resetMain()
     }
 
@@ -633,6 +640,44 @@ class ChatViewModelTest {
     // --- sending ---
 
     @Test
+    fun `widget request sends and stores the guide while the bubble shows only the request`() = runTest {
+        val conn = FakeConnection()
+        val vm = ChatViewModel(conn, ids)
+        advanceUntilIdle()
+        val ask = "Build a widget for my garden"
+        vm.send(ask)
+        advanceUntilIdle()
+        val sent = conn.sendCalls.single().second
+        assertTrue(sent.contains("```conduit-widget"))
+        assertEquals(sent, vm.state.value.messages.last().text)
+        assertEquals(ask, app.conduit.android.data.ChatGuidance.strippingAnnotation(sent))
+    }
+
+    @Test
+    fun `a tagged bot's name and title bring no guide, a request beside the tag does`() = runTest {
+        val roster = BotRosterSnapshot(
+            listOf(BotProfile(name = "sam", botTitle = "Study Tracker"), BotProfile(name = "kim", botTitle = "Make App")),
+        )
+        val ask = "@sam make me a timer app"
+        val ordinary = listOf("@sam good morning", "@kim good morning", "@study-tracker what do I need today?", "@make-app good morning")
+        for (route in listOf<ChatViewModel.(String) -> Unit>({ send(it) }, { sendNotificationReply(it) })) {
+            for (text in ordinary + ask) {
+                val conn = FakeConnection().apply { botRosterResult = roster }
+                val vm = ChatViewModel(conn, ids)
+                advanceUntilIdle()
+                vm.route(text)
+                advanceUntilIdle()
+
+                val sent = conn.sendCalls.single().second
+                val withoutGuide = app.conduit.android.data.ChatGuidance.strippingAnnotation(sent)
+                assertEquals(text, text == ask, withoutGuide != sent)
+                assertTrue(sent, withoutGuide.startsWith("$text\n\n[@mentions resolved"))
+                assertTrue(sent, withoutGuide.endsWith("say so.]"))
+            }
+        }
+    }
+
+    @Test
     fun `sending clears the composer and appends the user message immediately`() = runTest {
         val conn = FakeConnection()
         val vm = ChatViewModel(conn, ids)
@@ -1014,7 +1059,7 @@ class ChatViewModelTest {
     }
 
     @Test
-    fun `an inline approval the host no longer waits on stays answerable with why`() = runTest {
+    fun `an inline approval the host no longer waits on says so and takes no more answers`() = runTest {
         val conn = FakeConnection()
         conn.resumeErrorsById["hook-1"] = notFound()
         conn.waitingApprovalOutcome = ApprovalAnswerOutcome.NotWaiting
@@ -1035,8 +1080,172 @@ class ChatViewModelTest {
             listOf(FakeConnection.WaitingApprovalCall(approval, "deny", "default")),
             conn.waitingApprovalCalls,
         )
+        assertEquals(ApprovalStatus.Expired, vm.state.value.approval?.status)
+        assertEquals("This approval is no longer active.", vm.state.value.approval?.notice)
+        assertNull(vm.state.value.error)
+
+        vm.answerApproval("once")
+        advanceUntilIdle()
+        assertEquals("a card that ended sends nothing", 1, conn.waitingApprovalCalls.size)
+    }
+
+    @Test
+    fun `an answer that failed leaves no error beside the card once it ended`() = runTest {
+        val conn = FakeConnection()
+        conn.resumeErrorsById["hook-1"] = notFound()
+        conn.waitingApprovalOutcome = ApprovalAnswerOutcome.Failed
+        WaitingApprovalHandoff.put("hook-1", WaitingChatOpen(approval = waitingApproval(), approvalTap = true))
+        val vm = ChatViewModel.forStored(conn, "hook-1")
+        advanceUntilIdle()
+        vm.answerApproval("once")
+        advanceUntilIdle()
+        assertNotNull(vm.state.value.error)
+
+        conn.waitingApprovalOutcome = ApprovalAnswerOutcome.NotWaiting
+        vm.answerApproval("once")
+        advanceUntilIdle()
+
+        assertEquals(ApprovalStatus.Expired, vm.state.value.approval?.status)
+        assertNull(vm.state.value.error)
+    }
+
+    @Test
+    fun `an error that isn't the answer's stays when the card ends`() = runTest {
+        val conn = FakeConnection().apply { waitingApprovalStands += listOf(true, false) }
+        val vm = openTap(conn, mutableListOf())
+        vm.attachmentFailed("Couldn't attach that file.")
+
+        advanceUntilIdle()
+
+        assertEquals(ApprovalStatus.Expired, vm.state.value.approval?.status)
+        assertEquals("Couldn't attach that file.", vm.state.value.error)
+    }
+
+    @Test
+    fun `an answer that failed leaves no error beside the card the list ended`() = runTest {
+        val conn = FakeConnection().apply { waitingApprovalStands += listOf(true, false) }
+        conn.waitingApprovalOutcome = ApprovalAnswerOutcome.Failed
+        val vm = openTap(conn, mutableListOf())
+        vm.answerApproval("once")
+        runCurrent()
+        assertNotNull(vm.state.value.error)
+
+        advanceUntilIdle()
+
+        assertEquals(ApprovalStatus.Expired, vm.state.value.approval?.status)
+        assertNull(vm.state.value.error)
+    }
+
+    @Test
+    fun `an inline approval replaced by another command ends and leaves the new one's notification`() = runTest {
+        val conn = FakeConnection()
+        conn.resumeErrorsById["hook-1"] = notFound()
+        conn.waitingApprovalOutcome = ApprovalAnswerOutcome.Changed
+        WaitingApprovalHandoff.put("hook-1", WaitingChatOpen(approval = waitingApproval(), approvalTap = true))
+        val events = mutableListOf<ChatNotificationEvent>()
+        val vm = ChatViewModel.forStored(conn, "hook-1", onNotificationEvent = { events += it })
+        advanceUntilIdle()
+
+        vm.answerApproval("once")
+        advanceUntilIdle()
+
+        assertEquals(ApprovalStatus.Expired, vm.state.value.approval?.status)
+        assertEquals("Hermes is waiting on another command now. Tap to review it.", vm.state.value.error)
+        assertTrue(settledRequests(events).isEmpty())
+    }
+
+    @Test
+    fun `an inline approval that could not be sent stays answerable`() = runTest {
+        val conn = FakeConnection()
+        conn.resumeErrorsById["hook-1"] = notFound()
+        conn.waitingApprovalOutcome = ApprovalAnswerOutcome.Failed
+        WaitingApprovalHandoff.put("hook-1", WaitingChatOpen(approval = waitingApproval(), approvalTap = true))
+        val vm = ChatViewModel.forStored(conn, "hook-1")
+        advanceUntilIdle()
+
+        vm.answerApproval("once")
+        advanceUntilIdle()
+
         assertEquals(ApprovalStatus.Pending, vm.state.value.approval?.status)
-        assertEquals("Hermes wasn't waiting on it any more. Tap to open the chat.", vm.state.value.error)
+        assertNotNull(vm.state.value.error)
+    }
+
+    private fun TestScope.openTap(conn: FakeConnection, events: MutableList<ChatNotificationEvent>): ChatViewModel {
+        WaitingApprovalHandoff.put(stored, WaitingChatOpen(approval = waitingApproval(), approvalTap = true))
+        return ChatViewModel.forStored(conn, stored, onNotificationEvent = { events += it }).also { runCurrent() }
+    }
+
+    private fun settledRequests(events: List<ChatNotificationEvent>) =
+        events.filterIsInstance<ChatNotificationEvent.ApprovalSettled>().map { it.requestId to it.passiveResume }
+
+    @Test
+    fun `a tap on an approval that already ended draws no card and clears its notification`() = runTest {
+        val conn = FakeConnection().apply { waitingApprovalStands += false }
+        val events = mutableListOf<ChatNotificationEvent>()
+
+        val vm = openTap(conn, events)
+
+        assertNull(vm.state.value.approval)
+        assertNull(vm.state.value.error)
+        assertEquals(listOf<Pair<String?, Boolean>>("req-1" to false), settledRequests(events))
+    }
+
+    @Test
+    fun `a tap's approval the chat does not list shows while the host waits and ends with it`() = runTest {
+        val conn = FakeConnection().apply { waitingApprovalStands += listOf(true, true, false) }
+        val events = mutableListOf<ChatNotificationEvent>()
+
+        val vm = openTap(conn, events)
+        assertEquals(ApprovalStatus.Pending, vm.state.value.approval?.status)
+        assertTrue("its notification stays while it waits", settledRequests(events).isEmpty())
+
+        advanceTimeBy(ChatViewModel.WAITING_APPROVAL_CHECK_MS + 1)
+        assertEquals(ApprovalStatus.Pending, vm.state.value.approval?.status)
+
+        advanceUntilIdle()
+        assertEquals(ApprovalStatus.Expired, vm.state.value.approval?.status)
+        assertEquals(listOf<Pair<String?, Boolean>>("req-1" to false), settledRequests(events))
+        assertEquals("nothing is asked once it ended", 3, conn.waitingApprovalChecks.size)
+    }
+
+    @Test
+    fun `a tap's approval still shows when the waiting list cannot be read`() = runTest {
+        val conn = FakeConnection().apply { waitingApprovalStandsError = RuntimeException("offline") }
+        val vm = openTap(conn, mutableListOf())
+        assertEquals(ApprovalStatus.Pending, vm.state.value.approval?.status)
+
+        conn.waitingApprovalStandsError = null
+        conn.waitingApprovalStands += false
+        advanceUntilIdle()
+        assertEquals(ApprovalStatus.Expired, vm.state.value.approval?.status)
+    }
+
+    @Test
+    fun `a withdrawal in the chat checks its inline approval at once`() = runTest {
+        val conn = FakeConnection().apply { waitingApprovalStands += listOf(true, false) }
+        val vm = openTap(conn, mutableListOf())
+        assertEquals(ApprovalStatus.Pending, vm.state.value.approval?.status)
+
+        conn.events.emit(StreamEvent.ApprovalWithdrawn("live-$stored", "srq-1", "timeout"))
+        runCurrent()
+
+        assertEquals(ApprovalStatus.Expired, vm.state.value.approval?.status)
+    }
+
+    @Test
+    fun `an answer on its way is not called expired by the list`() = runTest {
+        val conn = FakeConnection().apply { waitingApprovalStands += listOf(true, false) }
+        val gate = CompletableDeferred<Unit>()
+        conn.waitingApprovalGate = gate
+        val vm = openTap(conn, mutableListOf())
+
+        vm.answerApproval("once")
+        advanceTimeBy(ChatViewModel.WAITING_APPROVAL_CHECK_MS + 1)
+        assertEquals(ApprovalStatus.Submitting, vm.state.value.approval?.status)
+
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertNull(vm.state.value.approval)
     }
 
     @Test
@@ -1235,6 +1444,321 @@ class ChatViewModelTest {
         val note = vm.state.value.messages.last()
         assertEquals(Role.System, note.role)
         assertEquals("  runtime_coordination_required", note.text)
+    }
+
+    private val newChatAttachment = app.conduit.android.data.Attachment(
+        id = "att-1",
+        name = "photo.jpg",
+        uri = "file:///tmp/photo.jpg",
+        mimeType = "image/jpeg",
+        kind = app.conduit.android.data.AttachmentKind.Image,
+    )
+
+    private fun botRosterWithCanonical(
+        profile: String,
+        canonicalId: String,
+        resolvedId: String? = null,
+    ) = BotRosterSnapshot(
+        bots = listOf(
+            BotProfile(
+                name = profile,
+                isDefault = profile == "default",
+                displayName = "Helper",
+                canonicalSession = app.conduit.android.proto.BotCanonicalSession(
+                    id = canonicalId,
+                    resolvedId = resolvedId,
+                    lastActive = null,
+                    preview = null,
+                ),
+            ),
+        ),
+    )
+
+    @Test
+    fun `new, reset, and clear in a Bot Chat compact instead of calling slash exec or creating a chat`() = runTest {
+        val noteText = "Bot chats never reset, so this one is compacted instead: Hermes carries on from a summary with fresh context, and keeps its memory and skills. For a separate chat, start one in Chats."
+        for (cmd in listOf("/new", "/reset", "/clear", "/new start fresh")) {
+            val conn = FakeConnection()
+            conn.saved = Credentials("https://hermes.example", AuthMode.Token("tok"), profile = "helper")
+            conn.botRosterResult = botRosterWithCanonical(profile = "helper", canonicalId = stored)
+            val vm = ChatViewModel(conn, ids)
+            advanceUntilIdle()
+
+            vm.onComposerChange(cmd)
+            vm.sendComposer()
+            advanceUntilIdle()
+
+            assertEquals("for $cmd", "", vm.composer.value)
+            assertTrue("slashExec for $cmd", conn.slashExecCalls.isEmpty())
+            assertTrue("createSession for $cmd", conn.createSessionProfiles.isEmpty())
+            assertEquals("compressCalls for $cmd", listOf(live), conn.compressCalls)
+            assertTrue("note for $cmd", vm.state.value.messages.any { it.role == Role.System && it.text == noteText })
+        }
+    }
+
+    @Test
+    fun `new in a reopened Bot Chat with a new live id still compacts`() = runTest {
+        val conn = FakeConnection()
+        val oldCanonical = "canonical-old-id"
+        val newLive = "live-reopened-42"
+        conn.botRosterResult = botRosterWithCanonical(
+            profile = "helper",
+            canonicalId = oldCanonical,
+            resolvedId = stored,
+        )
+        conn.resumeResult = app.conduit.android.data.Resumed(
+            ids = ChatIds(live = newLive, stored = stored),
+            messages = emptyList(),
+            running = false,
+        )
+        val vm = ChatViewModel.forStored(conn, stored, profile = "helper")
+        advanceUntilIdle()
+
+        vm.onComposerChange("/new")
+        vm.sendComposer()
+        advanceUntilIdle()
+
+        assertTrue(conn.createSessionProfiles.isEmpty())
+        assertTrue(conn.slashExecCalls.isEmpty())
+        assertEquals(listOf(newLive), conn.compressCalls)
+    }
+
+    @Test
+    fun `new, reset, and clear in an ordinary chat of the bot's profile open a new chat`() = runTest {
+        for (cmd in listOf("/new", "/reset", "/clear", "/new start fresh")) {
+            val conn = FakeConnection()
+            conn.botRosterResult = botRosterWithCanonical(profile = "helper", canonicalId = "some-other-bot-chat")
+            val vm = ChatViewModel.forStored(conn, stored, profile = "helper")
+            val opened = mutableListOf<String>()
+            val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.openChat.collect { opened += it } }
+            advanceUntilIdle()
+
+            vm.onComposerChange(cmd)
+            vm.sendComposer()
+            advanceUntilIdle()
+
+            assertEquals("composer for $cmd", "", vm.composer.value)
+            assertTrue("slashExec for $cmd", conn.slashExecCalls.isEmpty())
+            assertTrue("compressCalls for $cmd", conn.compressCalls.isEmpty())
+            assertEquals("profile for $cmd", listOf<String?>("helper"), conn.createSessionProfiles)
+            assertEquals("opened for $cmd", listOf("stored-new"), opened)
+            collector.cancel()
+        }
+    }
+
+    @Test
+    fun `new in a Bot Chat with attachments is refused and keeps draft and attachments`() = runTest {
+        val refusal = "This bot chat never resets. Remove the attachments to compact it instead."
+        // Via send()
+        val conn = FakeConnection()
+        conn.saved = Credentials("https://hermes.example", AuthMode.Token("tok"), profile = "helper")
+        conn.botRosterResult = botRosterWithCanonical(profile = "helper", canonicalId = stored)
+        val vm = ChatViewModel(conn, ids)
+        advanceUntilIdle()
+        vm.addAttachment(newChatAttachment)
+        vm.onComposerChange("/new with file")
+        vm.sendComposer()
+        advanceUntilIdle()
+
+        assertEquals("/new with file", vm.composer.value)
+        assertEquals(listOf(newChatAttachment), vm.attachments.value)
+        assertEquals(refusal, vm.state.value.error)
+        assertTrue(conn.compressCalls.isEmpty())
+        assertTrue(conn.createSessionProfiles.isEmpty())
+        assertTrue(conn.slashExecCalls.isEmpty())
+
+        // Via submitInMode()
+        vm.onComposerChange("/reset")
+        vm.submitInMode("/reset", app.conduit.android.data.BusyInputMode.Steer)
+        advanceUntilIdle()
+
+        assertEquals("/reset", vm.composer.value)
+        assertEquals(listOf(newChatAttachment), vm.attachments.value)
+        assertEquals(refusal, vm.state.value.error)
+        assertTrue(conn.compressCalls.isEmpty())
+        assertTrue(conn.sendCalls.isEmpty())
+    }
+
+    @Test
+    fun `new in a Bot Chat when compaction cannot start shows error and keeps draft`() = runTest {
+        val conn = FakeConnection()
+        conn.saved = Credentials("https://hermes.example", AuthMode.Token("tok"), profile = "helper")
+        conn.botRosterResult = botRosterWithCanonical(profile = "helper", canonicalId = stored)
+        val vm = ChatViewModel(conn, ids, initialBusy = true)
+        advanceUntilIdle()
+
+        vm.onComposerChange("/new")
+        vm.sendComposer()
+        advanceUntilIdle()
+
+        assertEquals("/new", vm.composer.value)
+        assertEquals("Wait for the reply to finish", vm.state.value.error)
+        assertTrue(conn.compressCalls.isEmpty())
+        assertTrue(vm.state.value.messages.none { it.text.contains("compacted instead") })
+
+        // Offline case
+        conn.state.value = SocketState.Closed
+        val offlineVm = ChatViewModel(conn, ids, initialBusy = false)
+        advanceUntilIdle()
+        offlineVm.onComposerChange("/clear")
+        offlineVm.sendComposer()
+        advanceUntilIdle()
+
+        assertEquals("/clear", offlineVm.composer.value)
+        assertEquals("Reconnect to Hermes to change this conversation.", offlineVm.state.value.error)
+        assertTrue(conn.compressCalls.isEmpty())
+        assertTrue(offlineVm.state.value.messages.none { it.text.contains("compacted instead") })
+    }
+
+    @Test
+    fun `new waits for the first roster read before deciding`() = runTest {
+        val conn = FakeConnection()
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        conn.botRosterGate = gate
+        conn.saved = Credentials("https://hermes.example", AuthMode.Token("tok"), profile = "helper")
+        conn.botRosterResult = botRosterWithCanonical(profile = "helper", canonicalId = stored)
+        val vm = ChatViewModel(conn, ids)
+
+        vm.onComposerChange("/new")
+        vm.sendComposer()
+        testScheduler.runCurrent()
+
+        assertTrue(conn.compressCalls.isEmpty())
+        assertTrue(conn.createSessionProfiles.isEmpty())
+
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals(listOf(live), conn.compressCalls)
+        assertTrue(conn.createSessionProfiles.isEmpty())
+    }
+
+    @Test
+    fun `a file added to a Bot Chat while the roster is read is refused, not left behind`() = runTest {
+        val conn = FakeConnection()
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        conn.botRosterGate = gate
+        conn.saved = Credentials("https://hermes.example", AuthMode.Token("tok"), profile = "helper")
+        conn.botRosterResult = botRosterWithCanonical(profile = "helper", canonicalId = stored)
+        val vm = ChatViewModel(conn, ids)
+        vm.onComposerChange("/new")
+        vm.sendComposer()
+        testScheduler.runCurrent()
+
+        vm.addAttachment(newChatAttachment)
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals("/new", vm.composer.value)
+        assertEquals(listOf(newChatAttachment), vm.attachments.value)
+        assertTrue(conn.compressCalls.isEmpty())
+    }
+
+    @Test
+    fun `new reads the roster again when the first read failed`() = runTest {
+        val conn = FakeConnection()
+        conn.saved = Credentials("https://hermes.example", AuthMode.Token("tok"), profile = "helper")
+        conn.botRosterError = RpcError(500, "roster failed", null)
+        val vm = ChatViewModel(conn, ids)
+        advanceUntilIdle()
+        conn.botRosterError = null
+        conn.botRosterResult = botRosterWithCanonical(profile = "helper", canonicalId = stored)
+
+        vm.send("/new")
+        advanceUntilIdle()
+
+        assertEquals(listOf(live), conn.compressCalls)
+        assertTrue(conn.createSessionProfiles.isEmpty())
+    }
+
+    @Test
+    fun `new opens a new chat while a reply runs, and keeps what was typed meanwhile`() = runTest {
+        val conn = FakeConnection()
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        conn.createSessionGate = gate
+        val vm = ChatViewModel(conn, ids, initialBusy = true)
+        advanceUntilIdle()
+        vm.onComposerChange("/new")
+        vm.submitInMode("/new", app.conduit.android.data.BusyInputMode.Steer)
+        advanceUntilIdle()
+        vm.onComposerChange("typed since")
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals(listOf<String?>("default"), conn.createSessionProfiles)
+        assertTrue(conn.slashExecCalls.isEmpty())
+        assertEquals("typed since", vm.composer.value)
+    }
+
+    @Test
+    fun `new when no roster exists treats chat as ordinary`() = runTest {
+        val conn = FakeConnection()
+        conn.botRosterResult = null
+        val vm = ChatViewModel(conn, ids)
+        val opened = mutableListOf<String>()
+        val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.openChat.collect { opened += it } }
+        advanceUntilIdle()
+
+        vm.onComposerChange("/new")
+        vm.sendComposer()
+        advanceUntilIdle()
+
+        assertEquals(listOf<String?>("default"), conn.createSessionProfiles)
+        assertEquals(listOf("stored-new"), opened)
+        assertTrue(conn.compressCalls.isEmpty())
+        collector.cancel()
+    }
+
+    @Test
+    fun `new keeps the draft and its files when no chat was made, and drops the files with the draft when one was`() = runTest {
+        val conn = FakeConnection()
+        conn.createSessionError = RpcError(500, "create failed", null)
+        val vm = ChatViewModel(conn, ids)
+        advanceUntilIdle()
+        vm.addAttachment(newChatAttachment)
+
+        vm.onComposerChange("/new")
+        vm.sendComposer()
+        advanceUntilIdle()
+
+        assertEquals("/new", vm.composer.value)
+        assertEquals(listOf(newChatAttachment), vm.attachments.value)
+        assertNotNull(vm.state.value.error)
+
+        conn.createSessionError = null
+        val opened = mutableListOf<String>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.openChat.collect { opened += it } }
+        vm.sendComposer()
+        advanceUntilIdle()
+
+        assertEquals(listOf("stored-new"), opened)
+        assertEquals("", vm.composer.value)
+        assertTrue(vm.attachments.value.isEmpty())
+        assertTrue(conn.sendCalls.isEmpty())
+    }
+
+    @Test
+    fun `double press of new while creating only calls createSession once`() = runTest {
+        val conn = FakeConnection()
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        conn.createSessionGate = gate
+        val vm = ChatViewModel(conn, ids)
+        val opened = mutableListOf<String>()
+        val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.openChat.collect { opened += it } }
+        advanceUntilIdle()
+
+        vm.onComposerChange("/new")
+        vm.sendComposer()
+        vm.sendComposer()
+        testScheduler.runCurrent()
+
+        assertEquals(1, conn.createSessionProfiles.size)
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals(1, conn.createSessionProfiles.size)
+        assertEquals(listOf("stored-new"), opened)
+        collector.cancel()
     }
 
     @Test
@@ -1927,6 +2451,91 @@ class ChatViewModelTest {
 
         assertTrue(conn.sendCalls.isEmpty())
         assertEquals("reply words\n\ntyped", vm.composer.value)
+    }
+
+    @Test
+    fun `a late bubble save cannot cross sign-ins at the same URL or without credentials`() = runTest {
+        val conn = FakeConnection()
+        val missing = ChatViewModel.forStored(conn, stored)
+        assertFalse(missing.onOriginalDashboard)
+        conn.saved = Credentials("https://dash.example", null)
+        val chat = ChatViewModel.forStored(conn, stored)
+        assertTrue(chat.onOriginalDashboard)
+        chat.onComposerChange("private")
+        conn.resetBubbleDrafts()
+        chat.saveBubbleDraft()
+        assertFalse(chat.onOriginalDashboard)
+        assertTrue(conn.bubbleDrafts.isEmpty())
+    }
+
+    @Test
+    fun `a blank dashboard profile reopens a bubble as default`() = runTest {
+        val conn = FakeConnection().apply { saved = Credentials("https://dash.example", null, " ") }
+        val chat = ChatViewModel.forStored(conn, stored)
+        assertEquals("default", chat.activeProfile)
+        assertEquals("default", chat.bubbleProfile)
+    }
+
+    @Test
+    fun `a selected reply alone survives bubble dismissal`() = runTest {
+        val conn = FakeConnection().apply { saved = Credentials("https://dash.example", null) }
+        ChatViewModel.forStored(conn, stored).apply {
+            replyTo("Quoted answer")
+            saveBubbleDraft()
+        }
+        val reopened = ChatViewModel.forStored(conn, stored)
+        reopened.restoreBubbleDraft()
+        assertEquals("Quoted answer", reopened.replyReference.value?.text)
+    }
+
+    @Test
+    fun `a bubble draft follows its original profile and a notification alias only once`() = runTest {
+        val conn = FakeConnection()
+        conn.saved = Credentials("https://dash.example", null, "work")
+        val chat = ChatViewModel.forStored(conn, stored)
+        chat.onComposerChange("work draft")
+        conn.saved = conn.saved!!.copy(profile = "home")
+        chat.saveBubbleDraft()
+
+        val other = ChatViewModel.forStored(conn, stored)
+        other.restoreBubbleDraft()
+        assertEquals("", other.composer.value)
+        val tap = ChatViewModel.forStored(conn, "hook", profile = "work", alternateSessionIds = listOf(stored))
+        tap.restoreBubbleDraft()
+        assertEquals("work draft", tap.composer.value)
+        assertTrue(conn.bubbleDrafts.isEmpty())
+    }
+
+    @Test
+    fun `a bubble draft waits for an older link to resolve and keeps what was typed meanwhile`() = runTest {
+        val conn = FakeConnection()
+        conn.saved = Credentials("https://dash.example", null)
+        conn.bubbleDrafts["default" to "new"] = BubbleDraft("draft", emptyList(), null)
+        conn.resumeHandler = { _, _ -> app.conduit.android.data.Resumed(ChatIds("live", "new"), emptyList(), false) }
+        val vm = ChatViewModel.forStored(conn, "old")
+        vm.restoreBubbleDraft()
+        vm.onComposerChange("typed")
+        advanceUntilIdle()
+        assertEquals("typed\n\ndraft", vm.composer.value)
+        assertTrue(conn.bubbleDrafts.isEmpty())
+    }
+
+    @Test
+    fun `a spoken reply sends after reconnect recovers a failed open`() = runTest {
+        val conn = FakeConnection()
+        conn.resumeError = RpcSocketClosedException("offline")
+        val vm = ChatViewModel.forStored(conn, stored)
+        advanceUntilIdle()
+        vm.onComposerChange("typed")
+        conn.resumeError = null
+        conn.emitReconnected()
+        advanceUntilIdle()
+
+        vm.sendNotificationReply("spoken", spoken = true)
+        advanceUntilIdle()
+
+        assertEquals(listOf("live-$stored" to "spoken"), conn.sendCalls)
+        assertEquals("typed", vm.composer.value)
     }
 
     @Test

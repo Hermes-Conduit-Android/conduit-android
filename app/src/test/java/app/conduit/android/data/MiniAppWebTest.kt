@@ -44,6 +44,8 @@ class MiniAppWebTest {
         assertTrue(page.contains("<meta name=\"theme-color\" content=\"#336699\">"))
         assertTrue(page.contains("window.hermes=Object.freeze"))
         assertTrue(page.contains("/api/ask"))
+        // A 503 with words of its own (an app that can't be read) shows those; a busy server's plain text doesn't parse.
+        assertTrue(page.contains("return r.json().catch(function(){throw new Error(r.status===503?'Conduit is busy. Try again.':"))
         assertTrue(page.contains("navigator.serviceWorker.register('/sw.js',{updateViaCache:'none'})"))
         assertTrue(page.endsWith("<body>x</body></html>"))
     }
@@ -53,6 +55,16 @@ class MiniAppWebTest {
         val r = record("""<meta name="theme-color" content="#c0392b"><title>T</title><p>x</p>""")
         val page = MiniAppWeb.page(r, 0)
         assertEquals(1, Regex("theme-color").findAll(page).count())
+        val late = record("<meta name=\"x\" content=\"y\">".repeat(70) + r.spec.html)
+        assertEquals("also after many other tags", 1, Regex("theme-color").findAll(MiniAppWeb.page(late, 0)).count())
+    }
+
+    @Test(timeout = 5_000)
+    fun aPageOfUnfinishedMetaTagsIsServedInLinearTime() {
+        val tags = "<meta ".repeat((MiniAppParse.MAX_HTML - 100) / 6)
+        for (html in listOf("<title>T</title>$tags", "<title>T</title>$tags>")) {
+            assertTrue(MiniAppWeb.page(record(html), 0).contains("<meta name=\"theme-color\""))
+        }
     }
 
     @Test

@@ -328,6 +328,10 @@ object SpeechRecognizers {
             Settings.Secure.getString(context.applicationContext.contentResolver, "voice_recognition_service")
         }.getOrNull()
 
+    /** Whether a recognizer other than Conduit's own proxy is installed for mini apps to use. */
+    fun hasOtherService(context: Context): Boolean =
+        otherRecognitionServices(installedServices(context), context.packageName).isNotEmpty()
+
     internal sealed interface MakerSpec {
         data object SystemDefault : MakerSpec
         data object OnDevice : MakerSpec

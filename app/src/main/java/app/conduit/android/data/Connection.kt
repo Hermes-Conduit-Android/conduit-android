@@ -57,6 +57,7 @@ import app.conduit.android.proto.SlashExecResult
 import app.conduit.android.proto.StreamEvent
 import app.conduit.android.proto.WorkspaceFolders
 import app.conduit.android.ui.certainlyNotSent
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -175,6 +176,8 @@ class Connection(
     private val quietReturnWindowMs: Long = QUIET_RETURN_WINDOW_MS,
     /** How long one page of the chat list may take, a sign-in retry and a 429 wait included. */
     private val sessionListTimeoutMs: Long = SESSION_LIST_TIMEOUT_MS,
+    /** [RpcSocket]'s clock for its calls' timeouts. */
+    rpcTimeoutClock: CoroutineDispatcher = Dispatchers.Default,
     /**
      * This device's installation id for the plugin's `present/exchange`
      * ([InstallationId]); blank says nothing, as the host refuses an id it
@@ -200,7 +203,7 @@ class Connection(
     private val readsReplyAloud: (id: String) -> Boolean = { false },
 ) {
 
-    private val socket = RpcSocket(http, scope, log = log)
+    private val socket = RpcSocket(http, scope, log = log, timeoutClock = rpcTimeoutClock)
 
     /** Connection lifecycle. */
     val state: StateFlow<SocketState> get() = socket.state
@@ -695,6 +698,7 @@ class Connection(
     /** Stop reconnecting, close the socket, end the saved sign-in (its address and username stay). */
     fun signOut() {
         log("signOut")
+        onSigningOut?.invoke()
         close(endsSignIn = true)
         onSignedOut?.invoke()
     }
@@ -1240,6 +1244,10 @@ class Connection(
     @Volatile
     var onBotAvatarLoaded: ((String, ByteArray, String) -> Unit)? = null
 
+    /** Optional observer notified by [signOut] before the sign-in goes, so what waits on it can't outlive it if the app stops. */
+    @Volatile
+    var onSigningOut: (() -> Unit)? = null
+
     /** Optional observer notified on [signOut] so background notification services/caches clean up. */
     @Volatile
     var onSignedOut: (() -> Unit)? = null
@@ -1774,7 +1782,9 @@ class Connection(
             put("source", "desktop")
             if (!profile.isNullOrBlank()) put("profile", profile)
         }
-        val result = socket.call(METHOD_SESSION_RESUME, params, expectedGeneration = expectedGeneration)
+        val result = socket.call(
+            METHOD_SESSION_RESUME, params, timeoutMs = SESSION_RESUME_TIMEOUT_MS, expectedGeneration = expectedGeneration,
+        )
         val obj = result as? JsonObject ?: JsonObject(emptyMap())
         val live = stringOf(obj["session_id"])
         val storedId = stringOf(obj["resumed"]) ?: stored
@@ -1862,9 +1872,19 @@ class Connection(
         id: String,
         text: String,
         profile: String? = null,
+        images: List<String> = emptyList(),
+        submissionId: String? = null,
         expectedGeneration: Int? = null,
     ): JsonObject? =
-        promptSubmit(id, text, queued = false, profile = profile, expectedGeneration = expectedGeneration) as? JsonObject
+        promptSubmit(
+            id,
+            text,
+            queued = false,
+            profile = profile,
+            images = images,
+            submissionId = submissionId,
+            expectedGeneration = expectedGeneration,
+        ) as? JsonObject
 
     /**
      * `prompt.submit {session_id, text, queued: true}` (Queue, #842): Hermes
@@ -1961,7 +1981,7 @@ class Connection(
             }
         }
         try {
-            val result = socket.call(METHOD_PROMPT_SUBMIT, params, expectedGeneration = expectedGeneration)
+            val result = submitOnce(params, expectedGeneration)
             sessionGenerations.noteFromResult(result, live, id)
             return result
         } catch (error: RpcError) {
@@ -1971,7 +1991,7 @@ class Connection(
                 // on) goes once more after the generation fence refreshes;
                 // a second failure propagates unchanged (#136).
                 refreshGeneration(id, error, expectedGeneration = expectedGeneration, profile = profile) ?: throw error
-                val result = socket.call(METHOD_PROMPT_SUBMIT, params, expectedGeneration = expectedGeneration)
+                val result = submitOnce(params, expectedGeneration)
                 sessionGenerations.noteFromResult(result, live, id)
                 return result
             }
@@ -1990,7 +2010,7 @@ class Connection(
                         "profile" to JsonPrimitive(effectiveProfile),
                     ),
                 )
-                val result = socket.call(METHOD_PROMPT_SUBMIT, retryParams, expectedGeneration = resumeGen)
+                val result = submitOnce(retryParams, resumeGen)
                 sessionGenerations.noteFromResult(result, retryLive, id)
                 return result
             }
@@ -2005,11 +2025,15 @@ class Connection(
             val legacy = JsonObject(
                 params.filterKeys { it != SUBMISSION_ID && it != ATTACHMENTS && it != VOICE_TURN },
             )
-            val result = socket.call(METHOD_PROMPT_SUBMIT, legacy, expectedGeneration = expectedGeneration)
+            val result = submitOnce(legacy, expectedGeneration)
             sessionGenerations.noteFromResult(result, live, id)
             return result
         }
     }
+
+    private suspend fun submitOnce(params: JsonObject, expectedGeneration: Int?): JsonElement = socket.call(
+        METHOD_PROMPT_SUBMIT, params, timeoutMs = PROMPT_SUBMIT_TIMEOUT_MS, expectedGeneration = expectedGeneration,
+    )
 
     /**
      * `session.redirect {session_id, text[, execution_generation]}` (Steer):
@@ -3055,29 +3079,58 @@ class Connection(
      * `attachImage` (`HermesClient.swift:5519-5534`).
      *
      * The upload budget scales with the payload, two minutes at the least
-     * (`uploadTimeout`, HermesClient.swift:1478-1482).
+     * (`uploadTimeout`, HermesClient.swift:1478-1482). [profile] and
+     * [expectedGeneration] pin it as they do a prompt.
      */
-    suspend fun attachImage(id: String, base64: String, filename: String): String? {
+    suspend fun attachImage(
+        id: String,
+        base64: String,
+        filename: String,
+        profile: String? = null,
+        expectedGeneration: Int? = null,
+    ): String? {
         val result = socket.call(
             METHOD_IMAGE_ATTACH_BYTES,
             buildJsonObject {
                 put("session_id", liveIdFor(id))
                 put("content_base64", base64)
                 put("filename", filename)
+                if (!profile.isNullOrBlank()) put("profile", profile)
             },
             timeoutMs = PictureUpload.uploadTimeoutMs(base64.length),
+            expectedGeneration = expectedGeneration,
         )
         return stringOf((result as? JsonObject)?.get("path"))
     }
 
     /** `image.detach {session_id, path}`: takes back a staged picture. */
-    suspend fun detachImage(id: String, path: String) {
+    suspend fun detachImage(id: String, path: String, profile: String? = null, expectedGeneration: Int? = null) {
         socket.call(
             METHOD_IMAGE_DETACH,
             buildJsonObject {
                 put("session_id", liveIdFor(id))
                 put("path", path)
+                if (!profile.isNullOrBlank()) put("profile", profile)
             },
+            expectedGeneration = expectedGeneration,
+        )
+    }
+
+    /**
+     * `session.detach {session_id, subscription_id}`: this socket leaves the
+     * chat, and Hermes forgets every picture staged there, one still
+     * uploading included. The next submit subscribes again.
+     */
+    suspend fun detachSession(id: String, profile: String, expectedGeneration: Int) {
+        val chat = resume(id, profile, expectedGeneration = expectedGeneration)
+        socket.call(
+            METHOD_SESSION_DETACH,
+            buildJsonObject {
+                put("session_id", chat.ids.live ?: return)
+                put("subscription_id", chat.subscriptionId ?: return)
+                put("profile", profile)
+            },
+            expectedGeneration = expectedGeneration,
         )
     }
 
@@ -3353,9 +3406,10 @@ class Connection(
 
     @Synchronized
     private fun restClient(): DashboardHttp {
-        rest?.let { return it }
         val c = credentials ?: store.load()
             ?: throw IllegalStateException(RECONNECT_NOTICE)
+        // A call during a dashboard switch can leave the last dashboard's client here.
+        rest?.takeIf { it.base == DashboardUrl.normalize(c.baseUrl) }?.let { return it }
         lateinit var client: DashboardHttp
         var grant = c.mode
         client = DashboardHttp(
@@ -3524,17 +3578,22 @@ class Connection(
 
     /** The Folder screen's reads over the current dashboard (iOS `WorkspaceFilesClient`). */
     fun workspaceApi(): WorkspaceApi = WorkspaceApi(restClient())
+    fun workspaceApi(dashboardScope: String): WorkspaceApi? = restClientFor(dashboardScope)?.let(::WorkspaceApi)
+
+    /** Sends a group room's files to the current dashboard's plugin, each streamed from disk. */
+    fun roomFileRequest() = RoomFileRequest { path, body -> restClient().upload(path, emptyList(), body) }
 
     /** The Artifacts screen's reads over the current dashboard (iOS `ArtifactsClient`). */
     fun artifactsApi(): ArtifactsApi = ArtifactsApi(restClient())
 
     /** The pages Hermes published for [profile], over the current dashboard. */
-    fun pagesApi(profile: String): PagesApi {
-        val http = restClient()
+    fun pagesApi(profile: String, dashboardScope: String? = null): PagesApi {
+        val http = if (dashboardScope == null) restClient()
+        else restClientFor(dashboardScope) ?: throw RpcSocketClosedException("connection changed")
         fun dashboard() = (credentials ?: store.load())?.baseUrl
         val own = dashboard()
         var conduitProfile = usesConduitProfileParam
-        return PagesApi(http) {
+        return PagesApi(http, profile) {
             // A page's save can outlast a switch to another dashboard, whose answer isn't this one's.
             if (dashboard() == own) conduitProfile = usesConduitProfileParam
             // "default" is named too: left out, the host reads the profile its dashboard was started with.
@@ -3650,7 +3709,8 @@ class Connection(
     private fun restClientFor(dashboardScope: String): DashboardHttp? {
         val current = credentials ?: store.load() ?: return null
         if (normalizeDashboardScope(current.baseUrl) != normalizeDashboardScope(dashboardScope)) return null
-        return restClient()
+        // The sign-in can change between the check and the client: go by the client's own address.
+        return restClient().takeIf { it.base == DashboardUrl.normalize(current.baseUrl) }
     }
 
     /**
@@ -4341,6 +4401,7 @@ class Connection(
         private const val METHOD_PROFILES_LIST = "profiles.list"
         private const val METHOD_SESSION_CREATE = "session.create"
         private const val METHOD_SESSION_RESUME = "session.resume"
+        private const val METHOD_SESSION_DETACH = "session.detach"
         private const val METHOD_PROMPT_SUBMIT = "prompt.submit"
         private const val METHOD_SESSION_INTERRUPT = "session.interrupt"
         private const val METHOD_SESSION_UNDO = "session.undo"
@@ -4379,6 +4440,15 @@ class Connection(
         private const val METHOD_PROJECTS_CREATE = "projects.create"
         private const val METHOD_PROJECTS_UPDATE = "projects.update"
         private const val METHOD_PROJECTS_DELETE = "projects.delete"
+
+        /**
+         * A send given up on goes back to the composer, and sent again it runs twice, so a busy host gets time
+         * (iOS `promptSubmitTimeout`). A dead connection ends it sooner, through the socket's pings.
+         */
+        private const val PROMPT_SUBMIT_TIMEOUT_MS = 180_000L
+
+        /** A resume brings the whole transcript along (iOS `legacyResumeTimeout`). */
+        private const val SESSION_RESUME_TIMEOUT_MS = 60_000L
 
         /** The LLM-scale budget a manual compression gets (iOS `sessionCompressTimeout`, HermesClient.swift:1520). */
         private const val SESSION_COMPRESS_TIMEOUT_MS = 660_000L
@@ -4481,7 +4551,8 @@ class Connection(
          * forecasts, comparisons and steps, photos, videos, audio and
          * contacts, statuses and cards kept under a live name, tables,
          * timelines, checklists, lists, progress and callouts, changes line by
-         * line, and options to mark.
+         * line, options to mark, and charts of every kind and tables among a
+         * composed card's elements.
          *
          * Left out because this app has no such screen or shape: "show-cards"
          * (no voice call's screen), "maps-navigate" (no Go prompt that opens a
@@ -4495,7 +4566,7 @@ class Connection(
         val PRESENTED_FEATURES = listOf(
             "chat-cards", "info-cards", "media-cards", "live-cards",
             "board-cards", "diff-cards", "review-cards", "composed-cards",
-            "card-code",
+            "card-code", "card-charts",
         )
 
         /** The profile the dashboard runs as; its routes take no `profile` parameter. */

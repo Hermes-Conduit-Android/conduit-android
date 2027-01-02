@@ -261,4 +261,37 @@ class InlineMarkdownParserTest {
         val afterWebLink = "[Docs](https://example.invalid) @session:bot/20261009_160855_d213a4"
         assertEquals("Docs @session:bot/20261009_160855_d213a4", InlineMarkdownParser.parse(afterWebLink, darkPalette).text)
     }
+
+    @Test
+    fun inlineFormulasAreDrawnAsTheirSource() {
+        val prose = "Before \$x\$ after, and \\(a + b\\) too."
+        val s = InlineMarkdownParser.parse(prose, darkPalette)
+        assertEquals(prose, s.text)
+        assertTrue("no styled spans on a plain formula: ${s.spanStyles}", s.spanStyles.isEmpty())
+        assertEquals("it costs \$50 and \$100, \$HOME stays, \$x\$ is a formula.", InlineMarkdownParser.parse("it costs \$50 and \$100, \$HOME stays, \$x\$ is a formula.", darkPalette).text)
+    }
+
+    @Test
+    fun markdownMarksInsideAFormulaStayLiteral() {
+        val s = InlineMarkdownParser.parse(
+            "Value \$a*b*c\$, \$c_1 + c_2\$, \\(u_v*w\\), and \$x**y\$ stay; *italic* and **bold** work.",
+            darkPalette,
+        )
+        assertEquals(
+            "Value \$a*b*c\$, \$c_1 + c_2\$, \\(u_v*w\\), and \$x**y\$ stay; italic and bold work.",
+            s.text,
+        )
+        val italic = s.text.indexOf("italic")
+        assertTrue(s.spanStyles.any { it.item.fontStyle == FontStyle.Italic && it.start == italic && it.end == italic + 6 })
+        val bold = s.text.indexOf("bold")
+        assertTrue(s.spanStyles.any { it.item.fontWeight == FontWeight.Bold && it.start == bold && it.end == bold + 4 })
+    }
+
+    @Test
+    fun aFormulaInsideBoldStaysOneBoldSource() {
+        val s = InlineMarkdownParser.parse("**total \$x\$**", darkPalette)
+        assertEquals("total \$x\$", s.text)
+        assertTrue(s.spanStyles.any { it.item.fontWeight == FontWeight.Bold && it.start == 0 && it.end == s.text.length })
+        assertEquals("costs \$5", InlineMarkdownParser.parse("costs \$5", darkPalette).text)
+    }
 }

@@ -24,6 +24,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -39,6 +42,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import app.conduit.android.ConduitApp
+import app.conduit.android.assistant.AssistantActivity
 import app.conduit.android.calls.AnsweredCall
 import app.conduit.android.calls.ConduitCallManager
 import app.conduit.android.computer.ComputerLink
@@ -46,10 +50,14 @@ import app.conduit.android.computer.ComputerLinkBus
 import app.conduit.android.computer.ComputerMailbox
 import app.conduit.android.computer.ComputerPairing
 import app.conduit.android.computer.DesktopOffer
+import app.conduit.android.data.AgentWidgetStore
+import app.conduit.android.data.AppLock
 import app.conduit.android.data.KeptDashboard
 import app.conduit.android.data.NeedsYouStore
+import app.conduit.android.data.PagesApi
 import app.conduit.android.launch.BotLinkBus
 import app.conduit.android.launch.AgentWidgetOpenBus
+import app.conduit.android.launch.AgentWidgetRefresh
 import app.conduit.android.launch.CallBotAction
 import app.conduit.android.launch.CallBotBus
 import app.conduit.android.launch.CallBotLaunchResult
@@ -60,6 +68,8 @@ import app.conduit.android.launch.ChatIndex
 import app.conduit.android.launch.ConduitBotLink
 import app.conduit.android.launch.ConduitSessionLink
 import app.conduit.android.launch.NewChatLinkBus
+import app.conduit.android.launch.PageLink
+import app.conduit.android.launch.PageLinkBus
 import app.conduit.android.launch.ScreenQuestionChatHandoff
 import app.conduit.android.launch.ScreenQuestionPolicy
 import app.conduit.android.launch.ScreenQuestionRequest
@@ -111,7 +121,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Navigation host. All ViewModels created via `viewModel(factory=…)`, scoped to their nav entry. */
 @Composable
@@ -509,10 +521,29 @@ fun AppNav(
     // (`SessionManagement.shouldSkipCatalogRefreshForOpen`) and resume directly.
     val sessionLink by SessionLinkBus.pending.collectAsStateWithLifecycle()
     LaunchedEffect(sessionLink, currentRoute?.destination?.route) {
-        if (sessionLink == null) return@LaunchedEffect
-        val route = currentRoute?.destination?.route
-        if (route == null || route == ROUTE_SIGNIN) return@LaunchedEffect
-        val onScreen = currentRoute?.takeIf { route == ROUTE_CHAT_STORED }?.arguments?.getString(ARG_STORED)
+        val link = sessionLink ?: return@LaunchedEffect
+        val entry = currentRoute ?: return@LaunchedEffect
+        val route = entry.destination.route ?: return@LaunchedEffect
+        if (route == ROUTE_SIGNIN) return@LaunchedEffect
+        val far = link.combinedId
+        val active = app.screenQuestions.activeChat
+        val profile = ChatStoredRoute.profile(entry.arguments?.getString(ARG_PROFILE))
+        val kept = far?.let { app.combinedDashboards.kept(it) }
+        val currentProfile = profile ?: (kept?.connection ?: app.connection).savedCredentials()?.profile
+        fun matches(name: String?) = link.profile == null || link.profile == name.orEmpty().ifBlank { "default" }
+        val stored = entry.arguments?.getString(ARG_STORED)
+        if (far != null) {
+            if (kept != null &&
+                (entry.arguments?.getString(ARG_DASHBOARD) != far || stored != link.sessionId || !matches(currentProfile))
+            ) nav.navigate(farRoute(far, ChatStoredRoute.build(link.sessionId, link.profile)))
+            SessionLinkBus.consume()
+            return@LaunchedEffect
+        }
+        val onScreen = when {
+            isChatRoute(route) && active != null && link.sessionId in active.aliases && matches(active.profile) -> link.sessionId
+            route == ROUTE_CHAT_STORED && matches(currentProfile) -> stored
+            else -> null
+        }
         // No launchSingleTop here: the Bot Chat and the workstream share
         // chat/{stored}, so singleTop would replace the Bot Chat's entry
         // with the workstream's and Back would no longer return to it.
@@ -525,21 +556,146 @@ fun AppNav(
         ) { nav.navigate(it) }
     }
 
+    fun prepareLinkedDashboard(id: String): Boolean {
+        val target = app.dashboardRegistry.entry(id)?.credentials()
+        val error = widgetOpenError(target, hasActiveCall(), app.appLock)
+        if (error != null) Toast.makeText(app, error, Toast.LENGTH_SHORT).show()
+        if (error != null || app.appLock.locked.value) return false
+        if (id != app.dashboardRegistry.activeId()) {
+            openSavedDashboard(id, requireNotNull(target))
+            // The screens underneath belong to the dashboard just left.
+            nav.navigate(ROUTE_SESSIONS) { popUpTo(0) }
+        }
+        if (connection.state.value != SocketState.Open) app.connection.foregrounded()
+        return true
+    }
+
+    val widgetPage by AgentWidgetOpenBus.page.collectAsStateWithLifecycle()
+    val botLink by BotLinkBus.pending.collectAsStateWithLifecycle()
+    LaunchedEffect(widgetPage, botLink, currentRoute?.destination?.route) {
+        if (currentRoute?.destination?.route == ROUTE_SIGNIN && AgentWidgetOpenBus.dropSignedOut()) {
+            Toast.makeText(app, tr("Sign in to this widget's dashboard"), Toast.LENGTH_SHORT).show()
+        }
+    }
+    if (signedInRoute) widgetPage?.let { request ->
+        var api by remember(request) { mutableStateOf<PagesApi?>(null) }
+        fun close() { AgentWidgetOpenBus.page.compareAndSet(request, null) }
+        LaunchedEffect(request) {
+            val record = request.record(app)
+            if (record == null || !prepareLinkedDashboard(record.dashboardId)) {
+                // Unlock recreates the nav host. Keep the request for it.
+                if (!app.appLock.locked.value) {
+                    close()
+                    AgentWidgetOpenBus.set(request.id)
+                }
+                return@LaunchedEffect
+            }
+            if (awaitLinkedDashboard(connection) { record.dashboardId == app.dashboardRegistry.activeId() } &&
+                request.record(app) != null) {
+                api = runCatching { AgentWidgetRefresh.pages(app, record, readOnly = true) }.getOrNull()
+            }
+            if (api == null) {
+                Toast.makeText(app, tr("Live Pages couldn't load"), Toast.LENGTH_SHORT).show()
+                close()
+            }
+        }
+        api?.let { pages ->
+            val widgets by AgentWidgetStore.revision.collectAsStateWithLifecycle()
+            val dashboards by app.dashboardRegistry.revision.collectAsStateWithLifecycle()
+            LaunchedEffect(widgets, dashboards) {
+                val record = request.record(app)
+                if (record == null || record.dashboardId != app.dashboardRegistry.activeId()) close()
+            }
+            WidgetPage(
+                pages,
+                request.page,
+                currentRoute?.id,
+                home = request.record(app)?.let { PageLink.create(request.page, it.dashboardId, it.profile) },
+                onClose = ::close,
+            )
+        }
+    }
+
+    // A Live Page's home-screen shortcut (conduit://page/<id>?dashboard=…&profile=…):
+    // switches to the page's dashboard when needed and shows its newest version full
+    // screen. Like the widget links it waits for sign-in and unlock; a tap made on the
+    // sign-in screen is dropped, so a later sign-in never opens it.
+    val pageRequest by PageLinkBus.pending.collectAsStateWithLifecycle()
+    LaunchedEffect(pageRequest, currentRoute?.destination?.route) {
+        if (currentRoute?.destination?.route == ROUTE_SIGNIN && PageLinkBus.dropSignedOut()) {
+            Toast.makeText(app, tr("Sign in to open this page"), Toast.LENGTH_SHORT).show()
+        }
+    }
+    if (signedInRoute) pageRequest?.let { request ->
+        val link = request.link
+        val dashboards by app.dashboardRegistry.revision.collectAsStateWithLifecycle()
+        // The dashboard the page was read on; a switch to another one closes it (a switch for its own
+        // dashboard happens before it is read).
+        var readOn by remember(request) { mutableStateOf<String?>(null) }
+        LaunchedEffect(request, dashboards, readOn) {
+            val signedIn = app.dashboardRegistry.entry(link.dashboard)?.credentials() != null
+            if (shortcutLeftItsDashboard(readOn, app.dashboardRegistry.activeId(), signedIn)) PageLinkBus.consume(request)
+        }
+        // Another dashboard's page behind App Lock: the lock screen comes first, then the tap still opens it.
+        // An active call is answered by the loader instead, so the lock never takes the call's screen away.
+        val target = app.dashboardRegistry.entry(link.dashboard)?.credentials()
+        val hasCall = remember(request) { hasActiveCall() }
+        val waitingForUnlock = pageShortcutWaitsForUnlock(
+            linkDashboard = link.dashboard,
+            activeDashboard = app.dashboardRegistry.activeId(),
+            target = target,
+            hasCall = hasCall,
+            needsUnlock = app.appLock::needsUnlock,
+        )
+        LaunchedEffect(waitingForUnlock, target) {
+            if (waitingForUnlock) app.appLock.lockIfNeeded(target)
+        }
+        if (!waitingForUnlock) key(request) {
+            PageShortcut(
+                link = link,
+                load = {
+                    loadPageShortcut(
+                        link = link,
+                        dashboard = app.dashboardRegistry.entry(link.dashboard),
+                        activeDashboard = app.dashboardRegistry::activeId,
+                        hasCall = hasCall,
+                        switchDashboard = { credentials ->
+                            openSavedDashboard(link.dashboard, credentials)
+                            nav.navigate(ROUTE_SESSIONS) { popUpTo(0) }
+                        },
+                        connection = connection,
+                        foreground = { if (connection.state.value != SocketState.Open) app.connection.foregrounded() },
+                        // Once its dashboard is the one on screen, a later switch elsewhere closes the page.
+                        onActive = { readOn = link.dashboard },
+                    )
+                },
+                onClose = { PageLinkBus.consume(request) },
+            )
+        }
+    }
+
     // A conduit://bot/<profile> link (matching iOS `ConduitAppLink.bot(profile:)`):
     // resolves the bot's canonical Bot Chat and opens it once signed in.
-    val botLink by BotLinkBus.pending.collectAsStateWithLifecycle()
     LaunchedEffect(botLink, currentRoute?.destination?.route) {
         val link = botLink ?: return@LaunchedEffect
         val route = currentRoute?.destination?.route
         if (route == null || route == ROUTE_SIGNIN) return@LaunchedEffect
-        val resolved = resolveLinkedBotChat(connection, link.profile)
-        if (resolved != null) {
+        val dashboard = link.dashboardId
+        if (dashboard != null && !prepareLinkedDashboard(dashboard)) {
+            if (!app.appLock.locked.value) BotLinkBus.consume()
+            return@LaunchedEffect
+        }
+        val resolved = if (dashboard == null) resolveLinkedBotChat(connection, link.profile)
+        else resolveLinkedBotChat(connection, link.profile) {
+            dashboard == app.dashboardRegistry.activeId()
+        }
+        if (resolved != null && (dashboard == null || dashboard == app.dashboardRegistry.activeId())) {
             val (botChatId, resolvedProfile) = resolved
             val onScreen = currentRoute?.takeIf { route == ROUTE_CHAT_STORED }?.arguments?.getString(ARG_STORED)
             if (botChatId != onScreen) {
                 nav.navigate(ChatStoredRoute.build(botChatId, resolvedProfile))
             }
-        }
+        } else if (dashboard != null) Toast.makeText(app, tr("Couldn't open Bot Chat"), Toast.LENGTH_SHORT).show()
         BotLinkBus.consume()
     }
 
@@ -1247,7 +1403,7 @@ fun AppNav(
         ) { entry ->
             val cwd = entry.arguments?.getString(ARG_CWD).orEmpty()
             val folderProfile = entry.arguments?.getString(ARG_PROFILE).orEmpty().ifBlank { null }
-            val vm: ChatViewModel = viewModel(
+            val vm: RouteChat = viewModel(
                 key = "$ROUTE_CHAT_IN_FOLDER:$cwd:$folderProfile",
                 factory = chatViewModelFactory {
                     ChatViewModel.forNew(
@@ -1264,7 +1420,7 @@ fun AppNav(
                 },
             )
             ChatRoute(
-                viewModel = vm,
+                viewModel = vm.chat,
                 at = here,
                 nav = nav,
                 app = app,
@@ -1282,7 +1438,7 @@ fun AppNav(
             ),
         ) { entry ->
             val newProfile = ChatStoredRoute.profile(entry.arguments?.getString(ARG_PROFILE))
-            val vm: ChatViewModel = viewModel(
+            val vm: RouteChat = viewModel(
                 key = "$ROUTE_CHAT_NEW:${newProfile.orEmpty()}",
                 factory = chatViewModelFactory {
                     ChatViewModel.forNew(
@@ -1298,7 +1454,7 @@ fun AppNav(
                 },
             )
             ChatRoute(
-                viewModel = vm,
+                viewModel = vm.chat,
                 at = here,
                 nav = nav,
                 app = app,
@@ -1311,7 +1467,7 @@ fun AppNav(
 
         // --- Chat: new chat "chat/new"; VM factory calls createSession() ---
         composable(ROUTE_CHAT_NEW) {
-            val vm: ChatViewModel = viewModel(
+            val vm: RouteChat = viewModel(
                 key = ROUTE_CHAT_NEW,
                 factory = chatViewModelFactory {
                     ChatViewModel.forNew(
@@ -1326,7 +1482,7 @@ fun AppNav(
                 },
             )
             ChatRoute(
-                viewModel = vm,
+                viewModel = vm.chat,
                 at = here,
                 nav = nav,
                 app = app,
@@ -1351,9 +1507,11 @@ fun AppNav(
             // The chat's own profile (a bot's chat lives in the bot profile's
             // state.db); null opens it on the dashboard's.
             val chatProfile = ChatStoredRoute.profile(entry.arguments?.getString(ARG_PROFILE))
-            val vm: ChatViewModel = viewModel(
+            val vm: RouteChat = viewModel(
                 key = listOfNotNull("chat-$stored:$chatProfile", at.far?.hashCode()).joinToString(":"),
-                factory = chatViewModelFactory {
+                factory = chatViewModelFactory(
+                    store = { AssistantActivity.reclaimChatStore(stored, chatProfile ?: at.profile.ifBlank { "default" }, at.far) },
+                ) {
                     ChatViewModel.forStored(
                         at.link,
                         stored,
@@ -1370,7 +1528,7 @@ fun AppNav(
                 },
             )
             ChatRoute(
-                viewModel = vm,
+                viewModel = vm.chat,
                 at = at,
                 nav = nav,
                 app = app,
@@ -2094,13 +2252,37 @@ internal fun matchLinkedBot(profile: String, roster: List<BotProfile>): BotProfi
 }
 
 /**
+ * Whether a Live Page shortcut's dashboard must be unlocked first: only when it is another dashboard that
+ * asks for App Lock and no call is on (the loader answers a call without switching, so it keeps its screen).
+ */
+internal fun pageShortcutWaitsForUnlock(
+    linkDashboard: String,
+    activeDashboard: String?,
+    target: Credentials?,
+    hasCall: Boolean,
+    needsUnlock: (Credentials) -> Boolean,
+): Boolean = !hasCall && linkDashboard != activeDashboard && target != null && needsUnlock(target)
+
+internal fun widgetOpenError(target: Credentials?, inCall: Boolean, lock: AppLock): String? {
+    if (target == null) return tr("Sign in to this widget's dashboard")
+    if (inCall) return tr("Finish the call before opening this widget")
+    lock.lockIfNeeded(target)
+    return null
+}
+
+internal suspend fun awaitLinkedDashboard(connection: ConduitConnection, stillActive: () -> Boolean): Boolean =
+    withTimeoutOrNull(15_000) { connection.state.first { it == SocketState.Open } } != null && stillActive()
+
+/**
  * Resolves a `conduit://bot/<profile>` link to `(botChatStoredId, canonicalProfileName)`, or null
  * when no matching bot exists or its Bot Chat could not be opened.
  */
 internal suspend fun resolveLinkedBotChat(
     connection: ConduitConnection,
     profile: String,
+    stillActive: (() -> Boolean)? = null,
 ): Pair<String, String>? {
+    if (stillActive != null && !awaitLinkedDashboard(connection, stillActive)) return null
     val roster = try {
         connection.botRoster()?.bots.orEmpty()
     } catch (e: CancellationException) {
@@ -2109,9 +2291,13 @@ internal suspend fun resolveLinkedBotChat(
         emptyList()
     }
     val bot = matchLinkedBot(profile, roster) ?: return null
+    if (stillActive?.invoke() == false) return null
     val gateway = object : BotChatGateway {
         override suspend fun find(profile: String) = connection.findBotChatSession(profile)
-        override suspend fun create(profile: String) = connection.createBotChat(profile)
+        override suspend fun create(profile: String): String? {
+            check(stillActive?.invoke() != false) { "The dashboard changed" }
+            return connection.createBotChat(profile)
+        }
     }
     val storedId = try {
         BotChatOpener(gateway).open(bot).getOrNull()
@@ -2355,8 +2541,19 @@ private fun signInVmFactory(app: ConduitApp, connection: ConduitConnection, star
     }
 }
 
-private fun chatViewModelFactory(create: () -> ChatViewModel) =
-    viewModelFactory { initializer { create() } }
+/** Keep the live turn and its queued sends together when the assistant outlasts this route. */
+internal class RouteChat(private val store: ViewModelStore, create: () -> ChatViewModel) : ViewModel() {
+    val chat = ViewModelProvider(store, viewModelFactory {
+        initializer { create().also { it.restoreBubbleDraft() } }
+    })[ChatViewModel::class.java]
+
+    override fun onCleared() {
+        if (!AssistantActivity.takeChatStore(chat, store)) store.clear()
+    }
+}
+
+internal fun chatViewModelFactory(store: () -> ViewModelStore? = { null }, create: () -> ChatViewModel) =
+    viewModelFactory { initializer { RouteChat(store() ?: ViewModelStore(), create) } }
 
 internal fun recordModelSwitch(context: Context, event: ChatNotificationEvent.ModelSwitched) {
     val picks = ModelPickerPrefs.loadQuickPicks(context, event.dashboardId)
@@ -2368,6 +2565,10 @@ internal fun recordModelSwitch(context: Context, event: ChatNotificationEvent.Mo
  * on screen's, which can have the same session ids and work refs, so a chat elsewhere leaves them alone.
  */
 internal fun handleChatNotification(app: ConduitApp, event: ChatNotificationEvent, far: KeptDashboard? = null) {
+    // A resume that lists no approval says nothing of a workstream's, so the next read of the list decides those.
+    if (event is ChatNotificationEvent.ApprovalSettled && !event.passiveResume) {
+        (far?.needsYou ?: app.needsYouStore).dropApproval(event.sessionIds, event.profile)
+    }
     if (far != null && event !is ChatNotificationEvent.ModelSwitched) return
     val work = app.botWorkStore
     when (event) {

@@ -200,7 +200,8 @@ again.* or *Sign In required*.
   shows its files alone too, except from a chat that is open in place.
 
 The other connections open when Conduit does, after the one on screen, and
-close 30 seconds after Conduit leaves the screen. Nothing connects behind the
+close 30 seconds after Conduit leaves the screen. A chat in the floating
+bubble keeps its own connection until the bubble closes. Nothing connects behind the
 app lock. A dashboard's connection also closes when it signs out, is removed,
 is switched off here or comes on screen.
 
@@ -390,9 +391,10 @@ biometrics (App Lock), chat indexing is skipped and any previously indexed
 chat shortcuts are cleared so chat titles do not appear on the launcher.
 Indexed chats publish as long-lived dynamic shortcuts bound to the
 `actions.intent.GET_THING` capability (declared in `res/xml/shortcuts.xml`)
-and are capped so **New Chat** and **Talk** always remain. They carry only
-chat/bot titles and dashboard and profile labels — never message previews
-or transcript text. Taps route through the existing
+and fill the shortcuts Android allows an app (often 15) after **New Chat**
+and **Talk**, which always remain. They carry only chat/bot titles and
+dashboard and profile labels — never message previews or transcript text.
+Taps route through the existing
 `conduit://widget/v1/resume`, `conduit://session/…`, and `conduit://bot/…`
 links; if Assistant launches `GET_THING` with only a `thingName` extra and
 no shortcut URI, Conduit resolves it uniquely against indexed chats/bots
@@ -431,98 +433,303 @@ list; there are no Bots, Pulse, Usage, or Conduit-chan widgets.
 
 ### Agent-built widgets
 
-Ask your agent in chat for a home-screen widget and it replies with a small
-declarative spec in a ```conduit-widget fence. Conduit draws the spec as a
-card with **Add to home screen** (Android's pin-widget flow); the pinned
-widget stays connected to the agent, refreshes its bindings every 15–60
-minutes (JobScheduler), and runs its buttons without opening the app.
+A widget puts a small part of your day on the Android home screen. You
+can check a number, tick off a task or answer a question without opening
+a chat. Ask your agent in your own words. For example:
+
+- “Build a widget with my steps and today's weather in York.”
+- “Make a widget for my garden tasks with a Done button for each plant.”
+- “Change my garden widget so a tap opens the full checklist.”
+
+When you ask for a widget, Conduit sends the agent a hidden guide to the
+format, just as it does for mini apps.
+
+**Add it.** Check the preview and **What this widget does** on the reply
+card. It lists what the widget reads, where buttons can save, any prompts,
+the pictures and web addresses it uses and what a custom tap opens.
+Tap **Add to home screen** and finish placing it in the launcher. Make it
+taller to see more items. A foldable has separate folded and unfolded home
+screens. Use **Add another** on the same card to place it on the other
+screen. Both copies share data, taps, edits and refreshes.
+
+**Change or remove it.** Tap **Edit** on the card, tell the agent what
+to change and review the result before tapping **Apply changes**. In chat,
+approve a replacement with **Update widget**. Removing one copy in the
+launcher leaves the others working. **Delete widget** in settings clears
+all copies. The generic **Agent widget** in the launcher picker uses the
+newest saved widget that has no placement.
+
+**Data and calls.** A widget can show today's Health Connect totals
+alongside a scheduled job's result, a Live Page or a web response.
+Health totals stay on the phone. Buttons can save to one Live Page.
+Refreshes and taps call the agent only when they run a prompt. Prompts
+and edits share a limit of 30 calls per widget per day across all copies.
+
+**Refresh it.** Tap **Updated** to refresh. It says **Updating…** for a
+moment. The time can be when the data was last checked, not when you
+tapped, so it may stay the same.
+
+Only placed widgets refresh in the background. If a source fails, the
+widget keeps the last answer and says why. Switch back to the widget's
+dashboard to refresh its data. App Lock hides even the title.
+
+#### Widget format
+
+Send a whole JSON object in a `conduit-widget` fence. Give a `title`
+(up to 60 characters) and a flat list of 1 to 20 `blocks`. Keep the
+same case-sensitive `id` to update the widget on this dashboard.
+Omit it to let Conduit assign one. Widget and block IDs use up to 64 letters, digits,
+underscores or hyphens. Block IDs must be unique and default to `b0`,
+`b1` and so on. Use `"show_title": false` to hide the title.
+`refresh_minutes` ranges from 15 to 1,440 (24 hours) and defaults to 30.
+The card warns if extra blocks were dropped.
 
 ```conduit-widget
 {
-  "title": "Server status",
-  "refresh_minutes": 30,
+  "id": "today", "title": "Today",
+  "tap": {"kind": "page", "page": "daily"},
+  "chat": true,
+  "health": ["steps"],
+  "pictures": {"dim": "~/art/dim.png", "wide": "~/art/wide.png", "walk": "~/art/walk.png"},
+  "picture": "$.scene",
+  "picture_wide": "wide",
+  "colors": {"background": "#0B1526", "text": "#FFFFFF", "button": "#36497A", "accent": "#F8CA80"},
+  "max_age": {"time": "$.checked_at", "minutes": 120, "headline": "Check for updates", "picture": "dim", "picture_wide": "wide"},
+  "binding": {"kind": "page", "page": "today"},
+  "data": {"scene": "dim", "progress": 0.5, "nothing": "No progress recorded", "checked_at": "2026-12-27T08:00:00+11:00", "items": [
+    {"id": "dentist", "title": "Book dentist", "due": "Morning"},
+    {"id": "plants", "title": "Water the plants", "due": "Evening"}
+  ]},
   "blocks": [
-    {"type": "text", "id": "status", "label": "Status", "value": "Checking…",
-     "binding": {"kind": "prompt", "prompt": "Is the web app up? Reply with one line."}},
-    {"type": "list", "id": "digest", "label": "Overnight",
-     "binding": {"kind": "cron", "job": "Morning digest"}},
-    {"type": "counter", "id": "water", "label": "Water", "unit": "glasses", "step": 1, "value": 0},
-    {"type": "button", "id": "restart", "label": "Restart web app",
-     "action": {"kind": "prompt", "prompt": "Restart the web app", "confirm": "Restart the web app?"}}
+    {"type": "text", "style": "headline", "width": 75, "show_if": "$.fresh", "hide_if": "$.items", "value": "All clear"},
+    {"type": "repeat", "items": "$.items", "max": 3, "place": "bottom", "show_if": "$.items",
+     "text": "$.title", "caption": "$.due",
+     "buttons": [
+       {"label": "Done", "primary": true, "action": {"kind": "page", "page": "today", "key": "tick.$.id", "value": "done", "undo": "false"}},
+       {"label": "Later", "action": {"kind": "page", "page": "today", "key": "tick.$.id", "value": "later", "confirm": "Later?"}}
+     ]},
+    {"type": "stat", "side": "auto", "place": "bottom", "value": "$.health.steps", "caption": "steps",
+     "icon": {"picture": "walk", "frames": 11, "value": "$.health.steps", "max": 10000}},
+    {"type": "progress", "side": "auto", "place": "bottom", "beside": true,
+     "value": "$.progress", "empty": "$.nothing"}
   ]
 }
 ```
 
-Blocks: `text`, `list` (`"bullets": false` for plain lines), `stat`,
-`progress`, `chart`, `counter`, `button`, `input` (opens the widget's page to
-type to the agent). Bindings: `prompt` (one-shot session to the agent),
-`cron` (what the job's latest run said: a script's output, or the agent's
-final reply; runs that said nothing are skipped; a script's output can't be
-read from a profile whose workspace is on another machine over SSH), `pulse`
-(top Pulse card),
-`url` (an http/https URL listed on the card before you add it; fetched
-without dashboard credentials or redirects, first 16 KB only), `local`.
-Actions: `prompt` (with optional `confirm` for a second tap), `refresh`,
-`open`.
+#### Sources and blocks
 
-One answer can fill the whole widget. Give the widget itself a `prompt`,
-`cron` or `url` binding that answers with a JSON object, and write `$.path`
-wherever a text or number belongs: the title, a text, list, stat, progress or
-chart block, or an item of an array. Paths can go deeper: `$.days[0].steps`. A cron
-job that only runs a script is the cheapest source, because no refresh calls
-the agent. `data` holds the values to show until the first refresh, so the
-chat card is a true preview.
+A widget `binding` returns one JSON object of up to 65,536 characters.
+Use `data` for the preview until the first answer. Use paths of up to
+120 characters such as `$.days[0].high` in place of display values.
+The title can be one path on its own, such as `"$.title"`. Bindings, prompts, links and
+button labels outside `repeat` stay as written.
 
-```conduit-widget
-{
-  "title": "Weight",
-  "show_title": false,
-  "refresh_minutes": 60,
-  "binding": {"kind": "cron", "job": "weight-widget"},
-  "data": {"trend": 73.2, "change": -0.8, "progress": 0.6, "to_go": "3.2 kg to go",
-           "scale": [75.1, 74.2, null, 73.3], "smooth": [74.8, 74.4, 73.9, 73.2],
-           "workout": ["Run 6 x 3 min", "Stretch"]},
-  "blocks": [
-    {"type": "stat", "label": "Trend", "value": "$.trend", "unit": "kg",
-     "delta": "$.change", "delta_good": "down", "caption": "since 1 Dec"},
-    {"type": "progress", "value": "$.progress", "start_label": "78",
-     "end_label": "70 kg", "caption": "$.to_go"},
-    {"type": "chart", "goal": 72,
-     "series": [{"points": "$.scale", "style": "dots"}, {"points": "$.smooth", "style": "line"}]},
-    {"type": "list", "label": "Today", "bullets": false, "items": "$.workout"}
-  ]
-}
-```
+- `{"kind":"cron","job":"ID"}` reads the latest finished script output
+  or final reply. Prefer the job ID. A name also works. Empty runs are
+  skipped. Script output is unavailable from a remote SSH workspace.
+- `{"kind":"page","page":"today"}` reads a Live Page's saved data.
+- `{"kind":"url","url":"https://example.com/today"}` reads the first
+  64 KiB without credentials or redirects.
+- `{"kind":"prompt","prompt":"..."}` asks the agent on each refresh in
+  a hidden chat. Prompts can contain up to 32,000 characters.
 
-- `stat`: `value`, and optionally `label`, `unit`, `caption`, and `delta`, a
-  change such as `-0.8` or `▼ 0.8`, drawn as ▼ 0.8. `delta_good` (`up` or `down`)
-  says which direction is green; without it the change has no colour.
-- `progress`: `value` from 0 to 1, and optionally `label`, `start_label`,
-  `end_label` and `caption`.
-- `chart`: up to 3 `series` of up to 120 `points`, each a `line` or `dots`,
-  with an optional `label`, `goal` line and `caption`. `null` is a day without
-  a number. Series that differ in length end at the same, latest point.
+Each block has a `type`. Labels take 40 characters, captions 80 and units 16.
 
-An answer only ever fills in values: a `$.path` in a button or a binding is
-not replaced. When a source fails, the widget keeps its last values and its
-footer says why. Refresh prompts run in hidden chats, so they don't fill the
-chat list. On Android 12 and later the widget takes its colours from the
-wallpaper and follows dark mode. A new widget is three cells tall; if its last
-blocks are cut off, make it taller.
+- `text` shows `value` (up to 500 characters). `list` shows up to 20
+  `items` of 120 characters each. Use `"bullets": false` for plain lines.
+  When the widget is too short for all its blocks, a list keeps its first
+  six items and gives up later ones, so what comes below it stays in view.
+  Either can take a separate plain text binding of kind `cron`, `url`,
+  `prompt`, `pulse` (top Pulse card) or `local` (on the phone).
+- `stat` shows a number or string `value`, optional `unit`, `caption`
+  and `delta`. Set `delta_good` to `up` or `down` for the direction
+  shown in green. With custom `colors` the arrow keeps the text colour.
+  A caption can be a path.
+- `progress` takes a fraction from 0 to 1, optional `start_label`,
+  `end_label` and `caption`. For a total, use an icon with `max`.
+  On both `stat` and `progress`, `empty` can be words or a path like
+  `$.food_none`. It replaces a missing or null value and its caption.
+  The icon still follows its own value.
+- `chart` takes up to six `series` with up to 366 `points` each and
+  a `style` of `line` or `dots`. Use `null` for a gap. Series align at
+  the latest point. Optional `goal` draws a line. A `caption` can go below.
+- `counter` keeps its `value` on the phone. Set `step` from 1 to 100
+  and optionally give a `unit`. `input` opens widget settings to type
+  to the agent and takes a `placeholder`.
+- `button` needs a `label` and an `action`. Use `kind` of `refresh`,
+  `open` with a `url`, `prompt` with a `prompt` or `page` as below.
+  On prompts and page saves, `confirm` (up to 80 characters) asks for
+  a second tap within 15 seconds. Changing the action resets confirmation.
 
-Each widget has a page (tap the widget anywhere but on a control, or **Open** on the chat
-card) with a preview, **Tell the agent what to change** (the agent replies
-with an updated spec, keeping the widget's `id`; the page shows the proposed
-widget and what it would do, and nothing changes until you tap **Apply
-changes**), the permissions it uses, and Delete. Guardrails: at most 30 agent calls per widget per day
-(refreshes, button prompts and edits all count, and each is counted before
-it is sent); a button with a `confirm` field needs a second tap within 15 s,
-and editing its prompt resets that; a widget only talks to the dashboard it
-was saved on (after a switch it waits, and its page says so); App Lock hides
-everything the agent wrote, title included, until unlocked; counters and
-lists stay on the phone. Only widgets on the home screen refresh in the
-background, each on its own `refresh_minutes`. The generic **Agent widget**
-entry in the launcher's widget picker binds to the newest unplaced widget.
+#### Items and saves
+
+- `repeat` reads an array at `items` and shows up to `max` entries
+  (default and limit 3), each with `text`, optional `caption` and up to
+  two buttons. Repeated buttons can save a page value, refresh or open
+  a link. A prompt needs a standalone button to show its reply.
+  Inside each item, paths start at that item. Use a stable,
+  unique key per item. **Done** on **Book dentist** saves `"done"` under
+  `tick.dentist`. The page can read that key and update its list.
+  A button's whole `label` can be an item path such as `$.yes`, so one
+  item can offer **Tuesday** and another **Yes**. A path inside other
+  words, as in `Keep $.yes`, stays as written. Labels are limited to
+  40 characters after filling. A missing, null or blank label hides the
+  button and leaves the item text in place. If a refresh changes the
+  label or value, tapping the old choice redraws the widget without saving.
+- The page ID is literal and must match across all actions and the binding.
+  Optional `undo` replaces the buttons on each tapped item with **Undo**
+  for ten seconds on every placement. Undo restores the buttons at once
+  and saves a different string under the same key. It has the same
+  limits as `value`. Only `key`, `value` and `undo` accept paths in a page
+  action. The key must resolve fully to 1–128 ASCII letters, digits,
+  dots, underscores or hyphens and cannot be `.` or `..`. An invalid
+  key or a missing field hides that button. If two items in the same
+  repeat block use the same key, their buttons with that key are hidden.
+  Values are strings limited to 500 characters.
+- A standalone page button briefly shows **Saved** on success. One with
+  `undo` shows **Undo** on tap instead, before the save has finished.
+  Without Undo a repeated item disappears on tap. A failed
+  save brings it back with a reason. After a save the item stays hidden until it leaves
+  the list or 24 hours pass. Use a different key each day for recurring
+  items. Saves require the widget's dashboard and profile to be active.
+
+#### Visibility and old data
+
+- Any block can have `show_if` or `hide_if` with a single path into the
+  widget data. Missing fields, null, false, empty strings, empty arrays
+  and empty objects count as absent. Zero counts as present.
+  A repeat list counts as absent while all its items are hidden.
+- **Updated** shows when the phone fetched the data, or when it was
+  checked if `max_age.time` points to epoch seconds or ISO 8601 with an
+  offset. On widgets with a binding or `max_age` the time turns amber
+  after three refresh intervals, even offline. Set a positive
+  `max_age.minutes` to change the limit. With `max_age`, a missing or
+  unreadable time or one over five minutes ahead shows the fetch time in
+  amber.
+- With `max_age`, the phone sets `$.stale` when the data is old. Optional
+  `headline` replaces the first headline text regardless of conditions
+  and hides other headline texts. A waiting headline item takes priority.
+  Optional `picture` and `picture_wide` name pictures to use while old.
+  The phone caches these for offline use.
+  Use `"show_if":"$.fresh","hide_if":"$.items"` for **All clear**.
+  Only an unexpired answer with `max_age` is fresh. Before the first
+  answer, `hide_if` on binding data hides the block too.
+
+#### Health Connect
+
+List today's Health Connect totals in `health`. You can use them with
+or without a binding. Only the phone fills `$.health` when enabled.
+Page keys, values and Undo values cannot use those paths.
+
+- Use `steps`, `distance` (walking and running, m), `floors`,
+  `calories_burned` (active only, kcal), `calories_eaten` (kcal),
+  `water` (mL), `protein`, `carbs`, `fat` (g) or `caffeine` (mg).
+  Other names are ignored.
+- Tap **Allow reading totals** when adding the widget or open **Widget
+  health access** on its page. After a refusal, **Open Health Connect**
+  lets you change permissions. The launcher shows **Allow health access**
+  only if no totals are allowed. Background reading is optional and
+  also applies to health sharing if you have turned sharing on.
+- The widget reads the full local day, even offline, and skips reads while
+  locked. A total shows … until read, then zero for a real zero or the
+  block's `empty` text for no records. Without `max_age`, the update time
+  uses the oldest reading or binding time. Grams show one decimal and
+  other totals round to whole units. Health totals of 1,000 or more
+  use the phone language’s thousands separator.
+- If a read fails or background access is off, the last available totals
+  for today stay visible. Use `"show_if":"$.health.as_of"` with a text
+  block whose `value` is `"$.health.as_of"` to show the oldest retained
+  reading's local time. Midnight or a time zone change clears the display
+  until the next read. Widget access never turns on health sharing.
+- Health Connect merges the apps that record a total, so it can be higher
+  than one app shows. Set the order in Health Connect under **Data
+  sources and priority**. To count one app only, give its package name:
+  `"health": [{"total": "steps", "app": "com.sec.android.app.shealth"}]`
+  adds up the records Samsung Health wrote today. This works for `steps`,
+  `distance`, `floors` and `calories_burned`. A record belongs to the day
+  it began. The card names the app before you add the widget. If that app
+  has no records today, the block shows its `empty` text.
+
+#### Layout, pictures and taps
+
+On Android 12 and later the default colours follow the wallpaper and
+dark mode. A new widget is three cells tall. A short list may hide
+the title to fit buttons.
+
+- `"beside": true` puts a block next to the preceding one, up to four
+  blocks per line. Neighbouring lines share columns within each half
+  and position. The last block takes spare columns and leaves room for
+  chat. If that would cut anything off, the line tries equal spaces,
+  then stacks. Hidden blocks give their space back. A `repeat` has its own lines.
+- At 560 dp and wider, `"side": "right"` puts a block in the second half.
+  The two halves leave a 24 dp gap, even if one is empty. The order
+  mirrors in right-to-left languages. Narrower widgets use list order.
+- `"place": "bottom"` anchors blocks at the foot of their half. The two
+  sides start level and can trade width to fit chat. At the bottom,
+  `"side": "auto"` uses the second half unless the first has no bottom
+  blocks, then moves to the first. Give neighbours the same `side` and
+  `place` so they move together.
+- Each half fits whole lines. The first visible repeat gets room first,
+  then a headline, bottom blocks and the rest in list order. A tall
+  headline item can shrink to a small line or two without its caption. If
+  it still cannot fit, later repeats and bottom blocks wait for more room.
+- `width` is an integer from 40 to 100 percent of the available space,
+  measured from the start. The default is 100. Stacked neighbours and
+  buttons that need more room for a 48 dp target use the full width.
+- `"style": "headline"` on `text` or `repeat` gives the main text up to
+  two lines in a larger serif face, or three when the same rows still
+  fit. A headline with buttons takes the third line even if the last rows
+  must wait for more room. If its text would still be cut, its buttons are
+  hidden. Headline buttons sit together below the text. Other repeat
+  buttons sit at the end of the line when they fit. The rounded buttons
+  fit their labels and keep a 48 dp tap area.
+- `"style": "quote"` on `text` shows up to four lines in serif italic, in
+  `colors.quote` or the text colour without it. `style` can also be a path,
+  such as `"$.line_style"`, so the data decides whether a line is a quote.
+  Any other answer shows an ordinary line.
+- `colors` accepts optional `background`, `text`, `button`, `accent` and
+  `quote` in `#RRGGBB`. Progress bars and buttons with `"primary": true` use the
+  accent. The phone chooses black or white for buttons and substitutes
+  it for text below 4.5:1 contrast against the background.
+- `pictures` names up to ten PNG, JPEG or WebP files on the widget's
+  dashboard (2 MiB each, at most 8,192 pixels per side). Give an
+  absolute path or one starting with `~/`, up to 512 characters.
+  Pictures are cached for a day. Use a new file name to show a change
+  sooner. Without a cached copy a failed read
+  can retry after an hour or on a manual refresh.
+  At 560 dp and wider, `picture_wide` replaces `picture` if supplied.
+  Both take a name or a path to a name. Unknown names leave the
+  background plain. The phone selects files for
+  the current sizes and shades the areas that need more text contrast.
+  Choose a picture that is calm where the words go, because small
+  bright details are not shaded.
+  Short pictures fade at the bottom.
+  Without custom colours, pictures use light text on a dark background.
+  Tap **Preview picture** to see the selected artwork.
+- A `text`, `stat` or `progress` block can show a decorative `icon` at
+  the start, up to 40 dp. Keep the meaning in the words. Its `picture`
+  is a literal name in `pictures`. Its `value` is a number or a path.
+  Omit `frames` for one picture or use 1–24 equal frames side by side.
+  The number selects a frame starting at zero. With a positive `max`,
+  use `floor(value * (frames - 1) / max)`. Values outside the range
+  select the nearest end. A missing, null or nonnumeric value or an
+  unavailable file leaves no icon or gap. An icon replaces the progress
+  bar and makes a stat's number smaller.
+- `tap` sets what opens when you tap the widget outside its controls.
+  Use `{"kind":"page","page":"today"}` to view a Live Page full screen,
+  `{"kind":"chat"}` for Bot Chat, or
+  `{"kind":"open","url":"https://example.com/today"}` for a web link.
+  The literal page ID can differ from the widget's data page. The page
+  can save its own changes just as it does in Live Pages. Opening it
+  gives the widget no access to its data. Web links follow
+  the same HTTP and HTTPS rules and 2,000-character limit as open buttons.
+  Leave out `tap` to open widget settings. The input block still opens settings.
+- `"chat": true` adds a button for Bot Chat on this widget’s dashboard and
+  profile. When the last bottom line has room beside text, stats or
+  progress, the button shares that line. The status stays at the top at
+  every size. While locked, a tap opens Conduit.
+
+### Android automations
 
 Log to Hermes is available to Android automations through the sealed inbox
 broadcast below.
@@ -539,7 +746,7 @@ sent; no app can send silently. In-flight sends live in a `ViewModel` so
 rotation does not cancel or duplicate a send. If App Lock is set, the saved
 sign-in must be unlocked first. The sender trims and caps text at 100,000
 characters, can wait up to 25 seconds for a reply, reuses named chats
-(including case-insensitively, up to 40 remembered per profile), and
+(including case-insensitively, up to 500 remembered), and
 recovers from dropped connections and reaped runtimes without duplicating a
 prompt. The result extras carry the full reply text, a shortened spoken
 form, and the outcome.
@@ -577,11 +784,14 @@ when the action was **Last used**.
 Ask your agent for a small app (a timer, a tracker, a quiz) and it replies
 with one self-contained HTML page in a ```conduit-app fence. No setup on
 the Hermes side: when a message asks for an app (an app word such as
-*app*, *timer* or *tracker* plus a verb such as *make* or *build*), or
+*app*, *timer* or *tracker* plus a verb such as *make* or *build*; the name
+in a bot's tag doesn't count), or
 tweaks one in a chat that already has an app, Conduit appends a short guide
 to the format to that turn, listing the dashboard's saved apps so an edit
 reuses the right id. The guide stays in the transcript but is hidden from
-the user's bubble, and from copy, quote and edit. Conduit shows
+the user's bubble, and from copy, quote and edit. Only one guide is sent.
+A widget request takes priority. For a change that names neither format,
+Conduit follows the most recent app or widget reply. Conduit shows
 it as a card with the app's icon, what it may do, **Install app** (through
 Chrome, below) and **Open** (Conduit's own viewer); **Add a shortcut
 instead** pins a launcher shortcut to the viewer, and is the main button,
@@ -605,7 +815,7 @@ The page's own tags describe it: `<title>` (up to 40 characters),
 `conduit-app-id` (lowercase letters, digits and `-`; send the same id again
 to update the app, and the card shows **Use this version**), `conduit-app-icon`
 (one emoji or letter drawn on the icon; the title's first letter otherwise), and `theme-color` (`#rrggbb`, the icon's background). A page
-without an id gets one from its content. Pages are capped at 200,000
+without an id gets one from its content. Pages are capped at 1,000,000
 characters.
 
 The page runs its own scripts, can use the internet (fetch, images,
@@ -642,6 +852,164 @@ cuts off its calls, greys out its icon, and clears the page's
 origin. If the icon or storage step fails, the app stays on a cleanup list
 that's retried every time Conduit starts. A replaced page reloads.
 
+`hermes.ask(prompt, { images: [file] })` sends up to five photos with the
+question (`File` or `Blob` objects), in Conduit's viewer and in an installed
+copy. `hermes.maxImages` is `5` where photos work and missing on older
+versions, so a page can hide its photo button:
+
+```html
+<input id="photo" type="file" accept="image/*" capture>
+<script>
+photo.onchange = async () => {
+  if (!photo.files.length || !window.hermes?.maxImages) return
+  alert(await hermes.ask("What's on this plate?", { images: [photo.files[0]] }))
+}
+</script>
+```
+
+In Conduit's viewer a file input opens Android's photo picker, or the camera
+app when it has `capture` (Conduit asks for camera access the first time). It
+offers photos only, and only the app's own page can open it, not an iframe.
+Each photo is made smaller on the phone, to 2,048 pixels on its longest side,
+and written out again as a JPEG, so its location and other details aren't
+sent. The page itself gets the original file, including any location in it;
+Hermes gets the copy without it. A photo that is still over 4 MB or that the
+phone can't read as a picture, or photos over 12 MB together, are refused with
+an error before anything is sent or counted. A question with
+photos counts as one of the 30. If a photo can't be uploaded the question
+isn't sent, though it has been counted: Conduit has Hermes drop the photos
+already uploaded (by detaching from the chat where Hermes can't remove a
+single photo), and the app's next question starts a new chat. The reply to a
+question with photos may take up to three minutes, and is matched by the id
+Conduit sent the question with, or by its photos' file names on a Hermes that
+doesn't keep that id.
+
+`hermes.device` lets the page use the phone itself, in Conduit's own viewer.
+`hermes.device.features` lists what works here, and is empty on a WebView too
+old for it.
+
+- `scan` opens Conduit's own code scanner and gives the text of the barcode or
+  QR code, or `null` if the person closes it. The page never sees the camera
+  picture. It is missing on a phone without a camera.
+- `brightness` sets the screen's brightness (`level` from 0 to 1, never fully
+  dark) while the app is open, for example to show a code at a till.
+- `notify` shows a notification (`title`, `body`, and `tag`, which `notify` and
+  `dismiss` use to replace or remove that one notification; a page may keep 12
+  showing). Each app has its own notification channel, named after the app, and
+  tapping a notification opens the app. `dismiss` with no tag removes all of
+  the app's notifications. `fullScreen: true` asks to show over the lock screen
+  as well, which is a permission of its own.
+- `remind` sets a reminder at a time (`at` in milliseconds, or `in` seconds
+  from now) with a `title` and `body`, and gives it an id (or takes `id`). Its
+  alarm survives a restart, and when it goes off the app's notification opens
+  the app. `cancelReminder` with that `id` cancels it. `exact: true` asks for an
+  exact alarm, which Android may need to be allowed in Settings first. An app
+  may set 10 reminders and a reminder can be at most a year ahead.
+- `refresh` asks for a background refresh every `minutes` (15 minutes to 24
+  hours; one per app). At each run Conduit opens a hidden copy of the page for
+  a few seconds: it runs its own script, which may notify, dismiss, remind or
+  cancel a reminder, and nothing else of the phone. `cancelRefresh` stops it.
+- `background` keeps the app's page working after the person leaves it, and
+  `foreground` shows an ongoing notification (`title`, `body`) for a task that
+  goes on in the background. Both keep a foreground service running until the
+  page calls the returned function, closes, or loses the permission.
+- `overlay` puts a small text (`text`) over other apps until the page calls
+  the returned function or closes, and it can be dragged around. Android asks
+  for Conduit to be allowed to draw over other apps the first time.
+- `notifications` lists what other apps are showing now (`app`, `package`,
+  `title`, `text`, `time`), up to 50. Android keeps this shut until notification
+  access is turned on for Conduit in Settings.
+- `dnd` reads Do Not Disturb and `dnd({ mode })` sets it: `all`, `priority`,
+  `alarms` or `none`. Android asks for Conduit to be allowed to change Do Not
+  Disturb the first time.
+
+```js
+if (window.hermes && hermes.device && hermes.device.features.includes('scan')) {
+  const code = await hermes.device.scan() // '3017620422003'
+  const stop = await hermes.device.brightness({ level: 1 })
+  // later
+  stop()
+}
+if (window.hermes && hermes.device && hermes.device.features.includes('remind')) {
+  await hermes.device.remind({ in: 600, title: 'Tea', body: 'Take the tea out' })
+}
+```
+
+The web's own live camera, microphone and location work in the viewer too:
+
+- `navigator.mediaDevices.getUserMedia`, with the camera and the microphone as
+  two separate permissions.
+- `navigator.geolocation`, with the approximate and the precise position as two
+  separate permissions. A page gets the approximate one (rounded to about
+  1 km), unless it sets `enableHighAccuracy`: then Conduit asks for the precise
+  one and, if that is refused, for the approximate one.
+
+They stop when the app is left. The location goes on when the person comes
+back. The page has to turn the camera and microphone off itself when it is
+hidden; Android can't take them from a page, so one that hasn't after two
+seconds is loaded again. A page should use `scan` rather than the web's
+`BarcodeDetector`, which old WebViews lack. Conduit removes it on phones
+without Google's WebView, where using it crashes the app.
+
+Speech, sound, the screen and the phone's own controls work in the viewer
+too, each asked for by name:
+
+- `hermes.device.speak({ text, rate, pitch }, onEvent)` reads text aloud (up to
+  Android's limit of 4,000 characters; rate and pitch from 0.5 to 2) and sends
+  `{ done }` when it finishes, or `{ error }`; stopping the returned function
+  silences it. `hermes.device.listen({ language, partial }, onEvent)` turns
+  speech into text: `{ partial }` while the person speaks, `{ text }` for each
+  finished sentence, and `{ error }` if it fails or hears nothing. It goes on
+  listening until the returned function is called, and asks Android for
+  microphone access. It is missing on a phone without a microphone or without
+  a speech service.
+- `hermes.device.confirm()` shows the phone's own screen-lock prompt
+  (fingerprint, face, PIN, pattern or password) and gives `true` or `false`
+  only, so a private page can gate itself. The prompt shows the app's title
+  and nothing the page wrote. A phone without a screen lock says to set one
+  first.
+- `hermes.device.rotate({ mode: 'portrait' | 'landscape' | 'auto' })` locks the
+  screen's rotation until stopped. `hermes.device.torch()` turns the flashlight
+  on until stopped, and is missing on a phone without a flash.
+- `hermes.device.volume({ op: 'get' })` gives the media volume (`level` from 0
+  to 1, `step` and `steps`), and `{ op: 'set', level }` changes it.
+  `hermes.device.battery()` gives the level, whether it is charging, what it
+  is plugged into, the temperature in degrees, the health and the battery
+  technology.
+- `hermes.device.open({ uri })` opens a web link, phone number, email, text or
+  place, and `{ page }` opens Android's Settings: `top`, `wifi`, `bluetooth`,
+  `nfc`, `location`, `display`, `sound`, `battery`, `storage`, `data`, `apps`,
+  `notifications`, `accessibility`, `usage`, `keyboard` or `allFiles`. Any
+  other link scheme or page name is refused.
+- `hermes.device.print({ name })` opens Android's print dialog for the page.
+  `hermes.device.pip({ aspect })` shows the app in a small floating window
+  over other apps (Android 8 and newer; the phone's settings can turn it off).
+
+`element.requestFullscreen()` fills the screen with a video or any other
+element after a tap on the app; Back, or the page's `document.exitFullscreen()`,
+returns to the page and brings the system bars back.
+
+The first time an app uses one of these, Conduit asks whether to allow it for
+that app, and keeps the answer with the app. Android then asks for its own
+permission if Conduit doesn't have it yet (notifications for `notify`,
+`remind`, `background` and `foreground`), or opens the Android settings page
+for the switch it needs (exact alarms, full-screen alerts, drawing over other apps, reading
+notifications, Do Not Disturb). After **Deny** the call is
+refused with a readable error and the app keeps working; the switch in
+**Settings > What Hermes can see & do > Mini apps** changes it either way, and
+switching it off ends what is running, cancels the reminders and the refresh,
+and removes the notifications. An update of the app keeps its answers;
+removing it, or saving it from another bot's chat, forgets them. As with
+`hermes.ask`, only the app's own top-level page can call it, and not while its
+dashboard is behind App Lock. Pages and frames from elsewhere get no camera,
+microphone or location either. Keeping the screen on and vibrating need no
+bridge: a page can use `navigator.wakeLock` and `navigator.vibrate`, after
+checking that they are there (an old WebView has no `wakeLock`).
+
+An installed copy has no `hermes.device`: its address in Chrome doesn't prove
+that Conduit served the page (see the known limit below), so what the person
+allowed the app could reach another app on the phone.
+
 **Install app** makes the mini app a real Android app through Chrome.
 Conduit runs a small web server on the phone's loopback address only
 (`127.0.0.1`/`::1`, port 47417; the debug build uses 47418), and serves each
@@ -656,7 +1024,8 @@ images it loaded) cached, so an installed app opens even when Conduit isn't
 running; while Conduit is running it loads the latest version, and
 `hermes.ask` works. A new version of the app, or of the worker itself,
 reloads an open copy once, so it never stays on stale HTML. If Conduit is
-busy or answers with a server error, the cached page opens instead. Offline,
+busy, answers with a server error or can't read the saved app, the cached
+page opens instead and the app keeps its data. Offline,
 the cached copy opens for 14 days after Conduit
 last served it, then asks for Conduit. Removing the app makes the server
 answer `410 Gone` the next time the installed copy opens with Conduit
@@ -669,12 +1038,16 @@ left, so removals still reach installed copies.
 The server answers only a Host it knows: the address's 64-bit instance is
 unguessable, so it keeps out DNS rebinding, websites, and other apps on the
 phone that don't already know the app's address. `hermes.ask`
-(`POST /api/ask`) additionally needs the app's own `Origin` and
+(`POST /api/ask`, or `/api/ask-photos` with photos) additionally needs the app's own `Origin` and
 `Sec-Fetch-Site: same-origin`, which browsers set and pages can't fake.
-Requests are limited to 16 KB of headers and 16 KB of body, one per
+A prompt can be up to 32,000 characters.
+Requests are limited to 16 KB of headers and 256 KB of body, one per
 connection, with a 5 s per-read timeout and a 10 s deadline for the whole
 request. The server binds both `127.0.0.1` and `::1` and refuses to start if
 another app holds either (a phone without IPv6 loopback runs on IPv4 alone).
+Only a question with photos may be larger: about 17 MB of body, allowed once
+its address, `Origin` and the rest have been checked on the headers alone, and
+two such questions at a time.
 
 An app whose dashboard uses App Lock never runs outside Conduit: the card
 offers **Add to home screen** (a shortcut into Conduit's own viewer) instead
@@ -698,8 +1071,11 @@ keep sensitive data belong in Conduit's own viewer, which has no such
 exposure.
 
 **Settings > What Hermes can see & do > Mini apps** lists every saved app with
-**Open**, **Install app**, today's agent calls and **Remove app**
-(a second tap within 5 s confirms).
+**Open**, **Install app**, today's agent calls, a switch for each phone
+feature the app has asked for, and **Remove app** (a second tap within 5 s
+confirms). Its **Scheduled** section lists every reminder and background
+refresh with **Cancel**, and **Remove app** cancels them all, along with the
+app's notifications.
 
 ### QR pairing scanner
 
@@ -763,6 +1139,9 @@ the Bots and Chats surfaces. Opening an approval or ordinary question
 scrolls to its inline card in the chat; questions already acted on and
 self-waiting workstreams are handled by their workstream bar or Work panel
 instead.
+The list is read when Bots or Chats comes on screen and every 20 seconds while
+it stays there; answering an approval, or Hermes withdrawing it, takes it off
+at once.
 
 ### One alert per Pulse turn
 
@@ -780,10 +1159,16 @@ While Conduit is open and unlocked in the foreground, incoming push and Direct
 Connection notifications for the active dashboard stay quiet (matching iOS) so
 replies from the main bot, worker bots, and finished tasks never interrupt you
 in-app; alerts for other dashboards, incoming calls, and explicit test
-notifications still deliver. When Conduit is in the background, replies,
+notifications still deliver. With Direct Connection, an alert counts as seen
+only when its own chat is on screen: while another screen is open it waits, and
+shows once you leave the app unless you have opened that chat, answered it,
+muted it, or switched that type off by then. Opening the chat also settles
+the same reply if polling falls back to the session list. A failed turn heard live isn't
+kept this way, and the host lists a reply for about ten minutes, so one held
+longer can be missed. When Conduit is in the background, replies,
 failures, and finished tasks from the same conversation collapse into a single
-Android `MessagingStyle` notification that stacks recent messages instead of
-posting separate notifications (with each bot's workstreams grouped into its
+Android `MessagingStyle` notification that stacks up to 25 recent messages
+(8 on Android 11 and older) instead of posting separate notifications (with each bot's workstreams grouped into its
 main Bot Chat and counted as one conversation, and each message naming its
 scheduled job, workstream, or project, while actionable approvals and
 questions remain separate so inline actions stay intact). Opening Conduit does
@@ -807,6 +1192,12 @@ when you view or act on the specific thread they belong to:
   Server withdrawals (`approval.settled`, `request.cancel`, `clarify.expire`)
   and resuming a chat whose prompt already cleared also retire stale approval
   or clarify notifications without disturbing unrelated waits.
+  An approval that timed out or was answered elsewhere keeps its card, without
+  buttons, and says so until the next message; one opened from its notification
+  is checked against the host's waiting list when the chat opens and every
+  20 seconds while it waits, so an ended one isn't offered again. That card has
+  **Once** and **Deny** alone, or **Deny** when the notification showed no
+  command: its answer goes through the plugin, which takes no wider one.
 - **Workstreams:** opening a workstream chat, viewing it in the wide-screen
   beside pane, or expanding its row in the Work panel clears completion and
   failure notifications for that workstream; approving/denying clears its
@@ -891,6 +1282,17 @@ app, MCP server, plugin or skill.
 - A card that suggests apps lists them, but browsing the app directory isn't on
   Android yet.
 
+### Background review (**Settings > Models & providers > Helper models**)
+
+Besides its model, **Background review** has an **Automatic review** switch,
+how many of your messages pass between memory reviews, and how many tool steps
+between skill reviews (0 turns that one off). With the switch off, Hermes
+reviews a chat only when you ask with `/refine`. All three are saved in the
+profile's config on your Hermes host.
+
+A helper model that runs on an endpoint of its own names that host. Picking a
+model from another provider moves it off.
+
 ### In-chat model and reasoning picker
 
 Picking a model or reasoning effort inside a chat switches only that session
@@ -903,7 +1305,7 @@ made before `session.create` finishes, and shows a notice when a mid-turn
 switch is deferred until the current reply finishes.
 
 The pin at the end of a model's row keeps it in **Pinned**, above the
-providers. **Recent** follows with up to three models switched between lately,
+providers. **Recent** follows with up to five models switched between lately,
 once the catalog has more than eight models. A pinned or recent model that
 Hermes no longer lists is hidden, and returns if the model does. With more than
 one provider, tap a provider's header to fold its models. Search matches every
@@ -988,13 +1390,21 @@ text only, as on iOS.
 
 Typing `@` at the start of a draft (or after whitespace) suggests bots by
 tag or name; picking one inserts `@tag` followed by a space. The same rule
-drives both the chat composer and the group-room composer. A draft that
-starts with `/` (leading whitespace aside) suggests Hermes slash commands
+drives both the chat composer and the group-room composer. The sent message
+also carries a note telling the agent which bot each tag means; the note
+stays in the transcript but is hidden from the user's bubble, and from
+copy, quote and edit, so editing a tagged message resends one note. A
+draft that starts with `/` (leading whitespace aside) suggests Hermes slash commands
 as you type the command name, then completes the first argument word (for
 example `/fast ul`). Full slash-command handling (steer and queue,
 approvals, clarify cards, attachments, quote/react/copy, branch/retry/pin,
 and the context meter) is covered in the [README](../README.md) feature list
 and the [wire-protocol notes](protocol/plan2.md).
+
+`/new`, `/reset`, and `/clear` start a new chat with the same profile. A Bot
+Chat is one continuous conversation, so there they compact the same chat
+instead and say so. With attachments waiting in a Bot Chat, or when it can't
+be compacted yet, nothing happens and the draft stays.
 
 ### Tasks: Kanban boards and scheduled jobs
 
@@ -1170,7 +1580,9 @@ scheduled jobs' list.
   metered data, 3 on battery saver); a profile's first ever report can take 5.
   With Instant background delivery off, Android's own background checks find
   them, about every 15 minutes. While Conduit is on screen a new report only
-  shows in the Inbox. A check takes each profile's newest 20 unread reports, and
+  shows in the Inbox, and its alert follows once you leave the app if it is still unread
+  (a profile's first check only notes where its reports end, so none before it
+  alerts). A check takes each profile's newest 20 unread reports, and
   its newest 20 critical ones when more came, up to a day old; the rest wait in
   the Inbox. A report that a relay push already announced isn't announced again.
 - **Managing feeds:** **New Feed** takes a name, how it notifies and, with
@@ -1199,7 +1611,9 @@ continue it, and room
 settings for purpose, notes, and routing. Room files are uploaded through
 the host's notifier plugin and inserted above your message as an `@file:`
 line. The host takes 50 MB per file, or 16 MB in a linked room whose agents
-belong to other people's hosts; the app's picker stops at 16 MB in every room.
+belong to other people's hosts, and a lower attachment limit in Settings › Chat
+counts here too. A file is read from storage as it goes out, one after another;
+leaving the room stops the upload. A proxy in front of Hermes may take less.
 Receiving and answering room invites is built (an invites section and a join
 card). Still **not built**: creating and
 managing Links with friends' Conduits, sending or drafting invites from
@@ -1218,6 +1632,23 @@ this device: a reopen is validated against the listing, Refresh re-reads
 anyway, and when the host cannot be reached the last copy shows silently
 (only a file with no cached copy reports the failure).
 
+When the host plugin serves the folder, a field above the tree searches the
+whole folder picked at the top, not only the one the breadcrumb ends in, by
+name and inside files. It asks once typing settles. **Names** lists files and
+folders with the tree's own menu; **Inside Files** lists up to five lines of
+each file, and a line opens the file there, Markdown as its source. A folder
+opens in the tree, and Back returns to the search, then clears it, then leaves.
+A text file opened from a search is always read from the host, so one that went
+since says so instead of showing an older copy. After a change or Refresh the
+search runs again, and it survives rotation. The host looks for 8 seconds and at
+20,000 files at most, inside those up to 2 MB, and gives at most 200 of each
+kind; Conduit says when it stopped early, but not when a file has more than five
+lines. An SSH search has neither limit on files and gets up to 30 seconds; a
+plugin before 0.350.13 can cut a very large answer there without a word. The host runs two searches at a time, so Conduit asks a busy
+one again for about ten seconds. Conduit keeps no record of what you search for,
+but the words are part of the request's address, which Hermes or a proxy may log.
+Without the plugin, a note says what to update.
+
 When the host plugin serves the folder, you can also change it:
 
 - **+** makes a New Folder or New File in the folder the breadcrumb ends
@@ -1232,8 +1663,9 @@ When the host plugin serves the folder, you can also change it:
 - **Move** opens a sheet with the open folder's folders, one level at a
   time. It doesn't list the folder that moves, and **Move Here** is off where
   the entry already is. A name that is taken there is refused, never
-  replaced. The host lists at most 2000 items of a folder, and the sheet
-  doesn't say when some are missing.
+  replaced. The host lists at most 2000 items of a folder; the sheet and the
+  tree say when there are more. A folder past that limit can be found by a
+  search, but not shown in the tree: opening it says so and keeps the search.
 - **Duplicate** makes a copy beside the entry ("notes copy.md"). When the
   plugin reports `workspace-copy`, **Copy** remembers one file or folder, and
   a folder's menu or **+** then offers **Paste** under the same root. A paste
@@ -1289,7 +1721,7 @@ inside the open folder can be edited when the files are on the Hermes host
 itself: the save goes into the linked file and the link stays. On an SSH
 profile, or when it leads outside the folder, it can only be read. With Hermes' own
 listing (no plugin) nothing can be changed. **Not ported**: dragging to
-move, search, file
+move, file
 tabs, syntax colours, the Markdown toolbar, hiding configuration values, and
 editing from Artifacts or chat cards.
 
@@ -1308,8 +1740,15 @@ Ask Hermes for a page you'll come back to (a tracker, a checklist, a
 calculator) and it publishes one with `conduit_page_publish`. The page draws
 in the reply that shows it (`::page{id="…"}`), and **Open** draws it full
 screen. There, **Version** goes back to an older version, and **More** has
-**Reload**, **Share** (the page as an HTML file) and **All Live Pages**. A
-reload that fails keeps the copy on screen and says why. Open **Places > Live Pages**,
+**Reload**, **Share** (the page as an HTML file), **Add to home screen** and
+**All Live Pages**. **Add to home screen** pins the page's icon, named after
+the page; a tap opens its newest version full screen in Conduit, with the
+usual sign-in and App Lock, and what it saves still goes to the host. The
+icon follows a renamed page the next time the page is read. A page, its
+profile or its dashboard that is gone says so instead of opening another
+page, and with no connection the page offers **Try Again**. The icon is a
+shortcut only: there is no offline copy. A launcher that can't add icons
+says so. A reload that fails keeps the copy on screen and says why. Open **Places > Live Pages**,
 use the Live Pages button on Artifacts, or turn on the separate Live Pages
 tab in Edit Tabs. The list shows every page of the profile and of your
 other bots, each under its bot's name, the one updated last first. Search it by
@@ -1320,9 +1759,19 @@ reply aloud skips the line that draws a page.
 What you enter is saved on the host through `window.hermes.storage`, so it is
 there next time and on your other Conduits, and Hermes can read it. A page
 runs in the same sandbox as a `::preview` page: no network, no navigation and
-no messages to Hermes; storage is its only extra. An older version, or
+no messages to Hermes. An older version, or
 one a reply names, is read-only: it shows the page's saved data but can't
 change it. Needs a Conduit plugin with the `pages` capability.
+
+Tap a file on a Live Page to choose **Open**, **Save to Files** or
+**Share**. A page can check for `window.hermes.openFile` and call
+`window.hermes.openFile(path)` in a click handler. The path must match a
+file listed in Artifacts on the same dashboard and profile.
+The Promise resolves with `undefined` when Conduit offers the choices.
+It rejects with an `Error` whose message is `not_allowed` (no tap),
+`not_listed`, `gone`, `too_large`, `busy`, `bad_request` or `unavailable`.
+Conduit reports `unavailable` for older plugins without `artifact-file`.
+The page never receives the file contents.
 
 ### Moving bot pictures
 
@@ -1522,6 +1971,7 @@ Choose **Folders** to keep today's filed chats with the older ones. Between
 Pinned and Today, tap **Folders** to fold the group or tap a folder to see its
 five newest chats. **Show more** reveals the rest. Only folders with listed
 chats appear. Pinning takes a chat out of its folder until you unpin it.
+Chats and **Show more** are indented under each open folder.
 Use the folder's ⋯ menu to change the order, rename it or delete it.
 
 A folder takes its icon from its name using the same English keywords as
@@ -1712,8 +2162,11 @@ ellipsis; the message's own Copy has it whole.
 Two kinds of content render in a sandboxed WebView instead, using only bundled
 assets:
 
-- **Math and diagrams.** KaTeX 0.19.1 draws `$…$`, `$$…$$`, `\(…\)`, and
-  `\[…\]`; Mermaid 12.4.0 draws diagrams. Both run in the shared
+- **Math and diagrams.** KaTeX 0.19.1 draws display formulas: `$$…$$`,
+  `\[…\]` on lines of their own, and math code fences; Mermaid 12.4.0 draws
+  diagrams. An inline formula (`$…$` or `\(…\)`) in a sentence, list item or
+  quote is drawn as written in the line, and Copy keeps it as written; money
+  and shell variables (`$50`, `$HOME`) are never formulas. Both run in the shared
   `WebRender` host: JavaScript on only for these bundled renderers, network
   loads blocked, no file or content access, no DOM storage, no popups,
   windows, or zoom, third-party cookies off. Bundled assets load through
@@ -1767,6 +2220,15 @@ assets:
   match your other Conduits, and Hermes hears what changed with your next
   message. If a tick can't be saved it is undone and the chat says why. A
   plugin without the route keeps ticks only while the app runs.
+- **Charts and tables.** They have cards of their own, and can also sit inside
+  a card Hermes builds, between its text and buttons, with a label above. In
+  an interactive card a chart's labels and values and a table's rows can
+  follow the card's state. Charts are lines, bars, areas, pies, donuts,
+  stacked bars, scatters, ranges, waterfalls, histograms, bars with lines
+  over them, and heatmaps, with up to 60 labels. Hold a finger on one and
+  slide along it to see the values under it; a pie or donut lists its shares
+  beside it, or under it where it's narrow. A tap on a table's column heading
+  sorts by it.
 - **Interactive cards.** A card Hermes builds can carry its own state and
   code (a recipe scaler, a counter): sliders, steppers, segmented choices and
   its own buttons change what it shows at once, without a message to Hermes.
@@ -1813,7 +2275,9 @@ chat uses the same choice):
   voice (a deliberate Read Aloud tap tries Hermes again); the speech
   server falls back directly to the phone's voice (and
   is cancelled when its transcript doesn't read back the reply), without
-  replaying anything already heard. Quiet sockets use 10-second WebSocket
+  replaying anything already heard. While Hermes can't be
+  reached, it is asked again for about 15 seconds first. The Read Aloud player
+  says when the phone's voice takes over from either service. Quiet sockets use 10-second WebSocket
   pings and a 20-second post-finish idle window (60 seconds after audio
   starts on Hermes).
   Classic calls you start in Conduit use the loudspeaker unless a wired,
@@ -2009,42 +2473,92 @@ releases that hold.
   lock screen, have **Pause** and **Stop** and show only the bot's name. Tap
   them to go back to the chat; without the bubble, the assistant button starts a
   conversation as usual. If Hermes needs
-  an approval or an answer first, its usual notification asks you, and an answer
-  that takes longer than ten minutes arrives as a notification only. A chat
+  an approval or an answer first, its usual notification asks you. An answer is
+  waited for as long as Hermes keeps working on it; after ten minutes without
+  a new word or step it arrives as a notification only. A chat
   opened on the lock screen still ends when the screen goes off.
 - **Floating bubble.** Off by default, under **Digital assistant** settings.
   With it on and Android's **Display over other apps** allowed, leaving a chat
   that has something in it leaves a small bubble with the bot's picture on top
-  of other apps, also when no reply is playing. The **Minimize to bubble**
-  button, or a tap outside the assistant, shrinks it into the bubble. Hold the bubble or use the assistant button to
-  come back to the same chat, also after swiping up into Conduit while that reply is still
-  playing or paused; with **Voice** as the starting mode it listens
-  straight away unless a reply is playing or paused. Its ring shows when
-  Hermes is thinking, speaking, paused or needs you, and a dot marks an answer
-  you haven't opened; it never shows the reply. Drag it to either side, where
-  it stays, or to the bottom to close the chat and end the reply. It fades
-  slightly when nothing is happening, stays still with Battery Saver or
-  animations off, and hides while the phone is locked and on screens that
-  don't allow bubbles. Without the permission, replies carry on as above.
+  of other apps, even when no reply is playing. **Minimize to bubble** works
+  in an empty chat too. Leaving an empty assistant any other way closes it.
+  Hold the bubble or use the assistant button to come back to the same chat,
+  even after swiping up into Conduit while a reply is playing or paused.
+  With **Voice** as the starting mode it listens straight away unless a reply
+  is playing or paused. Drag the bubble to either side, where it stays, or to
+  the bottom to close the chat and end the reply. It hides while the phone is
+  locked and on screens that don't allow bubbles. Without the permission,
+  replies carry on as above.
+- **No alerts over the reply.** The chat behind the bubble sends no
+  notification while its reply is read aloud, or while the phone is unlocked
+  and the bubble shows. Approvals, questions and calls still notify, and so
+  does a reply that arrives silently while the phone is locked.
+- **Continue in bubble.** In a saved chat, open the three-dot menu and choose
+  **Continue in bubble**. This works in Bot Chats, workstream chats and side
+  chats too. Group rooms and empty new chats don't offer it. If needed, choose
+  **Turn on** and allow Conduit to display over other apps. You can leave
+  Conduit without making it your default assistant. Android may show a second
+  Conduit card in recent apps while this bubble is out.
+  The bubble returns to its last position without opening the panel or
+  listening. A reply in progress continues. Your draft and files stay in the
+  full chat. Hold the bubble and swipe up to return there. Choosing another
+  chat replaces the bubble and stops its voice. Both chats stay saved.
+  Going back to the chat list leaves the bubble in place. Archiving or
+  deleting that chat closes its bubble. After the bubble closes,
+  the assistant uses **Conversation** again. On another combined dashboard,
+  you can tap to talk, but **Live** calls stay on the active dashboard.
+- **Bubble states.** The picture alone means ready. A purple ring with three
+  dots means Hermes is thinking, including a break of about a second or more
+  between spoken parts of an answer. Yellow waves mean speaking
+  and a pale yellow play symbol means paused. An orange question mark pulses twice when
+  Hermes needs you. A green check marks an answer you haven't heard in full,
+  such as a silent typed reply, a picture or a reply the voice couldn't finish.
+  Stopping it yourself leaves no check. A red exclamation mark signals a
+  microphone failure, a failed turn or a failed voice with no answer to show.
+  Opening the panel or starting a new turn clears the check or error. If the
+  connection drops for about three seconds, the bubble also turns red until
+  it reconnects. It stays yellow while you can still hear the reply. Tap
+  orange, green or red to open the panel. The bubble never shows the reply
+  and stays still with animations off, Battery Saver on or the screen off.
 - **Tap the bubble to talk.** One tap listens for one turn, sends it to the same
   chat and reads the answer aloud, while the assistant stays small. The ring
-  turns thick and blue with a microphone beside it from the moment of the tap,
-  at full strength once the microphone is ready, and swells with your voice.
-  Tap again to stop. A tap while a reply is playing pauses it to listen; after
-  stopping or silence it stays paused, for the media controls or the assistant
-  to resume. The microphone never comes back on by itself, and an answer that
+  and microphone start pale blue. They turn a stronger blue once the
+  microphone is ready. When it detects a voice, the ring thickens and pulses.
+  With animations off or Battery Saver on, it thickens without pulsing.
+  Tap again to send what you said without waiting for a pause. Another tap while
+  it is being sent does nothing.
+  With Hermes, a tap can send faint speech even if the ring never pulsed.
+  If nothing was heard, the microphone simply closes. A tap during startup
+  cancels. A tap while a reply is playing pauses it: the bubble shows the yellow
+  play symbol, and a small blue microphone while it can hear you. Tap again and
+  the reply carries on. Start talking instead and the bubble turns blue: your
+  words go in place of the rest of the reply. Do neither and the small microphone
+  goes away after a while; the reply stays paused until you tap. The microphone
+  never comes back on by itself, and an answer that
   arrives while you talk waits, paused. Said while Hermes is still answering,
   new words are sent once it has finished, and only their answer is read. A tap
   opens the assistant instead when Hermes needs an approval or an answer, when a
-  change to your phone waits for your OK, or when the microphone can't be used
-  out of sight. Locking the phone, turning the
-  screen off, opening the assistant or closing the bubble stops listening.
+  change to your phone waits for your OK, or when Conduit needs microphone
+  permission. If the microphone can't start or stops working while you talk,
+  the bubble turns red and stays in place. Tap it to see what went wrong.
+  Locking the phone, turning the screen off, opening the assistant or closing
+  the bubble stops listening.
   Android may show a small **Listening** notification while the microphone is on.
 - **One voice at a time.** A spoken reply, from the assistant or Read Aloud,
   pauses other apps' music and gives it back. After a phone call or navigation
   prompt, the reply resumes even if you moved between the assistant and Read
   Aloud during the interruption. It stays paused if you press Pause, another
   app takes over or you unplug the headphones. Read Aloud has the same media controls.
+- **Move about in a reply being read (not on iOS).** Read Aloud's player bar has
+  **Back 15 seconds**, **Forward 15 seconds** and a bar to drag, there from the tap
+  on. Until all of the speech has arrived the length is an estimate, shown with a
+  "~" and a small loading sign, and the reading moves only as far as what has
+  arrived. Switching replies cancels a drag in progress. The media controls,
+  also on the lock screen, have the same bar and buttons. With the phone's own
+  voice the buttons move by a sentence and there is no bar, as Android doesn't
+  give Conduit that audio. Streamed speech is kept in a temporary file only while it is
+  being read; if the phone has no room for it, the reading goes on but
+  can't be moved. A reply taken over from the assistant wasn't kept, so it has none.
 - **Ask about the screen (opt-in per turn).** When **Offer screen context** is
   on, both the voice and keyboard views show **Screenshot** and **Screen text**
   buttons above the chat for content delivered by the system assist framework
@@ -2121,6 +2635,19 @@ controls), Android does not provide a public API for an app to intercept
 another app's audio-focus request before playback starts, so an armed wake
 session can still interrupt media started that way.
 
+**Listen while locked** (off by default, Android only) hears the phrase with
+the screen off or the phone locked too, also after a restart. It needs
+Conduit to be the phone's default assistant and its notifications allowed.
+The phone listens by itself: no sound leaves it or is kept, and a
+notification with **Stop** shows while it listens. When it hears the phrase,
+the screen turns on and Android asks to unlock the phone; the assistant
+starts listening after that. Nothing is shown, said or done before, even with
+**Allow on lock screen** on, because anyone nearby can say the phrase. It
+pauses for calls, media, other recordings and Conduit's own voice, and, with
+**Only while charging** (on by default), whenever the phone is unplugged.
+Phrases need at least two words in the letters A to Z. Common English words
+and a quiet room work best; with noise around, it can miss the phrase.
+
 Queued voice launches from the Talk shortcut, widget, or wake phrase stay
 fresh for 30 seconds (matching iOS's external launch window) and check the
 opening chat's target profile and dashboard; a request that outlives that
@@ -2142,8 +2669,8 @@ Android returns raw text, and the button waits for `onReadyForSpeech`
 with a haptic cue before switching to Stop, falling back to Hermes on
 failure when connected) or Hermes speech-to-text (streams live partials
 over `/api/audio/transcribe-stream` when the host supports it, falls back
-to uploading a 16 kHz WAV clip to `/api/audio/transcribe`, and uses RMS
-speech detection with a 10 s pause window and a 300 ms manual-stop tail).
+to uploading a 16 kHz WAV clip to `/api/audio/transcribe`, and uses level
+and pitch to detect speech with a 10 s pause window and a 300 ms manual-stop tail).
 A dictation on the phone's recognizer stops after an hour, a recording for
 Hermes after 30 minutes; one longer than ten minutes is uploaded in parts, cut
 in a pause, because Hermes takes at most 25 MB at a time. **Custom words** holds
@@ -2151,8 +2678,13 @@ up to 500 words or names of 100 characters.
 In hands-free assistant and Classic voice turns, Android (`VoiceTurn`) uses
 single-utterance low-latency endpointing (1.2 s silence, 1.5 s minimum length,
 no segmented hold, plus a client-side silence/end-of-speech settle guard so
-stalling on-device services finalize promptly), while Hermes waits for 1.25 s of
-silence. **Pause before sending**, under Settings > Voice > **Classic** for
+stalling on-device services finalize promptly), while Hermes waits for a 1.25 s
+pause in speech. Faint sounds after the last clear speech can add up to three
+seconds. Hermes can hear quieter voices even without live transcription.
+Whispers can be harder to detect. Background voices or music can still sound like speech. If the phone's
+recognizer stalls after getting ready, or Hermes stops updating live words
+for 12 seconds, Conduit finishes the turn with what it heard.
+**Pause before sending**, under Settings > Voice > **Classic** for
 Classic turns and under **Digital assistant** for the assistant, each with its
 own choice, replaces those timings with 3.5 s (Longer) or 5 s
 (Longest) on both engines; if Android's recognizer stops before that, the
@@ -2181,6 +2713,17 @@ chat and starts its voice conversation; closing the voice screen ends the
 call, and declining or missing is reported to the host so the chat's next
 turn hears about it. Conduit is **incoming-only**: it never places
 outgoing Telecom calls.
+
+An answered call opens with why Hermes rang: its reason, or how the job ended
+and what the chat's last reply said. A live voice says it in its own words;
+Classic reads it before it starts listening (Local Live uses Classic for these
+calls). A call about an approval or a question says what Hermes waits on and
+to answer it in the chat; it cannot take the answer by voice. While a call, or
+a voice conversation you started, is on, Conduit tells the host, which then
+does not ring over it. A host that does not take this at once is asked quickly
+up to 15 more times, then every 30 seconds. The host counts a ring as answered
+only within 60 seconds of placing it, so a very late answer can still be logged
+as missed.
 
 **Call a Bot** starts an in-app voice conversation with a chosen bot
 (without an outgoing Telecom call) from Assistant, automation apps, or
@@ -2246,7 +2789,7 @@ you are at, no coordinates), **Area** (neighbourhood and city, a position
 to about 1 km, distances to saved places), or **Precise** (the position as
 measured, with accuracy, plus distances). **Saved places** (up to 20;
 Home, Work, Gym, School, or Other) carry a private badge and a geofence
-radius you set with a slider. Host **retention** is yours to set: Latest
+radius you set with a slider, from 100 m to 2 km. Host **retention** is yours to set: Latest
 only, 24 hours, 7 days, 30 days, or 1 year. On Android a position is sent
 when you open Conduit or send a message; background saved-place arrival
 noticing is not built, but with location allowed "all the time" (asked
@@ -2265,7 +2808,7 @@ kind of shop. The host sends only search words, an intent (opportunity,
 errand, or arrival), and a walking circle and a driving circle (50 m to
 5 km, at most six watches) inside the sealed reply to a location batch.
 The phone searches Maps around itself, keeps the nearest few shops (saved
-places first; shops get at most ten of Android's hundred geofences), and
+places first; shops get at most twenty of Android's hundred geofences), and
 watches them with circles sized for how the phone is moving. The host
 hears only the shop's name, when you came near it, and the fix taken then.
 The shop's coordinates stay on the phone and are never sent. Being inside a
@@ -2273,7 +2816,7 @@ shop's circle when its watch starts does not count as walking past it.
 
 ### Health Connect (**Settings > Health**)
 
-Health data is read-only from Health Connect, per category group, only
+Sharing reads Health Connect data by category group, only
 after you turn sharing on and allow each group in Health Connect. Groups:
 Activity, Heart, Sleep, Workouts, Body, Vitals, Fitness, Mobility, Cycle,
 Symptoms, Hearing, Nutrition, and Other. Android supplies what Health
@@ -2289,6 +2832,10 @@ record events) has no Android source and is left out; Settings says which
 groups Android can actually send. **History** depth is 30 days (default),
 90 days, 1 year, or All; the first sync backfills back to that start, then
 sends recent windows and events (sleep stages, workouts) incrementally.
+Steps, distance, active energy, flights and heart rate go by the hour as well
+as by the day, for the whole of that history (a year of them takes about
+10 MB on the host). A long history can use up Health Connect's read quota;
+the next sync then goes on from where it stopped.
 
 Sync runs when Conduit opens (and on demand from Settings), at most once
 every 15 minutes unless forced. When Health Connect's background access
@@ -2312,7 +2859,8 @@ included. Because Android has no universal EventKit Reminders provider,
 Conduit keeps reminders in a private encrypted local store on the phone and
 syncs them under the same sealed schema (with a **Read only** option); view,
 complete, reopen, or delete them under **Saved reminders** in **Settings >
-Calendar & phone**.
+Calendar & phone**. Up to 20,000 events and 10,000 reminders are shared, in as
+many uploads as they need; the host keeps 2,000 characters of an item's notes.
 
 When Hermes proposes a change, Conduit syncs right after a tool call or turn
 ends and shows an app-wide confirmation card (**Add** / **Update** / **Delete**
@@ -2345,8 +2893,9 @@ before turning sharing on or requesting Android Contacts permissions):
   broadcast for Tasker / Modes & Routines. **Include with messages** enables
   compact status/Focus context on chat turns when the host advertises
   `phone-turn-status`.
-- **Alarms & timers (`phone-alarms`).** Lets Hermes read alarms Conduit set and
-  ask to set an alarm (fixed time or local `HH:MM` + optional weekly repeats),
+- **Alarms & timers (`phone-alarms`).** Lets Hermes read the alarms Conduit set (the
+  next 50, the most the host takes; later ones still ring) and ask to
+  set an alarm (fixed time or local `HH:MM` + optional weekly repeats),
   start a timer (5–86,400 s), or cancel a Conduit-managed alarm. Timers are
   delegated directly to Android's system Clock app via
   `AlarmClock.ACTION_SET_TIMER` (`com.android.alarm.permission.SET_ALARM`,
@@ -2365,9 +2914,9 @@ before turning sharing on or requesting Android Contacts permissions):
   card, and approved-change failures surface in an app-wide error banner as well
   as back to Hermes.
 - **Picked people & editable contacts (`phone-contacts`, `phone-contact-edits`).**
-  Lets you pick individual contacts via Android's system contact picker (reading
-  fields from the granted picker URI without bulk address-book access), add a
-  personal relation label (up to 40 chars), and badge matched people on chat
+  Lets you pick up to 200 individual contacts (the host's limit) via Android's
+  system contact picker (reading fields from the granted picker URI without
+  bulk address-book access), add a personal relation label (up to 40 chars), and badge matched people on chat
   contact cards (**In your contacts**). With `READ_CONTACTS`, Conduit refreshes
   picked contacts on sync and flags missing entries. With **Let Hermes edit
   contacts** + `WRITE_CONTACTS`, Hermes can propose adding, updating, or
@@ -2464,7 +3013,8 @@ for you (Android asks once for install permission; the system installer
 still confirms). Two channels: **Stable** follows the latest non-draft,
 non-prerelease release; **Pre-release** follows the highest SemVer among
 recent releases, so a newer stable is never hidden behind an older
-prerelease.
+prerelease. A pre-release tag written without a dot (`v0.3.1-rc2`, as this
+project tags them) is compared by its number, so rc10 is newer than rc9.
 
 - Checks run automatically when the main app opens and is unlocked, at most
   once every 6 hours, and manually via **Check for Updates** (never when
@@ -2487,7 +3037,7 @@ prerelease.
 ## Diagnostics
 
 **Settings > Server & help > Diagnostics** (also reachable while signed out under
-**Need help connecting?** on the sign-in screen) shows a 500-entry redacted
+**Need help connecting?** on the sign-in screen) shows a 1,000-entry redacted
 event log for troubleshooting without ADB, with **Copy**, **Save to file**,
 **Share**, and **Clear**.
 

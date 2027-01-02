@@ -153,7 +153,7 @@ class DashboardHttp(
     /** Persist each rotated dashboard session cookie (see [DashboardAuth.onCookiesRotated]). */
     private val onCookiesRotated: (suspend (AuthMode.CookieSession) -> Unit)? = null,
 ) {
-    private val base: String = DashboardUrl.normalize(baseUrl)
+    internal val base: String = DashboardUrl.normalize(baseUrl)
 
     private val client: OkHttpClient = client.newBuilder()
         .followRedirects(false)

@@ -1,17 +1,23 @@
 package app.conduit.android.launch
 
 import android.content.Context
+import androidx.health.connect.client.permission.HealthPermission
 import app.conduit.android.ConduitApp
 import app.conduit.android.data.AgentWidgetBinding
 import app.conduit.android.data.AgentWidgetBlock
+import app.conduit.android.data.AgentWidgetHealth
 import app.conduit.android.data.AgentWidgetLogic
 import app.conduit.android.data.AgentWidgetParse
 import app.conduit.android.data.AgentWidgetRecord
 import app.conduit.android.data.AgentWidgetStore
 import app.conduit.android.data.Connection
 import app.conduit.android.data.CronParse
+import app.conduit.android.data.PagesApi
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
+import app.conduit.android.health.HealthAvailability
+import app.conduit.android.health.HealthConnectSource
+import app.conduit.android.health.HealthController
 import app.conduit.android.net.SocketState
 import app.conduit.android.net.dashboardErrorMessage
 import app.conduit.android.net.runCatchingDashboard
@@ -19,6 +25,7 @@ import app.conduit.android.proto.Parse
 import app.conduit.android.proto.Role
 import app.conduit.android.proto.SilenceMarkers
 import java.io.IOException
+import java.time.ZoneId
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.CancellationException
@@ -206,45 +213,125 @@ object AgentWidgetRefresh {
             .build()
     }
 
-    /**
-     * Refreshes one widget, or (a periodic sweep, [widgetId] null) every
-     * placed widget whose own interval has passed. Widgets saved on another
-     * dashboard are left alone.
-     */
-    suspend fun refresh(context: Context, app: ConduitApp, widgetId: String? = null) {
+    internal suspend fun healthPermissions(context: Context): Set<String>? =
+        if (HealthController.readAvailability(context) == HealthAvailability.AVAILABLE)
+            HealthController.readGrantedPermissions(context) else null
+
+    internal suspend fun readHealth(
+        context: Context, record: AgentWidgetRecord, foreground: Boolean, permissions: Set<String>?,
+    ): AgentWidgetHealth {
+        val granted = permissions?.let { grants ->
+            record.spec.health.filterTo(mutableSetOf()) { HealthConnectSource.readPermission(it.metric) in grants }
+        }
+        val allowed = foreground || HealthPermission.PERMISSION_READ_HEALTH_DATA_IN_BACKGROUND in permissions.orEmpty()
+        val source = if (allowed && permissions != null) HealthConnectSource(context) else null
+        return AgentWidgetHealth.read(record, granted, source, System.currentTimeMillis(), ZoneId.systemDefault())
+    }
+
+    internal fun saveHealth(context: Context, record: AgentWidgetRecord, health: AgentWidgetHealth) {
+        AgentWidgetStore.update(context, record.id, record.nonce) { latest ->
+            if (latest.spec.health != record.spec.health || latest.spec.healthApps != record.spec.healthApps ||
+                latest.state.health != record.state.health) latest
+            else latest.copy(state = latest.state.copy(health = health))
+        }
+        AgentWidgetProvider.refreshRecord(context, record.id)
+    }
+
+    suspend fun refresh(
+        context: Context, app: ConduitApp, widgetId: String? = null, manual: Boolean = false,
+        online: Boolean = true, unlock: Boolean = false, nonce: String? = null, keepError: String? = null, pageOnly: Boolean = false,
+        local: suspend (AgentWidgetRecord) -> AgentWidgetHealth = {
+            readHealth(context, it, app.isMainAppInForeground(), healthPermissions(context))
+        },
+    ) {
+        // The tapped widget is gone: whatever has its id now hears nothing of this refresh.
+        fun replaced() = nonce != null && AgentWidgetStore.get(context, widgetId.orEmpty())?.nonce != nonce
+        if (replaced()) return
         try {
             val now = System.currentTimeMillis()
             val records = AgentWidgetStore.all(context).filter { record ->
-                if (widgetId != null) record.id == widgetId
-                else record.appWidgetId != null && AgentWidgetLogic.isDue(record.spec, record.state, now)
+                if (widgetId != null) record.id == widgetId && (nonce == null || record.nonce == nonce)
+                else record.placements.isNotEmpty()
             }
+            // Read every due local total before waiting on any dashboard.
             for (record in records) {
-                if (!owned(app, record)) continue
-                val result = resolve(context, app, record)
+                if (record.spec.health.isEmpty() || app.appLock.locked.value) continue
+                val previous = record.state.health
+                if (!manual && previous?.due(record.spec.refreshMinutes, now, ZoneId.systemDefault()) == false) continue
+                val health = rpcOrNull { local(record) } ?: continue
+                if (app.appLock.locked.value) return
+                saveHealth(context, record, health)
+            }
+            if (!online) return
+            for (record in records) {
+                val due = widgetId != null || AgentWidgetLogic.isDue(record.spec, record.state, now)
+                if (!due && record.state.reread == 0L) continue
+                // One that isn't due yet but owes its page a read after a save gets only that.
+                val readPageOnly = pageOnly || !due
+                // An edit can swap the page for a prompt before a queued page-only refresh runs.
+                if ((unlock || readPageOnly) && record.spec.binding !is AgentWidgetBinding.Page) continue
+                if (!canRefresh(app, record)) continue
+                val result = resolve(context, app, record, readPageOnly)
+                // Blocks a page-only refresh left out are still due when they were, and any error may be theirs.
+                val partial = readPageOnly && record.spec.blocks.any { source(it) != null }
                 // The dashboard may have switched, or the spec been edited, while
                 // we waited on the network: only commit to the record we resolved.
-                if (!owned(app, record)) continue
-                AgentWidgetStore.update(context, record.id, record.nonce) { latest ->
+                if (!canRefresh(app, record)) continue
+                val saved = AgentWidgetStore.update(context, record.id, record.nonce) { latest ->
                     if (latest.spec != record.spec || latest.dashboardId != record.dashboardId) return@update latest
+                    val data = result.data?.let { AgentWidgetLogic.keepOffers(latest, it) }
                     latest.copy(
                         state = latest.state.copy(
                             values = latest.state.values + result.values,
                             items = latest.state.items + result.items,
-                            data = result.data ?: latest.state.data,
-                            error = result.error,
-                            updatedAt = System.currentTimeMillis(),
+                            data = data ?: latest.state.data,
+                            // Not for a save that finished while the page was being read.
+                            reread = if (data != null && latest.state.reread == record.state.reread) 0L else latest.state.reread,
+                            hidden = if (data == null || latest.state.hidden.isEmpty()) latest.state.hidden else {
+                                val listed = AgentWidgetLogic.listedKeys(record.spec, data)
+                                latest.state.hidden.filter { (key, until) -> key in listed && until > now }
+                            },
+                            error = latest.state.error?.takeIf { it != record.state.error || it == keepError || partial } ?: result.error,
+                            updatedAt = if (result.error == null && !partial) System.currentTimeMillis() else latest.state.updatedAt,
+                            triedAt = if (partial) latest.state.triedAt else System.currentTimeMillis(),
                         ),
                     )
-                }
+                } ?: continue
+                if (saved.spec != record.spec) continue
                 AgentWidgetProvider.refreshRecord(context, record.id)
+                if (AgentWidgetPictures.fetch(context, app, saved, manual)) {
+                    AgentWidgetProvider.refreshRecord(context, saved.id)
+                }
             }
         } finally {
-            if (widgetId != null) AgentWidgetStore.noteRefreshFinished(widgetId)
+            if (widgetId != null && !replaced()) {
+                AgentWidgetStore.noteRefreshFinished(widgetId)
+                AgentWidgetJobService.refreshed(context.applicationContext, widgetId)
+            }
         }
     }
 
     internal fun owned(app: ConduitApp, record: AgentWidgetRecord): Boolean =
         AgentWidgetLogic.ownsDashboard(record.dashboardId, app.dashboardRegistry.activeId())
+
+    private fun canRefresh(app: ConduitApp, record: AgentWidgetRecord) =
+        owned(app, record) && (record.spec.binding !is AgentWidgetBinding.Page || !app.appLock.locked.value)
+
+    internal fun pageAccessError(app: ConduitApp, record: AgentWidgetRecord) =
+        if (app.dashboardRegistry.entry(record.dashboardId)?.signedIn != true) tr("Sign in to this widget's dashboard")
+        else tr("Switch to this widget's dashboard and profile")
+
+    internal fun pages(app: ConduitApp, record: AgentWidgetRecord, readOnly: Boolean = false): PagesApi? =
+        dashboard(app, record, readOnly)?.let { app.connection.pagesApi(record.profile, it) }
+
+    internal fun dashboard(app: ConduitApp, record: AgentWidgetRecord, readOnly: Boolean = false): String? {
+        val active = app.dashboardRegistry.active() ?: return null
+        if (app.appLock.locked.value || !active.signedIn || !AgentWidgetLogic.ownsDashboard(record.dashboardId, active.id) ||
+            (!readOnly && active.profile.ifBlank { "default" } != record.profile) ||
+            app.connection.savedCredentials()?.profile?.ifBlank { "default" } != active.profile.ifBlank { "default" }
+        ) return null
+        return active.baseUrl
+    }
 
     /** What one refresh found. A source that failed leaves its last values alone and says why in [error]. */
     private class Resolved {
@@ -260,7 +347,13 @@ object AgentWidgetRefresh {
         }
     }
 
-    private suspend fun resolve(context: Context, app: ConduitApp, record: AgentWidgetRecord): Resolved {
+    private fun source(block: AgentWidgetBlock): AgentWidgetBinding? = when (block) {
+        is AgentWidgetBlock.Text -> block.binding
+        is AgentWidgetBlock.ListBlock -> block.binding
+        else -> null
+    }
+
+    private suspend fun resolve(context: Context, app: ConduitApp, record: AgentWidgetRecord, pageOnly: Boolean): Resolved {
         val out = Resolved()
         suspend fun read(binding: AgentWidgetBinding, use: (String) -> Unit) {
             if (!owned(app, record)) return // the dashboard switched mid-refresh: no further requests
@@ -269,14 +362,14 @@ object AgentWidgetRefresh {
         }
         record.spec.binding?.let { binding ->
             val asked = (binding as? AgentWidgetBinding.Prompt)?.let { it.copy(prompt = AgentWidgetLogic.dataPrompt(record.spec, it.prompt)) }
-            read(asked ?: binding) { out.data = AgentWidgetParse.data(it) ?: throw IOException(tr("The answer didn't fit this widget. Refresh to try again.")) }
+            read(asked ?: binding) {
+                out.data = AgentWidgetParse.data(it)
+                    ?: throw IOException(tr("The answer didn't fit this widget. Refresh to try again."))
+            }
         }
+        if (pageOnly) return out
         for (block in record.spec.blocks) {
-            val binding = when (block) {
-                is AgentWidgetBlock.Text -> block.binding
-                is AgentWidgetBlock.ListBlock -> block.binding
-                else -> null
-            } ?: continue
+            val binding = source(block) ?: continue
             read(binding) { out.put(block, if (binding is AgentWidgetBinding.Url) urlText(it) else it) }
         }
         return out
@@ -296,6 +389,8 @@ object AgentWidgetRefresh {
                     ?.let { cronOutput(app.connection, it, binding.job, record.profile) }
             AgentWidgetBinding.Pulse -> pulseValue(app)
             is AgentWidgetBinding.Url -> urlBody(binding.url)
+            is AgentWidgetBinding.Page -> (pages(app, record, readOnly = true) ?: throw IOException(pageAccessError(app, record)))
+                .data(binding.page).let { AgentWidgetLogic.pageData(record.spec, it) }.toString()
             AgentWidgetBinding.Local -> null
         }
 

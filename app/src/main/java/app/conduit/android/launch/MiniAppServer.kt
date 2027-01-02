@@ -29,6 +29,7 @@ object MiniAppServer {
     private const val RELEASE_PORT = MiniAppWeb.PORT
     private const val DEBUG_PORT = MiniAppWeb.PORT + 1
     private const val ASK_TIMEOUT_MS = 110_000L
+    private const val ASK_PHOTOS_TIMEOUT_MS = 260_000L
     private const val CHROME = "com.android.chrome"
 
     private var http: MiniAppHttp? = null
@@ -46,18 +47,19 @@ object MiniAppServer {
         val port = port(app)
         val routes = MiniAppRoutes(
             port = port,
-            lookup = { MiniAppStore.get(app, it) },
+            lookup = { MiniAppStore.slot(app, it) },
             fallbackColor = { ConduitColors.Accent.toArgb() },
             icon = { record, size, _ -> png(MiniAppActivity.icon(record, size)) },
             insideOnly = { MiniAppAsk.guardedByAppLock(app, it) || MiniAppAsk.locked(app, it) },
-            ask = { record, prompt ->
+            ask = { record, prompt, images ->
                 runBlocking {
-                    withTimeoutOrNull(ASK_TIMEOUT_MS) { MiniAppAsk.answer(app, record, prompt, browser = true) }
+                    val timeout = if (images.isEmpty()) ASK_TIMEOUT_MS else ASK_PHOTOS_TIMEOUT_MS
+                    withTimeoutOrNull(timeout) { MiniAppAsk.answer(app, record, prompt, images, browser = true) }
                         ?: (false to tr("The agent didn't answer in time"))
                 }
             },
         )
-        val server = MiniAppHttp(port, routes::handle)
+        val server = MiniAppHttp(port, routes::handle).apply { refusal = routes::refusal }
         if (!server.start()) return false
         http = server
         return true

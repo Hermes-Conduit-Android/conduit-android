@@ -441,7 +441,7 @@ data class PhoneChangeFields(
                 dueMillis = dueText?.let(PhoneDates::parse), dueAllDay = obj.bool("due_all_day"), dueText = dueText,
                 priority = obj.int("priority"), listId = obj.string("list_id"), completed = obj.bool("completed"),
                 locationAlarmName = (obj["location_alarm"] as? JsonObject)?.string("name"),
-                label = nonEmpty("label", 60, trim = true), atMillis = obj.string("at")?.let(PhoneDates::parse),
+                label = nonEmpty("label", 80, trim = true), atMillis = obj.string("at")?.let(PhoneDates::parse),
                 time = obj.string("time")?.let(PhoneClockTime::parse), repeats = repeats, seconds = obj.int("seconds"),
                 shortcut = nonEmpty("shortcut", 100, trim = true), input = nonEmpty("input", 4_000),
                 personName = nonEmpty("name", 120), contact = PhoneContactEdit.fromJson(obj),
@@ -477,13 +477,18 @@ data class PhoneAutoAdded(
 data class PhoneChangeFailure(val id: String, val message: String)
 
 object PhoneSyncLimits {
-    const val MAX_EVENTS = 4_000
-    const val MAX_REMINDERS = 1_000
+    /** Only against a calendar gone wrong: a longer list goes in parts ([BATCH_ITEMS]), and the host has no total. */
+    const val MAX_EVENTS = 20_000
+    const val MAX_REMINDERS = 10_000
+
+    /** The host cuts longer notes (phone_store's MAX_NOTES_CHARS) and leaves out an item with a longer link (MAX_URL_CHARS). */
     const val NOTES_CHARS = 2_000
     const val URL_CHARS = 1_000
     const val COMPLETED_REMINDER_DAYS = 14
     const val FULL_SYNC_INTERVAL_MS = 24L * 3_600_000L
     const val STATUS_REFRESH_MS = 15L * 60_000L
+
+    /** The most one upload holds: phone_store's MAX_ITEMS, and JSON that stays under the host's 4 MiB once sealed. */
     const val BATCH_ITEMS = 5_000
     const val BATCH_BYTES = 3_000_000
     const val CARD_APPROVAL_WINDOW_MS = 15L * 60_000L

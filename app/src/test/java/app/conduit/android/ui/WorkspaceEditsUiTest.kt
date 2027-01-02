@@ -18,6 +18,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -126,8 +127,11 @@ class WorkspaceEditsUiTest {
         finishPicking("b.txt", "c.txt")
         compose.waitUntil(10_000) { compose.waitForIdle(); host.posts.size == 1 }
         compose.onNodeWithText("1 of 2").assertExists()
+        val before = host.gets.count { it == "recent" }
         compose.activityRule.scenario.recreate()
         show(waitFor = "Uploading files…")
+        // The new screen reads the folder too. Wait for that, so it isn't counted as the upload's read.
+        compose.waitUntil(10_000) { compose.waitForIdle(); host.gets.count { it == "recent" } > before }
         compose.runOnUiThread { (ShadowDialog.getLatestDialog() as ComponentDialog).onBackPressedDispatcher.onBackPressed() }
         compose.onNodeWithText("Stop").assertExists()
         val reads = host.gets.count { it == "recent" }
@@ -164,6 +168,9 @@ class WorkspaceEditsUiTest {
         compose.onNodeWithText(action).performClick()
     }
 
+    /** The editor's text; the search behind it is a field too. */
+    private val editor = hasSetTextAction() and hasContentDescription("a.txt")
+
     private fun openEditor() {
         compose.onNodeWithText("a.txt").performClick()
         compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription("Edit").fetchSemanticsNodes().isNotEmpty() }
@@ -199,7 +206,7 @@ class WorkspaceEditsUiTest {
         host.put("/w/a.txt", "one")
         show()
         openEditor()
-        compose.onNode(hasSetTextAction()).performTextInput("new ")
+        compose.onNode(editor).performTextInput("new ")
         compose.runOnUiThread { (ShadowDialog.getLatestDialog() as ComponentDialog).onBackPressedDispatcher.onBackPressed() }
         waitForText("Discard unsaved changes?")
         compose.onNodeWithText("Keep Editing").performClick()
@@ -433,7 +440,7 @@ class WorkspaceEditsUiTest {
         host.put("/w/a.txt", "hello")
         show()
         openEditor()
-        compose.onNode(hasSetTextAction()).performTextInput("mine ")
+        compose.onNode(editor).performTextInput("mine ")
         host.put("/w/a.txt", "hello\nfrom the host")
         compose.onNodeWithText("Save").performClick()
         waitForText("Replace It")
@@ -465,7 +472,7 @@ class WorkspaceEditsUiTest {
         host.put("/w/a.txt", "one")
         show()
         openEditor()
-        compose.onNode(hasSetTextAction()).performTextInput("draft ")
+        compose.onNode(editor).performTextInput("draft ")
         compose.activityRule.scenario.recreate()
         show(waitFor = "draft ")
         compose.onNodeWithText("Save").performClick()

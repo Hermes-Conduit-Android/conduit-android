@@ -24,7 +24,7 @@ import java.io.ByteArrayOutputStream
  * on "Listening" with a flat level forever, which is exactly the bug.
  */
 class PcmRecorder(
-    private val onLevel: (Float) -> Unit = {},
+    private val onLevel: ((Float, Float?) -> Unit)? = null,
     /** Each slice as it is read (for Hermes' live transcription socket). */
     private val onChunk: (ByteArray) -> Unit = {},
     /**
@@ -36,6 +36,10 @@ class PcmRecorder(
     private val onDeadInput: () -> Unit = {},
     /** True during an active VoIP/Telecom call so `VOICE_COMMUNICATION` is tried first. */
     private val preferCommunication: Boolean = false,
+    /** The audio session of each recording, before it starts. */
+    private val onOpening: (Int) -> Unit = {},
+    /** Off: only [onChunk] gets the sound, nothing is kept and there is no limit. */
+    private val keepsAudio: Boolean = true,
 ) {
     private val sources: List<Int> = MicInputPolicy.sources(preferCommunication)
     private val capture = ActiveCapture<AudioRecord> {
@@ -93,6 +97,7 @@ class PcmRecorder(
             r.release()
             return null
         }
+        onOpening(r.audioSessionId)
         try {
             r.startRecording()
         } catch (e: Exception) {
@@ -108,6 +113,7 @@ class PcmRecorder(
         var index = startIndex
         var attemptStartedAt = System.currentTimeMillis()
         var sawAudio = false
+        var lastReadAt = attemptStartedAt
         while (capture.isRunning) {
             val r = capture.current() ?: return
             val n = try {
@@ -116,11 +122,14 @@ class PcmRecorder(
                 -1
             }
             if (!capture.isRunning) return
+            // It worked and then broke: without this, the loop would go on without a sound.
+            if (n <= 0 && sawAudio && System.currentTimeMillis() - lastReadAt >= MicInputPolicy.DEAD_INPUT_MILLIS) { reportDeadInput(); return }
             if (n > 0) {
+                lastReadAt = System.currentTimeMillis()
                 val level = rmsLevel(buffer, n)
                 if (level >= MicInputPolicy.MIN_ACTIVE_LEVEL) sawAudio = true
-                synchronized(out) { out.write(buffer, n) }
-                onLevel(level)
+                if (keepsAudio) synchronized(out) { out.write(buffer, n) }
+                onLevel?.invoke(level, pitchStrength(buffer, n))
                 onChunk(buffer.copyOf(n))
                 if (synchronized(out) { out.size } >= limit) {
                     capture.markStopped()
@@ -181,6 +190,44 @@ class PcmRecorder(
         /** Half an hour, 58 MB of audio. iOS stops after 15 minutes (`VoiceMessageRecorder.maximumDuration`). */
         const val MAXIMUM_SECONDS = 30 * 60
         private const val RMS_GAIN = 1.4f
+
+        /**
+         * Voiced sounds repeat at the pitch period (about 2.5–14 ms).
+         * Measure normalized autocorrelation in 25 ms frames. A tone still
+         * repeating after 40–58 ms is weak evidence, typical of music or motors.
+         */
+        internal fun pitchStrength(buffer: ByteArray, n: Int): Float? {
+            // Sum groups of four samples to work at 4 kHz. The difference
+            // between groups removes DC and reduces low frequency rumble.
+            val signal = FloatArray(n / 8)
+            var previous = 0
+            for (i in signal.indices) {
+                var sum = 0
+                for (j in i * 8 until i * 8 + 8 step 2) {
+                    sum += (buffer[j].toInt() and 255) or (buffer[j + 1].toInt() shl 8)
+                }
+                signal[i] = (sum - previous).toFloat()
+                previous = sum
+            }
+            fun strength(start: Int, end: Int, lags: IntRange): Float {
+                var best = 0f
+                for (lag in lags) {
+                    var product = 0f
+                    var energy = 0f
+                    for (i in start until end - lag) {
+                        val x = signal[i]
+                        val y = signal[i + lag]
+                        product += x * y
+                        energy += x * x + y * y
+                    }
+                    if (energy > 0) best = maxOf(best, 2 * product / energy)
+                }
+                return best
+            }
+            if (signal.size < 100 || (1 until signal.size).all { signal[it] == 0f }) return null
+            val pitch = (0..signal.size - 100 step 100).maxOf { strength(it, it + 100, 10..55) }
+            return if (pitch >= 0.68f && strength(0, signal.size, 160..230) > 0.4f) 0.55f else pitch
+        }
 
         /** Normalized 0..1 RMS level for a PCM16 little-endian audio slice (rejects single-sample clicks). */
         internal fun rmsLevel(buffer: ByteArray, n: Int): Float {

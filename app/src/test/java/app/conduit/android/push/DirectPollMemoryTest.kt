@@ -37,6 +37,17 @@ class DirectPollMemoryTest {
     }
 
     @Test
+    fun `a waiting approval is not announced again after a thousand other alerts`() {
+        val store = InMemoryPushStore()
+        val memory = DirectPollMemory(store)
+        assertTrue(memory.claim("wait:default:1"))
+        repeat(1_000) { memory.claim("reply:default:$it") }
+
+        assertFalse(memory.claim("wait:default:1"))
+        assertFalse(DirectPollMemory(store).claim("wait:default:1"))
+    }
+
+    @Test
     fun `persisted ids survive fresh memory instance across process restart`() {
         val store = InMemoryPushStore()
         val firstRun = DirectPollMemory(store = store, maxKeys = 16)

@@ -223,6 +223,7 @@
     <string name="l_130cd7fe3334" formatted="false">"Classica"</string>
     <string name="l_1334c9d08928" formatted="false">"Dagli un nome."</string>
     <string name="l_134635e9a2a6" formatted="false">"Apri Impostazioni"</string>
+    <string name="l_135f43bec2db" formatted="false">"Cerca nei nomi e nei file"</string>
     <string name="l_1360785dad8f" formatted="false">"Impossibile aggiornare lo stato di lettura."</string>
     <string name="l_1381dda8fa96" formatted="false">"Urgente"</string>
     <string name="l_138e6f651929" formatted="false">"%s non gli scriverà né lo fermerà. Tu puoi ancora farlo."</string>
@@ -232,6 +233,9 @@
     <string name="l_13c070d9c1de" formatted="false">"Immagine Daytona"</string>
     <string name="l_13d11abaa7f2" formatted="false">"Puoi accedere alla dashboard di Hermes."</string>
     <string name="l_13eb268f942a" formatted="false">"Pulse dimentica le scadenze che ha conservato dalla tua Casella Comandi."</string>
+    <string name="l_13f84887c9e6_many" formatted="false">"Altri %s"</string>
+    <string name="l_13f84887c9e6_one" formatted="false">"Ancora %s"</string>
+    <string name="l_13f84887c9e6_other" formatted="false">"Altri %s"</string>
     <string name="l_13ff188c9be1" formatted="false">"Risponde Hermes"</string>
     <string name="l_1405ef01d206" formatted="false">"Ciò che %s ha indicato nell’elenco dei bot di avere, tenere aggiornato o poter procurare, così gli altri tuoi bot sanno di chiederlo a lui. Solo titoli, brevi descrizioni e posizioni, mai i contenuti."</string>
     <string name="l_142c6b7d32ef" formatted="false">"Rimuovere tutti i criteri?"</string>
@@ -396,6 +400,7 @@
     <string name="l_20716e9262a7" formatted="false">"In uso"</string>
     <string name="l_207330c5b99d" formatted="false">"In pausa: accedi di nuovo a questa dashboard. La posizione viene inviata di nuovo quando apri Conduit."</string>
     <string name="l_207f8ed67257" formatted="false">"Se rifiuti o perdi una chiamata, Hermes lo saprà la prossima volta che scrivi in quella chat."</string>
+    <string name="l_208d0a01b5be" formatted="false">"Impossibile cercare in questa cartella"</string>
     <string name="l_20c0143ac2ee" formatted="false">"Grok Live non è disponibile su questo server Hermes."</string>
     <string name="l_20c7c5522fc2" formatted="false">"Pronto"</string>
     <string name="l_20ccbc66c1be" formatted="false">"Creativo"</string>
@@ -435,6 +440,7 @@
     <string name="l_24ba548bd546" formatted="false">"Hermes vuole impostare una sveglia"</string>
     <string name="l_24e60d9e7c31" formatted="false">"Chiedi a Hermes di configurare Tailscale Serve"</string>
     <string name="l_24f096b221f9" formatted="false">"Invio"</string>
+    <string name="l_251b7c20598c" formatted="false">"Alcune cartelle contengono più di quanto Conduit elenchi. La ricerca trova il resto."</string>
     <string name="l_252c2cefded7" formatted="false">"Riordina chat fissate"</string>
     <string name="l_25793d61860f" formatted="false">"Hermes può chiedere di aggiungere eventi, ma non può leggere il tuo calendario."</string>
     <string name="l_25911d48e023" formatted="false">"Mostra altro"</string>
@@ -547,6 +553,7 @@
     <string name="l_2eb67a6d3ffe" formatted="false">"Nessuna notifica al mattino"</string>
     <string name="l_2eba6a03b89a" formatted="false">"Non fissare"</string>
     <string name="l_2edf5461af4b" formatted="false">"Hermes non ha avviato GPT-Live con l'abbonamento ChatGPT, quindi Conduit non si è connesso."</string>
+    <string name="l_2eefc5d171b5" formatted="false">"Ciao, sono Hermes."</string>
     <string name="l_2f077421dd1f" formatted="false">"Pagina live"</string>
     <string name="l_2f282dabaa38" formatted="false">"Fatti che ogni membro dovrebbe tenere a mente"</string>
     <string name="l_2f2e89d6027c" formatted="false">"Aggiorna Hermes per sfogliare e installare skill dall'hub."</string>
@@ -773,6 +780,7 @@
     <string name="l_42b8cf9a7958" formatted="false">"Gestisci categorie…"</string>
     <string name="l_42bfbac9bcd2" formatted="false">"Chat silenziata"</string>
     <string name="l_4306fa4ff894" formatted="false">"Inserisci il codice di sicurezza."</string>
+    <string name="l_430f0bf7fffd" formatted="false">"Nessun risultato in questa cartella."</string>
     <string name="l_43182644bba4" formatted="false">"Notato su %s"</string>
     <string name="l_4321629840a1" formatted="false">"Segnato come fatto"</string>
     <string name="l_434dddc1ba0e" formatted="false">"In calo da %s, meglio"</string>
@@ -1138,6 +1146,7 @@
     <string name="l_624eff69f51a" formatted="false">"Installa sull’host"</string>
     <string name="l_628eea4682a0" formatted="false">"Assicurati che la dashboard Hermes sia raggiungibile dagli altri dispositivi della mia rete locale, poi dimmi l'indirizzo IP locale del computer e la porta della dashboard che devo usare con Hermes Conduit. Mantieni attiva l'autenticazione della dashboard."</string>
     <string name="l_6290c66216c7" formatted="false">"Alla mano"</string>
+    <string name="l_629f6aa6f17c" formatted="false">"Riga %s: %s"</string>
     <string name="l_62cd1b05ab6c" formatted="false">"Piano ChatGPT"</string>
     <string name="l_62ddaf7e7e90" formatted="false">"Risposte vocali"</string>
     <string name="l_62f521bd2a7b" formatted="false">"Addebitare GPT-Live sulla chiave API?"</string>
@@ -1215,6 +1224,7 @@
     <string name="l_6a6fee240369" formatted="false">"Impossibile leggere la risposta dell'host. Aggiorna il plugin Conduit e riprova."</string>
     <string name="l_6a72085653e4" formatted="false">"Tutti"</string>
     <string name="l_6a76cd5e945e" formatted="false">"Ogni ora"</string>
+    <string name="l_6a7fdfe51ab8" formatted="false">"Ciao, sono %s."</string>
     <string name="l_6a978bb57a60" formatted="false">"Il tuo job è finito."</string>
     <string name="l_6a9f6c3fff95" formatted="false">"superato"</string>
     <string name="l_6ab595175cff" formatted="false">"La risposta di accesso non ha superato il controllo di sicurezza."</string>
@@ -2104,6 +2114,7 @@
     <string name="l_b6a01386da83" formatted="false">"Impossibile aggiungerlo"</string>
     <string name="l_b6ab930408a8" formatted="false">"Ancora niente. Valuta le schede di Pulse e ciò che impara comparirà qui."</string>
     <string name="l_b6af315d7b7b" formatted="false">"Sta usando la tua casa smart"</string>
+    <string name="l_b6b4d0fa2062" formatted="false">"Aggiorna il plugin Conduit sull’host Hermes per cercare in questa cartella e creare, spostare o eliminare file qui. Puoi aggiornarlo da Impostazioni › Plugin Conduit."</string>
     <string name="l_b6bd42e4e730" formatted="false">"In corso"</string>
     <string name="l_b6e985f3d2f8" formatted="false">"Numero massimo di righe che Hermes legge da un file in una volta."</string>
     <string name="l_b71314adf1d5" formatted="false">"Hermes non può usare uno strumento disattivato."</string>
@@ -2259,6 +2270,7 @@
     <string name="l_c551e6cf17a5" formatted="false">"Consenti una volta"</string>
     <string name="l_c570dadef53d" formatted="false">"Chiedi a Hermes i dati di connessione"</string>
     <string name="l_c5847eed288a" formatted="false">"Slug della bacheca non valido: usa da 1 a 64 lettere minuscole o numeri con trattini o trattini bassi."</string>
+    <string name="l_c59a938fcc74" formatted="false">"%s · %s"</string>
     <string name="l_c5a6e005088e" formatted="false">"Due di questi bot userebbero lo stesso @nome. Rinomina il titolo di uno dei bot, poi riprova."</string>
     <string name="l_c5aa340f7ece" formatted="false">"Arrotondato"</string>
     <string name="l_c5f6ecb89af0" formatted="false">"Inviato a %s"</string>
@@ -2486,6 +2498,7 @@
     <string name="l_d94dfbe57732" formatted="false">"Mostra meno"</string>
     <string name="l_d94e7bf80c85" formatted="false">"Hai detto che lo sapevi già"</string>
     <string name="l_d962169fedab" formatted="false">"Questa approvazione non è più attiva."</string>
+    <string name="l_d97d1ee339e4" formatted="false">"Mostra"</string>
     <string name="l_d985c9693aea" formatted="false">"Aiuto e privacy"</string>
     <string name="l_d999aeb0545f" formatted="false">"Risolti"</string>
     <string name="l_d99c1d067fbf" formatted="false">"In pausa: l'host ha rifiutato i dati di posizione (%s)."</string>
@@ -2721,6 +2734,7 @@
     <string name="l_ed642ee377f9" formatted="false">"Gestori di password"</string>
     <string name="l_ed73a79fbd35" formatted="false">"Inserisci il numero della carta."</string>
     <string name="l_ed7acbbe5b24" formatted="false">"Questo feed non esiste più sul suo host."</string>
+    <string name="l_ed7bcd65fe83" formatted="false">"Nei file"</string>
     <string name="l_ed89630c4cb5" formatted="false">"Conduit invia i dati di salute che hai scelto al profilo %1$s su %2$s, con crittografia end-to-end. Non passano mai dal relay delle notifiche di Conduit e lo sviluppatore di Conduit non può vederli."</string>
     <string name="l_ed9b6e3eb7af" formatted="false">"Dopo un riavvio"</string>
     <string name="l_eda498e89212_many" formatted="false">"Mostra tutte le %s di righe"</string>
@@ -2828,6 +2842,7 @@
     <string name="l_f73f025515df" formatted="false">"Le passkey non funzionano qui"</string>
     <string name="l_f7810b2678d7" formatted="false">"Non pertinente"</string>
     <string name="l_f7866a2e4153" formatted="false">"Pulse mi ha ricordato: %s\n\nOccupiamocene ora."</string>
+    <string name="l_f7e1c7528abc" formatted="false">"Vengono mostrati i primi risultati. Cerca qualcosa di più specifico per trovare il resto."</string>
     <string name="l_f7f1997c6cd1" formatted="false">"Sessione"</string>
     <string name="l_f83cc9942f62" formatted="false">"Silenzia microfono"</string>
     <string name="l_f8492cc1deac" formatted="false">"Accedi"</string>
