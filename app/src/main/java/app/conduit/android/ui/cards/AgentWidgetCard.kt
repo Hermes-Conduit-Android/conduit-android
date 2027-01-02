@@ -125,7 +125,8 @@ fun AgentWidgetCard(spec: AgentWidgetSpec, cardKey: String? = null, dashboardId:
         pinRequested = canPin(context) &&
             run {
                 if (!another) AgentWidgetStore.setPendingPin(context, saved.id)
-                manager.requestPinAppWidget(provider, null, AgentWidgetProvider.pinCallback(context, saved.id, saved.nonce))
+                manager.requestPinAppWidget(provider, AgentWidgetProvider.pinExtras(context, saved),
+                    AgentWidgetProvider.pinCallback(context, saved.id, saved.nonce))
             }
         if (!pinRequested) {
             Toast.makeText(context, tr("Pin the Conduit widget from your launcher"), Toast.LENGTH_LONG).show()
@@ -277,7 +278,7 @@ private fun PreviewBlocks(spec: AgentWidgetSpec, state: AgentWidgetState) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         for (block in AgentWidgetLogic.filled(spec, state.data ?: spec.data).blocks) {
             when (block) {
-                is AgentWidgetBlock.Repeat -> continue
+                is AgentWidgetBlock.Repeat, is AgentWidgetBlock.Badge, is AgentWidgetBlock.Countdown -> continue
                 is AgentWidgetBlock.Text -> PreviewText(block.label, AgentWidgetLogic.textValue(block, state).ifBlank { "…" })
                 is AgentWidgetBlock.ListBlock -> PreviewText(block.label, AgentWidgetLogic.listText(block, state).ifBlank { "…" })
                 is AgentWidgetBlock.Stat -> PreviewStat(block)

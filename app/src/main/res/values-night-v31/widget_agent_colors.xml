@@ -9,5 +9,6 @@
     <color name="widget_agent_accent">@android:color/system_accent1_200</color>
     <color name="widget_agent_fill">@android:color/system_accent2_700</color>
     <color name="widget_agent_good">#FF61CD80</color>
+    <color name="widget_agent_warn">@color/widget_agent_old</color>
     <color name="widget_agent_bad">#FFFF453A</color>
 </resources>

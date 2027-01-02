@@ -30,11 +30,13 @@ internal object AgentWidgetGuidance {
             4. {"kind":"url","url":"https://..."} reads public JSON without credentials or redirects (first ${Limits.MAX_DATA} bytes). All urls must be literal HTTP(S), up to ${Limits.MAX_URL} chars.
             Last resort: {"kind":"prompt","prompt":"..."} calls you every refresh. Refreshes and taps otherwise make no agent calls except explicit prompts. Prompts up to ${Limits.MAX_PROMPT} chars. Limit ${AgentWidgetLogic.DAILY_CALL_CAP} calls per widget per day including edits.
 
-            Each block has type. label, delta, goal, placeholder and progress labels up to ${Limits.MAX_LABEL}, caption ${Limits.MAX_CAPTION}, unit ${Limits.MAX_UNIT} chars.
+            Each block has type. label, delta, goal, placeholder, badge text and progress labels up to ${Limits.MAX_LABEL}, caption ${Limits.MAX_CAPTION}, unit ${Limits.MAX_UNIT} chars.
             text: label, value (${Limits.MAX_VALUE}), optional style "headline" (large serif), "quote" (serif italic in colors.quote) or a path to one.
             list: label, items array or path, bullets (default true), ${Limits.MAX_ITEMS} lines of ${Limits.MAX_ITEM_LENGTH} chars. text and list may have their own plain binding (cron, url, prompt, pulse for top story, local for device state).
             stat: label, value (number or string, ${Limits.MAX_LABEL}), unit, delta, delta_good ("up" or "down"), caption.
             progress: label, value (0 to 1), start_label, end_label, caption. Both stat and progress can use empty (text or path, ${Limits.MAX_VALUE}) instead of value and caption for missing/null.
+            badge: text naming the state, tone "good", "warn" or "bad".
+            countdown: label, date (YYYY-MM-DD or ISO with offset), style "headline".
             chart: label, goal, caption, series (up to ${Limits.MAX_SERIES}), each with points (last ${Limits.MAX_POINTS} numbers, null for gaps) and style "line" or "dots".
             counter: label, unit, value (0 to ${AgentWidgetLogic.MAX_COUNT}), step (1 to ${Limits.MAX_STEP}). input: placeholder, opens settings to ask you.
             button: label, optional primary true for accent, action with kind "refresh", "open" (+url), "prompt" (+prompt) or "page". For prompt or page add confirm (${Limits.MAX_CONFIRM} chars) for a second tap within ${AgentWidgetLogic.CONFIRM_WINDOW_MS / 1000}s.
@@ -48,28 +50,27 @@ internal object AgentWidgetGuidance {
             beside:true joins the preceding line (up to ${AgentWidgetProvider.MAX_COLUMNS}, never repeat). side:"right" uses the second half from ${AgentWidgetProvider.WIDE}dp, otherwise list order. place:"bottom" anchors the foot. side:"auto" moves from the second foot to an empty first foot. width ${Limits.MIN_WIDTH} to 100 percent. colors: background, text, button, accent, quote as #RRGGBB.
             pictures maps up to ${Limits.MAX_PICTURES} names to literal dashboard file paths (absolute or ~/, ${Limits.MAX_FILE_PATH} chars, PNG/JPEG/WebP, ${AgentWidgetPictures.MAX_BYTES / 1048576} MiB and ${AgentWidgetPictures.MAX_EDGE}px per edge max). They are cached for a day, so give a changed picture a new file name. picture takes a name or path to a name. picture_wide overrides it from ${AgentWidgetProvider.WIDE}dp. On text, stat or progress use a decorative icon (up to ${AgentWidgetPictures.ICON_DP}dp): {"picture":"walk","frames":11,"value":"$.health.steps","max":10000}. Use a literal name, number or path and 1 to ${Limits.MAX_FRAMES} horizontal frames (default 1). Clamp the zero-based frame number. With positive max use floor(value*(frames-1)/max). Missing value hides icon. It replaces a progress bar.
 
-            Example for York. Save york.py:
+            Example. Save york.py:
             import json, time, urllib.request
             url = "https://api.open-meteo.com/v1/forecast?latitude=53.96&longitude=-1.08&timezone=auto&forecast_days=1&current=temperature_2m&daily=precipitation_probability_max"
             data = {}
             try:
-                with urllib.request.urlopen(url, timeout=10) as r:
-                    w = json.load(r)
+                w = json.load(urllib.request.urlopen(url, timeout=10))
                 t, rain = w["current"]["temperature_2m"], w["daily"]["precipitation_probability_max"][0]
                 if None not in (t, rain):
                     data = dict(weather=f"{round(t)}°C", rain=f"rain {rain}%", checked_at=int(time.time()))
-            except (OSError, ValueError, LookupError, TypeError):
+            except Exception:
                 pass
             print(json.dumps(data))
 
-            Schedule and test it:
-            cronjob(action="create",name="York weather",schedule="every 30m",script="york.py",no_agent=True,deliver="local")
-            Prefer the returned job_id. Test with:
+            Schedule it:
+            cronjob(action="create",name="York",schedule="every 30m",script="york.py",no_agent=True,deliver="local")
+            Test with the returned job_id:
             cronjob(action="run",job_id=job_id)
             Sample output: {"weather":"12°C","rain":"rain 20%","checked_at":1780000000}
             Use the real job id and data.
             ```${AgentWidgetSpec.FENCE_LANGUAGE}
-            {"id":"york","title":"York","health":["steps"],"binding":{"kind":"cron","job":"abc123"},"data":{"weather":"12°C","rain":"rain 20%","checked_at":1780000000},"max_age":{"time":"$.checked_at"},"blocks":[{"type":"stat","label":"Steps","value":"$.health.steps","empty":"No steps yet"},{"type":"stat","label":"Weather","value":"$.weather","caption":"$.rain","empty":"Weather unavailable"}]}
+            {"id":"york","title":"York","health":["steps"],"binding":{"kind":"cron","job":"abc"},"data":{"weather":"12°C","rain":"rain 20%","checked_at":1780000000},"max_age":{"time":"$.checked_at"},"blocks":[{"type":"stat","label":"Steps","value":"$.health.steps","empty":"No steps"},{"type":"stat","label":"Weather","value":"$.weather","caption":"$.rain","empty":"No data"}]}
             ```
             """.trimIndent(),
         )
