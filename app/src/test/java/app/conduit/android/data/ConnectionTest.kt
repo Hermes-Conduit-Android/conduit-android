@@ -2828,7 +2828,7 @@ class ConnectionTest {
         val openGen = conn.openSocketGeneration(baseUrl())
 
         val refused = runCatching { conn.resume("stored-missing") }.exceptionOrNull()
-        assertTrue(refused is RpcError && TapChat.isNotFound(refused as RpcError))
+        assertTrue(refused is RpcError && TapChat.isNotFound(refused))
         delay(100)
         assertEquals(SocketState.Open, conn.state.value)
         assertEquals(openGen, conn.openSocketGeneration(baseUrl()))
@@ -2837,6 +2837,117 @@ class ConnectionTest {
         val gated = runCatching { conn.send("stored-missing", "hello") }.exceptionOrNull()
         assertTrue(gated is IOException)
         assertEquals(0, ws.jsonFrames.count { it["method"]?.jsonPrimitive?.contentOrNull == "prompt.submit" })
+    }
+
+    @Test
+    fun `a first resume in flight gates prompt submit until its answer confirms the socket`() = runBlocking {
+        val held = Channel<JsonObject>(Channel.UNLIMITED)
+        val listener = FakeServer { frame ->
+            val id = frame["id"] ?: return@FakeServer null
+            when (frame["method"]?.jsonPrimitive?.contentOrNull) {
+                "session.resume" -> null.also { held.trySend(frame) }
+                else -> autoRespond()(frame)
+            }
+        }
+        enqueueWs(listener)
+        val conn = connection(delays = { 10 })
+        conn.signIn(tokenCreds())
+
+        val resumeJob = async { conn.resume("stored-1") }
+        val resumeFrame = withTimeout(5_000) { held.receive() }
+        val gated = runCatching { conn.send("stored-1", "hello") }.exceptionOrNull()
+        assertTrue("Expected retryable gate, got $gated", gated is RpcSocketClosedException)
+        assertEquals(0, listener.jsonFrames.count { it["method"]?.jsonPrimitive?.contentOrNull == "prompt.submit" })
+
+        listener.awaitSocket().send(
+            """{"jsonrpc":"2.0","id":${resumeFrame["id"]},"result":{"session_id":"live-1","resumed":"stored-1","running":false,"subscription_id":"sub-1"}}""",
+        )
+        resumeJob.await()
+        conn.send("stored-1", "hello")
+        assertEquals(1, listener.jsonFrames.count { it["method"]?.jsonPrimitive?.contentOrNull == "prompt.submit" })
+    }
+
+    @Test
+    fun `a blank subscription id after a subscription refusal never confirms or resets recovery`() = runBlocking {
+        DiagLog.clear()
+        val sockets = (1..3).map { index ->
+            FakeServer { frame ->
+                val id = frame["id"] ?: return@FakeServer null
+                when (frame["method"]?.jsonPrimitive?.contentOrNull) {
+                    "session.resume" ->
+                        """{"jsonrpc":"2.0","id":$id,"result":{"session_id":"live-$index","resumed":"stored1","running":false}}"""
+                    "prompt.submit" ->
+                        """{"jsonrpc":"2.0","id":$id,"error":{"code":4030,"message":"permission_denied","data":{"reason":"permission_denied","field":"subscription","detail":"resume required"}}}"""
+                    else -> """{"jsonrpc":"2.0","id":$id,"result":{}}"""
+                }
+            }
+        }
+        sockets.forEach { enqueueWs(it) }
+        val conn = connection(delays = { 10 })
+        conn.signIn(tokenCreds())
+        // A legacy gateway that never refused a subscription may omit the handle.
+        conn.resume("stored1")
+        val reconnect1 = async(start = CoroutineStart.UNDISPATCHED) { conn.reconnected.first() }
+        val refused = runCatching { conn.send("stored1", "hello") }.exceptionOrNull()
+        assertTrue(refused is RpcError && refused.code == 4030)
+        withTimeout(5_000) { reconnect1.await() }
+
+        val reconnect2 = async(start = CoroutineStart.UNDISPATCHED) { conn.reconnected.first() }
+        val second = runCatching { conn.resume("stored1") }.exceptionOrNull()
+        assertTrue("Expected unconfirmed refusal, got $second", second is IOException && second !is RpcSocketClosedException)
+        withTimeout(5_000) { reconnect2.await() }
+
+        val third = runCatching { conn.resume("stored1") }.exceptionOrNull()
+        assertTrue("Expected unconfirmed refusal, got $third", third is IOException && third !is RpcSocketClosedException)
+        delay(100)
+        assertEquals(SocketState.Open, conn.state.value)
+
+        val submits = sockets.sumOf { s -> s.jsonFrames.count { it["method"]?.jsonPrimitive?.contentOrNull == "prompt.submit" } }
+        assertEquals(1, submits)
+        val gated = runCatching { conn.send("stored1", "hello") }.exceptionOrNull()
+        assertTrue("Expected retryable fast failure, got $gated", gated is IOException && gated !is RpcSocketClosedException)
+        assertEquals(submits, sockets.sumOf { s -> s.jsonFrames.count { it["method"]?.jsonPrimitive?.contentOrNull == "prompt.submit" } })
+
+        val diag = DiagLog.entries.value.joinToString("\n") { it.message }
+        assertTrue(diag, diag.contains("session.resume unconfirmed"))
+        assertTrue(diag, diag.contains("detail=no_subscription_id"))
+        assertTrue(diag, diag.contains("recovery limit reached"))
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `a timed out resume is retryable and recovers on a fresh socket`() = runBlocking {
+        DiagLog.clear()
+        val held = Channel<JsonObject>(Channel.UNLIMITED)
+        val firstWs = FakeServer { frame ->
+            when (frame["method"]?.jsonPrimitive?.contentOrNull) {
+                "session.resume" -> null.also { held.trySend(frame) }
+                else -> autoRespond()(frame)
+            }
+        }
+        val secondWs = FakeServer(respond = autoRespond("""{"session_id":"live-2","resumed":"stored-1","running":false,"subscription_id":"sub-2"}"""))
+        enqueueWs(firstWs)
+        enqueueWs(secondWs)
+        val clock = TestCoroutineScheduler()
+        val conn = Connection(store, client, scope, delays = { 10 }, rpcTimeoutClock = UnconfinedTestDispatcher(clock)).also { connections += it }
+        conn.signIn(tokenCreds())
+        val reconnected = async(start = CoroutineStart.UNDISPATCHED) { conn.reconnected.first() }
+        val job = scope.async(start = CoroutineStart.UNDISPATCHED) { runCatching { conn.resume("stored-1") } }
+        withTimeout(5_000) { held.receive() }
+        clock.advanceTimeBy(61_000)
+        val failure = withTimeout(5_000) { job.await().exceptionOrNull() }
+        assertTrue(failure is TimeoutCancellationException)
+        withTimeout(5_000) { reconnected.await() }
+
+        val gated = runCatching { conn.send("stored-1", "hello") }.exceptionOrNull()
+        assertTrue("Expected retryable gate, got $gated", gated is RpcSocketClosedException)
+        assertEquals(0, secondWs.jsonFrames.count { it["method"]?.jsonPrimitive?.contentOrNull == "prompt.submit" })
+
+        conn.resume("stored-1")
+        conn.send("stored-1", "hello")
+        assertEquals(1, secondWs.jsonFrames.count { it["method"]?.jsonPrimitive?.contentOrNull == "prompt.submit" })
+        val diag = DiagLog.entries.value.joinToString("\n") { it.message }
+        assertTrue(diag, diag.contains("session.resume failed gen=1 attempt=1 error=TimeoutCancellationException"))
     }
 
     @Test

@@ -37,6 +37,7 @@ import app.conduit.android.data.ReplySpeedSetting
 import app.conduit.android.data.Resumed
 import app.conduit.android.data.SessionManagement
 import app.conduit.android.data.SilenceMarkerStreamFilter
+import app.conduit.android.data.SubscriptionNotConfirmedException
 import app.conduit.android.data.normalizeDashboardScope
 import app.conduit.android.data.normalizeProfileScope
 import app.conduit.android.launch.PendingScreenshot
@@ -5219,10 +5220,11 @@ internal fun isSocketDown(t: Throwable): Boolean = t is RpcSocketClosedException
  * may have the message and it must not be resent blindly.
  */
 internal fun certainlyNotSent(t: Throwable): Boolean =
-    t is RpcSocketClosedException &&
-        (t.message == "socket is not open" ||
-            t.message == "socket closed before frame could be sent" ||
-            t.message == "connection changed")
+    t is SubscriptionNotConfirmedException ||
+        (t is RpcSocketClosedException &&
+            (t.message == "socket is not open" ||
+                t.message == "socket closed before frame could be sent" ||
+                t.message == "connection changed"))
 
 /** Where the open chat comes from. */
 sealed interface ChatSource {

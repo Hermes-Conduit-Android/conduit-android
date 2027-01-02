@@ -262,6 +262,20 @@ class ChatOutboxTest {
     }
 
     @Test
+    fun `an unconfirmed-subscription send failure is certainly not sent`() = runTest {
+        HeldSends.add("g1", entry("gated"))
+        assertEquals(
+            DrainResult.Retry,
+            controller(send = { _, _, _ ->
+                throw SubscriptionNotConfirmedException("Hermes didn't confirm this chat is ready. Try again.")
+            }).drainOnce(),
+        )
+        val held = single("g1")
+        assertEquals(OutboxStatus.Pending, held.status)
+        assertFalse(held.possiblySent)
+    }
+
+    @Test
     fun `terminal send or resume RpcError marks Failed, notifies off-screen only, and respects sign-out or switch`() = runTest {
         HeldSends.add("s1", entry("fail", draftText = "draft-1", replyQuote = "quote-1"))
         HeldSends.add("s1", entry("blocked"))

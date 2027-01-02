@@ -170,7 +170,7 @@ data class Resumed(
 )
 
 /** A `prompt.submit` refused before it was sent because this socket has no confirmed resume for the chat. */
-private class SubscriptionNotConfirmedException(message: String) : IOException(message)
+internal class SubscriptionNotConfirmedException(message: String) : IOException(message)
 
 class Connection(
     private val store: CredentialStore,
@@ -414,6 +414,13 @@ class Connection(
 
     /** Fresh-socket reconnects triggered by a resume failure streak, keyed by session. */
     private val resumeRecoveryAttempts = ConcurrentHashMap<String, Int>()
+
+    /**
+     * Sessions whose gateway has refused a `prompt.submit` for a missing
+     * subscription. Once a gateway proves it enforces subscriptions, a
+     * later resume answer without a `subscription_id` cannot confirm one.
+     */
+    private val subscriptionRequired: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     /** The authority's `confirm` token per `(sessionId, model, provider)` (iOS `modelConfirmTokens`). */
     private val modelConfirmTokens = ConcurrentHashMap<String, String>()
@@ -1829,6 +1836,7 @@ class Connection(
             val live = stringOf(obj["session_id"])
             val storedId = stringOf(obj["resumed"]) ?: stored
             val ids = ChatIds(live = live, stored = storedId)
+            val subscriptionId = stringOf(obj["subscription_id"])
             registerChat(ids)
             // The profile the resume went to: the one named, else the one
             // recorded for this chat (iOS `noteSessionProfile` at resume).
@@ -1856,8 +1864,20 @@ class Connection(
             val provider = stringOf(info?.get("provider")) ?: stringOf(obj["provider"]) ?: stringOf(usage?.get("provider"))
             val reasoningEffort = Parse.reasoningEffortOf(info) ?: Parse.reasoningEffortOf(obj)
             if (generation != currentSocketGeneration()) throw RpcSocketClosedException("connection changed")
+            // A nonblank handle proves a subscription. A gateway that never
+            // refused one may be an older host that subscribes without a
+            // handle; after a subscription refusal, a blank handle is unconfirmed.
+            val proven = !subscriptionId.isNullOrBlank() ||
+                subscriptionAliases(stored, ids.live, ids.stored).none { it in subscriptionRequired }
+            if (proven) {
+                if (!noteResumeConfirmed(stored, ids, generation)) {
+                    throw RpcSocketClosedException("connection changed")
+                }
+            } else {
+                logResumeUnconfirmed(stored, generation)
+                throw SubscriptionNotConfirmedException(tr("Hermes didn't confirm this chat is ready. Try again."))
+            }
             log("resume ids=${ids.live}/${ids.stored} messages=${messages.size} running=$running approval=${approval?.requestId} clarify=${pendingClarify?.requestId}")
-            noteResumeConfirmed(stored, ids, generation)
             return Resumed(
                 ids = ids,
                 messages = messages,
@@ -1870,7 +1890,7 @@ class Connection(
                 promptCacheWarmUntil = promptCacheWarmUntil,
                 cwd = cwd?.trim()?.takeIf { it.isNotEmpty() },
                 executionGeneration = SessionAuthority.executionGenerationOf(result),
-                subscriptionId = stringOf(obj["subscription_id"]),
+                subscriptionId = subscriptionId,
                 model = model?.trim()?.takeIf { it.isNotEmpty() },
                 provider = provider?.trim()?.takeIf { it.isNotEmpty() },
                 reasoningEffort = reasoningEffort?.trim()?.takeIf { it.isNotEmpty() },
@@ -4407,13 +4427,17 @@ class Connection(
                     generation = generation, retryable = true,
                 )
             }
-            val attempt = (resumeRecoveryAttempts[canonicalSessionId(stored)] ?: 0) + 1
-            val diagnostic = "session.resume unconfirmed gen=$generation attempt=$attempt detail=no_subscription_id"
-            log(diagnostic)
-            DiagLog.record("conn", diagnostic)
+            logResumeUnconfirmed(stored, generation)
             null
         } catch (t: Throwable) {
-            if (t is CancellationException || t is RpcSocketClosedException) throw t
+            if (t is CancellationException && t !is TimeoutCancellationException) throw t
+            if (t is RpcSocketClosedException) throw t
+            if (t is TimeoutCancellationException) {
+                // The resume answer never came and its socket is being
+                // replaced; the refused submit was never sent, so hold it
+                // for that reconnect instead of losing the turn.
+                throw RpcSocketClosedException("socket closed before frame could be sent")
+            }
             log("subscription resume failed: ${resumeFailureSummary(t)}")
             null
         }
@@ -4452,19 +4476,31 @@ class Connection(
         resumeRefusals.clear()
         activeResumes.clear()
         resumeRecoveryAttempts.clear()
+        subscriptionRequired.clear()
     }
 
-    private fun noteResumeConfirmed(stored: String, ids: ChatIds, generation: Int) {
-        if (generation != currentSocketGeneration()) return
-        subscriptionAliases(stored, ids.live, ids.stored).forEach { alias ->
+    /** Marks the chat subscribed on [generation], returning false if the socket changed under it. */
+    private fun noteResumeConfirmed(stored: String, ids: ChatIds, generation: Int): Boolean {
+        if (generation != currentSocketGeneration()) return false
+        val aliases = subscriptionAliases(stored, ids.live, ids.stored)
+        aliases.forEach { alias ->
             sessionSubscriptions.compute(alias) { _, old ->
                 if (old == null || old <= generation) generation else old
             }
             val refusal = resumeRefusals[alias]
             if (refusal != null && refusal.generation <= generation) resumeRefusals.remove(alias, refusal)
-            resumeRecoveryAttempts.remove(alias)
         }
+        if (generation != currentSocketGeneration()) return false
+        aliases.forEach { resumeRecoveryAttempts.remove(it) }
         resumeRecoveryAttempts.remove(canonicalSessionId(stored))
+        return true
+    }
+
+    private fun logResumeUnconfirmed(stored: String, generation: Int) {
+        val attempt = (resumeRecoveryAttempts[canonicalSessionId(stored)] ?: 0) + 1
+        val diagnostic = "session.resume unconfirmed gen=$generation attempt=$attempt detail=no_subscription_id"
+        log(diagnostic)
+        DiagLog.record("conn", diagnostic)
     }
 
     private fun safeToken(raw: String?): String? =
@@ -4500,12 +4536,17 @@ class Connection(
 
     private fun noteSubscriptionLost(id: String, live: String, stored: String, generation: Int) {
         markResumeRefused(id, live, stored, generation = generation, retryable = true)
+        subscriptionRequired += subscriptionAliases(id, live, stored)
     }
 
     private fun noteResumeFailed(stored: String, generation: Int, error: Throwable) {
         val isNotFound = error is RpcError && TapChat.isNotFound(error)
         val recoverable = generation >= 0 && generation == currentSocketGeneration() &&
-            error !is CancellationException && error !is RpcSocketClosedException && !isNotFound
+            (error !is CancellationException || error is TimeoutCancellationException) &&
+            error !is RpcSocketClosedException && !isNotFound
+        if (error is RpcError && SessionAuthority.isSubscriptionRequired(error)) {
+            subscriptionRequired += subscriptionAliases(stored)
+        }
         if (generation >= 0) markResumeRefused(stored, generation = generation, retryable = recoverable)
         val key = canonicalSessionId(stored)
         val failureAttempt = (resumeRecoveryAttempts[key] ?: 0) + 1
@@ -4545,6 +4586,11 @@ class Connection(
         val generation = currentSocketGeneration() ?: return
         val aliases = subscriptionAliases(id, live, stored)
         if (aliases.any { sessionSubscriptions[it] == generation }) return
+        // A resume for this chat is in flight on this generation: its answer
+        // has not confirmed the socket yet, so queue the send.
+        if (aliases.any { "$it@$generation" in activeResumes }) {
+            throw RpcSocketClosedException("socket closed before frame could be sent")
+        }
         val refused = aliases.firstNotNullOfOrNull { alias ->
             resumeRefusals[alias]?.takeIf { it.generation == generation }
         }
@@ -4552,9 +4598,6 @@ class Connection(
             sessionSubscriptions.containsKey(it) || resumeRefusals.containsKey(it)
         }
         if (refused == null && !staleConfirmed) return
-        if (aliases.any { "$it@$generation" in activeResumes }) {
-            throw RpcSocketClosedException("socket closed before frame could be sent")
-        }
         // A fresh socket is waiting for its own resume (or onReconnected will
         // send it): queue the send instead of dropping the healthy socket.
         if (refused == null) {

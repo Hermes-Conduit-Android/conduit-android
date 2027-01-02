@@ -1129,8 +1129,11 @@ reconnect), Conduit does not treat the chat as subscribed: the refusal clears
 the chat's subscription for that socket, the app retries through its normal
 bounded reconnect/backoff with a fresh socket, and messages (typed or live
 voice) wait or fail retryably until a resume is confirmed on the current
-socket. Diagnostics keeps a redacted line (method, error code/detail class,
-socket generation, attempt) without chat text or secrets.
+socket (including while a resume is still in flight). A timed-out resume is
+retried on a fresh socket, and an answer without a subscription handle cannot
+confirm a chat whose gateway already demanded one. Diagnostics keeps a
+redacted line (method, error code/detail class, socket generation, attempt)
+without chat text or secrets.
 
 ### Thinking orbs (activity-mapped working states)
 
