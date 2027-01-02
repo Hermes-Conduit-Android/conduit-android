@@ -27,6 +27,7 @@ import app.conduit.android.data.tr
 import app.conduit.android.data.trf
 import app.conduit.android.location.LocationFixProvider
 import app.conduit.android.location.LocationPrecisionRules
+import java.util.Locale
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.CoroutineScope
@@ -64,6 +65,7 @@ class MiniAppDevice(
     /** What one call of the page started. [start] gives what stops it, or null when the phone can't do it now. */
     private class Running(
         val feature: MiniAppFeature,
+        val api: String,
         val call: String,
         val reply: (JSONObject) -> Unit,
         val start: () -> (() -> Unit)?,
@@ -90,6 +92,8 @@ class MiniAppDevice(
     init {
         // A camera can open after the permission was taken back; checking again closes that gap.
         capture.opened = { stopRevoked() }
+        // A page that loads starts with nothing: geofences a killed process left behind go.
+        MiniAppGeofences.forget(activity.applicationContext, loaded.id, loaded.instance)
     }
 
     /** One message from the page: `{id, device, options}` starts a feature, `{stop: id}` ends what that call started. */
@@ -123,11 +127,12 @@ class MiniAppDevice(
                 return@launch reply(lost(feature)?.let { failure(call, it) } ?: done.put("value", value ?: JSONObject.NULL))
             }
             val same = running.filter { it.feature == feature }
-            if (!feature.web) end(same)
+            if (!feature.web && !feature.multiple) end(running.filter { it.api == api })
             else if (same.size >= MAX_WATCHES) return@launch reply(failure(call, tr("Too many at once. Try again later."), POSITION_UNAVAILABLE))
-            val new = Running(feature, call, reply) {
+            val new = Running(feature, api, call, reply) {
                 start(
                     feature,
+                    api,
                     options,
                     { reply(JSONObject().put("id", call).put("event", it)) },
                 ) { running.removeAll { it.call == call } }
@@ -274,6 +279,9 @@ class MiniAppDevice(
         if (feature == MiniAppFeature.REMIND && options.optBoolean("exact")) {
             exactRefusal()?.let { return it }
         }
+        if (feature == MiniAppFeature.BACKGROUND_LOCATION && options.optBoolean("precise")) {
+            refusal(MiniAppFeature.PRECISE_LOCATION)?.let { return it }
+        }
         return null
     }
 
@@ -295,22 +303,29 @@ class MiniAppDevice(
                     val allowed = ask(feature, loaded.spec.title)
                     val saved = MiniAppStore.setPermission(activity, loaded.id, loaded.instance, feature, allowed)
                     if (!saved) return tr("Couldn’t save that change. Try again.")
+                    if (!allowed) return notAllowed()
                 }
-                true -> {
-                    val needed = ANDROID[feature]
-                    if (needed != null) {
-                        if (askedAndroid || needed.all(::granted)) return if (needed.any(::granted)) null else androidRefused(feature)
-                        askedAndroid = true
-                        askAndroid(needed)
-                        continue
-                    }
-                    val special = special(feature) ?: return null
-                    if (special.allowed(activity)) return null
-                    runCatching { activity.startActivity(special.open(activity)) }
-                    return special.why()
-                }
+                true -> Unit
             }
+            val needed = ANDROID[feature]
+            if (needed != null) {
+                if (!needed.all(::granted) && !askedAndroid) {
+                    askedAndroid = true
+                    askAndroid(needed)
+                    continue
+                }
+                if (!needed.any(::granted)) return androidRefused(feature)
+            }
+            return settingsRefusal(feature)
         }
+    }
+
+    /** After Android's permissions: why the switch it needs in Android's settings is off, or null. */
+    private fun settingsRefusal(feature: MiniAppFeature): String? {
+        val special = special(feature) ?: return null
+        if (special.allowed(activity)) return null
+        runCatching { activity.startActivity(special.open(activity)) }
+        return special.why()
     }
 
     /** Why the app may not set exact alarms now, or null. Opens Android's screen for it once. */
@@ -402,6 +417,7 @@ class MiniAppDevice(
     /** Starts [feature], which may [send] events; the result ends it. Null when it can't start. */
     private fun start(
         feature: MiniAppFeature,
+        api: String,
         options: JSONObject,
         send: (JSONObject) -> Unit,
         finished: () -> Unit,
@@ -414,6 +430,12 @@ class MiniAppDevice(
         }
         MiniAppFeature.LOCATION -> LocationFixProvider(activity).watch(precise = false, APPROXIMATE_EVERY_MS) { send(position(it, precise = false)) }
         MiniAppFeature.PRECISE_LOCATION -> LocationFixProvider(activity).watch(precise = true, PRECISE_EVERY_MS) { send(position(it, precise = true)) }
+        MiniAppFeature.BACKGROUND_LOCATION -> watchInBackground(options, send)
+        MiniAppFeature.GEOFENCE -> watchPlace(options, send)
+        MiniAppFeature.RAW_GNSS -> when (api) {
+            "nmea" -> MiniAppRawGnss(activity).watchNmea(send)
+            else -> MiniAppRawGnss(activity).watchStatus(send)
+        }
         MiniAppFeature.BACKGROUND -> keepGoing(MiniAppFeature.BACKGROUND, loaded.spec.title, tr("Running in the background"))
         MiniAppFeature.FOREGROUND -> {
             val title = MiniAppParse.cut(options.optString("title").trim(), MiniAppLimits.MAX_TITLE).ifEmpty { loaded.spec.title }
@@ -437,6 +459,51 @@ class MiniAppDevice(
     private fun keepGoing(feature: MiniAppFeature, title: String, body: String): (() -> Unit)? {
         if (!MiniAppForeground.show(activity, loaded, feature, title, body)) return null
         return { MiniAppForeground.stop(activity, loaded, feature) }
+    }
+
+    /**
+     * Sends positions while the app is in the background as well: Android's
+     * location foreground service keeps the app running there, and the
+     * ongoing notification says so. Null when location is off on this phone.
+     */
+    private fun watchInBackground(options: JSONObject, send: (JSONObject) -> Unit): (() -> Unit)? {
+        val precise = options.optBoolean("precise")
+        val watch = LocationFixProvider(activity).watch(precise, BACKGROUND_EVERY_MS) { send(position(it, precise)) } ?: return null
+        if (!MiniAppForeground.show(activity, loaded, MiniAppFeature.BACKGROUND_LOCATION, loaded.spec.title, tr("Sharing your location"))) {
+            watch()
+            throw MiniAppRefusal(tr("Couldn't keep your location running in the background. Try again."))
+        }
+        return {
+            watch()
+            MiniAppForeground.stop(activity, loaded, MiniAppFeature.BACKGROUND_LOCATION)
+        }
+    }
+
+    /** Watches one place (`latitude`, `longitude`, `radius`, and `events`: enter, exit or both) until the page stops it. */
+    private fun watchPlace(options: JSONObject, send: (JSONObject) -> Unit): () -> Unit {
+        val latitude = options.optDouble("latitude", Double.NaN)
+        val longitude = options.optDouble("longitude", Double.NaN)
+        val radius = options.optDouble("radius", Double.NaN)
+        if (latitude.isNaN() || longitude.isNaN() || latitude !in -90.0..90.0 || longitude !in -180.0..180.0) {
+            throw MiniAppRefusal(tr("Say where the place is, with a latitude and longitude"))
+        }
+        if (radius.isNaN() || radius < MiniAppLimits.MIN_GEOFENCE_RADIUS.toDouble() || radius > MiniAppLimits.MAX_GEOFENCE_RADIUS.toDouble()) {
+            throw MiniAppRefusal(
+                trf("The radius must be from %s to %s metres", MiniAppLimits.MIN_GEOFENCE_RADIUS, MiniAppLimits.MAX_GEOFENCE_RADIUS),
+            )
+        }
+        val (enter, exit) = when (options.optString("events", "both").lowercase(Locale.US)) {
+            "", "both" -> true to true
+            "enter" -> true to false
+            "exit" -> false to true
+            else -> throw MiniAppRefusal(tr("Events can be enter, exit or both"))
+        }
+        val place = MiniAppGeofences.Place(
+            loaded.id, loaded.instance, MiniAppGeofences.newRequestId(),
+            latitude, longitude, radius.toFloat(), enter, exit,
+        )
+        MiniAppGeofences.watch(activity, place, send)
+        return { MiniAppGeofences.stop(activity, place) }
     }
 
     /** A text chip over other apps; stopping takes it away. */
@@ -490,6 +557,8 @@ class MiniAppDevice(
         private const val MAX_WATCHES = 8
         private const val PRECISE_EVERY_MS = 1_000L
         private const val APPROXIMATE_EVERY_MS = 60_000L
+        /** How often a background location stream takes a new fix. */
+        private const val BACKGROUND_EVERY_MS = 30_000L
 
         /** How long a page has to turn its camera and microphone off after the app was left. */
         private const val LET_GO_MS = 2_000L
@@ -526,6 +595,9 @@ class MiniAppDevice(
             MiniAppFeature.LISTEN to listOf(Manifest.permission.RECORD_AUDIO),
             MiniAppFeature.LOCATION to listOf(Manifest.permission.ACCESS_COARSE_LOCATION),
             MiniAppFeature.PRECISE_LOCATION to listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
+            MiniAppFeature.BACKGROUND_LOCATION to listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
+            MiniAppFeature.GEOFENCE to listOf(Manifest.permission.ACCESS_FINE_LOCATION),
+            MiniAppFeature.RAW_GNSS to listOf(Manifest.permission.ACCESS_FINE_LOCATION),
             MiniAppFeature.NOTIFY to listOf(Manifest.permission.POST_NOTIFICATIONS),
             MiniAppFeature.REMIND to listOf(Manifest.permission.POST_NOTIFICATIONS),
             MiniAppFeature.BACKGROUND to listOf(Manifest.permission.POST_NOTIFICATIONS),
@@ -562,6 +634,13 @@ class MiniAppDevice(
                 why = { tr("Allow Conduit to change Do Not Disturb in Settings, then try again.") },
                 open = { Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS) },
             )
+            MiniAppFeature.GEOFENCE -> Special(
+                allowed = { context -> LocationFixProvider(context).backgroundGranted() },
+                why = { tr("Allow Conduit to use your location all the time in Settings, then try again.") },
+                open = { context ->
+                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
+                },
+            )
             else -> null
         }
 
@@ -575,6 +654,8 @@ class MiniAppDevice(
             }
             val keyguard = activity.getSystemService(KeyguardManager::class.java)
             if (keyguard == null || !keyguard.isDeviceSecure) add(MiniAppFeature.CONFIRM)
+            if (!manager.hasSystemFeature(PackageManager.FEATURE_LOCATION_GPS)) add(MiniAppFeature.RAW_GNSS)
+            if (!MiniAppAccess.playServices(activity)) add(MiniAppFeature.GEOFENCE)
         }
 
         /** Why this phone can't do [feature], or null when it can. */
@@ -585,6 +666,8 @@ class MiniAppDevice(
                 if (!activity.packageManager.hasSystemFeature(PackageManager.FEATURE_MICROPHONE)) tr("This phone has no microphone")
                 else tr("This phone can't turn speech into text")
             MiniAppFeature.CONFIRM -> tr("Set a screen lock on this phone first")
+            MiniAppFeature.RAW_GNSS -> tr("This phone has no satellite navigation")
+            MiniAppFeature.GEOFENCE -> tr("This phone doesn't have Google Play services, so it can't watch places in the background")
             else -> null
         }
 

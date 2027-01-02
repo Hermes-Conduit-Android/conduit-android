@@ -168,7 +168,7 @@ class MiniAppTest {
     @Test
     fun thePageLearnsWhatThisPhoneLacks() {
         val all = MiniAppParse.withBridge("<p>x</p>", "B")
-        val features = "['brightness','scan','notify','remind','refresh','background','foreground','fullScreen','overlay','readNotifications','dnd','speak','listen','confirm','rotate','volume','battery','torch','open','print','pip']"
+        val features = "['brightness','scan','backgroundLocation','geofence','rawGnss','notify','remind','refresh','background','foreground','fullScreen','overlay','readNotifications','dnd','speak','listen','confirm','rotate','volume','battery','torch','open','print','pip']"
         assertTrue("f=$features,no=[]" in all)
         assertFalse("delete window.BarcodeDetector" in all)
         val less = MiniAppParse.withBridge("<p>x</p>", "B", lacking = setOf(MiniAppFeature.SCAN), barcodeDetector = false)
@@ -180,7 +180,8 @@ class MiniAppTest {
     fun eachCallIsOfferedOnThePermissionItNeeds() {
         val page = MiniAppParse.withBridge("<p>x</p>", "B")
         assertTrue(
-            "p=[['brightness','brightness'],['scan','scan'],['notify','notify'],['dismiss','notify'],['remind','remind']," +
+            "p=[['brightness','brightness'],['scan','scan'],['backgroundLocation','backgroundLocation'],['geofence','geofence']," +
+                "['gnss','rawGnss'],['nmea','rawGnss'],['notify','notify'],['dismiss','notify'],['remind','remind']," +
                 "['cancelReminder','remind'],['refresh','refresh'],['cancelRefresh','refresh'],['background','background'],['foreground','foreground']," +
                 "['overlay','overlay'],['notifications','readNotifications'],['dnd','dnd']," +
                 "['speak','speak'],['listen','listen'],['confirm','confirm'],['rotate','rotate'],['volume','volume']," +
@@ -190,6 +191,10 @@ class MiniAppTest {
         assertEquals(MiniAppFeature.NOTIFY, MiniAppFeature.forApi("dismiss"))
         assertEquals(MiniAppFeature.REMIND, MiniAppFeature.forApi("cancelReminder"))
         assertEquals(MiniAppFeature.REFRESH, MiniAppFeature.forApi("cancelRefresh"))
+        assertEquals(MiniAppFeature.RAW_GNSS, MiniAppFeature.forApi("gnss"))
+        assertEquals(MiniAppFeature.RAW_GNSS, MiniAppFeature.forApi("nmea"))
+        assertEquals(MiniAppFeature.BACKGROUND_LOCATION, MiniAppFeature.forApi("backgroundLocation"))
+        assertEquals(MiniAppFeature.GEOFENCE, MiniAppFeature.forApi("geofence"))
         // The web's own APIs and a permission with no call of its own have no `hermes.device` method.
         assertNull(MiniAppFeature.forApi("camera"))
         assertNull(MiniAppFeature.forApi("fullScreen"))

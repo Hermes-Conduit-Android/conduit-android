@@ -994,6 +994,26 @@ too, each asked for by name:
 - `hermes.device.print({ name })` opens Android's print dialog for the page.
   `hermes.device.pip({ aspect })` shows the app in a small floating window
   over other apps (Android 8 and newer; the phone's settings can turn it off).
+- `hermes.device.gnss({}, onEvent)` streams the satellites the phone's GNSS
+  receiver sees now (`time`, `count`, `usedInFix`, and `satellites` with
+  `svid`, `constellation`, `azimuth`, `elevation`, `cn0` and `usedInFix`), and
+  `hermes.device.nmea({}, onEvent)` streams each raw NMEA sentence (`sentence`,
+  `time`). Both stop when the returned function is called or the app is left,
+  ask for Android's precise location permission, and are missing on a phone
+  without satellite navigation.
+- `hermes.device.backgroundLocation({ precise }, onEvent)` keeps sending
+  positions (`{ coords, timestamp }`, rounded to about 1 km unless `precise`
+  is also allowed) after the person leaves the app, with an ongoing
+  notification that says it is sharing the location. Its own permission is
+  asked for separately from location, and it stops when the returned function
+  is called, the app closes, or the permission is taken back.
+- `hermes.device.geofence({ latitude, longitude, radius, events }, onEvent)`
+  watches a circle 50 to 5,000 metres across until the returned function is
+  called. `events` is `enter`, `exit` or `both` (the default), and each
+  crossing sends `{ transition, time }` while the app is open or left on
+  screen. It needs Android's "Allow all the time" location permission
+  (Settings opens for it) and Google Play services; without them the call
+  says so.
 
 `element.requestFullscreen()` fills the screen with a video or any other
 element after a tap on the app; Back, or the page's `document.exitFullscreen()`,

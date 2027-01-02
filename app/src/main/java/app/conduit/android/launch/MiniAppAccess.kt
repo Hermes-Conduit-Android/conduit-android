@@ -6,12 +6,22 @@ import android.content.ComponentName
 import android.content.Context
 import android.os.Build
 import androidx.core.app.NotificationManagerCompat
+import com.google.android.gms.common.ConnectionResult
+import com.google.android.gms.common.GoogleApiAvailability
 
 /**
  * The Android switches no runtime permission covers. They are functions here
  * so the rules around them can be checked without a phone.
  */
 object MiniAppAccess {
+    /** Whether this phone has Google Play services, which geofences need. Replaceable in tests. */
+    @Volatile
+    var playServices: (Context) -> Boolean = { context ->
+        runCatching {
+            GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(context) == ConnectionResult.SUCCESS
+        }.getOrDefault(false)
+    }
+
     /** Whether Conduit may set exact alarms (Android 12+ asks in Settings). */
     @Volatile
     var exactAlarms: (Context) -> Boolean = { context ->
