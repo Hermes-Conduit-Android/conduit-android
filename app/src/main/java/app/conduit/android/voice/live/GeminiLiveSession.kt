@@ -2,9 +2,12 @@ package app.conduit.android.voice.live
 
 import app.conduit.android.data.tr
 import app.conduit.android.data.trf
+import app.conduit.android.net.DashboardHttpException
+import app.conduit.android.net.dashboardErrorMessage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
@@ -14,6 +17,7 @@ import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import okio.ByteString
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 /**
@@ -82,6 +86,10 @@ class GeminiLiveSession(
     private val provider: DirectLiveProvider = DirectLiveProvider.Gemini,
     /** Grok only: opens the Hermes host's relay socket (a dashboard ticket, no provider key). */
     private val openRelay: (suspend (WebSocketListener) -> WebSocket?)? = null,
+    /** Wait before reconnect attempt [attempt] (1-based); defaults to the dashboard's 1,2,4,8,16,30 s backoff. */
+    private val reconnectDelayMs: (attempt: Int) -> Long = ::liveReconnectDelayMs,
+    /** Existing voice logging goes through Logcat; tests can capture the reconnect trace. */
+    private val log: (String) -> Unit = { android.util.Log.w("ConduitLive", it) },
 ) {
     interface Listener {
         /** Main thread: one decoded server event. */
@@ -168,13 +176,17 @@ class GeminiLiveSession(
 
     private enum class Reason { Start, GoAway, Lost }
 
-    private fun connect(reason: Reason) {
+    private fun connect(reason: Reason, delayMs: Long = 0L) {
         if (stopped) return
         connectJob?.cancel()
         connectJob = scope.launch {
+            if (delayMs > 0L) delay(delayMs)
+            if (stopped) return@launch
+            var stage = "token"
             try {
                 val token = freshToken()
                 if (stopped) return@launch
+                stage = "credential"
                 val wire: LiveWire? = when (token.provider) {
                     DirectLiveProvider.Qwen -> QwenLiveAdapter(token.voice)
                     DirectLiveProvider.Grok -> GrokLiveAdapter(token.voice)
@@ -187,6 +199,7 @@ class GeminiLiveSession(
                         throw GeminiLiveTokenException(tr("Invalid Qwen Live credential."))
                     }
                 }
+                stage = "dial"
                 val connection = Connection(wire, token.takesPhotos)
                 val socketListener = object : WebSocketListener() {
                     override fun onOpen(webSocket: WebSocket, response: Response) {
@@ -214,8 +227,8 @@ class GeminiLiveSession(
                         ended(connection)
                     }
                 }
-                connection.socket = if (token.provider == DirectLiveProvider.Grok) {
-                    openRelay?.invoke(socketListener) ?: throw GeminiLiveTokenException(tr("Could not open the Grok Live connection."))
+                val socket = if (token.provider == DirectLiveProvider.Grok) {
+                    openRelay?.invoke(socketListener) ?: throw IOException(tr("Could not open the Grok Live connection."))
                 } else {
                     val request = buildWebSocketRequest(token)
                     client.newBuilder()
@@ -225,15 +238,86 @@ class GeminiLiveSession(
                         .build()
                         .newWebSocket(request, socketListener)
                 }
+                if (stopped) {
+                    socket.close(NORMAL_CLOSURE, null)
+                    return@launch
+                }
+                connection.socket = socket
                 synchronized(lock) {
                     if (reason == Reason.GoAway && active != null) handoff = connection else active = connection
                 }
+            } catch (e: TimeoutCancellationException) {
+                connectFailed(e, stage)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                fail(e.message ?: trf("%s isn't reachable right now.", provider.displayName))
+                connectFailed(e, stage)
             }
         }
+    }
+
+    /** A failure before a socket came up: retry only when the network or token service may recover. */
+    private fun connectFailed(error: Exception, stage: String) {
+        if (stopped) return
+        if (!isTransient(error)) {
+            log("live failed provider=${provider.key} reason=terminal stage=$stage kind=${errorKind(error)}")
+            fail(dashboardErrorMessage(error))
+            return
+        }
+        val kind = "$stage:${errorKind(error)}"
+        retryAfter(kind, error = error) {
+            val old = synchronized(lock) {
+                val socket = active to handoff
+                active = null
+                handoff = null
+                socket
+            }
+            if (old.first != null || old.second != null) {
+                old.first?.socket?.close(NORMAL_CLOSURE, null)
+                old.second?.socket?.close(NORMAL_CLOSURE, null)
+                post { listener.onReconnecting() }
+            }
+        }
+    }
+
+    private fun isTransient(error: Exception): Boolean = when (error) {
+        is GeminiLiveTokenException -> false
+        is DashboardHttpException -> error.status == 0 || error.status == 429 || error.status in 500..599
+        is TimeoutCancellationException -> true
+        is IOException -> true
+        else -> false
+    }
+
+    private fun errorKind(error: Throwable): String = when (error) {
+        is DashboardHttpException -> if (error.status == 0) "offline" else "http-${error.status}"
+        is TimeoutCancellationException -> "timeout"
+        is IOException -> "offline"
+        is GeminiLiveTokenException -> "token"
+        else -> error::class.simpleName ?: "error"
+    }
+
+    /** Consumes one reconnect attempt, or fails the call when the budget is spent. */
+    private fun retryAfter(
+        kind: String,
+        close: LiveServerClose? = null,
+        error: Exception? = null,
+        prepare: () -> Unit = {},
+    ) {
+        if (stopped) return
+        val attempt = synchronized(lock) { ++attempts }
+        if (attempt > MAX_RECONNECTS) {
+            log("live failed provider=${provider.key} reason=exhausted attempts=$MAX_RECONNECTS kind=$kind")
+            fail(
+                close?.let { refusalMessage(it) }
+                    ?: error?.let { dashboardErrorMessage(it) }
+                    ?: trf("The connection to %s was lost.", provider.displayName),
+            )
+            return
+        }
+        prepare()
+        val delayMs = reconnectDelayMs(attempt)
+        log("live reconnect provider=${provider.key} attempt=$attempt delayMs=$delayMs kind=$kind")
+        connect(Reason.Lost, delayMs)
     }
 
     private fun received(connection: Connection, text: String) {
@@ -261,8 +345,8 @@ class GeminiLiveSession(
                             active = connection
                             handoff = null
                         }
+                        attempts = 0
                     }
-                    attempts = 0
                     post { listener.onReady() }
                 }
                 is GeminiLiveProtocol.ServerEvent.ResumptionUpdate -> {
@@ -286,25 +370,25 @@ class GeminiLiveSession(
         synchronized(lock) {
             if (handoff === connection) { handoff = null; return }
             if (active !== connection) return   // the old socket of a handover
+            active = null
         }
         if (close != null && isRefusal(close)) {
             if (close.isResumptionLost && handle != null) {
                 // Google forgot the session: start the conversation fresh.
                 handle = null
             } else {
+                log("live failed provider=${provider.key} reason=refusal code=${close.code} http=${close.isHttpStatus} quota=${close.isQuotaExhausted}")
                 fail(refusalMessage(close))
                 return
             }
         }
-        if (++attempts > MAX_RECONNECTS) {
-            fail(close?.let { refusalMessage(it) } ?: trf("The connection to %s was lost.", provider.displayName))
-            return
+        val kind = when {
+            close == null -> if (connection.ready) "socket" else "dial"
+            close.isHttpStatus -> "dial:http-${close.code}"
+            else -> "socket:${close.code}"
         }
-        synchronized(lock) { active = null }
-        post { listener.onReconnecting() }
-        scope.launch {
-            delay(RECONNECT_DELAY_MS * attempts)
-            connect(Reason.Lost)
+        retryAfter(kind, close = close) {
+            post { listener.onReconnecting() }
         }
     }
 
@@ -346,8 +430,8 @@ class GeminiLiveSession(
     companion object {
         const val NORMAL_CLOSURE = 1000
         const val PING_SECONDS = 15L
-        const val MAX_RECONNECTS = 3
-        const val RECONNECT_DELAY_MS = 800L
+        /** Reconnect attempts before a lost Direct Live call gives up: 1+2+4+8+16+30+30 = 91 s of wait. */
+        const val MAX_RECONNECTS = 7
         /** About half a second of microphone audio: past it, a new chunk is dropped, not queued late. */
         const val MAX_QUEUED_AUDIO_BYTES = 16_000L
 
@@ -358,6 +442,13 @@ class GeminiLiveSession(
             }.build()
     }
 }
+
+/**
+ * Delay before reconnect attempt [attempt] (1-based), matching the dashboard connection's backoff:
+ * 1, 2, 4, 8, 16, 30, 30 seconds. The seven-attempt budget waits 91 s, enough for a minute offline.
+ */
+internal fun liveReconnectDelayMs(attempt: Int): Long =
+    minOf(1_000L shl (attempt - 1).coerceAtLeast(0), 30_000L)
 
 /**
  * Which microphone chunks still go out: a connection that is backed up drops them, but audio waiting
