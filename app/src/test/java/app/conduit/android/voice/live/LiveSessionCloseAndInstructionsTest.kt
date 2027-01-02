@@ -65,4 +65,10 @@ class LiveSessionCloseAndInstructionsTest {
         assertEquals("Chinese (Simplified characters)", GeminiLiveInstructions.languageName("zh-Hans"))
         assertNull(GeminiLiveInstructions.languageName(null))
     }
+
+    @Test fun reconnectBackoffCoversAMinuteOffline() {
+        val delays = (1..GeminiLiveSession.MAX_RECONNECTS).map(::liveReconnectDelayMs)
+        assertEquals(listOf(1_000L, 2_000L, 4_000L, 8_000L, 16_000L, 30_000L, 30_000L), delays)
+        assertTrue(delays.sum() >= 60_000L)
+    }
 }
