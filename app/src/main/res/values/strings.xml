@@ -6,4 +6,8 @@
     <string name="widget_agent_label">Agent widget</string>
     <string name="widget_agent_description">A widget your agent built in chat: live content and buttons on your home screen.</string>
     <string name="tile_ask_screen_label">Ask about screen</string>
+    <string name="tile_mini_app_label">Mini app</string>
+    <string name="wallpaper_label">Mini app wallpaper</string>
+    <string name="wallpaper_description">Shows the mini app that sets your Quick Settings tile, with its label and colours.</string>
+    <string name="dream_label">Mini app screensaver</string>
 </resources>

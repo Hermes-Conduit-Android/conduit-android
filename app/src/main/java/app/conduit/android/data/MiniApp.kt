@@ -63,6 +63,14 @@ data class MiniAppRecord(
     val refreshMinutes: Int = 0,
     /** Notification tags the app has showing now. */
     val notifications: List<String> = emptyList(),
+    /** What the app shows on its Quick Settings tile, once it has set one. */
+    val tile: MiniAppTile? = null,
+)
+
+/** What a mini app puts on its Quick Settings tile: its own label and whether it is on. */
+data class MiniAppTile(
+    val label: String,
+    val active: Boolean = false,
 )
 
 /** A reminder a page set: when it goes off, and what its notification says. */
@@ -123,6 +131,8 @@ enum class MiniAppFeature(
     OPEN("open"),
     PRINT("print"),
     PIP("pip"),
+    TILE("tile"),
+    WALLPAPER("wallpaper"),
     ;
 
     /** What the user allows, in the question and next to its switch in Settings. */
@@ -152,6 +162,8 @@ enum class MiniAppFeature(
         OPEN -> tr("Open links and Settings screens")
         PRINT -> tr("Print the page")
         PIP -> tr("Show in a small window")
+        TILE -> tr("Show a Quick Settings tile")
+        WALLPAPER -> tr("Change the wallpaper")
     }
 
     companion object {
@@ -178,6 +190,9 @@ object MiniAppLimits {
     const val MAX_REMINDER_ID = 32
     const val MAX_REMINDER_AHEAD_MS = 366L * 24 * 60 * 60 * 1000
     const val MAX_NOTIFICATIONS_READ = 50
+    const val MAX_TILE_LABEL = 24
+    /** The largest image a page may use as the wallpaper, once decoded. */
+    const val MAX_WALLPAPER_BYTES = 2 * 1024 * 1024
 }
 
 object MiniAppParse {
@@ -533,6 +548,9 @@ object MiniAppCodec {
         })
         put("refreshMinutes", record.refreshMinutes)
         put("notifications", buildJsonArray { record.notifications.forEach { add(JsonPrimitive(it)) } })
+        record.tile?.let { t ->
+            put("tile", buildJsonObject { put("label", t.label); put("active", t.active) })
+        }
     }.toString()
 
     /** The stored page is parsed again, so a record can't hold anything a chat card couldn't. */
@@ -558,7 +576,16 @@ object MiniAppCodec {
             refreshMinutes = string("refreshMinutes")?.toIntOrNull()
                 ?.takeIf { it in MiniAppLimits.MIN_REFRESH_MINUTES..MiniAppLimits.MAX_REFRESH_MINUTES } ?: 0,
             notifications = decodeNotifications(obj["notifications"]),
+            tile = decodeTile(obj["tile"]),
         )
+    }
+
+    /** A tile whose label can't be shown as it was stored is no tile. */
+    private fun decodeTile(element: JsonElement?): MiniAppTile? {
+        val obj = element as? JsonObject ?: return null
+        val label = (obj["label"] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
+            ?.let { MiniAppParse.cut(it, MiniAppLimits.MAX_TILE_LABEL) }?.takeIf { it.isNotBlank() } ?: return null
+        return MiniAppTile(label, (obj["active"] as? JsonPrimitive)?.booleanOrNull == true)
     }
 
     private fun decodeReminders(element: JsonElement?): List<MiniAppReminder> =

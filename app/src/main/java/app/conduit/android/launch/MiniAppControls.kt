@@ -16,6 +16,11 @@ import android.print.PrintManager
 import android.provider.Settings
 import android.util.Rational
 import android.webkit.WebView
+import app.conduit.android.data.MiniAppLimits
+import app.conduit.android.data.MiniAppParse
+import app.conduit.android.data.MiniAppRecord
+import app.conduit.android.data.MiniAppStore
+import app.conduit.android.data.MiniAppTile
 import app.conduit.android.data.tr
 import org.json.JSONObject
 
@@ -25,14 +30,17 @@ internal class MiniAppRefusal(message: String) : Exception(message)
 /**
  * Small things the phone itself does for an open mini app: locking the
  * rotation, the volume, the battery's state, the flashlight, links and
- * Settings screens, printing the page and a small floating window. Each has
- * its own yes from the user ([app.conduit.android.data.MiniAppFeature]).
+ * Settings screens, printing the page, a small floating window, the Quick
+ * Settings tile and the wallpaper. Each has its own yes from the user
+ * ([app.conduit.android.data.MiniAppFeature]).
  */
 internal class MiniAppControls(
     private val activity: Activity,
-    private val title: String,
+    private val loaded: MiniAppRecord,
     private val page: () -> WebView?,
 ) {
+    private val title get() = loaded.spec.title
+
     /** Locks the screen to [options] `mode` (portrait, landscape or auto) until the page stops it. */
     fun rotate(options: JSONObject): () -> Unit {
         val mode = when (options.optString("mode", "auto")) {
@@ -142,6 +150,22 @@ internal class MiniAppControls(
         if (!shown) throw MiniAppRefusal(tr("This phone can't show the app in a small window"))
         return true
     }
+
+    /** Puts the app's own label and on/off state on its Quick Settings tile; the reply is what it shows. */
+    fun tile(options: JSONObject): JSONObject {
+        val label = MiniAppParse.cut(options.optString("label").trim(), MiniAppLimits.MAX_TILE_LABEL)
+        if (label.isEmpty()) throw MiniAppRefusal(tr("Say what the tile should show"))
+        val active = options.optBoolean("active")
+        return when (MiniAppStore.setTile(activity.applicationContext, loaded.id, loaded.instance, MiniAppTile(label, active))) {
+            MiniAppStore.Write.OK -> JSONObject().put("label", label).put("active", active)
+            MiniAppStore.Write.GONE -> throw MiniAppRefusal(tr("This app was removed"))
+            else -> throw MiniAppRefusal(tr("Couldn't save that. Try again."))
+        }
+    }
+
+    /** Checks and decodes the wallpaper the page sends; the device sets it, off the main thread. */
+    fun wallpaper(options: JSONObject): MiniAppWallpaper.Prepared =
+        MiniAppWallpaper.prepare(activity, options.optString("image"), options.optString("which"))
 
     private fun view(raw: String): Intent {
         val uri = Uri.parse(raw.trim())

@@ -168,7 +168,7 @@ class MiniAppTest {
     @Test
     fun thePageLearnsWhatThisPhoneLacks() {
         val all = MiniAppParse.withBridge("<p>x</p>", "B")
-        val features = "['brightness','scan','notify','remind','refresh','background','foreground','fullScreen','overlay','readNotifications','dnd','speak','listen','confirm','rotate','volume','battery','torch','open','print','pip']"
+        val features = "['brightness','scan','notify','remind','refresh','background','foreground','fullScreen','overlay','readNotifications','dnd','speak','listen','confirm','rotate','volume','battery','torch','open','print','pip','tile','wallpaper']"
         assertTrue("f=$features,no=[]" in all)
         assertFalse("delete window.BarcodeDetector" in all)
         val less = MiniAppParse.withBridge("<p>x</p>", "B", lacking = setOf(MiniAppFeature.SCAN), barcodeDetector = false)
@@ -184,7 +184,8 @@ class MiniAppTest {
                 "['cancelReminder','remind'],['refresh','refresh'],['cancelRefresh','refresh'],['background','background'],['foreground','foreground']," +
                 "['overlay','overlay'],['notifications','readNotifications'],['dnd','dnd']," +
                 "['speak','speak'],['listen','listen'],['confirm','confirm'],['rotate','rotate'],['volume','volume']," +
-                "['battery','battery'],['torch','torch'],['open','open'],['print','print'],['pip','pip']];" in page,
+                "['battery','battery'],['torch','torch'],['open','open'],['print','print'],['pip','pip']," +
+                "['tile','tile'],['wallpaper','wallpaper']];" in page,
         )
         assertEquals(MiniAppFeature.NOTIFY, MiniAppFeature.forApi("notify"))
         assertEquals(MiniAppFeature.NOTIFY, MiniAppFeature.forApi("dismiss"))
@@ -214,6 +215,19 @@ class MiniAppTest {
         assertEquals(listOf(reminder), decoded.reminders)
         assertEquals(30, decoded.refreshMinutes)
         assertEquals(listOf("steps", "r-tea"), decoded.notifications)
+    }
+
+    @Test
+    fun theTileSurvivesTheStore() {
+        val spec = MiniAppParse.parse(page)!!
+        val record = MiniAppRecord(spec.id, spec, "dash", "ada", 42L, instance = "ab12cd34", tile = MiniAppTile("3 days", active = true))
+        assertEquals(MiniAppTile("3 days", true), MiniAppCodec.decode(MiniAppCodec.encode(record))!!.tile)
+        fun tile(fields: String) = MiniAppCodec.decode("""{"id":"timer","html":"<p>x</p>","instance":"ab12cd34"$fields}""")!!.tile
+        // An app saved before there was a tile, and anything malformed, is no tile.
+        assertNull(tile(""))
+        assertNull(tile(""","tile":{"label":"  "}"""))
+        assertNull(tile(""","tile":"up""""))
+        assertEquals(MiniAppTile("a".repeat(MiniAppLimits.MAX_TILE_LABEL), false), tile(""","tile":{"label":"${"a".repeat(40)}"}"""))
     }
 
     @Test

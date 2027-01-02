@@ -34,6 +34,7 @@ object MiniAppScheduling {
             }
             MiniAppFeature.BACKGROUND, MiniAppFeature.FOREGROUND ->
                 MiniAppForeground.stop(context, record, feature)
+            MiniAppFeature.TILE -> MiniAppStore.clearTile(context, record.id, record.instance)
             else -> Unit
         }
     }
@@ -50,5 +51,6 @@ object MiniAppScheduling {
         MiniAppRefresh.cancel(context, instance)
         MiniAppForeground.stopForApp(context, id, instance)
         MiniAppNotify.forget(context, instance)
+        MiniAppStore.clearTile(context, id, instance)
     }
 }

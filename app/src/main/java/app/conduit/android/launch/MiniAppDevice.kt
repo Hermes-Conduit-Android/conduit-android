@@ -37,6 +37,7 @@ import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
@@ -80,7 +81,7 @@ class MiniAppDevice(
     private val capture = MiniAppCapture(activity)
     private val overlay = MiniAppOverlay(activity)
     private val speech by lazy { MiniAppSpeech(activity) }
-    private val controls by lazy { MiniAppControls(activity, loaded.spec.title, page) }
+    private val controls by lazy { MiniAppControls(activity, loaded, page) }
     private var inFront = false
     private var androidAnswer: CancellableContinuation<Unit>? = null
     private var scanned: CancellableContinuation<String?>? = null
@@ -429,7 +430,7 @@ class MiniAppDevice(
         MiniAppFeature.REMIND, MiniAppFeature.REFRESH, MiniAppFeature.FULL_SCREEN,
         MiniAppFeature.READ_NOTIFICATIONS, MiniAppFeature.DND,
         MiniAppFeature.CONFIRM, MiniAppFeature.VOLUME, MiniAppFeature.BATTERY, MiniAppFeature.OPEN,
-        MiniAppFeature.PRINT, MiniAppFeature.PIP,
+        MiniAppFeature.PRINT, MiniAppFeature.PIP, MiniAppFeature.TILE, MiniAppFeature.WALLPAPER,
         -> error("$feature isn't started here")
     }
 
@@ -454,6 +455,15 @@ class MiniAppDevice(
         MiniAppFeature.OPEN -> controls.open(options)
         MiniAppFeature.PRINT -> controls.print(options)
         MiniAppFeature.PIP -> controls.pip(options)
+        MiniAppFeature.TILE -> controls.tile(options)
+        MiniAppFeature.WALLPAPER -> {
+            // Decoding the picture and handing it to the wallpaper service take a moment on IO.
+            val image = withContext(Dispatchers.IO) { controls.wallpaper(options) }
+            // The permission can be taken back (or the app removed) while the picture decodes.
+            lost(feature)?.let { throw MiniAppRefusal(it) }
+            withContext(Dispatchers.IO) { image.apply() }
+            true
+        }
         else -> null
     }
 
@@ -514,6 +524,7 @@ class MiniAppDevice(
         private val ONCE = setOf(
             MiniAppFeature.CONFIRM, MiniAppFeature.VOLUME, MiniAppFeature.BATTERY,
             MiniAppFeature.OPEN, MiniAppFeature.PRINT, MiniAppFeature.PIP,
+            MiniAppFeature.TILE, MiniAppFeature.WALLPAPER,
         )
 
         /** Notifications that may ask for a full-screen alert as well. */
@@ -575,6 +586,7 @@ class MiniAppDevice(
             }
             val keyguard = activity.getSystemService(KeyguardManager::class.java)
             if (keyguard == null || !keyguard.isDeviceSecure) add(MiniAppFeature.CONFIRM)
+            if (!MiniAppWallpaper.supported(activity)) add(MiniAppFeature.WALLPAPER)
         }
 
         /** Why this phone can't do [feature], or null when it can. */
@@ -585,6 +597,7 @@ class MiniAppDevice(
                 if (!activity.packageManager.hasSystemFeature(PackageManager.FEATURE_MICROPHONE)) tr("This phone has no microphone")
                 else tr("This phone can't turn speech into text")
             MiniAppFeature.CONFIRM -> tr("Set a screen lock on this phone first")
+            MiniAppFeature.WALLPAPER -> tr("This phone doesn't allow changing the wallpaper")
             else -> null
         }
 
