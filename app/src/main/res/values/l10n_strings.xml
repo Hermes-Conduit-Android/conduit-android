@@ -1312,6 +1312,7 @@
     <string name="l_570ca56da9d4" formatted="false">"Profile descriptions"</string>
     <string name="l_57370ed37ab3" formatted="false">"Command patterns you approved permanently, one per line. Remove a line to be asked again."</string>
     <string name="l_5750be930703" formatted="false">"Version %s available"</string>
+    <string name="l_575674b4e9e9" formatted="false">"Updated %s"</string>
     <string name="l_5766019353da" formatted="false">"Context %s"</string>
     <string name="l_5770ae4dd400" formatted="false">"Connect to Hermes to use group chats."</string>
     <string name="l_579d7e74c922" formatted="false">"Removing…"</string>
@@ -2608,6 +2609,7 @@
     <string name="l_b013d0796330_one" formatted="false">"%s agent running"</string>
     <string name="l_b013d0796330_other" formatted="false">"%s agents running"</string>
     <string name="l_b0180962e790" formatted="false">"Hermes Conduit is an independent client and is not affiliated with or endorsed by Nous Research. © 2026 Hermes Conduit."</string>
+    <string name="l_b04f26e86bd0" formatted="false">"Some values couldn’t be updated, so they show as they last were."</string>
     <string name="l_b0555bc229ec" formatted="false">"Here is what you will need to connect Conduit over your local network:"</string>
     <string name="l_b06792894d44" formatted="false">"Server address"</string>
     <string name="l_b09bc0a0243c" formatted="false">"What your automations logged for Hermes"</string>

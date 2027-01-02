@@ -2879,7 +2879,7 @@ class ChatViewModel(
     }
 
     /** Where this chat's interactive cards keep their state; null while the chat has no id to file it under. */
-    fun cardState(): CardStateAccess? = chatStore(CardStateAccess.PATH)?.let(::CardStateAccess)
+    fun cardState(): CardStateAccess? = chatStore(CardStateAccess.PATH)?.let { CardStateAccess(request = it) }
 
     /** Reads (null body) or saves what the host keeps for this chat's cards at [path], fixed to the dashboard and chat on screen now. */
     private fun chatStore(path: String): (suspend (JsonObject?) -> JsonObject?)? {

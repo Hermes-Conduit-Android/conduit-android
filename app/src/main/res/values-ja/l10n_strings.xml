@@ -996,6 +996,7 @@
     <string name="l_56e3badc4e6c" formatted="false">"更新"</string>
     <string name="l_570ca56da9d4" formatted="false">"プロファイルの説明"</string>
     <string name="l_57370ed37ab3" formatted="false">"常に承認したコマンドパターン（1行に1つ）。行を削除すると再び確認されます。"</string>
+    <string name="l_575674b4e9e9" formatted="false">"更新 %s"</string>
     <string name="l_5766019353da" formatted="false">"コンテキスト %s"</string>
     <string name="l_579d7e74c922" formatted="false">"削除中…"</string>
     <string name="l_57e71f5c897d" formatted="false">"画面での対応が必要"</string>
@@ -1975,6 +1976,7 @@
     <string name="l_afea59a3523b" formatted="false">"バックグラウンドプロセスが完了しました"</string>
     <string name="l_b013d0796330_other" formatted="false">"エージェント%s件が実行中"</string>
     <string name="l_b0180962e790" formatted="false">"Hermes Conduitは独立したクライアントであり、Nous Researchとは提携しておらず、承認も受けていません。© 2026 Hermes Conduit."</string>
+    <string name="l_b04f26e86bd0" formatted="false">"一部の値を更新できなかったため、前回の値を表示しています。"</string>
     <string name="l_b0555bc229ec" formatted="false">"ローカルネットワーク経由でConduitを接続するには、次のものが必要です："</string>
     <string name="l_b06792894d44" formatted="false">"サーバーアドレス"</string>
     <string name="l_b09bc0a0243c" formatted="false">"オートメーションがHermesのために記録した内容"</string>

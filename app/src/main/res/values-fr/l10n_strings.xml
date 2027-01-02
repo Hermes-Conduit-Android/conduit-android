@@ -1032,6 +1032,7 @@
     <string name="l_56e3badc4e6c" formatted="false">"Actualiser"</string>
     <string name="l_570ca56da9d4" formatted="false">"Descriptions des profils"</string>
     <string name="l_57370ed37ab3" formatted="false">"Motifs de commandes que vous avez approuvés définitivement, un par ligne. Supprimez une ligne pour être de nouveau sollicité."</string>
+    <string name="l_575674b4e9e9" formatted="false">"Mise à jour %s"</string>
     <string name="l_5766019353da" formatted="false">"Contexte %s"</string>
     <string name="l_579d7e74c922" formatted="false">"Retrait…"</string>
     <string name="l_57e71f5c897d" formatted="false">"A besoin de toi sur son écran"</string>
@@ -2043,6 +2044,7 @@
     <string name="l_b013d0796330_one" formatted="false">"%s agent en cours"</string>
     <string name="l_b013d0796330_other" formatted="false">"%s agents en cours"</string>
     <string name="l_b0180962e790" formatted="false">"Hermes Conduit est un client indépendant, qui n'est ni affilié à Nous Research ni approuvé par celle-ci. © 2026 Hermes Conduit."</string>
+    <string name="l_b04f26e86bd0" formatted="false">"Certaines valeurs n’ont pas pu être mises à jour et s’affichent telles qu’elles étaient."</string>
     <string name="l_b0555bc229ec" formatted="false">"Voici ce dont vous aurez besoin pour connecter Conduit via votre réseau local :"</string>
     <string name="l_b06792894d44" formatted="false">"Adresse du serveur"</string>
     <string name="l_b09bc0a0243c" formatted="false">"Ce que vos automatisations ont consigné pour Hermes"</string>

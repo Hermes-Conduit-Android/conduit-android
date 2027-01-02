@@ -4552,7 +4552,7 @@ class Connection(
          * contacts, statuses and cards kept under a live name, tables,
          * timelines, checklists, lists, progress and callouts, changes line by
          * line, options to mark, and charts of every kind and tables among a
-         * composed card's elements.
+         * composed card's elements, and a card kept as a Live Page.
          *
          * Left out because this app has no such screen or shape: "show-cards"
          * (no voice call's screen), "maps-navigate" (no Go prompt that opens a
@@ -4566,7 +4566,7 @@ class Connection(
         val PRESENTED_FEATURES = listOf(
             "chat-cards", "info-cards", "media-cards", "live-cards",
             "board-cards", "diff-cards", "review-cards", "composed-cards",
-            "card-code", "card-charts",
+            "card-code", "card-charts", PagesApi.CARDS_CAPABILITY,
         )
 
         /** The profile the dashboard runs as; its routes take no `profile` parameter. */

@@ -996,6 +996,7 @@
     <string name="l_56e3badc4e6c" formatted="false">"Muat ulang"</string>
     <string name="l_570ca56da9d4" formatted="false">"Deskripsi profil"</string>
     <string name="l_57370ed37ab3" formatted="false">"Pola perintah yang Anda setujui permanen, satu per baris. Hapus satu baris agar ditanya lagi."</string>
+    <string name="l_575674b4e9e9" formatted="false">"Diperbarui %s"</string>
     <string name="l_5766019353da" formatted="false">"Konteks %s"</string>
     <string name="l_579d7e74c922" formatted="false">"Menghapus…"</string>
     <string name="l_57e71f5c897d" formatted="false">"Perlu kamu di layarnya"</string>
@@ -1975,6 +1976,7 @@
     <string name="l_afea59a3523b" formatted="false">"Proses latar selesai"</string>
     <string name="l_b013d0796330_other" formatted="false">"%s agen berjalan"</string>
     <string name="l_b0180962e790" formatted="false">"Hermes Conduit adalah klien independen dan tidak berafiliasi dengan atau didukung oleh Nous Research. © 2026 Hermes Conduit."</string>
+    <string name="l_b04f26e86bd0" formatted="false">"Beberapa nilai tidak dapat diperbarui, jadi ditampilkan seperti terakhir kali."</string>
     <string name="l_b0555bc229ec" formatted="false">"Inilah yang Anda perlukan untuk menghubungkan Conduit melalui jaringan lokal Anda:"</string>
     <string name="l_b06792894d44" formatted="false">"Alamat server"</string>
     <string name="l_b09bc0a0243c" formatted="false">"Apa yang dicatat otomatisasi Anda untuk Hermes"</string>

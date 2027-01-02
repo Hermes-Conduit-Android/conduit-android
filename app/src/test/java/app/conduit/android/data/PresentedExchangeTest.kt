@@ -80,7 +80,7 @@ class PresentedExchangeTest {
                 "chat-cards", "info-cards", "media-cards", "live-cards",
                 "board-cards", "diff-cards", "review-cards", "composed-cards",
                 "card-code",
-                "card-charts",
+                "card-charts", "card-pages",
             ),
             strings(body["features"]),
         )

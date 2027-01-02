@@ -3,6 +3,8 @@ package app.conduit.android.data
 import app.conduit.android.net.DashboardHttp
 import app.conduit.android.net.DashboardHttpException
 import app.conduit.android.net.DashboardResponseTooLargeException
+import app.conduit.android.proto.Cards
+import app.conduit.android.proto.ComposedCard
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -27,7 +29,7 @@ import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.longOrNull
 
-/** An HTML page Hermes published with `conduit_page_publish` (the plugin's `page_store.py`). */
+/** A page Hermes published with `conduit_page_publish` (the plugin's `page_store.py`), or a chat's card kept as one. */
 data class ConduitPage(
     val id: String,
     val title: String,
@@ -37,6 +39,8 @@ data class ConduitPage(
     val current: Int,
     /** How many versions the host still keeps. */
     val versionCount: Int = 1,
+    /** A card, drawn as it was in its chat ([KeptCard]) and not as HTML. */
+    val isCard: Boolean = false,
 ) {
     companion object {
         fun parse(raw: JsonElement?): ConduitPage? {
@@ -50,6 +54,7 @@ data class ConduitPage(
                 updatedAtMs = (((obj["updated_at"] as? JsonPrimitive)?.doubleOrNull ?: 0.0) * 1000).toLong(),
                 current = (obj["current"] as? JsonPrimitive)?.intOrNull ?: return null,
                 versionCount = (obj["version_count"] as? JsonPrimitive)?.intOrNull ?: 1,
+                isCard = text("kind") == "card",
             )
         }
     }
@@ -58,7 +63,37 @@ data class ConduitPage(
 /** One version of a page the host keeps. */
 data class PageVersion(val number: Int, val createdAtMs: Long, val note: String?, val bytes: Long = 0)
 
-/** A page ready to draw: its title, one version's HTML, and what it saved. */
+/** A card page's version as the host compiled it (iOS `KeptCard`). */
+data class KeptCard(
+    /** Null when this app can't draw it: [markdown] shows then. */
+    val card: ComposedCard?,
+    val markdown: String,
+    /** The state values a tool's answer gives it. */
+    val filled: Set<String>,
+    /** When those were last asked. */
+    val refreshedAtMs: Long,
+    /** Some of them couldn't be had this time, so they show as they last were. */
+    val isStale: Boolean,
+) {
+    companion object {
+        fun parse(raw: JsonElement?): KeptCard? {
+            val page = raw as? JsonObject ?: return null
+            val card = page["card"] as? JsonObject ?: return null
+            return KeptCard(
+                card = Cards.cards(JsonArray(listOf(card))).singleOrNull() as? ComposedCard,
+                markdown = (page["markdown"] as? JsonPrimitive)?.contentOrNull.orEmpty(),
+                filled = names(page["filled"]),
+                refreshedAtMs = (((page["refreshed_at"] as? JsonPrimitive)?.doubleOrNull ?: 0.0) * 1000).toLong(),
+                isStale = !(page["problems"] as? JsonArray).isNullOrEmpty(),
+            )
+        }
+
+        internal fun names(value: JsonElement?): Set<String> =
+            (value as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.toSet()
+    }
+}
+
+/** A page ready to draw: its title, one version's HTML or [card], and what it saved. */
 class OpenPage(
     val title: String,
     val html: String,
@@ -69,6 +104,10 @@ class OpenPage(
     val current: Int = version ?: 1,
     /** The versions the host keeps, newest first. */
     val versions: List<PageVersion> = emptyList(),
+    /** The page is this card; [html] is empty then. */
+    val card: KeptCard? = null,
+    /** The user asked to read it again: its live values are asked now, however fresh. */
+    val reloaded: Boolean = false,
 )
 
 /** One profile's pages; [label] names whose they are, null for the profile in use. */
@@ -144,7 +183,7 @@ class PagesApi(
      * The page's newest version, or [version] read-only: it shows the page's data but can't change it, as on iOS.
      * With [editIfCurrent], a [version] that is still the newest can be changed too.
      */
-    suspend fun open(id: String, version: Int? = null, editIfCurrent: Boolean = false): OpenPage {
+    suspend fun open(id: String, version: Int? = null, editIfCurrent: Boolean = false, reload: Boolean = false): OpenPage {
         val meta = meta(id)
         val page = ConduitPage.parse(meta) ?: throw IOException(tr(ArtifactsApi.MALFORMED))
         val versions = versionsOf(meta)
@@ -155,14 +194,28 @@ class PagesApi(
             throw IOException(tr("This page is too large to show here."))
         }
         val query = listOf("v" to number.toString()) + profileQuery()
+        val pinned = version.takeUnless { editIfCurrent && it == page.current }
+        val storage = PageStorage(this, id, readOnly = pinned != null)
+        if (page.isCard) {
+            val card = card(http.json("GET", "${path(id)}/card", query, callTimeoutMs = STORE_TIMEOUT_MS))
+            return OpenPage(page.title, "", storage, pinned, page.current, versions, card, reload)
+        }
         val html = withTimeoutOrNull(STORE_TIMEOUT_MS) {
             http.bytes("${path(id)}/html", query, HtmlPreviewDocument.maxDocumentBytes.toLong())
         } ?: throw IOException(tr("Live Pages couldn't load"))
-        val pinned = version.takeUnless { editIfCurrent && it == page.current }
-        return OpenPage(
-            page.title, html.decodeToString(), PageStorage(this, id, readOnly = pinned != null), pinned, page.current, versions,
-        )
+        return OpenPage(page.title, html.decodeToString(), storage, pinned, page.current, versions, reloaded = reload)
     }
+
+    /** A card page's newest version, its live values asked again unless they're younger than [maxAgeS] seconds. */
+    suspend fun refreshCard(id: String, maxAgeS: Long): KeptCard = card(
+        http.json(
+            "POST", "${path(id)}/refresh", profileQuery(), buildJsonObject { put("max_age", JsonPrimitive(maxAgeS)) },
+            callTimeoutMs = STORE_TIMEOUT_MS,
+        ),
+    )
+
+    private fun card(answer: JsonObject): KeptCard =
+        KeptCard.parse(answer["page"]) ?: throw IOException(tr(ArtifactsApi.MALFORMED))
 
     /** The versions the host keeps of the page, newest first. */
     suspend fun versions(id: String): List<PageVersion> {
@@ -215,8 +268,17 @@ class PagesApi(
         return "${path(id)}/data/$key"
     }
 
+    /** One read or save of a card's state at a time, so a card drawn again reads after the save it left with. */
+    internal val cardOrder = Mutex()
+
     companion object {
         const val PATH = "/api/plugins/conduit_push/pages"
+
+        /** The plugin keeps cards as pages, and this app draws them (iOS `PagesClient.cardsCapability`). */
+        const val CARDS_CAPABILITY = "card-pages"
+
+        /** What the user set in a card page, in the page's data (iOS `PagesClient.cardStateKey`). */
+        const val CARD_STATE_KEY = "card-state"
 
         /** How long one read, save or delete may take: saved data's calls wait in line, so a stalled one would hold up the rest. */
         const val STORE_TIMEOUT_MS = 30_000L
