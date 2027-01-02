@@ -12,13 +12,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-/** One explicit, already-redacted app event kept for Settings > Diagnostics. */
+/** One explicit, already-redacted app event kept for Settings > Diagnostics & logs. */
 data class DiagEntry(val at: Long, val tag: String, val message: String)
 
 /** Host-turn read-outs for the active (or most recently opened) chat. */
 data class DiagChatStatus(val hostRunning: Boolean? = null, val lastHostEventAt: Long? = null)
 
-/** Direct Connection watcher read-outs for Settings > Diagnostics. */
+/** Direct Connection watcher read-outs for Settings > Diagnostics & logs. */
 data class DiagDirectPushStatus(
     val armed: Boolean = false,
     val lastSweepAt: Long? = null,
@@ -28,7 +28,7 @@ data class DiagDirectPushStatus(
 )
 
 /**
- * Ring buffer of explicit, redacted app events (Settings > Diagnostics).
+ * Ring buffer of explicit, redacted app events (Settings > Diagnostics & logs).
  * An allow-list of events, never a mirror of Logcat: every message goes
  * through [redact] before it is stored.
  */
@@ -50,6 +50,9 @@ object DiagLog {
     private val handlingCrash = AtomicBoolean(false)
 
     @Volatile internal var crashFile: File? = null
+
+    /** Keeps a crash's stack as a device report; the app sets it. */
+    @Volatile internal var saveReport: ((at: Long, error: Throwable) -> Unit)? = null
 
     private val isoTime: DateTimeFormatter = DateTimeFormatter.ISO_OFFSET_DATE_TIME
     private val URL_CREDENTIALS = Regex("""([A-Za-z][A-Za-z0-9+.-]*://)[^/\s@]+@""")
@@ -144,19 +147,19 @@ object DiagLog {
         runCatching { crashFile?.delete() }
     }
 
-    /** Header (app build, device, locale, open-chat read-outs) and one line per recorded event. */
+    /**
+     * Header (app build, device, locale, open-chat read-outs), one line per recorded event, then the
+     * last connection's and calls' steps. Device reports and chat traces have a Share of their own.
+     */
     fun snapshotText(context: Context): String {
-        val info = runCatching { context.packageManager.getPackageInfo(context.packageName, 0) }.getOrNull()
-        @Suppress("DEPRECATION")
-        val versionCode = info?.let { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) it.longVersionCode else it.versionCode.toLong() }
         val appHeader = buildString {
             appendLine("Hermes Conduit diagnostics")
-            appendLine("version ${info?.versionName.orEmpty()} (${versionCode ?: 0L})")
+            appendLine("version ${DeviceReports.appBuild(context)}")
             appendLine("android SDK ${Build.VERSION.SDK_INT}")
             appendLine("device ${Build.MODEL}")
             appendLine("locale ${Locale.getDefault().toLanguageTag()}")
         }
-        return formatSnapshot(appHeader)
+        return listOfNotNull(formatSnapshot(appHeader), DiagTraces.fullReport()).joinToString("\n\n")
     }
 
     internal fun formatSnapshot(appHeader: String, now: Long = System.currentTimeMillis()): String {
@@ -201,6 +204,7 @@ object DiagLog {
                         file.parentFile?.mkdirs()
                         file.writeText("${entry.at}\n${entry.message}")
                     }
+                    saveReport?.invoke(entry.at, throwable)
                 } catch (_: Throwable) {
                     // Never block the previous handler from terminating the crashed process.
                 } finally {

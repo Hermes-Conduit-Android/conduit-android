@@ -133,7 +133,7 @@ object SettingsSearchIndexRegistry {
             card(tr("Disclaimer"))
         }
         CONDUIT_DESKTOP.cards(tr("Conduit for desktop"), tr("Pair a Computer"))
-        DIAGNOSTICS.card(tr("Diagnostics"))
+        DIAGNOSTICS.card(tr("Diagnostics & logs"))
     }
 
     fun profileFieldResults(pageTitles: Map<SettingsDestination, String>, schema: ProfileConfigSchema): List<SettingsSearchResult> =

@@ -48,10 +48,18 @@ Shown in English in every language until iOS has a translation to copy (port, do
 ### `data/Cron.kt`
 - EEE, MMM d, y
 
+### `data/DeviceReports.kt`
+- Crash
+- Native crash
+- Freeze
+
 ### `data/DiagLog.kt`
 - Hermes Conduit diagnostics
 - android SDK %s
 
+### `data/DiagTraces.kt`
+- … %s steps not kept
+- Last %s %s:
 ### `data/HermesVoiceApi.kt`
 - Speech destination changed.
 
@@ -60,6 +68,7 @@ Shown in English in every language until iOS has a translation to copy (port, do
 
 ### `data/ProviderSettings.kt`
 - Cannot set a key order for provider "%s".
+
 
 ### `data/Pulse.kt`
 - EEE MMM d

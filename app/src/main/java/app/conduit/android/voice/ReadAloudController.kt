@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.viewModelScope
 import app.conduit.android.MainActivity
+import app.conduit.android.data.DiagTraces
 import app.conduit.android.data.VoiceBackend
 import app.conduit.android.data.tr
 import app.conduit.android.proto.ChatMessage
@@ -352,14 +353,23 @@ class ReadAloudController(
         }
         val initialText = if (isAuto) autoForwarded else content
         val shouldFinish = if (isAuto) autoDone else finish
+        DiagTraces.readAloud.begin("Read Aloud")
+        DiagTraces.readAloud.note("Voice: ${prefs.speechOutput.key}, speed ${speed.rate}")
         val stream = speaker.beginStream(
             output = prefs.speechOutput,
             rate = speed.rate,
-            onStart = { if (activeSerial == serial) soundStarted(messageId) },
+            onStart = {
+                if (activeSerial == serial) {
+                    val preparing = state is State.Preparing
+                    soundStarted(messageId)
+                    if (preparing) DiagTraces.readAloud.note("Playing")
+                }
+            },
             onSeekable = { if (activeSerial == serial) report() },
             onEnd = { outcome ->
                 // A reading taken over by another has already moved on.
                 if (activeSerial != serial) return@beginStream
+                DiagTraces.readAloud.end(outcome.javaClass.simpleName)
                 val endId = nowReading?.messageId ?: messageId
                 if (autoId == endId) {
                     if (outcome is ReplySpeaker.Outcome.Failed) autoStoppedId = endId
@@ -387,6 +397,7 @@ class ReadAloudController(
         InlineAudio.pause()
         if (autoId != null) autoStoppedId = autoId
         clearAuto()
+        DiagTraces.readAloud.end("Stopped")
         activeSerial++
         speaker.stop()
         finishReading(if (nowReading != null) State.Idle else null)
@@ -397,6 +408,7 @@ class ReadAloudController(
         (state as? State.Preparing)?.let { state = State.Playing(it.messageId) }
         if (state !is State.Playing) return
         if (isPaused) { speaker.resume(); isPaused = false } else { speaker.pause(); isPaused = true }
+        DiagTraces.readAloud.note(if (isPaused) "Paused" else "Resumed")
         report()
     }
 

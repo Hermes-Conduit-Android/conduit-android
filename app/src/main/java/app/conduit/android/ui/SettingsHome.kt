@@ -200,7 +200,7 @@ internal fun SettingsHomeTab(
             row("connection-setup", CONNECTION_SETUP, tr("Connection Setup"), tr("Test, troubleshoot, or change your connection"), Icons.Rounded.SettingsEthernet, ConduitColors.AuraText)
             row("help-privacy", HELP_PRIVACY, tr("Help & privacy"), tr("App information and data handling"), Icons.Rounded.Info, ConduitColors.TextSecondary)
             row("conduit-desktop", CONDUIT_DESKTOP, tr("Conduit for desktop"), tr("Windows, Mac and Linux"), Icons.Rounded.Computer, ConduitColors.Accent)
-            row("diagnostics", DIAGNOSTICS, tr("Diagnostics"), tr("Recent app events, for troubleshooting"), Icons.Rounded.BugReport, ConduitColors.TextSecondary)
+            row("diagnostics", DIAGNOSTICS, tr("Diagnostics & logs"), tr("Connection, crashes and recent events, for troubleshooting"), Icons.Rounded.BugReport, ConduitColors.TextSecondary)
             row("sign-out", null, tr("Sign Out of This Dashboard"), dashboardLabel, Icons.AutoMirrored.Rounded.Logout, ConduitColors.Destructive, chevron = false, onClick = onSignOut)
         }))
     }

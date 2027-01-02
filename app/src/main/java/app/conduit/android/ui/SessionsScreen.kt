@@ -984,7 +984,7 @@ fun SessionsScreen(
                 }
                 openInfoPage == "diagnostics" -> {
                     BackHandler { openInfoPage = null }
-                    DiagnosticsScreen(onBack = { openInfoPage = null })
+                    DiagnosticsScreen(onBack = { openInfoPage = null }, connection = connection)
                 }
                 openInfoPage == "connection" -> {
                     BackHandler { openInfoPage = null }

@@ -52,6 +52,8 @@ import app.conduit.android.computer.ComputerPairing
 import app.conduit.android.computer.DesktopOffer
 import app.conduit.android.data.AgentWidgetStore
 import app.conduit.android.data.AppLock
+import app.conduit.android.data.DeviceReports
+import app.conduit.android.data.DiagTraces
 import app.conduit.android.data.KeptDashboard
 import app.conduit.android.data.NeedsYouStore
 import app.conduit.android.data.PagesApi
@@ -1823,6 +1825,7 @@ fun AppNav(
         }
         if (signedInRoute) {
             Column(modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding()) {
+                CrashReportOverlay(remember { DeviceReports(app) })
                 PhoneChangeOverlay(controller = app.phoneSyncController)
                 AgentSettingsOverlay(app.agentSettings)
                 screenshotNotice?.let { ScreenshotWaitingBanner(it, onDismiss = { screenshotNotice = null }) }
@@ -2050,8 +2053,10 @@ private fun ChatRoute(
         val opened = viewModel.awaitCallDestination(session)
         val sameDashboard = call.belongsTo(app.pushService.signedInDashboardId())
         if (opened && call.isLive && sameDashboard) {
+            DiagTraces.call.note("Chat ready, voice starts")
             readyCall = call
         } else {
+            DiagTraces.call.note("Chat didn't open for the call")
             ConduitCallManager.closeVoice(call)
         }
     }
