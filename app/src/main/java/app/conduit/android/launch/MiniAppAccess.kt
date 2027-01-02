@@ -4,8 +4,10 @@ import android.app.AlarmManager
 import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
+import android.media.MediaDrm
 import android.os.Build
 import androidx.core.app.NotificationManagerCompat
+import java.util.UUID
 
 /**
  * The Android switches no runtime permission covers. They are functions here
@@ -24,6 +26,18 @@ object MiniAppAccess {
     var fullScreen: (Context) -> Boolean = { context ->
         Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE ||
             context.getSystemService(NotificationManager::class.java)?.canUseFullScreenIntent() == true
+    }
+
+    /**
+     * Whether this phone's WebView can play DRM-protected media: Widevine (phones with
+     * Google's WebView) or ClearKey. Without a DRM module WebView refuses it anyway.
+     */
+    @Volatile
+    var protectedMedia: (Context) -> Boolean = {
+        runCatching {
+            MediaDrm.isCryptoSchemeSupported(UUID.fromString("edef8ba9-79d6-4ace-a3c8-27dcd51d21ed")) ||
+                MediaDrm.isCryptoSchemeSupported(UUID.fromString("e2719d58-a985-b3c9-781a-b030af78d30e"))
+        }.getOrDefault(false)
     }
 
     /** Whether Conduit may change Do Not Disturb (granted in Settings, not by a runtime prompt). */

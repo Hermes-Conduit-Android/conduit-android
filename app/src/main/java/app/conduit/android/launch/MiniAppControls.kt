@@ -8,6 +8,8 @@ import android.content.pm.ActivityInfo
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.media.AudioManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
@@ -86,6 +88,30 @@ internal class MiniAppControls(
             .put("temperature", if (temperature == Int.MIN_VALUE) JSONObject.NULL else temperature / 10.0)
             .put("health", health(battery.getIntExtra(BatteryManager.EXTRA_HEALTH, -1)))
             .put("technology", battery.getStringExtra(BatteryManager.EXTRA_TECHNOLOGY) ?: JSONObject.NULL)
+    }
+
+    /** Details of the phone's active connection that the web's navigator.connection lacks in a WebView. */
+    fun network(): JSONObject {
+        val manager = activity.getSystemService(ConnectivityManager::class.java)
+            ?: throw MiniAppRefusal(tr("Couldn't read the network. Try again."))
+        val caps = manager.activeNetwork?.let { runCatching { manager.getNetworkCapabilities(it) }.getOrNull() }
+        if (caps == null) return JSONObject().put("connected", false).put("type", "none")
+        val type = when {
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "wifi"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "cellular"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "ethernet"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) -> "vpn"
+            else -> "other"
+        }
+        return JSONObject()
+            .put("connected", true)
+            .put("type", type)
+            .put("vpn", caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN))
+            .put("metered", !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED))
+            .put("validated", caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED))
+            .put("captivePortal", caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL))
+            .put("downlinkKbps", caps.linkDownstreamBandwidthKbps)
+            .put("upstreamKbps", caps.linkUpstreamBandwidthKbps)
     }
 
     /** Turns the flashlight on until the page stops it. Android needs no permission for this one. */

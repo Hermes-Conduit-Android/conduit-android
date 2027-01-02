@@ -146,9 +146,9 @@ class MiniAppDevice(
         }
     }
 
-    /** The page's `getUserMedia`. WebView takes one answer for everything it asks for at once. */
+    /** The page's `getUserMedia` and protected media (EME). WebView takes one answer for everything it asks for at once. */
     fun receive(request: PermissionRequest) {
-        val features = request.resources.mapNotNull(CAPTURE::get)
+        val features = request.resources.mapNotNull(RESOURCES::get)
         if (features.isEmpty() || features.size < request.resources.size) return request.deny()
         calls.launch {
             val refused = asking.withLock { features.firstNotNullOfOrNull { refusal(it) } ?: features.firstNotNullOfOrNull(::lost) }
@@ -369,7 +369,7 @@ class MiniAppDevice(
         }
         val dialog = AlertDialog.Builder(activity)
             .setTitle(trf("Allow “%s” to do this?", title))
-            .setMessage(if (feature.web || feature.sharesData) feature.label() + "\n\n" + tr("The app can send what it gets to the internet.") else feature.label())
+            .setMessage(if (sharesWhatItGets(feature)) feature.label() + "\n\n" + tr("The app can send what it gets to the internet.") else feature.label())
             .setPositiveButton(tr("Allow")) { _, _ -> done(true) }
             .setNegativeButton(tr("Deny")) { _, _ -> done(false) }
             .setOnCancelListener { done(false) }
@@ -386,6 +386,9 @@ class MiniAppDevice(
         }
         answer.invokeOnCancellation { dialog.dismiss() }
     }
+
+    /** Whether the question should warn that the page can pass on what its web API gives it. Protected media only plays, never hands the page anything it didn't already have. */
+    private fun sharesWhatItGets(feature: MiniAppFeature) = feature.sharesData || (feature.web && feature != MiniAppFeature.PROTECTED_MEDIA)
 
     /** The code the user scans, or null when they close the scanner. */
     private suspend fun scan(): String? {
@@ -429,7 +432,7 @@ class MiniAppDevice(
         MiniAppFeature.REMIND, MiniAppFeature.REFRESH, MiniAppFeature.FULL_SCREEN,
         MiniAppFeature.READ_NOTIFICATIONS, MiniAppFeature.DND,
         MiniAppFeature.CONFIRM, MiniAppFeature.VOLUME, MiniAppFeature.BATTERY, MiniAppFeature.OPEN,
-        MiniAppFeature.PRINT, MiniAppFeature.PIP,
+        MiniAppFeature.PRINT, MiniAppFeature.PIP, MiniAppFeature.PROTECTED_MEDIA, MiniAppFeature.NETWORK,
         -> error("$feature isn't started here")
     }
 
@@ -454,6 +457,7 @@ class MiniAppDevice(
         MiniAppFeature.OPEN -> controls.open(options)
         MiniAppFeature.PRINT -> controls.print(options)
         MiniAppFeature.PIP -> controls.pip(options)
+        MiniAppFeature.NETWORK -> controls.network()
         else -> null
     }
 
@@ -496,9 +500,10 @@ class MiniAppDevice(
         private const val PERMISSION_DENIED = 1
         private const val POSITION_UNAVAILABLE = 2
 
-        private val CAPTURE = mapOf(
+        private val RESOURCES = mapOf(
             PermissionRequest.RESOURCE_VIDEO_CAPTURE to MiniAppFeature.CAMERA,
             PermissionRequest.RESOURCE_AUDIO_CAPTURE to MiniAppFeature.MICROPHONE,
+            PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID to MiniAppFeature.PROTECTED_MEDIA,
         )
 
         /** Features kept alive by a foreground service, which starts before the page is told yes. */
@@ -513,7 +518,7 @@ class MiniAppDevice(
         /** One-off calls the open app makes itself, which need its activity rather than a background context. */
         private val ONCE = setOf(
             MiniAppFeature.CONFIRM, MiniAppFeature.VOLUME, MiniAppFeature.BATTERY,
-            MiniAppFeature.OPEN, MiniAppFeature.PRINT, MiniAppFeature.PIP,
+            MiniAppFeature.OPEN, MiniAppFeature.PRINT, MiniAppFeature.PIP, MiniAppFeature.NETWORK,
         )
 
         /** Notifications that may ask for a full-screen alert as well. */
@@ -575,6 +580,7 @@ class MiniAppDevice(
             }
             val keyguard = activity.getSystemService(KeyguardManager::class.java)
             if (keyguard == null || !keyguard.isDeviceSecure) add(MiniAppFeature.CONFIRM)
+            if (!MiniAppAccess.protectedMedia(activity)) add(MiniAppFeature.PROTECTED_MEDIA)
         }
 
         /** Why this phone can't do [feature], or null when it can. */
@@ -585,6 +591,7 @@ class MiniAppDevice(
                 if (!activity.packageManager.hasSystemFeature(PackageManager.FEATURE_MICROPHONE)) tr("This phone has no microphone")
                 else tr("This phone can't turn speech into text")
             MiniAppFeature.CONFIRM -> tr("Set a screen lock on this phone first")
+            MiniAppFeature.PROTECTED_MEDIA -> tr("This phone can't play protected media")
             else -> null
         }
 

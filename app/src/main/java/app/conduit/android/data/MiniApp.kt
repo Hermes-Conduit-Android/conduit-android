@@ -123,6 +123,8 @@ enum class MiniAppFeature(
     OPEN("open"),
     PRINT("print"),
     PIP("pip"),
+    PROTECTED_MEDIA("protectedMedia", web = true, api = emptyList()),
+    NETWORK("network"),
     ;
 
     /** What the user allows, in the question and next to its switch in Settings. */
@@ -152,6 +154,8 @@ enum class MiniAppFeature(
         OPEN -> tr("Open links and Settings screens")
         PRINT -> tr("Print the page")
         PIP -> tr("Show in a small window")
+        PROTECTED_MEDIA -> tr("Play protected media (DRM)")
+        NETWORK -> tr("See details of the internet connection")
     }
 
     companion object {
