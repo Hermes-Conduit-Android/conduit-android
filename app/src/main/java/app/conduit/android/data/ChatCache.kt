@@ -133,6 +133,21 @@ class ChatCache(
      */
     private val latestSnippets = mutableMapOf<String, String?>()
 
+    /** Goes up whenever saved chats are wiped; opened chat screens hold the value they opened at. */
+    @Volatile
+    private var allWipes = 0L
+    private val dirWipes = ConcurrentHashMap<String, Long>()
+
+    /**
+     * Changes whenever [dashboard]'s saved chats, or every dashboard's, are wiped. A chat screen
+     * that opened before then doesn't write its copy back: it belongs to the last account, or to
+     * chats the user just deleted. Read without the lock, so opening a chat never waits on a scan.
+     */
+    fun wipeEpoch(dashboard: String): Long {
+        val key = scopeKey(normalizeDashboard(dashboard))
+        return allWipes + (dirWipes[key] ?: 0L)
+    }
+
     private val _snippetRevision = MutableStateFlow(0L)
 
     /**
@@ -456,8 +471,10 @@ class ChatCache(
     fun offlineChatsOrNull(dashboard: String): OfflineChats? {
         ensureMigrated()
         val file = offlineFile(dashboard) ?: return OfflineChats()
+        if (!file.isFile) return OfflineChats()
         if (files.isLocked(file)) return null
-        val obj = readObject(file) ?: return OfflineChats()
+        // A file that is there but won't open says nothing: don't take it for "off".
+        val obj = readObject(file) ?: return null
         return runCatching { offlineJson.decodeFromJsonElement(OfflineChats.serializer(), obj) }.getOrDefault(OfflineChats())
     }
 
@@ -631,6 +648,7 @@ class ChatCache(
             latestSnippets.clear()
             _snippetRevision.value += 1
         }
+        allWipes += 1
     }
 
     /**
@@ -660,6 +678,8 @@ class ChatCache(
             if (latestSnippets.keys.removeAll { it.startsWith(prefix) }) forgot = true
         }
         if (forgot) _snippetRevision.value += 1
+        val key = scopeKey(normalized)
+        dirWipes[key] = (dirWipes[key] ?: 0L) + 1
         return isDone
     }
 
@@ -720,7 +740,9 @@ class ChatCache(
             if (child.isDirectory) {
                 moveTree(child, dest)
             } else if (dest.exists()) {
-                child.delete()
+                // Notes are the user's own: both files' notes are kept, the newer file's first. Kept in
+                // place until they are, so the next try moves them.
+                if (!localNotes.isNotes(child) || localNotes.merge(child, dest)) child.delete()
             } else if (!child.renameTo(dest) && runCatching { child.copyTo(dest, overwrite = false) }.isSuccess) {
                 child.delete()
             }

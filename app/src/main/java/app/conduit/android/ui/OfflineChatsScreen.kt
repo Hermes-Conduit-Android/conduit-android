@@ -63,6 +63,7 @@ internal fun OfflineChatsScreen(
     var amounts by remember(dashboard) { mutableStateOf(emptyMap<String, SavedAmount>()) }
     var failed by remember { mutableStateOf(false) }
     var latest by remember { mutableIntStateOf(0) }
+    var refresh by remember(dashboard) { mutableIntStateOf(0) }
     val isSaving = progress != null
     LaunchedEffect(dashboard) {
         while (chosen == null) {
@@ -70,13 +71,15 @@ internal fun OfflineChatsScreen(
             if (loaded != null) chosen = loaded else delay(LOCKED_RETRY_MS)
         }
     }
-    LaunchedEffect(dashboard, bots, isSaving) {
+    LaunchedEffect(dashboard, bots, isSaving, chosen, refresh) {
+        // A bot with a choice kept here but gone from the dashboard still needs its space shown.
+        val profiles = (bots.map { it.first } + (chosen?.bots?.keys ?: emptySet())).distinct()
         withContext(Dispatchers.IO) {
             // While chats come in, only now and then: this opens every saved chat.
             do {
-                amounts = bots.associate { (profile, _) ->
+                amounts = profiles.associateWith { profile ->
                     val saved = cache.savedChats(dashboard, profile)
-                    profile to SavedAmount(saved.size, saved.sumOf { it.bytes }, saved.maxOfOrNull { it.savedAt })
+                    SavedAmount(saved.size, saved.sumOf { it.bytes }, saved.maxOfOrNull { it.savedAt })
                 }
                 delay(AMOUNTS_EVERY_MS)
             } while (isSaving)
@@ -91,7 +94,11 @@ internal fun OfflineChatsScreen(
             // An older choice says nothing about the one made after it.
             if (mine != latest) return@launch
             failed = !isSaved
-            if (isSaved) return@launch
+            if (isSaved) {
+                // Cleanup has finished: the space used is new even though nothing else changed.
+                refresh += 1
+                return@launch
+            }
             val kept = withContext(Dispatchers.IO) { cache.offlineChatsOrNull(dashboard) }
             if (mine == latest) chosen = kept
         }
@@ -110,11 +117,13 @@ internal fun OfflineChatsScreen(
             SettingsNoticeBanner(message = tr("Couldn't save this choice. Try again."), isError = true)
         }
         val chats = chosen ?: return@SettingsSubpageScaffold
+        // A bot gone from the dashboard can still have a choice kept here: show it so it can be turned off.
+        val choiceRows = bots + chats.bots.keys.filter { profile -> bots.none { it.first == profile } }.map { it to it }
         item(key = "bots") {
             ConduitSectionHeader(title = tr("Keep more chats"), horizontalPadding = 0.dp)
             ConduitSettingsCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.fillMaxWidth()) {
-                    bots.forEachIndexed { index, (profile, name) ->
+                    choiceRows.forEachIndexed { index, (profile, name) ->
                         if (index > 0) ConduitHairlineDivider(insetStart = 14.dp)
                         BotRow(
                             name = name,

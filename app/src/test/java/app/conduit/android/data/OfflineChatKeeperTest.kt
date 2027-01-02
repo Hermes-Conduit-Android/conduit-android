@@ -568,4 +568,17 @@ class OfflineChatKeeperTest {
         assertTrue("chat a" in asked)
         assertEquals(emptySet<String>(), kept())
     }
+
+    @Test
+    fun `a bot whose chats cannot be listed does not keep the next bot's chats from being kept`() {
+        chats["first"] = listOf(HostChat("a", 1.0, listOf("hi")))
+        chats["second"] = listOf(HostChat("b", 1.0, listOf("hi")))
+        turnOn("first" to OfflineBot(30), "second" to OfflineBot(30))
+        var listed = 0
+        before = { path ->
+            if (path == "/api/profiles/sessions" && ++listed == 1) throw DashboardHttpException(500, "broken")
+        }
+        assertEquals(OfflineChatKeeper.Outcome.DONE, run())
+        assertEquals(setOf("b"), kept("second"))
+    }
 }

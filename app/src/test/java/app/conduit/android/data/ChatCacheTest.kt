@@ -546,4 +546,33 @@ class ChatCacheTest {
         assertEquals(emptyList<File>(), root.walkTopDown().filter { it.isFile }.toList())
         assertFalse(File(root, ChatCache.scopeKey(typed)).exists())
     }
+
+    @Test
+    fun `moving a folder named after the address as typed keeps the notes of both notes files`() {
+        val typed = "https://One.Example/"
+        val normalized = "https://one.example"
+        val cache = cache()
+        cache.localNotes.upsert(normalized, LocalChatNote("new", "default", "chat-1", 2.0, "new note"))
+        // An older build's folder and notes file, under the address as typed.
+        val old = File(root, ChatCache.scopeKey(typed)).apply { mkdirs() }
+        File(old, "local-notes.json").writeText(
+            """[{"id":"old","profile":"default","sessionId":"chat-1","timestamp":1.0,"content":"old note"}]""",
+        )
+
+        cache.offlineChats(typed)
+        assertEquals(listOf("old", "new"), cache.localNotes.load(normalized).map { it.id })
+        assertFalse(File(old, "local-notes.json").exists())
+    }
+
+    @Test
+    fun `wiping changes the epoch of that dashboard and not another`() {
+        val cache = cache()
+        val before = cache.wipeEpoch("https://one.example")
+        cache.wipeDashboard("https://two.example")
+        assertEquals(before, cache.wipeEpoch("https://one.example"))
+        assertTrue(cache.wipeEpoch("https://two.example") > before)
+
+        cache.wipeAll()
+        assertTrue(cache.wipeEpoch("https://one.example") > before)
+    }
 }

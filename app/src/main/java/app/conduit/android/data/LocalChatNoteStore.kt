@@ -37,14 +37,15 @@ class LocalChatNoteStore(
     fun load(dashboard: String): List<LocalChatNote> {
         val file = notesFile(dashboard) ?: return emptyList()
         catchUp(file)
-        return read(file)
+        return read(file).orEmpty()
     }
 
-    private fun read(file: File): List<LocalChatNote> {
+    /** The notes in [file]; null when the file is there but couldn't be read now. */
+    private fun read(file: File): List<LocalChatNote>? {
         if (!file.isFile) return emptyList()
-        return runCatching { files.read(file)?.let { json.decodeFromString<List<LocalChatNote>>(it.first()) }.orEmpty() }
+        return runCatching { files.read(file)?.let { json.decodeFromString<List<LocalChatNote>>(it.first()) } }
             .onFailure { file.delete() }
-            .getOrDefault(emptyList())
+            .getOrNull()
     }
 
     @Synchronized
@@ -144,7 +145,8 @@ class LocalChatNoteStore(
 
     /** False when what changed couldn't be saved. */
     private fun change(file: File, update: (MutableList<LocalChatNote>) -> List<LocalChatNote>): Boolean {
-        val current = read(file)
+        // A file that is there but won't open now is not empty: writing over it would lose its notes.
+        val current = read(file) ?: return false
         val next = update(current.toMutableList())
         if (next == current) return true
         if (next.isNotEmpty()) return files.write(file, json.encodeToString(next))
@@ -152,9 +154,41 @@ class LocalChatNoteStore(
         return !file.exists()
     }
 
+    /**
+     * Copies the notes of [from] into [into], keeping both, then deletes [from] once they are safely
+     * there. False when they can't be read or written now, leaving [from] where it is.
+     */
+    @Synchronized
+    internal fun merge(from: File, into: File): Boolean {
+        if (from.absolutePath == into.absolutePath || !from.isFile) return true
+        val older = read(from) ?: return false
+        if (older.isEmpty()) {
+            from.delete()
+            return true
+        }
+        catchUp(into)
+        val isMerged = change(into) { current ->
+            val have = current.mapTo(HashSet()) { it.id }
+            (current + older.filter { it.id !in have }).sortedBy { it.timestamp }
+        }
+        if (isMerged) from.delete()
+        return isMerged
+    }
+
+    /** Where an older build left the notes of [dashboard] as typed, before the address was normalized. */
+    private fun typedNotesFile(dashboard: String): File? {
+        val folder = root ?: return null
+        val normalized = ChatCache.normalizeDashboard(dashboard)
+        if (normalized.isEmpty() || ChatCache.scopeKey(dashboard) == ChatCache.scopeKey(normalized)) return null
+        return File(File(folder, ChatCache.scopeKey(dashboard)), FILE_NAME)
+    }
+
     private fun notesFile(dashboard: String): File? {
         val key = ChatCache.normalizeDashboard(dashboard).ifEmpty { return null }
-        return root?.let { File(File(it, ChatCache.scopeKey(key)), FILE_NAME) }
+        val target = root?.let { File(File(it, ChatCache.scopeKey(key)), FILE_NAME) } ?: return null
+        // Move an older build's notes over, merging if notes are here too.
+        typedNotesFile(dashboard)?.takeIf { it.isFile }?.let { merge(it, target) }
+        return target
     }
 
     private fun deleteAndPrune(file: File) {

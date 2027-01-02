@@ -95,6 +95,7 @@ class SealedFiles(private val key: ChatKey? = null) {
                 } catch (e: EOFException) {
                     throw Damaged(e)
                 }
+                if (total == 0) throw Damaged()
                 for (index in 0 until minOf(total, count)) {
                     val size = try {
                         input.readInt()

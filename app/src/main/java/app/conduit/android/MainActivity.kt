@@ -124,6 +124,8 @@ class MainActivity : FragmentActivity() {
         ConduitCallManager.answeredCall.value?.let(ConduitCallManager::closeVoice)
         LegacyWebViewCookies.clearAll()
         HeldSends.clear()
+        // As Sign Out elsewhere: the saved lists and copies go too, not just the sign-in.
+        app.chatCache.wipeAll()
         app.connection.signOut()
         app.chatShortcuts.clear()
         app.screenQuestions.discardAll()

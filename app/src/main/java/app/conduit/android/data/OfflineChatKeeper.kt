@@ -168,7 +168,14 @@ class OfflineChatKeeper(
             try {
                 val host = Host(dashboard, request, account)
                 _full.value = emptySet()
-                chats.bots.forEach { (profile, bot) -> fetch(host, profile, bot) }
+                chats.bots.forEach { (profile, bot) ->
+                    try {
+                        fetch(host, profile, bot)
+                    } catch (e: DashboardHttpException) {
+                        // A busy host is a reason to wait; one that won't list a single bot's chats is not.
+                        if (e.status in BUSY) throw e
+                    }
+                }
                 if (host.isCurrent()) lastDone = dashboard to clock()
                 Outcome.DONE
             } catch (e: CancellationException) {
@@ -264,7 +271,12 @@ class OfflineChatKeeper(
             // A row without a time can't say where the cutoff falls: the next pages can.
             // A page can also be short because an older host drops rows after cutting it.
             val total = (answer["total"] as? JsonPrimitive)?.intOrNull ?: 0
-            val last = raw.isEmpty() || (raw.size < LIST_PAGE && total <= (page + 1) * LIST_PAGE)
+            // A page with no rows only ends the list when the host says it has no more.
+            val last = if (raw.isEmpty()) {
+                total <= page * LIST_PAGE
+            } else {
+                raw.size < LIST_PAGE && total <= (page + 1) * LIST_PAGE
+            }
             val past = rows.any { row -> !row.pinned && ChatCache.epochMs(row.updatedAt)?.let { it < cutoff } == true }
             if (last || past) return listed.values.toList() to true
         }
