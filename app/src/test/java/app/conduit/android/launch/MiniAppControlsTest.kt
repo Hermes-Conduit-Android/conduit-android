@@ -8,6 +8,8 @@ import android.app.KeyguardManager
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
+import android.content.IntentFilter
+import android.content.ComponentName
 import android.content.pm.PackageManager
 import android.content.pm.ResolveInfo
 import android.hardware.camera2.CameraCharacteristics
@@ -17,6 +19,7 @@ import android.net.Uri
 import android.os.BatteryManager
 import android.os.Bundle
 import android.os.Looper
+import android.provider.AlarmClock
 import android.provider.Settings
 import android.speech.RecognitionListener
 import android.speech.RecognitionService
@@ -573,6 +576,112 @@ class MiniAppControlsTest {
         assertTrue(activity.isInPictureInPictureMode)
         MiniAppStore.setPermission(context, "timer", saved.instance, MiniAppFeature.PIP, false)
         waitUntil { activity.isFinishing }
+    }
+
+    // ---- the Clock app's alarms and timers
+
+    private fun offerClock() {
+        val clock = ComponentName("com.example.clock", "com.example.clock.HandleApiCalls")
+        val pm = shadowOf(context.packageManager)
+        pm.addActivityIfNotPresent(clock)
+        pm.addIntentFilterForActivity(clock, IntentFilter(AlarmClock.ACTION_SET_ALARM).apply { addCategory(Intent.CATEGORY_DEFAULT) })
+        pm.addIntentFilterForActivity(clock, IntentFilter(AlarmClock.ACTION_SET_TIMER).apply { addCategory(Intent.CATEGORY_DEFAULT) })
+    }
+
+    @Test
+    fun alarmAndTimerOpenTheClockAppWithTheirTime() {
+        offerClock()
+        val activity = runningApp()
+        allow(MiniAppFeature.ALARM)
+        activity.page("""{"id":"1","device":"alarm","options":{"hour":7,"minute":30,"label":"Wake up","days":[3,2,2,6],"skipUi":true}}""")
+        waitUntil { replies.size == 1 }
+        assertEquals("""{"id":"1","ok":true,"value":true}""", replies.single().toString())
+        val alarm = shadowOf(activity).nextStartedActivity
+        assertEquals(AlarmClock.ACTION_SET_ALARM, alarm.action)
+        assertEquals(7, alarm.getIntExtra(AlarmClock.EXTRA_HOUR, -1))
+        assertEquals(30, alarm.getIntExtra(AlarmClock.EXTRA_MINUTES, -1))
+        assertEquals("Wake up", alarm.getStringExtra(AlarmClock.EXTRA_MESSAGE))
+        assertEquals(arrayListOf(2, 3, 6), alarm.getIntegerArrayListExtra(AlarmClock.EXTRA_DAYS))
+        assertTrue(alarm.getBooleanExtra(AlarmClock.EXTRA_SKIP_UI, false))
+        // A timer opens the same Clock app, without the editor only when asked.
+        activity.page("""{"id":"2","device":"timer","options":{"seconds":600,"label":"Tea"}}""")
+        waitUntil { replies.size == 2 }
+        assertEquals("""{"id":"2","ok":true,"value":true}""", replies.last().toString())
+        val timer = shadowOf(activity).nextStartedActivity
+        assertEquals(AlarmClock.ACTION_SET_TIMER, timer.action)
+        assertEquals(600, timer.getIntExtra(AlarmClock.EXTRA_LENGTH, -1))
+        assertEquals("Tea", timer.getStringExtra(AlarmClock.EXTRA_MESSAGE))
+        assertFalse(timer.getBooleanExtra(AlarmClock.EXTRA_SKIP_UI, false))
+    }
+
+    @Test
+    fun badAlarmAndTimerTimesAreRefusedBeforeTheClockOpens() {
+        offerClock()
+        val activity = runningApp()
+        allow(MiniAppFeature.ALARM)
+        activity.page("""{"id":"1","device":"alarm","options":{"hour":24,"minute":0}}""")
+        waitUntil { replies.size == 1 }
+        refused(replies.last(), "Say the alarm's hour (0 to 23) and minute")
+        activity.page("""{"id":"2","device":"alarm","options":{"hour":7,"minute":0,"days":[0,8]}}""")
+        waitUntil { replies.size == 2 }
+        refused(replies.last(), "Days are numbers from 1 (Sunday) to 7 (Saturday)")
+        activity.page("""{"id":"3","device":"timer","options":{"seconds":0}}""")
+        waitUntil { replies.size == 3 }
+        refused(replies.last(), "A timer can be from 1 second to 24 hours")
+        activity.page("""{"id":"4","device":"timer","options":{"seconds":86401}}""")
+        waitUntil { replies.size == 4 }
+        refused(replies.last(), "A timer can be from 1 second to 24 hours")
+        assertNull(shadowOf(activity).nextStartedActivity)
+    }
+
+    @Test
+    fun aPhoneWithoutAClockAppSaysSo() {
+        val activity = runningApp()
+        allow(MiniAppFeature.ALARM)
+        activity.page("""{"id":"1","device":"alarm","options":{"hour":7,"minute":30}}""")
+        waitUntil { replies.size == 1 }
+        refused(replies.last(), "This phone has no Clock app to set an alarm in")
+        activity.page("""{"id":"2","device":"timer","options":{"seconds":60}}""")
+        waitUntil { replies.size == 2 }
+        refused(replies.last(), "This phone has no Clock app to set a timer in")
+        assertNull(shadowOf(activity).nextStartedActivity)
+    }
+
+    @Test
+    fun alarmIsAskedForAndARefusalLeavesTheAppWorking() {
+        offerClock()
+        val activity = runningApp()
+        activity.page("""{"id":"1","device":"alarm","options":{"hour":7,"minute":30}}""")
+        waitUntil { question() != null }
+        assertEquals("Set alarms and timers in the Clock app", shadowOf(question()!!).message)
+        answer(AlertDialog.BUTTON_NEGATIVE)
+        waitUntil { replies.size == 1 }
+        refused(replies.single(), "This app isn't allowed to do that. You can allow it in Settings > Mini apps.")
+        assertEquals(mapOf("alarm" to false), saved.permissions)
+        assertNull(shadowOf(activity).nextStartedActivity)
+        // A no is remembered, for timers too.
+        activity.page("""{"id":"2","device":"timer","options":{"seconds":60}}""")
+        waitUntil { replies.size == 2 }
+        refused(replies.last(), "This app isn't allowed to do that. You can allow it in Settings > Mini apps.")
+        assertNull(question())
+        assertNull(shadowOf(activity).nextStartedActivity)
+    }
+
+    @Test
+    fun theClockIsNeverReachedByAnotherOriginOrARemovedApp() {
+        offerClock()
+        val activity = runningApp()
+        allow(MiniAppFeature.ALARM)
+        activity.page("""{"id":"1","device":"alarm","options":{"hour":7,"minute":30}}""", top = false)
+        activity.page("""{"id":"2","device":"alarm","options":{"hour":7,"minute":30}}""", from = "https://example.com")
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(replies.isEmpty())
+        val old = saved
+        assertTrue(MiniAppActivity.remove(context, saved))
+        activity.receive(old, """{"id":"3","device":"alarm","options":{"hour":7,"minute":30}}""", Uri.parse(MiniAppParse.origin(old.id, old.instance)), true) { replies += it }
+        waitUntil { replies.size == 1 }
+        refused(replies.single(), "This app was removed")
+        assertNull(shadowOf(activity).nextStartedActivity)
     }
 
     // ---- full screen for a video or other view

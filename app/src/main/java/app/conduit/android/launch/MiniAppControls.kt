@@ -13,9 +13,11 @@ import android.os.BatteryManager
 import android.os.Build
 import android.print.PrintAttributes
 import android.print.PrintManager
+import android.provider.AlarmClock
 import android.provider.Settings
 import android.util.Rational
 import android.webkit.WebView
+import app.conduit.android.data.MiniAppLimits
 import app.conduit.android.data.tr
 import org.json.JSONObject
 
@@ -143,6 +145,56 @@ internal class MiniAppControls(
         return true
     }
 
+    /** Opens the phone's Clock app for an alarm at `hour` and `minute`, with an optional `label` and repeating `days`. */
+    fun alarm(options: JSONObject): Boolean {
+        val hour = options.optInt("hour", -1)
+        val minute = options.optInt("minute", -1)
+        if (hour !in 0..23 || minute !in 0..59) throw MiniAppRefusal(tr("Say the alarm's hour (0 to 23) and minute"))
+        val intent = Intent(AlarmClock.ACTION_SET_ALARM).apply {
+            putExtra(AlarmClock.EXTRA_HOUR, hour)
+            putExtra(AlarmClock.EXTRA_MINUTES, minute)
+            label(options)?.let { putExtra(AlarmClock.EXTRA_MESSAGE, it) }
+            days(options)?.let { putIntegerArrayListExtra(AlarmClock.EXTRA_DAYS, it) }
+            if (options.optBoolean("skipUi")) putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+        }
+        return openClock(intent, tr("This phone has no Clock app to set an alarm in"))
+    }
+
+    /** Opens the phone's Clock app for a timer of `seconds`, with an optional `label`. */
+    fun timer(options: JSONObject): Boolean {
+        val seconds = options.optInt("seconds", 0)
+        if (seconds !in 1..MAX_TIMER_SECONDS) throw MiniAppRefusal(tr("A timer can be from 1 second to 24 hours"))
+        val intent = Intent(AlarmClock.ACTION_SET_TIMER).apply {
+            putExtra(AlarmClock.EXTRA_LENGTH, seconds)
+            label(options)?.let { putExtra(AlarmClock.EXTRA_MESSAGE, it) }
+            if (options.optBoolean("skipUi")) putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+        }
+        return openClock(intent, tr("This phone has no Clock app to set a timer in"))
+    }
+
+    private fun label(options: JSONObject): String? =
+        options.optString("label").trim().take(MiniAppLimits.MAX_TITLE).takeIf { it.isNotEmpty() }
+
+    /** `days` as Calendar's numbers (1 is Sunday), without repeats; null when none were asked for. */
+    private fun days(options: JSONObject): ArrayList<Int>? {
+        val given = options.optJSONArray("days") ?: return null
+        val values = (0 until given.length()).map { given.optInt(it, 0) }
+        if (values.any { it !in 1..7 }) throw MiniAppRefusal(tr("Days are numbers from 1 (Sunday) to 7 (Saturday)"))
+        return ArrayList(values.distinct().sorted())
+    }
+
+    private fun openClock(intent: Intent, missing: String): Boolean {
+        if (intent.resolveActivity(activity.packageManager) == null) throw MiniAppRefusal(missing)
+        try {
+            activity.startActivity(intent)
+        } catch (_: ActivityNotFoundException) {
+            throw MiniAppRefusal(missing)
+        } catch (_: SecurityException) {
+            throw MiniAppRefusal(tr("Couldn't open the Clock app"))
+        }
+        return true
+    }
+
     private fun view(raw: String): Intent {
         val uri = Uri.parse(raw.trim())
         if (uri.scheme?.lowercase() !in URI_SCHEMES) {
@@ -205,6 +257,7 @@ internal class MiniAppControls(
         const val PRINT_NAME = 80
         const val MIN_ASPECT = 0.42
         const val MAX_ASPECT = 2.38
+        const val MAX_TIMER_SECONDS = 24 * 60 * 60
         val URI_SCHEMES = setOf("http", "https", "tel", "mailto", "sms", "geo")
     }
 }

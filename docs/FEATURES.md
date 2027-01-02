@@ -994,6 +994,14 @@ too, each asked for by name:
 - `hermes.device.print({ name })` opens Android's print dialog for the page.
   `hermes.device.pip({ aspect })` shows the app in a small floating window
   over other apps (Android 8 and newer; the phone's settings can turn it off).
+- `hermes.device.alarm({ hour, minute, label, days })` opens the phone's Clock
+  app for an alarm at `hour` (0 to 23) and `minute` (0 to 59), with an
+  optional `label` and `days` (1 is Sunday to 7 is Saturday, for a repeating
+  alarm). `hermes.device.timer({ seconds, label })` opens a timer from 1
+  second to 24 hours. Add `skipUi: true` to either to set it without the
+  Clock app's editor. Conduit can't read, change or cancel the Clock app's
+  alarms and timers afterwards; `remind` is the reminder the app can cancel.
+  A phone with no Clock app says so.
 
 `element.requestFullscreen()` fills the screen with a video or any other
 element after a tap on the app; Back, or the page's `document.exitFullscreen()`,
