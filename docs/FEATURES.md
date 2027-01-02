@@ -2305,11 +2305,13 @@ hears those calls.
 **Camera** in the row of call buttons, in every voice mode, takes a photo
 without leaving the call, so the microphone keeps listening. After **Use**
 the photo waits on the call's chat, shown as *Asking about this photo*, and
-goes to Hermes with your next request. Gemini Live and Qwen Live are also
-sent a small copy at once and can answer about it themselves; the other modes
-leave questions about it to Hermes. So does Qwen Live on a Token Plan, which
-takes no photos: the photo goes only to Hermes. Remove it from the banner to keep it out
-of the next request (Gemini or Qwen has already seen it). Phones without a
+goes to Hermes with your next request. Gemini Live and Qwen Live over
+WebSocket are also sent a small copy at once and can answer about it
+themselves; the other modes leave questions about it to Hermes. So do Qwen
+Live on a Token Plan, which takes no photos, and Qwen Live over WebRTC,
+which has no image buffer: the photo goes only to Hermes. Remove it from the
+banner to keep it out of the next request (Gemini, or Qwen on WebSocket, has
+already seen it). Phones without a
 camera don't show the button. If camera access is off, the call says so and
 offers **Open Settings**. The screen keeps its orientation until the call
 closes, because turning it would end the call.
