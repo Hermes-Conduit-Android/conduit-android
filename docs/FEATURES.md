@@ -2136,10 +2136,11 @@ assets:
   reads it through the authenticated dashboard and runs the file's own
   scripts (charts need them) under tight limits: files over 4 MB, or
   anything that is not HTML, unreadable, or never measures itself, fall
-  back to an ordinary file card. Inline height is capped. A
-  content-security policy shipped with the page forbids sending data off
-  with fetch, XHR, sockets, beacons, or forms, and forbids frames,
-  workers, and plug-ins; a policy in the file itself can only add limits.
+  back to an ordinary file card. Inline height is capped; **Open** shows
+  the page full screen, where a longer one scrolls. A content-security
+  policy shipped with the page forbids sending data off with fetch, XHR,
+  sockets, beacons, or forms, and forbids frames, workers, and plug-ins; a
+  policy in the file itself can only add limits.
   No storage survives the page, and the page cannot navigate (tapped links
   open in the browser). The only bridge back to the app reports height
   (`ConduitBridge.reportHeight`).
