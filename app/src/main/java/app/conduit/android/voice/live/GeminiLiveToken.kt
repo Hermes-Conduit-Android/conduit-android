@@ -8,7 +8,9 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.put
 
 /** How a direct live WebSocket authenticates on its HTTP upgrade. */
 enum class GeminiLiveAuthMode {
@@ -32,7 +34,12 @@ sealed class GeminiLiveAvailability {
         val model: String,
         val auth: String? = null,
         val voice: String? = null,
-    ) : GeminiLiveAvailability()
+        /** Host-requested turn detection, e.g. `manual`; null keeps the provider default. */
+        val turnDetection: String? = null,
+    ) : GeminiLiveAvailability() {
+        /** Manual VAD (`turn_detection: null`) exists only on Qwen's WebSocket transport. */
+        val manualTurnDetection: Boolean get() = turnDetection.equals("manual", ignoreCase = true)
+    }
     /** Reachable, but the host can't serve Gemini Live; [reason] is its own explanation. */
     data class Unavailable(val reason: String?) : GeminiLiveAvailability()
     /** The conduit_push plugin (or its Gemini Live routes) isn't installed. */
@@ -134,6 +141,7 @@ class GeminiLiveTokenClient(
 ) {
     private val statusPath get() = if (provider == DirectLiveProvider.Gemini) STATUS_PATH else provider.routePrefix + "/status"
     private val tokenPath get() = if (provider == DirectLiveProvider.Gemini) TOKEN_PATH else provider.routePrefix + "/token"
+    private val webRtcPath get() = provider.routePrefix + "/webrtc"
 
     suspend fun availability(): GeminiLiveAvailability {
         val response = try {
@@ -190,6 +198,35 @@ class GeminiLiveTokenClient(
         )
     }
 
+    /**
+     * Exchanges a Qwen Live WebRTC offer for Alibaba's answer through the Hermes host's SDP proxy. The SDP
+     * bodies stay out of logs and error messages; failures carry only a short category for the fallback log.
+     */
+    suspend fun webrtcAnswer(offer: String): String {
+        if (provider != DirectLiveProvider.Qwen) throw QwenSdpException("unsupported")
+        val response = try {
+            call("POST", webRtcPath, buildJsonObject { put("sdp", offer) }, WEBRTC_TIMEOUT_MS)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: DashboardHttpException) {
+            throw QwenSdpException(
+                when {
+                    GeminiLiveTokenClient.isMissingRoute(e) -> "unavailable"
+                    e.status == 401 || e.status == 403 -> "refused"
+                    else -> "http_${e.status}"
+                },
+            )
+        } catch (_: Exception) {
+            throw QwenSdpException("network")
+        }
+        if (response.bool("ok") == false) throw QwenSdpException("refused")
+        val sdp = response.str("sdp")
+            ?: (response["transport"] as? JsonObject)?.str("sdp")
+            ?: response.str("answer_sdp")
+        if (sdp == null || !sdp.startsWith("v=0")) throw QwenSdpException("invalid_answer")
+        return sdp
+    }
+
     /** The profile's SOUL.md persona for a new call; null when it has none or the plugin predates the route. */
     suspend fun personality(profile: String = this.profile()): String? = try {
         personality(call("GET", PERSONALITY_PATH, null, DEFAULT_TIMEOUT_MS, profile))
@@ -209,6 +246,7 @@ class GeminiLiveTokenClient(
         const val DEFAULT_TIMEOUT_MS = 12_000L
         /** Past the host's 15 s timeout to Google when it mints a token. */
         const val TOKEN_TIMEOUT_MS = 20_000L
+        const val WEBRTC_TIMEOUT_MS = 25_000L
         const val GROK_STATUS_TIMEOUT_MS = 30_000L
         /** The most persona a call's instructions carry. */
         const val PERSONALITY_LIMIT = 8000
@@ -248,6 +286,7 @@ class GeminiLiveTokenClient(
                 model = response.str("model")?.takeIf { it.isNotEmpty() } ?: fallback,
                 auth = response.str("auth")?.takeIf { it.isNotEmpty() },
                 voice = response.str("voice")?.takeIf { it.isNotEmpty() },
+                turnDetection = response.str("turn_detection")?.takeIf { it.isNotEmpty() },
             )
         }
 

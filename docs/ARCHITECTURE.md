@@ -98,7 +98,8 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
   form's view state and the last metadata list in `KeptVaults` in the same cache root; `SessionSource` names the app a chat
   came from, and `HiddenChatSources` keeps the ones the list leaves out per dashboard and profile, in step with the profile's
   `conduit-prefs` on the host through `BotOrderSync`; `DiagLog` (`data/DiagLog.kt`) keeps the
-  in-memory 1,000-entry allow-listed diagnostics ring, per-chat host-turn read-outs (`hostRunning`, `lastHostEventAt`), redactor, and
+  in-memory 1,000-entry allow-listed diagnostics ring (connection/turn, Direct Connection, attachments, push taps, crashes, and
+  privacy-safe `live` steps from `voice/live/LiveVoiceLog.kt`), per-chat host-turn read-outs (`hostRunning`, `lastHostEventAt`), redactor, and
   crash persistence across restarts (`filesDir/diagnostics/last-crash.log`); `CredentialStore`/`DashboardRegistry`
   keep encrypted saved sign-ins for multiple dashboards; `AppLock` (`data/AppLock.kt`) is the one-unlock-per-launch biometric gate a saved sign-in
   can require. Feature APIs/stores sit beside `Connection` and are reached through it or through `ConduitApp` wiring: Kanban
@@ -512,7 +513,19 @@ phone (`ConduitApp`).
   (`voice/live/GrokLiveProtocol.kt`, via host relay): all three are `DirectLiveProvider` values (`Gemini`/`Qwen`/`Grok`, defined in
   `QwenLiveProtocol.kt`) sharing one Gemini-shaped session (`voice/live/GeminiLiveSession.kt` +
   `GeminiLiveConversationController.kt`); each provider has a `LiveWire` adapter translating its wire to and from the shared frames
-  (Gemini native; `QwenLiveAdapter` for DashScope; `GrokLiveAdapter` for the host-relayed xAI socket).
+  (Gemini native; `QwenLiveAdapter` for DashScope; `GrokLiveAdapter` for the host-relayed xAI socket). `DirectLiveSession` is the small
+  controller seam shared by `GeminiLiveSession` and Qwen's `QwenLiveSession`.
+- **Qwen Live WebRTC** (`voice/live/QwenLiveSession.kt`, `voice/live/QwenLiveWebRtc.kt`): `QwenLiveSession` prefers WebRTC and
+  reuses the GPT-Live WebRTC plumbing (`WebRtcRuntime`, `GptLiveAudioRoute`, `PeerConnectionFactory`, `JavaAudioDeviceModule`).
+  `WebRtcQwenLivePeer` negotiates one sendrecv audio transceiver (Opus preferred, 16 kHz `maxplaybackrate`) and the `oai-events`
+  DataChannel (also accepting server-created channels), without a microphone track; `QwenLiveSession` sends `session.update` after
+  `session.created`, attaches the mic track only after `session.updated`, and sends the Gemini-shaped frames through `QwenLiveAdapter`
+  (which ignores PCM/audio/image events on WebRTC). The host SDP proxy is `POST /api/plugins/conduit_push/qwen-live/webrtc` with JSON
+  `{ "sdp": "<offer>" }` and `{ "ok": true, "sdp": "<answer>" }` (`GeminiLiveTokenClient.webrtcAnswer`). Any failure or missing route
+  logs a safe reason and falls back to the existing `GeminiLiveSession` Qwen WebSocket; Manual turn detection
+  (`turn_detection: null`, from the host status's `turn_detection` or the controller flag) skips WebRTC entirely. WebRTC audio/pcm
+  levels replace the controller's `LiveMicrophone`/`LiveSpeaker` while `DirectLiveSession.usesWebRtcAudio` is true. No SDP body, audio,
+  token or transcript is logged; `LiveVoiceLog` records only redacted step categories in `DiagLog`.
 - **GPT-Live** (`voice/live/GptLive*.kt`): WebRTC straight to OpenAI. `GptLiveClient` sends the phone's SDP offer to the host plugin
   (`/api/plugins/conduit_push/gpt-live/session`), which holds the ChatGPT sign-in or API key and returns the answer; an answer that
   names another payer than the one asked for is refused. Audio travels as WebRTC tracks and events on the `oai-events` data channel.

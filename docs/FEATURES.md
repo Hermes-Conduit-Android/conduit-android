@@ -2247,7 +2247,17 @@ chat uses the same choice):
   sign-in). A live call carries two tools: `ask_thread` (send the
   request to the chat the call is attached to; Hermes works in the
   background and its reply arrives later on the call) and
-  `end_conversation` (say goodbye, then close).
+  `end_conversation` (say goodbye, then close). Qwen Live prefers WebRTC:
+  the phone sends its offer through your Hermes host (`POST
+  /api/plugins/conduit_push/qwen-live/webrtc`), Alibaba's answer comes back
+  through the host, audio flows over an Opus RTP track, and model events use
+  the `oai-events` DataChannel. The microphone is attached only after
+  `session.updated`. Any WebRTC failure or an older host without that route
+  falls back to the WebSocket session; Manual turn detection
+  (`turn_detection: null`) also stays on WebSocket because WebRTC supports
+  only server-side VAD. Over WebRTC a call photo goes only to Hermes, since
+  Qwen's WebRTC path has no image buffer; the WebSocket fallback still sends
+  Qwen the small copy as before.
 - **GPT-Live.** A real-time conversation with OpenAI's GPT-Live over WebRTC,
   started by your Hermes host (it needs the Hermes notifier plugin), so no
   sign-in or key reaches the phone. **Settings > Voice > GPT-Live** chooses
@@ -2990,14 +3000,18 @@ project tags them) is compared by its number, so rc10 is newer than rc9.
 event log for troubleshooting without ADB, with **Copy**, **Save to file**,
 **Share**, and **Clear**.
 
-- **Allow-list with redaction.** Only six explicit event sources are recorded:
+- **Allow-list with redaction.** Only seven explicit event sources are recorded:
   connection state transitions, host turn-running state changes, Direct
   Connection watcher transitions and sweep changes, attachment staging outcomes
   (coarse size buckets, never file names or contents), notification tap
-  surfaces, and uncaught crashes. Every message is redacted before storage
+  surfaces, live-voice call steps (transport, WebRTC fallback reason, ready,
+  reconnect attempts, speech started, turn complete and tool names only), and
+  uncaught crashes. Every message is redacted before storage
   (stripping URL credentials, query strings, and fragments;
   `Authorization`/`Bearer`/`Basic` headers; token/password/secret/API-key
-  fields; JWTs; base64 data URIs; and 100+ character base64 runs).
+  fields; JWTs; base64 data URIs; and 100+ character base64 runs). Live-voice
+  steps never include transcripts, audio, SDP bodies or keys, and SDP-like
+  lines are scrubbed a second time before they enter the ring.
 - **Live turn and Direct Connection read-outs.** The top card shows **Host
   reports running** (`yes` / `no` / `unknown`), **Last host event**, and
   Direct Connection state (**armed**, **profiles polled**, **last sweep**,

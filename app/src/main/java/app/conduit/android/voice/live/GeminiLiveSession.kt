@@ -82,7 +82,9 @@ class GeminiLiveSession(
     private val provider: DirectLiveProvider = DirectLiveProvider.Gemini,
     /** Grok only: opens the Hermes host's relay socket (a dashboard ticket, no provider key). */
     private val openRelay: (suspend (WebSocketListener) -> WebSocket?)? = null,
-) {
+    /** Qwen only: send `turn_detection: null`, which is supported on the WebSocket transport. */
+    private val qwenManualTurnDetection: Boolean = false,
+) : DirectLiveSession {
     interface Listener {
         /** Main thread: one decoded server event. */
         fun onEvent(event: GeminiLiveProtocol.ServerEvent)
@@ -109,11 +111,11 @@ class GeminiLiveSession(
     @Volatile private var stopped = false
     @Volatile private var attempts = 0
 
-    val isOpen: Boolean get() = active?.ready == true
+    override val isOpen: Boolean get() = active?.ready == true
 
-    fun start() = connect(reason = Reason.Start)
+    override fun start() = connect(reason = Reason.Start)
 
-    fun send(message: JsonObject) {
+    override fun send(message: JsonObject) {
         val connection = active ?: return
         if (connection.ready) write(connection.socket, connection.wire, message)
     }
@@ -132,7 +134,7 @@ class GeminiLiveSession(
     }
 
     /** Microphone audio, dropped when the connection is backed up rather than queued late. */
-    fun sendAudio(pcm16: ByteArray) {
+    override fun sendAudio(pcm16: ByteArray) {
         val connection = active ?: return
         if (!connection.ready) return
         synchronized(connection) {
@@ -144,7 +146,7 @@ class GeminiLiveSession(
     }
 
     /** Shows the model a photo at once; false when it can't see one or the connection isn't up. */
-    fun sendPhoto(jpeg: ByteArray): Boolean {
+    override fun sendPhoto(jpeg: ByteArray): Boolean {
         val connection = active?.takeIf { it.ready && it.takesPhotos } ?: return false
         val message = GeminiLiveProtocol.imageMessage(jpeg)
         // Not between a microphone chunk and its place in the queue: Qwen wants audio first.
@@ -155,7 +157,7 @@ class GeminiLiveSession(
         }
     }
 
-    fun stop() {
+    override fun stop() {
         stopped = true
         connectJob?.cancel()
         synchronized(lock) {
@@ -176,7 +178,7 @@ class GeminiLiveSession(
                 val token = freshToken()
                 if (stopped) return@launch
                 val wire: LiveWire? = when (token.provider) {
-                    DirectLiveProvider.Qwen -> QwenLiveAdapter(token.voice)
+                    DirectLiveProvider.Qwen -> QwenLiveAdapter(token.voice, manualTurnDetection = qwenManualTurnDetection)
                     DirectLiveProvider.Grok -> GrokLiveAdapter(token.voice)
                     DirectLiveProvider.Gemini -> null
                 }
@@ -231,6 +233,7 @@ class GeminiLiveSession(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                LiveVoiceLog.event(provider.key, "connect failed: ${e.javaClass.simpleName}")
                 fail(e.message ?: trf("%s isn't reachable right now.", provider.displayName))
             }
         }
@@ -263,6 +266,7 @@ class GeminiLiveSession(
                         }
                     }
                     attempts = 0
+                    LiveVoiceLog.event(provider.key, "websocket ready")
                     post { listener.onReady() }
                 }
                 is GeminiLiveProtocol.ServerEvent.ResumptionUpdate -> {
@@ -272,6 +276,11 @@ class GeminiLiveSession(
                     post { listener.onEvent(event) }
                     if (connection === active && handoff == null) connect(Reason.GoAway)
                     continue
+                }
+                GeminiLiveProtocol.ServerEvent.Interrupted -> if (provider == DirectLiveProvider.Qwen) LiveVoiceLog.event("qwen", "speech started")
+                GeminiLiveProtocol.ServerEvent.TurnComplete -> if (provider == DirectLiveProvider.Qwen) LiveVoiceLog.event("qwen", "turn complete")
+                is GeminiLiveProtocol.ServerEvent.ToolCall -> if (provider == DirectLiveProvider.Qwen) {
+                    LiveVoiceLog.event("qwen", "tool call ${event.calls.joinToString(",") { it.name }}")
                 }
                 else -> Unit
             }
@@ -292,6 +301,7 @@ class GeminiLiveSession(
                 // Google forgot the session: start the conversation fresh.
                 handle = null
             } else {
+                LiveVoiceLog.event(provider.key, "refused code=${close.code}")
                 fail(refusalMessage(close))
                 return
             }
@@ -301,6 +311,7 @@ class GeminiLiveSession(
             return
         }
         synchronized(lock) { active = null }
+        LiveVoiceLog.event(provider.key, "reconnecting attempt=$attempts")
         post { listener.onReconnecting() }
         scope.launch {
             delay(RECONNECT_DELAY_MS * attempts)
@@ -335,6 +346,7 @@ class GeminiLiveSession(
 
     private fun fail(message: String) {
         if (stopped) return
+        LiveVoiceLog.event(provider.key, "failed")
         post { listener.onFailed(message) }
         stop()
     }

@@ -126,7 +126,7 @@ class WebRtcGptLivePeer(
     private fun live(): PeerConnection = connection?.takeIf { !closed } ?: throw offerFailed()
 
     private fun connect() {
-        initialize(context)
+        WebRtcRuntime.initialize(context)
         val device = JavaAudioDeviceModule.builder(context)
             .setSamplesReadyCallback { input.feed(it.data) }
             .setPlaybackSamplesReadyCallback { output.feed(it.data) }
@@ -287,16 +287,6 @@ class WebRtcGptLivePeer(
     private companion object {
         const val TAG = "ConduitGptLive"
         const val ICE_GATHERING_TIMEOUT_MS = 3_000L
-
-        private var initialized = false
-
-        /** Once per process: WebRTC doesn't allow it while a factory exists, and a reconnect may overlap the old one. */
-        @Synchronized
-        fun initialize(context: Context) {
-            if (initialized) return
-            PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(context).createInitializationOptions())
-            initialized = true
-        }
 
         fun offerFailed() = GptLiveException(tr("Couldn't prepare the GPT-Live call."))
         fun answerRejected() = GptLiveException(tr("GPT-Live's call answer couldn't be used."))

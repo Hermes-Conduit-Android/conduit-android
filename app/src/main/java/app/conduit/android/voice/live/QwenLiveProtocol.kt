@@ -79,7 +79,12 @@ interface LiveWire {
  *
  * Not ported: the call trace of turn detection (iOS `LiveTurnTrace`).
  */
-class QwenLiveAdapter(voice: String? = null) : LiveWire {
+class QwenLiveAdapter(
+    voice: String? = null,
+    private val manualTurnDetection: Boolean = false,
+    /** WebRTC carries audio on RTP and has no `input_image_buffer.append`. */
+    private val webrtc: Boolean = false,
+) : LiveWire {
     private val voice: String = voice?.trim()?.takeIf { it.isNotEmpty() } ?: DEFAULT_VOICE
     /** Qwen takes a picture only after some audio: its image buffer is committed with the audio buffer. */
     private var hasSentAudio = false
@@ -105,19 +110,21 @@ class QwenLiveAdapter(voice: String? = null) : LiveWire {
         val content = frame["clientContent"] as? JsonObject
         val responses = ((frame["toolResponse"] as? JsonObject)?.get("functionResponses") as? JsonArray)
         when {
-            setup != null -> out += sessionUpdate(setup, voice)
+            setup != null -> out += sessionUpdate(setup, voice, manualTurnDetection)
             input != null -> {
-                ((input["audio"] as? JsonObject)?.get("data") as? JsonPrimitive)?.contentOrNull?.let { data ->
-                    hasSentAudio = true
-                    out += event("input_audio_buffer.append") { put("audio", data) }
-                }
-                ((input["video"] as? JsonObject)?.get("data") as? JsonPrimitive)?.contentOrNull?.let { image ->
-                    if (!hasSentAudio) out += audio(ByteArray(3_200))
-                    out += event("input_image_buffer.append") { put("image", image) }
-                }
-                if ((input["audioStreamEnd"] as? JsonPrimitive)?.contentOrNull == "true") {
-                    // End a muted utterance through VAD, without a second commit.
-                    out += event("input_audio_buffer.append") { put("audio", SILENCE) }
+                if (!webrtc) {
+                    ((input["audio"] as? JsonObject)?.get("data") as? JsonPrimitive)?.contentOrNull?.let { data ->
+                        hasSentAudio = true
+                        out += event("input_audio_buffer.append") { put("audio", data) }
+                    }
+                    ((input["video"] as? JsonObject)?.get("data") as? JsonPrimitive)?.contentOrNull?.let { image ->
+                        if (!hasSentAudio) out += audio(ByteArray(3_200))
+                        out += event("input_image_buffer.append") { put("image", image) }
+                    }
+                    if ((input["audioStreamEnd"] as? JsonPrimitive)?.contentOrNull == "true") {
+                        // End a muted utterance through VAD, without a second commit.
+                        out += event("input_audio_buffer.append") { put("audio", SILENCE) }
+                    }
                 }
             }
             content != null -> {
@@ -175,7 +182,7 @@ class QwenLiveAdapter(voice: String? = null) : LiveWire {
         when (type) {
             "session.updated" -> events += GeminiLiveProtocol.ServerEvent.SetupComplete
             "response.created" -> activeResponse = true
-            "response.audio.delta" -> (obj.str("delta"))?.let { delta ->
+            "response.audio.delta" -> if (!webrtc) (obj.str("delta"))?.let { delta ->
                 val pcm = try { java.util.Base64.getDecoder().decode(delta) } catch (_: IllegalArgumentException) { null }
                 if (pcm != null) events += GeminiLiveProtocol.ServerEvent.Audio(pcm, GeminiLiveProtocol.OUTPUT_SAMPLE_RATE)
             }
@@ -261,7 +268,7 @@ class QwenLiveAdapter(voice: String? = null) : LiveWire {
         }
 
         /** The Gemini setup frame as Qwen's `session.update`: persona, tools, audio formats and server VAD. */
-        fun sessionUpdate(setup: JsonObject, voice: String): JsonObject {
+        fun sessionUpdate(setup: JsonObject, voice: String, manualTurnDetection: Boolean = false): JsonObject {
             val setupBody = setup["setup"]?.let { it as? JsonObject } ?: setup
             val parts = (((setupBody["systemInstruction"] as? JsonObject)?.get("parts")) as? JsonArray).orEmpty()
             val instructions = parts.mapNotNull { ((it as? JsonObject)?.get("text") as? JsonPrimitive)?.contentOrNull }.joinToString("\n")
@@ -281,10 +288,14 @@ class QwenLiveAdapter(voice: String? = null) : LiveWire {
                     }
                     // The Omni Realtime client-events contract fixes this model value.
                     putJsonObject("input_audio_transcription") { put("model", "qwen3-asr-flash-realtime") }
-                    putJsonObject("turn_detection") {
-                        put("type", "server_vad")
-                        put("threshold", 0.5)
-                        put("silence_duration_ms", 800)
+                    if (manualTurnDetection) {
+                        put("turn_detection", JsonNull)
+                    } else {
+                        putJsonObject("turn_detection") {
+                            put("type", "server_vad")
+                            put("threshold", 0.5)
+                            put("silence_duration_ms", 800)
+                        }
                     }
                     // Qwen's own search can't run beside function tools; Hermes search stays an ordinary function.
                     put("tools", JsonArray(declarations.mapNotNull { declaration ->
