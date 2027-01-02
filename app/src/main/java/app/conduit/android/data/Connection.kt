@@ -534,7 +534,7 @@ class Connection(
                 synchronized(lifecycleLock) {
                     if (lifecycleGen == attemptGen) applyCloudflareAccess(store.load())
                 }
-                throw IOException("Couldn't clear previous account's queued messages before switching accounts.")
+                throw IOException("Couldn't clear what the previous account left on this phone before switching accounts.")
             }
         }
         val (previousDashboard, previousProfile, nextDashboard) = synchronized(lifecycleLock) {
@@ -1262,7 +1262,7 @@ class Connection(
      * durable outbox revocation succeeded; returning false aborts the replacement sign-in.
      */
     @Volatile
-    var onDashboardCredentialsReplaced: ((String) -> Boolean)? = null
+    var onDashboardCredentialsReplaced: (suspend (String) -> Boolean)? = null
 
     private fun authIdentityChanged(previous: AuthMode?, next: AuthMode?): Boolean {
         if (previous == null && next == null) return false
@@ -4489,7 +4489,7 @@ class Connection(
          * (`SessionSource.chatListExcludedSources`, Models.swift:213) along
          * with Hermes' non-conversation sources.
          */
-        private val SESSION_LIST_CHAT_QUERY = listOf(
+        internal val SESSION_LIST_CHAT_QUERY = listOf(
             "min_messages" to "1",
             "archived" to "exclude",
             "order" to "recent",

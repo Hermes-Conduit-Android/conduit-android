@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- The encrypted stores are keyed by the Keystore, which backup does
      not carry: restoring them anywhere else only yields unreadable files.
+     chat-cache holds the saved chats, sealed with a key that stays on the phone.
      conduit_credentials.xml holds sign-in secrets; conduit_dashboards.xml
      (EncryptedRegistryStorage) holds the saved-dashboard registry —
      addresses, usernames and Cloudflare Access client ids;
@@ -8,12 +9,14 @@
      them all out of backups and device transfers even though allowBackup is false. -->
 <data-extraction-rules>
     <cloud-backup>
+        <exclude domain="file" path="chat-cache" />
         <exclude domain="sharedpref" path="conduit_credentials.xml" />
         <exclude domain="sharedpref" path="conduit_dashboards.xml" />
         <exclude domain="sharedpref" path="conduit_headers.xml" />
         <exclude domain="sharedpref" path="conduit_agent_widgets.xml" />
     </cloud-backup>
     <device-transfer>
+        <exclude domain="file" path="chat-cache" />
         <exclude domain="sharedpref" path="conduit_credentials.xml" />
         <exclude domain="sharedpref" path="conduit_dashboards.xml" />
         <exclude domain="sharedpref" path="conduit_headers.xml" />

@@ -302,4 +302,10 @@ class ChatDeviceSettingsTest {
         assertFalse(values.cronReports)
         assertFalse(values.haptics)
     }
+
+    @Test
+    fun `a hidden report a search found is shown`() {
+        val rows = listOf(row("cron", "cron_job"), row("other", "cron_job"))
+        assertEquals(listOf("cron"), ChatCronReports.visibleMessages(rows, showCronReports = false, found = "cron").map { it.id })
+    }
 }

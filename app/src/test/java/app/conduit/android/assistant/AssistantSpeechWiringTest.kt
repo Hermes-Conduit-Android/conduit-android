@@ -71,6 +71,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import org.junit.*
 import org.junit.Assert.*
@@ -444,7 +445,7 @@ class AssistantSpeechWiringTest {
     @Test fun `replacing credentials at the same address discards the previous bubble drafts`() {
         val link = app.conduitConnection
         link.bubbleDrafts["work" to "7"] = BubbleDraft("private", emptyList(), null)
-        app.connection.onDashboardCredentialsReplaced!!("https://dash.example")
+        runBlocking { app.connection.onDashboardCredentialsReplaced!!("https://dash.example") }
         assertTrue(link.bubbleDrafts.isEmpty())
     }
 

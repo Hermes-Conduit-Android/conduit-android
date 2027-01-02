@@ -1026,6 +1026,7 @@
     <string name="l_569e7263a58a" formatted="false">"Le bac à sable du bot nécessite l’image de bureau"</string>
     <string name="l_56a2285c5b11" formatted="false">"Enregistrement…"</string>
     <string name="l_56b71e89fb10" formatted="false">"Vidéos"</string>
+    <string name="l_56c6d2a91e9f" formatted="false">"Dans les messages"</string>
     <string name="l_56d09ffccda0" formatted="false">"Vous attend · %s"</string>
     <string name="l_56de5a7cb29e" formatted="false">"Verrouillage de votre réponse…"</string>
     <string name="l_56e2f5d3634e" formatted="false">"Plus tard"</string>
@@ -2099,6 +2100,7 @@
     <string name="l_b568d47f2e24" formatted="false">"Entrée"</string>
     <string name="l_b57d40f347db" formatted="false">"Orages"</string>
     <string name="l_b587990cb46b" formatted="false">"Impossible de charger les pages vivantes"</string>
+    <string name="l_b593e52038a2" formatted="false">"Enregistrée %s"</string>
     <string name="l_b59cf9ed55bb" formatted="false">"Refuser"</string>
     <string name="l_b5b1742452ec" formatted="false">"Continue avec « %s » sauf si vous choisissez autre chose"</string>
     <string name="l_b5e77c5c02a9" formatted="false">"Supprimée"</string>
@@ -2878,6 +2880,7 @@
     <string name="l_fae60b308a6d" formatted="false">"Abonnement Nous"</string>
     <string name="l_fb06270f7c21" formatted="false">"Page"</string>
     <string name="l_fb28ea16c3e3" formatted="false">"Aucune tâche planifiée"</string>
+    <string name="l_fb660810dc2a" formatted="false">"%s derniers jours"</string>
     <string name="l_fb710f5e7493" formatted="false">"En discuter"</string>
     <string name="l_fb729055b3fe" formatted="false">"Compétences et outils"</string>
     <string name="l_fb7442b30dcf" formatted="false">"Serveur et aide"</string>

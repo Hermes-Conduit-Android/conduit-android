@@ -1304,6 +1304,7 @@
     <string name="l_56a2285c5b11" formatted="false">"Saving…"</string>
     <string name="l_56a67618e15f" formatted="false">"Downloaded APK is empty"</string>
     <string name="l_56b71e89fb10" formatted="false">"Videos"</string>
+    <string name="l_56c6d2a91e9f" formatted="false">"In messages"</string>
     <string name="l_56d09ffccda0" formatted="false">"Needs you · %s"</string>
     <string name="l_56de5a7cb29e" formatted="false">"Locking your answer…"</string>
     <string name="l_56e2f5d3634e" formatted="false">"Later"</string>
@@ -2670,6 +2671,7 @@
     <string name="l_b568d47f2e24" formatted="false">"Input"</string>
     <string name="l_b57d40f347db" formatted="false">"Thunderstorms"</string>
     <string name="l_b587990cb46b" formatted="false">"Live Pages couldn't load"</string>
+    <string name="l_b593e52038a2" formatted="false">"Saved %s"</string>
     <string name="l_b59cf9ed55bb" formatted="false">"Decline"</string>
     <string name="l_b5b1742452ec" formatted="false">"Going ahead with “%s” unless you pick another"</string>
     <string name="l_b5e77c5c02a9" formatted="false">"Removed"</string>
@@ -3666,6 +3668,7 @@
     <string name="l_fb06270f7c21" formatted="false">"Page"</string>
     <string name="l_fb28d6b441d1" formatted="false">"Couldn't read the screen."</string>
     <string name="l_fb28ea16c3e3" formatted="false">"No Scheduled Jobs"</string>
+    <string name="l_fb660810dc2a" formatted="false">"Last %s days"</string>
     <string name="l_fb710f5e7493" formatted="false">"Chat about it"</string>
     <string name="l_fb729055b3fe" formatted="false">"Skills &amp; tools"</string>
     <string name="l_fb7442b30dcf" formatted="false">"Server &amp; help"</string>

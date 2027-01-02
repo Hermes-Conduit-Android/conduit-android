@@ -499,4 +499,80 @@ class ChatCacheTest {
         cache.wipeDashboard("https://One.Example/")
         assertNull(cache.loadBots("https://one.example"))
     }
+
+    @Test
+    fun `chats are filed under the address normalized, whatever spelling was saved`() {
+        val cache = cache()
+        val typed = "https://One.Example/"
+        cache.saveList(typed, "default", listOf(row("a")))
+        cache.saveTranscript(typed, "default", "a", listOf(message("m1", "hi")))
+        cache.localNotes.upsert(typed, LocalChatNote("n1", "default", "a", 1.0, "note"))
+
+        assertEquals(listOf("a"), cache.loadList("https://one.example", "default")!!.sessions.map { it.id })
+        assertEquals("hi", cache.loadTranscript("https://one.example", "default", "a")!!.messages.single().text)
+        assertEquals("note", cache.localNotes.load("https://one.example").single().content)
+        // One dashboard folder for every spelling.
+        assertEquals(listOf(ChatCache.scopeKey("https://one.example")), root.listFiles()!!.map { it.name })
+    }
+
+    @Test
+    fun `a dashboard folder an older build named after the address as typed moves over on first use`() {
+        val typed = "https://One.Example/"
+        val normalized = "https://one.example"
+        cache().saveTranscript(normalized, "default", "a", listOf(message("m1", "hi")))
+        // As a build before this one left it: the address as typed named the folder.
+        val from = File(root, ChatCache.scopeKey(normalized))
+        val old = File(root, ChatCache.scopeKey(typed))
+        assertTrue(from.renameTo(old))
+
+        val cache = cache()
+        assertEquals("hi", cache.loadTranscript(typed, "default", "a")!!.messages.single().text)
+        assertFalse(old.exists())
+        assertTrue(File(root, ChatCache.scopeKey(normalized)).isDirectory)
+    }
+
+    @Test
+    fun `wiping a dashboard also clears a folder named after another spelling the app knows`() {
+        val typed = "https://One.Example/"
+        val normalized = "https://one.example"
+        val plain = cache()
+        plain.saveTranscript(normalized, "default", "a", listOf(message("m1", "hi")))
+        // An older build's folder, not yet moved over.
+        val moved = File(root, ChatCache.scopeKey(normalized)).renameTo(File(root, ChatCache.scopeKey(typed)))
+        assertTrue(moved)
+
+        val cache = ChatCache(root, knownDashboards = { listOf(typed) })
+        assertTrue(cache.wipeDashboard(normalized))
+        assertEquals(emptyList<File>(), root.walkTopDown().filter { it.isFile }.toList())
+        assertFalse(File(root, ChatCache.scopeKey(typed)).exists())
+    }
+
+    @Test
+    fun `moving a folder named after the address as typed keeps the notes of both notes files`() {
+        val typed = "https://One.Example/"
+        val normalized = "https://one.example"
+        val cache = cache()
+        cache.localNotes.upsert(normalized, LocalChatNote("new", "default", "chat-1", 2.0, "new note"))
+        // An older build's folder and notes file, under the address as typed.
+        val old = File(root, ChatCache.scopeKey(typed)).apply { mkdirs() }
+        File(old, "local-notes.json").writeText(
+            """[{"id":"old","profile":"default","sessionId":"chat-1","timestamp":1.0,"content":"old note"}]""",
+        )
+
+        cache.offlineChats(typed)
+        assertEquals(listOf("old", "new"), cache.localNotes.load(normalized).map { it.id })
+        assertFalse(File(old, "local-notes.json").exists())
+    }
+
+    @Test
+    fun `wiping changes the epoch of that dashboard and not another`() {
+        val cache = cache()
+        val before = cache.wipeEpoch("https://one.example")
+        cache.wipeDashboard("https://two.example")
+        assertEquals(before, cache.wipeEpoch("https://one.example"))
+        assertTrue(cache.wipeEpoch("https://two.example") > before)
+
+        cache.wipeAll()
+        assertTrue(cache.wipeEpoch("https://one.example") > before)
+    }
 }

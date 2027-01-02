@@ -219,6 +219,9 @@ class ChatViewModel(
 
     private val _resolvedIds = MutableStateFlow(ids)
 
+    /** The wipe count when this chat opened: after a wipe, its copy would put the old rows back. */
+    private val cacheEpoch: Long = cache?.wipeEpoch(cacheDashboard.orEmpty()) ?: 0L
+
     internal val isNewChat get() = source is ChatSource.New
 
     /** Live + stored ids for this chat, updated as load/reconnect resolves them. */
@@ -369,7 +372,8 @@ class ChatViewModel(
         val profile = cacheProfile
         val stored = ids.stored
         if (cache != null && dashboard != null && profile != null && stored.isNotBlank() &&
-            !closed.value && !snapshot.streaming && snapshot.messages.isNotEmpty()
+            !closed.value && !snapshot.streaming && snapshot.messages.isNotEmpty() &&
+            cache.wipeEpoch(dashboard) == cacheEpoch
         ) {
             runCatching { cache.saveTranscript(dashboard, profile, stored, snapshot.messages) }
         }
@@ -4019,7 +4023,7 @@ class ChatViewModel(
             val snapshot = _state.value
             if (closed.value || snapshot.streaming || snapshot.messages.isEmpty()) return@launch
             withContext(ioDispatcher) {
-                cache.saveTranscript(dashboard, profile, stored, snapshot.messages)
+                if (cache.wipeEpoch(dashboard) == cacheEpoch) cache.saveTranscript(dashboard, profile, stored, snapshot.messages)
             }
         }
     }

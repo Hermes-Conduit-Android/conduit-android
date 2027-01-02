@@ -143,10 +143,10 @@ object ChatCronReports {
     /**
      * [messages] as the transcript shows them: unchanged when scheduled-job
      * reports are shown (the default), without the `cron_job` rows when
-     * they are not.
+     * they are not. The one a search opened the chat at ([found]) always shows.
      */
-    fun visibleMessages(messages: List<ChatMessage>, showCronReports: Boolean): List<ChatMessage> =
-        if (showCronReports) messages else messages.filterNot { isCronReport(it) }
+    fun visibleMessages(messages: List<ChatMessage>, showCronReports: Boolean, found: String? = null): List<ChatMessage> =
+        if (showCronReports) messages else messages.filterNot { isCronReport(it) && it.id != found }
 
     /**
      * The collapsed header's short label for a cron row: its first

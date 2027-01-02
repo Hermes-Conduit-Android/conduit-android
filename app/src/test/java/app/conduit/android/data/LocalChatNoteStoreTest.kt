@@ -224,4 +224,18 @@ class LocalChatNoteStoreTest {
         small.upsert(dashboard, note("slash-notice-chat-1-huge", "x".repeat(twoNoteBytes), 4.0))
         assertEquals(listOf("slash-notice-chat-1-huge"), small.load(dashboard).map { it.id })
     }
+
+    @Test
+    fun `notes an older build filed under the address as typed move to the normalized folder`() {
+        val typed = "https://Dash.Example/"
+        val normalized = "https://dash.example"
+        val old = File(root, ChatCache.scopeKey(typed)).apply { mkdirs() }
+        File(old, "local-notes.json").writeText(
+            """[{"id":"old","profile":"default","sessionId":"chat-1","timestamp":1.0,"content":"old note"}]""",
+        )
+
+        store.upsert(typed, note("new", "new note", timestamp = 2.0))
+        assertEquals(listOf("old", "new"), store.load(normalized).map { it.id })
+        assertFalse(File(old, "local-notes.json").exists())
+    }
 }

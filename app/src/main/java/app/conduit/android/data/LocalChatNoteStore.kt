@@ -28,13 +28,24 @@ class LocalChatNoteStore(
     private val root: File?,
     private val maxNotes: Int = MAX_NOTES,
     private val maxBytes: Int = MAX_BYTES,
+    private val files: SealedFiles = SealedFiles(),
 ) {
+    /** Changes to a file that couldn't be opened or written, made once it can be. */
+    private val waiting = mutableMapOf<File, MutableList<(MutableList<LocalChatNote>) -> List<LocalChatNote>>>()
+
     @Synchronized
     fun load(dashboard: String): List<LocalChatNote> {
-        val file = notesFile(dashboard)?.takeIf { it.isFile } ?: return emptyList()
-        return runCatching { json.decodeFromString<List<LocalChatNote>>(file.readText()) }
+        val file = notesFile(dashboard) ?: return emptyList()
+        catchUp(file)
+        return read(file).orEmpty()
+    }
+
+    /** The notes in [file]; null when the file is there but couldn't be read now. */
+    private fun read(file: File): List<LocalChatNote>? {
+        if (!file.isFile) return emptyList()
+        return runCatching { files.read(file)?.let { json.decodeFromString<List<LocalChatNote>>(it.first()) } }
             .onFailure { file.delete() }
-            .getOrDefault(emptyList())
+            .getOrNull()
     }
 
     @Synchronized
@@ -72,15 +83,33 @@ class LocalChatNoteStore(
 
     @Synchronized
     fun wipeDashboard(dashboard: String) {
-        notesFile(dashboard)?.let(::deleteAndPrune)
+        val file = notesFile(dashboard) ?: return
+        waiting.remove(file)
+        deleteAndPrune(file)
     }
 
     @Synchronized
     fun wipeAll() {
+        waiting.clear()
         root?.takeIf { it.isDirectory }?.walkTopDown()
             ?.filter { it.isFile && it.name == FILE_NAME }
             ?.toList()
             ?.forEach(::deleteAndPrune)
+    }
+
+    /** Runs [wipe] of [folder] with no change half made or waiting, which would put old notes back after it. */
+    @Synchronized
+    internal fun between(folder: File?, wipe: () -> Unit) {
+        waiting.keys.removeAll { folder == null || it.startsWith(folder) }
+        wipe()
+    }
+
+    internal fun isNotes(file: File): Boolean = file.name == FILE_NAME
+
+    /** Seals a notes file an older build left readable; under this store's lock, so no change made meanwhile is undone. */
+    @Synchronized
+    internal fun seal(file: File) {
+        files.sealInPlace(file)
     }
 
     private fun trim(records: List<LocalChatNote>): List<LocalChatNote> {
@@ -100,15 +129,67 @@ class LocalChatNoteStore(
 
     private fun edit(dashboard: String, update: (MutableList<LocalChatNote>) -> List<LocalChatNote>) {
         val file = notesFile(dashboard) ?: return
-        val current = load(dashboard)
-        val next = update(current.toMutableList())
-        if (next != current) {
-            if (next.isEmpty()) deleteAndPrune(file) else ChatCache.writeAtomically(file, json.encodeToString(next))
-        }
+        catchUp(file)
+        // Behind those still waiting, so they are made in the order they came. One that couldn't be saved waits too.
+        val isMade = file !in waiting && !files.isLocked(file) && change(file, update)
+        if (!isMade) waiting.getOrPut(file) { mutableListOf() } += update
     }
 
-    private fun notesFile(dashboard: String): File? =
-        root?.takeIf { dashboard.isNotBlank() }?.let { File(File(it, ChatCache.scopeKey(dashboard)), FILE_NAME) }
+    private fun catchUp(file: File) {
+        if (files.isLocked(file)) return
+        val updates = waiting[file] ?: return
+        // One that can't be written now, on a full disk, is tried again.
+        val isDone = change(file) { records -> updates.fold(records) { now, update -> update(now).toMutableList() } }
+        if (isDone) waiting.remove(file)
+    }
+
+    /** False when what changed couldn't be saved. */
+    private fun change(file: File, update: (MutableList<LocalChatNote>) -> List<LocalChatNote>): Boolean {
+        // A file that is there but won't open now is not empty: writing over it would lose its notes.
+        val current = read(file) ?: return false
+        val next = update(current.toMutableList())
+        if (next == current) return true
+        if (next.isNotEmpty()) return files.write(file, json.encodeToString(next))
+        deleteAndPrune(file)
+        return !file.exists()
+    }
+
+    /**
+     * Copies the notes of [from] into [into], keeping both, then deletes [from] once they are safely
+     * there. False when they can't be read or written now, leaving [from] where it is.
+     */
+    @Synchronized
+    internal fun merge(from: File, into: File): Boolean {
+        if (from.absolutePath == into.absolutePath || !from.isFile) return true
+        val older = read(from) ?: return false
+        if (older.isEmpty()) {
+            from.delete()
+            return true
+        }
+        catchUp(into)
+        val isMerged = change(into) { current ->
+            val have = current.mapTo(HashSet()) { it.id }
+            (current + older.filter { it.id !in have }).sortedBy { it.timestamp }
+        }
+        if (isMerged) from.delete()
+        return isMerged
+    }
+
+    /** Where an older build left the notes of [dashboard] as typed, before the address was normalized. */
+    private fun typedNotesFile(dashboard: String): File? {
+        val folder = root ?: return null
+        val normalized = ChatCache.normalizeDashboard(dashboard)
+        if (normalized.isEmpty() || ChatCache.scopeKey(dashboard) == ChatCache.scopeKey(normalized)) return null
+        return File(File(folder, ChatCache.scopeKey(dashboard)), FILE_NAME)
+    }
+
+    private fun notesFile(dashboard: String): File? {
+        val key = ChatCache.normalizeDashboard(dashboard).ifEmpty { return null }
+        val target = root?.let { File(File(it, ChatCache.scopeKey(key)), FILE_NAME) } ?: return null
+        // Move an older build's notes over, merging if notes are here too.
+        typedNotesFile(dashboard)?.takeIf { it.isFile }?.let { merge(it, target) }
+        return target
+    }
 
     private fun deleteAndPrune(file: File) {
         file.delete()

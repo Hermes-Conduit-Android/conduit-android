@@ -1282,6 +1282,8 @@ def cmd_report(cat, used):
             if not re.search(r'[A-Za-z]{3,}.* [A-Za-z]|^[A-Z][a-z]{3,}', p): continue
             pre = src[max(0, lit.start - 40):lit.start].rstrip()
             if not re.search(r'(Text\(|\b(?:text|title|label|placeholder|subtitle|contentDescription|description|hint|message|help|detail)\s*=|[A-Z]\w*\()$', pre): continue
+            # An exception's message is a diagnostic, not text shown in the UI.
+            if re.search(r'\b[A-Z]\w*(?:Exception|Error)\s*\(\s*$', pre): continue
             miss.setdefault(os.path.relpath(f, SRC), []).append(p)
     stale = {}
     for f in kt_files('ui'):
