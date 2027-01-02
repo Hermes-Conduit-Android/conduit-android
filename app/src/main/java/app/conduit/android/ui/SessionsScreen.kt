@@ -275,6 +275,7 @@ private val INFO_KEY_TO_DESTINATION: Map<String, SettingsDestination> = mapOf(
     "shortcuts" to SettingsDestination.SHORTCUT_INBOX, "screen-question" to SettingsDestination.SCREEN_QUESTION,
     "mini-apps" to SettingsDestination.MINI_APPS, "skills" to SettingsDestination.CAPABILITIES,
     "vault" to SettingsDestination.CREDENTIAL_VAULT, "directory" to SettingsDestination.BOT_DIRECTORY,
+    "permissions" to SettingsDestination.PERMISSIONS,
     "appearance" to SettingsDestination.APPEARANCE, "updates" to SettingsDestination.UPDATES,
     "setup" to SettingsDestination.CONNECTION_SETUP, "dashboards" to SettingsDestination.SAVED_DASHBOARDS,
 )
@@ -374,6 +375,7 @@ fun SessionsScreen(
     var openSettingsPage by rememberSaveable { mutableStateOf<ProfileSettingsPage?>(null) }
     var openNotifications by rememberSaveable { mutableStateOf(false) }
     var openInfoPage by rememberSaveable { mutableStateOf<String?>(null) }
+    var healthBackToPermissions by rememberSaveable { mutableStateOf(false) }
     var openVoice by rememberSaveable { mutableStateOf(false) }
     var openGroups by rememberSaveable { mutableStateOf(false) }
     var openWorkspace by rememberSaveable { mutableStateOf(false) }
@@ -1021,8 +1023,24 @@ fun SessionsScreen(
                     )
                 }
                 openInfoPage == "health" -> {
+                    // Opened from Permissions, Health's Back returns there.
+                    val leaveHealth = {
+                        openInfoPage = if (healthBackToPermissions) "permissions" else null
+                        healthBackToPermissions = false
+                    }
+                    BackHandler(onBack = leaveHealth)
+                    HealthSettingsScreen(onBack = leaveHealth)
+                }
+                openInfoPage == "permissions" -> {
                     BackHandler { openInfoPage = null }
-                    HealthSettingsScreen(onBack = { openInfoPage = null })
+                    PermissionsSettingsScreen(
+                        onBack = { openInfoPage = null },
+                        onOpenHealth = {
+                            setSettingsLanding(null, emptyList())
+                            healthBackToPermissions = true
+                            openInfoPage = "health"
+                        },
+                    )
                 }
                 openInfoPage == "phone" -> {
                     BackHandler { openInfoPage = null }
