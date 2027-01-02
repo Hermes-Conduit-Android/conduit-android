@@ -2,7 +2,14 @@ package app.conduit.android.voice.live
 
 import app.conduit.android.net.DashboardHttpException
 import app.conduit.android.push.DashboardRequest
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -15,7 +22,7 @@ import org.junit.Assert.fail
 import org.junit.Test
 
 class GeminiLiveTokenTest {
-    private class Fake(val answer: (String, String) -> JsonObject) : DashboardRequest {
+    private class Fake(val answer: suspend (String, String) -> JsonObject) : DashboardRequest {
         val calls = mutableListOf<Triple<String, String, String>>()
         override suspend fun request(method: String, path: String, profile: String, query: List<Pair<String, String>>, body: JsonObject?): JsonObject {
             calls += Triple(method, path, profile)
@@ -223,6 +230,39 @@ class GeminiLiveTokenTest {
             authMode = GeminiLiveAuthMode.BearerHeader,
         )
         assertTrue(cleartextToken.upgradeHeaders.isEmpty())
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun webrtcProxyTimeoutIsATimeoutCategoryWhileCallerCancellationStillCancels() = runTest {
+        val client = GeminiLiveTokenClient(
+            Fake { _, _ -> awaitCancellation() },
+            DirectLiveProvider.Qwen,
+        ) { "p" }
+        var reason: String? = null
+        val timedOut = launch {
+            try {
+                client.webrtcAnswer("v=0 offer")
+                fail()
+            } catch (e: QwenSdpException) {
+                reason = e.reason
+            }
+        }
+        advanceTimeBy(GeminiLiveTokenClient.WEBRTC_TIMEOUT_MS + 1)
+        timedOut.join()
+        assertEquals("timeout", reason)
+
+        var cancelledAsSdp = false
+        val cancelled = launch {
+            try {
+                client.webrtcAnswer("v=0 offer")
+            } catch (_: QwenSdpException) {
+                cancelledAsSdp = true
+            }
+        }
+        runCurrent()
+        cancelled.cancelAndJoin()
+        assertFalse(cancelledAsSdp)
+        assertTrue(cancelled.isCancelled)
     }
 
     @Test fun onlyGeminiAndQwenOutsideATokenPlanSeePhotos() {

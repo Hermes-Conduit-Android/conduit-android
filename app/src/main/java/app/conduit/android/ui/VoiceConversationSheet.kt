@@ -119,6 +119,7 @@ import app.conduit.android.voice.VoiceConversationController
 import app.conduit.android.voice.VoiceMode
 import app.conduit.android.voice.VoiceState
 import app.conduit.android.voice.VoiceStatusCopy
+import app.conduit.android.voice.live.DirectLiveProvider
 import app.conduit.android.voice.live.GeminiLiveConversationController
 import app.conduit.android.voice.live.GeminiLiveInstructions
 import app.conduit.android.voice.live.GptLiveAudioRoute
@@ -129,6 +130,7 @@ import app.conduit.android.voice.live.LiveVoiceProvider
 import app.conduit.android.voice.live.LocalLiveConversationController
 import app.conduit.android.voice.live.LocalLiveRedirectResult
 import app.conduit.android.voice.live.WebRtcGptLivePeer
+import app.conduit.android.voice.live.WebRtcQwenLivePeer
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
@@ -244,6 +246,17 @@ internal fun createVoiceCall(
             hasConsent = { liveProvider in app.voicePrefs.liveConsent.value },
             languageTag = { java.util.Locale.getDefault().toLanguageTag() },
             openRelay = { listener -> app.openGrokRelay(listener) },
+            makeQwenPeer = if (liveProvider == DirectLiveProvider.Qwen) {
+                { listener ->
+                    WebRtcQwenLivePeer(
+                        context,
+                        listener,
+                        route = if (answeredCall?.connection == null) GptLiveAudioRoute(context) else null,
+                    )
+                }
+            } else {
+                null
+            },
             pendingPictureKind = pendingPictureKind,
             callOpening = opening,
         )

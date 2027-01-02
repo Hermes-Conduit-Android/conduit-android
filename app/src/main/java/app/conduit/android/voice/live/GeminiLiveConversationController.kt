@@ -21,6 +21,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
 import okhttp3.OkHttpClient
 
 /**
@@ -48,6 +49,10 @@ class GeminiLiveConversationController(
     val provider: DirectLiveProvider = tokens.provider,
     /** Grok only: opens the host's relay socket for one connection. */
     private val openRelay: (suspend (okhttp3.WebSocketListener) -> okhttp3.WebSocket?)? = null,
+    /** Qwen only: builds the WebRTC peer; null keeps the call on WebSocket. */
+    private val makeQwenPeer: ((QwenLivePeer.Listener) -> QwenLivePeer)? = null,
+    /** Qwen only: manual VAD stays on WebSocket (WebRTC supports server VAD only). */
+    private val manualQwenTurnDetection: Boolean = false,
     /** Waiting screenshot or photo on the attached chat at setup time (Ask Hermes About Screen). */
     private val pendingPictureKind: () -> SharedPictureKind? = { null },
     /** Why Hermes called, on a call it placed: the model says it first. */
@@ -74,13 +79,17 @@ class GeminiLiveConversationController(
     override var isConnecting by mutableStateOf(false)
         private set
 
-    override val interruptAvailable: Boolean get() = state == VoiceState.Speaking && !isOutputMuted
+    /** WebRTC audio plays on the peer's track and has no cancel event here, so Interrupt stays off as on GPT-Live. */
+    override val interruptAvailable: Boolean
+        get() = state == VoiceState.Speaking && !isOutputMuted && session?.usesWebRtcAudio != true
 
-    /** The model's voice level from the speaker's own PCM (the call waveform's Speaking meter). */
-    override val outputLevel: Float get() = speaker.outputLevel
+    /** The model's voice level from the speaker's own PCM, or from the WebRTC playback meter. */
+    override val outputLevel: Float
+        get() = session?.takeIf { it.usesWebRtcAudio }?.outputLevel ?: speaker.outputLevel
 
-    private var session: GeminiLiveSession? = null
+    private var session: DirectLiveSession? = null
     private var microphone: LiveMicrophone? = null
+    private var levelJob: Job? = null
     private val speaker = LiveSpeaker { scope.launch { speakerDrained() } }
     private var personality: String? = null
     private var modelDone = true
@@ -115,35 +124,50 @@ class GeminiLiveConversationController(
                 }
                 // Best effort: the persona only shapes the voice.
                 personality = tokens.personality()
-                val live = GeminiLiveSession(
-                    client = http,
-                    scope = scope,
-                    freshToken = { tokens.freshToken() },
-                    setup = { token, handle ->
-                        GeminiLiveProtocol.setupMessage(
-                            model = token.model,
-                            systemInstruction = GeminiLiveInstructions.instructions(
-                                personality = personality,
-                                answerLength = LiveAnswerLength.of(prefs.liveAnswerLength),
-                                languageName = GeminiLiveInstructions.languageName(languageTag()),
-                                search = when (provider) {
-                                    DirectLiveProvider.Gemini -> LiveSearch.Google
-                                    DirectLiveProvider.Grok -> LiveSearch.Grok
-                                    DirectLiveProvider.Qwen -> LiveSearch.None
-                                },
-                                pendingPictureKind = pendingPictureKind(),
-                                callBlock = callOpening?.instructionBlock.orEmpty(),
-                            ) + if (provider == DirectLiveProvider.Grok) GrokLiveAdapter.extraInstructions(java.time.ZonedDateTime.now()) else "",
-                            functions = GeminiLiveInstructions.functions,
-                            googleSearch = provider == DirectLiveProvider.Gemini,
-                            voice = token.voice,
-                            resumptionHandle = handle,
-                        )
-                    },
-                    listener = this@GeminiLiveConversationController,
-                    provider = provider,
-                    openRelay = openRelay,
-                )
+                val setupFrame: (GeminiLiveToken, String?) -> JsonObject = { token, handle ->
+                    GeminiLiveProtocol.setupMessage(
+                        model = token.model,
+                        systemInstruction = GeminiLiveInstructions.instructions(
+                            personality = personality,
+                            answerLength = LiveAnswerLength.of(prefs.liveAnswerLength),
+                            languageName = GeminiLiveInstructions.languageName(languageTag()),
+                            search = when (provider) {
+                                DirectLiveProvider.Gemini -> LiveSearch.Google
+                                DirectLiveProvider.Grok -> LiveSearch.Grok
+                                DirectLiveProvider.Qwen -> LiveSearch.None
+                            },
+                            pendingPictureKind = pendingPictureKind(),
+                            callBlock = callOpening?.instructionBlock.orEmpty(),
+                        ) + if (provider == DirectLiveProvider.Grok) GrokLiveAdapter.extraInstructions(java.time.ZonedDateTime.now()) else "",
+                        functions = GeminiLiveInstructions.functions,
+                        googleSearch = provider == DirectLiveProvider.Gemini,
+                        voice = token.voice,
+                        resumptionHandle = handle,
+                    )
+                }
+                val live: DirectLiveSession = if (provider == DirectLiveProvider.Qwen) {
+                    val manual = manualQwenTurnDetection ||
+                        (availability as? GeminiLiveAvailability.Available)?.manualTurnDetection == true
+                    QwenLiveSession(
+                        http = http,
+                        scope = scope,
+                        tokens = tokens,
+                        setup = setupFrame,
+                        listener = this@GeminiLiveConversationController,
+                        makePeer = makeQwenPeer,
+                        manualTurnDetection = manual,
+                    )
+                } else {
+                    GeminiLiveSession(
+                        client = http,
+                        scope = scope,
+                        freshToken = { tokens.freshToken() },
+                        setup = setupFrame,
+                        listener = this@GeminiLiveConversationController,
+                        provider = provider,
+                        openRelay = openRelay,
+                    )
+                }
                 session = live
                 live.start()
             } catch (e: CancellationException) {
@@ -165,17 +189,27 @@ class GeminiLiveConversationController(
         notices.replaceAll {
             if (it.text == GeminiLiveInstructions.PHOTO_SEEN_NOTICE) it.copy(text = GeminiLiveInstructions.pendingPictureNotice(SharedPictureKind.PHOTO)) else it
         }
-        if (microphone == null) {
-            val mic = LiveMicrophone(
-                onChunk = { chunk -> session?.sendAudio(chunk) },
-                onLevel = { value -> scope.launch { level = if (state == VoiceState.Listening) value else 0f } },
-            )
-            if (!mic.start()) {
-                fail(tr("The microphone is not available right now."))
-                return
+        val externalAudio = session?.usesWebRtcAudio == true
+        if (externalAudio) {
+            microphone?.stop()
+            microphone = null
+            session?.setMicrophoneEnabled(!isMicrophonePaused)
+            session?.setSpeakerEnabled(!isOutputMuted)
+            startLevelTicker()
+        } else {
+            stopLevelTicker()
+            if (microphone == null) {
+                val mic = LiveMicrophone(
+                    onChunk = { chunk -> session?.sendAudio(chunk) },
+                    onLevel = { value -> scope.launch { level = if (state == VoiceState.Listening) value else 0f } },
+                )
+                if (!mic.start()) {
+                    fail(tr("The microphone is not available right now."))
+                    return
+                }
+                mic.muted = isMicrophonePaused
+                microphone = mic
             }
-            mic.muted = isMicrophonePaused
-            microphone = mic
         }
         if (state == VoiceState.Thinking && !isBusyWithHermes()) state = VoiceState.Listening
         // A turn the last connection was in the middle of never completes on this one.
@@ -210,6 +244,8 @@ class GeminiLiveConversationController(
         if (!isActive) return
         when (event) {
             is GeminiLiveProtocol.ServerEvent.Audio -> {
+                // WebRTC plays the answer through its own audio track, not PCM frames.
+                if (session?.usesWebRtcAudio == true) return
                 // An empty frame plays nothing, so the model hasn't begun to speak.
                 if (event.pcm.isEmpty()) return
                 if (openingSent) callOpening?.said = true
@@ -235,6 +271,11 @@ class GeminiLiveConversationController(
                 if (!repliedOpen) { lastReply = ""; repliedOpen = true }
                 lastReply += event.text
                 heardOpen = false
+                if (session?.usesWebRtcAudio == true && event.text.isNotBlank()) {
+                    modelDone = false
+                    userSpeaking = false
+                    if (!isOutputMuted) state = VoiceState.Speaking
+                }
             }
             GeminiLiveProtocol.ServerEvent.Interrupted -> {
                 speaker.flush()
@@ -357,6 +398,7 @@ class GeminiLiveConversationController(
         if (!isActive) return
         isMicrophonePaused = false
         microphone?.muted = false
+        if (session?.usesWebRtcAudio == true) session?.setMicrophoneEnabled(true)
         if (state == VoiceState.Idle || state is VoiceState.Failed) {
             if (state is VoiceState.Failed) restart() else state = VoiceState.Listening
         }
@@ -364,6 +406,8 @@ class GeminiLiveConversationController(
 
     /** Talks over the model: its speech stops and the call listens. */
     override fun interrupt() {
+        // WebRTC plays the model's voice on its own track; without a cancel event there is nothing to stop here.
+        if (session?.usesWebRtcAudio == true) return
         speaker.flush()
         modelDone = true
         if (state == VoiceState.Speaking) state = VoiceState.Listening
@@ -373,13 +417,18 @@ class GeminiLiveConversationController(
         isMicrophonePaused = true
         microphone?.muted = true
         level = 0f
-        // End the user's turn now rather than leave the server waiting for more audio.
-        session?.send(GeminiLiveProtocol.audioStreamEndMessage())
+        if (session?.usesWebRtcAudio == true) {
+            session?.setMicrophoneEnabled(false)
+        } else {
+            // End the user's turn now rather than leave the server waiting for more audio.
+            session?.send(GeminiLiveProtocol.audioStreamEndMessage())
+        }
     }
 
     override fun muteOutput(muted: Boolean) {
         isOutputMuted = muted
         speaker.muted = muted
+        if (session?.usesWebRtcAudio == true) session?.setSpeakerEnabled(!muted)
         if (muted && state == VoiceState.Speaking) state = VoiceState.Listening
     }
 
@@ -388,6 +437,7 @@ class GeminiLiveConversationController(
         if (ending) return
         ending = true
         microphone?.muted = true
+        if (session?.usesWebRtcAudio == true) session?.setMicrophoneEnabled(false)
         endJob?.cancel()
         endJob = scope.launch {
             // Let the goodbye finish: close once the model has been quiet for the grace, or at the timeout.
@@ -408,6 +458,7 @@ class GeminiLiveConversationController(
         endJob?.cancel()
         askJob?.cancel()
         openingWait?.cancel()
+        levelJob?.cancel(); levelJob = null
         session?.stop(); session = null
         microphone?.stop(); microphone = null
         speaker.flush()
@@ -430,11 +481,34 @@ class GeminiLiveConversationController(
     private fun fail(message: String) {
         session?.stop(); session = null
         microphone?.stop(); microphone = null
+        levelJob?.cancel(); levelJob = null
         speaker.flush()
         askJob?.cancel()
         isConnecting = false
         level = 0f
         state = VoiceState.Failed(message)
+    }
+
+    /** WebRTC owns the microphone: poll its input meter for the call waveform. */
+    private fun startLevelTicker() {
+        if (levelJob?.isActive == true) return
+        levelJob = scope.launch {
+            while (true) {
+                delay(100)
+                val live = session
+                if (live == null || !live.usesWebRtcAudio) {
+                    level = 0f
+                    continue
+                }
+                level = if (state == VoiceState.Listening && !isMicrophonePaused) live.inputLevel else 0f
+            }
+        }
+    }
+
+    private fun stopLevelTicker() {
+        levelJob?.cancel()
+        levelJob = null
+        level = 0f
     }
 
     private companion object {

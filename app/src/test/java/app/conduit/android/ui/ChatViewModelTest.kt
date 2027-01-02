@@ -449,6 +449,50 @@ class ChatViewModelTest {
     }
 
     @Test
+    fun `a failed reconnect resume keeps the chat unopened until a later resume succeeds`() = runTest {
+        val conn = FakeConnection()
+        val vm = ChatViewModel(conn, ids)
+        advanceUntilIdle()
+        assertTrue(vm.canSendAttachmentsNow())
+
+        conn.resumeError = RpcError(4000, "invalid_params", null, method = "session.resume")
+        conn.emitReconnected()
+        advanceUntilIdle()
+        assertFalse(vm.canSendAttachmentsNow())
+        assertEquals("Hermes refused session.resume (invalid_params)", vm.state.value.error)
+
+        conn.resumeError = null
+        conn.resumeResult = app.conduit.android.data.Resumed(ids = ids, messages = emptyList(), running = false)
+        conn.emitReconnected()
+        advanceUntilIdle()
+        assertTrue(vm.canSendAttachmentsNow())
+        assertNull(vm.state.value.error)
+    }
+
+    @Test
+    fun `a message sent while a chat is still opening is held and delivered after resume`() = runTest {
+        val conn = FakeConnection()
+        val gate = CompletableDeferred<Unit>()
+        conn.state.value = SocketState.Closed
+        conn.resumeHandler = { _, _ ->
+            gate.await()
+            app.conduit.android.data.Resumed(ids = ids, messages = emptyList(), running = false)
+        }
+        val vm = ChatViewModel.forStored(conn, stored)
+        runCurrent()
+
+        vm.send("while opening")
+        advanceUntilIdle()
+        assertTrue(conn.sendCalls.isEmpty())
+        assertTrue(HeldSends.all(stored).any { it.text == "while opening" })
+
+        conn.state.value = SocketState.Open
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(listOf(live to "while opening"), conn.sendCalls)
+    }
+
+    @Test
     fun `a chat that failed to open on a closed socket opens on the reconnect from its Stored source`() = runTest {
         val conn = FakeConnection()
         conn.resumeError = RpcSocketClosedException("socket is not open")

@@ -1124,6 +1124,17 @@ restored into an empty composer); if the chat is off-screen, a local
 notification with a **Retry** action respects your lock-screen privacy
 setting.
 
+If Hermes refuses a chat's `session.resume` on a socket (for example a fresh
+reconnect), Conduit does not treat the chat as subscribed: the refusal clears
+the chat's subscription for that socket, the app retries through its normal
+bounded reconnect/backoff with a fresh socket, and messages (typed or live
+voice) wait or fail retryably until a resume is confirmed on the current
+socket (including while a resume is still in flight). A timed-out resume is
+retried on a fresh socket, and an answer without a subscription handle cannot
+confirm a chat whose gateway already demanded one. Diagnostics keeps a
+redacted line (method, error code/detail class, socket generation, attempt)
+without chat text or secrets.
+
 ### Thinking orbs (activity-mapped working states)
 
 Active bot work uses procedural dotted working-blue orbs (`ConduitOrb`, ported from `thinking-orbs`) whose geometry reflects what Hermes is doing: orbits for general working, a scanning globe for searching/reading/browsing/loading capabilities, a twisting cube lattice for terminal/coding/editing, a node web for delegating/messaging/MCP, and a flowing ribbon for thinking. Orbs appear alongside readable status text on the chat working/streaming line, running session rows, Bots Home portrait pills and list rows (keeping standard non-orb indicators when waiting on your approval or input), BotWork cards/marks, and capability/Skill Hub loading states. Under Reduce Motion, Battery Saver, moderate+ thermal throttling, or when off screen, orbs freeze to a deterministic still frame with zero animation loop work.
@@ -2247,7 +2258,20 @@ chat uses the same choice):
   sign-in). A live call carries two tools: `ask_thread` (send the
   request to the chat the call is attached to; Hermes works in the
   background and its reply arrives later on the call) and
-  `end_conversation` (say goodbye, then close).
+  `end_conversation` (say goodbye, then close). Qwen Live prefers WebRTC:
+  the phone sends its offer through your Hermes host (`POST
+  /api/plugins/conduit_push/qwen-live/webrtc`), Alibaba's answer comes back
+  through the host, audio flows over an Opus RTP track, and model events use
+  the `oai-events` DataChannel the phone creates or a server-created event
+  channel such as `txt`, whichever is active. The microphone is attached only
+  after `session.updated`. Any WebRTC failure or an older host without that route
+  falls back to the WebSocket session; Manual turn detection
+  (`turn_detection: null`) also stays on WebSocket because WebRTC supports
+  only server-side VAD. Over WebRTC the **Interrupt** button stays disabled
+  (as on GPT-Live) since interrupting relies on speaking through the
+  server VAD, and a call photo goes only to Hermes, since
+  Qwen's WebRTC path has no image buffer; the WebSocket fallback still sends
+  Qwen the small copy as before.
 - **GPT-Live.** A real-time conversation with OpenAI's GPT-Live over WebRTC,
   started by your Hermes host (it needs the Hermes notifier plugin), so no
   sign-in or key reaches the phone. **Settings > Voice > GPT-Live** chooses
@@ -2292,11 +2316,13 @@ hears those calls.
 **Camera** in the row of call buttons, in every voice mode, takes a photo
 without leaving the call, so the microphone keeps listening. After **Use**
 the photo waits on the call's chat, shown as *Asking about this photo*, and
-goes to Hermes with your next request. Gemini Live and Qwen Live are also
-sent a small copy at once and can answer about it themselves; the other modes
-leave questions about it to Hermes. So does Qwen Live on a Token Plan, which
-takes no photos: the photo goes only to Hermes. Remove it from the banner to keep it out
-of the next request (Gemini or Qwen has already seen it). Phones without a
+goes to Hermes with your next request. Gemini Live and Qwen Live over
+WebSocket are also sent a small copy at once and can answer about it
+themselves; the other modes leave questions about it to Hermes. So do Qwen
+Live on a Token Plan, which takes no photos, and Qwen Live over WebRTC,
+which has no image buffer: the photo goes only to Hermes. Remove it from the
+banner to keep it out of the next request (Gemini, or Qwen on WebSocket, has
+already seen it). Phones without a
 camera don't show the button. If camera access is off, the call says so and
 offers **Open Settings**. The screen keeps its orientation until the call
 closes, because turning it would end the call.
@@ -2990,14 +3016,18 @@ project tags them) is compared by its number, so rc10 is newer than rc9.
 event log for troubleshooting without ADB, with **Copy**, **Save to file**,
 **Share**, and **Clear**.
 
-- **Allow-list with redaction.** Only six explicit event sources are recorded:
+- **Allow-list with redaction.** Only seven explicit event sources are recorded:
   connection state transitions, host turn-running state changes, Direct
   Connection watcher transitions and sweep changes, attachment staging outcomes
   (coarse size buckets, never file names or contents), notification tap
-  surfaces, and uncaught crashes. Every message is redacted before storage
+  surfaces, live-voice call steps (transport, WebRTC fallback reason, ready,
+  reconnect attempts, speech started, turn complete and tool names only), and
+  uncaught crashes. Every message is redacted before storage
   (stripping URL credentials, query strings, and fragments;
   `Authorization`/`Bearer`/`Basic` headers; token/password/secret/API-key
-  fields; JWTs; base64 data URIs; and 100+ character base64 runs).
+  fields; JWTs; base64 data URIs; and 100+ character base64 runs). Live-voice
+  steps never include transcripts, audio, SDP bodies or keys, and SDP-like
+  lines are scrubbed a second time before they enter the ring.
 - **Live turn and Direct Connection read-outs.** The top card shows **Host
   reports running** (`yes` / `no` / `unknown`), **Last host event**, and
   Direct Connection state (**armed**, **profiles polled**, **last sweep**,

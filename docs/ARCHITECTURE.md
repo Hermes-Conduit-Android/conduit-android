@@ -91,14 +91,15 @@ build and tooling, and [`relay/README.md`](../relay/README.md) for the push rela
 - **`data/`**. App logic and state, no UI: `Connection` is the dashboard client facade (WebSocket RPC plus plugin REST, reconnect,
   profiles, sessions, prompts, approvals; cold-launch `resumeSaved` dials immediately when a network path is usable, and session/catalog
   reads run chat and cron pages plus `SessionsViewModel` metadata calls in parallel, the chats showing without waiting for the metadata; `Connection.sessions` walks up to 25 pages of 200 chats and keeps
-  that walk, so a change event reads the newest page alone while the host's total and the chats changed here say the rest still stands); `ChatReducer` (`data/ChatReducer.kt`) is the pure chat state machine; `ChatCache`
+  that walk, so a change event reads the newest page alone while the host's total and the chats changed here say the rest still stands); `Connection` confirms `session.resume` subscriptions per socket generation: a refused, timed-out, or failed resume clears that generation's confirmation, records a redacted `DiagLog` diagnostic (method, error code/detail class, socket generation, attempt), triggers bounded fresh-socket reconnects through the existing reconnect/backoff loop, and gates `prompt.submit` (including live-voice turns) while a resume is in flight or until a resume on the current socket confirms it; an answer without a `subscription_id` cannot confirm a chat whose gateway already refused one; `not_found` keeps the `TapChat` alternate-id and session-create flow; `ChatReducer` (`data/ChatReducer.kt`) is the pure chat state machine; `ChatCache`
   (`data/ChatCache.kt`) is the offline copy of the chat list, opened chats, and normalized per-dashboard `bots.json` roster; `LocalChatNoteStore` (`data/LocalChatNoteStore.kt`)
   keeps device-local chat notes (Hermes in-chat notices) per dashboard in the same cache root; `CredentialVault` (`data/CredentialVault.kt`)
   is Settings > Passwords & logins over `vault.*`, each call pinned to its page's dashboard and profile, with typed secrets only in the
   form's view state and the last metadata list in `KeptVaults` in the same cache root; `SessionSource` names the app a chat
   came from, and `HiddenChatSources` keeps the ones the list leaves out per dashboard and profile, in step with the profile's
   `conduit-prefs` on the host through `BotOrderSync`; `DiagLog` (`data/DiagLog.kt`) keeps the
-  in-memory 1,000-entry allow-listed diagnostics ring, per-chat host-turn read-outs (`hostRunning`, `lastHostEventAt`), redactor, and
+  in-memory 1,000-entry allow-listed diagnostics ring (connection/turn, Direct Connection, attachments, push taps, crashes, and
+  privacy-safe `live` steps from `voice/live/LiveVoiceLog.kt`), per-chat host-turn read-outs (`hostRunning`, `lastHostEventAt`), redactor, and
   crash persistence across restarts (`filesDir/diagnostics/last-crash.log`); `CredentialStore`/`DashboardRegistry`
   keep encrypted saved sign-ins for multiple dashboards; `AppLock` (`data/AppLock.kt`) is the one-unlock-per-launch biometric gate a saved sign-in
   can require. Feature APIs/stores sit beside `Connection` and are reached through it or through `ConduitApp` wiring: Kanban
@@ -512,7 +513,23 @@ phone (`ConduitApp`).
   (`voice/live/GrokLiveProtocol.kt`, via host relay): all three are `DirectLiveProvider` values (`Gemini`/`Qwen`/`Grok`, defined in
   `QwenLiveProtocol.kt`) sharing one Gemini-shaped session (`voice/live/GeminiLiveSession.kt` +
   `GeminiLiveConversationController.kt`); each provider has a `LiveWire` adapter translating its wire to and from the shared frames
-  (Gemini native; `QwenLiveAdapter` for DashScope; `GrokLiveAdapter` for the host-relayed xAI socket).
+  (Gemini native; `QwenLiveAdapter` for DashScope; `GrokLiveAdapter` for the host-relayed xAI socket). `DirectLiveSession` is the small
+  controller seam shared by `GeminiLiveSession` and Qwen's `QwenLiveSession`.
+- **Qwen Live WebRTC** (`voice/live/QwenLiveSession.kt`, `voice/live/QwenLiveWebRtc.kt`): `QwenLiveSession` prefers WebRTC and
+  uses the shared WebRTC peer core (`WebRtcAudioPeer` in `voice/live/GptLivePeer.kt`, also backing `WebRtcGptLivePeer`)
+  with `WebRtcRuntime`, `GptLiveAudioRoute`, `PeerConnectionFactory` and `JavaAudioDeviceModule`.
+  `WebRtcQwenLivePeer` negotiates one sendrecv audio transceiver (Opus only, 16 kHz `maxplaybackrate`, `usedtx=1`,
+  32 kbps uplink cap checked after the answer) and the client-created `oai-events` DataChannel. It also accepts
+  server-created event channels (typically `txt`), which become the active event channel; losing the active
+  server channel ends the WebRTC call so it falls back instead of sending on the passive client channel. No
+  microphone track is attached at offer time; `QwenLiveSession` sends `session.update` after `session.created`, attaches the mic track only after `session.updated` (not owned by the RTP sender, so peer teardown disposes it once), and sends the Gemini-shaped frames through `QwenLiveAdapter`
+  (which ignores PCM/audio/image events on WebRTC). The host SDP proxy is `POST /api/plugins/conduit_push/qwen-live/webrtc` with JSON
+  `{ "sdp": "<offer>" }` and `{ "ok": true, "sdp": "<answer>" }` (`GeminiLiveTokenClient.webrtcAnswer`). Any failure or missing route
+  logs a safe reason and falls back to the existing `GeminiLiveSession` Qwen WebSocket; Manual turn detection
+  (`turn_detection: null`, from the host status's `turn_detection` or the controller flag) skips WebRTC entirely. WebRTC audio/pcm
+  levels replace the controller's `LiveMicrophone`/`LiveSpeaker` while `DirectLiveSession.usesWebRtcAudio` is true, and
+  **Interrupt** stays disabled there like GPT-Live (no cancel event; speech barges in through server VAD). No SDP body, audio,
+  token or transcript is logged; `LiveVoiceLog` records only redacted step categories in `DiagLog`.
 - **GPT-Live** (`voice/live/GptLive*.kt`): WebRTC straight to OpenAI. `GptLiveClient` sends the phone's SDP offer to the host plugin
   (`/api/plugins/conduit_push/gpt-live/session`), which holds the ChatGPT sign-in or API key and returns the answer; an answer that
   names another payer than the one asked for is refused. Audio travels as WebRTC tracks and events on the `oai-events` data channel.

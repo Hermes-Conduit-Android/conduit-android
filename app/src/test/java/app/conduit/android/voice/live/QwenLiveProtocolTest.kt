@@ -40,6 +40,24 @@ class QwenLiveProtocolTest {
         assertEquals("Tina", s["audio"]!!.jsonObject["output"]!!.jsonObject["voice"]!!.jsonPrimitive.content)
     }
 
+    @Test fun manualTurnDetectionSendsNull() {
+        val s = QwenLiveAdapter(manualTurnDetection = true).outbound(setup).single()["session"]!!.jsonObject
+        assertEquals(JsonNull, s["turn_detection"])
+    }
+
+    @Test fun webRtcAdapterLeavesMediaToRtpAndThePeer() {
+        val a = QwenLiveAdapter(webrtc = true)
+        assertTrue(a.outbound(GeminiLiveProtocol.audioMessage(byteArrayOf(1, 2))).isEmpty())
+        assertTrue(a.outbound(GeminiLiveProtocol.audioStreamEndMessage()).isEmpty())
+        assertTrue(a.outbound(GeminiLiveProtocol.imageMessage(byteArrayOf(1))).isEmpty())
+        assertTrue(a.inbound("""{"type":"response.audio.delta","delta":"AQID"}""").events.isEmpty())
+        assertEquals(listOf(GeminiLiveProtocol.ServerEvent.SetupComplete), a.inbound("""{"type":"session.updated"}""").events)
+        assertEquals(
+            listOf(GeminiLiveProtocol.ServerEvent.OutputTranscription("Hi")),
+            a.inbound("""{"type":"response.audio_transcript.delta","delta":"Hi"}""").events,
+        )
+    }
+
     @Test fun audioAndStreamEnd() {
         val a = QwenLiveAdapter()
         val audio = a.audio(byteArrayOf(1, 2, 3, 4))
@@ -156,9 +174,36 @@ class QwenLiveProtocolTest {
 
     private class Fake(val answer: (String, String) -> JsonObject) : DashboardRequest {
         val calls = mutableListOf<Pair<String, String>>()
+        val bodies = mutableListOf<JsonObject?>()
         override suspend fun request(method: String, path: String, profile: String, query: List<Pair<String, String>>, body: JsonObject?): JsonObject {
-            calls += method to path; return answer(method, path)
+            calls += method to path
+            bodies += body
+            return answer(method, path)
         }
+    }
+
+    @Test fun qwenClientWebRtcAnswerAndManualAvailability() = runBlocking {
+        val fake = Fake { _, path ->
+            if (path.endsWith("/status")) obj("""{"ok":true,"available":true,"model":"qwen-test","turn_detection":"manual"}""")
+            else obj("""{"ok":true,"sdp":"v=0 answer"}""")
+        }
+        val client = GeminiLiveTokenClient(fake, DirectLiveProvider.Qwen) { "p" }
+        val availability = client.availability() as GeminiLiveAvailability.Available
+        assertEquals("qwen-test", availability.model)
+        assertTrue(availability.manualTurnDetection)
+        assertEquals("v=0 answer", client.webrtcAnswer("v=0 offer"))
+        assertEquals(Pair("POST", "/api/plugins/conduit_push/qwen-live/webrtc"), fake.calls.last())
+        assertEquals("v=0 offer", fake.bodies.last()!!["sdp"]!!.jsonPrimitive.content)
+        assertTrue(GeminiLiveAvailability.Available("qwen-test").manualTurnDetection.not())
+    }
+
+    @Test fun qwenClientWebRtcFailuresCarryOnlyASafeReason() = runBlocking {
+        val missing = GeminiLiveTokenClient(Fake { _, _ -> throw app.conduit.android.net.DashboardHttpException(404, "") }, DirectLiveProvider.Qwen) { "p" }
+        try { missing.webrtcAnswer("v=0 offer"); fail() } catch (e: QwenSdpException) { assertEquals("unavailable", e.reason) }
+        val invalid = GeminiLiveTokenClient(Fake { _, _ -> obj("""{"ok":true,"sdp":"not sdp"}""") }, DirectLiveProvider.Qwen) { "p" }
+        try { invalid.webrtcAnswer("v=0 offer"); fail() } catch (e: QwenSdpException) { assertEquals("invalid_answer", e.reason) }
+        val refused = GeminiLiveTokenClient(Fake { _, _ -> obj("""{"ok":false,"sdp":"v=0"}""") }, DirectLiveProvider.Qwen) { "p" }
+        try { refused.webrtcAnswer("v=0 offer"); fail() } catch (e: QwenSdpException) { assertEquals("refused", e.reason) }
     }
 
     @Test fun qwenClientUsesItsOwnRoutes() = runBlocking {
